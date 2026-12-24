@@ -233,7 +233,7 @@ export interface AgentToolset {
   /** HP-29: the session's skill guard; every load path checks a skill against it at use. */
   readonly skillGuard?: SkillSessionGuard;
   /** HP-29: record a person's `/name` load (written with the next model request, or at once with `now`). */
-  recordSkillLoad?(skill: GovernedSkill, now?: "now"): void;
+  recordSkillLoad?(skill: GovernedSkill, now?: "now", nameAlone?: boolean): void;
   /** The composed `ask_user` answerer and the current session; absent when no human is reachable. MCP elicitation asks through it. */
   readonly humanQuestion?: { readonly answerer: AskUserAnswerer; sessionId(): string };
 }
@@ -779,7 +779,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     planModeWithheld,
     recordAudit,
     get skillGuard() { return skills.guard; },
-    recordSkillLoad: (skill, now) => { skills.recordSkillLoad(skill); if (now !== undefined) skills.writeWaiting(row => recordAudit(row)); },
+    recordSkillLoad: (skill, now, nameAlone) => { skills.recordSkillLoad(skill, nameAlone); if (now !== undefined) skills.writeWaiting(row => recordAudit(row)); },
     ...(options.askUser ? { humanQuestion: { answerer: options.askUser, sessionId: currentSessionId } } : {}),
     hasOwnedWork,
     shutdown,

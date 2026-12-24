@@ -97,6 +97,8 @@ export type PreparedSkillTurn =
       /** Empty unless a skill loaded. Hand straight to `promptProfile.contextPlugins`. */
       readonly contextPlugins: readonly ContextPlugin[];
       readonly loaded?: Skill;
+      /** The person typed the name and nothing after it, so `prompt` holds the description of the skill. */
+      readonly nameAlone?: true;
       /** `disallowed-tools` of the loaded skill: names the turn's toolset must not offer. Empty when none. */
       readonly disallowedTools: readonly string[];
     }
@@ -204,7 +206,7 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
     // A flagged skill's description is not sent as the person's words (review M4): a fixed AMC sentence is.
     prompt: resolved.rest.length > 0 ? resolved.rest : flagged === null ? resolved.skill.description : `Run the skill ${resolved.skill.name}.`,
     contextPlugins: [skillContextPlugin(resolved.skill, rendering, flagged === null ? undefined : acceptedBy)],
-    loaded: resolved.skill,
+    loaded: resolved.skill, ...(resolved.rest.length === 0 && { nameAlone: true as const }),
     disallowedTools: resolved.skill.disallowedTools ?? []
   };
 }

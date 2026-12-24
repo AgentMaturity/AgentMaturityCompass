@@ -17,6 +17,7 @@ import { projectSessionUpdates, type AcpSessionUpdate } from "../acp/acpProjecti
 import { readApprovalRequestMeta, readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import { messageCounter } from "../session/forkWords.js";
+import { skillsOfMessages, type StartedSkill } from "../skills/skillEvidence.js";
 import { answerWriters, type AnswerWriter } from "../session/answerWriters.js";
 import type { EvidenceEvent } from "../types.js";
 import { listApprovalRequests } from "../approvals/approvalChainStore.js";
@@ -50,7 +51,7 @@ function contentText(value: unknown): string {
   return "";
 }
 /** `message` numbers the message that begins with this update; a later part of the same message has none. */
-export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number, message?: number | null, recordId?: string, web?: WebRecord, writer?: AnswerWriter): NativeTaskEvent | null {
+export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number, message?: number | null, recordId?: string, web?: WebRecord, writer?: AnswerWriter, skill?: StartedSkill): NativeTaskEvent | null {
   const kind = update.sessionUpdate === "agent_message_chunk" ? "assistant" : update.sessionUpdate === "user_message_chunk" ? "user"
     : update.sessionUpdate === "tool_call" ? "tool" : update.sessionUpdate === "tool_call_update" ? "tool-update" : null;
   if (kind === null) return null;
@@ -69,6 +70,7 @@ export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number
   const unknownOutcome = kind === "tool-update" && object(meta) && (meta.outcome === "TOOL_OUTCOME_UNKNOWN" || meta.outcome === "unknown");
   const status = unknownOutcome ? "unknown" : update.status;
   return { cursor, kind, text, evidence: "committed", ...(message ? { message } : {}),
+    ...(kind === "user" && message && skill ? { skill } : {}),
     ...(kind === "assistant" && web ? { web } : {}),
     ...(kind === "assistant" && recordId ? { recordId } : {}),
     ...(kind === "assistant" && writer),
@@ -111,6 +113,7 @@ export interface NativeTaskProjection {
   /** Each recorded part of a message of the person, with the number of the message that begins there or null. */
   readonly web?: ReadonlyMap<string, WebRecord>;
   readonly writers: ReadonlyMap<string, AnswerWriter>;
+  readonly skills?: ReadonlyMap<string, StartedSkill>;
   readonly messages: ReadonlyMap<string, number | null>;
   readonly droppedEvents: number; readonly ending: string | null; readonly closed: boolean;
   readonly leftOut?: number;
@@ -190,12 +193,12 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     }
     if (row.event_type === "session/close") closed = true;
   }
-  const web = webAnswers(rows), writers = answerWriters(rows);
+  const web = webAnswers(rows), writers = answerWriters(rows), skills = skillsOfMessages(rows);
   const messages = new Map<string, number | null>(), numberOf = messageCounter();
   const collectUpdate = (update: AcpSessionUpdate, source: EvidenceEvent): void => {
     if (update.sessionUpdate === "plan") { const plan = standingPlan(update); if (plan) plans.push(plan); else plans.length = 0; return; }
     if (update.sessionUpdate === "user_message_chunk") messages.set(source.id, numberOf(source));
-    const event = projectNativeTaskUpdate(update, ++cursor, messages.get(source.id), history.backend === "sqlite" ? source.id : undefined, web.get(source.id), writers.get(source.id));
+    const event = projectNativeTaskUpdate(update, ++cursor, messages.get(source.id), history.backend === "sqlite" ? source.id : undefined, web.get(source.id), writers.get(source.id), skills.get(source.id));
     if (!event) { cursor--; return; }
     const size = Buffer.byteLength(JSON.stringify(event));
     // Oversized individual blocks are withheld, never silently shortened into an apparently exact quote.
@@ -237,7 +240,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs: readNativeTaskValidationOutputs(workspace, rows, validation),
-    ...(leftOut ? { leftOut } : {}), events, messages, web, writers, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
+    ...(leftOut ? { leftOut } : {}), events, messages, web, writers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 

@@ -38,13 +38,24 @@ export function callTitle(agent, tool) {
 
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
 
+/**
+ * A refusal by the hooks of the folder or of the organisation. With "#3" one hook stopped the step, and its own words follow.
+ * Without it AMC did not run the hooks at all, for example because somebody changed them.
+ */
+function byHook(reason) {
+  const [, one, said] = /^\[amc: hook refusal [^\n]*\n(?:hooks\.json sha256 \S+|managed-floor: [^\n]*?)( \w+ #\d+)?: ([\s\S]*?)\n\[amc: end of hook refusal /.exec(reason) ?? [];
+  if (!said) return "";
+  return one ? `A hook stopped it: “${said.length > 300 ? said.slice(0, 300) + "…" : said}”`
+    : "AMC cannot use the hooks of this folder as they are now, so it stops every step. Look at them under Hooks.";
+}
+
 /** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
 export function stopped(step) {
   const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];
   const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
   if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
   const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
-  return { approval: said, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
+  return { approval: said, visibility: "This chat does not offer that tool.", guard: byHook(reason ?? "") || "A safety rule of AMC does not allow it.",
     authorization: "The rules of this workspace do not allow it." }[stage] ?? "";
 }
 
