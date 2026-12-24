@@ -20,6 +20,7 @@ import { isPrivate } from "./private.js";
 import { projectLine } from "./project.js";
 import { saveText } from "./save.js";
 import { canScript, scriptBox } from "./script.js";
+import { reportFile } from "./study.js";
 import { archive, MOVED_ON } from "./send.js";
 import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
@@ -104,7 +105,7 @@ function page(index, _, api) {
 
 /** The question itself, with nothing added, for `amc ask - < question.txt`. */
 const saveQuestion = (_, __, api) => saveText("question", now(api.state).turns.at(-1).you, "txt");
-const save = (index, _, api) => saveText(nameNow(api), `${turnAt(api, index).say}\n`);
+const save = (index, _, api) => saveText(nameNow(api), reportFile(turnAt(api, index)));
 
 /** A copy of the chat up to one answer. The old chat stays as it is. */
 const branch = (index, _, api) => copyOn(api, "AMC copies the chat up to here. This takes some seconds.", { upTo: turnAt(api, index).n });
