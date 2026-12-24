@@ -46,7 +46,9 @@ import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
 import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
+import { createChatBox } from "./nativeChatBox.js";
 import { createChatDisplay } from "./nativeChatDisplay.js";
+import { earlierQuestions, searchQuestions } from "./nativeChatHistory.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
@@ -168,11 +170,18 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   } catch (error) {
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
-  const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 50,
+  const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500,
     completer: (line: string) => {
       try { return nativeInteractiveCompleter(line, [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]); }
       catch { return nativeInteractiveCompleter(line); }
     } });
+  let writing = false;
+  const box = createChatBox({ terminal, output: process.stdout, setRaw: () => { process.stdin.setRawMode(true); }, writing: () => writing, search: searchQuestions, say: io.log,
+    earlier: () => {
+      try { return earlierQuestions(cwd, selectedAgentId ?? "default", chatId()); }
+      catch { box.above(() => { io.log("AMC could not check the record of this folder, so only the questions of this chat come back."); }); return []; }
+    } });
+  let chatId = (): string | null => null;
   let mcpView = createNativeInteractiveMcpView();
   let closed = false;
   let child: ChildProcess | null = null;
@@ -202,7 +211,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // An approval's y or n, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
   const answer = (prompt: string, signal: AbortSignal): Promise<string | null> => {
     if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal);
+    return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal)
+      .finally(box.listen); // the answer switched the codes for pasting off
   };
   const cancel = () => {
     if (cancelActiveCommand !== null) cancelActiveCommand();
@@ -310,6 +320,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let previousSummary: NativeChatChildSummary | null = null;
   let unresolvedOutcome = false;
   let selectedHistory: NativeInteractiveSessionSummary | null = null;
+  chatId = () => sessionId ?? forkFrom;
   try {
     const { provider, guide } = setup;
     if (guide.status !== "ready" || guide.nextAction === null) {
@@ -453,7 +464,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
     say(process.env.TERM === "dumb"
       ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
-      : "Type /help for commands. Tab completes them. Arrow keys recall your words here. Ctrl-C asks AMC to cancel or leaves an idle chat.");
+      : "Type /help for commands. Tab completes them. Ctrl+J starts a new line. The up arrow brings earlier questions. Ctrl-C stops the AI, empties the box or leaves.");
     say("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it.");
     if (usual.note !== undefined) say(usual.note);
     if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
@@ -510,13 +521,18 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       later: words => { waiting.push(words); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal }; },
         scope: scopeLines, status: statusLines, servers: () => mcpView.render(), leave: () => { leaving = true; } } };
-    /** One question to the AI and its answer. `named`: the words begin with the /name of a skill or of an add-on. */
-    const ask = async (words: string, named: boolean, extra: readonly string[] = []): Promise<void> => {
-      let prompt = words;
+    /**
+     * One question to the AI and its answer. `named`: the words begin with the /name of a skill or of an add-on. `whole`
+     * puts pasted text in place of its marks, after the files that the person named are attached.
+     */
+    const ask = async (words: string, named: boolean, extra: readonly string[] = [], whole = (text: string) => text): Promise<void> => {
+      let prompt = whole(words);
       if (!named) {
+        // The program that answers would take these words for the /name of a skill.
+        if (prompt !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
         const attached = attachMentionedFiles(cwd, words);
         for (const note of attached.notes) say(note);
-        prompt = attached.prompt;
+        prompt += attached.prompt.slice(words.length);
       }
       try {
         assertNativeChatProfileCurrent(profile);
@@ -526,9 +542,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           io.error("An extension command now conflicts with an installed skill. Unload the conflicting extension before continuing."); return;
         }
         if (named) {
-          const expanded = extensions.expandCommand(words.trim());
+          const expanded = extensions.expandCommand(prompt.trim());
           if (expanded === null) {
-            const skill = prepareSkillTurn({ workspace: cwd, prompt: words.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills });
+            const skill = prepareSkillTurn({ workspace: cwd, prompt: prompt.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills });
             if (!skill.ok) {
               const name = words.trim().slice(1).split(/\s/, 1)[0]!;
               // "*" stands for skills that could not be looked up, so then the reason of the skills counts.
@@ -618,13 +634,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (usageNotice !== null) io.error(`The next model request may be refused: ${usageNotice}`);
     };
     /** One line of the person: a command, or words for the AI. */
-    const hear = async (line: string): Promise<void> => {
+    const hear = async (line: string, whole = (text: string) => text): Promise<void> => {
       if (line.trim() === "") return;
       const typedLine = readLine(line, CHAT_COMMANDS);
-      if (typedLine.kind === "message") { await ask(line, false); return; }
+      if (typedLine.kind === "message") { await ask(line, false, [], whole); return; }
       if (typedLine.kind === "refused") { io.error(typedLine.why); return; }
-      const { command, words } = typedLine;
-      if (command === undefined) { await ask(line, true); return; }
+      const { command } = typedLine, words = whole(typedLine.words);
+      if (command === undefined) { await ask(line, true, [], whole); return; }
       if (command.needsChat === true && commandView.sessionId === null) { io.error("There is no chat yet. Ask something first."); return; }
       let written: string | void;
       try { written = await runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(words, commandView)); }
@@ -635,9 +651,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     while (!closed && !leaving) {
       const next = waiting.shift();
       if (next !== undefined) io.log(`you> ${escapeTerminalControls(next)}`);
-      const line = next ?? await question("you> ");
+      if (next !== undefined) { await hear(next); continue; }
+      writing = true;
+      const line = await question("you> ");
+      writing = false;
       if (line === null) break;
-      await hear(line);
+      const { typed, whole } = box.read(line);
+      await hear(typed, whole);
     }
     if (forkFrom !== null) {
       if (unresolvedOutcome) io.error("The attempted fork has no admitted child result. Do not repeat it blindly; inspect the parent's recorded lineage before choosing a continuation.");
@@ -652,6 +672,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     }
   } finally {
     extensions.unloadAll();
+    box.close();
     process.removeListener("SIGINT", cancel);
     terminal.close();
   }

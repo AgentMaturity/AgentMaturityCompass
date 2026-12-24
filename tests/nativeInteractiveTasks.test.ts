@@ -7,6 +7,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { readEventPayload } from "../src/session/eventPayload.js";
+import { readLoopInboxMeta } from "../src/session/loopEventMeta.js";
+import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -255,3 +258,51 @@ test.skipIf(process.platform === "win32")("a chat that is shown again keeps its 
   expect(result.output).toContain("Transcript (what the model saw)");
   expect(result.output).not.toContain("\\u001b");
 }, 110_000);
+
+/** What the person sent, as the signed queue of each chat of this folder holds it. */
+function sentQuestions(root: string): string[] {
+  return loadSessionEventHistory({ workspace: root }).events.filter(row => row.event_type === "loop/inbox" && readLoopInboxMeta(row.meta_json)?.op === "insert")
+    .map(row => { const read = readEventPayload(root, row); return read.status === "ok" ? read.bytes.toString("utf8") : read.status; });
+}
+const pasted = (text: string) => `\u001b[200~${text}\u001b[201~`;
+
+test.skipIf(process.platform === "win32")("pasted lines are one recorded question at 40 and at 100 letters, never a command, and Up brings them back in the next chat", async () => {
+  const root = workspace();
+  writeFileSync(join(root, "notes.txt"), "PRIVATE NOTES\n");
+  const long = Array.from({ length: 48 }, (_, at) => `row ${at + 1}`).join("\n");
+  const result = await terminal(root, route(root), [
+    { waitFor: "you> ", resize: [40, 24] },
+    { send: pasted(`first line of a text that is longer than forty letters\rsee @notes.txt\rthird`) },
+    { waitFor: "third", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", resize: [100, 24] },
+    { send: pasted("/exit\rtwo") },
+    { waitFor: "two", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", send: pasted(long) },
+    { waitFor: "48 lines", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", send: "typed\u001b\rover two" },
+    { waitFor: "over two", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", send: "/exit\r" }
+  ], { term: "xterm-256color" });
+  expect(result.code, result.output).toBe(0);
+  const first = "first line of a text that is longer than forty letters\nsee @notes.txt\nthird";
+  expect(sentQuestions(root)).toEqual([first, "Pasted text:\n/exit\ntwo", long, "typed\nover two"]);
+  expect(result.output).not.toContain("Attached @notes.txt");
+
+  const next = await terminal(root, route(root), [
+    { waitFor: "you> ", send: "\u001b[A" },
+    { waitFor: "over two", send: "\u0003" },
+    { waitFor: "you> ", send: "\u0012" },
+    { waitFor: "Earlier questions", send: "longer than" },
+    { waitFor: "\u276f first line", send: "\r" },
+    { waitFor: "third", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", send: "/exit\r" }
+  ], { term: "xterm-256color" });
+  expect(next.code, next.output).toBe(0);
+  expect(sentQuestions(root)).toHaveLength(5);
+  expect(sentQuestions(root).filter(words => words.startsWith(first))).toHaveLength(2);
+}, 220_000);

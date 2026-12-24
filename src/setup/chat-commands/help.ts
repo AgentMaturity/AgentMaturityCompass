@@ -2,8 +2,8 @@ import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatCommand } from "./command.js";
 
 const GROUPS = { chat: "Your chats", ai: "The AI", files: "Your files", see: "Look and check", tools: "Tools and add-ons" } as const;
-const KEYS = ["Enter sends. The up arrow brings back earlier words.", "Tab completes a command.", "@name adds a file of this folder.",
-  "Ctrl+C stops the work, or leaves the chat."];
+const KEYS = ["Enter sends. Ctrl+J starts a new line.", "Up brings back earlier questions, Ctrl+R searches them.", "Tab completes a command.",
+  "@name adds a file of this folder.", "Ctrl+C empties the box, stops the work or leaves the chat."];
 
 /** The lines of /help. Each fits a window of 60 letters. */
 export function helpLines(commands: readonly ChatCommand[], all: boolean): string[] {
