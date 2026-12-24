@@ -21,7 +21,7 @@ const words = { off: "Off", on: "On" };
 function control({ name, title, values }, now) {
   if (values) return seg("mac-choose", `${name}=${now[name]}`, values.map(([value, text]) => [`${name}=${value}`, text]), title);
   const on = now[name] === "on";
-  return html`<button type="button" class="s-sw" role="switch" data-act="mac-choose" data-val="${name}=${on ? "off" : "on"}" aria-checked="${String(on)}" aria-label="${title}"><i></i>${on ? "On" : "Off"}</button>`;
+  return html`<button type="button" class="s-sw" role="switch" data-act="mac-choose" data-val="${name}" aria-checked="${String(on)}" aria-label="${title}"><i></i>${on ? "On" : "Off"}</button>`;
 }
 const drawn = (now, pro) => LINES.filter((line) => Boolean(line.pro) === pro).map((line) => ({ ...line, control: control(line, now) }));
 
@@ -38,8 +38,9 @@ export const mac = {
       html`<li><h3>${title}</h3><p>${text}</p>${does}</li>`)}</ul></div>
     <p class="s-where">The Mac can also tell you when an answer is ready. Look in the menu AMC, Notices.</p>`,
   acts: {
-    async "mac-choose"(val, _, api) {
-      const [name, value] = val.split("="), line = LINES.find((one) => one.name === name);
+    async "mac-choose"(val, pressed, api) {
+      // A switch keeps one name in both states, so the page finds it again after it is drawn anew and the keyboard stays there.
+      const [name, value = pressed.getAttribute("aria-checked") === "true" ? "off" : "on"] = val.split("="), line = LINES.find((one) => one.name === name);
       try {
         note(api, "mac", { now: await ask({ name, value }) });
         api.say(`${line.title}: ${line.values?.find(([one]) => one === value)[1] ?? words[value]}.`);

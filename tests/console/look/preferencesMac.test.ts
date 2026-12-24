@@ -59,8 +59,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings page in 
     await page.getByRole("switch", { name: "Start AMC with this Mac", checked: false }).waitFor();
 
     await page.evaluate(() => { document.documentElement.dataset.depth = "pro"; });
-    await page.getByRole("switch", { name: "Show AMC in the menu bar", checked: true }).click();
+    // A person who uses the keyboard stays on the switch, so a second press takes the choice back.
+    await page.getByRole("switch", { name: "Show AMC in the menu bar", checked: true }).focus();
+    await page.keyboard.press("Space");
     await page.getByRole("switch", { name: "Show AMC in the menu bar", checked: false }).waitFor();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Show AMC in the menu bar");
     expect(await changes(page)).toEqual([{ name: "start.on-quit", value: "keep" }, { name: "start.at-login", value: "on" }, { name: "window.menu-bar", value: "off" }]);
   }));
 
