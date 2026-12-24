@@ -10,7 +10,7 @@ import { view } from "./home/view.js";
 import { agents } from "./agents/facts.js";
 
 let finder;
-const more = ["options", "projects", "inventory", "tasks", "setup", "inbox", "assessment", "today", "reports", "usage", "runtime"];
+const more = ["options", "projects", "inventory", "tasks", "setup", "inbox", "assessment", "today", "reports", "usage", "runtime", "house"];
 void start({
   page: "home", title: "Home",
   load: api => load(api, "home", api.me.thisComputer ? [] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),

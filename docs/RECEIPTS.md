@@ -58,7 +58,9 @@ evidence complete again.
 
 **What outcome unknown means.** The effect may or may not have happened: the body threw without proving it had no
 effect, it declared `effect: "unknown"`, a `FINANCIAL`, `DATA_EXPORT` or `IDENTITY` body declared no effect, or the
-process died after `started`. AMC records it honestly and never replays the call. An `outcome_unknown` execution, one
+process died after `started`. A command that somebody stops is `completed` when its fence held and every process of it
+is gone, and a command that the fence never started is `not_applied`. AMC records an unknown end honestly and never
+replays the call. An `outcome_unknown` execution, one
 whose evidence is incomplete, or a `started` one whose process died or whose heartbeat is older than 60 s, blocks the
 same agent's later consequential calls (`blocked_by_unreconciled`) until it is reconciled or an operator resolves it
 (below); the denial names the execution and the command. The block is read when the
@@ -126,8 +128,10 @@ A tool with no adapter stays `outcome_unknown` until an operator resolves it und
    the exact receipt being settled and to everything the operator stated. The operator is the signed-in user of the
    session token file written by `amc approvals login`; the command refuses to run without one. `--operator` is optional
    and, when given, must name that user (id or username); any other name is refused and nothing is filed.
-2. Someone other than the operator approves it: `amc approvals approve <approvalRequestId> --agent <agentId> --mode execute ...`.
-   Where the class's rule requires distinct users, the engine refuses the operator's own approval.
+2. Someone approves it: `amc approvals approve <approvalRequestId> --agent <agentId> --mode execute ...`. The command
+   before prints this line. Where the class's rule requires distinct users, it has to be somebody else, and the engine
+   refuses the operator's own approval. For a command or a web page of a chat, one yes is enough while the owner's signed
+   rule "My own yes is enough" counts, and it may be the operator's.
 3. The same `amc action resolve` command with the same session token file and `--approval <approvalRequestId>` records
    the resolution and consumes the approval.
 

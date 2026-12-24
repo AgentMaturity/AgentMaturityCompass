@@ -9,6 +9,10 @@ import { keeper } from "./keeper.js";
 export const opsKeeper = keeper<OpsPolicy>({
   file: ".amc/ops-policy.yaml", make: "amc ops init",
   settings: {
+    "rules.private-chats": {
+      at: "opsPolicy.retention.privateChats", group: "rules", title: "Private chats", pro: true, help: "Whether people may open a chat whose words AMC deletes when they end it. AMC has no such chats yet. Your choice counts once it has them.",
+      find: "private incognito temporary chat delete history", takesEffect: "now", control: { kind: "switch", default: true }
+    },
     "records.copy-warning": {
       at: "opsPolicy.backups.maxBackupAgeDaysWarning", group: "records", title: "When a copy is too old",
       help: "AMC says so when the last copy of this workspace is older than this.", find: "backup copy old warning remind age", takesEffect: "now",
@@ -35,7 +39,10 @@ export const opsKeeper = keeper<OpsPolicy>({
     const { bytes, sha256 } = readVerifiedOpsPolicy(workspace);
     return { bytes, digest: sha256 };
   },
-  parse: bytes => opsPolicySchema.parse(YAML.parse(bytes.toString("utf8"))),
+  parse: bytes => {
+    const { opsPolicy } = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")));
+    return { opsPolicy: { ...opsPolicy, retention: { privateChats: true, ...opsPolicy.retention } } }; // where the owner said nothing
+  },
   weakenings: configWeakenings.opsPolicy,
   sign: (workspace, bytes, seen, { checkOwner, note }) => replaceOpsPolicyAsync(workspace, bytes, seen, { beforePublish: checkOwner, signed: note }),
   refusal: error => error instanceof RegimeRetentionRefused ? `These settings do not meet a rule about how long records stay: ${error.violations.join("; ")}.` : null

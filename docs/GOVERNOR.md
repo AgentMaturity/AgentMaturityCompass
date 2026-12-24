@@ -29,7 +29,7 @@ A new workspace starts with signed rules under which a person's yes makes a call
 | All other kinds | They never run on their own, and a yes does not run them. |
 
 - The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls`, `glob` and `grep`, for the whole folder. It has no shell and no tool that uses the network. `grep` searches the text of files. It opens no file that `fs.read` may not read, and it says how many files it left out. When the signature of the tool list does not match, it searches nothing. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
-- Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc` and folders named `secrets`. So does `.amc`.
+- Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `credentials.json`, `token.json` and folders named `secrets`. So does `.amc`. An owner closes more names on the page **What an AI may do**.
 - The Runtime Firewall policy is signed in the mode `warn`. It writes down what it finds and blocks nothing.
 - The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 50 small changes a day for each agent. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
 - AMC signs the approval rules (`.amc/approval-policy.yaml`) with the first question.
@@ -53,6 +53,218 @@ In a workspace that an earlier version of AMC made, a yes only leads to a simula
 - An open question ends, because it is bound to the rules it was asked under. The agent has to ask again. A chat that is open follows the new rules, but it may have to be started again when the list of tools changed.
 - AMC keeps the earlier files in `.amc/rule-copies/`. It writes one signed row before it changes the first file (`WORKSPACE_RULES_SWITCH_STARTED`) and one at the end (`WORKSPACE_RULES_SWITCHED`), each with the owner and the digests. An owner can finish or take back a switch that stopped half-way.
 - Once somebody signs other rules after the switch, AMC does not put the old ones back.
+
+## What an AI may do here
+
+Open **Settings → What an AI may do → Open**, or **See tools** in House rules. Six sentences say what agents may do in this
+folder: read files, change files, run commands, open web pages, ask helpers and use tool programs. Everybody with an account
+can read them. With **Pro** on, a table shows every tool, what happens to a call now, and its limits.
+
+An owner switches a tool on or off there. AMC first shows what changes, what gets less strict, and how many questions and
+chats end. Nothing is written until the owner confirms each less strict point and chooses **Sign this change**. Remarks in
+`.amc/tools.yaml` stay. A tool that comes back has its last limits again. The page refuses to change a list that somebody
+edited without signing it, and a list that a signed plan fixes. Two signed records name the owner and both lists.
+
+With **Pro** on, owners and auditors find **Earlier rules** at the end of the page: the newest 50 changes with the time, the
+owner and the words. An owner chooses **Put this one back** to sign an earlier list again, exactly as it was, with the same
+questions as for any change. AMC does not offer that for a list whose copy in `.amc/rule-copies/` is gone or changed, or
+that names a tool AMC does not have now. Tools of a connected program come back only through **Connections**.
+
+The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when AMC's hooks control them in this folder.
+
+## The rules in a terminal
+
+`amc rules show` prints the same rules, and `amc rules try git push` says whether that would run. Nothing starts.
+
+| Command | What it does |
+| --- | --- |
+| `amc rules never "git push"` | Never runs a command that begins with these words |
+| `amc rules ask "npm publish"` | Always asks before a command that begins with these words |
+| `amc rules allow "npm test"` | Runs exactly this command without a question in a chat, under the same conditions as on the page |
+| `amc rules only "npm"` | Runs only commands that begin with these words. With `--exact`, only this command |
+| `amc rules bring ~/.claude/settings.json` | Asks for each rule there that would make AMC stricter |
+| `amc rules remove "git push"` | Takes every rule for this command away |
+
+Each of them first says what changes, asks for every point that makes AMC less strict, and then asks "Sign this change?". Without a
+yes nothing changes. While AMC runs for agents (`amc mode agent`), nobody changes a rule, here or on the page. It needs a person at a terminal: a shell that an AI started cannot sign. Under **Earlier rules** such a change
+stands as made "in the terminal of this computer", because a terminal does not say which account is typing. `--json` prints the answer
+as JSON. Put a command with options of its own in quotes.
+
+In the terminal chat, `/rules` shows the rules and `/rules try git push` tries them. `/permissions` does the same. The chat signs
+nothing. It follows new rules from your next question on.
+
+## Would this run?
+
+On top of **What an AI may do** anybody with an account writes a command, a file or a web address and chooses **Look**. AMC
+answers "Yes", "It asks first" or "Never", and says which rule decided. For a file it answers for reading and for changing. It starts
+nothing, keeps nothing, and asks the same rules in the same order as a real call: the list of tools, the organisation, the
+rules of the agent, a stop, the limit of the day and the number of people who have to say yes. "Never" also stands for a call
+that AMC only simulates after a yes.
+
+An owner who adds a rule reads the same answer before signing: "git pull: asks today, and never runs after this change."
+**Pro** adds the choice of an agent, and the roles of which somebody can say yes.
+
+In a terminal: `amc enforce check default bash "git push"`, or `amc enforce check default fs.read docs/a.md`. `--json` gives
+`allow`, `ask` or `deny` with the reason.
+
+## Compare a change with last week
+
+Before you sign a change on the page What an AI may do, press "Compare with last week". AMC looks at what agents did in chats of AMC in the last seven days, and says how many of these steps would have had another answer:
+
+> Agents took 41 steps with a tool in chats of AMC in the last 7 days. 2 of them would have been refused.
+
+AMC runs none of the steps again. With Pro on, the page also shows the steps themselves, up to 50. It shows only steps from your own chats on this page. Steps from chats of other people, and from a chat in the terminal, count in the numbers, and AMC does not show their words. A key in a command is cut out.
+
+- It compares two lists of rules, not two weeks. A stop, or a limit for a day that was used up, changes nothing here.
+- AMC looks at the newest 2,000 steps, for five seconds at most. When it did not see all of them, it says so.
+- A chat whose words were deleted is not counted, and neither is one whose records do not check out. AMC says how many there are.
+- When you sign after comparing, the signed record of the change holds the numbers.
+- The button is missing where the lists of rules are the same before and after: how many people have to say yes, and whether commands keep to the closed files.
+
+## Let agents run commands
+
+Choose **Let agents run commands** on the same page. The form says what a command can reach: it changes files in this
+folder, it cannot reach the network, and it can read every file here, also `.env`. AMC writes the fence into the signed
+list, without the internet. A computer without a fence, and an organisation that closed commands, get a refusal with the
+reason. A list that has `bash` without `nativeSandbox` gets **Let commands change files here** instead.
+
+A command is a `WRITE_HIGH` action, so two people have to say yes. An owner who works alone can tick **My own yes is
+enough to run a command**. AMC then writes the name of the tool into the signed approval rule and leaves its number:
+
+```yaml
+approvalPolicy:
+  actionClasses:
+    WRITE_HIGH:
+      requiredApprovals: 2
+      requireDistinctUsers: true
+      ownYesFor: [bash]
+```
+
+One yes is then enough for a command that AMC's own chat asks about, inside the fence, also from the person who asked. The
+question waits 15 minutes. The record says "The same person asked and said yes." Deleting and moving files, tool programs,
+agent builds, ToolHub and hooks still need two people, and so does an AMC of an earlier version, which does not know the
+name. A signed plan or an organisation that asks for two people wins. After a command whose end AMC cannot state, the same
+one yes is enough for `amc action resolve`, while the rule counts here.
+
+AMC asks for the password of the owner before it signs that one yes is enough. "Two people again" needs none. The rule ends
+when commands are switched off and come back, and the owner signs it again. It does not count for work that goes on after the
+owner leaves the chat.
+
+The form has a second tick, **My own yes is enough to open web pages**, and the row "Open web pages" has the same button. It
+writes `web_fetch` and `web_search` into the rule for `NETWORK_EXTERNAL`. A tool of a connected server keeps the number of its
+kind. The question about a page always shows the whole address, because an address can carry words out of the folder.
+
+When a second person who may say yes joins, House rules and Home ask an owner: "Should it be two again?" The question stays
+until somebody chooses **Two again** or **Keep it**, and the answer is a signed record. A new number for this kind in House
+rules ends the rule too.
+
+## Files that stay closed
+
+Open **Secret files** in the row "Read files". The page says which usual names of files with keys and passwords are closed,
+for example `.env` and `*.key`. A folder with an older list may lack some of them; **Close them** adds those. An owner closes
+more with **Close more files**: a name such as `customers.csv`, a folder such as `keys/`, or a star as in `*.sqlite`. The name
+counts in every folder of the workspace, in capital and small letters, through links, for files that are made later, and for
+Claude Code and the other programs under AMC's hooks. **Open again** takes a name of an owner away, and AMC asks the owner to
+confirm that. AMC's own names have no such button.
+
+In `.amc/tools.yaml` each file tool holds the names in `deny.paths`, as `**/customers.csv`. When somebody wrote different
+names for different tools, the page says so and offers **Make them the same**. A file tool that is switched on later closes
+what the others close.
+
+A command does not use the file tools, so these names do not hold for it by themselves. Where the fence of this AMC can
+close names, the page offers **Close them for commands too**, and commands that are switched on from then on begin that way.
+AMC writes the names into `nativeSandbox.hiddenNames`, which needs `version: 4` of the list. Programs that read `.env` when
+they start, for example tests, then fail. What Git has kept can still be read, for example an older `.env`, and so can a file
+that only a pattern by hand closes. Where the fence cannot close names, the page says that commands can still read them.
+
+## Never this command, and only these commands
+
+Open **Which commands** in the row about commands. An owner writes a command, for example `git push`, leaves **Never runs**, chooses **Add**, reads
+the change and signs it. From then on no command that begins with these words runs, and nobody is asked. The rule also
+catches `sudo git push`, `/usr/bin/git push`, `cd x && git push` and `bash -c "git push"`. It does not catch every way to
+write a command: `git -C . push` still asks first. The refused step in a chat names the rule.
+
+With **Pro** on, an owner can also name the only commands that may run: "Only what begins with this may run" and "Only
+exactly this may run". The first entry of these two lists makes AMC stricter. When the last one goes, every command may run
+again, except those under Never, and AMC asks the owner to confirm that. A command that stands under Never and in one of the
+two lists does not run. A program that would then wait for orders or run code, such as `npm` or `python3`
+alone and `python3 -c "..."`, runs only with a rule for exactly this command. These rules do not hold in an open terminal.
+
+In `.amc/tools.yaml` these are `deny.argvRegexDenylist`, `allow.commands` and `allow.exactCommands` of the tool `bash`. A
+pattern that somebody wrote by hand stays as it is, and the page shows it with Pro. AMC refuses text that looks like a key.
+
+## Rules out of AGENTS.md and CLAUDE.md
+
+Under **Which commands**, an owner finds "Find rules in AGENTS.md and CLAUDE.md". AMC shows each sentence that names a command beside
+the rule it gives: "Never run `npm publish`" gives **Never runs**, and "Ask before running `docker push`" gives **Always asks**. The
+other sentences stand below, each with the reason why it gives no rule. A sentence only ever makes AMC stricter. None is ticked, and
+nothing counts before the owner signs.
+
+The signed row names the file, the line and the fingerprint of the file, not the sentence. When the file changed in the meantime, AMC
+signs nothing and shows the sentences again. AMC reads them only in a folder that this computer trusts (`amc trust workspace`), and 12
+at a time. It reads a command only from code marks, directly after "never run", "do not run" or "ask before running".
+
+## Rules from Claude Code, Codex or another folder
+
+An owner finds "Bring rules from Claude Code or Codex" below the rows of the page. The owner chooses the file, and AMC looks at no
+other place. In a terminal, `amc rules bring <file or folder>` does the same, also for another folder with AMC.
+
+| There | Here |
+| --- | --- |
+| Claude Code, deny `Bash(git push:*)` or `Bash(git push *)` | Never runs |
+| Claude Code, ask with the same words | Always asks |
+| Claude Code, deny `Read(./customers.csv)` | A closed name |
+| Codex, `prefix_rule(pattern = ["git", "push"], decision = "forbidden")` | Never runs |
+| Codex, the same with `decision = "prompt"` | Always asks |
+| Another folder with AMC: Never, Always asks, closed names | The same |
+
+AMC takes only what makes it stricter. It counts the rules that let commands run without a question there and brings none of them. A
+rule that means something else here stays out, with the reason beside it: a rule for exactly one command, a star in the middle, a line
+of code. AMC runs nothing in the file. It reads files up to 256 KB, and from another folder with AMC only a signed list. The signed row
+names the file, its fingerprint and the number of rules.
+
+## Which web sites agents may open
+
+Open **Which sites** in the row "Open web pages". An owner writes the name of a site, for example `docs.python.org`, chooses
+**Add**, reads the change and signs it. The name counts exactly, over `https` and on the usual port: `docs.python.org` opens
+neither `python.org` nor `beta.docs.python.org`. With no name on the list nothing opens, so there is no list of forbidden
+sites. AMC refuses names and numbers inside your own network. A public name that leads there is refused at the call. An
+address can carry words out of this folder, and AMC says so before the owner signs.
+
+In a folder with the usual rules AMC only simulates such a call, also after a yes. The page says so before the owner signs.
+With **Pro** on, an owner also names a service to search with. It stands under `web_search` in `.amc/tools.yaml`, and the
+sites to open stand under `web_fetch`. What `http.fetch` lists is for programs that work through ToolHub. There a name also
+opens every site below it, and the page shows these names apart.
+
+## Commands that run without a question, and commands that always ask
+
+In the same place an owner chooses what happens before a command. **Never runs** wins, then **Always asks**, then **Runs
+without a question**. Every other command asks, as before.
+
+- **Always asks** holds for every command that begins with these words.
+- **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
+  `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
+- **Let agents look around** adds `ls`, `ls -la` and `pwd` in one step.
+
+AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
+another folder, begins with `git`, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with
+the reason, and `node` or `npm` alone, because that would be a yes to everything.
+
+These rules count only in a chat of AMC: on the page of a folder, in the terminal and in an editor. A chat that asks before
+everything still asks. So do hooks of other programs, schedules, helpers and tool programs. A command runs without a question
+only while all of this is true, and the page says what is missing:
+
+- It runs inside the fence of this computer.
+- The secret files are closed for commands ("Files that stay closed"). The fence of this version cannot do that yet, so for
+  now every command asks.
+- One yes is enough for a command. Where two people have to say yes, a rule cannot take the question away.
+- Neither the organisation nor the house rules want a person for each command.
+
+Limits, freezes and stricter rules for one agent count as before. The step in the chat says "Ran without a question. Rule:
+npm test.", and the signed record holds the rule and the fingerprint of the list. AMC reads the signed list again just before
+the command starts, so a change in between stops it.
+
+In `.amc/tools.yaml` these are `questions.skip` and `questions.always` of the tool `bash`, with `version: 4`.
 
 ## Stricter rules for one agent
 

@@ -324,7 +324,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskToolScope: object({ ready: bool, digest: { ...digest, type: ["string", "null"] }, approvalRequired: { type: "boolean", const: true },
       tools: { type: "array", items: object({ name: string, actionClass: string, paths: strings, deniedPaths: strings, hosts: strings, binaries: strings,
         nativeSandbox: { oneOf: [{ type: "null" }, object({ kind: { type: "string", enum: ["linux-bwrap", "os-native"] }, writableDirectories: strings,
-          egress: object({ allowHosts: strings }), readDeny: strings, maxProcesses: integer }, ["kind", "writableDirectories"])] }
+          egress: object({ allowHosts: strings }), readDeny: strings, hiddenNames: strings, maxProcesses: integer }, ["kind", "writableDirectories"])] }
       }) }, message: string, ways: { type: "array", items: way, description: "The ways that a message in a chat with this folder and agent may have." },
       questions: { type: "boolean", const: true, description: "In a new chat of the console with this folder the AI may ask the person questions." },
       chatTools: { ...strings, description: "Every tool that a new chat of the console has with this folder. A chat with fewer tools names the ones that it keeps as toolNames." } }, undefined, ["ways", "questions", "chatTools"]),

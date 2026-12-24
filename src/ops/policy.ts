@@ -35,7 +35,9 @@ export const opsPolicySchema = z.object({
        * ops-policy.yaml. Absent means "do not prune", which is the behaviour
        * every existing workspace already has.
        */
-      pruneGuardEventsAfterDays: z.number().int().min(1).optional()
+      pruneGuardEventsAfterDays: z.number().int().min(1).optional(),
+      /** False: nobody may open a private chat here. Absent means allowed, so the owner can only close it. */
+      privateChats: z.boolean().optional()
     }),
     encryption: z.object({
       blobEncryptionEnabled: z.boolean(),
@@ -423,6 +425,12 @@ export function readVerifiedOpsPolicy(workspace: string) {
   const check = verifyOpsPolicyBytes(workspace, body, signature);
   if (!check.valid || !body) throw new Error(`ops policy invalid: ${check.reason ?? "unknown reason"}`);
   return { policy: opsPolicySchema.parse(YAML.parse(body.toString("utf8"))), sha256: sha256Hex(body), bytes: body };
+}
+
+/** Whether a person may open a private chat here: yes where the owner said nothing. A file that does not check out closes it, because AMC cannot know what it says. */
+export function privateChatsAllowed(workspace: string): boolean {
+  if (!pathExists(opsPolicyPath(workspace)) && !pathExists(opsPolicySigPath(workspace))) return true;
+  try { return readVerifiedOpsPolicy(workspace).policy.opsPolicy.retention.privateChats !== false; } catch { return false; }
 }
 
 /** Current-file facade; consumers already holding a verified input pair use verifyOpsPolicyBytes without reopening it. */

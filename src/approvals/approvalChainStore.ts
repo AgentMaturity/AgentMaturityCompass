@@ -148,7 +148,7 @@ export function createApprovalRequestRecord(input: {
   workspace: string;
   agentId?: string;
   intentId: string;
-  toolName: string;
+  toolName: string; settles?: string;
   actionClass: ActionClass;
   workOrderId?: string | null;
   requestedMode: ExecutionMode;
@@ -196,7 +196,7 @@ export function prepareApprovalRequestRecord(input: ApprovalRequestRecordInput, 
     approvalRequestId: `apprreq_${randomUUID().replace(/-/g, "")}`,
     agentId,
     intentId: input.intentId,
-    toolName: input.toolName,
+    toolName: input.toolName, ...(input.settles === undefined ? {} : { settles: input.settles }),
     actionClass: input.actionClass,
     workOrderId: input.workOrderId ?? null,
     requestedMode: input.requestedMode,

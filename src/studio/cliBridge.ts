@@ -117,7 +117,7 @@ const RESTRICTED_NEVER = /^(user|lease|host|vault|mode|agent-loop)( |$)|sign/;
  */
 export const DANGEROUS_COMMANDS = [
   "agent remove", "connect hooks remove", "esign policy remove", "evolve trust remove", "integrations remove",
-  "mcp remove", "native-schedule remove", "plugin remove", "run-alias remove", "marketplace uninstall", "pack uninstall",
+  "mcp remove", "native-schedule remove", "plugin remove", "rules remove", "run-alias remove", "marketplace uninstall", "pack uninstall",
   "api key revoke", "assurance waiver revoke", "cert revoke", "host membership revoke", "keys revoke", "lease revoke",
   "trace hosted-read revoke", "user revoke",
   "host workspace delete", "host workspace purge", "spill erase", "vault dsar erase", "vault forget",

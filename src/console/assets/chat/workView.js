@@ -1,7 +1,13 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
+import { cmd } from "../look/kit.js";
 import { longResult } from "./longResult.js";
-import { changedFiles, checkWords, fileOf, planLine, stepLine, stopped, summary } from "./workFacts.js";
+import { byRule, changedFiles, checkWords, closedFile, fileOf, neverRule, outsideList, planLine, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
+
+/** The way out after a step whose end AMC does not know. The second line files the question, and AMC then prints the last two. */
+const resolving = id => html`${cmd(`amc approvals login --username YOUR_NAME --token-file ~/amc-${id}.session`, null)}
+  ${cmd(`amc action resolve ${id} --effect applied --note "I looked at the files" --session-token-file ~/amc-${id}.session`, null)}
+  <p>Write your own name in the first line. Write not_applied in the second one when the step changed nothing. AMC then shows the next two lines.</p>`;
 
 /** The changed lines of a result, with the sign that each has anyway. Everything else stays as it is. */
 function coloured(output) {
@@ -19,7 +25,9 @@ function coloured(output) {
 export function steps(list, finished = false, id = "", task = null) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
-    <details${id && step.id && html` id="${id}-${step.id}"`}><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
+    <details${id && step.id && html` id="${id}-${step.id}"`}><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${(neverRule(step) || outsideList(step) || closedFile(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}</p>`}
+      ${byRule(step) && html`<p>Ran without a question. Rule: <bdi>${byRule(step)}</bdi>. <a class="link" href="./ai-rules">See the rules</a></p>`}
+      ${waitsFor(step) && resolving(waitsFor(step))}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
       ${task?.tools === "workspace" && fileOf(step) && html`<a class="c-act" href="${filesLink(task)}&file=${encodeURIComponent(fileOf(step))}">${ico("file", 18)}Look at this file</a>`}

@@ -593,7 +593,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'router-local',
     handler: (pathname, method, req, res, context) => pathname === '/api/v1/policy/allowed-ais'
-      ? handleAllowedAisRoute(pathname, method, req, res, context) : handleComplianceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.browserOwnerId)
+      ? handleAllowedAisRoute(pathname, method, req, res, context) : handleComplianceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.browserOwnerId, context.memoryReview)
   },
   {
     id: 'proof',

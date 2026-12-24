@@ -23,7 +23,7 @@
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-gate.schema.json",
       "name": "a4-gate.schema.json",
-      "sha256": "1ce864b9dcbb93f6391d0a11e6522b1a7b1427ee7878e97ddf3cb3dd909bbb19"
+      "sha256": "6acf6df6cca58fd57da34047e0c64c47456423c73bf32a4337abb107d8a79024"
     },
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-integration-claim.schema.json",

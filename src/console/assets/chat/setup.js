@@ -87,7 +87,7 @@ export function setupProblem(view) {
 }
 
 export const folderRule = "Normally the AI can read and list files without asking, but it asks before changes. "
-  + "A small change needs one yes (your yes counts), and deletions, moves and commands need two other people unless House rules allow one.";
+  + "A small change needs one yes, and your yes counts. Deleting and moving files need two other people unless House rules allow one. Who has to say yes to a command stands in ";
 
 function permissions({ scope, limits, shell }, folder, task, settings, picker = "") {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
@@ -95,8 +95,9 @@ function permissions({ scope, limits, shell }, folder, task, settings, picker = 
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
   const actions = toolGroups(scope.tools, task ? task.toolNames : settings?.toolNames);
   const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
-  return html`<p>${folderRule}</p>
+  return html`<p>${folderRule}<a class="link" href="./ai-rules">What an AI may do</a>.</p>
     ${actions.length > 0 && html`<ul class="${picker && "simple-only"}">${actions.map(({ label }) => html`<li>${label}</li>`)}</ul>`}
+    ${!scope.tools.some(t => t.name === "bash") && html`<p>Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a></p>`}
     ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}
     <p>${steps && `Up to ${steps} ${steps === 1 ? "step" : "steps"} per answer.`}
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
@@ -120,6 +121,7 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
     ${!task && !web && can.detachedAvailable && html`<label><input type="checkbox" name="detached" id="nativeTaskDetached"
       ${settings.detached && html` checked`}${files.length > 0 && html` disabled`}> Keep working after I leave</label>
       <p>Use made-up text only. Leave AMC running. It saves the request, waits for permission and closes when done.
+      A rule that your own yes is enough does not count there.
       After a break it may ask the AI for a summary. Each request can cost money.</p>`}</div>
     ${!task && html`${number("maxSteps", "Maximum steps")}<div class="pro">
       ${ai?.provider !== "chatgpt" && number("maxTokens", "Maximum output tokens")}</div>
