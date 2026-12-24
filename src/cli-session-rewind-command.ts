@@ -10,7 +10,7 @@
  */
 import type { Command } from "commander";
 import chalk from "chalk";
-import { registerSessionChangesCommand, registerSessionCommitCommand } from "./cli-session-changes-command.js";
+import { registerSessionChangesCommand, registerSessionChecksCommand, registerSessionCommitCommand } from "./cli-session-changes-command.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
 /** Printed every time: what a rewind never puts back. */
@@ -31,6 +31,7 @@ const ACTION_WORDS = { restore: "put back", recreate: "re-create (the session de
 /** `platform` is for tests (the Windows refusal). */
 export function registerSessionRewindCommand(session: Command, readLine?: (prompt: string) => Promise<string | null>, platform?: NodeJS.Platform): void {
   registerSessionChangesCommand(session);
+  registerSessionChecksCommand(session);
   registerSessionCommitCommand(session, readLine);
   session
     .command("rewind")

@@ -57,6 +57,24 @@ export function registerSessionCommitCommand(session: Command, readLine?: (promp
     });
 }
 
+/** `amc session checks [chat]`: the same as `/checks` in the chat. */
+export function registerSessionChecksCommand(session: Command): void {
+  session
+    .command("checks")
+    .description("Run the checks of this folder inside the fence, and show which pass")
+    .argument("[chat]", "the number of the chat; without it, your newest chat in this folder")
+    .action(async (chat: string | undefined) => {
+      try {
+        const { checksInTerminal } = await import("./setup/chat-commands/checks.js");
+        const say = (line: string): void => { console.log(escapeTerminalControls(line)); };
+        if (!await checksInTerminal({ workspace: process.cwd(), sessionId: chat ?? await newestChat(process.cwd()), say, log: say })) process.exitCode = 1;
+      } catch (error) {
+        console.error(chalk.red(escapeTerminalControls(error instanceof Error ? error.message : "No check was started.")));
+        process.exitCode = 1;
+      }
+    });
+}
+
 async function newestChat(workspace: string): Promise<string> {
   const [{ resolveAgentId }, { summarizeNativeSessions }] = await Promise.all([import("./fleet/paths.js"), import("./session/latestSession.js")]);
   const agent = resolveAgentId(workspace);

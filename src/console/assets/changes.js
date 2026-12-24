@@ -3,6 +3,7 @@ import { apiNativeRequest } from "./api.js";
 import { newNumber } from "./chat/ask.js";
 import { deliver } from "./chat/send.js";
 import { read as readChat } from "./chat/server.js";
+import { checkActs } from "./changes/checks.js";
 import { commitActs } from "./changes/commit.js";
 import { filesPart } from "./changes/files.js";
 import { openActs } from "./changes/open.js";
@@ -61,7 +62,7 @@ const steps = { chat, agent, reload: () => show(scopeNow) }, back = putBackActs(
 
 void start({
   page: "changes", title: "Changes", place: "chat", render: changesView,
-  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide.matches, done: null, made: null, scope: scopeNow, data: null, failure: "", ...await readTab(query.get("view") === "files" ? "files" : "changes") }),
+  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide.matches, done: null, made: null, checks: null, scope: scopeNow, data: null, failure: "", ...await readTab(query.get("view") === "files" ? "files" : "changes") }),
   acts: {
     "h-tab": async (tab, _, api) => {
       const now = new URLSearchParams(location.search);
@@ -75,6 +76,7 @@ void start({
     "h-review": review,
     ...notes.acts,
     ...back,
+    ...checkActs(steps),
     ...commitActs(steps),
     ...openActs(steps),
     ...folder.acts

@@ -14,6 +14,9 @@ const file = full({
 });
 const facts = full({ answer: integer, at: orNull("integer", "When the answer was complete."), provider: orNull("string", "Whose AI wrote it."), model: orNull("string", "Which one."),
   checks: { type: ["string", "null"], enum: ["passed", "failed", null], description: "The result of the checks after the last change. Null when there is none." } });
+const checks = full({ checks: list(full({ id: text, title: text, command: text, stage: { ...integer, description: "When a check fails, the ones of a later stage are left out." }, seconds: { ...integer, description: "After this time AMC stops it." } })),
+  rules: { ...text, description: "Stands for the signed rules. The next request names it." }, problem: orNull("string", "Why none of them can start here."),
+  found: { ...list(full({ id: text, command: text, script: orNull("string", "What the project puts behind this name now."), from: text })), description: "What AMC finds in the project while no check is set." }, mark: { ...text, description: "Stands for what was found." } });
 const refused = {
   "400": { description: "AMC did not understand the address." },
   "403": { description: "Not the person of the chat, not at this computer, or a program." },
@@ -67,6 +70,18 @@ export function changesOperations(): Paths {
       description: "Only for an owner who signed in at this computer, with the password. AMC signs a row before Git starts and one with the result. Checks of the project are not started.",
       nativeIntent: true, body: { ...only({ chat, agentId: text, message: text, password: { ...text, writeOnly: true }, files: { ...list(full({ path: text, mark: text })), minItems: 1, maxItems: 300 } }), required: ["chat", "files", "message", "password"] },
       data: full({ commit: { ...text, description: "The number that Git gave." }, files: integer, record: orNull("string", "The signed row with the result. Null when AMC could not write it.") }),
-      responses: { ...refused, "409": { description: "A file changed since the list was read, or something stands in the way. No commit was made." }, "429": { description: "Too many wrong passwords." } } }
+      responses: { ...refused, "409": { description: "A file changed since the list was read, or something stands in the way. No commit was made." }, "429": { description: "Too many wrong passwords." } } },
+    { method: "GET", path: "/changes/checks", sessionOnly: true, summary: "List the checks of this folder",
+      description: "Only for an owner who signed in at this computer. The commands come from the signed rules. While no check is set, `found` names what AMC finds in the files of the project.",
+      query: { chat, agentId: text }, requiredQuery: ["chat"], data: checks, responses: { ...refused, "409": { description: "This chat does not work in the folder." } } },
+    { method: "POST", path: "/changes/checks", sessionOnly: true, summary: "Run one check of this folder",
+      description: "Only for an owner who signed in at this computer. AMC runs one signed command inside its fence, without a network, and signs a row before it and one with the result. Closing the request stops the check.",
+      nativeIntent: true, body: { ...only({ chat, agentId: text, check: text, rules: { ...text, description: "The signed rules that were read with the list." } }), required: ["chat", "check", "rules"] },
+      data: full({ id: text, result: { ...text, enum: ["passed", "failed", "slow", "stopped", "not-run"] }, exitCode: orNull("integer", "What the command answered."), text: { ...text, description: "The end of what it printed, without keys." }, cut: flag, fix: orNull("string", "How to repair it, by the signed rules."), record: orNull("string", "The signed row with the result. Null when AMC could not write it.") }),
+      responses: { ...refused, "409": { description: "The checks changed, the AI works, or this folder or this computer cannot run them. Nothing was started." } } },
+    { method: "POST", path: "/changes/checks/add", sessionOnly: true, summary: "Put found checks into the signed rules",
+      description: "Only for an owner who signed in at this computer, with the password. AMC also runs them after an answer that changed files.",
+      nativeIntent: true, body: { ...only({ chat, agentId: text, ids: { ...list(text), minItems: 1, maxItems: 8 }, mark: text, password: { ...text, writeOnly: true } }), required: ["chat", "ids", "mark", "password"] },
+      data: checks, responses: { ...refused, "409": { description: "The project or the rules changed meanwhile. Nothing was saved." }, "429": { description: "Too many wrong passwords." } } }
   ]);
 }

@@ -303,6 +303,16 @@ In a chat that works in a folder, open the menu of the chat and choose "Files of
 
 This view only reads. It does not follow links and shows nothing outside the folder. Of a file that usually holds keys, such as `.env`, you see the name and not the text. The same goes for a file that the signed rules of the folder close to the AI. Text that looks like a key is hidden. In Pro, "Show hidden files" adds names that start with a dot and files that `.gitignore` names.
 
+### Run your checks yourself
+
+On the page "Changes", an owner presses "Run my checks". In `amc chat`, type `/checks`; outside the chat, run `amc session checks [chat]`. AMC runs the checks of the signed list (`tools.afterEdits.checks` in `.amc/tools.yaml`) one after the other and shows which pass and the end of what they printed, without keys. When one fails, the checks of a later stage are left out, as after an answer. On the page, "Stop the checks" ends them.
+
+Each check runs inside the fence with the folders and closed files of the AI's own shell. The internet stays closed, also where the AI may reach a host. AMC reads the signed list again before every check, so a changed list starts nothing. A folder without a shell in its rules, a list that nobody signed, a command that the rules refuse, a computer without the fence and a program that is not a person at a terminal get a refusal that says why.
+
+When the folder has no checks, the page shows the ones that `amc tools checks suggest` finds. An owner picks some and gives the password; then they stand in the signed list, and AMC also runs them after an answer that changed files. The rules of the folder change with that, so a chat that is open takes no more questions: start a new one.
+
+AMC signs `CHECK_STARTED_BY_PERSON` before a check and `CHECK_RUN_BY_PERSON` with its result. The rows name the person and the check, and hold digests of the command, the rules, the output and the files that the chat changed. The text of the output is not kept. A new list has the row `CHECKS_ADDED_BY_PERSON`.
+
 ### Make a commit of your change
 
 On the page "Changes", an owner who chose Pro presses "Commit…". In `amc chat`, type `/commit`; outside the chat, run `amc session commit [chat]`. AMC lists the open files of the Git folder, with the ones of this chat chosen. You choose the files and write the words. On the page AMC asks for your password, in a terminal for the word `commit`. The commit holds only the chosen files, in your name. What you added to the next commit before stays there. Nothing is sent anywhere.

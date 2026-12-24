@@ -7,6 +7,7 @@ import { ChangesRefused } from "../session/sessionRewindChanges.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { directChatPerson, personalChat } from "../studio/chatDraft.js";
 import { chatChanges, filesToPutBack, forPage, stillWorking } from "../studio/chatChanges.js";
+import { addChecks, folderChecks, runCheck } from "../studio/folderChecks.js";
 import { findFiles, folderFile, folderList } from "../studio/folderFiles.js";
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
@@ -15,6 +16,7 @@ import type { NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { commitChange, commitPlan, type CommitPlace } from "../toolhub/commitChange.js";
 import { GitRefused, SHOWN_ANYWAY } from "../toolhub/fencedGit.js";
 import { openGitChanges } from "../toolhub/gitChanges.js";
+import { CheckRefused } from "../toolhub/personChecks.js";
 import { openInEditor, OpenRefused } from "../toolhub/openInEditor.js";
 import { LONGEST_MESSAGE, NO_COMMIT } from "../toolhub/personCommit.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
@@ -41,6 +43,8 @@ const commit = z.strictObject({
 const files = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, in: z.string().max(4_096).optional(), find: z.string().max(200).optional(), hidden: z.literal("1").optional() });
 const fileText = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, path: z.string().min(1).max(4_096) });
 const opening = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, path: z.string().min(1).max(4_096), line: z.number().int().min(1).max(9_999_999).optional() });
+const checkRun = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, check: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), rules: putBack.shape.head });
+const checksAdded = z.strictObject({ chat: asked.shape.chat, agentId: asked.shape.agentId, ids: z.array(checkRun.shape.check).min(1).max(8), mark: putBack.shape.head, password: putBack.shape.password });
 const STATUS = { UNKNOWN: 404, ANSWER_UNKNOWN: 404, UNREADABLE: 409, CHANGED: 409 } as const;
 
 function question<S extends z.ZodType>(req: IncomingMessage, schema: S): z.output<S> {
@@ -145,9 +149,34 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
       } finally { input.password = ""; busy.delete(context.workspace); }
       return true;
     }
+    if (pathname === "/api/v1/changes/checks" && method === "GET") {
+      ownerOf(context);
+      folderChatOf(req, context, question(req, asked));
+      apiSuccess(res, folderChecks(context.workspace));
+      return true;
+    }
+    if (pathname === "/api/v1/changes/checks" && method === "POST") {
+      const owner = ownerOf(context), input = await ownerInput(req, context, checkRun, "No check was started."), chat = folderChatOf(req, context, input), stop = new AbortController();
+      const left = (): void => stop.abort();
+      res.once("close", left);
+      try {
+        const done = await runCheck(context.workspace, chat, input, owner, stop.signal);
+        if (!stop.signal.aborted && context.revalidateAuthority?.() !== false) apiSuccess(res, done);
+      } finally { res.off("close", left); }
+      return true;
+    }
+    if (pathname === "/api/v1/changes/checks/add" && method === "POST") {
+      const owner = ownerOf(context), input = await ownerInput(req, context, checksAdded, "Nothing was saved.");
+      try {
+        const now = await addChecks(context.workspace, () => folderChatOf(req, context, input), input, owner, () => context.revalidateAuthority?.() !== false);
+        if (now !== null) apiSuccess(res, now);
+      } finally { input.password = ""; }
+      return true;
+    }
     return false;
   } catch (error) {
     answerRefusal(res, error instanceof ChangesRefused ? new StepRefusal(STATUS[error.code], `CHANGES_${error.code}`, error.message)
+      : error instanceof CheckRefused ? new StepRefusal(409, `CHANGES_CHECK_${error.code}`, error.message)
       : error instanceof OpenRefused ? new StepRefusal(409, `CHANGES_OPEN_${error.code}`, error.message)
       : error instanceof GitRefused ? new StepRefusal(409, "CHANGES_NO_COMMIT", error.message)
       : error instanceof NativeTaskServiceError ? new StepRefusal(409, "CHAT_UNREADABLE", "AMC could not check this chat. Open the chat again.") : error);

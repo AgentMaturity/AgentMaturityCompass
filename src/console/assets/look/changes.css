@@ -39,7 +39,7 @@ button.h-entry:hover { background: var(--hover); }
 .h-pick input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ink); }
 .h-pick strong { display: block; font: 500 15px/1.45 var(--mono); overflow-wrap: anywhere; }
 .h-pick label span span { color: var(--ink-2); }
-.h-pick ~ label[for="h-commit-word"] { margin-top: 16px; }
+.h-pick ~ label:is([for="h-commit-word"], [for="h-checks-word"]) { margin-top: 16px; }
 .h-end { display: block; margin-top: 4px; font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .h-files { display: grid; gap: 18px; margin: 22px 0 0; padding: 0; list-style: none; }
@@ -108,6 +108,11 @@ button.h-entry:hover { background: var(--hover); }
 .h-gone h2 { margin: 0 0 6px; font-size: 18px; }
 .h-gone ul { display: grid; gap: 14px; margin: 14px 0 0; padding: 0; list-style: none; }
 .h-gone code { overflow-wrap: anywhere; }
+.h-checks li > p { margin: 0; }
+.h-checks pre { max-height: 40vh; margin: 8px 0 0; padding: 12px 14px; overflow: auto; border-radius: 10px; background: var(--sunk); font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.h-checks summary { min-height: 44px; padding-block: 11px; cursor: pointer; }
+.h-good { color: var(--mark-2); font-weight: 600; }
+.h-bad { color: var(--stop); font-weight: 600; }
 .h-sign { user-select: none; }
 .h-lines .h-text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; padding-inline-end: 16px; tab-size: 4; }
 tr.is-new td, td.is-new { background: color-mix(in srgb, var(--mark-2) 13%, transparent); }

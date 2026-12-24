@@ -22,7 +22,10 @@ AMC asks before a folder brings its own things. When a folder holds instruction 
 
 You go to another folder without looking for its address. "Folders" in your menu says which of your trusted folders run and opens them; for the others it shows the line to type. In a terminal, `amc folders` lists them and `amc folders open 2` starts AMC in the second one.
 
+You can run your checks yourself. On the page "Changes", an owner presses "Run my checks" and sees which pass and what they printed. In `amc chat`, type `/checks`; `amc session checks` does the same outside the chat. The checks are the signed ones of the folder. They run inside the fence and without the internet. When a folder has none, the page shows the ones it finds in the project, and an owner adds them with the password.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.
 freeze-exception: SH-UI - `amc session commit` Make a Git commit of the files a chat changed; you choose the files and the words.
 freeze-exception: SH-UI - `amc folders` List the folders that AMC trusts on this computer, and which of them run.
 freeze-exception: SH-UI - `amc folders open` Start AMC in one of these folders, in this terminal.
+freeze-exception: SH-UI - `amc session checks` Run the checks of this folder inside the fence, and show which pass.

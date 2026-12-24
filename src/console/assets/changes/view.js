@@ -1,4 +1,5 @@
 // How the changes look: who stands behind them, one group for each file, and its lines in one column or in two.
+import { checksView } from "./checks.js";
 import { known, madeUp, nameOf } from "../chat/ais.js";
 import { moment } from "../chat/turns.js";
 import { html } from "../look/html.js";
@@ -91,6 +92,7 @@ function doing({ scope, data, owner, done }) {
     done.left.length > 0 && `AMC could not put back ${done.left.join(", ")}, because it changed at that moment.`}</p>`}
     <div class="h-all">${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
       canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}${
+      !data.working && owner && btn("Run my checks", { act: "h-checks" })}${
       !data.working && owner && html`<span class="pro">${btn("Commit…", { act: "h-commit" })}</span>`}</div>
     ${!data.working && html`<p class="soft h-hint">AMC sends these changes to the AI of this chat as your next question.</p>`}
     ${data.files.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
@@ -117,6 +119,7 @@ function changesPart(state) {
     <div id="h-gone"></div>
     ${data && others(data)}
     ${doing(state)}
+    ${checksView(state.checks)}
     <ol class="h-files">${data?.files.map((file, at) => fileView(file, at, state))}</ol>
     <div id="h-tray"></div>`;
 }
