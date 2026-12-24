@@ -2,6 +2,7 @@
 // what the value can be (src/settings/register.ts). `does` names the acts of the page: "set" for set-choice, "tune" for tune-choice.
 import { html } from "../look/html.js";
 import { btn, seg } from "../look/kit.js";
+import { fontNote } from "../look/letters.js";
 
 /** A value for data-val: the name of the setting and the choice. */
 const NAMED = "=";
@@ -70,7 +71,7 @@ export function row(one, does = "set") {
   const name = nameOf(one.id);
   return html`<li class="s-row${WIDE.includes(one.control.kind) ? " wide" : ""}${one.pro ? " pro" : ""}" id="${name}-row" tabindex="-1">
     <div><h3 id="${name}-title">${one.title}</h3><p id="${name}-help">${one.help}</p>
-      ${[one.careful, one.note].filter(Boolean).map((words) => html`<p class="s-note">${words}</p>`)}
+      ${[one.careful, one.note, one.id === "look.own-letters" && fontNote(one.value)].filter(Boolean).map((words) => html`<p class="s-note">${words}</p>`)}
       <p class="s-from">${from(one, does)}${one.file && html`<span>For everybody here</span>`}
         ${does === "set" && one.takesEffect !== "At once" && html`<span>${one.takesEffect}</span>`}<code class="pro">${one.id}</code></p></div>
     ${field(one, name, does)}</li>`;
