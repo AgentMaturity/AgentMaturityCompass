@@ -167,6 +167,7 @@ export interface RunOptions extends CommandLimitOptions {
   goalRounds?: string;
   /** HL-10: workspace files a goal run must leave unchanged. */
   goalHandsOff?: string[];
+  goalHandsOffTaken?: string[];
   /** SH-ORCH-03: a reviewed plan file to run headless, and the durable run to resume in a resumed session. */
   workflowPlan?: string;
   workflowPlanSha256?: string;

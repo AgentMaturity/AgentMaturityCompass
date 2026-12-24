@@ -61,10 +61,13 @@ const NO_KEYS_IN_FILES = { version: 3, contentGuard: { secrets: "refuse" } } as 
 /** Start a command that runs on, look at it and stop it. The command itself is asked about, and fenced, as bash. */
 export const BACKGROUND_TOOLS: readonly ToolDefinition[] = [{ name: "job_start", actionClass: "WRITE_HIGH" }, ...["job_list", "job_output", "job_kill"].map((name) => ({ name, actionClass: "READ_ONLY" as const }))];
 
-/** The tool list of a new workspace: its files, the tools that list names and search text, and the skills. No shell and nothing that uses the network. */
+/**
+ * The tool list of a new workspace: its files, the tools that list names and search text, the skills, and
+ * `delegate`, which gives an AI helpers only in a chat where a person switched them on. No shell and nothing that uses the network.
+ */
 export function startingToolsConfig(): ToolsConfig {
   const { tools } = defaultToolsConfig();
-  return toolsConfigSchema.parse({ tools: { ...tools, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(), ...searchRows(), SKILLS] } });
+  return toolsConfigSchema.parse({ tools: { ...tools, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(), ...searchRows(), SKILLS, { name: "delegate", actionClass: "READ_ONLY" }] } });
 }
 
 /** The line for commands: in the fence of this computer, changing files only in this folder, without the internet and, on a Mac, without the rest of the home folder. */

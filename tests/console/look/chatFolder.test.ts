@@ -33,6 +33,9 @@ test("simple settings name agents only when there is a choice and explain the ac
   const sheet = String(folderOptions({ ...view, task: null }));
   expect(sheet).toContain("Maximum steps");
   expect(sheet).toMatch(/class="pro"[\s\S]+Check the work with/);
+  expect(sheet).not.toContain("helpers");
+  expect(String(folderOptions({ ...view, task: null, tune: { "chat.helpers": true } }))).toContain("Send out helpers that read");
+  expect(String(folderOptions({ ...view, task: { settings: { "chat.helpers": true } } }))).toContain("Send out helpers that read");
   const preview = String(fileReview({ ...view, typed: "Hi", files: [{ name: "a.txt", text: "Notes", bytes: 5 }] }));
   expect(preview).toContain('id="nativeTaskSubmittedText"');
   expect(preview).toMatch(/class="pro" id="nativeTaskDraftBytes"/);

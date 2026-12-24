@@ -4,7 +4,7 @@ import { readEventPayload } from "../session/eventPayload.js";
 import { deniedToolNamesForScope, intersectDelegationScopes, parseDelegationScope } from "./delegationScope.js";
 import { parseSubagentStopConditions } from "./subagentStopConditions.js";
 import { ApprovalSeam, type ApprovalSeamInit } from "../approvals/seam/approvalSeam.js";
-import { gateToolCallsOnApproval, type ToolApprovalGateOptions } from "./approvalGate.js";
+import { gateToolCallsOnApproval, type ToolApprovalGateOptions, type ToolApprovalSeam } from "./approvalGate.js";
 import type { ApprovalMode } from "../approvals/approvalModes.js";
 import { DEFAULT_AGENT_LOOP_CONFIG, NO_HOOKS, type AgentLoopConfig, type LoopHookControl, type LoopHooks } from "./loopTypes.js";
 import type { ActionClass } from "../types.js";
@@ -17,11 +17,13 @@ import type { VerifyOnStopSetting } from "./turnVerification.js";
 import { readAgentRunSummary } from "./runReport.js";
 import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import type { LoopLlm, LoopRoute } from "./stepRunner.js";
-import type { SubagentRunContext, SubagentRunResult, SubagentRunner } from "./subagentSpawn.js";
+import { NOT_STARTED, type SubagentRunContext, type SubagentRunResult, type SubagentRunner } from "./subagentSpawn.js";
 import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { issueChildLease } from "../leases/delegatedLease.js";
 import type { AgentDefinition } from "./agentDefinitions.js";
 import { childDefinitionLimits } from "./subagentDefinitionLimits.js";
+import type { HelpersThatAsk } from "./helperQuestions.js";
+import { cleanLabel } from "../utils/untrustedFence.js";
 import { admitNativeUpdate } from "../lifecycle/admitNativeUpdate.js";
 import type { AgentVersionManifest } from "../lifecycle/versionManifest.js";
 
@@ -91,10 +93,14 @@ export interface DriverRunnerInit {
   readonly parentUpdate?: { readonly sessionId: string; readonly manifest: () => AgentVersionManifest };
   /** The same signed tool-policy pin the parent's seam enforces. */
   readonly expectedToolsDigest?: string;
+  /** The fixed tool list of the parent's chat, under that same pin: a child has no tool that its chat lacks. */
+  readonly toolNames?: readonly string[];
   /** Same per-turn ceilings as the parent; no independent child defaults. */
   readonly config?: Partial<AgentLoopConfig>;
   /** Existing policy and answerers, rebound to each actual child session. */
   readonly approvalGate?: ToolApprovalGateOptions & Pick<ApprovalSeamInit, "answerers" | "onRaised" | "initiator">;
+  /** Only in a chat with a person: who hears the questions of the children, and which one may change files. */
+  readonly asks?: HelpersThatAsk;
   /** The parent's approval mode (SH-SANDBOX-04): every child toolset is composed under it, so `plan` runs nothing in a child either. */
   readonly approvalMode?: ApprovalMode;
   /**
@@ -258,6 +264,7 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
   // widen an already composed run's gate, limits or descendant scope.
   const config = init.config === undefined ? undefined : { ...init.config };
   const expectedToolsDigest = init.expectedToolsDigest;
+  const toolNames = init.toolNames === undefined ? undefined : [...init.toolNames];
   const gate = init.approvalGate === undefined ? undefined : { ...init.approvalGate,
     ...(init.approvalGate.toolNames === undefined ? {} : { toolNames: [...init.approvalGate.toolNames] }),
     ...(init.approvalGate.answerers === undefined ? {} : { answerers: [...init.approvalGate.answerers] }) };
@@ -287,7 +294,7 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
     catch (error) { return { ok: false, text: "", reason: `child stop conditions: ${error instanceof Error ? error.message : String(error)}` }; }
     // HP-25: a definition's model must be the parent's, and its permission mode equal or stricter, composed on the parent's gate.
     const limits = childDefinitionLimits(ctx.agentDefinition, { model: init.route.model, approvalMode: init.approvalMode, gate });
-    if (!limits.ok) return { ok: false, text: "", reason: limits.reason };
+    if (!limits.ok) return { ok: false, text: "", reason: `${NOT_STARTED}${limits.reason}` };
     const childGate = limits.gate, childMode = limits.approvalMode;
     const session = redactingSessionFor(new SessionService(init.workspace)); // P2-02: opt-in redaction before commit
     let toolset: ReturnType<typeof agentToolset> | undefined;
@@ -414,6 +421,7 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
               ...(ctx.getGoal === undefined ? {} : { getGoal: ctx.getGoal }),
               parentShell: init.parentShell ?? null, commandLimits: init.commandLimits,
               ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
+              ...(toolNames === undefined ? {} : { toolNames }),
               ...(childMode === undefined ? {} : { approvalMode: childMode }),
               ...(ctx.agentDefinition?.skills === undefined ? {} : { skillAllow: ctx.agentDefinition.skills }),
               ...(childLease === undefined ? {} : { leaseToken: childLease }),
@@ -436,13 +444,21 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
             if (scope !== undefined) childTools.registry.restrict({ deny: new Set(deniedToolNamesForScope(childTools.registry, scope)) });
             // Allow intersects and fails closed: a tool mounted later is hidden too unless the definition names it.
             if (ctx.agentDefinition?.tools !== undefined) childTools.registry.restrict({ allow: new Set(ctx.agentDefinition.tools) });
-            const approval = childGate === undefined ? undefined : new ApprovalSeam({ session, workspace: init.workspace,
+            const helper = cleanLabel(ctx.identity.runAs).slice(0, 80);
+            const seam = childGate === undefined ? undefined : new ApprovalSeam({ session, workspace: init.workspace,
               agentId: ctx.toolsetAgentId,
               ...(childGate.answerers === undefined ? {} : { answerers: childGate.answerers }),
-              ...(childGate.onRaised === undefined ? {} : { onRaised: childGate.onRaised }),
+              onRaised: event => { init.asks?.asked(ctx, event); childGate.onRaised?.({ ...event, helper }); },
               ...(childGate.initiator === undefined ? {} : { initiator: childGate.initiator }),
               ...(childGate.refuses === undefined ? {} : { refuses: childGate.refuses }) });
-            return approval === undefined || childGate === undefined ? childTools.seam : gateToolCallsOnApproval(childTools.seam, approval, childGate);
+            // The question names who asks. The name comes from an AI, so it stands there as a label. A yes for the whole chat is for the chat's own
+            // steps: a helper asks each time.
+            const approval: ToolApprovalSeam | undefined = seam && { request: async ({ mayStand: _chatOnly, ...ask }) => {
+              try { return await seam.request({ ...ask, question: `Asked by the helper "${helper}". ${ask.question}` }); }
+              finally { init.asks?.answered(ctx, ask.toolCallId); }
+            } };
+            const gated = approval === undefined || childGate === undefined ? childTools.seam : gateToolCallsOnApproval(childTools.seam, approval, childGate);
+            return init.asks?.tools(ctx, childTools.seam, gated) ?? gated;
           },
           cleanup: () => toolset?.shutdown() ?? Promise.resolve(true),
           hasOwnedWork: () => toolset?.hasOwnedWork() ?? false,

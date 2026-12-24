@@ -39,6 +39,8 @@ import { proxyProblem } from "../studio/firmProxy.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
+import { presetChoices } from "../presets/agentPresets.js";
+import { goalParts } from "./nativeChatGoal.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, type ChatRoute } from "./nativeChatRoute.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
@@ -142,7 +144,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const explicitApproval = { tools: options.approveTools, risk: options.approveRisk };
   try {
     profile = resolveNativeChatProfile(options, trust.presetsDigest);
-    options = { ...options, ...profile.effectiveOptions };
+    options = { ...options, ...profile.effectiveOptions, ...presetChoices(options, profile.presetSnapshot) };
     validation = resolveNativeValidationSelection(options);
   } catch (error) {
     io.error(error instanceof Error ? error.message : "AMC could not set up this chat. Type amc chat --help."); io.fail(); return;
@@ -257,10 +259,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // `display.stdin` is written to the child's stdin and closed (the turn prompt: `run -` reads it, so the entered text
   // is never an argv word and a bare "-" is a prompt, not a flag); without it the child's stdin is closed from the start.
   const execute = (args: readonly string[], display: ChatProgramDisplay = {}): Promise<{ code: number | null; stdout: string; truncated: boolean; cancelRequested: boolean; vaultLocked: boolean }> => new Promise(resolveResult => {
-    let vaultLocked = false;
-    let stdout = "";
-    let truncated = false;
-    let cancelRequested = false;
+    let vaultLocked = false, stdout = "", truncated = false, cancelRequested = false;
     const interactiveApprovals = display.interactiveApprovals === true;
     const stream = display.stream === true;
     let running: ChildProcess;
@@ -505,6 +504,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const commandView: ChatCommandView = { workspace: cwd, agentId: guide.agentId,
       get provider() { return route.provider; }, get tools() { return route.tools; }, get model() { return route.model; }, get sessionId() { return sessionId ?? forkFrom; }, get copyWaits() { return forkFrom !== null; }, get summary() { return previousSummary; },
       say, log: io.log, error: io.error, question, switches: routeArgs, change,
+      ...goalParts({ workspace: cwd, validation, verifyOnStop: options.verifyOnStop, current: () => { assertNativeChatProfileCurrent(profile); }, asks: () => asksHere(), switches: () => [...routeArgs(), ...nativeExtensionRunArgv(extensions)], execute }),
       amc: async (words, input) => {
         if (child !== null) throw new Error("This has to wait until the answer is there.");
         if (!plain) chatDisplay.busy("Working");

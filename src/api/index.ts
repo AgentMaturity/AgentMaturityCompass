@@ -75,6 +75,10 @@ import { handleFoldersRoute } from './foldersRouter.js';
 import { handleHooksRoute } from '../extensions/hooksRouter.js';
 import { handleAddonsRoute } from './pluginAddons.js';
 import { handleBringRoute } from './bringRouter.js';
+import { handleHelperKindsRoute } from './helperKindsRouter.js';
+import { handleOtherProgramsRoute } from './otherProgramsRouter.js';
+import { handleSetupsRoute } from './setupsRouter.js';
+import { handleSchedulesRoute } from './schedulesRouter.js';
 import { handleProgramPassRoute } from './programPassRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
@@ -201,6 +205,26 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleSkillsRoute
   },
   {
+    id: 'helper-kinds', description: "The kinds of helper of this folder: which there are, a new or changed one, off and on again (docs/HELPERS.md)",
+    prefixes: ['/api/v1/helper-kinds'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleHelperKindsRoute
+  },
+  {
+    id: 'other-programs', description: 'The other AI programs of this computer that may get one task: the list, a look at one, the signature under it, and one less (docs/HELPERS.md)',
+    prefixes: ['/api/v1/other-programs'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleOtherProgramsRoute
+  },
+  {
+    id: 'setups', description: 'Whole set-ups for chats under one name: the list, a look at a new or changed one, the signature under it, and one less (docs/HELPERS.md)',
+    prefixes: ['/api/v1/setups'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleSetupsRoute
+  },
+  {
+    id: 'schedules', description: 'The plans that ask an AI at set times: the list with its answers, a new or changed plan, and pause, go on, start now and remove (docs/HELPERS.md)',
+    prefixes: ['/api/v1/schedules'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleSchedulesRoute
+  },
+  {
     id: 'changes', description: "What a chat changed in the files of this folder, for the person of the chat, and putting them back for an owner (docs/AGENT_LOOP_CONTINUITY.md)",
     prefixes: ['/api/v1/changes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleChangesRoute
@@ -211,39 +235,23 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleFoldersRoute
   },
   {
-    id: 'hooks',
-    description: "The hooks of this folder: what runs and when, the programs, the owner's trust in exactly this version, and a try (docs/NATIVE_HOOKS.md)",
-    prefixes: ['/api/v1/hooks'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'hooks', description: "The hooks of this folder: what runs and when, the programs, the owner's trust in exactly this version, and a try (docs/NATIVE_HOOKS.md)",
+    prefixes: ['/api/v1/hooks'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleHooksRoute
   },
   {
-    id: 'addons',
-    description: "The add-ons an owner looks after: which plugins of Claude Code are here, one from an address, off, on and away (docs/PLUGINS.md)",
-    prefixes: ['/api/v1/addons'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'addons', description: "The add-ons an owner looks after: which plugins of Claude Code are here, one from an address, off, on and away (docs/PLUGINS.md)",
+    prefixes: ['/api/v1/addons'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleAddonsRoute
   },
   {
-    id: 'bring',
-    description: 'Bringing things over from Claude Code and Codex on this computer: what is there, what a copy would bring, the copy, and taking it back (docs/NATIVE_SKILLS.md)',
-    prefixes: ['/api/v1/bring'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'bring', description: 'Bringing things over from Claude Code and Codex on this computer: what is there, what a copy would bring, the copy, and taking it back (docs/NATIVE_SKILLS.md)',
+    prefixes: ['/api/v1/bring'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleBringRoute
   },
   {
-    id: 'program-passes',
-    description: 'Passes with which a program of the owner can only read: the list, a new one, and the end of one (docs/PROGRAM_PASS.md)',
-    prefixes: ['/api/v1/program-passes'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'program-passes', description: 'Passes with which a program of the owner can only read: the list, a new one, and the end of one (docs/PROGRAM_PASS.md)',
+    prefixes: ['/api/v1/program-passes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleProgramPassRoute
   },
   {

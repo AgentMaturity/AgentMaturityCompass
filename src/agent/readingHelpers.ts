@@ -1,0 +1,85 @@
+/**
+ * Helpers in a chat with a folder. The AI of the chat may hand a task to other AIs that read and search in the folder,
+ * several at once. A person switches them on for the chat (`chat.helpers`).
+ *
+ * A helper works under the chat: the same AI, key, words and limits, and the same fixed list of tools. It gets only the
+ * ones that read, unless the person chose "Do what this chat may do" (`chat.helpers.may`). Its questions are the ones of
+ * the chat, and the chat shows them under its name. It has a signed record of its own. What it says comes back to the AI
+ * as data.
+ */
+import type { HelperLimits } from "../settings/chat/helpers.js";
+import type { AgentDefinition } from "./agentDefinitions.js";
+import type { AgentSessionInit } from "./agentSession.js";
+import type { ToolApprovalGateOptions } from "./approvalGate.js";
+import type { SteeringOwner } from "./steering.js";
+import { helpersThatAsk, type WaitsForPerson } from "./helperQuestions.js";
+import { rootIdentity } from "./delegationIdentity.js";
+import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
+import { createDriverRunner } from "./subagentRunner.js";
+import { NOT_STARTED, type RunningDelegations, type SubagentRunner } from "./subagentSpawn.js";
+import { EMPTY_TOOL_SEAM } from "./toolSeam.js";
+
+export interface ReadingHelpers extends HelperLimits {
+  /** The rules of the workspace can change while a chat is open. Asked before each helper starts. */
+  readonly refusal: () => string | null;
+  /** The kinds of helper of the folder (agentDefinitionWriter.ts). The AI may name one, and that only takes rights away. */
+  readonly definitions?: ReadonlyMap<string, AgentDefinition>;
+}
+
+const DELEGATE = NATIVE_DELEGATION_CAPABILITIES.filter(({ name }) => name === "delegate");
+
+export interface ChatWithHelpers<S> {
+  /** The same chat, whose AI may also ask helpers. */
+  readonly init: S;
+  /** Ends one helper; the others and the answer go on. The record of the chat says who did it. */
+  stop(helperId: string, by: SteeringOwner): "stopped" | "finished";
+}
+
+/** `approval` is what the chat asks a person about. `waits` hears when a helper waits for one. */
+export function withReadingHelpers<S extends AgentSessionInit & { readonly sessionId: string }>(init: S, helpers: ReadingHelpers,
+  approval: ToolApprovalGateOptions | undefined, initiator: string, waits: WaitsForPerson): ChatWithHelpers<S> {
+  const running: RunningDelegations = new Map(), asks = helpersThatAsk(waits);
+  let chatSession: Parameters<NonNullable<AgentSessionInit["bindTools"]>>[0]["session"] | undefined;
+  let composed: Parameters<NonNullable<AgentSessionInit["onComposed"]>>[0] | undefined;
+  const stop: ChatWithHelpers<S>["stop"] = (helperId, by) => {
+    const end = running.get(helperId);
+    if (end === undefined) return "finished";
+    // First the record. If it cannot be written, nothing is stopped and the person hears it.
+    chatSession!.recordProjectedEvidence({ eventType: "audit", payload: "", meta: {
+      kind: "delegation/stopped-by-person", version: 1, childSessionId: helperId, surface: by.surface, principalRef: by.principalRef } });
+    end();
+    return "stopped";
+  };
+  return { stop, init: { ...init,
+    additionalCapabilities: [...(init.additionalCapabilities ?? []), ...DELEGATE],
+    chosenBesideList: [...(init.chosenBesideList ?? []), ...DELEGATE.map(({ name }) => name)],
+    onComposed: parts => { composed = parts; init.onComposed?.(parts); },
+    bindTools: context => {
+      const { session, toolset } = context;
+      chatSession = session;
+      if (toolset !== null) {
+        // The prompt and the control of the chat are ready only after its tools, so the runner is made at the first task.
+        let runner: SubagentRunner | undefined;
+        const { systemPrompt: _persona, ...chat } = init;
+        const run: SubagentRunner = child => {
+          const refused = composed === undefined ? "The chat is not ready to ask a helper." : helpers.refusal();
+          if (composed === undefined || refused !== null) return Promise.resolve({ ok: false, text: "", reason: `${NOT_STARTED}${refused!}` });
+          runner ??= createDriverRunner({ workspace: chat.workspace, makeLlm: chat.makeLlm, route: chat.route,
+            systemPrompt: composed.systemPrompt, hookControl: composed.hooks,
+            harnessVersion: chat.harnessVersion, compositionDigest: chat.compositionDigest, policyDigest: chat.policyDigest,
+            ...(chat.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: chat.expectedToolsDigest }),
+            ...(chat.toolNames === undefined ? {} : { toolNames: chat.toolNames }),
+            ...(chat.composedApproval === undefined ? {} : { approvalMode: chat.composedApproval.mode }),
+            ...(approval === undefined ? {} : { approvalGate: { ...approval, initiator } }), asks,
+            ...(chat.leaseToken === undefined ? {} : { leaseToken: chat.leaseToken }),
+            parentShell: toolset.readiness.shell, commandLimits: chat.commandLimits,
+            config: { ...(chat.maxSteps === undefined ? {} : { maxStepsPerTurn: chat.maxSteps }) } });
+          return runner(child).finally(() => asks.ended(child));
+        };
+        toolset.grantSubagents({ identity: rootIdentity(chat.agentId), session,
+          runner: Object.assign(run, { hookControl: "inherited" as const }),
+          ...(helpers.may === "chat" ? {} : { delegationScope: ["READ_ONLY"] }), maxDepth: 1, maxActiveChildren: helpers.atOnce, running, ...(helpers.definitions === undefined ? {} : { definitions: helpers.definitions }), stopConditions: [`timeout-ms:${helpers.minutes * 60_000}`] });
+      }
+      return init.bindTools?.(context) ?? toolset?.seam ?? EMPTY_TOOL_SEAM;
+    } } };
+}

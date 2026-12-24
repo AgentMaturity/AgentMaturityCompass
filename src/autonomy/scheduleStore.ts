@@ -7,6 +7,7 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js
 import { signFileWithAuditor } from "../org/orgSigner.js";
 import { nativeTaskText } from "../utils/nativeTaskText.js";
 import { STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
+import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { parseDelegationScope } from "../agent/delegationScope.js";
 import { getMode } from "../mode/mode.js";
 import { assertOrgPairsCurrent, captureOrgPairs, orgPairBytes, prepareOrgPairsAsync, OrgPairsPublicationError } from "../org/preparedOrgPairs.js";
@@ -14,7 +15,7 @@ import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { loadCompleteSessionEventHistory } from "../session/sessionEventHistory.js";
 import { assertSessionOwnerAvailable, readSessionWriter } from "../session/sessionOwnership.js";
 import { MAX_GOAL_ROUNDS } from "./goalRounds.js";
-import { calendarScheduleSchema, nextCalendarOccurrence } from "./scheduleCalendar.js";
+import { calendarIsCurrent, calendarScheduleSchema, nextCalendarOccurrence } from "./scheduleCalendar.js";
 
 /**
  * Durable schedules (plan P6.1d).
@@ -51,7 +52,7 @@ type Runner = "foreground" | "timer" | "event";
 const dispatchSchema = z.strictObject({
   kind: z.enum(["timer", "event"]), ownerUserId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   provider: z.enum(STUDIO_NATIVE_PROVIDERS), model: z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f*]+$/).optional(),
-  maxTokens: z.number().int().positive().max(1024), maxRuns: z.number().int().positive().max(32),
+  maxTokens: z.number().int().positive().max(CHAT_MAX_TOKENS), maxRuns: z.number().int().positive().max(32),
   expiresTs: z.number().int().positive().safe(),
   followUp: z.strictObject({
     afterMs: z.number().int().min(60_000).max(12 * 3600_000),
@@ -89,9 +90,9 @@ const scheduleSchema = z.object({
 }).strict().refine(schedule => (schedule.everyMs === undefined) !== (schedule.calendar === undefined),
   "exactly one of everyMs or calendar is required").refine(schedule => schedule.scope === undefined || parseDelegationScope(schedule.scope).ok,
   "scope must name a nonempty set of valid action classes").refine(s => !s.dispatch ||
-    (s.maxRounds === 1 && !s.scope && !s.objective && s.everyMs !== undefined && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.id)
+    (s.maxRounds === 1 && !s.scope && !s.objective && (s.everyMs !== undefined || (s.dispatch.kind === "timer" && !s.dispatch.followUp)) && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.id)
       && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(s.runAs) && s.goal.trim() && nativeTaskText.safeParse(s.goal).success),
-    "Studio workflows require a plain task and agent ID, one text turn, an interval and no tools or file objective.");
+    "Studio workflows require a plain task and agent ID, one text turn, an interval or a timer's calendar, and no tools or file objective.");
 
 const schedulesSchema = z.array(scheduleSchema).max(256).refine(
   schedules => new Set(schedules.map(schedule => schedule.id)).size === schedules.length,
@@ -263,11 +264,15 @@ export function currentScheduleClaim(workspace: string, scheduleId: string, clai
   return { schedule, digest: read.digest };
 }
 
+/** Why a plan with times waits. Asked per plan: one old plan must not stop the others or the reading of the file. */
+export const TIMES_CHANGED = "AMC was updated since you signed this plan. Look at the times and sign it again.";
+
 function calendarClockExceeded(schedule: Schedule, now: number): boolean {
   return schedule.calendar !== undefined && !Number.isFinite(new Date(now).getTime());
 }
 
 function nextDue(schedule: Schedule, lastClaimedTs: number | null): number | null {
+  if (!calendarIsCurrent(schedule.calendar)) return null;
   if (schedule.calendar !== undefined) return nextCalendarOccurrence(schedule.calendar,
     lastClaimedTs ?? Date.parse(schedule.calendar.startAt) - 1);
   const next = lastClaimedTs === null ? 0 : lastClaimedTs + schedule.everyMs!;
@@ -302,13 +307,14 @@ export type ClaimResult =
  *
  * The cadence advances HERE — see the module note. Two processes polling the
  * same workspace must not both run one schedule, so a claim while another is in
- * flight is refused rather than queued.
+ * flight is refused rather than queued. `early` is an owner's "Start now": it
+ * skips the wait for the time and nothing else.
  */
-export function claimDueRun(workspace: string, scheduleId: string, now: number, expectedDigest?: string, runner: Runner = "foreground"): ClaimResult {
+export function claimDueRun(workspace: string, scheduleId: string, now: number, expectedDigest?: string, runner: Runner = "foreground", early = false): ClaimResult {
   assertClock(now);
   try {
     assertScheduleOwner(workspace);
-    return withStoreLock(workspace, () => claimLocked(workspace, scheduleId, now, expectedDigest, runner));
+    return withStoreLock(workspace, () => claimLocked(workspace, scheduleId, now, expectedDigest, runner, early));
   }
   catch (error) {
     if (error instanceof ScheduleStoreBusyError) return { ok: false, reason: error.message };
@@ -318,7 +324,7 @@ export function claimDueRun(workspace: string, scheduleId: string, now: number, 
   }
 }
 
-function claimLocked(workspace: string, scheduleId: string, now: number, expectedDigest: string | undefined, runner: Runner): ClaimResult {
+function claimLocked(workspace: string, scheduleId: string, now: number, expectedDigest: string | undefined, runner: Runner, early: boolean): ClaimResult {
   const read = readSchedules(workspace);
   if (!read.ok) return { ok: false, reason: read.reason };
   if (expectedDigest !== undefined && read.digest !== expectedDigest) return { ok: false, reason: "Signed schedules changed since admission; review the new configuration and restart explicitly." };
@@ -327,6 +333,7 @@ function claimLocked(workspace: string, scheduleId: string, now: number, expecte
   if ((schedule.dispatch?.kind ?? "foreground") !== runner || (schedule.dispatch && (!expectedDigest || now >= schedule.dispatch.expiresTs)))
     return { ok: false, reason: "Only the approved runner can claim this unexpired schedule." };
   if (!schedule.enabled) return { ok: false, reason: `schedule ${scheduleId} is disabled` };
+  if (!calendarIsCurrent(schedule.calendar)) return { ok: false, reason: TIMES_CHANGED };
   if (calendarClockExceeded(schedule, now)) return { ok: false, reason: "Calendar clock range exceeds representable dates; no claim was created." };
   if (schedule.everyMs !== undefined && !Number.isSafeInteger(now + schedule.everyMs)) return { ok: false, reason: "Schedule cadence exceeds the representable clock range; no claim was created." };
 
@@ -345,7 +352,7 @@ function claimLocked(workspace: string, scheduleId: string, now: number, expecte
     return { ok: false, reason: `schedule ${scheduleId} stopped after ${entry.consecutiveExhausted} consecutive exhausted occurrences; explicit operator reset required` };
   }
   const next = nextDue(schedule, entry.lastClaimedTs);
-  if (next === null || now < next) {
+  if (!early && (next === null || now < next)) {
     return { ok: false, reason: `schedule ${scheduleId} is not due${next === null ? "; no remaining occurrence" : ` until ${next}`}` };
   }
 
@@ -495,6 +502,8 @@ export type ScheduleChange =
 
 function updatedScheduleConfiguration(schedules: Schedule[], change: ScheduleChange, incoming: Schedule | undefined, id: string): Schedule[] {
     const index = schedules.findIndex(schedule => schedule.id === id);
+    // Nobody signs times today under a table this AMC does not use.
+    if (!calendarIsCurrent(incoming?.calendar)) throw new Error("calendar tzdbVersion must match the running Node timezone database; unsupported provenance is refused");
     if (change.kind === "put") {
       if (index < 0) schedules.push(incoming!); else schedules[index] = incoming!;
     } else {
@@ -544,7 +553,7 @@ export function scheduleStatus(workspace: string, now: number) {
       const nextDueTs = nextDue(schedule, entry.lastClaimedTs);
       const clockRangeExceeded = calendarClockExceeded(schedule, now) || (schedule.everyMs !== undefined && entry.lastClaimedTs !== null
         && !Number.isSafeInteger(entry.lastClaimedTs + schedule.everyMs));
-      return { ...schedule, ...entry, nextDueTs,
+      return { ...schedule, ...entry, nextDueTs, timesChanged: !calendarIsCurrent(schedule.calendar),
         clockRangeExceeded,
         due: !schedule.dispatch && !clockRangeExceeded && schedule.enabled && entry.inFlightSince === null && entry.consecutiveFailures < MAX_CONSECUTIVE_FAILURES
           && entry.consecutiveExhausted < schedule.maxConsecutiveExhausted && nextDueTs !== null && now >= nextDueTs };

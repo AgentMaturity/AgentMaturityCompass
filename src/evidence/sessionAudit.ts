@@ -14,6 +14,7 @@ import type { ToolHubService } from "../toolhub/toolhubServer.js";
 import { AI_REVIEW_TOOL, aiReviewFor } from "../residency/aiReview.js";
 import { studioRule } from "../approvals/approvalEligibility.js";
 import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
+import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArguments.js";
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
@@ -356,7 +357,19 @@ function recordedCall(workspace: string, request: ApprovalRequestRecord, events 
   const calledAs = (id: string): EvidenceEvent | undefined =>
     events.find((row) => row.session_id === asked.session_id && row.event_type === "tool/call" && meta(row).toolCallId === id);
   const call = callNumbers(request, asked).map(calledAs).find((row) => row !== undefined);
-  return call === undefined ? null : readCall(workspace, request, asked, call);
+  if (call !== undefined) return readCall(workspace, request, asked, call);
+  const callId = meta(asked).toolCallId, started = events.find((row) => row.session_id === asked.session_id && startsCheck(row) && meta(row).callId === callId);
+  return started === undefined ? null : checkOfFolder(workspace, started);
+}
+
+const startsCheck = (row: EvidenceEvent): boolean => row.event_type === "audit" && row.meta_json.includes('"check-start"') && meta(row).phase === "check-start";
+
+/** A check of this folder that AMC starts itself after changes. No AI called it, so its command comes from the signed list, and only while it is the recorded one. */
+function checkOfFolder(workspace: string, started: EvidenceEvent): RecordedCall | null {
+  const { checkId, argumentsSha256 } = meta(started);
+  const check = loadVerifiedToolsConfigSnapshot(workspace).config?.tools.afterEdits?.checks.find(({ id }) => id === checkId);
+  const rawArguments = check && JSON.stringify({ command: check.command, timeoutMs: check.timeoutMs ?? 120_000 });
+  return rawArguments && sha256Hex(rawArguments) === argumentsSha256 ? { toolName: "bash", rawArguments } : null;
 }
 
 type RecordedCall = { toolName: string; rawArguments: string; adjusted?: Coercions; backgroundMs?: number };
@@ -372,9 +385,10 @@ export interface AskedCall { readonly sessionId: string; readonly call: { toolNa
 
 /** The calls behind many questions, from one reading of the chats. */
 export function askedCalls(workspace: string): (request: ApprovalRequestRecord) => AskedCall | null {
-  const asked = new Map<string, EvidenceEvent>(), steps = new Map<string, EvidenceEvent>();
+  const asked = new Map<string, EvidenceEvent>(), steps = new Map<string, EvidenceEvent>(), checks = new Map<string, EvidenceEvent>();
   const key = (type: string, sessionId: string, callId: unknown): string => JSON.stringify([type, sessionId, callId]);
   for (const row of loadCompleteSessionEventHistory({ workspace }).events) {
+    if (startsCheck(row)) checks.set(key("check", row.session_id, meta(row).callId), row);
     const type = row.event_type, facts = type === "approval/request" || type === "tool/call" || type === "tool/result" ? meta(row) : null;
     if (facts === null) continue;
     const [map, at] = type === "approval/request" ? [asked, String(facts.approvalId)] as const : [steps, key(type, row.session_id, facts.toolCallId)] as const;
@@ -385,7 +399,8 @@ export function askedCalls(workspace: string): (request: ApprovalRequestRecord) 
     if (row === undefined) return null;
     const found = (type: string): EvidenceEvent | undefined => callNumbers(request, row).map((id) => steps.get(key(type, row.session_id, id))).find((one) => one !== undefined);
     const step = found("tool/call"), end = found("tool/result");
-    const call = step === undefined ? null : readCall(workspace, request, row, step);
+    const check = checks.get(key("check", row.session_id, meta(row).toolCallId));
+    const call = step !== undefined ? readCall(workspace, request, row, step) : check === undefined ? null : checkOfFolder(workspace, check);
     return { sessionId: row.session_id, call: call === null || "unavailable" in call ? null : call, outcome: end === undefined ? null : text(meta(end).outcome), endedTs: end?.ts ?? null };
   };
 }

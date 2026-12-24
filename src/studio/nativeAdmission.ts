@@ -79,6 +79,11 @@ export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
     || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
     || pathname === "/api/v1/hooks" || pathname.startsWith("/api/v1/hooks/") || pathname === "/api/v1/addons" || pathname.startsWith("/api/v1/addons/")
+    || pathname === "/api/v1/setups" || pathname === "/api/v1/setups/remove"
+    || pathname === "/api/v1/other-programs" || pathname === "/api/v1/other-programs/remove"
+    || pathname === "/api/v1/helper-kinds" || pathname === "/api/v1/helper-kinds/switch" || pathname === "/api/v1/helper-kinds/claude-code"
+    || /^\/api\/v1\/agents\/[^/]+\/(?:details|tests-plan|score-limits)$/.test(pathname) || pathname === "/api/v1/schedules" || pathname === "/api/v1/schedules/step"
+    || pathname === "/api/v1/schedules/all"
     || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/")
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
     || pathname === "/api/v1/policy/signatures";

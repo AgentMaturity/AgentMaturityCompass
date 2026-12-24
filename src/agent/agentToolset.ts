@@ -115,6 +115,8 @@ export interface AgentToolsetOptions {
   readonly journalAllCalls?: true;
   /** Reviewed implementations mounted by this caller after composition; never inferred from arbitrary policy names. */
   readonly additionalCapabilities?: readonly NativeToolCapability[];
+  /** Tools that a person chose for this chat beside its fixed list. Each one must also stand in additionalCapabilities. */
+  readonly chosenBesideList?: readonly string[];
   /** `code` collapses every direct call onto `run_code`. */
   readonly mode?: "native" | "code";
   /** Values scrubbed from tool output, e.g. a live lease. */
@@ -294,8 +296,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   ], ...(options.unconfinedShell === undefined ? {} : { unconfinedShell: options.unconfinedShell }),
   ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }) });
   const registry = new ToolRegistry();
-  // Keep this restriction for the registry's lifetime. Late registrations must obey it too.
-  if (toolNames) registry.restrict({ allow: new Set(toolNames) });
+  if (toolNames) registry.restrict({ allow: new Set([...toolNames, ...(options.chosenBesideList ?? []).filter(name => (options.additionalCapabilities ?? []).some(one => one.name === name))]) }); // for the registry's lifetime: late registrations must obey it too
   let pipeline!: ToolPipeline;
   const background = composeNativeBackground({ workspace, sessionId: () => options.sessionId,
     pipeline: () => pipeline, confinedShell: () => readiness.shell.decision === "confined",

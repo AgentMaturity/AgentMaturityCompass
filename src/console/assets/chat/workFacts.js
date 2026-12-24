@@ -21,8 +21,8 @@ export const toolWords = {
   terminal_resize: ["resize a terminal", "Resized a terminal"], terminal_close: ["close a terminal", "Closed a terminal"],
   acp_delegate: ["ask another program", "Asked another program"],
   acp_delegate_permission: ["ask for permission", "Asked for permission"],
-  delegate: ["ask another agent", "Asked another agent"], workflow: ["start a workflow", "Started a workflow"],
-  delegate_continue: ["continue with another agent", "Continued with another agent"]
+  delegate: ["ask a helper", "Asked a helper"], workflow: ["start a workflow", "Started a workflow"],
+  delegate_continue: ["go on with a helper", "Went on with a helper"]
 };
 
 export function callTitle(agent, tool) {

@@ -87,18 +87,23 @@ export function setupProblem(view) {
 export const folderRule = "Normally the AI can read and list files without asking, but it asks before changes. "
   + "A small change needs one yes, and your yes counts. Deleting and moving files need two other people unless House rules allow one. Who has to say yes to a command stands in ";
 
-function permissions({ scope, limits, shell }, folder, task, settings) {
+/** What a set-up says in the place of the usual rule. */
+const ASKING = { untrusted: "This set-up asks you before every step.", plan: "This set-up only reads and plans. It changes nothing." };
+
+function permissions({ scope, limits, shell }, folder, task, settings, tune, setup) {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
-  const names = new Set(scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name)).map(t => t.name));
+  const names = new Set(scope.tools.filter(t => (task ?? setup)?.toolNames?.includes(t.name) ?? true).map(t => t.name));
   const actions = [
     ["Read files", ["fs.read"]], ["List or find files", ["ls", "glob", "grep"]],
     ["Write files", ["fs.write"]], ["Change files", ["fs.edit", "apply_patch"]], ["Run commands", ["bash"]],
     ["Use the web", ["web_fetch", "web_search"]]
   ].filter(([, tools]) => tools.some(t => names.has(t)));
-  const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
-  return html`<p>${folderRule}<a class="link" href="./ai-rules">What an AI may do</a>.</p>
+  const chosen = { ...setup?.settings, ...task?.settings, ...tune };
+  if (chosen["chat.helpers"]) actions.push([chosen["chat.helpers.may"] === "chat" ? "Send out helpers that may do the same, and ask you the same way" : "Send out helpers that read"]);
+  const steps = task?.maxSteps ?? settings?.maxSteps ?? setup?.maxSteps ?? limits.maxSteps;
+  return html`<p>${ASKING[setup?.asking] ?? folderRule}${ASKING[setup?.asking] ? " Who has to say yes stands in " : ""}<a class="link" href="./ai-rules">What an AI may do</a>.</p>
     ${actions.length > 0 && html`<ul>${actions.map(([label]) => html`<li>${label}</li>`)}</ul>`}
     ${!scope.tools.some(t => t.name === "bash") && html`<p>Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a></p>`}
     ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}
@@ -106,13 +111,13 @@ function permissions({ scope, limits, shell }, folder, task, settings) {
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
 }
 
-export function folderOptions({ can, task, settings = {}, ai, files, web = false, folder = !web }) {
+export function folderOptions({ can, task, setup = null, settings = {}, tune = {}, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
   const number = (key, label) => html`<label>${label}<input type="number" id="c-${key}" name="${key}"
     min="1" max="${limits[key]}" step="1" placeholder="AMC chooses" value="${settings[key] ?? ""}"></label>`;
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, settings)}
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, settings, tune, setup)}
     <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>
@@ -134,14 +139,14 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
       <pre>${JSON.stringify(limits, null, 2)}</pre></details></div></form>`;
 }
 
-export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false, settings = {} }) {
+export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false, settings = {}, setup = null }) {
   const offer = offerOf(can, ai);
   return html`<details id="nativeTaskSettingsMore" class="c-work"><summary>Task settings</summary>
     ${agents.length > 1 && html`<form class="simple-only" data-act="agent"><label>Agent<select name="agent" id="c-agent" required>
       ${!agents.some(a => a.agentId === id) && html`<option value="" selected disabled>Choose an agent</option>`}
       ${agents.map(a => html`<option value="${a.agentId}"${a.agentId === id && html` selected`}>${a.agentName || a.agentId}</option>`)}
     </select></label><button class="btn" type="submit">Start a chat with this agent</button></form>`}
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, null, settings)}
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, null, settings, {}, setup)}
     <button type="button" class="btn" data-act="folder-settings">Choose folder access and limits</button>
     <div class="pro"><form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
       pattern="[a-z0-9][a-z0-9_\\-]*"></label><button class="btn">Check setup</button></form>
@@ -227,13 +232,13 @@ export function bindSetup(api) {
     const ai = choice ? { provider, model: choice.model === "fixed" ? null : choice.models?.[0]?.id || null } : null;
     checkWeb(api, ai);
     const folder = choice?.tools === false ? null : api.state.folder;
-    api.draw({ ai, folder, settings: staying(api.state.settings, folder) });
+    api.draw({ ai, folder, setup: null, settings: staying(api.state.settings, folder) });
     if (ai) void fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
     document.getElementById("nativeTaskSettingsMore").open = true;
     document.getElementById("nativeTaskModel")?.focus();
   };
   model.oninput = () => {
-    api.set({ ai: { ...api.state.ai, model: model.value.trim() } });
+    api.set({ setup: null, ai: { ...api.state.ai, model: model.value.trim() } });
     keepChoices(api.state);
   };
 }

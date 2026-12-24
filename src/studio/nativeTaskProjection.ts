@@ -14,7 +14,7 @@ import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { validateAcpCommittedTail } from "../acp/acpCommittedUpdates.js";
 import { validateAcpOrderedHistory } from "../acp/acpHistoryContinuity.js";
 import { projectSessionUpdates, type AcpSessionUpdate } from "../acp/acpProjection.js";
-import { readApprovalRequestMeta, readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
+import { StillOpen } from "./chatHelperQuestions.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import { messageCounter } from "../session/forkWords.js";
 import { skillsOfMessages, type StartedSkill } from "../skills/skillEvidence.js";
@@ -31,19 +31,21 @@ import { getAgentPaths } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
 import { costsOf, thinkingRows, thoughtsOf } from "./chatReads.js";
 
-/** Bound the existing signed inbox reader before it loads request files. */
-function assertInboxBound(workspace: string, agentId: string): void {
+/** Bound the existing signed inbox reader before it loads request files. Returns when the newest of them was written, or 0. */
+function assertInboxBound(workspace: string, agentId: string): number {
   const path = join(getAgentPaths(workspace, agentId).rootDir, "approvals", "requests");
   let dir: ReturnType<typeof opendirSync>;
-  try { dir = opendirSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
-  let count = 0, bytes = 0;
+  try { dir = opendirSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0; throw error; }
+  let count = 0, bytes = 0, newest = 0;
   try {
     for (let file = dir.readSync(); file; file = dir.readSync()) {
       if (!file.name.endsWith(".json")) continue;
       const info = lstatSync(join(path, file.name));
       if (!info.isFile() || info.isSymbolicLink() || info.size > 64 * 1024 || ++count > 4096 || (bytes += info.size) > 16 * 1024 * 1024) throw new Error("Signed approval inbox exceeds the native display bound");
+      newest = Math.max(newest, Math.ceil(info.mtimeMs));
     }
   } finally { dir.closeSync(); }
+  return newest;
 }
 
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
@@ -186,7 +188,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const rows = history.events;
   const events: NativeTaskEvent[] = [];
   const plans: NativeTaskPlan[] = [];
-  const requests = new Map<string, NonNullable<ReturnType<typeof readApprovalRequestMeta>>>();
+  const open = new StillOpen(), requests = open.questions;
   let leftOut: number | undefined;
   let interrupted = false;
   let endingTurn: number | null = null;
@@ -195,8 +197,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     if (row.event_type === "turn/start") interrupted = true;
     if (row.event_type === "turn/seal") interrupted = false;
     if (row.event_type === "request/header") leftOut = parseRequestHeaderMeta(row.meta_json)?.leftOutMessages;
-    if (row.event_type === "approval/request") { const request = readApprovalRequestMeta(row.meta_json); if (request) requests.set(request.approvalId, request); }
-    if (row.event_type === "approval/answer") { const answer = readApprovalAnswerMeta(row.meta_json); if (answer) requests.delete(answer.approvalId); }
+    open.add(row);
     if (row.event_type === "turn/end") {
       const meta = readTurnEndMeta(row.meta_json);
       endingTurn = meta?.turn ?? null;
@@ -225,11 +226,11 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   if (projected.unsigned !== 0) throw new Error("Native history contains unsigned output.");
   const approvals: NativeTaskApproval[] = [];
   let approvalError: string | null = null;
-  if (requests.size > 0) {
+  if (requests.size > 0 || open.helpers.size > 0) {
     try {
+      open.addHelpers(assertInboxBound(workspace, agentId), id => authenticatedHistory(workspace, id, agentId).events);
       if (requests.size > 32) throw new Error();
-      assertInboxBound(workspace, agentId);
-      const candidates = listApprovalRequests({ workspace, agentId });
+      const candidates = requests.size > 0 ? listApprovalRequests({ workspace, agentId }) : [];
       for (const candidate of candidates) {
         const native = requests.get(candidate.intentId);
         if (!native) continue;
@@ -240,7 +241,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
         approvals.push({ approvalRequestId: item.request.approvalRequestId, requestDigestSha256: item.requestDigestSha256,
           toolName: item.request.toolName, actionClass: item.request.actionClass, riskTier: item.request.riskTier,
           status: item.status, required: item.quorum.required, received: item.quorum.received, expiresTs: item.request.expiresTs,
-          rolesAllowed: [...item.request.rolesAllowed] });
+          rolesAllowed: [...item.request.rolesAllowed], ...(native.helper === undefined ? {} : { helper: native.helper }) });
       }
     } catch { approvals.length = 0; approvalError = "Pending approval records could not be authenticated; use the signed approval inbox before deciding."; }
   }

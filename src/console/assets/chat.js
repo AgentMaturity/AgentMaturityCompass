@@ -16,6 +16,7 @@ import { stopWaiting } from "./chat/later.js";
 import { enterLooks, finderActs } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
+import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js";
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
@@ -42,8 +43,9 @@ import { followMade, madeActs, shutMade } from "./chat/made.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { plans } from "./chat/workView.js";
-import { keepChoices } from "./chat/kept.js";
+import { keepChoices, keptChoices } from "./chat/kept.js";
 import { talk } from "./chat/talk.js";
+import { fromAddress } from "./chat/setups.js";
 import { onTick, tidyActs } from "./chat/tidy.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
@@ -93,8 +95,10 @@ async function load() {
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
     const start = stateFor(state, chat);
     if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // the person chooses the folder again
+    const named = id === "new" && !can.demo && (params.get("setup") ?? keptChoices().setup), setup = named && await fromAddress({ ...state, ...start }, named);
+    if (id === "new" && params.has("setup")) history.replaceState(history.state, "", chatLocation("new")); // from here on this window keeps it (kept.js)
     return { ...state, ...start, ...(id === "codex" && { ai: helper }),
-      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(folder && { web: false }), ...(chosen && !start.notice && { folder: chosen }),
+      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(folder && { web: false }), ...(chosen && !start.notice && { folder: chosen }), ...setup,
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -202,6 +206,7 @@ function mount(main, api) {
   loadAllowed(api);
   void suggest(api);
   followOpen(api);
+  followHelpers(api);
   noteNews(api);
   reading(api);
   followMade(api);
@@ -340,6 +345,7 @@ const acts = {
   ...programActs,
   ...menuActs,
   ...tuneActs,
+  ...helperActs,
   ...helpActs,
   ...twoActs,
   ...wholeActs,

@@ -75,7 +75,9 @@ export interface ApprovalSeamInit {
    * `toolName` and `display` (the call's own arguments, when the asker gave them) let that prompt show what would happen.
    */
   readonly onRaised?: (event: { readonly approvalId: string; readonly approvalRequestId: string; readonly toolCallId: string;
-    readonly toolName: string; readonly display?: ApprovalAskDisplay }) => void;
+    readonly toolName: string; readonly display?: ApprovalAskDisplay;
+    /** The name of the helper that asks, when it is not the agent itself (subagentRunner.ts). Words of an AI. */
+    readonly helper?: string }) => void;
   /** Who started the session whose calls this seam asks about (P1-78), recorded on every engine request it raises. */
   readonly initiator?: string;
   /** Work without a person (`--approval-mode refuse`): nobody is asked, and what needs a yes is refused at once. */

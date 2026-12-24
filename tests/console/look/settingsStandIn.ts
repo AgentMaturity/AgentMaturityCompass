@@ -22,6 +22,8 @@ const LESS_STRICT: Record<string, (from: SettingValue, to: SettingValue) => bool
 export class SettingsStandIn {
   /** What the person changed. null: never anything, so the choices of the browser stay. */
   values: Values | null = null;
+  /** Why a chat with a folder has no helpers here. */
+  noHelpers: string | null = null;
   /** What the organisation set for this computer. */
   fixed: Values = {};
   /** Rows that only a test has. */
@@ -117,7 +119,7 @@ export class SettingsStandIn {
     try {
       if (path === "/api/v1/settings/chat" && method === "GET") {
         const { provider = "", model = null, tools = "" } = Object.fromEntries(url.searchParams) as Record<string, string | undefined>;
-        const rows = chatChoices({ provider, model, tools }, settingsFrom(account ? this.values ?? {} : {}, this.fixed)).filter(({ id }) => !settingAt(id).once);
+        const rows = chatChoices({ provider, model, tools, noHelpers: this.noHelpers }, settingsFrom(account ? this.values ?? {} : {}, this.fixed)).filter(({ id }) => !settingAt(id).once);
         return give(200, { ok: true, data: { settings: rows.map((row) => ({ ...settingAt(row.id), ...row })) } });
       }
       if (path !== "/api/v1/settings" || !["GET", "PATCH", "DELETE"].includes(method)) throw new SettingsError("NOT_FOUND", 404, "AMC does not know this address.");

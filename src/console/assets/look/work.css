@@ -61,6 +61,10 @@ ol.c-work { padding-inline-start: 0; }
 #nativeTaskRecord > strong { margin-inline-end: 12px; }
 .c-start > .c-work { text-align: start; }
 
+/* One helper below the other. The words of its buttons stand under the other words. */
+#c-helpers li + li { margin-block-start: 16px; }
+#c-helpers .actions { display: flex; margin-inline-start: -12px; }
+
 /* The signed call stays whole. Its policy classification belongs with the Pro details. */
 :root:not([data-depth=pro]) .c-request .paper > .d-to:not(.d-text) { display: none; }
 .c-request .actions { flex-wrap: wrap; }

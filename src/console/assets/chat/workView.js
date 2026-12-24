@@ -23,12 +23,12 @@ function coloured(output) {
   });
 }
 
-/** `id` of this answer: with it an open step stays open in the next drawing of the page. `task`: with a chat that works in the
+/** `id` of this answer: with it an open step and the focus survive the next drawing of the page. `task`: with a chat that works in the
  *  folder, a step leads to its file. `again`: the last answer of a chat that goes on, so the person can ask for a step once more. */
 export function steps(list, finished = false, id = "", task = null, again = false) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
-    <details${id && step.id && html` id="${id}-${step.id}"`}><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${step.refused?.by === "rule" && !waitsFor(step) && finished && " Your yes would not change that."}${(neverRule(step) || outsideList(step) || closedFile(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}</p>`}${
+    <details${id && step.id && html` id="${id}-${step.id}"`}><summary${id && step.id && html` id="${id}-${step.id}-line"`}><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${step.refused?.by === "rule" && !waitsFor(step) && finished && " Your yes would not change that."}${(neverRule(step) || outsideList(step) || closedFile(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}</p>`}${
       step.allowed && html`<p>Ran without a question. ${step.allowed.by === getCurrentUser()?.username ? "You" : step.allowed.by} allowed it at ${clock(step.allowed.since)}.</p>`}
       ${byRule(step) && html`<p>Ran without a question. Rule: <bdi>${byRule(step)}</bdi>. <a class="link" href="./ai-rules">See the rules</a></p>`}
       ${waitsFor(step) && resolving(waitsFor(step))}

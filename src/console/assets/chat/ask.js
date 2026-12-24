@@ -88,7 +88,7 @@ export async function ask(api, words, files = [], upTo, wish = false) {
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, setup: state.chat ? null : state.setup,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
   const typed = field()?.value ?? "", sending = clean(typed) === text;
@@ -147,7 +147,7 @@ async function arrived(api, sent, task) {
   if (!here) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
   api.draw({
-    ...(stop && { halted: task.lastClientRequestId }), pending: null, checking: false, settings: {}, tune: {}, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
+    ...(stop && { halted: task.lastClientRequestId }), pending: null, checking: false, settings: {}, tune: {}, setup: null, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
     sent: { ...sent, open: task.taskId, there: true, stop },
     names: { ...names, [task.taskId]: names[task.taskId] ?? names[sent.open] ?? firstWords(sent.text) }
   });
@@ -238,7 +238,7 @@ async function onceMore(api, sent, ai) {
   if (!same(ai, sent.ai)) await fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
   if (!stillHere(api, sent)) return false;
   const { tune, web } = api.state, known = same(ai, sent.ai) && tune === sent.tune && web === sent.web;
-  const next = { ...sent, stop: false, ai, body, tune, web, ...(!known && { id: newNumber(), copy: newNumber() }) };
+  const next = { ...sent, stop: false, ai, body, tune, web, setup: same(ai, sent.ai) ? sent.setup : null, ...(!known && { id: newNumber(), copy: newNumber() }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;
