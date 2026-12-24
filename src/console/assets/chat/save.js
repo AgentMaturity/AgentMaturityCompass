@@ -17,8 +17,8 @@ const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 /** A name that every system takes for a file. */
 const fileName = (name, kind) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "chat"}.${kind}`;
 const TYPES = { md: "text/markdown", txt: "text/plain", html: "text/html", json: "application/json" };
-export function saveText(name, text, kind = "md") {
-  const href = URL.createObjectURL(new Blob([text], { type: TYPES[kind] }));
+export function saveText(name, text, kind = "md", type = TYPES[kind]) {
+  const href = URL.createObjectURL(new Blob([text], { type }));
   const link = Object.assign(document.createElement("a"), { download: fileName(name, kind), href });
   link.click();
   setTimeout(() => URL.revokeObjectURL(href), 60_000);

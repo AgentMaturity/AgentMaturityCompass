@@ -30,7 +30,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat", { timeout: B
         return Math.round(you!.top - box!.top);
       })).toBeLessThan(40);
       expect(await last(page).getByRole("table").getByRole("row").count()).toBe(5);
-      expect(await last(page).locator(".c-meta").innerText()).toMatch(/Claude Opus 5\.6\s*\S*\s*\d\d:\d\d\s*\S*\s*Recorded/);
+      expect(await last(page).locator(".c-meta").innerText()).toMatch(/Claude Opus 5\.6\s*\S*\s*\d\d:\d\d\s*1 second\s*Recorded/);
       expect(await page.locator(".c-goes").innerText()).toBe("Your words go to Anthropic. The record stays on this computer.");
       expect(await page.locator(".btn.go, .c-send:not(.stop)").count()).toBe(1);
       expect(trouble).toEqual([]);
