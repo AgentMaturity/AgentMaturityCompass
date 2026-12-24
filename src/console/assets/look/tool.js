@@ -11,7 +11,7 @@ import { back, lede } from "./parts/facts.js";
 
 // Only pages whose data follows ?agent= and that have no chooser of their own.
 const AGENT_PAGES = new Set(["budgets", "leases", "industrypacks", "compass", "diagnosticView", "contextGraph",
-  "advisories", "passport", "compliance", "drift", "experiments", "governor", "outcomes", "plugins", "runtime",
+  "advisories", "passport", "compliance", "drift", "experiments", "governor", "outcomes", "runtime",
   "workorders", "forecastAgent", "valueAgent", "valueKpis"]);
 
 function dress(element) {

@@ -14,7 +14,7 @@ export function problem(error) {
   if (error.code === "PASTED_TOO_LONG") return "This is too long. Paste less at once, up to 200,000 characters.";
   if (error.status === 413) return "This is too long for AMC. Shorten it and try again.";
   if (error.code === "READ_ONLY") return locked;
-  if (/^(SKILL_|HOOKS_|BRING_|LINE_|CHAT_|ASK_|PASSWORD_|TOO_MANY_|TOO_MUCH_|IDENTIFIER_|LIST_CHANGED|NO_ACCESS|DAMAGED|NOT_ALLOWED|BUSY|AGENT_|NO_PERSON|INPUT_INVALID)/.test(error.code)
+  if (/^(SKILL_|HOOKS_|ADDON_|BRING_|LINE_|CHAT_|ASK_|PASSWORD_|TOO_MANY_|TOO_MUCH_|IDENTIFIER_|LIST_CHANGED|NO_ACCESS|DAMAGED|NOT_ALLOWED|BUSY|AGENT_|NO_PERSON|INPUT_INVALID)/.test(error.code)
     && error.message) return error.message;
   return issue(error);
 }
@@ -35,7 +35,7 @@ export async function loadMine(me, page, read) {
 export function unavailable(s, title) {
   if (s.loading || s.signedOut) return html`<h1>${title}</h1><p role="status">${s.loading ? "One moment." : "You are signed out."}</p>`;
   if (s.denied || s.account) return html`${lede(title, s.account ? "Sign in with your own account."
-    : title === "Skills" ? "An owner looks after the skills." : title === "Hooks" ? "An owner looks after the hooks." : "Only an owner can bring things over.")}
+    : title === "Skills" ? "An owner looks after the skills." : title === "Hooks" ? "An owner looks after the hooks." : title === "Add-ons" ? "An owner looks after the add-ons." : "Only an owner can bring things over.")}
     <div class="actions" data-lamp>${s.account ? btn("Sign in", { to: "./login", go: true }) :
       s.instead ? btn(s.instead.label, { to: s.instead.to, go: true }) : btn("Type / in Chat to use a ready skill", { to: "./chat", go: true })}</div>`;
   if (s.failure) return html`${lede(title, "AMC could not open this.", s.failure)}
