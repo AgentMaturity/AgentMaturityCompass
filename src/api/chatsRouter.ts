@@ -108,6 +108,8 @@ export async function handleChatsRoute(
       if (session === null) throw new NativeTaskServiceError("NO_SESSION", 409, "Nothing was said in this chat yet, so there is nothing to save.");
       apiSuccess(res, chatFile(workspace, session, as));
     } else if (pathname === `${PREFIX}/take-out` && method === "GET") {
+      // The session of this computer sees plain chats only, and no lines and settings of an account.
+      if (native.admissionActor?.thisComputer) throw new NativeTaskServiceError("CHAT_PRIVATE", 403, "Sign in with your account to save everything of yours.");
       let left = false;
       const still = (): void => { left ||= context.revalidateAuthority?.() === false; if (left) throw new Error("the person signed out"); };
       try {
