@@ -1749,9 +1749,9 @@ async function renderEqualizer() {
   const list = document.getElementById("sliderList");
   list.innerHTML = rows.map((row) => `
     <div class="card">
-      <div class="row spaced"><strong>${row.questionId}</strong><span>${row.title}</span></div>
+      <div class="row spaced"><strong>${htmlEscape(row.questionId)}</strong><span>${htmlEscape(row.title)}</span></div>
       <div class="row">
-        <input type="range" min="0" max="5" step="1" value="${row.target}" data-qid="${row.questionId}" aria-label="Target level for ${htmlEscape(row.questionId)}: ${htmlEscape(row.title || "")}" />
+        <input type="range" min="0" max="5" step="1" value="${row.target}" data-qid="${htmlEscape(row.questionId)}" aria-label="Target level for ${htmlEscape(row.questionId)}: ${htmlEscape(row.title || "")}" />
         <span>${row.target}</span>
       </div>
       <small class="muted">Current: ${row.current} | Effective: ${row.effective}</small>
@@ -2592,12 +2592,12 @@ async function renderPolicyPacks() {
     .map(
       (pack) => `
       <div class="card">
-        <div class="row spaced"><strong>${pack.id}</strong><span>${pack.riskTier}</span></div>
-        <p class="muted">${pack.description}</p>
+        <div class="row spaced"><strong>${htmlEscape(pack.id)}</strong><span>${htmlEscape(pack.riskTier)}</span></div>
+        <p class="muted">${htmlEscape(pack.description)}</p>
         <div class="row">
-          <button data-describe="${pack.id}" class="secondary">Describe</button>
-          <button data-diff="${pack.id}" class="secondary">Diff</button>
-          <button data-apply="${pack.id}" data-roles="OWNER">Apply</button>
+          <button data-describe="${htmlEscape(pack.id)}" class="secondary">Describe</button>
+          <button data-diff="${htmlEscape(pack.id)}" class="secondary">Diff</button>
+          <button data-apply="${htmlEscape(pack.id)}" data-roles="OWNER">Apply</button>
         </div>
       </div>
     `
