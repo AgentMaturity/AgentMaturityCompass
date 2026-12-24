@@ -32,7 +32,7 @@ async function read(scope) {
 }
 
 const pro = () => document.documentElement.dataset.depth === "pro";
-const wide = matchMedia("(min-width: 1000px)");
+const wide = () => !globalThis.amcNarrow(999).matches; // at every text size
 let scopeNow = answer ? "answer" : "chat", asks = query.get("back") === "1"; // the menu of the chat leads straight to the question
 const show = (scope) => read(scopeNow = scope);
 /** Reading all open changes can take a while. Only the newest press counts, and the page says that AMC is looking. */
@@ -79,7 +79,7 @@ const steps = { chat, agent, reload: () => show(scopeNow) }, back = putBackActs(
 
 void start({
   page: "changes", title: "Changes", place: "chat", render: changesView,
-  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide.matches, done: null, made: null, checks: null, reading: false, scope: scopeNow, data: null, failure: "", ...await readTab(query.get("view") === "files" ? "files" : "changes") }),
+  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide(), done: null, made: null, checks: null, reading: false, scope: scopeNow, data: null, failure: "", ...await readTab(query.get("view") === "files" ? "files" : "changes") }),
   acts: {
     "h-tab": async (tab, _, api) => {
       const now = new URLSearchParams(location.search);

@@ -1,4 +1,5 @@
 // How the page Folders looks.
+import { day } from "../look/dates.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
@@ -7,7 +8,7 @@ import { headWords } from "./card.js";
 
 /** The last part of a path is the name that a person knows. */
 const nameOf = (path) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
-const when = (since) => since === null ? "AMC was set up in it." : `Trusted since ${new Date(since).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.`;
+const when = (since) => since === null ? "AMC was set up in it." : `Trusted since ${day(since)}.`;
 
 const row = (one) => html`<li class="pane fo-row">${ico("folder", 26)}<div><h3><bdi>${nameOf(one.path)}</bdi>${one.here && html` <span class="fo-tag">This folder</span>`}</h3>
     <p class="fo-path"><bdi>${one.path}</bdi></p>
