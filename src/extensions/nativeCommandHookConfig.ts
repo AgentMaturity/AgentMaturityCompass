@@ -5,6 +5,7 @@ import { listContainedDir, readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { highWaterKey, highWaterPath, readHighWater, recordHighWater, workspaceScope, type HighWaterOptions } from "../keys/highWater.js";
 import { writeFileAtomic } from "../utils/fs.js";
+import { keepHookTexts, keptHookTexts, readHookTexts } from "./hookTexts.js";
 import { hookArgvRefusal, resolveHookProgram } from "./nativeCommandHookArgv.js";
 import { controlNoteFields, type ControlNote } from "../governor/controlNote.js";
 
@@ -168,14 +169,15 @@ function commandHookTrustMark(sha256: string, references: readonly NativeCommand
   return references.length === 0 ? sha256 : sha256Hex(JSON.stringify([sha256, references.map(reference => [reference.rel, reference.sha256])]));
 }
 
-const NATIVE_COMMAND_HOOKS_REL = ".amc/hooks.json";
+export const NATIVE_COMMAND_HOOKS_REL = ".amc/hooks.json";
 interface ParsedHooks { readonly handlers: readonly NativeCommandHookHandler[]; readonly references: readonly NativeCommandHookReference[]; readonly mark: string }
 export type NativeCommandHookLoad =
   | { readonly status: "absent"; readonly path: string }
   | ({ readonly status: "trusted"; readonly path: string; readonly sha256: string } & ParsedHooks)
   /** Parses, but this machine has not accepted its current trust value; handlers and references are for review only. */
   | ({ readonly status: "untrusted"; readonly path: string; readonly sha256: string; readonly reason: string } & ParsedHooks)
-  | { readonly status: "invalid"; readonly path: string; readonly sha256: string | null; readonly reason: string };
+  /** `missing`: this machine trusts a file here, and it is gone. */
+  | { readonly status: "invalid"; readonly path: string; readonly sha256: string | null; readonly reason: string; readonly missing?: true };
 
 const trustKey = (workspace: string) => highWaterKey("hooks-trusted", workspaceScope(workspace));
 /** `hooks untrust` records this in place of a mark; the store is append-only, so retirement is a value, not a deletion. */
@@ -194,15 +196,31 @@ function trustedCommandHooksMark(workspace: string, opts: HighWaterOptions = {})
  */
 const acceptedRel = (workspace: string) => `hooks-trusted/${sha256Hex(workspaceScope(workspace))}.json`;
 const stateDir = (opts: HighWaterOptions) => dirname(highWaterPath(opts));
-function changedSinceAcceptance(workspace: string, trusted: string, sha256: string, references: readonly NativeCommandHookReference[], opts: HighWaterOptions): readonly string[] {
+/** Every file of the accepted version with its digest, the hooks file first; null when the record cannot say. */
+function acceptedFiles(workspace: string, trusted: string, opts: HighWaterOptions): ReadonlyMap<string, string> | null {
   let accepted: { mark?: unknown; sha256?: unknown; references?: unknown } | null;
   try { const bytes = readContainedOrNull(stateDir(opts), acceptedRel(workspace), 1_048_576); accepted = bytes === null ? null : JSON.parse(bytes.toString("utf8")); }
-  catch { return []; } // advisory: an unreadable record only leaves the refusal unspecific
-  if (accepted === null || accepted.mark !== trusted || typeof accepted.sha256 !== "string" || !Array.isArray(accepted.references)) return [];
-  const was = new Map((accepted.references as NativeCommandHookReference[]).map(reference => [reference.rel, reference.sha256]));
-  return [...(accepted.sha256 === sha256 ? [] : [NATIVE_COMMAND_HOOKS_REL]),
+  catch { return null; } // advisory: an unreadable record only leaves the refusal unspecific
+  if (accepted === null || accepted.mark !== trusted || typeof accepted.sha256 !== "string" || !Array.isArray(accepted.references)) return null;
+  return new Map([[NATIVE_COMMAND_HOOKS_REL, accepted.sha256], ...(accepted.references as NativeCommandHookReference[]).map(({ rel, sha256 }): [string, string] => [rel, sha256])]);
+}
+function changedSinceAcceptance(workspace: string, trusted: string, sha256: string, references: readonly NativeCommandHookReference[], opts: HighWaterOptions): readonly string[] {
+  const was = acceptedFiles(workspace, trusted, opts);
+  if (was === null) return [];
+  return [...(was.get(NATIVE_COMMAND_HOOKS_REL) === sha256 ? [] : [NATIVE_COMMAND_HOOKS_REL]),
     ...references.filter(reference => was.get(reference.rel) !== reference.sha256).map(reference => reference.rel),
-    ...[...was.keys()].filter(rel => !references.some(reference => reference.rel === rel))];
+    ...[...was.keys()].filter(rel => rel !== NATIVE_COMMAND_HOOKS_REL && !references.some(reference => reference.rel === rel))];
+}
+
+/**
+ * For the person who looks again: the files that changed since this machine trusted hooks here, the texts of that version
+ * when AMC kept them, and the files it had. Null when this machine trusts no hooks of this folder. It decides nothing.
+ */
+export function hooksTrustedBefore(workspace: string, load: NativeCommandHookLoad, opts: HighWaterOptions = {}): { readonly changed: readonly string[]; readonly texts: ReadonlyMap<string, string> | null; readonly had: ReadonlySet<string> } | null {
+  const mark = trustedCommandHooksMark(workspace, opts);
+  if (mark === null) return null;
+  return { changed: load.status === "untrusted" ? changedSinceAcceptance(workspace, mark, load.sha256, load.references, opts) : [],
+    texts: keptHookTexts(stateDir(opts), acceptedRel(workspace), mark), had: new Set(acceptedFiles(workspace, mark, opts)?.keys()) };
 }
 
 function record(workspace: string, mark: string, opts: HighWaterOptions): void {
@@ -229,7 +247,10 @@ export function trustNativeCommandHooks(workspace: string, expected: string, opt
     throw new NativeCommandHookError("HOOKS_DIGEST_MISMATCH", `${path} has trust value ${mark} (file sha256 ${sha256}${references.length === 0 ? "" : `, bound to ${references.length} file(s) under ${NATIVE_COMMAND_HOOKS_DIR}/`}); review the file and its bound files with hooks inspect, then pass exactly that value to --sha256.`);
   }
   // The parts first: a recorded mark then always has them beside it (a part without its mark is never read).
-  try { writeFileAtomic(join(stateDir(opts), acceptedRel(workspace)), `${JSON.stringify({ mark, sha256, references })}\n`, 0o600); }
+  try {
+    writeFileAtomic(join(stateDir(opts), acceptedRel(workspace)), `${JSON.stringify({ mark, sha256, references })}\n`, 0o600);
+    keepHookTexts(stateDir(opts), acceptedRel(workspace), mark, readHookTexts(root, [{ rel: NATIVE_COMMAND_HOOKS_REL, sha256 }, ...references]) ?? []);
+  }
   catch (error) { throw new NativeCommandHookError("HOOKS_TRUST_NOT_RECORDED", `The trust mark could not be recorded (${error instanceof Error ? error.message : "write failed"}), so nothing was accepted.`); }
   record(workspace, mark, opts);
   return { path, sha256, mark, handlers: handlers.length, references };
@@ -253,7 +274,7 @@ export function loadNativeCommandHooks(workspace: string, opts: HighWaterOptions
   if (bytes === null) {
     if (trusted === null) return { status: "absent", path };
     // A guard the operator configured does not switch itself off because the file was deleted or renamed.
-    return { status: "invalid", path, sha256: null, reason: `${path} is missing but this machine trusts a hooks file for the workspace; restore it, or retire the acceptance with: amc native-extension hooks untrust` };
+    return { status: "invalid", path, sha256: null, missing: true, reason: `${path} is missing but this machine trusts a hooks file for the workspace; restore it, or retire the acceptance with: amc native-extension hooks untrust` };
   }
   const sha256 = sha256Hex(bytes);
   let parsed: ParsedHooks;

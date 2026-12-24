@@ -1,0 +1,61 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { apiSuccess } from "../api/apiHelpers.js";
+import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "../api/ownerRoute.js";
+import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
+import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
+import { readHooks } from "./hookDesk.js";
+import { NOTHING, planHookTrust, planHookTry, planHookUntrust, type HookStep } from "./hookSteps.js";
+
+/**
+ * The hooks of this folder in the browser (docs/NATIVE_HOOKS.md): what runs, the programs, the trust, and a try. Only the
+ * owner at this computer gets here (isOwnerPath in nativeAdmission.ts). A decision is planned first, so what stands in its
+ * way costs no try of the password; then the password, then the signed row, then the change.
+ */
+const mark = z.string().regex(/^[a-f0-9]{64}$/), password = z.string().min(1).max(1_024);
+const decisionBody = z.union([z.strictObject({ decision: z.literal("trust"), mark, password }), z.strictObject({ decision: z.literal("untrust"), password })]);
+const tryBody = z.strictObject({ hook: z.string().regex(/^[A-Za-z]{1,32}:\d{1,2}$/), mark });
+
+/** The signed row, then the step. Null when the sign-in ended. A step that did not work out leaves a row of its own. */
+async function carryOut<T>(context: OwnerRouteContext, owner: LocalOwner, { row, run }: HookStep<T>): Promise<Awaited<T> | null> {
+  if (context.revalidateAuthority?.() === false) return null;
+  const record = (auditType: string, more: Record<string, unknown> = {}): Promise<unknown> => writeStudioAuditEventAsync({ workspace: context.workspace, auditType, severity: "MEDIUM",
+    payload: { by: "page", user: owner.userId, username: owner.username, ...row.payload, ...more } });
+  await record(row.auditType);
+  try { return await run(); } catch (error) {
+    const refused = error instanceof StepRefusal;
+    await record("HOOKS_DECISION_FAILED", { step: row.auditType, reason: refused ? error.code : "UNKNOWN" });
+    throw refused ? error : new StepRefusal(409, "HOOKS_NOT_SAVED", "AMC could not finish this. Open the page again and look at the state.");
+  }
+}
+
+export async function handleHooksRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
+  res.setHeader("cache-control", "no-store");
+  try {
+    const owner = ownerOf(context), { workspace } = context; // before anything is read
+    if (pathname === "/api/v1/hooks" && method === "GET") {
+      const list = readHooks(workspace);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, list);
+      return true;
+    }
+    if (pathname === "/api/v1/hooks/decision" && method === "POST") {
+      const input = await ownerInput(req, context, decisionBody, NOTHING);
+      try {
+        const step = input.decision === "trust" ? planHookTrust(workspace, input.mark) : planHookUntrust(workspace);
+        await owner.confirm(input.password, { about: "hooks of this folder", nothing: NOTHING });
+        if (await carryOut(context, owner, step) !== null) apiSuccess(res, readHooks(workspace));
+      } finally { input.password = ""; }
+      return true;
+    }
+    if (pathname === "/api/v1/hooks/try" && method === "POST") {
+      const input = await ownerInput(req, context, tryBody, NOTHING);
+      const tried = await carryOut(context, owner, planHookTry(workspace, input.hook, input.mark));
+      if (tried !== null && context.revalidateAuthority?.() !== false) apiSuccess(res, tried);
+      return true;
+    }
+    return false;
+  } catch (error) {
+    answerRefusal(res, error);
+    return true;
+  }
+}

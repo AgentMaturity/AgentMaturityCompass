@@ -7,7 +7,8 @@ import {
   commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS,
   NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
 } from "./extensions/nativeCommandHookConfig.js";
-import { nativeCommandHookInput, runNativeCommandHook } from "./extensions/nativeCommandHooks.js";
+import { hookExample } from "./extensions/hookTry.js";
+import { runNativeCommandHook } from "./extensions/nativeCommandHooks.js";
 import { HOOK_CASES_NOTE, HookCasesInvalid, readHookCases, runHookCases } from "./extensions/nativeCommandHookCases.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 
@@ -78,6 +79,11 @@ async function testCases(file: string, json: boolean): Promise<void> {
   console.log(`${results.filter(result => result.status === "passed").length} of ${results.length} cases passed. ${HOOK_CASES_NOTE}`);
 }
 
+/** A tool call or an agent's process never decides about hooks, as with folder consent (recordFolderConsent). */
+function needsPerson(what: string): void {
+  if (agentMarker(process.env) !== null || getMode(process.cwd()) === "agent") throw new NativeCommandHookError("HOOKS_TRUST_REFUSED", `${what} needs a person at their own terminal; an AI agent's process cannot do it. Nothing was changed.`);
+}
+
 export function registerNativeHookCommands(extension: Command): void {
   const hooks = extension.command("hooks").description("Operator command hooks in .amc/hooks.json: inspect, trust this machine to run them, test one event");
   hooks.command("inspect")
@@ -105,8 +111,7 @@ export function registerNativeHookCommands(extension: Command): void {
     .option("--json", "machine-readable output")
     .action((opts: { sha256: string; json?: boolean }) => {
       try {
-        // A tool call or an agent's process never accepts hooks, as with folder consent (recordFolderConsent).
-        if (agentMarker(process.env) !== null || getMode(process.cwd()) === "agent") throw new NativeCommandHookError("HOOKS_TRUST_REFUSED", "Trusting a hooks file needs a person at their own terminal; an AI agent's process cannot do it. Nothing was changed.");
+        needsPerson("Trusting a hooks file");
         const result = trustNativeCommandHooks(process.cwd(), opts.sha256);
         if (opts.json) console.log(JSON.stringify({ ok: true, ...result }, null, 2));
         else console.log(`Trusted ${result.path} (sha256 ${result.sha256}, ${result.handlers} handlers${result.references.length === 0 ? "" : `, bound to ${result.references.map(reference => reference.rel).join(", ")}`}) on this machine.`);
@@ -117,6 +122,7 @@ export function registerNativeHookCommands(extension: Command): void {
     .option("--json", "machine-readable output")
     .action((opts: { json?: boolean }) => {
       try {
+        needsPerson("Taking back the trust in a hooks file");
         const result = untrustNativeCommandHooks(process.cwd());
         if (opts.json) console.log(JSON.stringify({ ok: true, ...result }, null, 2));
         else console.log(result.retired ? `Retired this machine's acceptance of ${result.path}.` : `This machine had not accepted ${result.path}; nothing to retire.`);
@@ -138,11 +144,7 @@ export function registerNativeHookCommands(extension: Command): void {
         if (event === undefined) throw new NativeCommandHookError("EVENT_UNKNOWN", `${eventInput === undefined ? "Name a hook event or pass --cases <file>" : `Unknown hook event ${JSON.stringify(eventInput)}`}; one of ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}.`);
         const load = runnableHooks(process.cwd());
         const tool = opts.tool ?? "fs.write";
-        const input = nativeCommandHookInput(event, { sessionId: null, cwd: process.cwd() }, event === "PreToolUse" || event === "PermissionRequest"
-          ? { tool_name: tool, tool_use_id: "hooks-test", action_class: "WRITE_LOW", requested_mode: "SIMULATE", tool_input: { path: "hooks-test.txt", content: "" }, tool_input_truncated: false,
-            ...(event === "PermissionRequest" ? { would_ask: true } : {}), synthetic: true }
-          : event === "PostToolUse" ? { tool_name: tool, tool_use_id: "hooks-test", tool_response: { ok: true, output_sha256: "0".repeat(64), output_bytes: 0 }, synthetic: true }
-          : event === "UserPromptSubmit" ? { prompt: "hooks test", prompt_truncated: false, synthetic: true } : { synthetic: true });
+        const input = hookExample(event, process.cwd(), tool);
         const byTool = event === "PreToolUse" || event === "PostToolUse" || event === "PermissionRequest";
         const matching = load.handlers.filter(handler => handler.event === event && (!byTool || commandHookMatches(handler.matcher, tool)));
         const runs = [];

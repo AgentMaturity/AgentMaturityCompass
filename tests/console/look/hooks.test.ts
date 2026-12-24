@@ -1,0 +1,56 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import { failedReads, fits, mineBrowser } from "./mineBrowser.js";
+import { heading, triedWords } from "../../../src/console/assets/hooks/facts.js";
+
+test("the page Hooks starts its own program and has words for every state", () => {
+  expect(readFileSync("src/console/pages/hooks.html", "utf8")).toContain("./assets/hooksPage.js");
+  const states = ["none", "works", "folder-not-trusted", "turned-off", "waiting", "changed", "gone", "invalid"];
+  expect(new Set(states.map(state => heading({ state, hooks: [{}] }).join(" "))).size).toBe(states.length);
+  expect(triedWords({ answer: "refused", reason: "Not here.", milliseconds: 40, tool: "fs.write" })).toBe("It refused. It said: Not here. 40 ms. AMC made up an action with fs.write, and nothing was done.");
+});
+
+const mark = "a".repeat(64);
+const hook = { id: "PreToolUse:1", sentence: "Before the AI writes a file, AMC runs guard.js. It may refuse.", mayRefuse: true, program: "guard.js", file: ".amc/hooks/guard.js",
+  command: ["node", ".amc/hooks/guard.js"], matcher: "fs.write", seconds: 10, notes: [{ name: "why", text: "Keeps letters in their folder." }] };
+const list = { state: "changed", why: "Something is different.", path: "/home/rosa/letters/.amc/hooks.json", mark, trustedBefore: true, hooks: [hook],
+  files: [{ path: ".amc/hooks.json", sha256: mark, bytes: 40, text: "{\n}\n" }, { path: ".amc/hooks/guard.js", sha256: mark, bytes: 60, text: "<img src=x>\nprocess.exit(2);\n" }],
+  changed: { kept: true, files: [{ path: ".amc/hooks/guard.js", diff: "--- a\n+++ b\n@@ -1 +1 @@\n-process.exit(0);\n+process.exit(2);" }] },
+  organisation: { label: "acme #7", why: "Only your organisation can change these.", works: true, hooks: [{ ...hook, sentence: "Before the AI runs a command, AMC runs org-guard. It may refuse.", file: null, notes: [] }] } };
+
+if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
+  failedReads("hooks");
+  mineBrowser("Read what changed, trust exactly that version and try it", async ({ page, console: base }) => {
+    const sent: unknown[] = [];
+    let now = list as Record<string, unknown>;
+    await page.route("**/api/v1/hooks**", async route => {
+      const request = route.request(), path = new URL(request.url()).pathname;
+      if (request.method() === "POST") {
+        const { password, ...body } = request.postDataJSON() as Record<string, unknown>;
+        sent.push([path.split("/").at(-1), body, typeof password]);
+        if (path.endsWith("/try")) return route.fulfill({ json: { ok: true, data: { answer: "refused", reason: "Not here.", milliseconds: 40, exitCode: 2, messages: "Not here.", tool: "fs.write" } } });
+        now = { ...list, state: "works", changed: null };
+      }
+      await route.fulfill({ json: { ok: true, data: now } });
+    });
+    await page.goto(base + "/hooks");
+    const main = page.locator("#main");
+    await main.getByText("Look at them again.").waitFor();
+    await fits(page);
+    expect(await main.locator(".k-file[open]").count()).toBe(2);
+    expect(await main.locator("img").count()).toBe(0);
+    expect(await main.locator(".k-new").textContent()).toContain("+process.exit(2);");
+    expect(await main.locator("[data-act=k-try]").count()).toBe(0);
+    await main.getByRole("button", { name: "Trust it" }).click();
+    await page.locator("#q-word").fill(randomUUID());
+    await page.locator("#q-word").press("Enter");
+    await main.getByText("You trust this version. Chats that start now use it.").waitFor();
+    await main.getByRole("button", { name: "Try it" }).click();
+    await main.getByText("It refused. It said: Not here.").waitFor();
+    await fits(page);
+    expect(sent).toEqual([["decision", { decision: "trust", mark }, "string"], ["try", { hook: "PreToolUse:1", mark }, "undefined"]]);
+    await main.getByRole("button", { name: "Stop trusting it" }).click();
+    await page.getByText("Then AMC refuses every action of an AI in this folder").waitFor();
+  });
+}

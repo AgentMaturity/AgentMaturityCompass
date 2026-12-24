@@ -8,5 +8,7 @@ You can search and filter your skills, and take several into use with one passwo
 
 The commands that you wrote for Claude Code, in `~/.claude/commands` and in a trusted project's `.claude/commands`, work where they are after one review. A skill of Claude Code that closes tools starts now, with the tools of AMC closed instead. `${CLAUDE_SKILL_DIR}` and `${CLAUDE_PROJECT_DIR}` are filled, also when no word follows the name. A link in Claude Code's skill folder to the same skill in `~/.agents/skills` no longer hides that skill.
 
+The new page **Hooks** says every hook of a folder as a sentence and shows the programs behind it. After a change it shows the lines that are different. An owner at this computer trusts exactly this version there, takes the trust back, or tries one hook with a made-up action. New routes: `GET /api/v1/hooks`, `POST /api/v1/hooks/decision` and `POST /api/v1/hooks/try`. `amc native-extension hooks untrust` now needs a person, as `hooks trust` does.
+
 freeze-exception: SH-UI - `amc skills accept` Accept several skills at once, only where AMC read every file and found nothing.
 freeze-exception: SH-UI - `amc skills by-itself` Let an AI start skills by itself, or only when you type a name; for all skills, or for one.

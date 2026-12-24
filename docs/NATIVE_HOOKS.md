@@ -39,6 +39,16 @@ The trust value binds the hooks.json digest to the digest of every regular file 
 
 **Review before you accept.** `hooks inspect` shows the handlers, each bound file and its digest, and the trust value. Before each spawn, AMC checks the bound tree again. If a file changed, the refusal names it and gives the new value to review and accept. The acceptance record under `$AMC_HOME/state/hooks-trusted/` helps new processes name a changed file. The trust value determines acceptance.
 
+**On a page.** Open **Hooks** in the console, under **All tools**. Only an owner who signed in at this computer sees it. It says each hook as a sentence, such as "Before the AI writes a file, AMC runs guard.js. It may refuse.", and shows every bound file whole. After a change it shows the lines that are different.
+
+- **Trust it** accepts exactly the version on the page. **Stop trusting it** takes the acceptance back; while the file is there, AMC then refuses every action of an AI in this folder. Both ask for your password and leave a signed row, `HOOKS_DECIDED`, with the fingerprint and the file names.
+- **Try it** runs one accepted hook with a made-up action and shows its answer, its time and what it wrote to its error output. The program really runs, with your rights. The row `HOOK_TRIED` is written before it starts.
+- Hooks that your organisation requires stand below with a lock. The page also says when nothing runs because nobody trusted the folder, or because your organisation switched the hooks of folders off.
+
+For the comparison, AMC keeps a copy of the accepted texts in `$AMC_HOME/state/hooks-trusted/`, readable for your user only: up to 256 KiB for a file and 1 MiB in all. It leaves out files that usually hold keys and files with a key in them. The copy decides nothing. For a version that you accepted before AMC kept texts, the page names the changed files.
+
+`hooks trust` and `hooks untrust` refuse an AI agent's process, and so does the page. Its routes are `GET /api/v1/hooks`, `POST /api/v1/hooks/decision` and `POST /api/v1/hooks/try`.
+
 Each hook starts in a private temporary directory. For an interpreter, AMC verifies and copies the accepted bytes into that directory before starting the process. The input's `cwd` and `AMC_WORKSPACE` still identify the actual workspace. The child `PATH` contains only absolute directories outside the workspace. Hooks run with your rights. External executables and code a hook explicitly loads outside the copied tree are the operator's responsibility.
 ```text
 amc native-extension hooks inspect            # path, sha256, trust state, handlers, bound files and the trust value; runs nothing; warns when a

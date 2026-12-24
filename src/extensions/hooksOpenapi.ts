@@ -1,0 +1,38 @@
+/** /api/v1/hooks in Studio's API description. hooksRouter.ts answers it and docs/NATIVE_HOOKS.md explains it. */
+import { flag, full, integer, list, object, only, protectedEndpoints, stringList, text, type Paths } from "../studio/protectedOpenapi.js";
+
+const orNull = (description: string) => ({ type: ["string", "null"], description });
+const version = { ...text, pattern: "^[a-f0-9]{64}$", description: "The fingerprint of the version that the person read, with all its files." };
+const password = { ...text, format: "password", minLength: 1, maxLength: 1_024, description: "The owner's own password, checked again. It is never written down." };
+const card = full({
+  id: { ...text, description: "The event and its number there, such as `PreToolUse:1`." }, sentence: { ...text, description: "When it runs, which program, and whether it may refuse." }, mayRefuse: flag, program: text,
+  file: orNull("Its file in the folder. Null for a program that stands somewhere else."), command: stringList, matcher: { ...text, description: "The tools it listens to, as written in the file." }, seconds: integer,
+  notes: list(full({ name: text, text }))
+});
+const hooks = full({
+  state: { ...text, enum: ["none", "works", "folder-not-trusted", "turned-off", "waiting", "changed", "invalid", "gone"] }, why: { ...text, description: "What this state means, and what a person can do." },
+  path: text, mark: orNull("The fingerprint of exactly this version. Null when there is nothing that can be trusted."), trustedBefore: { ...flag, description: "Somebody trusted hooks of this folder on this computer." },
+  hooks: list(card), files: list(full({ path: text, sha256: text, bytes: integer, text: orNull("Null when AMC does not show it.") })),
+  changed: { ...full({ kept: { ...flag, description: "AMC kept the texts of last time." }, files: list(full({ path: text, diff: orNull("The lines that are different. Null when AMC cannot tell.") })) }), nullable: true },
+  organisation: { ...full({ label: text, why: text, works: flag, hooks: list(card) }), nullable: true }
+});
+const tried = full({ answer: { ...text, enum: ["refused", "asks", "lets-through", "watched", "failed"] }, reason: text, milliseconds: integer, exitCode: { type: ["integer", "null"] },
+  messages: { ...text, description: "The first 256 characters of what it wrote to its error output, without keys." }, tool: orNull("The made-up tool it was tried with.") });
+const refused = {
+  "400": { description: "AMC did not understand the request." },
+  "403": { description: "Not an owner with an account at this computer, an AI's process, a wrong password, or records that do not verify." },
+  "429": { description: "Too many wrong passwords. Retry-After says how many seconds to wait." }
+};
+const changed = "The files changed while the person was reading, or the hooks are not in a state for this step.";
+
+export function hooksOperations(): Paths {
+  return protectedEndpoints("Hooks", [
+    { method: "GET", path: "/hooks", sessionOnly: true, summary: "Read the hooks of this folder and whether they run", data: hooks,
+      description: "Only a workspace owner on this computer can read them. The answer holds the text of the hooks file and of every file beside it that AMC can show." },
+    { method: "POST", path: "/hooks/decision", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Trust this version of the hooks, or take the trust back",
+      description: "A trusted hook runs with the rights of the person, outside the fence. After the trust is taken back, AMC refuses every action of an AI in this folder while the file is there.",
+      body: object({ decision: { ...text, enum: ["trust", "untrust"] }, mark: version, password }, ["decision", "password"]), responses: { ...refused, "409": { description: changed } } },
+    { method: "POST", path: "/hooks/try", sessionOnly: true, nativeIntent: true, data: tried, summary: "Try one trusted hook with a made-up action",
+      description: "The program really runs. A signed row is written before it starts.", body: only({ hook: text, mark: version }), responses: { "400": refused["400"], "403": refused["403"], "409": { description: changed } } }
+  ]);
+}
