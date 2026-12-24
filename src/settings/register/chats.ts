@@ -26,9 +26,9 @@ export const CHATS_SETTINGS = {
     control: { kind: "choice", values: { never: "Never", "30": "After 30 days", "90": "After 90 days", "365": "After a year" }, default: "never" }
   },
   "list.words-go-after": {
-    group: "privacy", title: "Words of closed chats go", help: "AMC deletes the words of a chat this long after you closed it for good. Pinned chats stay. A signed line says that the chat took place.",
-    careful: "Nobody can bring those words back. AMC does it while it runs, without asking again.",
-    find: "delete history automatically retention days old chats", takesEffect: "now",
+    group: "privacy", title: "Words of closed chats go", help: "AMC deletes the words of a chat this long after you closed it for good. A signed line says that the chat took place.",
+    careful: "Nobody can bring those words back. AMC does it while it runs, without asking again. It needs an account: without one, nothing is deleted.",
+    find: "delete history automatically retention days old chats", page: true, takesEffect: "now",
     control: { kind: "choice", values: { never: "Never", "7": "After 7 days", "30": "After 30 days", "90": "After 90 days" }, default: "never" }
   }
 } as const satisfies Record<string, Setting>;
