@@ -53,6 +53,10 @@ ol.c-work { padding-inline-start: 0; }
 .c-todo li[data-is=done] { color: var(--ink-2); }
 .c-tick { flex: none; width: 18px; height: 24px; display: grid; place-items: center; }
 .c-tick:empty::before { content: ""; width: 12px; height: 12px; border: 1.5px solid var(--ink-3); border-radius: 50%; }
+.c-handed { margin-block: 12px; padding: 16px 20px; }
+.c-handed .small { margin: 0; text-align: start; }
+.c-handed .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 14px 6px; }
+.c-pill[aria-pressed=true] { background: var(--ink); color: var(--ground); }
 .c-dock:has(.c-work, #nativeTaskNotice) { max-height: 50vh; overflow-y: auto; }
 .c-dock:has(.c-work, #nativeTaskNotice) .c-tools { flex-wrap: wrap; }
 .c-example { min-height: 60vh; }

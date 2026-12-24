@@ -39,7 +39,7 @@ export const runSentences: Readonly<Record<string, string>> = {
   NATIVE_COMMAND_HOOK_RUN: "AMC ran a command that belongs to an event.",
   NATIVE_FILE_CHECKPOINT: "AMC saved a copy of a file before a change.",
   NATIVE_FORK_AFTER_REWIND: "A new chat started from an earlier point.",
-  NATIVE_PLAN_READY: "An agent finished its plan.",
+  NATIVE_PLAN_READY: "The AI handed over a plan and stopped.",
   NATIVE_ROUTE_FAILOVER: "AMC recorded a change to another AI after a failure.",
   NATIVE_ROUTE_PLAN: "AMC recorded which AI models a chat can use.",
   NATIVE_SKILL_DISCOVERY: "AMC looked for skills.",

@@ -49,7 +49,7 @@ const PLAN_MODE_CONTEXT_ORDER = 150;
 const PLAN_MODE_DENIED_TOOLS: readonly string[] = Object.freeze(["delegate", "workflow", "job_kill"]);
 
 export const PLAN_MODE_GUARD = "plan-mode";
-export const PLAN_MODE_DENIAL = "plan mode: only READ_ONLY tools run in this turn; record the plan with the plan tool and the operator executes it in a turn started without --plan";
+export const PLAN_MODE_DENIAL = "This answer only reads. The person starts the work with the next message.";
 
 /** Whether plan mode refuses this tool. */
 export function planModeDenies(name: string, actionClass: string): boolean {
@@ -80,9 +80,9 @@ export function createPlanModeContextPlugin(enabled: boolean): ContextPlugin {
     order: PLAN_MODE_CONTEXT_ORDER,
     // A tool mounted after composition (an MCP server) can still be offered; the guard denies it unless it is READ_ONLY.
     collect: () => Promise.resolve(enabled
-      ? "This turn runs in plan mode. Only read-only tools run: any other tool call is denied, so this turn's tools do not change "
+      ? "This answer only plans. Only tools that read run: any other tool call is denied, so this answer does not change "
         + "the workspace. Investigate, then record the plan with the plan tool, or hand it to the person with plan_exit when it is offered "
-        + "(that ends this turn). There is no tool that leaves plan mode: the operator executes the plan in a later turn started without plan mode."
+        + "(that ends this answer). No tool ends the planning: the person reads the plan and starts the work with a later message."
       : "")
   };
 }

@@ -39,7 +39,7 @@ export function planExitTool(record: PlanReadyRecorder): ToolDefinition {
       const { plan } = argsSchema.parse(execution.arguments);
       record({ eventType: "audit", payload: JSON.stringify({ plan }),
         meta: { auditType: PLAN_READY_AUDIT, v: 1, callId: execution.callId, planSha256: sha256Hex(plan), chars: plan.length } });
-      return { ok: true, output: "Plan recorded for the person's review. This turn ends now. Plan mode stays on until the person turns it off." };
+      return { ok: true, output: "The plan stands in front of the person. This answer ends here. The reply comes as the next message." };
     }
   });
 }
