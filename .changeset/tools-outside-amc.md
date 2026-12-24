@@ -24,6 +24,8 @@ Bring the tool programs you already use. `amc mcp bring` and the page **Bring yo
 
 **Give agents a tool** on the Connections page now does it. Choose a folder with **Only read** or **Read and save**, or a web address, look at the lines that change, and sign them with your password. **Take this place away** works the same way.
 
+A chat with 20 or fewer tools from your tool programs now has them from the start, so small AIs can use them without a search. The page of one tool program has **Time and loading** under **Pro**: how many seconds a call may take, and whether its tools are always there or loaded when needed.
+
 freeze-exception: SH-UI - `amc mcp review` Look at the tools of a saved MCP server and allow them in this folder, also after it changed.
 freeze-exception: SH-UI - `amc mcp login` Sign in to the service behind a saved MCP server, in your browser.
 freeze-exception: SH-UI - `amc mcp logout` Forget the sign-in for a saved MCP server on this computer; works without a network.

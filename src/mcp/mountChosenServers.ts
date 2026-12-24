@@ -35,19 +35,25 @@ function leftOut({ config }: ReviewedNativeMcpServer, error: unknown, needed: bo
   return { config, why: "did not start", says: `${id} did not start${need} ${words}${/[.!?]$/.test(words) ? "" : "."} Look closer: amc mcp test ${id}${without}` };
 }
 
+/** Small AIs do not manage to search for a tool, load it and call it. With this many tools or fewer, a chat has all of them from the start. */
+const FEW_TOOLS = 20;
+
 /**
  * `start` resolves and mounts one server until `signal` ends. Throws when a server that has to start does not: its own error
  * where a script or an editor named it, `McpServerNeeded` where a person marked it. Then every other one is closed again.
  */
 export async function mountChosenServers(input: {
   readonly servers: readonly ReviewedNativeMcpServer[]; readonly needs: McpNeeds | null; readonly signal: AbortSignal;
-  readonly start: (server: ReviewedNativeMcpServer, signal: AbortSignal) => Promise<MountedNativeMcpServer>;
+  readonly start: (server: ReviewedNativeMcpServer, signal: AbortSignal, direct: boolean) => Promise<MountedNativeMcpServer>;
 }): Promise<ChosenMcpServers> {
   const { servers, signal } = input, need = (server: ReviewedNativeMcpServer) => input.needs?.[server.config.config.server.id];
+  // Counted over all of them, also one that does not start, so that a chat that goes on has its tools in the same way.
+  const few = input.needs !== null && servers.reduce((sum, { review }) => sum + review.grants.length, 0) <= FEW_TOOLS;
+  const direct = ({ config: { config: { server: { loading } } } }: ReviewedNativeMcpServer) => loading === undefined ? few : loading === "always";
   const stop = new AbortController(), lifetime = AbortSignal.any([signal, stop.signal]);
   let ended: { readonly server: ReviewedNativeMcpServer; readonly error: unknown } | undefined;
   const results = await Promise.all(servers.map(async server => {
-    try { return { server, mount: await input.start(server, lifetime) }; }
+    try { return { server, mount: await input.start(server, lifetime, direct(server)) }; }
     catch (error) {
       // The first one ends the start. The others are cancelled by it, and their errors would say only that.
       if (need(server) !== "may-fail" && ended === undefined) { ended = { server, error }; stop.abort(); }

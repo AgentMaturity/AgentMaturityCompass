@@ -40,6 +40,8 @@ interface StdioConfiguration {
   readonly timeoutMs?: number;
   /** Upper bound for one tools/call while server progress renews timeoutMs; pinned by the config digest. */
   readonly maxTotalMs?: number;
+  /** Are its tools in each question from the start, or searched for? Without it a chat decides by their number. */
+  readonly loading?: "always" | "when-needed";
   /** Exact protocol version; without it AMC probes server/discover and falls back to initialize. */
   readonly protocolVersion?: string;
   readonly sampling?: boolean;
@@ -53,6 +55,7 @@ interface HttpConfiguration {
   readonly headerRefs?: Readonly<Record<string, string>>;
   readonly timeoutMs?: number;
   readonly maxTotalMs?: number;
+  readonly loading?: "always" | "when-needed";
   readonly notificationLifetimeMs?: number;
   readonly protocolVersion?: string;
   readonly sampling?: boolean;
@@ -148,12 +151,15 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
     || server.maxTotalMs < ((server.timeoutMs as number | undefined) ?? 30_000) || server.maxTotalMs > NATIVE_MCP_MAX_TOTAL_LIMIT_MS)) {
     return refuse("MCP server maxTotalMs must be an integer from timeoutMs (default 30000) through 3600000.");
   }
+  if (server.loading !== undefined && server.loading !== "always" && server.loading !== "when-needed") {
+    return refuse("MCP server loading must be always or when-needed.");
+  }
   if (server.protocolVersion !== undefined && !isNativeMcpProtocolVersion(server.protocolVersion)) {
     return refuse("MCP server protocolVersion must be 2026-07-28 or a protocol version the installed MCP SDK supports.");
   }
   const http = server.transport === "streamable-http";
   if (http) {
-    if (!onlyKeys(server, ["transport", "id", "url", "origin", "headerRefs", "timeoutMs", "maxTotalMs", "notificationLifetimeMs", "protocolVersion", "auth", "sampling"]) || typeof server.url !== "string" || typeof server.origin !== "string") {
+    if (!onlyKeys(server, ["transport", "id", "url", "origin", "headerRefs", "timeoutMs", "maxTotalMs", "loading", "notificationLifetimeMs", "protocolVersion", "auth", "sampling"]) || typeof server.url !== "string" || typeof server.origin !== "string") {
       return refuse("MCP HTTP requires explicit url and origin. Use headerRefs; literal headers and stdio fields are refused.");
     }
     try { nativeMcpHttpEndpoint(server.url, server.origin); }
@@ -165,7 +171,7 @@ export function loadNativeMcpConfiguration(path: string, expectedSha256?: string
     }
     if (server.auth !== undefined) validateOAuthConfiguration(server.auth, server.headerRefs);
   } else {
-    if ((server.transport !== undefined && server.transport !== "stdio") || !onlyKeys(server, ["transport", "id", "command", "args", "envRefs", "timeoutMs", "maxTotalMs", "protocolVersion", "sampling"])
+    if ((server.transport !== undefined && server.transport !== "stdio") || !onlyKeys(server, ["transport", "id", "command", "args", "envRefs", "timeoutMs", "maxTotalMs", "loading", "protocolVersion", "sampling"])
       || typeof server.command !== "string" || !server.command.trim() || /[\x00-\x1f\x7f]/.test(server.command)) {
       return refuse("MCP server requires an id and executable. Use envRefs for credential references; literal env and unsupported server fields are refused.");
     }

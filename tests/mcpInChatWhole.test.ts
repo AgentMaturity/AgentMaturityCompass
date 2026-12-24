@@ -30,7 +30,7 @@ beforeEach(async () => {
   initWorkspace({ workspacePath: folder }); applyStarterProfile(folder, "coding", { username: "owner", password: "a-password-of-this-test" });
   trustFolderForTest(folder);
   process.execArgv = []; process.argv = [node, resolve("dist/cli.js")];
-  // "note" makes it search, load and call, one step for each answer. It keeps the last thing that a tool told it.
+  // "note" makes it search, load when the tool is not there yet, and call, one step for each answer. It keeps the last thing that a tool told it.
   ai = createServer((request, response) => { void (async () => {
     let body = ""; for await (const part of request) body += String(part);
     const answer = (value: unknown) => { response.setHeader("content-type", "application/x-ndjson"); response.end(`${JSON.stringify(value)}\n`); };
@@ -41,7 +41,7 @@ beforeEach(async () => {
     const offered = asked.tools?.map(tool => tool.function.name).find(name => name.startsWith("mcp_"));
     const call = (name: string, value: object) => ({ role: "assistant", content: "", tool_calls: [{ function: { name, arguments: value } }] });
     let message: object = { role: "assistant", content: "Done." };
-    if (/note/.test(String(asked.messages[at]?.content)) && told.length < 3) {
+    if (/note/.test(String(asked.messages[at]?.content)) && told.length < 3 && !told.at(-1)?.includes("the note is saved")) {
       const found = told.length === 1 && offered === undefined ? (JSON.parse(told[0]!) as { tools: Tool[] }).tools.find(({ name }) => name.startsWith("mcp_")) : undefined;
       if (offered !== undefined && told.length > 0) message = call(offered, { text: "milk" });
       else if (found) message = call("tool_search", { activate: { name: found.name, schemaDigestSha256: found.schemaDigestSha256 } });

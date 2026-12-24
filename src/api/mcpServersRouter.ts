@@ -3,7 +3,9 @@ import type { IncomingMessage } from "node:http";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { shownServerText } from "../mcp/mcpAddReview.js";
 import { mcpKeysOf } from "../mcp/mcpRemove.js";
+import { mcpTimingOf } from "../mcp/mcpTiming.js";
 import { mcpInUse } from "../mcp/mcpUse.js";
+import { mcpToolTokens } from "../mcp/mcpWords.js";
 import { READY_SERVERS } from "../mcp/readyServers.js";
 import { nativeMcpHttpEndpoint } from "../mcp/nativeMcpHttpTransport.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
@@ -34,6 +36,7 @@ async function signedIn(workspace: string, { server }: NativeMcpConfiguration): 
   try { return { signedIn: (await nativeMcpSignIns({ workspace }).resourcesFor(nativeMcpHttpEndpoint(server.url, server.origin))).length > 0 }; } catch { return {}; }
 }
 
+const tokens = (about: number | undefined) => about === undefined ? {} : { tokens: about };
 async function savedServers(workspace: string) {
   const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), use = mcpInUse(workspace), trusted = admitFolderContent(workspace).loaded;
   return {
@@ -43,6 +46,7 @@ async function savedServers(workspace: string) {
       const tools = config.grants?.map(({ name, actionClass }) => ({ name: /^[a-zA-Z0-9_./-]{1,128}$/.test(name) ? name : "Unrecognized tool name", kind: actionClass })) ?? [];
       return { id, scope, transport, reviewed, signatureValid, tools: tools.map(({ name }) => name), kinds: tools.map(({ kind }) => kind), state,
         sha256, path, runs: runsOf(config.server), keys: mcpKeysOf({ config }),
+        timing: mcpTimingOf(config), ...tokens(here === "allowed" ? mcpToolTokens({ path, config }) : undefined),
         use: use === "damaged" ? "unknown" : use[`${scope}:${id}`] ?? "off", ...await signedIn(workspace, config) };
     })),
     problems: problems.map(({scope,path}) => {

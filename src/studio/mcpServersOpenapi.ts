@@ -60,6 +60,9 @@ export function mcpServersOperations(): Paths {
         why: { ...text, description: "Why it did not start. The last words of the program can stand in it, with every hidden sign made visible and without its keys." } }, ["state"]) },
     { method: "POST", path: "/mcp/servers/{name}/switch", ...write, summary: "Say whether each new chat in this folder starts a saved tool program", body: only({ sha256, to: { ...text, enum: ["on", "off", "must"] } }),
       responses: refused, data: object({ use: { ...text, enum: ["on", "off", "must"] } }, ["use"]) },
+    { method: "POST", path: "/mcp/servers/{name}/timing", ...write, summary: "Change how long a saved tool program may take and when an AI gets its tools", description: "Signs the settings again. The program is not started, and its allowed tools stay the same.",
+      body: only({ sha256, password, callSeconds: { type: "number", minimum: 1, maximum: 300 }, allSeconds: { type: "number", minimum: 1, maximum: 3_600, description: "Never below callSeconds." }, loading: { ...text, enum: ["always", "when-needed", "by-itself"] } }),
+      responses: { ...refused, "429": { description: "Too many wrong passwords. Retry-After says how many seconds to wait." } }, data: object({ state: { ...text, enum: ["saved", "same"] }, sha256 }, ["state"]) },
     { method: "POST", path: "/mcp/servers/{name}/remove", ...write, summary: "Remove a saved tool program with its tools in this folder and its sign-in", body: only({ sha256, password }),
       responses: { ...refused, "429": { description: "Too many wrong passwords. Retry-After says how many seconds to wait." } },
       data: object({ removed: flag, tools: integer, signedOut: flag, keys: { ...stringList, description: "Names of the saved keys that it used. They are still there." } }, ["removed", "tools", "signedOut", "keys"]) }

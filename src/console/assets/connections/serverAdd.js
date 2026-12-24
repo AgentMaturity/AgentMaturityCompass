@@ -35,7 +35,7 @@ export const lineOf = (words) => words.map((word) => /^[^\s'"\\]+$/.test(word) ?
 
 /* ---- the three screens ---- */
 
-const field = (id, label, hint, input) => html`<div class="field-in"><label for="${id}">${label}</label>${input}${hint && html`<small id="${id}-hint">${hint}</small>`}</div>`;
+export const field = (id, label, hint, input) => html`<div class="field-in"><label for="${id}">${label}</label>${input}${hint && html`<small id="${id}-hint">${hint}</small>`}</div>`;
 const text = (id, label, hint, value, holder, max = 4096) => field(id, label, hint, html`<input id="${id}" type="text" value="${value}" placeholder="${holder}" required maxlength="${max}"
   autocomplete="off" autocapitalize="off" spellcheck="false"${hint && html` aria-describedby="${id}-hint"`}>`);
 const tick = (key, on, words, off) => html`<label class="l-tick"><input type="checkbox" id="add-${key}" data-mark="${key}"${on && html` checked`}${off && html` disabled`}> <span>${words}</span></label>`;

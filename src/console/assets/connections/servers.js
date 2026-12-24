@@ -8,7 +8,7 @@ import { plainCode } from "../plainError.js";
 import { count } from "./facts.js";
 import { info, lede } from "./parts.js";
 import { canManage } from "./review.js";
-import { lookAgain } from "./serverAdd.js";
+import { field, lookAgain } from "./serverAdd.js";
 
 const LIST = "./integrations?view=servers", ADD = "./integrations?view=add-server";
 const nameOf = ({ scope, id }) => `${scope}:${id}`;
@@ -46,6 +46,34 @@ function list({ mcp, tried = {} }) {
     ${cmd("amc mcp list", "Tool programs")}`;
 }
 
+const LOADING = { "by-itself": "By itself", always: "Always there", "when-needed": "When needed" };
+/** The AI reads the words of all these tools with each question, so many of them cost room. */
+const MANY = 40;
+const seconds = (ms) => (ms / 1000).toLocaleString("en-US");
+const about = (tokens) => Number(tokens.toPrecision(2)).toLocaleString("en-US");
+const amount = (id, label, hint, ms, most) => field(id, label, hint, html`<input id="${id}" name="${id}" type="number" inputmode="decimal" step="any" min="1" max="${most}" required value="${ms / 1000}" aria-describedby="${id}-hint">`);
+/** Pro: how long one call may take, and when an AI gets the tools. */
+function timing(server) {
+  const { timing: { callMs, allMs, loading }, tokens } = server, many = server.tools.length;
+  return html`<section class="block pro"><h2>Time and loading</h2><form class="l-add" data-act="serverTiming" data-val="${nameOf(server)}">
+    ${amount("call-seconds", "Seconds for one call", "So long may it stay silent. Between 1 and 300 seconds.", callMs, 300)}
+    ${amount("all-seconds", "Seconds in all", "So long may one call take while it says that it still works. At most 3,600 seconds.", allMs, 3600)}
+    ${field("tool-loading", "When an AI gets its tools", "By itself: from the start, when the programs of a chat have 20 tools or fewer together. Otherwise the AI searches for them.",
+      html`<select id="tool-loading" name="tool-loading" aria-describedby="tool-loading-hint">${Object.entries(LOADING).map(([value, words]) => html`<option value="${value}"${value === loading && html` selected`}>${words}</option>`)}</select>`)}
+    ${tokens && html`<p>${many === 1 ? "Its tool takes" : `Its ${many} tools take`} about ${about(tokens)} tokens in each question when they are always there.</p>`}
+    <button type="submit" class="btn">Look at the change</button></form></section>`;
+}
+export function timingBox(server, next) {
+  const { timing: now, tools } = server, row = (name, before, after) => before !== after && html`<p><b>${name}:</b> ${after} instead of ${before}.</p>`;
+  return html`<h2 tabindex="-1">Change ${server.id}?</h2>
+    ${[row("Seconds for one call", seconds(now.callMs), seconds(next.callMs)), row("Seconds in all", seconds(now.allMs), seconds(next.allMs)), row("When an AI gets its tools", LOADING[now.loading], LOADING[next.loading])]}
+    ${next.loading === "always" && tools.length > MANY && html`<p>This server has ${tools.length} tools. The AI reads all of them with each question.</p>`}
+    <p>Your yes to its tools stays. Chats that use it take no more questions, so start a new one.${server.scope === "user" && " Your other folders ask you for their yes again."}</p>
+    <form data-act="serverTimingSign" data-val="${nameOf(server)}"><label class="field-in" for="timing-word">Your password</label>
+      <input id="timing-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+      <div class="actions"><button type="submit" class="btn go">Sign this change</button>${btn("Change nothing", { act: "amc-shut" })}</div></form>`;
+}
+
 const kinds = (one) => one.tools.map((tool, i) => [tool, plainCode(one.kinds[i])]);
 function one(s, server) {
   const { tried = {}, trying } = s, name = nameOf(server), last = tried[name], did = s.uses?.[name], changed = server.state === "changed" || last?.state === "changed", allowed = server.state === "reviewed", wants = allowed && (last?.state === "sign-in" || server.signedIn === false);
@@ -57,6 +85,7 @@ function one(s, server) {
     <ul class="s-rows l-servers"><li class="s-row"><div><h2>In new chats</h2><p>Each new chat in this folder starts it. One chat can still leave it out.</p></div>${onOff(server)}</li>
       ${allowed && html`<li class="s-row pro"><div><h2>Needed</h2><p>A chat does not start when this program does not start.</p></div>${onOff(server, "must")}</li>`}</ul>
     <section class="block"><h2>What it may do</h2>${server.tools.length > 0 ? info(kinds(server)) : html`<p>No tool is allowed yet.</p>`}</section>
+    ${allowed && timing(server)}
     ${did && html`<section class="block"><h2>What it did</h2><p>The last ${did.days} days in this folder, from AMC's signed record.</p>${did.tools.length > 0 && info(did.tools.map((tool) => [tool.name, tool.says]))}${did.notes.map((note) => html`<p>${note}</p>`)}</section>`}
     <section class="block"><h2>What AMC keeps about it</h2>${info([["Saved", server.scope === "user" ? "Only for you, in every folder" : "For this folder"],
       [server.transport === "stdio" ? "Starts with" : "Address", server.runs], server.keys.length > 0 && ["Saved keys it gets", server.keys.join(", ")]])}
@@ -93,7 +122,21 @@ const keep = (mcp, name, more) => ({ ...mcp, servers: mcp.servers.map((one) => s
 
 export const serverActs = {
   serverRemove: (name, _, api) => api.show(removeBox(find(api, name)), { label: "Remove a tool program", look: "ask" }),
+  serverTiming: (name, form, api) => {
+    const one = find(api, name), typed = (id) => form.elements.namedItem(id).value, next = { callMs: Math.round(typed("call-seconds") * 1000), allMs: Math.round(typed("all-seconds") * 1000), loading: typed("tool-loading") };
+    if (next.allMs < next.callMs) return api.draw({ result: "Seconds in all cannot be fewer than the seconds for one call." });
+    if (Object.keys(next).every((key) => next[key] === one.timing[key])) return api.draw({ result: "This is how it is already. Nothing has to change." });
+    api.set({ timing: next });
+    api.show(timingBox(one, next), { label: "Change a tool program", look: "ask" });
+  },
   ...writes({
+    serverTimingSign: async (name, form, api) => {
+      const field = form.elements.password, password = field.value, one = find(api, name), { callMs, allMs, loading } = api.state.timing;
+      field.value = "";
+      await step(api, one, "timing", { password, callSeconds: callMs / 1000, allSeconds: allMs / 1000, loading });
+      api.shut();
+      api.draw({ mcp: await get("mcp/servers"), timing: null, result: `Signed. The next chat uses ${one.id} this way.` });
+    },
     serverLook: (name, _, api) => lookAgain(api, find(api, name), name),
     // One that was allowed without a sign-in gets that with a new look, because the yes covers its settings too.
     serverSignIn: (name, _, api) => { const one = find(api, name); return lookAgain(api, one, name, one.signedIn !== undefined); },

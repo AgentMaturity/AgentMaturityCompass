@@ -135,8 +135,8 @@ export interface SavedMcpYes {
   readonly pinLabel: string; readonly evidenceSession: string | null;
 }
 
-/** Signs the tool policy and the file for this folder, keeps the words of `catalog` that the person read, and leaves a signed row. Throws `McpReviewStopped` at "sign" while nothing is saved yet. */
-export async function saveMcpYes(target: McpReviewTarget, policy: ToolsConfig, yes: McpYes, catalog: NativeMcpCatalog): Promise<SavedMcpYes> {
+/** Signs the tool policy and the file for this folder, keeps the words of `catalog` that the person read (null when only other settings are new), and leaves a signed row. Throws `McpReviewStopped` at "sign" while nothing is saved yet. */
+export async function saveMcpYes(target: McpReviewTarget, policy: ToolsConfig, yes: McpYes, catalog: NativeMcpCatalog | null): Promise<SavedMcpYes> {
   const { workspace, dirs, scope } = target, { config, standing } = yes, serverId = config.server.id;
   let signature: Awaited<ReturnType<typeof prepareFileSignatureWithAuditor>>;
   try {
@@ -150,7 +150,7 @@ export async function saveMcpYes(target: McpReviewTarget, policy: ToolsConfig, y
   const { path, sha256 } = standing ?? writeScopedMcpConfig(dirs, scope, config, true);
   const signaturePath = mcpSignaturePath(workspace, path);
   writeFileAtomic(signaturePath, signature.signatureBytes, 0o600);
-  keepMcpWords(path, catalog);
+  if (catalog) keepMcpWords(path, catalog);
   const loaded = loadNativeMcpConfiguration(path, sha256, { noFollow: true });
   recordMcpBindingSeen(loaded);
   if (scope === "project") recordProjectMcpReview(workspace, loaded);

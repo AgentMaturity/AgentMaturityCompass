@@ -28,6 +28,14 @@ function keptWords(settings: string): z.infer<typeof wordsSchema> {
   try { return wordsSchema.parse(JSON.parse(readFileBounded(mcpWordsPath(settings), MOST_BYTES).toString("utf8"))); } catch { return { tools: [], instructions: null }; }
 }
 
+/** About how many tokens the allowed tools take in a question when an AI has all of them: names, words and arguments, four letters for one. Undefined without the kept words. */
+export function mcpToolTokens({ path, config: { server, grants = [], pin } }: Pick<ScopedMcpConfig, "path" | "config">): number | undefined {
+  const { tools, instructions } = keptWords(path), prints = new Map(pin?.catalog.tools.map(({ name, sha256 }) => [name, sha256]));
+  const sizes = grants.map(({ name }) => tools.find(tool => tool.name === name && sha256Hex(mcpCanonicalJson(tool)) === prints.get(name))).map(tool => tool
+    && `mcp_${server.id}_${tool.name}${tool.description}${instructions ?? ""}${JSON.stringify(tool.inputSchema)}`.length);
+  return sizes.length === 0 || sizes.includes(undefined) ? undefined : Math.ceil(sizes.reduce<number>((sum, size) => sum + size!, 0) / 4);
+}
+
 const line = (value: string) => shownServerText(value, 4_000), json = (value: unknown) => line(JSON.stringify(value));
 const SAYS = { reads: "It says that it only reads.", changes: "It says that it changes things.", deletes: "It says that it can delete things." } as const;
 const KINDS: Readonly<Record<string, string>> = { string: "text", number: "a number", integer: "a whole number", boolean: "yes or no" };

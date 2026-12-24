@@ -14,7 +14,7 @@ For application composition, `discoverNativeMcpCatalog` and `mountNativeMcpServe
 
 ## Read-only resources and deferred discovery
 
-Mounted MCP definitions use deferred exposure. Separately admit the native `tool_search` capability as `READ_ONLY` in the signed tool policy. Search with `{"query":"lookup","limit":5}` to discover granted names, descriptions, argument schemas and `schemaDigestSha256` values. Discovery reads only current admitted registry metadata; it never executes a remote tool, enrolls OAuth or widens policy.
+Mounted MCP definitions use deferred exposure, except where a chat has their tools from the start ([How long a server may take](#how-long-a-server-may-take-and-when-an-ai-gets-its-tools)). Separately admit the native `tool_search` capability as `READ_ONLY` in the signed tool policy. Search with `{"query":"lookup","limit":5}` to discover granted names, descriptions, argument schemas and `schemaDigestSha256` values. Discovery reads only current admitted registry metadata; it never executes a remote tool, enrolls OAuth or widens policy.
 
 Activate one discovered deferred schema with a separate call: `{"activate":{"name":"<exact discovered name>","schemaDigestSha256":"<exact discovered digest>"}}`. Query and activation are mutually exclusive. Activation writes a signed `NATIVE_TOOL_ACTIVATED` audit row naming the tool, schema digest, admitted catalog digest, session, agent and loadout revision with `publication: "prepared"` before publishing the schema. This row records admitted preparation; publication also requires the post-write checks and is evidenced by subsequent request schemas. A missing evidence reference, failed writer, cancellation or changed admission prevents publication. The result returns the evidence reference and revision. Hidden and internal tools cannot be activated, and simulation leaves the loadout unchanged.
 
@@ -179,6 +179,24 @@ The Connections page has a list of all saved servers under **Tool programs**, fo
 `amc mcp remove <name>` does the same in the terminal.
 
 The addresses behind the page are `POST /api/v1/mcp/servers/<scope>:<name>/try`, `/switch` and `/remove`.
+
+## How long a server may take, and when an AI gets its tools
+
+The page of one server has **Time and loading** when AMC shows details for **Pro**. An owner at this computer changes three things there and signs them with the password.
+
+| On the page | In the settings | What it means |
+| --- | --- | --- |
+| **Seconds for one call** | `timeoutMs` | How long the server may stay silent. Between 1 and 300 seconds, 30 without a choice. |
+| **Seconds in all** | `maxTotalMs` | How long one call may take while the server reports progress. At most 3,600 seconds, 300 without a choice. |
+| **When an AI gets its tools** | `loading` | **By itself** (no entry), **Always there** (`"always"`) or **When needed** (`"when-needed"`). |
+
+- **By itself** counts the tools of all servers that a chat brings. With 20 or fewer, the AI has all of them from the start, because small AIs often do not manage to search for a tool, load it and call it. With more, the AI searches for them.
+- **Always there** costs room in each question. The page says about how many tokens: names, words and arguments, with four letters counted as one token. Above 40 tools AMC warns you before you sign.
+- **When needed** lets the AI search with `tool_search`. When you start AMC with `--approve-tools`, each search asks you too.
+- `amc run` and an editor that name their servers with `--mcp` search for the tools, except where a server says **Always there**.
+- The tools and your yes to them stay the same, so AMC does not start the server for this. The settings get a new fingerprint: chats that use the server take no more questions, and your other folders ask for their yes again. The signed record gets a row with the values before and after.
+
+The address behind the page is `POST /api/v1/mcp/servers/<scope>:<name>/timing`.
 
 ## Give agents a folder or an address
 

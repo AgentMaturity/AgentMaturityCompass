@@ -6,11 +6,14 @@ import { checkMcpServer } from "../mcp/mcpCheck.js";
 import { removeMcp } from "../mcp/mcpRemove.js";
 import { planMcpSignOut } from "../mcp/mcpSignOut.js";
 import { planPlace, signPlace, type PlacePlan } from "../integrations/placeGrant.js";
+import { mcpTimingOf, saveMcpTiming } from "../mcp/mcpTiming.js";
+import { McpReviewStopped } from "../mcp/mcpReviewSteps.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
 import { McpUseError, mcpUseName, switchMcp } from "../mcp/mcpUse.js";
 import { mcpUses, mcpUseWords } from "../mcp/mcpUses.js";
 import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
+import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../utils/hash.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { vaultStatus } from "../vault/vault.js";
@@ -31,6 +34,7 @@ const signOutBody = z.strictObject({ sha256, sure: z.literal(true).optional() })
 const place = z.string().min(1).max(200), placeStep = z.union([z.strictObject({ give: z.literal("folder"), place, save: z.boolean() }), z.strictObject({ give: z.literal("web"), place }),
   z.strictObject({ take: z.enum(["folder", "web"]), place })]);
 const placeBody = z.strictObject({ step: placeStep }), signBody = z.strictObject({ step: placeStep, digest: sha256, password: z.string().min(1).max(1_024) });
+const timingBody = z.strictObject({ sha256, password: z.string().min(1).max(1_024), callSeconds: z.number(), allSeconds: z.number(), loading: z.enum(["always", "when-needed", "by-itself"]) });
 const removeBody = z.strictObject({ sha256, password: z.string().min(1).max(1_024) });
 
 export const locked = (nothing: string): StepRefusal => new StepRefusal(409, "VAULT_LOCKED", `The vault is locked, so AMC cannot sign its record. ${nothing} Unlock it, then try again.`);
@@ -75,8 +79,33 @@ async function tryIt(context: McpStepContext, owner: LocalOwner, name: string, e
   } finally { running.delete(key); }
 }
 
+/** The answer went out already. */
+const ENDED = Symbol("ended");
 const NOTHING = "Nothing was changed.", NOT_REMOVED = "Nothing was removed.";
 const SWITCH = { on: "switch on", off: "switch off", must: "need" } as const;
+
+const inSeconds = ({ callMs, allMs, loading }: ReturnType<typeof mcpTimingOf>) => ({ callSeconds: callMs / 1_000, allSeconds: allMs / 1_000, loading });
+/** Other seconds or another way to load the tools: the password, a signed row with both values, and new signatures. */
+async function saveTiming(context: McpStepContext, owner: LocalOwner, name: string, entry: ScopedMcpConfig, input: z.infer<typeof timingBody>): Promise<unknown> {
+  const { workspace } = context, next = { callMs: Math.round(input.callSeconds * 1_000), allMs: Math.round(input.allSeconds * 1_000), loading: input.loading }, before = mcpTimingOf(entry.config);
+  if (entry.here !== "allowed" || entry.config.pin === undefined) throw new StepRefusal(409, "MCP_NOT_ALLOWED", `Look at its tools and allow them first. ${NOTHING}`);
+  if (!(next.callMs >= 1_000 && next.callMs <= 300_000)) throw new StepRefusal(400, "MCP_SECONDS", "Seconds for one call: between 1 and 300 seconds.");
+  if (!(next.allMs >= next.callMs && next.allMs <= 3_600_000)) throw new StepRefusal(400, "MCP_SECONDS", `Seconds in all: between ${next.callMs / 1_000} and 3,600 seconds.`);
+  if (JSON.stringify(next) === JSON.stringify(before)) return { state: "same" };
+  try { await owner.confirm(input.password, { about: `tool program ${name}`, nothing: NOTHING }); } finally { input.password = ""; }
+  if (context.revalidateAuthority?.() === false) return ENDED;
+  const dirs = scopedMcpDirs(workspace), { signatureValid, config: policy } = loadVerifiedToolsConfigSnapshot(workspace, undefined, { contained: true });
+  // The password took a moment, so the settings are read once more.
+  if (findScopedMcp(workspace, name, dirs).sha256 !== entry.sha256) throw changedMeanwhile("MCP_CHANGED");
+  if (!signatureValid || !policy) throw new StepRefusal(409, "MCP_NO_TOOL_LIST", `This folder has no signed list of tools that checks out. ${NOTHING}`);
+  await recordMcpStep(context, owner, NOTHING, "change its seconds or its loading", name, { before: inSeconds(before), after: inSeconds(next) });
+  try { await saveMcpTiming({ workspace, dirs }, entry, policy, next); }
+  catch (error) {
+    if (error instanceof McpReviewStopped) throw isVaultLockedError(error.cause) ? locked(NOTHING) : new StepRefusal(409, "MCP_NOT_SIGNED", `AMC could not sign the new settings. ${NOTHING}`);
+    throw error;
+  }
+  return { state: "saved", sha256: findScopedMcp(workspace, name, dirs).sha256 };
+}
 
 /** A place for the agents of this folder: what would change, and the same change signed with the owner's password. */
 async function placeRoute(pathname: string, req: IncomingMessage, context: McpStepContext): Promise<unknown> {
@@ -86,11 +115,15 @@ async function placeRoute(pathname: string, req: IncomingMessage, context: McpSt
   const { step, digest, ...secret } = await ownerInput(req, context, signBody, NOTHING);
   try { await owner.confirm(secret.password, { about: "the places of agents", nothing: NOTHING }); } finally { secret.password = ""; }
   if (!vaultStatus(workspace).unlocked) throw locked(NOTHING);
-  const stillAllowed = () => { if (context.revalidateAuthority?.() === false) throw new StepRefusal(403, "OWNER_HERE_ONLY", `Your sign-in ended. ${NOTHING}`); };
-  return shown(await signPlace(workspace, step, digest, async ({ before: _before, after, diff: _diff, digest: was, ...plan }) => {
-    await writeStudioAuditEventAsync({ workspace, auditType: "TOOL_PLACE_CHANGED", severity: "HIGH",
-      payload: { by: "page", user: owner.userId, username: owner.username, ...step, tools: plan.tools, gone: plan.gone, before: was, after: sha256Hex(after) } });
-  }, stillAllowed));
+  // The check answers the request itself when the sign-in ended meanwhile, so nothing may answer after it.
+  let ended = false;
+  const stillAllowed = () => { if (context.revalidateAuthority?.() === false) { ended = true; throw new Error("The sign-in ended."); } };
+  try {
+    return shown(await signPlace(workspace, step, digest, async ({ before: _before, after, diff: _diff, digest: was, ...plan }) => {
+      await writeStudioAuditEventAsync({ workspace, auditType: "TOOL_PLACE_CHANGED", severity: "HIGH",
+        payload: { by: "page", user: owner.userId, username: owner.username, ...step, tools: plan.tools, gone: plan.gone, before: was, after: sha256Hex(after) } });
+    }, stillAllowed));
+  } catch (error) { if (ended) return ENDED; throw error; }
 }
 
 export async function handleMcpServerStepsRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: McpStepContext): Promise<boolean> {
@@ -110,14 +143,14 @@ export async function handleMcpServerStepsRoute(pathname: string, method: string
       const entry = findScopedMcp(workspace, name, scopedMcpDirs(workspace));
       if (entry.sha256 !== input.sha256) throw changedMeanwhile("MCP_CHANGED");
       const answer = await run(owner, name, entry, input);
-      if (context.revalidateAuthority?.() !== false) apiSuccess(res, answer);
+      if (answer !== ENDED && context.revalidateAuthority?.() !== false) apiSuccess(res, answer);
     } catch (error) { throw inPageWords(error, nothing); }
     return true;
   };
   try {
     if ((pathname === "/api/v1/mcp/servers/place" || pathname === "/api/v1/mcp/servers/place/sign") && method === "POST") {
       const answer = await placeRoute(pathname, req, context);
-      if (context.revalidateAuthority?.() !== false) apiSuccess(res, answer);
+      if (answer !== ENDED && context.revalidateAuthority?.() !== false) apiSuccess(res, answer);
       return true;
     }
     ownerHere(req, context);
@@ -150,10 +183,12 @@ export async function handleMcpServerStepsRoute(pathname: string, method: string
       if (vaultStatus(workspace).unlocked) await recordMcpStep(context, owner, NOTHING, "sign out", name);
       return { state: "signed-out", others, recorded: (await signIn.end()).recorded };
     });
+    const timing = pathParam(pathname, "/api/v1/mcp/servers/:name/timing");
+    if (timing && method === "POST") return await step(timing.name!, timingBody, NOTHING, (owner, name, entry, input) => saveTiming(context, owner, name, entry, input));
     const removing = pathParam(pathname, "/api/v1/mcp/servers/:name/remove");
     if (removing && method === "POST") return await step(removing.name!, removeBody, NOT_REMOVED, async (owner, name, _entry, input) => {
       try { await owner.confirm(input.password, { about: `tool program ${name}`, nothing: NOT_REMOVED }); } finally { input.password = ""; }
-      if (context.revalidateAuthority?.() === false) return null;
+      if (context.revalidateAuthority?.() === false) return ENDED;
       await recordMcpStep(context, owner, NOT_REMOVED, "remove", name);
       const [scope, id] = name.split(":") as [McpScope, string], { keys, signedOut, tools } = await removeMcp(workspace, scope, id);
       return { removed: true, tools, keys, signedOut };

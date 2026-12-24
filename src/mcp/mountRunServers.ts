@@ -23,9 +23,9 @@ export async function mountRunServers(input: {
 }): Promise<RunServers | null> {
   const workspace = process.cwd();
   try {
-    const chosen = await mountChosenServers({ servers: input.servers, needs: mcpNeedsFrom(), signal: input.signal, start: async ({ config, review }, signal) => {
+    const chosen = await mountChosenServers({ servers: input.servers, needs: mcpNeedsFrom(), signal: input.signal, start: async ({ config, review }, signal, direct) => {
       const server = await resolveNativeMcpServer(config.config, { ...input.options, workspace });
-      return mountNativeMcpServerForSession({ server, workspace, agentId: input.agentId, toolset: input.toolset, ...review, signal }, input.sampling?.forServer(config, workspace));
+      return mountNativeMcpServerForSession({ server, workspace, agentId: input.agentId, toolset: input.toolset, ...review, direct, signal }, input.sampling?.forServer(config, workspace));
     } });
     for (const { mount } of chosen.mounted) reportNativeInteractiveMcpMount(mount, input.progress);
     for (const { says } of chosen.leftOut) input.error(says);
