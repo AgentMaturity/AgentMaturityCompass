@@ -517,6 +517,9 @@ LaunchServices or another app to start a process outside the profile. The
 environment is `PATH`, `HOME`, `TMPDIR`, `LANG`, the names of your own tools (above) and
 the proxy variables; AMC credentials are not passed.
 
+Commands cannot read a terminal (`/dev/tty*`, `/dev/pty*`), except one that the
+command made itself. They still see its name and its owner.
+
 `sandbox-exec` reports nothing when it applies a profile, so AMC measures it:
 before the command starts, a wrapper inside the profile must fail to write a
 probe in the launcher's own directory and succeed in writing a marker in the

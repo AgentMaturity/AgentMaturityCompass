@@ -102,6 +102,9 @@ export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): str
     `(deny file-read* file-write* ${subpaths(denied)})`,
     ...seatbeltHiddenNames(input.workspace, input.names ?? []),
     ...(closed.length + files.length === 0 ? [] : [`(deny file-write* ${[subpaths(closed), ...files.map(path => `(literal "${sbplString(path)}")`)].filter(Boolean).join(" ")})`]),
+    ";; A terminal of the person holds what the person types. Only one that the command made itself is open.",
+    '(deny file-read-data (regex #"^/dev/(tty|pty)"))',
+    '(allow file-read-data (require-all (regex #"^/dev/(tty|pty)") (extension "com.apple.sandbox.pty")))',
     ...seatbeltSocketFileRules([...input.writableRoots, ...homes]),
     // Denied paths are name-based. Renaming a writable parent would otherwise move the secret out of the deny-list.
     // The home folder keeps its place too, so that no command puts a link there for the next one.
