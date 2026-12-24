@@ -58,7 +58,7 @@ test("the try of the fence has a button for people who may start it, and shows w
   expect(String(view(at()))).toContain("Try the fence");
   expect(String(view(at()))).toContain("Closed for commands: Git's hooks and settings");
   expect(String(view(at({ sentence: "The fence holds.", tries: [{ id: "look", title: "List the files", result: "worked", sentence: "This worked, as it should." }] })))).toMatch(/The fence holds\.[\s\S]*List the files[\s\S]*This worked, as it should\./);
-  expect(String(view(at({ busy: true })))).toMatch(/data-act="fence-try"[^>]*disabled|disabled[^>]*data-act="fence-try"/);
+  expect(String(view(at({ busy: true, sentence: "This takes a few seconds…" })))).toMatch(/data-act="fence-try"(?![^>]*disabled)/); // the keyboard keeps its place
   expect(String(view(at(undefined, { ...person, roles: ["VIEWER"] })))).not.toContain("Try the fence");
   const reached = { sentence: "Commands and web tools reached one web site.", gaps: ["<b>One command had no network."], more: 2, allowed: [{ since: 1, sites: [] }],
     sites: [{ site: "<b>evil.example", port: 8080, what: "Stopped twice. By a command of the AI.", lastAt: 1 }] };
