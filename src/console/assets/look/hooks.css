@@ -6,11 +6,12 @@ body[data-page=hooks] main .cmd { margin-top: 18px; }
 .k-card :is(h3, .facts) { margin: 0; }
 .k-card { display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; }
 .k-card h3 { display: flex; gap: 10px; font-size: 20px; line-height: 1.35; font-weight: 600; letter-spacing: -.012em; text-wrap: pretty; }
+.k-card h3 > span { flex: 1; min-width: 0; }
+.k-card h3 .s-sw { flex: none; font-size: 16px; letter-spacing: 0; }
 .k-card h3 .ico { flex: none; margin-top: 4px; }
 .k-card .actions { margin-top: auto; }
 .k-tried { color: var(--ink); }
-.k-stop { display: flex; align-items: center; gap: 10px; margin-top: 18px; font-weight: 600; color: var(--stop); }
-.k-stop .ico { flex: none; }
+body[data-page=hooks] [data-result] { margin-bottom: 14px; }
 
 .k-files { margin-top: 14px; border-bottom: 1px solid var(--line); }
 .k-file { border-top: 1px solid var(--line); scroll-margin-top: 110px; }

@@ -7,7 +7,7 @@ import { cleanLabel } from "../utils/untrustedFence.js";
 import { hookSentence, programOf } from "./hookWords.js";
 import { readHookTexts, type HookText } from "./hookTexts.js";
 import { organisationHookSetup } from "./managedRequiredHooks.js";
-import { hooksTrustedBefore, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOKS_REL, type NativeCommandHookHandler, type NativeCommandHookLoad } from "./nativeCommandHookConfig.js";
+import { hooksTrustedBefore, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOKS_REL, type NativeCommandHookHandler, type NativeCommandHookLoad, type ParsedHooks } from "./nativeCommandHookConfig.js";
 
 /**
  * The hooks of this folder for the person who owns it (docs/NATIVE_HOOKS.md): every hook as a sentence, the programs behind
@@ -16,6 +16,8 @@ import { hooksTrustedBefore, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EV
  */
 export type HooksState =
   | "none" | "works"
+  /** Trusted, and every one is switched off. */
+  | "off"
   /** They stand still, and nothing is refused because of them. */
   | "folder-not-trusted" | "turned-off"
   /** AMC refuses every action of an AI in this folder until somebody acts. */
@@ -25,6 +27,7 @@ export interface HookCard {
   readonly id: string;
   readonly sentence: string;
   readonly mayRefuse: boolean;
+  readonly off: boolean;
   readonly program: string;
   /** Its file in the folder, or null for a program that stands somewhere else. */
   readonly file: string | null;
@@ -49,6 +52,8 @@ export interface HooksList {
   /** Did somebody trust hooks of this folder on this computer, this version or another one? */
   readonly trustedBefore: boolean;
   readonly hooks: readonly HookCard[];
+  /** All of them are off by one word at the top of the file, whatever stands at each. */
+  readonly allOff: boolean;
   readonly files: readonly HookText[];
   readonly changed: HookChanges | null;
   readonly organisation: OrganisationCards | null;
@@ -58,6 +63,7 @@ const REFUSES = "Until somebody does, AMC refuses every action of an AI in this 
 const WHY: Readonly<Record<Exclude<HooksState, "invalid">, string>> = {
   none: "A hook is a small program of yours. AMC runs it at a fixed moment, such as before the AI writes a file, and it may refuse. Write hooks into the file .amc/hooks.json, then look at them here.",
   works: "These hooks run in every chat that uses this folder. A change to any of their files stops them until somebody looks again.",
+  off: "Every hook of this folder is switched off, so AMC runs none of them. You still trust them.",
   "folder-not-trusted": "Nobody has trusted this folder on this computer, so its hooks do not run. This command in a terminal trusts it: amc trust workspace",
   "turned-off": "Your organisation switched the hooks of folders off, so these do not run.",
   waiting: `Nobody has looked at these hooks on this computer yet. Read the programs, then trust them. ${REFUSES}`,
@@ -65,26 +71,30 @@ const WHY: Readonly<Record<Exclude<HooksState, "invalid">, string>> = {
   gone: "Somebody trusted hooks here, and their file is gone. AMC refuses every action of an AI in this folder until the file is back, or until somebody stops trusting it."
 };
 
-export function hookCard(handler: NativeCommandHookHandler): HookCard {
-  return { id: `${handler.event}:${handler.index}`, sentence: hookSentence(handler), mayRefuse: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
+const hookCard = (handler: NativeCommandHookHandler, off = false): HookCard => {
+  return { id: `${handler.event}:${handler.index}`, sentence: hookSentence(handler), off, mayRefuse: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
     program: programOf(handler), file: handler.argv[1] ?? null, command: handler.argv.map(cleanLabel), matcher: handler.matcher === "" ? "*" : handler.matcher, seconds: handler.timeoutMs / 1000,
     notes: Object.entries(handler.controlNote ?? {}).flatMap(([name, text]) => text === undefined ? [] : [{ name, text: cleanLabel(text) }]) };
-}
+};
+/** In the order of the file, with the ones that are switched off in their places. */
+const cardsOf = ({ handlers, off = [] }: ParsedHooks): readonly HookCard[] => [...handlers.map(one => ({ one, paused: false })), ...off.map(one => ({ one, paused: true }))]
+  .sort((a, b) => NATIVE_COMMAND_HOOK_EVENTS.indexOf(a.one.event) - NATIVE_COMMAND_HOOK_EVENTS.indexOf(b.one.event) || a.one.index - b.one.index).map(({ one, paused }) => hookCard(one, paused));
 
 function organisationCards(): OrganisationCards | null {
   const setup = organisationHookSetup();
   if (setup === null) return null;
   const { load, organisation } = setup, stopped = organisation.recheck();
-  return { label: cleanLabel(organisation.label), works: stopped === undefined, hooks: load.status === "trusted" ? load.handlers.map(hookCard) : [],
+  return { label: cleanLabel(organisation.label), works: stopped === undefined, hooks: load.status === "trusted" ? load.handlers.map(one => hookCard(one)) : [],
     why: stopped === undefined ? "Only your organisation can change these." : `AMC refuses what these hooks guard, because they cannot run: ${cleanLabel(stopped)}` };
 }
 
 /** Which of the reasons counts. The folder and the organisation come first, as when a chat starts. */
 function stateOf(workspace: string, load: NativeCommandHookLoad, trustedBefore: boolean): HooksState {
-  if (load.status === "absent") return "none";
+  if (load.status === "absent" && load.paused === undefined) return "none";
   const { status } = hooksComponent(workspace, admitFolderContent(workspace).loaded, loadManagedState());
   if (status === "folder-not-trusted") return "folder-not-trusted";
   if (status === "turned-off-by-floor") return "turned-off";
+  if (load.status === "absent") return "off";
   if (load.status === "trusted") return "works";
   if (load.status === "invalid") return load.missing === true ? "gone" : "invalid";
   return trustedBefore ? "changed" : "waiting";
@@ -103,10 +113,10 @@ function changesOf(files: readonly HookText[], before: NonNullable<ReturnType<ty
 
 export function readHooks(workspace: string): HooksList {
   const load = loadNativeCommandHooks(workspace), before = hooksTrustedBefore(workspace, load), state = stateOf(workspace, load, before !== null);
-  const parsed = load.status === "trusted" || load.status === "untrusted" ? load : null;
+  const parsed = load.status === "trusted" || load.status === "untrusted" ? load : load.status === "absent" ? load.paused ?? null : null;
   const files = parsed === null ? [] : readHookTexts(workspace, [{ rel: NATIVE_COMMAND_HOOKS_REL, sha256: parsed.sha256 }, ...parsed.references]);
   if (files === null) throw new StepRefusal(409, "HOOKS_CHANGED", "The file changed. Look at it again.");
-  return { state, path: load.path, mark: parsed?.mark ?? null, trustedBefore: before !== null, hooks: parsed?.handlers.map(hookCard) ?? [], files,
+  return { state, path: load.path, mark: parsed?.mark ?? null, trustedBefore: before !== null, hooks: parsed === null ? [] : cardsOf(parsed), allOff: parsed?.allOff === true, files,
     why: state === "invalid" ? `AMC cannot use the file, so it refuses every action of an AI in this folder. The mistake: ${load.status === "invalid" ? cleanLabel(load.reason) : ""}` : WHY[state],
     changed: state === "changed" && before !== null ? changesOf(files, before) : null, organisation: organisationCards() };
 }

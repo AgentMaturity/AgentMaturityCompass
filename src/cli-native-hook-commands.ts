@@ -7,7 +7,10 @@ import {
   commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS,
   NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
 } from "./extensions/nativeCommandHookConfig.js";
+import { personConfirms, type PersonCheck } from "./cli-skills-commands.js";
 import { hookExample } from "./extensions/hookTry.js";
+import { planHookSwitching } from "./extensions/hookSteps.js";
+import { appendOpsAuditEvent } from "./ops/audit.js";
 import { runNativeCommandHook } from "./extensions/nativeCommandHooks.js";
 import { HOOK_CASES_NOTE, HookCasesInvalid, readHookCases, runHookCases } from "./extensions/nativeCommandHookCases.js";
 import { oneLineText } from "./utils/terminalEscape.js";
@@ -31,8 +34,9 @@ function fail(error: unknown, json: boolean): void {
 
 const PERMISSION_NO_GATE_NOTE = "PermissionRequest: in a run with no approval gate (no --approval-mode or --approve-tools), a refusal is still honoured and an ask is refused, because nobody can be asked; the same holds for an ask in a run with no terminal.";
 function inspection(workspace: string) {
-  const load = loadNativeCommandHooks(workspace);
-  const handlers = load.status === "trusted" || load.status === "untrusted" ? load.handlers.map(handler => ({
+  const load = loadNativeCommandHooks(workspace), known = load.status === "absent" ? load.paused : load.status === "invalid" ? undefined : load, paused = known?.off ?? [];
+  const handlers = known !== undefined ? [...known.handlers, ...paused].map(handler => ({
+    ...(paused.includes(handler) ? { off: true } : {}),
     event: handler.event, index: handler.index, matcher: handler.matcher || "*", argv: handler.argv, timeoutMs: handler.timeoutMs,
     acceptTruncatedInput: handler.acceptTruncatedInput, emitted: NATIVE_COMMAND_HOOK_EMITTED.includes(handler.event),
     denyCapable: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
@@ -54,6 +58,7 @@ function runnableHooks(workspace: string) {
   if (load.status === "absent" && loadNativeCommandHooks(workspace).status !== "absent") {
     throw new NativeCommandHookError("HOOKS_NOT_RUN", "This folder's hooks do not run: either this machine has not trusted the folder (amc trust workspace), or your organisation's settings turn folder hooks off (amc managed show).");
   }
+  if (load.status === "absent" && load.paused) throw new NativeCommandHookError("HOOKS_OFF", "All hooks of this folder are switched off. To switch them on again: amc native-extension hooks on");
   if (load.status !== "trusted") throw new NativeCommandHookError(load.status === "absent" ? "HOOKS_ABSENT" : "HOOKS_UNTRUSTED", load.status === "absent" ? `${load.path} does not exist.` : load.reason);
   return load;
 }
@@ -84,7 +89,20 @@ function needsPerson(what: string): void {
   if (agentMarker(process.env) !== null || getMode(process.cwd()) === "agent") throw new NativeCommandHookError("HOOKS_TRUST_REFUSED", `${what} needs a person at their own terminal; an AI agent's process cannot do it. Nothing was changed.`);
 }
 
-export function registerNativeHookCommands(extension: Command): void {
+/** `hooks off|on [hook]`: both ways ask the person, as the page Hooks does. */
+async function switchHooks(off: boolean, hook: string | undefined, person: PersonCheck): Promise<void> {
+  const workspace = process.cwd(), word = off ? "off" : "on", id = hook === undefined ? null : hook.replace(/ ?#/, ":");
+  const plan = () => planHookSwitching(workspace, id, off, null);
+  plan(); // what stands in the way costs no try of the passphrase
+  const what = id === null ? "all hooks of this folder" : oneLineText(id, 80), refused = await person(workspace, word, `switch ${what} ${word}`, `amc native-extension hooks ${word}`);
+  if (refused !== null) throw new Error(refused);
+  const { row, run } = plan();
+  appendOpsAuditEvent({ workspace, auditType: row.auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, ...row.payload } });
+  run();
+  console.log(`${id === null ? "All hooks of this folder are" : `${what} is`} ${word} now. This counts in the next chat.`);
+}
+
+export function registerNativeHookCommands(extension: Command, person: PersonCheck = personConfirms): void {
   const hooks = extension.command("hooks").description("Operator command hooks in .amc/hooks.json: inspect, trust this machine to run them, test one event");
   hooks.command("inspect")
     .description("Show the workspace hooks file, its digest, trust state and resolved handlers without running anything")
@@ -98,7 +116,7 @@ export function registerNativeHookCommands(extension: Command): void {
         if ("mark" in view) console.log(`trust value (--sha256): ${view.mark}`);
         for (const handler of view.handlers) {
           const warn = handler.denyCapable && handler.matchesBuiltinTools !== null && handler.matchesBuiltinTools.length === 0 ? " (matches no built-in tool; only an MCP tool of that name would be guarded)" : "";
-          console.log(`${handler.event} #${handler.index} matcher=${handler.matcher} ${handler.emitted ? "" : "[not emitted by this build] "}timeout=${handler.timeoutMs}ms: ${handler.argv.join(" ")}${warn}`);
+          console.log(`${handler.event} #${handler.index}${handler.off ? " [switched off]" : ""} matcher=${handler.matcher} ${handler.emitted ? "" : "[not emitted by this build] "}timeout=${handler.timeoutMs}ms: ${handler.argv.join(" ")}${warn}`);
           for (const [key, value] of Object.entries(handler.controlNote ?? {})) console.log(`  ${key}: ${value}`);
         }
         for (const note of view.notes) console.log(note);
@@ -128,6 +146,9 @@ export function registerNativeHookCommands(extension: Command): void {
         else console.log(result.retired ? `Retired this machine's acceptance of ${result.path}.` : `This machine had not accepted ${result.path}; nothing to retire.`);
       } catch (error) { fail(error, opts.json === true); }
     });
+  for (const word of ["off", "on"] as const) hooks.command(`${word} [hook]`)
+    .description(word === "off" ? "Switch one hook off, such as PreToolUse:1, or all of them for now" : "Switch one hook on again, or all of them")
+    .action(async (hook: string | undefined) => { await switchHooks(word === "off", hook, person).catch(error => { fail(error, false); }); });
   hooks.command("test [event]")
     .description(`Run the trusted handlers for one event with a synthetic input, or check a file of cases: ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}`)
     .option("--tool <name>", "tool name for PreToolUse/PostToolUse/PermissionRequest matchers (default fs.write)")

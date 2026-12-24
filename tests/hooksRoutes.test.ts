@@ -1,12 +1,15 @@
 /** The addresses of the page Hooks: who may knock, the order of a decision, the words of a refusal, and the record afterwards. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Command } from "commander";
 import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
 import { registerNativeHookCommands } from "../src/cli-native-hook-commands.js";
+import { readHooks } from "../src/extensions/hookDesk.js";
+import { planHookSwitch } from "../src/extensions/hookSwitch.js";
 import { handleHooksRoute } from "../src/extensions/hooksRouter.js";
+import { loadNativeCommandHooks, trustNativeCommandHooks } from "../src/extensions/nativeCommandHookConfig.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { StepRefusal, type LocalOwner } from "../src/studio/localOwner.js";
 import { isNativeStudioPath, isOwnerPath } from "../src/studio/nativeAdmission.js";
@@ -87,6 +90,46 @@ it("tries a trusted hook with a made-up action, and nothing else", async () => {
   expect(rows().at(-1)).toMatchObject({ auditType: "HOOK_TRIED", hook: "PreToolUse:1", mark, username: "asha" });
   hook("process.exit(0);");
   expect(await send("POST", "/try", { hook: "PreToolUse:1", mark })).toMatchObject({ status: 409 });
+});
+
+it("switches a hook off and on with a password, and only in a version that is trusted", async () => {
+  const mark = await markNow(), change = (body: object) => send("POST", "/switch", { hook: "PreToolUse:1", off: true, mark, password: RIGHT, ...body });
+  expect(await change({})).toMatchObject({ status: 409, code: "HOOKS_NOT_TRUSTED", error: expect.stringContaining("Look at the file first.") });
+  await send("POST", "/decision", { decision: "trust", mark, password: RIGHT });
+  expect(await change({ password: "another-word" })).toMatchObject({ status: 403, code: "PASSWORD_WRONG" });
+  const off = await change({});
+  expect(off.data).toMatchObject({ state: "off", allOff: false, hooks: [{ id: "PreToolUse:1", off: true }] });
+  expect(await change({ off: false })).toMatchObject({ code: "HOOKS_CHANGED" });
+  expect(await change({ off: false, mark: off.data.mark, password: "another-word" })).toMatchObject({ code: "PASSWORD_WRONG" });
+  expect(await send("POST", "/try", { hook: "PreToolUse:1", mark: off.data.mark })).toMatchObject({ error: expect.stringContaining("Switch it on first.") });
+  expect((await change({ off: false, mark: off.data.mark })).data).toMatchObject({ state: "works", hooks: [{ off: false }] });
+  expect(rows().filter(row => row.auditType === "HOOKS_SWITCHED")).toEqual([expect.objectContaining({ hook: "PreToolUse:1", off: true, before: mark, after: off.data.mark, username: "asha" }), expect.objectContaining({ off: false })]);
+});
+
+it("refuses every action when AMC stops between the two writes of a switch", () => {
+  trustNativeCommandHooks(workspace, readHooks(workspace).mark!);
+  const { run } = planHookSwitch(workspace, "all", true), state = join(base, "amc-home", "state", "hooks-trusted");
+  renameSync(state, `${state}-away`); writeFileSync(state, "no folder");
+  expect(run).toThrow();
+  rmSync(state); renameSync(`${state}-away`, state);
+  expect(loadNativeCommandHooks(workspace).status).toBe("untrusted");
+});
+
+it("asks the person in the terminal too", async () => {
+  trustNativeCommandHooks(workspace, readHooks(workspace).mark!);
+  vi.spyOn(process, "cwd").mockReturnValue(workspace);
+  const said: string[] = [], asked: string[] = [];
+  vi.spyOn(console, "log").mockImplementation(line => { said.push(String(line)); });
+  vi.spyOn(console, "error").mockImplementation(line => { said.push(String(line)); });
+  const type = async (...words: string[]): Promise<void> => {
+    const program = new Command();
+    registerNativeHookCommands(program, async (_, word, what, command) => { asked.push(`${what} (${command})`); return word === "on" ? "Not confirmed. Nothing was recorded." : null; });
+    await program.parseAsync(["hooks", ...words], { from: "user" });
+  };
+  await type("off", "PreToolUse:1"); await type("off", "PreToolUse:7"); await type("on");
+  expect(asked).toEqual(["switch PreToolUse:1 off (amc native-extension hooks off)"]);
+  expect(said).toEqual(["PreToolUse:1 is off now. This counts in the next chat.", expect.stringContaining("There is no such hook."), expect.stringContaining("This is on already.")]);
+  expect(rows().at(-1)).toMatchObject({ auditType: "HOOKS_SWITCHED", source: "ops" });
 });
 
 it("leaves the row of a try before the program starts", async () => {

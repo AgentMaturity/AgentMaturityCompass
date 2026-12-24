@@ -5,16 +5,17 @@ import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "../a
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { readHooks } from "./hookDesk.js";
-import { NOTHING, planHookTrust, planHookTry, planHookUntrust, type HookStep } from "./hookSteps.js";
+import { NOTHING, planHookSwitching, planHookTrust, planHookTry, planHookUntrust, type HookStep } from "./hookSteps.js";
 
 /**
- * The hooks of this folder in the browser (docs/NATIVE_HOOKS.md): what runs, the programs, the trust, and a try. Only the
+ * The hooks of this folder in the browser (docs/NATIVE_HOOKS.md): what runs, the programs, the trust, the switches, and a try. Only the
  * owner at this computer gets here (isOwnerPath in nativeAdmission.ts). A decision is planned first, so what stands in its
  * way costs no try of the password; then the password, then the signed row, then the change.
  */
 const mark = z.string().regex(/^[a-f0-9]{64}$/), password = z.string().min(1).max(1_024);
 const decisionBody = z.union([z.strictObject({ decision: z.literal("trust"), mark, password }), z.strictObject({ decision: z.literal("untrust"), password })]);
-const tryBody = z.strictObject({ hook: z.string().regex(/^[A-Za-z]{1,32}:\d{1,2}$/), mark });
+const hook = z.string().regex(/^[A-Za-z]{1,32}:\d{1,2}$/), tryBody = z.strictObject({ hook, mark });
+const switchBody = z.strictObject({ hook: hook.optional(), off: z.boolean(), mark, password });
 
 /** The signed row, then the step. Null when the sign-in ended. A step that did not work out leaves a row of its own. */
 async function carryOut<T>(context: OwnerRouteContext, owner: LocalOwner, { row, run }: HookStep<T>): Promise<Awaited<T> | null> {
@@ -38,10 +39,11 @@ export async function handleHooksRoute(pathname: string, method: string, req: In
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, list);
       return true;
     }
-    if (pathname === "/api/v1/hooks/decision" && method === "POST") {
-      const input = await ownerInput(req, context, decisionBody, NOTHING);
+    if ((pathname === "/api/v1/hooks/decision" || pathname === "/api/v1/hooks/switch") && method === "POST") {
+      const input = pathname.endsWith("/switch") ? await ownerInput(req, context, switchBody, NOTHING) : await ownerInput(req, context, decisionBody, NOTHING);
       try {
-        const step = input.decision === "trust" ? planHookTrust(workspace, input.mark) : planHookUntrust(workspace);
+        const step = "off" in input ? planHookSwitching(workspace, input.hook ?? null, input.off, input.mark)
+          : input.decision === "trust" ? planHookTrust(workspace, input.mark) : planHookUntrust(workspace);
         await owner.confirm(input.password, { about: "hooks of this folder", nothing: NOTHING });
         if (await carryOut(context, owner, step) !== null) apiSuccess(res, readHooks(workspace));
       } finally { input.password = ""; }

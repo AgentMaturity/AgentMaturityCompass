@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../src/managed/managedPaths.js", async () => (await import("./helpers/managedLayerPaths.js")).mockedManagedPaths());
 
 import { readHooks } from "../src/extensions/hookDesk.js";
+import { planHookSwitch } from "../src/extensions/hookSwitch.js";
 import { toolFor } from "../src/extensions/hookTry.js";
 import { hookSentence } from "../src/extensions/hookWords.js";
 import { trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent } from "../src/extensions/nativeCommandHookConfig.js";
@@ -82,6 +83,21 @@ describe("the state", () => {
     layer.foreignUid = true;
     expect(readHooks(folder).organisation?.works ?? false).toBe(false);
     layer.foreignUid = false;
+  });
+});
+
+describe("a switch", () => {
+  it("keeps the hook, its number and the trust, and says how many run", () => {
+    trustFolderForTest(folder); write();
+    writeFileSync(join(folder, ".amc", "hooks.json"), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "node .amc/hooks/guard.js" }, { type: "command", command: "node .amc/hooks/guard.js", why: "Second." }] }] } }));
+    trustIt();
+    planHookSwitch(folder, { event: "PreToolUse", index: 1 }, true).run();
+    const { state, hooks } = readHooks(folder);
+    expect([state, hooks.map(({ id, off, notes }) => [id, off, notes.length])]).toEqual(["works", [["PreToolUse:1", true, 0], ["PreToolUse:2", false, 1]]]);
+    planHookSwitch(folder, "all", true).run();
+    expect(readHooks(folder)).toMatchObject({ state: "off", allOff: true, trustedBefore: true });
+    planHookSwitch(folder, "all", false).run();
+    expect(readHooks(folder).hooks.map(({ off }) => off)).toEqual([true, false]);
   });
 });
 

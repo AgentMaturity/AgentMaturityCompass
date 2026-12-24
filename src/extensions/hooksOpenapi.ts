@@ -5,14 +5,14 @@ const orNull = (description: string) => ({ type: ["string", "null"], description
 const version = { ...text, pattern: "^[a-f0-9]{64}$", description: "The fingerprint of the version that the person read, with all its files." };
 const password = { ...text, format: "password", minLength: 1, maxLength: 1_024, description: "The owner's own password, checked again. It is never written down." };
 const card = full({
-  id: { ...text, description: "The event and its number there, such as `PreToolUse:1`." }, sentence: { ...text, description: "When it runs, which program, and whether it may refuse." }, mayRefuse: flag, program: text,
+  id: { ...text, description: "The event and its number there, such as `PreToolUse:1`." }, sentence: { ...text, description: "When it runs, which program, and whether it may refuse." }, mayRefuse: flag, off: { ...flag, description: "Somebody switched it off." }, program: text,
   file: orNull("Its file in the folder. Null for a program that stands somewhere else."), command: stringList, matcher: { ...text, description: "The tools it listens to, as written in the file." }, seconds: integer,
   notes: list(full({ name: text, text }))
 });
 const hooks = full({
-  state: { ...text, enum: ["none", "works", "folder-not-trusted", "turned-off", "waiting", "changed", "invalid", "gone"] }, why: { ...text, description: "What this state means, and what a person can do." },
+  state: { ...text, enum: ["none", "works", "off", "folder-not-trusted", "turned-off", "waiting", "changed", "invalid", "gone"] }, why: { ...text, description: "What this state means, and what a person can do." },
   path: text, mark: orNull("The fingerprint of exactly this version. Null when there is nothing that can be trusted."), trustedBefore: { ...flag, description: "Somebody trusted hooks of this folder on this computer." },
-  hooks: list(card), files: list(full({ path: text, sha256: text, bytes: integer, text: orNull("Null when AMC does not show it.") })),
+  hooks: list(card), allOff: { ...flag, description: "One word at the top of the file switches all of them off." }, files: list(full({ path: text, sha256: text, bytes: integer, text: orNull("Null when AMC does not show it.") })),
   changed: { ...full({ kept: { ...flag, description: "AMC kept the texts of last time." }, files: list(full({ path: text, diff: orNull("The lines that are different. Null when AMC cannot tell.") })) }), nullable: true },
   organisation: { ...full({ label: text, why: text, works: flag, hooks: list(card) }), nullable: true }
 });
@@ -32,6 +32,9 @@ export function hooksOperations(): Paths {
     { method: "POST", path: "/hooks/decision", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Trust this version of the hooks, or take the trust back",
       description: "A trusted hook runs with the rights of the person, outside the fence. After the trust is taken back, AMC refuses every action of an AI in this folder while the file is there.",
       body: object({ decision: { ...text, enum: ["trust", "untrust"] }, mark: version, password }, ["decision", "password"]), responses: { ...refused, "409": { description: changed } } },
+    { method: "POST", path: "/hooks/switch", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Switch one hook off or on, or all of them for now",
+      description: "Only in a version that somebody trusts. AMC writes the word into the hooks file and trusts the new version. Without `hook` it counts for all of them.",
+      body: object({ hook: { ...text, description: "Its id, such as `PreToolUse:1`." }, off: flag, mark: version, password }, ["off", "mark", "password"]), responses: { ...refused, "409": { description: changed } } },
     { method: "POST", path: "/hooks/try", sessionOnly: true, nativeIntent: true, data: tried, summary: "Try one trusted hook with a made-up action",
       description: "The program really runs. A signed row is written before it starts.", body: only({ hook: text, mark: version }), responses: { "400": refused["400"], "403": refused["403"], "409": { description: changed } } }
   ]);

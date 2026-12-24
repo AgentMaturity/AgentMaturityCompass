@@ -4,23 +4,31 @@ import { btn, cmd } from "../look/kit.js";
 import { facts, lede, link } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
 import { secret } from "../skills/view.js";
-import { EXAMPLE, heading, noteRows, refusing, toRead, triedWords } from "./facts.js";
+import { EXAMPLE, heading, noteRows, toRead, triedWords } from "./facts.js";
 
 const fileId = path => "file-" + path.replace(/[^A-Za-z0-9]+/g, "-");
+
+/** A switch. `on`: is it pressed? */
+const toggle = (id, on, says, { val, name, by } = {}) => html`<button type="button" class="s-sw" role="switch" id="${id}" data-act="k-switch"${val && html` data-val="${val}"`}
+  aria-checked="${String(on)}"${name ? html` aria-label="${name}"` : html` aria-labelledby="${by}"`}><i></i>${says}</button>`;
+const maySwitch = s => !s.readOnly && (s.state === "works" || s.state === "off");
+const allOff = s => maySwitch(s) && (s.hooks.length > 1 || s.allOff) && html`<section class="pane k-decide"><div><h2 id="k-all-name">All hooks off for now</h2>
+  <p>${s.allOff ? "AMC runs none of them. Their text and your trust stay." : "AMC then runs none of them, until you switch them on again."}</p></div>${toggle("k-all", s.allOff, s.allOff ? "On" : "Off", { by: "k-all-name" })}</section>`;
 
 /** One hook. `tried`: what the last try of it showed. `locked`: it belongs to the organisation. */
 function card(hook, s, { locked = false } = {}) {
   const tried = !locked && s.tried?.[hook.id], file = !locked && s.files.find(one => one.path === hook.file);
   return html`<li class="pane k-card" id="hook-${hook.id.replace(":", "-")}">
-    <h3>${locked && ico("lock", 20)}<span>${hook.sentence}</span></h3>
+    <h3>${locked && ico("lock", 20)}<span>${hook.sentence}</span>${!locked && maySwitch(s) && !s.allOff
+      && toggle("k-on-" + hook.id.replace(":", "-"), !hook.off, hook.off ? "Off" : "On", { val: hook.id, name: "Run " + hook.program })}</h3>
     ${hook.notes.length > 0 && facts(noteRows(hook.notes))}
     ${!locked && html`<div class="actions">${file && btn("Show the program", { act: "k-show", val: fileId(file.path) })}
-      ${s.state === "works" && !s.readOnly && btn(s.trying === hook.id ? "It runs…" : "Try it", { act: "k-try", val: hook.id, off: !!s.trying })}</div>`}
+      ${s.state === "works" && !hook.off && !s.readOnly && btn(s.trying === hook.id ? "It runs…" : "Try it", { act: "k-try", val: hook.id, off: !!s.trying })}</div>`}
     <div role="status">${tried && html`<p class="k-tried">${triedWords(tried)}</p>${tried.messages && html`<pre class="k-out">${tried.messages}</pre>`}`}</div>
     <div class="pro">${facts([["Listens to", hook.matcher], ["Runs", html`<code>${hook.command.join(" ")}</code>`], ["Has", hook.seconds + " seconds"], ["Number", hook.id]])}</div></li>`;
 }
 
-const lines = text => text.split("\n").map(line => html`<i>${line || " "}</i>`);
+const lines = text => text.replace(/\n$/, "").split("\n").map(line => html`<i>${line || " "}</i>`);
 /** One file whole, by its lines. */
 const program = (file, open) => html`<details class="k-file" id="${fileId(file.path)}"${open && html` open`}><summary>${ico("file")}
   <span><strong>${file.path}</strong><small>${file.bytes} bytes</small></span>${ico("down", 20)}</summary>
@@ -63,9 +71,10 @@ export function hooksView(s) {
   const [known, fresh] = heading(s), open = toRead(s.state);
   return html`${notice(s)}${lede(known, fresh, s.state === "folder-not-trusted" ? s.why.replace(/: amc trust workspace$/, ".") : s.why)}
     ${s.state === "folder-not-trusted" && cmd("amc trust workspace", null)}
-    ${refusing(s.state) && html`<p class="k-stop" role="note">${ico("stopped", 20)}<span>AMC refuses every action of an AI in this folder now.</span></p>`}
     ${s.state === "none" && first()}
     ${s.hooks.length > 0 && html`<section><h2 class="sr">Your hooks</h2><ul class="k-cards">${s.hooks.map(hook => card(hook, s))}</ul></section>`}
+    ${allOff(s)}
+    ${s.hooks.some(one => one.off) && html`<p class="pro soft">The word for it stands in the hooks file. An AMC from before this switch refuses every action in the folder while something is off.</p>`}
     ${whatChanged(s)}
     ${s.files.length > 0 && html`<section><h2>${open ? "Read all of it" : "The programs"}</h2><div class="k-files">${s.files.map(file => program(file, open))}</div></section>`}
     ${decision(s)}
@@ -74,6 +83,10 @@ export function hooksView(s) {
     <section class="pro"><h2>In a terminal</h2>${facts([["File", s.path], ["Fingerprint", s.mark ?? "Unavailable"]])}
       ${cmd("amc native-extension hooks inspect", "The same as here")}${s.mark && open && cmd("amc native-extension hooks trust --sha256 " + s.mark, "Trust exactly this version")}</section>`;
 }
+
+export const confirmSwitch = (hook, off) => html`<h2 tabindex="-1">${hook ? (off ? "Switch this hook off" : "Switch this hook on") : off ? "Switch all hooks off for now" : "Switch the hooks on again"}</h2>
+  ${hook && html`<p>${hook.sentence}</p>`}<p>${off ? "Nothing stands in its place while it is off." : "The program then runs again, with your rights, outside the fence."}</p>
+  ${secret("k-switched", hook ? hook.id : "", off ? "Switch off" : "Switch on")}`;
 
 export const confirmHooks = trust => html`<h2 tabindex="-1">${trust ? "Trust these hooks" : "Stop trusting these hooks"}</h2>
   <p>${trust ? "The programs then run at every step they listen to, with your rights, outside the fence."

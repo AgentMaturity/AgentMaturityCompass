@@ -4,9 +4,11 @@ import { admitFolderContent } from "../security/workspaceTrust.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { readHooks, type HooksState } from "./hookDesk.js";
+import { planHookSwitch, trustedHooksNow, type HookChoice } from "./hookSwitch.js";
 import { hookExample, toolFor } from "./hookTry.js";
+import { organisationHookSetup } from "./managedRequiredHooks.js";
 import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
-import { NATIVE_COMMAND_HOOK_DENY_EVENTS, NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks } from "./nativeCommandHookConfig.js";
+import { NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks } from "./nativeCommandHookConfig.js";
 import { runNativeCommandHook } from "./nativeCommandHooks.js";
 
 /**
@@ -28,7 +30,7 @@ export function refuseHookDecisions(workspace: string): void {
 }
 
 const NOT_NOW: Readonly<Partial<Record<HooksState, string>>> = {
-  none: "There are no hooks in this folder.", works: "These hooks are trusted already.", gone: "The file with the hooks is gone.", invalid: "AMC cannot use the file with the hooks. Repair it first.",
+  none: "There are no hooks in this folder.", works: "These hooks are trusted already.", off: "These hooks are trusted already, and switched off.", gone: "The file with the hooks is gone.", invalid: "AMC cannot use the file with the hooks. Repair it first.",
   "folder-not-trusted": "Trust this folder first. In a terminal, run: amc trust workspace", "turned-off": "Your organisation switched the hooks of folders off."
 };
 const changed = (): StepRefusal => refuse("HOOKS_CHANGED", "The file changed. Look at it again.");
@@ -36,7 +38,9 @@ const changed = (): StepRefusal => refuse("HOOKS_CHANGED", "The file changed. Lo
 function asSteps<T>(work: () => T): T {
   try { return work(); } catch (error) {
     if (!(error instanceof NativeCommandHookError)) throw error;
-    throw error.code === "HOOKS_DIGEST_MISMATCH" || error.code === "HOOKS_ABSENT" ? changed()
+    throw error.code === "HOOKS_DIGEST_MISMATCH" || error.code === "HOOKS_ABSENT" || error.code === "HOOK_UNKNOWN" ? changed()
+      : error.code === "HOOKS_UNTRUSTED" ? refuse("HOOKS_NOT_TRUSTED", "Look at the file first. Only hooks that you trust can be switched.")
+      : error.code === "HOOKS_INVALID" ? refuse("HOOKS_NO_PROGRAM", "AMC cannot run this hook, because its program is not there. Put the program back first.")
       : refuse("HOOKS_NOT_SAVED", "AMC could not write this down in its own folder. Check that you may write there.");
   }
 }
@@ -59,6 +63,24 @@ export function planHookUntrust(workspace: string): HookStep<void> {
     run: () => { asSteps(() => untrustNativeCommandHooks(workspace)); houseChanged(workspace, "HOOKS_CHANGED"); } };
 }
 
+/** One hook by its id, as in `PreToolUse:1`, or all of them. Both ways need the person: off takes a guard away, on lets a program run again. */
+export function planHookSwitching(workspace: string, id: string | null, off: boolean, mark: string | null): HookStep<void> {
+  refuseHookDecisions(workspace);
+  const now = trustedHooksNow(workspace), [name, number] = (id ?? "").split(":"), event = NATIVE_COMMAND_HOOK_EVENTS.find(one => one === name);
+  const which: HookChoice | null = id === null ? "all" : event === undefined ? null : { event, index: Number(number) };
+  if (now === null) {
+    if (id !== null && organisationHookSetup()?.load.status === "trusted" && readHooks(workspace).state === "none") throw refuse("HOOKS_REQUIRED", "Your organisation requires this hook. Only the holder of its key can switch it off.");
+    throw refuse("HOOKS_NOT_TRUSTED", "Look at the file first. Only hooks that you trust can be switched.");
+  }
+  if (mark !== null && now.mark !== mark) throw changed();
+  const isOff = id === null ? now.allOff === true : now.off?.some(one => `${one.event}:${one.index}` === id) === true;
+  if (which === null || !(id === null || isOff || now.handlers.some(one => `${one.event}:${one.index}` === id))) throw refuse("HOOKS_UNKNOWN", "There is no such hook. In a terminal, amc native-extension hooks inspect names them.");
+  if (id !== null && now.allOff === true) throw refuse("HOOKS_NOT_NOW", "All hooks are off for now. Switch all of them on first.");
+  if (isOff === off) throw refuse("HOOKS_NOT_NOW", `This is ${off ? "off" : "on"} already.`);
+  const { before, after, run } = asSteps(() => planHookSwitch(workspace, which, off));
+  return { row: { auditType: "HOOKS_SWITCHED", payload: { hook: id ?? "all", off, before, after } }, run: () => { asSteps(run); houseChanged(workspace, "HOOKS_CHANGED"); } };
+}
+
 export interface HookTried {
   /** What the hook answered to the made-up action. One that breaks refuses when it may refuse, and else it only failed. */
   readonly answer: "refused" | "asks" | "lets-through" | "watched" | "failed";
@@ -74,8 +96,10 @@ export interface HookTried {
 export function planHookTry(workspace: string, id: string, mark: string): HookStep<Promise<HookTried>> {
   refuseHookDecisions(workspace);
   const load = loadRunnableCommandHooks(workspace);
+  if (load.status === "absent" && load.paused) throw refuse("HOOKS_NOT_NOW", "This hook is switched off. Switch it on first.");
   if (load.status !== "trusted" || !admitFolderContent(workspace).loaded) throw refuse("HOOKS_NOT_TRUSTED", "Trust it first. A hook runs with your rights, outside the fence.");
   const handler = load.handlers.find(one => `${one.event}:${one.index}` === id);
+  if (load.mark === mark && load.off?.some(one => `${one.event}:${one.index}` === id)) throw refuse("HOOKS_NOT_NOW", "This hook is switched off. Switch it on first.");
   if (load.mark !== mark || handler === undefined) throw changed();
   const byTool = ["PreToolUse", "PostToolUse", "PermissionRequest"].includes(handler.event), tool = byTool ? toolFor(handler.matcher) : null;
   return { row: { auditType: "HOOK_TRIED", payload: { hook: id, mark, tool } }, run: async () => {

@@ -37,15 +37,15 @@ const clean = (text: string): string => escapeTerminalControls(text);
  * vault passphrase is typed at this command's own prompt (confirmOperatorFactor). Flags and pipes never answer. A
  * same-user process with a pseudo-terminal that knows the passphrase still passes (HP-49).
  */
-export interface PersonCheck { (workspace: string, word: string, what: string): Promise<string | null> }
-export const personConfirms: PersonCheck = async (workspace, word, what) => {
+export interface PersonCheck { (workspace: string, word: string, what: string, command?: string): Promise<string | null> }
+export const personConfirms: PersonCheck = async (workspace, word, what, command = `amc skills ${word}`) => {
   const operator = interactiveOperator({ workspace });
   if (!operator.ok) return `${what} needs an interactive terminal with no agent marker, and ${operatorRefusalText(operator)}. Nothing was recorded.`;
   const { readTypedLine } = await import("./setup/codingAdoption.js");
   const answer = await readTypedLine(`Type ${word} to ${what}; anything else changes nothing: `);
   if (answer?.trim() !== word) return "Not confirmed. Nothing was recorded.";
   // The shared gate for trust-state changes: the vault passphrase typed at this command's prompt, never from the environment.
-  try { await confirmOperatorFactor(workspace, `amc skills ${word}`, { ask: (await import("./vault/vaultCli.js")).promptPassphrase }); return null; }
+  try { await confirmOperatorFactor(workspace, command, { ask: (await import("./vault/vaultCli.js")).promptPassphrase }); return null; }
   catch (error) { return `${error instanceof Error ? error.message : String(error)} Nothing was recorded.`; }
 };
 

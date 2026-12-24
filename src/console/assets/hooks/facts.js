@@ -1,17 +1,15 @@
 import { count } from "../connections/facts.js";
 
-/** In these states AMC refuses every action of an AI in the folder until somebody acts. */
-const REFUSING = ["waiting", "changed", "invalid", "gone"];
-export const refusing = state => REFUSING.includes(state);
 /** Somebody has to read the programs now, so they stand open. */
 export const toRead = state => state === "waiting" || state === "changed";
 
 /** The two short sentences on top. */
 export function heading({ state, hooks }) {
-  const n = hooks.length, many = count(n, "hook");
+  const off = hooks.filter(one => one.off).length, n = state === "works" ? hooks.length - off : hooks.length, many = count(n, "hook");
   switch (state) {
     case "none": return ["No hooks yet.", "Let your own program check each step."];
-    case "works": return [many + (n === 1 ? " works." : " work."), n ? "" : "The file holds none."];
+    case "works": return [many + (n === 1 ? " works." : " work."), off ? count(off, "").trim() + (off === 1 ? " is switched off." : " are switched off.") : n ? "" : "The file holds none."];
+    case "off": return [many + (n === 1 ? " stands still." : " stand still."), "You switched " + (n === 1 ? "it" : "them") + " off."];
     case "folder-not-trusted": return [many + (n === 1 ? " stands still." : " stand still."), "Trust this folder first."];
     case "turned-off": return [many + (n === 1 ? " stands still." : " stand still."), "Your organisation switched them off."];
     case "waiting": return [many + (n === 1 ? " waits." : " wait."), "Read the programs, then trust them."];
