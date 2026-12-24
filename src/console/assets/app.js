@@ -1422,7 +1422,7 @@ async function renderAuthScreen() {
     try {
       const created = await apiPost("/pair/create", { ttlSeconds: 600 });
       if (out) {
-        out.textContent = `Pairing code: ${created.code}\nExpires: ${new Date(created.expiresTs).toISOString()}`;
+        out.textContent = `Pairing code: ${created.code}\nExpires: ${stamp(created.expiresTs)}`;
       }
     } catch (error) {
       if (out) {
