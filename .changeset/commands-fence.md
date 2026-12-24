@@ -8,7 +8,7 @@ On a Mac, tools such as `tsx` can use socket files in the temporary folder of th
 
 Commands cannot change Git's hooks and settings, the folder of hooks and the files that `core.hooksPath` and `include.path` name, or the folders from which an editor or another assistant starts programs. They can still commit, branch, merge and stash. `git add -A` takes the files of the project and leaves `.amc` out. When a folder holds no name for commits, AMC says what to type. A rebase that a command left unfinished is named. A rule against `git push` also stops `git -C . push`.
 
-An AI can start a command that runs on, such as a development server or a long build, while it goes on changing files. One question starts it, it may run for up to 2 hours, and the checks after a change run beside it.
+An AI can start a command that runs on, such as a development server or a long build, while it goes on changing files. A folder made with `amc init --coding` has the tools for it. One question starts it, it may run for up to 2 hours, and the checks after a change run beside it.
 
 Commands keep a home folder of their own for each workspace, so the second build is quick. AMC looks for Node from nvm or Volta, Python from pyenv, Ruby from rbenv, Rust from rustup, tools from asdf and mise, and the Java that `JAVA_HOME` names, and lets commands read them. `amc sandbox downloads` shows the space, `amc sandbox downloads empty` frees it, and Settings has both. New routes `GET /api/v1/fence/downloads` and `POST /api/v1/fence/downloads/empty`.
 

@@ -249,9 +249,9 @@ tools:
 
 ## Commands that run on in the background
 
-An agent can start a development server or a long build and go on working. It uses `job_start`, reads the output with `job_output`, lists what runs with `job_list` and stops it with `job_kill`. The signed list has to name these four tools next to `bash`. The command runs inside the same fence as every other command.
+An agent can start a development server or a long build and go on working. It uses `job_start`, reads the output with `job_output`, lists what runs with `job_list` and stops it with `job_kill`. The signed list has to name these four tools next to `bash`. A folder made with `amc init --coding` names them. The command runs inside the same fence as every other command.
 
-- **One question.** A person is asked about the command, once, and not about its start as well. The question says that it runs in the background and for how long at most. Where an organisation, the agent's own rules or a signed plan want a yes for each action, both questions stay. The agent goes on while the question waits, and reads that the command waits for a yes.
+- **One question.** A person is asked about the command, once, and not about its start as well. The question says that it runs in the background and for how long at most. Where an organisation, the agent's own rules or a signed plan want a yes for each action, both questions stay. The agent goes on while the question waits, and reads that the command waits for a yes. In the terminal the words of the agent wait on the screen until you have answered.
 - **Other changes do not wait for it.** An ordinary command holds back every other change until it ends. A background command does not. The edit tool refuses a file that changed after the agent read it. A background command can still write a file in the moment between that check and the edit. The signed rows of both say that they ran beside each other.
 - **Time.** 30 minutes when the agent names no time, 2 hours at most. The time counts from the start of the command, not from the question. An ordinary command ends after 2 minutes, or after 10 when the agent asks for it. AMC then says that a longer one can be started with `job_start`.
 - **At most four** at once in a chat.

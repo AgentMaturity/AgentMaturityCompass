@@ -91,19 +91,23 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
   return kind;
 }
 
+/** Start a command that runs on, look at it and stop it. The command itself is asked about, and fenced, as bash. */
+const BACKGROUND_TOOLS = [{ name: "job_start", actionClass: "WRITE_HIGH" }, ...["job_list", "job_output", "job_kill"].map(name => ({ name, actionClass: "READ_ONLY" }))];
+
 /**
  * fs.read, fs.write and fs.edit over the workspace, and bash confined by the OS (P1-05) with no egress. With
  * `webHosts` (`--coding --web-allow-host`, P2-13), web_fetch and web_search too, granted exactly those origins in the
  * signed policy; web_search still refuses every call until a caller composes a search provider. The other S8 tools
  * (ask_user, todo, plan) stay off in both profiles.
  */
-function starterTools(webHosts: readonly string[] = [], spillRead = false): string {
+function starterTools(webHosts: readonly string[] = [], coding = false): string {
   const defaults = defaultToolsConfig().tools;
   const tool = (name: string): ToolDefinition => defaults.allowedTools.find((t) => t.name === name)!;
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const config = toolsConfigSchema.parse({ tools: { ...defaults, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(),
     { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."], homeReading: "closed" } },
-    ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
+    ...(coding ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
+    ...(coding ? BACKGROUND_TOOLS : []),
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
     "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",

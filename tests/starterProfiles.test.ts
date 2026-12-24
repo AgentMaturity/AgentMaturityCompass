@@ -86,7 +86,7 @@ describe("amc init --coding (P1-40)", () => {
 
     const tools = loadVerifiedToolsConfigSnapshot(ws);
     expect(tools.signatureValid).toBe(true);
-    expect(tools.config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "bash", "session.spill_read"]);
+    expect(tools.config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "bash", "session.spill_read", "job_start", "job_list", "job_output", "job_kill"]);
     expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."], homeReading: "closed" });
     const text = readFileSync(join(ws, ".amc", "tools.yaml"), "utf8");
     expect(text).toContain("#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }");
