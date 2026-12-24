@@ -9,6 +9,8 @@ const floor = { anyOf: [full({ days: integer, why: stringList }), { type: "null"
 const holds = full({ holds: list(full({ id: text, reason: text, by: text, sinceTs: integer, untilTs: { type: ["integer", "null"] },
   what: { anyOf: [full({ kind: { const: "everything" } }), full({ kind: { const: "chat" }, name: text }), full({ kind: { const: "part" } })] } })),
   unknown: { ...integer, description: "Older holds whose signature AMC cannot check. They block every deletion." }, chats: list(full({ number: text, name: text })) });
+const maybe = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
+const locks = full({ words: flag, notes: flag, key: maybe(full({ madeTs: integer, trusted: flag })), keyDays: integer, powerCut: flag, place: { enum: ["here", "database"] }, outsideTs: maybe({ type: "number" }) });
 const refused = { "403": { description: "Not an owner with an account on this computer, or AMC only reads here." }, "409": { description: "AMC is locked, busy, or something must not be deleted now. The text says which." } };
 
 export function keepingOperations(): Paths {
@@ -24,6 +26,8 @@ export function keepingOperations(): Paths {
       data: full(copies), responses: refused },
     { method: "POST", path: "/keeping/copies/plan/end", sessionOnly: true, nativeIntent: true, summary: "End these copies. The ones that are there stay", body: only({}), data: full(copies), responses: refused },
     { method: "GET", path: "/keeping/times", sessionOnly: true, summary: "How long a law or the organisation wants records to stay here", data: full({ words: floor, checks: floor }), responses: refused },
+    { method: "GET", path: "/keeping/locks", sessionOnly: true, summary: "Whether stored words are locked, how old the key is, what a power cut can take, and where the records are", data: locks, responses: refused },
+    { method: "POST", path: "/keeping/locks/key", sessionOnly: true, nativeIntent: true, summary: "Make a new key for new words. Older words keep theirs", body: only({}), data: locks, responses: refused },
     { method: "GET", path: "/keeping/holds", sessionOnly: true, summary: "What must not be deleted here, why and since when", data: holds, responses: refused },
     { method: "POST", path: "/keeping/holds", sessionOnly: true, nativeIntent: true, summary: "Keep everything here, or one of the owner's own chats, from being deleted",
       body: { ...object({ reason: text, chat: { ...text, description: "The number of one chat. Without it the hold counts for everything here." } }, ["reason"]), additionalProperties: false }, data: holds, responses: refused },

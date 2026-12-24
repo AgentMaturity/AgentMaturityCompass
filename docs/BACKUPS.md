@@ -52,6 +52,14 @@ Ending it takes the password of an owner. Whoever placed it cannot end it as lon
 
 New copies work while something is held, because a copy deletes nothing. Replacing an older copy and restoring one are refused until the hold ends. In a folder that belongs to no tenant, `amc legal-hold --issue` takes `--tenant this-workspace`. A hold with any other tenant blocks every deletion there, whatever it names.
 
+## Locks, a power cut, and where the records are
+
+With **Pro**, three more lines say how the records lie on the disk.
+
+- **Locks on the words**: whether the words of chats and calls are locked, and from which day the key is. **Make a new key** locks new words with a new key. Older words stay as they are, and AMC keeps the older keys to read them. AMC's own short notes are locked only after you turn that on, as [EVIDENCE_STORAGE.md](EVIDENCE_STORAGE.md) describes. In a terminal: `amc blobs key rotate`.
+- **After a power cut**: whether AMC waits until the disk has written a record. On a Mac it does. Elsewhere set `security.durability: power-loss` in `.amc/amc.config.yaml`.
+- **Where the records are**: in this workspace, or in a shared database. A copy of the workspace does not hold the list of records of a shared database. When you sent archive files to storage outside with `amc evidence-stores worm-export`, the line names the day.
+
 ## In a terminal
 
 `amc backup create` asks for a password twice, puts the copy into the folder `AMC copies` under a new name and reads it back. `amc backup list` shows the copies there. `amc backup try <name>` opens one and compares every file. All three work in the folder of your workspace.

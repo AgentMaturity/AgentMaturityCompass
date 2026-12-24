@@ -14,6 +14,8 @@ AMC can make a copy by itself every day or every week while it runs. It reads ea
 
 "Do not delete" keeps everything here, or one chat, while a case is open. The page shows what is held, why, by whom and since when. Whoever placed it cannot end it as long as there is another owner. A hold on one chat no longer blocks every deletion in a folder without a tenant, and a hold no longer stops new copies.
 
+The page says whether stored words are locked, how old their key is, what a power cut can take, and where the records are. A button makes a new key for new words.
+
 New routes under `/api/v1/keeping` for the owner who is signed in at this computer. `docs/BACKUPS.md` explains them.
 
 freeze-exception: SH-UI - `amc backup list` List the copies of this workspace on this computer.

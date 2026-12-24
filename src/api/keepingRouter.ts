@@ -3,6 +3,7 @@ import { z } from "zod";
 import { copyFolder, listCopies, makeCopy, tryCopy } from "../ops/backup/copyDesk.js";
 import { endPlan, planSchema, planState, setPlan } from "../ops/backup/copyPlan.js";
 import { assertMayEnd, endHold, holdsFor, placeHold } from "../ops/holds/holdDesk.js";
+import { locksOf, newWordsKey } from "../ops/locksDesk.js";
 import { RegimeRetentionRefused, retentionFloorOf } from "../ops/retention/regimeRetention.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { apiSuccess } from "./apiHelpers.js";
@@ -61,6 +62,14 @@ export async function handleKeepingRoute(pathname: string, method: string, req: 
       return true;
     }
     if (at === "GET /api/v1/keeping/times") { apiSuccess(res, floors(workspace)); return true; }
+    if (at === "GET /api/v1/keeping/locks") { apiSuccess(res, locksOf(workspace)); return true; }
+    if (at === "POST /api/v1/keeping/locks/key") {
+      await ownerInput(req, context, z.strictObject({}), NOTHING);
+      still(NOTHING);
+      await newWordsKey(workspace);
+      apiSuccess(res, locksOf(workspace));
+      return true;
+    }
     if (at === "GET /api/v1/keeping/holds") { apiSuccess(res, holdsFor(workspace, owner)); return true; }
     if (at === "POST /api/v1/keeping/holds") {
       const wish = await ownerInput(req, context, newHold, NOTHING);
