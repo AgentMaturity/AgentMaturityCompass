@@ -17,7 +17,7 @@ import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArguments.js";
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
-import { chatYesRefusal, type AskedStep } from "../approvals/standing/grant.js";
+import { chatYesRefusal, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
@@ -484,7 +484,8 @@ const DECIDING_ROLES = ["APPROVER", "OWNER", "AUDITOR"];
  */
 export function approvalCallField(workspace: string, request: ApprovalRequestRecord, status: string,
   viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string>; readonly username?: string | null; readonly sessionAuthSource?: string },
-  source?: CommandSource): { readonly call?: ReturnType<typeof approvalCallFor>; /** One yes may cover this step for the whole chat. */ readonly chatYes?: true } {
+  source?: CommandSource): { readonly call?: ReturnType<typeof approvalCallFor>; /** One yes may cover this step for the whole chat. */ readonly chatYes?: true;
+    /** One yes may cover every small change of this chat: now, or once this owner allows it for the folder. */ readonly smallChanges?: "yes" | "owner" } {
   const roles = [...viewer.roles];
   // A pending ToolHub command comes from memory. Only a local user who can
   // sign this request may open it. The list and admin views never carry it.
@@ -515,9 +516,11 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
   const raised = viewer.userId !== null && request.initiator !== undefined && (request.initiator === viewer.userId || request.initiator.endsWith(`:${viewer.userId}`));
   if (!decides && !raised) return {};
   const call = approvalCallFor(workspace, request, status);
-  if (call.approveHere !== true || request.toolName !== "bash" || viewer.isAdmin || !decides) return { call };
-  const step = askedStep(workspace, request);
-  return { call, ...(step !== null && chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const } : {}) };
+  const step = call.approveHere !== true || viewer.isAdmin || !decides || status !== "PENDING" ? null : askedStep(workspace, request);
+  if (step === null) return { call };
+  if (request.toolName === "bash") return { call, ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const } : {}) };
+  if (smallChangesRefusal(workspace, request, step, false, roles.includes("OWNER")) !== null) return { call };
+  return { call, smallChanges: smallChangesRefusal(workspace, request, step, false) === null ? "yes" : "owner" };
 }
 
 /**

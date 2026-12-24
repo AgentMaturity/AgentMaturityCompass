@@ -97,7 +97,7 @@ export const TOO_FEW_PEOPLE = "Too few people here may say yes, so it cannot run
 
 function askingSentence(rule: ApprovalClassPolicy, here: number | null): string {
   const needed = rule.requiredApprovals;
-  if (needed === 0) return "It runs on its own.";
+  if (needed === 0) return NOBODY_ASKED;
   const parts = [`It asks first. ${needed === 1 ? "One person says" : `${needed === 2 ? "Two" : needed} people say`} yes, then it runs.`];
   if (rule.requireDistinctUsers) parts.push("A person who started the agent while signed in does not count.");
   else if (needed > 1) parts.push("The same person may say yes more than once.");
@@ -111,6 +111,8 @@ function askingSentence(rule: ApprovalClassPolicy, here: number | null): string 
 const organisationRefuses = ({ organisation }: RulesInForce, actionClass: ActionClass): boolean =>
   organisation.state === "active" && organisation.policy.floor.execute?.denyClasses?.includes(actionClass) === true;
 
+/** The signed rule runs this kind only after a yes, and the approval rule asks nobody for one. */
+export const NOBODY_ASKED = "Nobody is asked, so nothing changes. An owner has to set one yes here.";
 const BAD_FILE = "It does not run, because AMC could not check the rules. An owner has to look at them.";
 const refused = (sentence: string): { afterYes: AfterYes; sentence: string } => ({ afterYes: "refused", sentence });
 

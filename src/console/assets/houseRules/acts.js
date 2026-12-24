@@ -1,6 +1,7 @@
 import { apiGet, apiNativeRequest, apiPost } from "../api.js";
 
 import { changeList, switchActs } from "../make/switchBox.js";
+import { allowSmall, endSmall, readSmallChanges } from "../approvals/smallChanges.js";
 import { listPath } from "../make/switchOn.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
@@ -16,11 +17,11 @@ const compare = (id, agentId = "default") => apiPost(`/policy-packs/${encodeURIC
 const changed = "It changed while you were reading. Open it again.";
 
 export async function load({ me }) {
-  const [house, file, settings, allowedAis] = await Promise.all([
-    houseRules(), owner(me) ? apiGet("/budgets?agentId=default").catch(() => null) : null, workspace(), apiNativeRequest(listPath).catch(() => null)
+  const [house, file, settings, allowedAis, small] = await Promise.all([
+    houseRules(), owner(me) ? apiGet("/budgets?agentId=default").catch(() => null) : null, workspace(), apiNativeRequest(listPath).catch(() => null), readSmallChanges()
   ]);
   const digest = house?.limits?.state === "signed" && file?.digest && file.digest === house.limits.digest ? file.digest : null;
-  return { me, house, digest, allowedAis, config: digest ? file.config : null, readOnly: Boolean(settings?.readOnly || settings?.denied),
+  return { me, house, digest, allowedAis, small, config: digest ? file.config : null, readOnly: Boolean(settings?.readOnly || settings?.denied),
     problem: settings?.denied ? "AMC cannot check your access. Open this page again." : "",
     open: "", undo: null, draft: null, message: "", review: null, at: Date.now() };
 }
@@ -150,6 +151,8 @@ export const acts = {
   },
   previewRule: write(previewRule),
   saveRule: write(saveRule),
+  allowSmall: write(async (_, api, form) => { const message = await allowSmall(form); if (message) api.draw({ ...await load(api), message }); }),
+  endSmall: write(async (id, api) => { const message = await endSmall(id); api.draw({ ...await load(api), message }); }),
   async pill(key, _, api) {
     if (api.state.busy) return;
     const open = api.state.open === key ? "" : key;

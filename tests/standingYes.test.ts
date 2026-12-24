@@ -1,25 +1,21 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Command } from "commander";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { AgentRunSummary } from "../src/agent/runReport.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import type { ApiRouteContext } from "../src/api/index.js";
 import { handleStandingRoute } from "../src/api/standingRouter.js";
 import { initApprovalPolicy, loadApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { decideApprovalForIntent } from "../src/approvals/approvalEngine.js";
-import { inspectApprovalChainIntegrity, listApprovalDecisions, listApprovalRequests, type ApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
+import { inspectApprovalChainIntegrity, listApprovalDecisions, type ApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
 import { listApprovalInbox } from "../src/approvals/approvalInbox.js";
 import { approvalRequestBindingDigest } from "../src/approvals/approvalSchemas.js";
-import { decideApprovalInStudio } from "../src/approvals/approvalStudioService.js";
 import { chatYesRefusal, EACH_TIME, endYesForChat, NO_FENCE, RULE, SENDS, standingYesNow, UNREAD } from "../src/approvals/standing/grant.js";
 import { listStandingYes, standingDir, STANDING_YES_MS } from "../src/approvals/standing/record.js";
-import { addUser, listVerifiedUsers, setUserRoles } from "../src/auth/authApi.js";
-import { registerAgentCommands, type AgentLoopCliIo } from "../src/cli-agent-commands.js";
+import { addUser, setUserRoles } from "../src/auth/authApi.js";
 import { askedStep, sessionActions } from "../src/evidence/sessionAudit.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
@@ -31,6 +27,7 @@ import { readNativeTaskProjection } from "../src/studio/nativeTaskProjection.js"
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { standingChats } from "./helpers/standingChats.js";
 
 /**
  * "Yes, for this chat" with the real agent, the real approvals engine and a stand-in for the fence: the second time the
@@ -74,47 +71,8 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const requests = () => listApprovalRequests({ workspace, agentId: "default" });
-const decisionsOf = (request: ApprovalRequestRecord) =>
-  listApprovalDecisions({ workspace, agentId: "default", approvalRequestId: request.approvalRequestId, includeUncounted: true });
-
-/** Answers the next question as Ada, signed in, through the service behind the page. */
-function answer(request: ApprovalRequestRecord, lasts?: "chat") {
-  const ada = listVerifiedUsers(workspace).users.find(user => user.username === OWNER.username)!;
-  return decideApprovalInStudio({ workspace, agentId: "default", approvalRequestId: request.approvalRequestId, requireExplicitDecision: true,
-    actor: { isAdmin: false, username: ada.username, userId: ada.userId, roles: ada.roles, authSource: "LOCAL_USER" },
-    input: { decision: "APPROVE_EXECUTE", expectedRequestDigestSha256: approvalRequestBindingDigest(request), ...(lasts && { lasts }) },
-    writeAudit: () => ({ eventId: "test", receiptId: "test" }) });
-}
-const no = (request: ApprovalRequestRecord) => decideApprovalForIntent({ workspace, agentId: "default", approvalId: request.approvalRequestId,
-  decision: "DENIED", mode: "EXECUTE", reason: "not now", username: "grace", userId: "grace", userRoles: ["OWNER"], reviewerAuthentication: "authenticated" });
-
-/** One message in a chat whose AI wants this command. `person` stands for whoever sits there, and is only called when AMC asks. */
-async function step(args: { command: string; description?: string; workdir?: string; timeoutMs?: number },
-  { chat, person = no, mode = "default" }: { chat?: string; person?: (request: ApprovalRequestRecord) => unknown; mode?: string } = {}) {
-  const out: string[] = [], errors: string[] = [], known = new Set(requests().map(row => row.approvalRequestId));
-  let failed = false, over = false, asked = 0;
-  const io: AgentLoopCliIo = { log: line => out.push(line), error: line => errors.push(line), fail: () => { failed = true; } };
-  const program = new Command().exitOverride();
-  registerAgentCommands(program, io);
-  const work = program.parseAsync(["agent-loop", "run", JSON.stringify({ tool: "bash", arguments: args }), "--provider", "stub", "--credentials-home", outside,
-    "--tools", "workspace", "--json", "--keep-open", "--approval-mode", mode, ...(chat ? ["--session", chat] : [])], { from: "user" }).finally(() => { over = true; });
-  const watch = (async () => {
-    while (!over) {
-      // A question that a yes for the chat answers is never seen waiting.
-      const open = requests().find(row => !known.has(row.approvalRequestId) && row.status === "PENDING" && decisionsOf(row).length === 0);
-      if (open) {
-        await new Promise(done => setTimeout(done, 60));
-        if (decisionsOf(open).length === 0) { known.add(open.approvalRequestId); asked += 1; await person(open); }
-      }
-      await new Promise(done => setTimeout(done, 15));
-    }
-  })();
-  await Promise.all([work, watch]);
-  expect(failed, errors.join("\n")).toBe(false);
-  const summary = JSON.parse(out.at(-1)!) as AgentRunSummary;
-  return { chat: summary.sessionId, asked, last: requests().sort((a, b) => b.createdTs - a.createdTs)[0]! };
-}
+const { requests, decisionsOf, answer, no, use } = standingChats(() => ({ workspace, outside }));
+const step = (args: { command: string; description?: string; workdir?: string; timeoutMs?: number }, how?: Parameters<typeof use>[2]) => use("bash", args, how);
 const begin = (args = TEST) => step(args, { person: request => answer(request, "chat") });
 
 describe("a yes for the whole chat", () => {
@@ -257,7 +215,7 @@ describe("a yes for the whole chat", () => {
       await expect(allowed.run("end 2", view)).rejects.toThrow("This list has 1 line.");
       await expect(allowed.run("stop", view)).rejects.toThrow("Type /allowed");
       await allowed.run("end 1", view);
-      expect(said.at(-1)).toBe("AMC asks again before this step.");
+      expect(said.at(-1)).toBe("AMC asks again.");
       said.length = 0;
       await allowed.run("", view);
       expect(said).toEqual(["Nothing runs without a question in this chat."]);

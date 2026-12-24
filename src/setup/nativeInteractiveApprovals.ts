@@ -7,7 +7,7 @@ import { approvalRuleForAction, loadApprovalPolicy } from "../approvals/approval
 import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
 import { denialWordsRefusal, terminalReason } from "../approvals/seam/denialWords.js";
-import { chatYesRefusal, giveYesForChat, type AskedStep } from "../approvals/standing/grant.js";
+import { chatYesRefusal, giveYesForChat, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { askedStep } from "../evidence/sessionAudit.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { readNativeApprovalActor } from "./nativeApprovalIdentity.js";
@@ -54,6 +54,7 @@ function terminalMayDecide(workspace: string, item: ApprovalInboxItem, shown: bo
   catch { return false; }
 }
 const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most.";
+const SMALL_MEANS = "the agent changes files in this folder without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end.";
 const ROLE_WORDS: Record<string, string> = { OWNER: "an owner", APPROVER: "an approver", AUDITOR: "an auditor", OPERATOR: "an operator", VIEWER: "a viewer", AGENT: "an agent" };
 type CallView = ReturnType<typeof describeReportedCall>;
 /** HP-04: the check's title, only when the run marked this request as raised by its own validation path. */
@@ -157,27 +158,30 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     }
   };
   /** The yes to this step is recorded already. When AMC cannot keep it for the chat, the next question comes as always. */
-  const keepForChat = async (item: ApprovalInboxItem, step: AskedStep, decisionId: string, account: string): Promise<string> => {
+  const keepForChat = async (item: ApprovalInboxItem, step: AskedStep, small: boolean, decisionId: string, account: string): Promise<string> => {
     const { agentId, approvalRequestId } = item.request;
     try {
       const yes = listApprovalDecisions({ workspace, agentId, approvalRequestId }).find(row => row.approvalDecisionId === decisionId);
       if (yes === undefined) throw new Error("no such answer");
-      const { until } = await giveYesForChat(workspace, item.request, step, yes);
-      return `Allowed for this chat until ${clock(Date.parse(until))}. Recorded at this terminal by ${account} (no sign-in). /allowed shows it and ends it.`;
+      const { until } = await giveYesForChat(workspace, item.request, step, yes, small ? "small-changes" : "step");
+      return `${small ? "Small changes are allowed" : "Allowed"} for this chat until ${clock(Date.parse(until))}. Recorded at this terminal by ${account} (no sign-in). /allowed shows it and ends it.`;
     } catch { return "Allowed once. AMC could not keep the yes for the whole chat, so it asks again next time."; }
   };
-  /** y then Enter at this terminal allows this one call, a also the same step later in this chat, n refuses it, anything else stops the turn. Signed in this process. */
+  /** y then Enter at this terminal allows this one call, a or s also later steps of this chat, n refuses it, anything else stops the turn. Signed in this process. */
   const decideHere = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal): Promise<void> => {
     const step = event.harnessCheck === undefined ? askedStep(workspace, item.request) : null;
     const forChat = step !== null && chatYesRefusal(workspace, item.request, step, true) === null ? step : null;
+    // Only where an owner has allowed it on the page: nobody is signed in here.
+    const small = step !== null && smallChangesRefusal(workspace, item.request, step, true) === null ? step : null;
     if (forChat !== null) options.log(`With a, ${CHAT_YES_MEANS}`);
-    const prompt = forChat === null ? "Allow this once? Type y (yes) or n (no), then Enter; anything else stops this turn: "
+    if (small !== null) options.log(`With s, ${SMALL_MEANS}`);
+    const prompt = small !== null ? "Allow this? Type y (yes, once), s (yes, and all small changes in this chat) or n (no), then Enter; anything else stops this turn: " : forChat === null ? "Allow this once? Type y (yes) or n (no), then Enter; anything else stops this turn: "
       : "Allow this? Type y (yes, once), a (yes, for this chat) or n (no), then Enter; anything else stops this turn: ";
     const answer = options.answer === undefined ? await ask(prompt, signal) : closed || cancelled || signal.aborted ? null
-      : await options.answer(prompt, signal, forChat === null ? ["y", "n"] : ["y", "a", "n"]).catch(() => null);
+      : await options.answer(prompt, signal, small !== null ? ["y", "s", "n"] : forChat === null ? ["y", "n"] : ["y", "a", "n"]).catch(() => null);
     if (closed || cancelled || channelLost) return;
     const word = (answer ?? "").trim().toLowerCase();
-    const lasts = forChat !== null && word === "a" ? forChat : null;
+    const lasts = word === "a" ? forChat : word === "s" ? small : null;
     const decision = word === "y" || word === "yes" || lasts !== null ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
     if (decision === null || signal.aborted) { options.log("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
     const words = decision === "DENIED" ? await askWhyNot(signal) : "";
@@ -191,7 +195,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       decision, mode: item.request.effectiveMode, reviewerAuthentication: "terminal", username: account, userId: account, userRoles: ["OWNER"],
       expectedRequestDigestSha256: approvalRequestBindingDigest(item.request),
       reason: words || terminalReason(decision === "APPROVED", account) });
-    if (lasts !== null) { options.log(await keepForChat(item, lasts, approval.lastDecisionId, account)); return; }
+    if (lasts !== null) { options.log(await keepForChat(item, lasts, lasts === small, approval.lastDecisionId, account)); return; }
     options.log(decision === "APPROVED"
       ? `Allowed once. Recorded as approved at this terminal by ${account} (no sign-in); it covers only this call. ${approvalOutcomeFields(workspace, item.request.agentId, item.request.approvalRequestId).sentence ?? ""}`
       : `Refused. Recorded at this terminal; the agent is told no${words ? " and reads your words" : ""}, and the turn goes on.`);

@@ -8,6 +8,7 @@ import { currentToolVotes } from "../approvalEligibility.js";
 import { approvalRuleForAction, loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvalQuorum.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
+import { isSmallChange, smallChangesPermission } from "./smallChanges.js";
 import { loadStandingYes, rulesFingerprint, standingYesEnded, type StandingYes } from "./record.js";
 
 type Rule = Pick<ApprovalRequestRecord, "requiredApprovals" | "requireDistinctUsers" | "rolesAllowed">;
@@ -23,11 +24,16 @@ export function plainQuestion(request: ApprovalRequestRecord): boolean {
     && request.esignRequirement === undefined && request.requiredAssurancePacks === undefined;
 }
 
+/** The question is one that this yes covers, as far as the signed question can say it. grant.ts compares the words of a step. */
+const isCovered = (record: StandingYes, request: ApprovalRequestRecord): boolean => request.agentId === record.agentId && request.actionClass === record.actionClass
+  && (record.covers === "step" ? request.toolName === record.toolName : isSmallChange(request));
+
 /** The person's answer as it would count for this question today, or null when the yes does not hold any more. */
 export function voteOfStandingYes(workspace: string, record: StandingYes, request: ApprovalRequestRecord, now = Date.now()): ApprovalDecisionRecord | null {
   const { givenBy } = record, terminal = givenBy.authentication === "terminal";
-  if (!plainQuestion(request) || request.agentId !== record.agentId || request.toolName !== record.toolName || request.actionClass !== record.actionClass
-    || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)) return null;
+  if (!plainQuestion(request) || !isCovered(record, request)
+    || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)
+    || (record.covers === "small-changes" && smallChangesPermission(workspace)?.permissionId !== record.permissionId)) return null;
   const today = approvalRuleForAction(loadApprovalPolicy(workspace), request.actionClass);
   if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(today, terminal) || rulesFingerprint(workspace, record.agentId) !== record.rulesSha256) return null;
   const yes = listApprovalDecisions({ workspace, agentId: record.agentId, approvalRequestId: record.approvalRequestId })

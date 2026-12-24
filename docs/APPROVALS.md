@@ -43,6 +43,27 @@ An agent often runs the same command again and again, for example `npm test`. In
 
 Programs can use `lasts: "chat"` in `POST /approvals/requests/{id}/decide`, `GET /api/v1/approvals/standing` and `POST /api/v1/approvals/standing/{id}/end`.
 
+### Let small changes run without a question
+
+An agent that writes code changes one file after another. With **Yes, and all small changes in this chat**, it changes files in this folder without asking until the chat ends, 8 hours at most. Every change still gets its own signed question and its own signed answer.
+
+**An owner allows it first, once for each folder.** When an owner presses the button in a folder for the first time, Chat shows what it means and one tick: "People may do this in this folder. Yes, make it weaker." An owner can do the same ahead of time in **House rules**, under **Small changes without a question**. After that, everybody whose one yes is enough sees the button. In the terminal chat, type `s` and Enter; the letter is there once an owner has allowed it.
+
+**What it covers.** New and changed files that the agent writes with AMC's own file tools, inside this folder and this chat.
+
+**When AMC still asks.**
+
+- Commands, sending, deleting and moving, and tools of a server.
+- Files that decide what programs start: `package.json` and files like it, lock files, build and test settings such as `Makefile`, `Dockerfile` and `*.config.js`, and the folders `.github`, `.vscode`, `.husky` and others.
+- Files that tell an AI what to do, such as `CLAUDE.md` and `AGENTS.md`.
+- Everything, when the rules ask more than one person about each change or the chat asks before every step.
+
+If you also allow a command for the same chat, such as `npm test`, the agent can change a test and run it without a question.
+
+**See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. In the terminal chat, use `/allowed` and `/allowed end 1`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role.
+
+Programs can use `lasts: "small-changes"` in the same decide call, with `weaker: true` when a signed-in owner also allows it for the folder. `POST /api/v1/approvals/standing/small-changes` allows it for the folder alone.
+
 ### Choose who can decide
 
 An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.

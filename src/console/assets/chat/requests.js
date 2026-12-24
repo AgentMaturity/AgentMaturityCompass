@@ -11,6 +11,7 @@ import { workspaceName } from "../look/places.js";
 import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
 import { loadAllowed } from "./allowed.js";
+import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
 import { noButton, noForm } from "./no.js";
 import { requestTitle } from "./workFacts.js";
 
@@ -90,6 +91,22 @@ function afterYes({ record: r, q, me }, facts, ended) {
       ${facts.yes && "Your yes counts here."} The AI may need to ask again.</p>`}`;
 }
 
+const SMALL = "Yes, and all small changes in this chat";
+
+/** The first time in a folder: an owner reads what it means and allows it for everybody together with this yes. */
+function smallForm(id, binding) {
+  return html`<form class="c-paper" data-act="decide" data-val="yes" data-lasts="small-changes" data-request="${id}" data-binding="${binding}">
+    ${ownerWords("c-weaker-" + id, true)}
+    <div class="actions"><button type="submit" class="btn">Allow small changes</button><button type="button" class="btn quiet" data-act="allsmall" data-val="${id}">Go back</button></div></form>`;
+}
+/** Opens that form, or closes it again. */
+export function allsmall(id, _button, api) {
+  const slot = api.state.decisions?.[id];
+  if (!slot?.screen || slot.sending || slot.result) return;
+  api.draw({ decisions: { ...api.state.decisions, [id]: { ...slot, saying: slot.saying ? false : "small", note: "" } } });
+  (document.getElementById("c-weaker-" + id) ?? document.querySelector(`[data-act="allsmall"][data-val="${CSS.escape(id)}"]`))?.focus();
+}
+
 function card(task, p, slot) {
   const id = p.approvalRequestId, s = slot?.screen, r = s?.record;
   const { facts, reason } = s ? permission(s, p, task.agentId) : {};
@@ -97,6 +114,7 @@ function card(task, p, slot) {
   const call = facts && namedCall(r.call);
   // Work that goes on after the person left has nobody who sees what runs without a question.
   const forChat = r?.chatYes === true && !task.queue && !slot.onceOnly;
+  const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
   const why = slot?.error || (ended ? "Time is up. Check the record in Approvals." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
     <strong>${requestTitle(p.toolName, call)}</strong>
@@ -107,11 +125,13 @@ function card(task, p, slot) {
     <p class="pro">${id} · ${p.actionClass} · ${p.riskTier} · ${p.requestDigestSha256}</p>
     ${why ? html`<p role="status">${why}</p>` : !facts ? html`<p>Reading the request…</p>` : slot.sending
       ? html`<p role="status">Recording your answer…</p>`
+      : small === "owner" && slot.saying === "small" ? smallForm(id, r.requestBindingDigestSha256)
       : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
       : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, this same command in this folder runs without a question until this chat ends, 8 hours at most.</p>`}
+        ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files in this folder without asking you until this chat ends, 8 hours at most. ${STILL_ASKS}</p>`}
         <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}<div class="actions">${
-        [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
-          html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"
+        [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
+          lasts && small === "owner" ? html`<button type="button" class="btn" data-act="allsmall" data-val="${id}">${words}</button>` : html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"
           data-binding="${r.requestBindingDigestSha256}" ${lasts && html`aria-describedby="c-lasts-${id}"`}>${words}</button>`)}${noButton(id)}</div></div>`}
     <p>${link(task.agentId, id)}</p></article>`;
 }
@@ -173,8 +193,11 @@ export async function decide(step, button, api) {
     || api.state.stale || task.approvalError || !button.isConnected || !["yes", "no"].includes(step)
     || binding !== slot.screen.record.requestBindingDigestSha256 || permission(slot.screen, p, task.agentId).reason) return;
   // Keep Approvals' transient form and queue updates separate from the conversation and the person's draft.
-  const lasts = step === "yes" && slot.screen.record.chatYes === true && button.dataset.lasts === "chat" ? "chat" : "";
-  const pane = { me: api.me, state: { ...slot.screen, step, lasts },
+  const wanted = step === "yes" && button.dataset.lasts, { chatYes, smallChanges } = slot.screen.record;
+  const lasts = (wanted === "chat" && chatYes === true) || (wanted === "small-changes" && smallChanges) ? wanted : "";
+  const weaker = lasts === "small-changes" && smallChanges === "owner" && button.elements?.weaker?.checked === true;
+  if (lasts === "small-changes" && smallChanges === "owner" && !weaker) return;
+  const pane = { me: api.me, state: { ...slot.screen, step, lasts, weaker },
     set(patch) { this.state = { ...this.state, ...patch }; },
     draw(patch) { this.set(patch); } };
   api.set({ decisions: { ...api.state.decisions, [id]: { ...slot, sending: true } } });
@@ -188,7 +211,7 @@ export async function decide(step, button, api) {
     const { result, refusal, error } = pane.state;
     // AMC did not take the words. The question still waits, so the person can write them again.
     // It did not take the yes for the whole chat either way: a yes for this once is still there.
-    update(api, pending, result ? { result, sending: false } : refusal && (words || lasts) ? { note: refusal, words, ...(lasts && { onceOnly: true }), sending: false } :
+    update(api, pending, result ? { result, sending: false } : refusal && (words || lasts) ? { note: refusal, words, ...(lasts && { onceOnly: true, saying: false }), sending: false } :
       { error: error || refusal || "Check the record in Approvals before trying again.", sending: false });
     if (result && lasts) loadAllowed(api, true);
   } catch (error) {

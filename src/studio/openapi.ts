@@ -1957,7 +1957,8 @@ function studioSchemas(): Record<string, unknown> {
         chainIntegrity: { type: "object" },
         contextIntegrity: { type: "object" },
         executionReady: { type: "boolean" },
-        chatYes: { type: "boolean", const: true, description: "Present when one yes may cover this step for the whole chat." }, ...approvalOutcomeProperties
+        chatYes: { type: "boolean", const: true, description: "Present when one yes may cover this step for the whole chat." },
+        smallChanges: { type: "string", enum: ["yes", "owner"], description: "Present when one yes may cover every small change of this chat. owner: once you, an owner, allow it for this folder." }, ...approvalOutcomeProperties
       },
       required: ["request", "decisions", "quorum", "status", "requestIntegrity", "chainIntegrity", "contextIntegrity", "executionReady"],
     },

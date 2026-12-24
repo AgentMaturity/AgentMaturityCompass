@@ -1,7 +1,8 @@
 /**
  * "Yes, for this chat": who may give one, for which step, and the answer that AMC writes when the same step comes again.
  * It covers one command, word for word and in the same folder, in one chat. What the AI says about the command and its time
- * limit do not count, because it writes them anew each time.
+ * limit do not count, because it writes them anew each time. A yes for small changes covers every small change of one chat,
+ * once an owner has allowed that for this folder.
  */
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
@@ -17,6 +18,7 @@ import { decideApprovalForIntent } from "../approvalEngine.js";
 import { approvalRuleForAction, loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import { oneYesIsEnough, plainQuestion, voteOfStandingYes } from "./match.js";
+import { isSmallChange, smallChangesPermission } from "./smallChanges.js";
 import { endStandingYes, listStandingYes, parseStandingYes, rulesFingerprint, standingDir, STANDING_YES_MS, type StandingYes } from "./record.js";
 
 /** A step as the chat asked about it. */
@@ -33,6 +35,12 @@ export const UNREAD = "AMC cannot read this command whole, so it asks each time.
 export const SENDS = "This deletes or sends. AMC asks each time.";
 export const NO_FENCE = "This command runs without a fence, so AMC asks each time.";
 export const RULE = "This chat or a rule asks a person each time.";
+
+export const NOT_SMALL = "AMC asks each time before a change like this one.";
+export const MORE_PEOPLE = "The rules of this folder ask more people about each change.";
+export const STRICT = "The rules of this folder ask before every step.";
+export const ASK_OWNER = "An owner can allow this in House rules.";
+export type Covers = StandingYes["covers"];
 
 /** Programs that delete, send, or act on something outside this folder, whatever words follow them. */
 const ALWAYS = new Set(["rm", "rmdir", "unlink", "shred", "dd", "truncate", "trash", "curl", "wget", "nc", "scp", "sftp", "ftp", "rsync", "ssh", "mail",
@@ -83,15 +91,25 @@ export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord
   return nativeShellReadiness(workspace).decision === "confined" ? null : NO_FENCE;
 }
 
+/** The same for all small changes of the chat. `allows`: an owner allows them for this folder together with this yes. */
+export function smallChangesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean, allows = false): string | null {
+  if (!plainQuestion(request) || !isSmallChange(request)) return NOT_SMALL;
+  if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(approvalRuleForAction(loadApprovalPolicy(workspace), request.actionClass), terminal)) return MORE_PEOPLE;
+  if (!asked.mayStand) return STRICT;
+  return allows || smallChangesPermission(workspace) !== null ? null : ASK_OWNER;
+}
+const chatFingerprint = ({ sessionId }: AskedStep, agentId: string): string => sha256Hex(canonicalize({ v: 1, sessionId, agentId, covers: "small-changes" }));
+
 /** Writes the record behind a yes that the person has just given to this question. `yes` is that signed answer. */
-export async function giveYesForChat(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, yes: ApprovalDecisionRecord): Promise<StandingYes> {
-  const terminal = yes.authentication === "terminal", refusal = chatYesRefusal(workspace, request, asked, terminal);
-  const stepSha256 = refusal === null ? stepFingerprint(workspace, request, asked) : null;
+export async function giveYesForChat(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, yes: ApprovalDecisionRecord, covers: Covers = "step"): Promise<StandingYes> {
+  const terminal = yes.authentication === "terminal", small = covers === "small-changes";
+  const refusal = (small ? smallChangesRefusal : chatYesRefusal)(workspace, request, asked, terminal);
+  const stepSha256 = refusal !== null ? null : small ? chatFingerprint(asked, request.agentId) : stepFingerprint(workspace, request, asked);
   if (stepSha256 === null || yes.decision !== "APPROVE_EXECUTE" || yes.approvalRequestId !== request.approvalRequestId) throw new Error(refusal ?? UNREAD);
   const now = Date.now();
   const record = parseStandingYes({ schema: "amc.standing-yes/v1", standingId: `syes_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
-    sessionId: asked.sessionId, agentId: request.agentId, toolName: request.toolName, actionClass: request.actionClass, stepSha256,
-    rulesSha256: rulesFingerprint(workspace, request.agentId), approvalRequestId: request.approvalRequestId, approvalDecisionId: yes.approvalDecisionId,
+    sessionId: asked.sessionId, agentId: request.agentId, covers, permissionId: small ? smallChangesPermission(workspace)!.permissionId : null,
+    toolName: request.toolName, actionClass: request.actionClass, stepSha256, rulesSha256: rulesFingerprint(workspace, request.agentId), approvalRequestId: request.approvalRequestId, approvalDecisionId: yes.approvalDecisionId,
     givenBy: { userId: yes.userId, username: yes.username, roles: yes.roles, authentication: yes.authentication },
     from: new Date(now).toISOString(), until: new Date(now + STANDING_YES_MS).toISOString() });
   if (voteOfStandingYes(workspace, record, request, now) === null) throw new Error(EACH_TIME);
@@ -111,7 +129,7 @@ export async function endYesForChat(workspace: string, record: StandingYes, ende
 async function audit(workspace: string, auditType: string, record: StandingYes, username: string): Promise<void> {
   const { writeStudioAuditEvent } = await import("../../studio/studioAudit.js");
   writeStudioAuditEvent({ workspace, auditType, severity: "MEDIUM", agentId: record.agentId, payload: { standingId: record.standingId,
-    chatSessionId: record.sessionId, toolName: record.toolName, actionClass: record.actionClass, stepSha256: record.stepSha256,
+    chatSessionId: record.sessionId, covers: record.covers, toolName: record.toolName, actionClass: record.actionClass, stepSha256: record.stepSha256,
     approvalRequestId: record.approvalRequestId, until: record.until, username } });
 }
 
@@ -139,13 +157,13 @@ export function answerOnStandingYes(workspace: string, request: ApprovalRequestR
   try {
     const records = listStandingYes(workspace).filter((row) => row.sessionId === asked.sessionId && row.agentId === request.agentId);
     if (records.length === 0) return false;
-    const stepSha256 = stepFingerprint(workspace, request, asked);
-    const record = records.find((row) => row.stepSha256 === stepSha256 && voteOfStandingYes(workspace, row, request) !== null);
-    if (record === undefined || chatYesRefusal(workspace, request, asked, record.givenBy.authentication === "terminal") !== null) return false;
+    const step = stepFingerprint(workspace, request, asked), chat = chatFingerprint(asked, request.agentId);
+    const record = records.find((row) => row.stepSha256 === (row.covers === "step" ? step : chat) && voteOfStandingYes(workspace, row, request) !== null);
+    if (record === undefined || (record.covers === "step" ? chatYesRefusal : smallChangesRefusal)(workspace, request, asked, record.givenBy.authentication === "terminal") !== null) return false;
     const { userId, username } = record.givenBy, vote = voteOfStandingYes(workspace, record, request);
     if (vote === null) return false;
     const { approval } = decideApprovalForIntent({ workspace, agentId: request.agentId, approvalId: request.approvalRequestId, decision: "APPROVED", mode: "EXECUTE",
-      reason: "The same step has a yes for this chat.", userId, username, userRoles: vote.roles, reviewerAuthentication: "self-asserted",
+      reason: record.covers === "step" ? "The same step has a yes for this chat." : "Small changes have a yes for this chat.", userId, username, userRoles: vote.roles, reviewerAuthentication: "self-asserted",
       expectedRequestDigestSha256: approvalRequestBindingDigest(request),
       standing: { record: record.standingId, fingerprint: record.stepSha256, since: Date.parse(record.from) } });
     return approval.status === "QUORUM_MET";

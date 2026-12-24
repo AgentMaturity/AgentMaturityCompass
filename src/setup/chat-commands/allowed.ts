@@ -18,14 +18,14 @@ export const allowed: ChatCommand = {
     if (verb === "end") {
       const step = steps[Number(number) - 1];
       if (!step) throw new Error(`This list has ${steps.length} ${steps.length === 1 ? "line" : "lines"}. Type /allowed to see it.`);
-      say(await endYesForChat(workspace, step.record, cliInitiator()) ? "AMC asks again before this step."
-        : "AMC asks again before this step. It could not sign the end, so the record holds it without a signature.");
+      say(await endYesForChat(workspace, step.record, cliInitiator()) ? "AMC asks again."
+        : "AMC asks again. It could not sign the end, so the record holds it without a signature.");
       return;
     }
     say(`${steps.length} ${steps.length === 1 ? "step runs" : "steps run"} without a question in this chat:`);
     steps.forEach(({ record, request }, at) => {
       const asked = askedStep(workspace, request), step = asked && shellStep(asked.call);
-      log(escapeTerminalControls(`${at + 1}. ${step?.command ?? "A command that AMC cannot show"}`));
+      log(escapeTerminalControls(`${at + 1}. ${record.covers === "small-changes" ? "Small changes to files" : step?.command ?? "A command that AMC cannot show"}`));
       say(`   ${escapeTerminalControls(record.givenBy.username)} allowed it at ${clock(Date.parse(record.from))}. It ends with the chat, or at ${clock(Date.parse(record.until))}.`);
     });
     say("/allowed end 1 asks again before the first one.");

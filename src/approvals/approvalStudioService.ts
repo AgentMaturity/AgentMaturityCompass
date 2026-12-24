@@ -40,7 +40,9 @@ export const studioApprovalDecisionInputSchema = z.object({
   /** The digest the reviewer was shown (the inbox row's requestDigestSha256, or the engine's binding digest). */
   expectedRequestDigestSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   /** A yes that also covers the same step for the rest of the chat. The service finds the chat and the step itself. */
-  lasts: z.literal("chat").optional(),
+  lasts: z.enum(["chat", "small-changes"]).optional(),
+  /** With "small-changes": an owner read what it means and allows them for this folder, for everybody. */
+  weaker: z.literal(true).optional(),
   /** HP-40 (design 5.2): sign this decision; needs the reviewed digest. The route takes it off before anything else sees it. */
   esign: z.object({
     meaning: z.string().min(1).max(70),
@@ -327,7 +329,7 @@ async function decideLocked(params: DecideInput): DecideResponse {
     };
     recheckCommand();
   }
-  const step = params.input.lasts === "chat" ? await askedForChat(params, inbox.request, decision) : null;
+  const step = params.input.lasts !== undefined ? await askedForChat(params, inbox.request, decision) : null;
   const reason = studioDecisionReason(decision, params.input.reason);
   const signed = params.sign ? await params.sign({
     request: loadApprovalRequestRecord({ workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalRequestId, requireValidSignature: true }),
@@ -431,13 +433,16 @@ export function askedBy(request: ApprovalRequestRecord, actor: { readonly userId
 
 /** The step of the signed chat that this yes would cover, or a refusal before anything is written. */
 async function askedForChat(params: DecideInput, request: ApprovalRequestRecord, decision: ApprovalDecisionKind): Promise<AskedStep> {
-  const { chatYesRefusal, EACH_TIME, UNREAD } = await import("./standing/grant.js");
+  const { chatYesRefusal, smallChangesRefusal, EACH_TIME, UNREAD } = await import("./standing/grant.js"), small = params.input.lasts === "small-changes";
   const step = (await import("../evidence/sessionAudit.js")).askedStep(params.workspace, request);
   const refusal = step === null ? UNREAD : decision !== "APPROVE_EXECUTE" || params.sign !== undefined ? EACH_TIME
-    : chatYesRefusal(params.workspace, request, step, false);
+    : small ? smallChangesRefusal(params.workspace, request, step, false, allowsFolder(params)) : chatYesRefusal(params.workspace, request, step, false);
   if (step === null || refusal !== null) throw new ApprovalStudioError(409, refusal ?? UNREAD, undefined, "CHAT_YES_REFUSED");
   return step;
 }
+
+/** An owner who is signed in, and not the token of the administrator, may allow small changes for this folder. */
+const allowsFolder = ({ input, actor }: DecideInput): boolean => input.weaker === true && !actor.isAdmin && actor.roles.includes("OWNER");
 
 /** The yes to this one step is recorded already. When AMC cannot keep it for the chat, the next question comes as always. */
 async function keepForChat(params: DecideInput, request: ApprovalRequestRecord, step: AskedStep, decisionId: string): Promise<{ until: string } | { until: null }> {
@@ -445,8 +450,9 @@ async function keepForChat(params: DecideInput, request: ApprovalRequestRecord, 
     const yes = listApprovalDecisions({ workspace: params.workspace, agentId: request.agentId, approvalRequestId: request.approvalRequestId })
       .find((row) => row.approvalDecisionId === decisionId);
     if (yes === undefined) return { until: null };
-    const { giveYesForChat } = await import("./standing/grant.js");
-    return { until: (await giveYesForChat(params.workspace, request, step, yes)).until };
+    const { giveYesForChat } = await import("./standing/grant.js"), small = params.input.lasts === "small-changes";
+    if (small && allowsFolder(params)) await (await import("./standing/smallChanges.js")).allowSmallChanges(params.workspace, yes.userId);
+    return { until: (await giveYesForChat(params.workspace, request, step, yes, small ? "small-changes" : "step")).until };
   } catch { return { until: null }; }
 }
 

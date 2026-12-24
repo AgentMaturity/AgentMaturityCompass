@@ -33,7 +33,7 @@ export function submission(s, reason) {
       body: s.step === "change" ? body : { ...body, expectedRequestDigestSha256: gate.bindingDigest, expectedReadinessBindingDigest: readiness.bindingDigest } };
   }
   if (s.step === "cancel") return { path: one(s.id) + "/cancel", body: {} };
-  return { path: one(s.id) + "/decide", body: { decision: answers[s.step], ...(reason && { reason }), ...(s.lasts && { lasts: s.lasts }),
+  return { path: one(s.id) + "/decide", body: { decision: answers[s.step], ...(reason && { reason }), ...(s.lasts && { lasts: s.lasts, ...(s.weaker && { weaker: true }) }),
     expectedRequestDigestSha256: s.record.requestBindingDigestSha256 } };
 }
 
@@ -97,7 +97,7 @@ async function confirm(api, s, out, reason) {
       : a.status === "PENDING" && a.quorum ? [remaining(a.quorum), outcome(out)].join(" ")
         : "AMC cannot confirm what happened. Check the record.");
     // Kept apart, because AMC reads the record again and writes its sentence anew.
-    if (s.lasts) result.detail += result.lasts = out.forChat?.until ? ` The same command runs without a question in this chat until ${clock(Date.parse(out.forChat.until))}.`
+    if (s.lasts) result.detail += result.lasts = out.forChat?.until ? ` ${s.lasts === "small-changes" ? "Small changes run" : "The same command runs"} without a question in this chat until ${clock(Date.parse(out.forChat.until))}.`
       : " AMC could not keep the yes for the whole chat, so it asks again next time.";
   }
   await completed(api, result);

@@ -21,7 +21,7 @@ const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_A
 const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
-  "STANDING_YES_GIVEN", "STANDING_YES_ENDED"]);
+  "STANDING_YES_GIVEN", "STANDING_YES_ENDED", "SMALL_CHANGES_ALLOWED", "SMALL_CHANGES_ENDED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
 export function recordType(event: string, meta: Fields): string {
@@ -120,8 +120,10 @@ export const sentences: Readonly<Record<string, string>> = {
   HUMAN_LOGIN_FAILED: "A sign-in failed.",
   HUMAN_LOGIN_THROTTLED: "AMC limited sign-in attempts.",
   CONSOLE_BUDGETS_UPDATED: "The spending limits changed.",
-  STANDING_YES_GIVEN: "Somebody allowed a command for a whole chat.",
+  STANDING_YES_GIVEN: "Somebody allowed steps for a whole chat.",
   STANDING_YES_ENDED: "Somebody ended a yes for a whole chat.",
+  SMALL_CHANGES_ALLOWED: "An owner lets people allow small changes for a whole chat in this folder.",
+  SMALL_CHANGES_ENDED: "An owner ended small changes without a question in this folder.",
   CONSOLE_APPROVAL_RULE_UPDATED: "An owner changed who must say yes.",
   POLICY_PACK_APPLIED: "A set of rules was applied.",
   WORKSPACE_RULES_SWITCH_STARTED: "An owner began to switch on a set of rules.",

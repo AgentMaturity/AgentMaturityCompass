@@ -19,6 +19,7 @@ import { amcVersion } from "../../version.js";
 
 export const STANDING_YES_MS = 8 * 60 * 60 * 1000;
 const standingId = z.string().regex(/^syes_[a-f0-9]{24}$/);
+export const permissionId = z.string().regex(/^sper_[a-f0-9]{24}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 
 const standingYesSchema = z.strictObject({
@@ -26,9 +27,14 @@ const standingYesSchema = z.strictObject({
   standingId,
   sessionId: z.string().min(1),
   agentId: z.string().min(1),
+  /** One step word for word, or every small change of this chat, see smallChanges.ts. */
+  covers: z.enum(["step", "small-changes"]),
+  /** The owner's permission for this folder that a yes for small changes stands on. */
+  permissionId: permissionId.nullable(),
+  /** Of the question that the person read. */
   toolName: z.string().min(1),
   actionClass: z.string().min(1),
-  /** The step in this chat, see stepFingerprint in grant.ts. */
+  /** The step in this chat, see stepFingerprint in grant.ts. For small changes: this chat. */
   stepSha256: digest,
   /** The signed rules and the version of AMC when the yes was given. */
   rulesSha256: digest,
@@ -42,10 +48,10 @@ const standingYesSchema = z.strictObject({
 });
 export type StandingYes = z.infer<typeof standingYesSchema>;
 
-const endSchema = z.strictObject({ schema: z.literal("amc.standing-yes-end/v1"), standingId, endedBy: z.string().min(1), endedAt: isoTimeSchema });
+const endSchema = z.strictObject({ schema: z.literal("amc.standing-yes-end/v1"), standingId: z.union([standingId, permissionId]), endedBy: z.string().min(1), endedAt: isoTimeSchema });
 
 export const standingDir = (workspace: string): string => join(workspace, ".amc", "governor", "standing-yes");
-const endPath = (workspace: string, id: string): string => join(standingDir(workspace), "ended", `${standingId.parse(id)}.json`);
+const endPath = (workspace: string, id: string): string => join(standingDir(workspace), "ended", `${z.union([standingId, permissionId]).parse(id)}.json`);
 
 export const parseStandingYes = (raw: unknown): StandingYes => standingYesSchema.parse(raw);
 

@@ -22,7 +22,7 @@ import { allChats, canMove, checkVisit, discover, options, rawId, read, skills }
 import { agent, agentLabel, sample } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
-import { decide, readRequests } from "./chat/requests.js";
+import { allsmall, decide, readRequests } from "./chat/requests.js";
 import { whynot } from "./chat/no.js";
 import { allowedHere, endHere, loadAllowed } from "./chat/allowed.js";
 import { plans } from "./chat/workView.js";
@@ -251,6 +251,7 @@ const acts = {
     await look();
   },
   whynot,
+  allsmall,
   "allowed-end": endHere,
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,

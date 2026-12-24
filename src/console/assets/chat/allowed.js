@@ -17,13 +17,15 @@ export async function readAllowed(sessionId) {
 /** `here`: the chat itself shows them. Approvals has no chat, so each one names its agent. */
 export function allowedSteps(steps, here = false) {
   const now = Date.now(), left = steps?.filter(step => Date.parse(step.until) > now) ?? [];
-  if (!left.length) return "";
-  const many = left.length > 1;
-  return html`<details class="c-work c-allowed" id="c-allowed"><summary>${left.length} ${many ? "steps run" : "step runs"} without a question${here && " in this chat"}.</summary>
-    <ul>${left.map(({ id, command, folder, agentName, givenBy, mine, from, until }) => html`<li>
+  // A copy of the page from before an update knows no kinds, so everything but this one kind is a step.
+  const small = left.filter(({ covers }) => covers === "small-changes"), rest = left.filter(step => !small.includes(step)), many = rest.length > 1;
+  return html`${small.map(({ id, agentName, givenBy, mine, from, until }) => html`<div class="c-work c-small"><p>${!here && agentName + ". "}Small changes run without a question${!here && " in a chat"}.
+      ${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
+      <button type="button" class="btn" data-act="allowed-end" data-val="${id}">Ask me again</button></div>`)}${rest.length > 0 && html`<details class="c-work c-allowed" id="c-allowed"><summary>${rest.length} ${many ? "steps run" : "step runs"} without a question${here && " in this chat"}.</summary>
+    <ul>${rest.map(({ id, command, folder, agentName, givenBy, mine, from, until }) => html`<li>
       ${command ? html`<code>${command}</code>` : "A command that AMC cannot show"}
       <p>${!here && agentName + ". "}In ${folder && folder !== "." ? folder : "the main folder"}. ${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
-      <button type="button" class="btn" data-act="allowed-end" data-val="${id}" aria-label="End it now: ${command || "this step"}">End it now</button></li>`)}</ul></details>`;
+      <button type="button" class="btn" data-act="allowed-end" data-val="${id}" aria-label="End it now: ${command || "this step"}">End it now</button></li>`)}</ul></details>`}`;
 }
 
 /** Above the message bar. Read again when another chat is open or the work of this one began or stopped. */
@@ -40,6 +42,10 @@ export function loadAllowed(api, again = false) {
   });
 }
 
+/** The line under the message box does not say that the AI asks before a change while small changes run. */
+export const smallRuns = ({ task, allowed }) => Boolean(task?.sessionId && allowed?.sessionId === task.sessionId
+  && allowed.steps?.some(({ covers, until }) => covers === "small-changes" && Date.parse(until) > Date.now()));
+
 export const allowedHere = ({ task, allowed }) => task?.sessionId && allowed?.sessionId === task.sessionId ? allowedSteps(allowed.steps, true) : "";
 
 async function end(id, button, api, read) {
@@ -47,7 +53,7 @@ async function end(id, button, api, read) {
   try {
     const { signed } = await apiNativeRequest(`${PATH}/${encodeURIComponent(id)}/end`, { method: "POST", body: {}, nativeCsrfToken: getCurrentUser()?.nativeCsrfToken });
     await read();
-    api.toast(signed ? "AMC asks again before this step." : "AMC asks again before this step. It could not sign the end, so the record holds it without a signature.");
+    api.toast(signed ? "AMC asks again." : "AMC asks again. It could not sign the end, so the record holds it without a signature.");
   } catch (error) {
     button.disabled = false;
     if (error.status === 404) await read();

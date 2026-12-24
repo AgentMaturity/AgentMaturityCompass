@@ -16,7 +16,8 @@ const signature = {
 const decision = {
   ...object({ decision: { ...text, enum: ["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"] },
     mode: { ...text, enum: ["SIMULATE", "EXECUTE"] }, reason, expectedRequestDigestSha256: digest, esign: signature,
-    lasts: { ...text, const: "chat", description: "With APPROVE_EXECUTE: the same command in the same folder runs without a question until this chat ends, 8 hours at most. Refused with 409 CHAT_YES_REFUSED before anything is written when the step needs more than that." } }),
+    lasts: { ...text, enum: ["chat", "small-changes"], description: "With APPROVE_EXECUTE. chat: the same command in the same folder runs without a question until this chat ends, 8 hours at most. small-changes: the same for every small change of files in this chat, where an owner allows it for the folder. Refused with 409 CHAT_YES_REFUSED before anything is written when the step needs more than that." },
+    weaker: { const: true, description: "With small-changes: the signed-in owner also allows them for this folder, for everybody." } }),
   additionalProperties: false,
   allOf: [
     { if: { required: ["esign"] }, then: { required: ["expectedRequestDigestSha256"] } },
