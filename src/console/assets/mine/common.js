@@ -56,6 +56,7 @@ export function writes(actions) {
   return Object.fromEntries(Object.entries(actions).map(([name, act]) => [name, async (value, control, api) => {
     if (api.state.busy || api.state.readOnly || !api.me) return;
     api.set({ busy: true });
+    api.quiet?.(); // what went wrong before belongs to the try before
     try {
       await act(value, control, api);
     } catch (error) {
