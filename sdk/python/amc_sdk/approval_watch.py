@@ -27,7 +27,8 @@ class WaitingQuestion:
     approval_request_id: str
     #: When the question ends by itself, and the step is refused.
     expires_at: datetime
-    #: What the step wants to do. None when AMC could not read its list of open questions.
+    #: The kind of the step and its risk, never the tool or its files: the page Approvals and `amc approvals show` have those.
+    #: None when AMC could not read its list of open questions.
     step: Optional[PendingApproval]
 
 

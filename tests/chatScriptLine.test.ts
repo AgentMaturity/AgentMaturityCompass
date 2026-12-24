@@ -82,7 +82,7 @@ describe("the line and its box", () => {
 
   it("offers a long question as a file, and the command that reads it", () => {
     const shown = box({}, "x".repeat(2001));
-    expect(shown).toContain("The question is too long for one line. Save it as a file, and put question.txt into this folder first.");
+    expect(shown).toContain("The question does not fit safely into one line. Save it as a file, and put question.txt into this folder first.");
     expect(shown).toContain('data-act="save-question"');
     expect(typeof acts["save-question"]).toBe("function");
     expect(shown).toContain("- &lt; question.txt");

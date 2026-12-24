@@ -135,7 +135,7 @@ The TypeScript kit does not hand on keys that stand in the environment of your p
 import { watchApprovals, denyApproval } from "agent-maturity-compass";
 
 const agent = await watchApprovals({ workspace: process.cwd(), provider: "anthropic", model, tools: "workspace", approveTools: "WRITE_LOW" },
-  question => showToAPerson(question)); // question.step says what the agent wants to do
+  question => showToAPerson(question)); // what it shows: see below
 
 // Later, with what the person entered:
 await agent.approve({ approvalRequestId, reason, username, roles: ["APPROVER"] });
@@ -150,6 +150,8 @@ with watch_approvals(show_to_a_person, provider="anthropic", model=model, tools=
 ```
 
 Your program shows the question. A person answers it. What your function returns counts for nothing, and no option says yes by itself:
-a yes and a no each need the name of the person, a role and a reason, and AMC signs them under that name. `question.step` is empty when AMC
+a yes and a no each need the name of the person, a role and a reason, and AMC signs them under that name. `question.step` names the kind of
+the step and its risk, not the tool or its files. So let your program say where the person sees those before a yes: on the page Approvals, or
+with `amc approvals show <id> --agent <agent>`. `question.step` is empty when AMC
 could not read its list of open questions; the question waits all the same. In Python the function runs in a thread of its own, and `timeout`
 also counts the time that a person needs.

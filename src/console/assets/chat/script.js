@@ -6,9 +6,9 @@ import { workspaceName } from "../look/places.js";
 import { PLAN, SMALL, madeUp } from "./ais.js";
 import { now } from "./flow.js";
 
-/** A longer question goes through a file: nobody finds the end of such a line in a terminal. */
+/** A longer question goes through a file: nobody finds the end of such a line in a terminal. So does one with a backslash, which not every shell takes as it is. */
 const LONGEST = 2000;
-/** In single quotes a shell runs nothing and changes nothing. Only a single quote itself has to step out of them. */
+/** In single quotes the shell of a Mac or of Linux runs nothing and changes nothing. Only a single quote itself has to step out of them. */
 export const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 const word = (text) => (/^[\w./:@-]+$/.test(text) ? text : quoted(text));
 
@@ -18,7 +18,7 @@ const word = (text) => (/^[\w./:@-]+$/.test(text) ? text : quoted(text));
  */
 export function commands({ task, busy, turns }) {
   const question = turns.at(-1)?.you ?? "";
-  const file = question.length > LONGEST || /[^\P{Cc}\n\t]/u.test(question);
+  const file = question.length > LONGEST || /[^\P{Cc}\n\t]|\\/u.test(question);
   const start = `amc${task.agentId && task.agentId !== "default" ? ` --agent ${word(task.agentId)}` : ""} ask`;
   const end = file ? "- < question.txt" : `${question.startsWith("-") ? "-- " : ""}${quoted(question)}`;
   return {
@@ -42,12 +42,13 @@ function body(view) {
   const name = workspaceName(), named = name !== "Local workspace";
   return html`<p>These commands work only in the folder of this chat${named && `: ${name}`}.${
     !named && " If you did not choose one, it is the folder AMC in your home folder."}</p>
-    ${file && html`<p>The question is too long for one line. Save it as a file, and put question.txt into this folder first.</p>
+    ${file && html`<p>The question does not fit safely into one line. Save it as a file, and put question.txt into this folder first.</p>
       <div class="actions">${btn("Save the question", { act: "save-question", icon: "save" })}</div>`}
     <h3>Ask the last question</h3>${cmd(first, null)}
     ${again ? html`<h3>Go on with this chat, in a copy</h3>${cmd(again, null)}` : html`<p>To go on with this chat, wait for its answer.</p>`}
     ${(last.files?.length > 0 || last.pictures?.length > 0) && html`<p>The files of the question do not go along. Add them with <code>--file</code> or <code>--image</code>.</p>`}
     ${!file && html`<p>The command holds the words of your question.</p>`}
+    <p>These commands are for the terminal of a Mac or of Linux.</p>
     <p>A folder with a passphrase of your own also needs a private file with it, named in <code>AMC_VAULT_PASSPHRASE_FILE</code>.</p>`;
 }
 

@@ -12,7 +12,7 @@ export interface WaitingQuestion {
   readonly approvalRequestId: string;
   /** When the question ends by itself, and the step is refused. */
   readonly expiresAt: Date;
-  /** What the step wants to do. null when AMC could not read its list of open questions. */
+  /** The kind of the step and its risk, never the tool or its files: the page Approvals and `amc approvals show` have those. null when AMC could not read its list of open questions. */
   readonly step: AMCNativePendingApproval | null;
 }
 

@@ -27,6 +27,9 @@ function plainText(value: string): string {
     `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
 }
 
+/** Some languages and joined signs need the two joiners inside a word. The marks that turn the direction of a text stay visible. */
+const answerText = (value: string): string => value.split(/([\u200c\u200d])/).map((part, at) => at % 2 === 1 ? part : plainText(part)).join("");
+
 function jsonText(value: unknown): string {
   return JSON.stringify(value, null, 2).split("\n").map(plainText).join("\n");
 }
@@ -276,7 +279,7 @@ export function activate(context: vscode.ExtensionContext): void {
   status.tooltip = "Verify a native AMC session";
   status.command = "amc.verifySession";
   status.show();
-  const answers = answerPages(plainText);
+  const answers = answerPages(answerText);
   context.subscriptions.push(output, status, answers.provider);
 
   function command(id: string, action: (cli: Cli, folder: vscode.WorkspaceFolder) => unknown): void {

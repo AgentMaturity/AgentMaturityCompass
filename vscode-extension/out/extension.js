@@ -49,6 +49,8 @@ const CONTROLS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 function plainText(value) {
     return value.replace(CONTROLS, (character) => character.split("").map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
 }
+/** Some languages and joined signs need the two joiners inside a word. The marks that turn the direction of a text stay visible. */
+const answerText = (value) => value.split(/([\u200c\u200d])/).map((part, at) => at % 2 === 1 ? part : plainText(part)).join("");
 function jsonText(value) {
     return JSON.stringify(value, null, 2).split("\n").map(plainText).join("\n");
 }
@@ -297,7 +299,7 @@ function activate(context) {
     status.tooltip = "Verify a native AMC session";
     status.command = "amc.verifySession";
     status.show();
-    const answers = (0, ask_1.answerPages)(plainText);
+    const answers = (0, ask_1.answerPages)(answerText);
     context.subscriptions.push(output, status, answers.provider);
     function command(id, action) {
         register(id, async () => {
