@@ -5,6 +5,7 @@ import YAML from "yaml";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { actionPolicySchema, type ActionPolicy } from "./actionPolicySchema.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
@@ -270,9 +271,19 @@ export function signActionPolicy(workspace: string, explicitPath?: string): stri
   return completeActionPolicyPlan(plan, signActionPolicyDigest(workspace, plan.digest)).publish().signaturePath;
 }
 
+/** A caller that hands in a policy decided what the file holds. Without one, this is a start, and the owner's file stays. */
+function startingActionPolicy(workspace: string, policy: ActionPolicy | undefined, onlyIfMissing = false): Buffer {
+  const bytes = Buffer.from(YAML.stringify(actionPolicySchema.parse(policy ?? defaultActionPolicy())), "utf8");
+  if (policy === undefined && !onlyIfMissing) {
+    assertActionPolicyWriterReady(workspace); // a change that did not finish comes first
+    assertStartingFile(workspace, actionPolicyPath(workspace), bytes, "amc fix-signatures");
+  }
+  return bytes;
+}
+
 export function initActionPolicy(workspace: string, policy?: ActionPolicy): { policyPath: string; signaturePath: string } {
   assertOwnerMode(workspace, "policy action init"); ensureDir(join(workspace, ".amc"));
-  const bytes = Buffer.from(YAML.stringify(actionPolicySchema.parse(policy ?? defaultActionPolicy())), "utf8");
+  const bytes = startingActionPolicy(workspace, policy);
   const plan = captureActionPolicyPlan(workspace, bytes, { beforePublish() { assertOwnerMode(workspace, "policy action init"); } });
   return completeActionPolicyPlan(plan, signActionPolicyDigest(workspace, plan.digest)).publish();
 }
@@ -434,7 +445,7 @@ export async function prepareActionPolicyPair(workspace: string, replacement?: U
 /** Maintained initializer: retain the actual existing mode key at entry, before Sign and final publication. */
 export async function initActionPolicyAsync(workspace: string, policy?: ActionPolicy, opts: Omit<ActionPolicyPairOptions, "explicitPath"> = {}): Promise<{ policyPath: string; signaturePath: string }> {
   assertOwnerMode(workspace, "policy action init");
-  const bytes = Buffer.from(YAML.stringify(actionPolicySchema.parse(policy ?? defaultActionPolicy())), "utf8");
+  const bytes = startingActionPolicy(workspace, policy, opts.onlyIfMissing);
   const caller = opts.beforePublish, assertInputsCurrent = opts.assertInputsCurrent, onlyIfMissing = opts.onlyIfMissing;
   const prepared = await prepareActionPolicyPair(workspace, bytes, { onlyIfMissing, assertInputsCurrent,
     beforePublish() { caller?.(); assertOwnerMode(workspace, "policy action init"); } });

@@ -4,6 +4,7 @@ import { ico } from "../look/icons.js";
 import { dial } from "../look/parts/dial.js";
 import { installed } from "../home/routes.js";
 import { outlet } from "./art.js";
+import { give } from "./give.js";
 import { again, back, command, info, lede, open, plug } from "./parts.js";
 import { canManage, ends } from "./review.js";
 import { when } from "./facts.js";
@@ -24,7 +25,7 @@ export function wall(s, { ai, known }) {
         <span class="l-wayt"><strong>${name}</strong><span>${text}</span><span class="soft">${i && s.me.thisComputer ? "This needs an account." : why}</span>
         <span class="${i ? "l-cue" : "btn go big"}" aria-hidden="true">${i === 4 ? "Bring them" : "Connect"}</span></span></a>`)}</nav>
     ${cmd("amc credentials list","Names of keys")}
-    ${cmd("amc mcp list","Tool programs")}${cmd("amc integrations status","Messages")}${cmd("amc import . --skills-and-settings","Preview this folder") }`;
+    ${cmd("amc mcp list","Tool programs")}${cmd("amc integrations status","Messages")}${cmd("amc editor zed","Use AMC in Zed or JetBrains")}${cmd("amc import . --skills-and-settings","Preview this folder") }${give()}`;
 }
 
 export const bring = () => html`${back}${lede("Bring your things from another assistant.", "", "In Terminal, open the folder with your skills and settings.")}

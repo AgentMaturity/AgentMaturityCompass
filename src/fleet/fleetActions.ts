@@ -7,10 +7,11 @@ import { FreezeNotActive, MANUAL_FREEZE_RULE_ID, assertPersonLifts, createFreeze
   liftFreeze, liftFreezeForAuthority, type FreezeIncident } from "../drift/freezeEngine.js";
 import { assertOwnerMode, getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
-import { getProviderTemplateById } from "../providers/providerTemplates.js";
+import { getProviderTemplateById, listProviderTemplates } from "../providers/providerTemplates.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { ActionClass } from "../types.js";
-import { resolveAgentId } from "./paths.js";
+import { z } from "zod";
+import { agentExists, resolveAgentId } from "./paths.js";
 import { agentConfigSchema, buildAgentConfig, listAgents, loadAgentConfig, saveAgentConfig, scaffoldAgent } from "./registry.js";
 
 /** Shown wherever a freeze is offered or reported: what a freeze does and what it cannot do. */
@@ -53,7 +54,7 @@ function checkedOwner(owner: string): string {
 
 /** The name of an agent's owner as AMC may save it. Only the owner of the folder gives one. */
 export function allowedOwner(workspace: string, owner: string): string {
-  assertOwnerMode(workspace, "agent add");
+  assertOwnerMode(workspace, "fleet tag");
   return checkedOwner(owner);
 }
 
@@ -92,6 +93,32 @@ export async function addObservedAgent(workspace: string, agentId: string, owner
   });
   const created = scaffoldAgent(workspace, name === null ? base : agentConfigSchema.parse({ ...base, owner: name }));
   return { agentId: created.agentId, configPath: created.configPath, owner: name };
+}
+
+const words = (name: string) => z.string(`${name} has to be text`).trim().min(1, `${name} cannot be empty`).max(OWNER_MAX, `${name} can have at most ${OWNER_MAX} characters`)
+  .refine((text) => !/[\u0000-\u001f\u007f-\u009f]/.test(text), `${name} has to be one line of plain text`);
+export const newAgentSchema = z.object({
+  agentId: z.string("agentId required").min(1, "agentId required").regex(/[a-z0-9_]/i, "agentId needs a letter or a digit").max(64, "agentId can have at most 64 characters"),
+  agentName: words("agentName").optional(), role: words("role").optional(), domain: words("domain").optional(),
+  templateId: z.string("templateId has to be text").refine((id) => listProviderTemplates().some((template) => template.id === id), {
+    error: () => `templateId has to be one of: ${listProviderTemplates().map((template) => template.id).join(", ")}` }).default("custom"),
+  baseUrl: z.url({ protocol: /^https?$/, error: "baseUrl has to be an address, such as https://api.example.com" }).optional(),
+  routePrefix: z.string("routePrefix has to start with /").startsWith("/", "routePrefix has to start with /").optional(),
+  riskTier: z.enum(["low", "med", "high", "critical"], "riskTier has to be low, med, high or critical").default("med")
+}, "agentId required");
+
+/** Adds a new agent from its name alone. What nobody said yet stands there as a placeholder, as with an observed agent. Null: this agent is there already. */
+export function addNewAgent(workspace: string, input: z.infer<typeof newAgentSchema>): ReturnType<typeof scaffoldAgent> | null {
+  assertOwnerMode(workspace, "agent add");
+  if (agentExists(workspace, input.agentId)) return null;
+  const template = getProviderTemplateById(input.templateId), strategy = template.defaultAuthStrategy, env = template.defaultAuthEnv;
+  return scaffoldAgent(workspace, buildAgentConfig({
+    agentId: input.agentId, agentName: input.agentName ?? input.agentId, role: input.role ?? "assistant", domain: input.domain ?? "general",
+    primaryTasks: ["not described yet"], stakeholders: ["not named yet"], riskTier: input.riskTier, templateId: template.id,
+    baseUrl: input.baseUrl ?? (template.defaultBaseUrl || "https://example.com"), routePrefix: input.routePrefix ?? template.routePrefix,
+    auth: strategy === "bearer_env" ? { type: strategy, env } : strategy === "header_env" ? { type: strategy, header: template.defaultHeader ?? "x-api-key", env }
+      : strategy === "query_env" ? { type: strategy, param: template.defaultQueryParam ?? "key", env } : { type: "none" }
+  }));
 }
 
 function terminalUser(): string {

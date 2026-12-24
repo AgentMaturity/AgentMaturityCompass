@@ -23,7 +23,7 @@ Per scope (`WORKSPACE`, `NODE`, `AGENT`), AMC computes:
 - Five value dimensions (0..100)
 - Composite `ValueScore` (weighted)
 - `EconomicSignificance` and `EconomicSignificanceRisk`
-- Deterministic attribution summaries using run and correlation IDs. An event that names several agents is shared between them.
+- Deterministic attribution summaries using run and correlation IDs. An event that names several agents is shared between them. Each entry of the attribution carries `reasons`: why nobody could be named, or why a link is weak.
 
 ## What It Does Not Measure
 

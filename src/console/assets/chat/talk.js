@@ -54,7 +54,7 @@ const question = ({ you, files, pictures, helperId }) => html`<div class="c-you 
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
 export function buildLink({ canBuild, task, fail }, turn, last) {
-  if (!canBuild || !turn?.say || !turn.n || !task || task.helperId || task.trial || task.queue || madeUp(task)
+  if (!canBuild || !turn?.say || !turn.n || !task || task.helperId || task.terminal || task.trial || task.queue || madeUp(task)
     || madeUp(turn) || (last && (fail || task.failure || task.state === "failed" || task.turnEndReason !== "complete"))) return "";
   return agentBrief(task.taskId, task.agentId);
 }
@@ -64,7 +64,7 @@ function foot(turn, index, view, last) {
   const offer = view.offered === turn.n && buildLink(view, turn, last);
   const complete = !last || (!fail && task.state !== "failed" && !task.failure &&
     (task.helperId ? task.state === "ready" : task.turnEndReason === "complete"));
-  const keep = can?.owner && complete && !task.queue && !task.trial && !madeUp(task) && !madeUp(turn)
+  const keep = can?.owner && complete && !task.terminal && !task.queue && !task.trial && !madeUp(task) && !madeUp(turn)
     && Number.isSafeInteger(turn.n) && turn.n > 0;
   const { at } = turn, cost = !task.helperId && costOf(turn, task, turns.length), n = index + 1;
   return html`<div class="c-foot"><div class="c-do">${!view.readOnly && last && !over(task) && Object.entries(WISH_LABELS).map(([wish, label]) =>

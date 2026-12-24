@@ -26,6 +26,7 @@ import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { defaultToolsConfig, nativeBash, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
 import { commandRulesCoverCommand, commandRuleWords, findDeniedCommand, readShellCommand, type CommandRule } from "../enforce/shellCommandJudge.js";
@@ -108,8 +109,10 @@ const equalToolsBytes = (a: Buffer | null, b: Buffer | null) => a === null ? b =
 function captureToolsConfigPlan(workspace: string, replacement?: Uint8Array, options: ToolsConfigPairOptions = {}) {
   const file = options.explicitPath ? resolve(workspace, options.explicitPath) : toolsConfigPath(workspace);
   const copy = replacement === undefined ? undefined : Buffer.from(replacement), onlyIfMissing = options.onlyIfMissing === true;
-  const beforePublish = options.beforePublish, assertInputsCurrent = options.assertInputsCurrent;
-  beforePublish?.();
+  const assertInputsCurrent = options.assertInputsCurrent;
+  // Every way to a signed list of tools comes through here, so each of them is the owner's.
+  const beforePublish = (): void => { options.beforePublish?.(); assertOwnerMode(workspace, "tools sign"); };
+  beforePublish();
   const previous = withToolsConfigLock(file, () => readToolsConfigPair(file));
   if (onlyIfMissing && previous.config !== null) throw new Error("tools config appeared while initializing; retry");
   const bytes = copy ?? previous.config;
@@ -117,7 +120,7 @@ function captureToolsConfigPlan(workspace: string, replacement?: Uint8Array, opt
   refuseInvalidDenyPatterns(toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown));
   const original = captureConfigSignatureAuthority(workspace, "tools config"); // No key initialization under the tools lock.
   const digest = sha256Hex(bytes);
-  const beforeSign = () => { beforePublish?.(); assertInputsCurrent?.(); original.assertCurrent(); assertOrgPairsCurrent(previous.before); };
+  const beforeSign = () => { beforePublish(); assertInputsCurrent?.(); original.assertCurrent(); assertOrgPairsCurrent(previous.before); };
   beforeSign(); return { workspace, file, bytes, digest, replacement: copy !== undefined, previous, original, beforePublish, assertInputsCurrent, beforeSign };
 }
 function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>, signature: string, checkedCurrent?: () => void) {
@@ -129,11 +132,11 @@ function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>
       throw new Error("prepared tools signature does not match its original config authority");
   };
   assertSignatureCurrent();
-  const assertCurrent = () => { plan.beforePublish?.(); assertSignatureCurrent(); assertOrgPairsCurrent(published ?? plan.previous.before); };
+  const assertCurrent = () => { plan.beforePublish(); assertSignatureCurrent(); assertOrgPairsCurrent(published ?? plan.previous.before); };
   const publishObserved = (recorded: (path: string) => void) => {
     let expected = plan.previous.before;
     const signatureBytes = Buffer.from(toolsSignatureBytes(digest, signature));
-    const guard = () => { plan.beforePublish?.(); plan.assertInputsCurrent?.(); assertSignatureCurrent(); assertOrgPairsCurrent(expected); };
+    const guard = () => { plan.beforePublish(); plan.assertInputsCurrent?.(); assertSignatureCurrent(); assertOrgPairsCurrent(expected); };
     const committed: string[] = []; let attemptedPath = plan.replacement ? file : sigPath;
     try {
       for (const member of plan.replacement ? [{ path: file, bytes }, { path: sigPath, bytes: signatureBytes }] : [{ path: sigPath, bytes: signatureBytes }]) {
@@ -151,7 +154,7 @@ function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>
   return { bytes: Buffer.from(bytes), digestSha256: digest, assertCurrent, publish(recorded?: (path: string) => void) {
     if (recorded !== undefined) return withToolsConfigLock(file, () => publishObserved(recorded));
     return withToolsConfigLock(file, () => {
-      plan.beforePublish?.(); plan.assertInputsCurrent?.(); assertSignatureCurrent();
+      plan.beforePublish(); plan.assertInputsCurrent?.(); assertSignatureCurrent();
       const signatureBytes = Buffer.from(toolsSignatureBytes(digest, signature));
       assertOrgPairsCurrent(plan.previous.before);
       const committed: string[] = []; let attemptedPath = plan.replacement ? file : sigPath;
@@ -343,15 +346,22 @@ export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?
   }
 }
 
+/** A caller that hands in a list decided what the file holds. Without one, this is a start, and the owner's file stays. */
+function startingTools(workspace: string, config: ToolsConfig | undefined, onlyIfMissing = false): Buffer {
+  const bytes = Buffer.from(YAML.stringify(toolsConfigSchema.parse(config ?? defaultToolsConfig())), "utf8");
+  if (config === undefined && !onlyIfMissing) assertStartingFile(workspace, toolsConfigPath(workspace), bytes, "amc tools sign");
+  return bytes;
+}
+
 export function initToolsConfig(workspace: string, config?: ToolsConfig): { configPath: string; sigPath: string } {
   assertOwnerMode(workspace, "tools init");
-  const bytes = Buffer.from(YAML.stringify(toolsConfigSchema.parse(config ?? defaultToolsConfig())), "utf8");
+  const bytes = startingTools(workspace, config);
   const plan = captureToolsConfigPlan(workspace, bytes, { beforePublish() { assertOwnerMode(workspace, "tools init"); } });
   return completeToolsConfigPlan(plan, signHexDigest(plan.digest, getSigningKey(workspace, "config-signature"))).publish();
 }
 export async function initToolsConfigAsync(workspace: string, config?: ToolsConfig, opts: Omit<ToolsConfigPairOptions, "explicitPath"> = {}): Promise<{ configPath: string; sigPath: string }> {
   assertOwnerMode(workspace, "tools init");
-  const bytes = Buffer.from(YAML.stringify(toolsConfigSchema.parse(config ?? defaultToolsConfig())), "utf8"), configPath = toolsConfigPath(workspace);
+  const bytes = startingTools(workspace, config, opts.onlyIfMissing), configPath = toolsConfigPath(workspace);
   const caller = opts.beforePublish, assertInputsCurrent = opts.assertInputsCurrent, onlyIfMissing = opts.onlyIfMissing === true;
   const sigPath = await publishToolsConfigAsync(workspace, configPath, bytes, onlyIfMissing, {
     beforePublish() { caller?.(); assertOwnerMode(workspace, "tools init"); }, assertInputsCurrent });

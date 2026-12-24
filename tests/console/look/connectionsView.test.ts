@@ -175,7 +175,7 @@ test("the board distinguishes incomplete history, a changed program and the last
     status:{...full.status,status:{channels:full.status.status.channels.map(c=>({...c,lastDeliveredTs:now}))}}};
   const page = verify(state);
   for (const line of ["Changed since review","Last message 14:03"]) expect(page).toContain(line);
-  expect(page).not.toContain("Passes for programs");
+  expect(page).not.toContain("Passes for agents");
   expect(verify({...state,pro:true})).toMatch(/AMC cannot list every older pass\.[\s\S]*Taken back/);
   expect(verify({...state,view:"messages",status:null,statusError:"DELIVERY_STATUS_UNAVAILABLE"})).toContain("AMC could not check message delivery");
 });
@@ -244,7 +244,7 @@ test("the two template paths and an empty month do not inflate the board", () =>
     passes:{leases:[],complete:true},mcp:{servers:[],problems:[]}};
   const page = verify(state);
   expect(page).toContain("Connect your first AI.");
-  expect(page).not.toMatch(/workspace\/output|Passes for programs|Saved tool programs/);
+  expect(page).not.toMatch(/workspace\/output|Passes for agents|Saved tool programs/);
   expect(page).toContain("Nothing asked yet this month.");
   expect(page.match(/class="next"/g)).toHaveLength(31);
   expect(verify({...state,pro:true})).toMatch(/Folders AMC prepared[\s\S]*workspace\/output/);
@@ -252,11 +252,11 @@ test("the two template paths and an empty month do not inflate the board", () =>
   expect(verify(full)).not.toMatch(/No verified event|No qualified/);
 });
 
-test("Teams starts with four switches and exposes twelve more, including on saved channels", () => {
+test("Teams starts with four switches and exposes thirteen more, including on saved channels", () => {
   const page = verify({...full,view:"messages"});
   expect(page).toContain("Where do I get this address?");
   expect(page.match(/name="events"[^>]* checked/g)).toHaveLength(4);
-  expect(page.match(/name="events"/g)).toHaveLength(16);
+  expect(page.match(/name="events"/g)).toHaveLength(17);
   expect(page.match(/<summary>More<\/summary>/g)).toHaveLength(2);
   expect(page.indexOf("teams-address")).toBeLessThan(page.indexOf("event-PROJECT_WAITING"));
 });

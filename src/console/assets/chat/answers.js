@@ -6,16 +6,21 @@ import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { LANGUAGES } from "../mine/facts.js";
-import { known, modelOf } from "./ais.js";
 import { ask, newNumber } from "./ask.js";
 import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
+import { isAway, isPinned, keep, nextOpen } from "./marks.js";
 import { menu } from "./menus.js";
+import { canUnread } from "./news.js";
 import { canAskBoth } from "./two.js";
-import { archive } from "./send.js";
-import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
+import { isPrivate } from "./private.js";
+import { projectLine } from "./project.js";
+import { saveText } from "./save.js";
+import { canScript, scriptBox } from "./script.js";
+import { archive, MOVED_ON } from "./send.js";
+import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
-import { clock, over, wordsOnly } from "./turns.js";
+import { over, wordsOnly } from "./turns.js";
 
 const turnAt = (api, index) => now(api.state).turns[index];
 const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
@@ -26,7 +31,7 @@ const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 async function wish(api, words, name) {
   api.shut();
   const helper = api.state.ai?.helperId;
-  if (!(await ask(api, words, [], undefined, name?.startsWith("answers."))) || !name || helper) return;
+  if (!(await ask(api, words, [], undefined, name?.startsWith("answers."))) || !name || helper || isPrivate(now(api.state))) return; // AMC remembers no wish of a private chat
   const id = api.state.open, question = await signal(name, id);
   if (question && api.state.open === id) api.draw({ ask: question });
 }
@@ -72,26 +77,24 @@ function page(index, _, api) {
   { label: "The answer as a page", look: "c-sheet" });
 }
 
-/** A name that every system takes for a file. */
-const fileName = (name) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "chat"}.md`;
-export function saveText(name, text) {
-  const href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-  const link = Object.assign(document.createElement("a"), { download: fileName(name), href });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(href), 60_000);
-}
+/** The question itself, with nothing added, for `amc ask - < question.txt`. */
+const saveQuestion = (_, __, api) => saveText("question", now(api.state).turns.at(-1).you, "txt");
 const save = (index, _, api) => saveText(nameNow(api), `${turnAt(api, index).say}\n`);
 
 /** A copy of the chat up to one answer. The old chat stays as it is. */
-async function branch(index, _, api) {
+const branch = (index, _, api) => copyOn(api, "AMC copies the chat up to here. This takes some seconds.", { upTo: turnAt(api, index).n });
+async function copyOn(api, words, upTo) {
   api.shut();
-  api.toast("AMC copies the chat up to here. This takes some seconds.");
+  api.toast(words);
   const { task } = api.state.chat;
-  const next = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo: turnAt(api, index).n });
+  const next = await act(task, "fork", { clientRequestId: newNumber(), words: true, ...upTo });
   await openChat(api, next.taskId);
   api.draw({ next: "A new chat from here. The old one stays as it is." });
   await refresh(api);
 }
+/** A finished chat can go on in a new one when AMC can copy all of it. */
+export const canGoOn = ({ task, turns, readOnly }) => !readOnly && canMove(task) && !task.trial && !task.queue && !task.continuedBy
+  && turns.length > 0 && wordsOnly(turns);
 
 /* ---- what AMC knew about the person, and the one question ---- */
 
@@ -129,24 +132,35 @@ async function no(_, __, api) {
 const GONE = {
   forget: {
     line: "Delete this chat", small: "The record of it stays, without the words", title: "Delete this chat?",
-    text: "The words are gone for good, on this computer and in your list. AMC keeps a record that a chat took place, "
-      + "without the words.", button: "Delete it", done: "The chat is deleted."
+    button: "Delete it", done: "The chat is deleted. AMC signed a note of it, without the words."
+  },
+  end: {
+    line: "End it", small: "Its words go for good", title: "End this private chat?",
+    button: "End it", done: "The private chat has ended, and its words are gone. AMC signed a note of it, without the words."
   },
   archive: {
-    line: "Take it out of the list", small: "It ends. Its words stay in the record", title: "Take this chat out of the list?",
-    text: "The chat ends, and you do not see it here any more. AMC keeps its words in the record on this computer.",
-    button: "Take it out", done: "The chat is out of the list."
+    line: "Close for good", small: "It ends. You can still read it", title: "Close this chat for good?",
+    text: "Nobody can write in this chat again. You can still read it under “Put away”. AMC keeps its words in the record on this computer.",
+    button: "Close it for good", done: "The chat is closed for good. It stands under “Put away”."
   }
 };
 /** A chat that used a folder has a record of real work. Its words cannot go. */
-const wayOut = ({ can, chat: { task } }) => (canForget(can) && task.tools === "none" ? "forget" : "archive");
+const canDelete = ({ sorted, chat: { task } }) => canForget(sorted) && !task.helperId && task.tools === "none";
+/** "Put it away" and the way back. The box closes nothing: a new message brings the chat back. */
+const awayLine = (state, task) => (isAway(task, state) ? line("back", "Bring it back", { act: "bring-back", val: task.taskId, text: "Into the list" })
+  : line("folder", "Put it away", { act: "put-away", val: task.taskId, text: "A new message brings it back" }));
+
+const pinLine = ({ sorted }, { taskId }) => { const on = isPinned({ taskId }, sorted); return line("pin", on ? "Take the pin off" : "Pin it to the top", { act: "pin", val: taskId, text: on ? "Back to its place in the list" : "It stays at the top of the list" }); };
 
 function chatMenu(_, button, api) {
-  const { task } = api.state.chat, out = GONE[wayOut(api.state)];
+  const { task } = api.state.chat, away = !task.trial && !task.archived && awayLine(api.state, task);
+  const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
-    ${line("save", "Save it as a file", { act: "save-chat" })}${
-      task.trial ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
-        : !task.helperId && line("close", out.line, { act: "gone", text: out.small })}`, "c-right");
+    ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
+      !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
+      away}${task.trial || task.terminal || task.helperId ? "" : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")
+        : withWork(task) || api.state.work ? html`${recordMenu(now(api.state))}${canDelete(api.state) && !task.queue && task.sessionId && out("forget")}`
+          : html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
 }
 
 const nameBox = (_, __, api) => api.show(html`<h2 tabindex="-1">Another name for this chat</h2><form class="c-name" data-act="rename">
@@ -161,52 +175,80 @@ async function keepName(_, __, api) {
   api.draw({ chat: { ...chat, task }, chats: chats.map((one) => (one.taskId === task.taskId ? task : one)), fresh: false });
 }
 
-function saveChat(_, __, api) {
-  const { turns, task } = now(api.state);
-  const parts = turns.map(({ you, at, say, ...turn }) => ["**You**", you,
-    `**${modelOf(known(turn.provider ? turn : task))}**${at ? `, ${clock(at)}` : ""}`, say || "No answer came."].join("\n\n"));
-  api.shut();
-  saveText(nameNow(api), `# ${nameNow(api)}\n\n${parts.join("\n\n---\n\n")}\n`);
-}
+/** AMC says why a chat cannot be deleted, and which chats keep the same words. The page adds nothing to it. */
+const whyNot = (error) => (error?.code?.startsWith("NATIVE_DELETE_") ? error.message : null);
 
-function gone(_, __, api) {
-  const { title, text, button } = GONE[wayOut(api.state)];
-  api.ask(title, text, html`${btn("Keep it", { act: "amc-shut" })}${btn(button, { act: "gone-yes", cls: "stop" })}`);
+/** A chat that ended has no place in the list. Its project stays as long as its words do: `amc usage --by project` counts it. */
+export const NO_MARKS = { away: null, pinned: null, seen: null, back: null };
+
+async function gone(way, _, api) {
+  const { title, button } = GONE[way];
+  const { taskId } = api.state.chat.task;
+  let { text } = GONE[way];
+  if (way !== "archive") {
+    api.ask(title, "One moment. AMC looks whether it can delete this chat.", "");
+    try { ({ question: text } = await askDeletion(taskId)); }
+    catch (error) {
+      const why = whyNot(error);
+      api.shut();
+      if (why === null) throw error;
+      api.ask("AMC keeps this chat", why, btn("Close", { act: "amc-shut" }));
+      return;
+    }
+    if (api.state.chat.task?.taskId !== taskId) return; // another chat is open now, and the question was not about it
+  }
+  api.ask(title, text, html`${btn("Keep it", { act: "amc-shut" })}${btn(button, { act: "gone-yes", val: way, cls: "stop" })}`);
 }
 
 /** Why AMC keeps a chat in the list. */
 const NEVER_ENDED = "Its last question never came to an end, and AMC keeps such a chat in sight.";
-const STAYS = { NATIVE_ARCHIVE_UNCERTAIN: NEVER_ENDED, NATIVE_NO_SESSION: NEVER_ENDED,
+const STAYS = { [MOVED_ON]: "It went on in the meantime, so AMC left it as it is.", NATIVE_ARCHIVE_UNCERTAIN: NEVER_ENDED, NATIVE_NO_SESSION: NEVER_ENDED,
   NATIVE_ARCHIVE_NOT_CLOSED: "AMC could not close it. Try again in a moment." };
+/** Why a chat stays as it is, in words for a person. */
+export const stays = (error) => whyNot(error) ?? STAYS[error?.code] ?? "AMC did not answer. Open the chat to see how it is.";
 
-async function goneYes(_, __, api) {
-  const { task } = api.state.chat, way = wayOut(api.state);
+async function goneYes(way, _, api) {
+  const { task } = api.state.chat;
+  let closed = task.archived;
   api.ask(GONE[way].title, "One moment. This can take some seconds.", "");
   try {
-    if (way === "forget") await act(task, "forget", { confirmed: true }); else await archive(task);
+    if (!closed) await archive(task);
+    closed = true;
+    if (way !== "archive") await deleteWords(task.taskId);
   } catch (error) {
+    if (way !== "archive" && closed) {
+      const why = whyNot(error) ?? "AMC did not answer, so the words can be gone or still there. Open the chat to see.";
+      await afterGone(api, way, task, `The chat is closed for good. ${why}`, task.archived ? 0 : 1, true);
+      return;
+    }
     api.shut();
     if (!STAYS[error?.code]) throw error;
     api.toast(`This chat stays in the list. ${STAYS[error.code]}`, { stay: true });
     return;
   }
-  await afterGone(api, task, GONE[way].done);
+  await afterGone(api, way, task, GONE[way].done, way === "archive" ? 1 : task.archived ? -1 : 0);
 }
 
-async function afterGone(api, { taskId }, words) {
-  const chats = api.state.chats.filter((one) => one.taskId !== taskId);
+async function afterGone(api, way, { taskId }, words, closed, stay = false) {
+  const { sorted } = api.state;
   api.shut();
-  api.set({ chats });
+  api.set({ archived: false, chats: api.state.chats.filter((one) => one.taskId !== taskId && !one.archived), sorted: { ...sorted, closed: sorted.closed + closed } });
+  if (sorted.marks[taskId]) await keep(api, { [taskId]: { ...NO_MARKS, ...(way !== "archive" && { project: null }) } });
   // The person can have closed the box and opened another chat while AMC was at work.
-  if (api.state.chat.task?.taskId === taskId) await openChat(api, chats[0]?.taskId ?? "new", "replaceState"); else api.draw({});
-  api.toast(words);
+  if (api.state.chat.task?.taskId === taskId) await openChat(api, nextOpen(api.state), "replaceState"); else api.draw({});
+  api.toast(words, { stay });
 }
 
 export const acts = {
   wish: (name, _, api) => wish(api, WISHES[name], name === "again" ? null : `answers.${name}`),
   "say-in": (code, _, api) => wish(api, `Say it in ${LANGUAGES[code]}.`, `language.${code}`),
   "go-on": (_, __, api) => ask(api, GO_ON),
+  "go-on-new": (_, __, api) => copyOn(api, "AMC copies the chat. This takes some seconds."),
   copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
-  "chat-menu": chatMenu, name: nameBox, rename: keepName, "save-chat": saveChat, gone, "gone-yes": goneYes
+  "chat-menu": chatMenu, name: nameBox, rename: keepName, script: scriptBox, "save-question": saveQuestion, gone, "gone-yes": goneYes,
+  async "end-private"(id, _, api) {
+    await openChat(api, id);
+    if (api.state.open === id) await gone("end", _, api);
+  }
 };

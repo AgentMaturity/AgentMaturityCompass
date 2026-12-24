@@ -20,7 +20,11 @@ import type { Entry } from "./nativeTaskEntry.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 const AUTOMATIC_LENGTH = 60;
-const NEW = "New chat", REMOVED = "The words of this chat were removed", UNREADABLE = "AMC cannot read the words of this chat";
+/** The signed note of a chat whose words its person had deleted (nativeTaskDelete.ts). */
+export const WORDS_DELETED = "CHAT_WORDS_DELETED";
+export const REMOVED = "The words of this chat were removed";
+export const UNREADABLE = "AMC cannot read the words of this chat";
+const NEW = "New chat";
 
 const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 function validTitle(title: string): boolean {
@@ -41,9 +45,17 @@ const nativeTaskTitleSchema = z.object({ title: z.string().refine(validTitle).tr
 
 /** What a person says for the whole chat stands behind the first question (src/console/assets/chat/forThisChat.js). It is no name. */
 const questionIn = (text: string): string => text.split("\n\nFor this whole chat:\n", 1)[0] || text;
+/** A name as a person may give it, with secrets hidden as in a message. An empty one brings back the first words of the chat. */
+export function nameOf(input: unknown): string {
+  const parsed = nativeTaskTitleSchema.safeParse(input);
+  if (!parsed.success) throw new NativeTaskServiceError("NAME_INVALID", 400, "A name has 1 to 80 characters on one line. An empty name brings back the first words of the chat.");
+  return redactSdkText(parsed.data.title);
+}
 
 /** What the recorded messages say about the name. `eventId` is the message it comes from, or null when there is none to read. */
 export interface FirstWords { readonly eventId: string | null; readonly title: string }
+/** A chat, as far as its name needs it. */
+type Named = Pick<Entry, "descriptor" | "words">;
 
 const words = new Intl.Segmenter("en", { granularity: "word" });
 /** The first words of a text on one line, at most 60 characters, never cut inside a word unless one word is longer than that. */
@@ -59,46 +71,49 @@ export function firstWordsOf(text: string): string {
 }
 
 /** The words of this chat were removed. A message can say the same, but then there is a message to read. */
-const wordsRemoved = ({ words: found }: Entry): boolean => found?.eventId === null && found.title === REMOVED;
+export const noWordsLeft = (found: FirstWords | undefined): boolean => found?.eventId === null && found.title === REMOVED;
+const wordsRemoved = (entry: Named): boolean => noWordsLeft(entry.words);
+export const WORDS_REMOVED = "The words of this chat were removed, so AMC keeps no name for it either.";
+
+/** The automatic name from the rows of a chat that hold its person's messages, in their order. */
+export function firstWordsIn(workspace: string, messages: Iterable<EvidenceEvent>): FirstWords {
+  let removed = false;
+  for (const row of messages) {
+    const read = readEventPayload(workspace, row);
+    if (read.status === "pruned") { removed = true; continue; }
+    if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
+    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(questionIn(redactSdkText(text)));
+    if (title) return { eventId: row.id, title };
+  }
+  return { eventId: null, title: removed ? REMOVED : NEW };
+}
 
 /** Ties a sealed name to its own chat, so it cannot be put into the record of another one. */
 const place = (taskId: string): string => `chat-name:${taskId}`;
 
 export function nativeTaskNames(workspace: string, descriptors: NativeTaskDescriptors) {
-  function firstWords(messages: Iterable<EvidenceEvent>): FirstWords {
-    let removed = false;
-    for (const row of messages) {
-      const read = readEventPayload(workspace, row);
-      if (read.status === "pruned") { removed = true; continue; }
-      if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
-      const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(questionIn(redactSdkText(text)));
-      if (title) return { eventId: row.id, title };
-    }
-    return { eventId: null, title: removed ? REMOVED : NEW };
-  }
-
   /** The words of a message can be removed at any time, so a known name is used again only while its message is there. */
-  function readSqlite(chats: readonly Entry[]): void {
+  function readSqlite(chats: readonly Named[]): void {
     const ledger = openLedger(workspace, { readonly: true });
     try {
       const there = ledger.db.prepare("SELECT 1 FROM evidence_events WHERE id = ? AND COALESCE(payload_pruned, 0) = 0");
       const messages = ledger.db.prepare("SELECT * FROM evidence_events WHERE session_id = ? AND event_type = 'user/message' ORDER BY rowid");
       for (const chat of chats) if (!chat.words?.eventId || !there.get(chat.words.eventId))
-        chat.words = firstWords(messages.iterate(chat.descriptor.sessionId) as Iterable<EvidenceEvent>);
+        chat.words = firstWordsIn(workspace, messages.iterate(chat.descriptor.sessionId) as Iterable<EvidenceEvent>);
     } finally { ledger.close(); }
   }
 
   /** The other stores never remove words. ponytail: one pass over the whole file while a chat has no name yet; an index when such a store grows large. */
-  function readOther(chats: readonly Entry[]): void {
+  function readOther(chats: readonly Named[]): void {
     const unknown = new Map(chats.filter(chat => !chat.words?.eventId).map(chat => [chat.descriptor.sessionId, { chat, rows: [] as EvidenceEvent[] }]));
     if (!unknown.size) return;
     const store = openSessionEventStore(workspace, undefined, { readOnly: true });
     try { for (const row of store.readAllEvents()) if (row.event_type === "user/message") unknown.get(row.session_id)?.rows.push(row); }
     finally { store.close(); }
-    for (const { chat, rows } of unknown.values()) chat.words = firstWords(rows);
+    for (const { chat, rows } of unknown.values()) chat.words = firstWordsIn(workspace, rows);
   }
 
-  function rename(entry: Entry, name: string | undefined): void {
+  function rename(entry: Named, name: string | undefined): void {
     descriptors.lock(() => {
       const current = descriptors.read(entry.descriptor.taskId);
       if (!current) throw new NativeTaskServiceError("TASK_NOT_FOUND", 404, "This chat was not found.");
@@ -108,20 +123,20 @@ export function nativeTaskNames(workspace: string, descriptors: NativeTaskDescri
   }
 
   /** Looks up what these chats are called. It never stops a list or a chat from being shown. */
-  function look(entries: readonly Entry[]): void {
+  function look(entries: readonly Named[]): void {
     const recorded = entries.filter(entry => entry.descriptor.sessionId !== null);
     if (!recorded.length) return;
     try { if (resolveSessionStoreBackend(workspace) === "sqlite") readSqlite(recorded); else readOther(recorded); }
     catch { for (const entry of recorded) entry.words = { eventId: null, title: UNREADABLE }; }
   }
-  function lookForList(entries: readonly Entry[]): void {
+  function lookForList(entries: readonly Named[]): void {
     look(entries);
     for (const entry of entries) if (wordsRemoved(entry) && entry.descriptor.name !== undefined)
       try { rename(entry, undefined); } catch { /* It is not shown, and the next list tries again. */ }
   }
 
   /** The name that a person gave, while the words of the chat are there and the key of the name is neither locked nor gone. */
-  function given(entry: Entry): string | undefined {
+  function given(entry: Named): string | undefined {
     const { taskId, name } = entry.descriptor;
     if (name !== undefined && !wordsRemoved(entry)) try {
       const envelope = decodeBlobV1(Buffer.from(name, "base64"), place(taskId));
@@ -139,26 +154,26 @@ export function nativeTaskNames(workspace: string, descriptors: NativeTaskDescri
   }
 
   /** The name to show, from the last look. */
-  function title(entry: Entry): string {
+  function title(entry: Named): string {
     return given(entry) ?? entry.words?.title ?? NEW;
   }
+  /** Whether that name is one that the person gave. A notice of the computer never shows the words of a chat. */
+  function named(entry: Entry): boolean { return given(entry) !== undefined; }
 
   /** Sets the name that a person gave. Secrets in it are hidden, as in a message, and an empty one brings the automatic name back. */
-  function give(entry: Entry, input: unknown): void {
-    const parsed = nativeTaskTitleSchema.safeParse(input);
-    if (!parsed.success) throw new NativeTaskServiceError("NAME_INVALID", 400, "A name has 1 to 80 characters on one line. An empty name brings back the first words of the chat.");
-    const text = redactSdkText(parsed.data.title);
+  function give(entry: Named, input: unknown): void {
+    const text = nameOf(input);
     if (!text) return rename(entry, undefined);
     look([entry]);
-    if (wordsRemoved(entry)) throw new NativeTaskServiceError("WORDS_REMOVED", 409, "The words of this chat were removed, so AMC keeps no name for it either.");
+    if (wordsRemoved(entry)) throw new NativeTaskServiceError("WORDS_REMOVED", 409, WORDS_REMOVED);
     rename(entry, sealed(entry.descriptor.taskId, text));
   }
 
   /** A chat that goes on in place of another one keeps the name that its person gave. */
-  function carry(from: Entry, to: Entry): void {
+  function carry(from: Named, to: Named): void {
     look([from]);
     const name = given(from);
     if (name !== undefined) rename(to, sealed(to.descriptor.taskId, name));
   }
-  return { look, lookForList, title, give, carry };
+  return { look, lookForList, title, named, give, carry };
 }

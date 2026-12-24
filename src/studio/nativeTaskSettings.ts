@@ -4,6 +4,7 @@ import type { SettingId } from "../settings/register.js";
 import { assertOwnWay, SettingsError, settingsFrom, settingsOf, type Settings } from "../settings/settingsStore.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { isPrivate } from "./nativeTaskPrivate.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 type Recorded = Pick<NativeTaskDescriptor, "settings">;
@@ -31,14 +32,16 @@ export function settingsForChat(principal: string, ai: ChatAi, asked: Choices | 
 
 /**
  * A chat that goes on from another one works as that one did, except for the new choices. A value that only the AI
- * before needed stays behind: there the person's own choice counts again.
+ * before needed stays behind: there the person's own choice counts again. The copy of a private chat is private too.
  */
 export function settingsForNext(parent: Pick<NativeTaskDescriptor, "principalId" | "settings" | "provider" | "model" | "tools">, ai: ChatAi, asked: Choices | undefined): Recorded {
+  const secret = isPrivate(parent);
+  if (asked?.["chat.private"] === true && !secret) throw new NativeTaskServiceError("PRIVATE_NEW_ONLY", 409, "Only a new chat can be private, because the words of this one stand in another chat already.");
   const before = settingsFrom(parent.settings ?? {}), usual = settingsOf(browserPerson(parent.principalId));
   const forced = new Set(chatChoices(parent, before).filter(({ from }) => from === "ai").map(({ id }) => id));
   const kept: Pick<Settings, "get" | "source"> = {
     get: <K extends SettingId>(id: K) => (forced.has(id) ? usual : before).get(id),
     source: id => (forced.has(id) ? usual : before).source(id)
   };
-  return inWordsOfAChat(() => recorded(ai, kept, asked, parent.provider === ai.provider && parent.model === ai.model));
+  return inWordsOfAChat(() => recorded(ai, kept, secret ? { ...asked, "chat.private": true } : asked, parent.provider === ai.provider && parent.model === ai.model));
 }

@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import YAML from "yaml";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 
 // ---------------------------------------------------------------------------
 // Types & schemas
@@ -494,6 +495,12 @@ export function loadCircuitBreakerPolicy(workspace: string): CircuitBreakerPolic
   } catch {
     return currentPolicy;
   }
+}
+
+/** `amc ops circuit-breaker-init`: a first policy file. */
+export function initCircuitBreakerPolicy(workspace: string, policy: CircuitBreakerPolicy): void {
+  assertStartingFile(workspace, join(workspace, ".amc", "circuit-breaker-policy.yaml"), YAML.stringify(policy));
+  saveCircuitBreakerPolicy(workspace, policy);
 }
 
 export function saveCircuitBreakerPolicy(workspace: string, policy?: CircuitBreakerPolicy): void {

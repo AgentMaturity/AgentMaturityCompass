@@ -96,7 +96,7 @@ Limits and relabels (SH-TRUST-04):
 
 ### Adding new built-in frameworks to an initialised workspace
 
-Reports read the workspace's signed `.amc/compliance-maps.yaml`; built-in mappings are used only when that file is absent. A workspace initialised before a framework existed does not see it until its maps are re-published. `amc compliance init --merge` keeps every mapping the operator signed and appends the built-in mappings of each framework the file does not mention, then re-signs; it merges only from bytes whose signature verified, so an unsigned or tampered maps file is refused (`COMPLIANCE_MAPS_UNTRUSTED`) and left as it is. Plain `amc compliance init` still overwrites the file with the built-in set.
+Reports read the workspace's signed `.amc/compliance-maps.yaml`; built-in mappings are used only when that file is absent. A workspace initialised before a framework existed does not see it until its maps are re-published. `amc compliance init --merge` keeps every mapping the operator signed and appends the built-in mappings of each framework the file does not mention, then re-signs; it merges only from bytes whose signature verified, so an unsigned or tampered maps file is refused (`COMPLIANCE_MAPS_UNTRUSTED`) and left as it is. When you changed the file yourself, read it again and sign it as it stands with `amc fix-signatures`. Plain `amc compliance init` writes the built-in set only where the file is missing or still holds a text that AMC wrote; a file with your own rows stays.
 
 ## Using Pre-built Policy Packs
 

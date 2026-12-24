@@ -8,7 +8,7 @@ import { requestContextOf } from "./requestContext.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { reasonHint, stopReason } from './stopInput.js';
 import { KeyProviderError } from '../keys/provider.js';
-import { bodyJson, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
+import { bodyJson, apiRequestError, apiSuccess, apiError, pathParam, queryParam } from './apiHelpers.js';
 import { answerFreezeLiftError, answerFreezeUnavailable, liftStopsForRoute, readFreezeLift } from './driftRouter.js';
 import { buildFleetHealthDashboard } from '../fleet/governance.js';
 import { StartingFileKeptError, UnreadableFileError } from '../utils/readWholeFile.js';
@@ -47,33 +47,17 @@ export async function handleFleetRoute(
     return true;
   }
 
-  // POST /api/v1/fleet/agents — add agent (simplified: uses buildAgentConfig with defaults)
+  // POST /api/v1/fleet/agents: add an agent. Only the name is needed.
   if (pathname === '/api/v1/fleet/agents' && method === 'POST') {
     try {
-      const body = await bodyJson<{
-        agentId: string; agentName?: string; role?: string; domain?: string;
-        templateId?: string; baseUrl?: string; routePrefix?: string;
-        riskTier?: string;
-      }>(req);
-      if (!body.agentId) { apiError(res, 400, 'agentId required'); return true; }
-      const { buildAgentConfig, scaffoldAgent } = await import('../fleet/registry.js');
-      const config = buildAgentConfig({
-        agentId: body.agentId,
-        agentName: body.agentName ?? body.agentId,
-        role: body.role ?? 'assistant',
-        domain: body.domain ?? 'general',
-        primaryTasks: [],
-        stakeholders: [],
-        riskTier: (body.riskTier ?? 'low') as 'low' | 'med' | 'high' | 'critical',
-        templateId: body.templateId ?? 'generic',
-        baseUrl: body.baseUrl ?? '',
-        routePrefix: body.routePrefix ?? '/openai',
-        auth: { type: 'none' },
-      });
-      const result = scaffoldAgent(workspace, config);
-      apiSuccess(res, { created: true, ...result }, 201);
+      const { addNewAgent, newAgentSchema } = await import('../fleet/fleetActions.js');
+      const asked = newAgentSchema.safeParse(await bodyJson<unknown>(req));
+      if (!asked.success) { apiError(res, 400, asked.error.issues[0]!.message, 'BAD_INPUT'); return true; }
+      const added = addNewAgent(workspace, asked.data);
+      if (added === null) apiError(res, 409, 'An agent with this name is there already. Choose another name.', 'AGENT_EXISTS');
+      else apiSuccess(res, { created: true, ...added }, 201);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Could not add agent');
+      apiRequestError(res, err, 'Could not add agent', 500);
     }
     return true;
   }
@@ -303,7 +287,7 @@ export async function handleFleetRoute(
       }, 201);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Freeze failed';
-      if (!res.headersSent) apiError(res, err instanceof KeyProviderError ? err.status : /not registered|Say why|agent mode/.test(message) ? 400 : 500,
+      if (!res.headersSent) apiError(res, err instanceof KeyProviderError ? err.status : /not registered|Say why/.test(message) ? 400 : 500,
         err instanceof KeyProviderError ? err.code : message);
     }
     return true;

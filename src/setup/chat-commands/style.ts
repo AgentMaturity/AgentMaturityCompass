@@ -8,14 +8,18 @@ const WAYS: Readonly<Record<string, string>> = control.kind === "choice" ? contr
 
 export const style: ChatCommand = {
   name: "style",
-  description: "Choose how the AI answers.",
+  group: "ai",
+  words: "[way]",
+  description: "Choose how the AI answers",
   changes: true,
   run: async (words, chat) => {
     if (chat.style === null) { chat.say("This agent keeps its own instruction, so you cannot choose how it answers."); return; }
-    const wanted = words.toLowerCase(), names = Object.keys(WAYS).join(", ");
-    if (wanted === "") { chat.say(`How it answers: ${WAYS[chat.style]}. Choose another way with /style and one of these: ${names}.`); return; }
-    if (!Object.hasOwn(WAYS, wanted)) throw new Error(`AMC does not know this way of answering. Choose one of these: ${names}.`);
-    const person = wanted === OWN_WAY ? terminalPerson(chat.workspace) : null, way = ownWay(person, { workspace: chat.workspace });
+    const person = terminalPerson(chat.workspace), mine = ownWay(person, { workspace: chat.workspace });
+    const offered = Object.entries(WAYS).filter(([value]) => value !== OWN_WAY || mine !== null).map(([value, title]) => ({ value, name: `${value} · ${title}${value === OWN_WAY ? `: ${mine!.name}` : ""}${value === chat.style ? " (now)" : ""}` }));
+    const wanted = words === "" ? await chat.pick("How should the AI answer?", offered) : words.toLowerCase();
+    if (wanted === null || wanted === chat.style) { chat.say("Nothing was changed."); return; }
+    if (!Object.hasOwn(WAYS, wanted)) throw new Error(`AMC does not know this way of answering. Choose one of these: ${offered.map(one => one.value).join(", ")}.`);
+    const way = wanted === OWN_WAY ? mine : null;
     if (wanted === OWN_WAY && way === null) throw new Error(NO_OWN_WAY);
     chat.change({ style: wanted });
     chat.say(`How it answers: ${WAYS[wanted]}${way === null ? "" : `, ${way.name}`}, from your next message on. This counts for this chat.`);

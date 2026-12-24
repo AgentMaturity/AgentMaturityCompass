@@ -5,7 +5,17 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, isRequestBodyError, queryParam } from './apiHelpers.js';
+
+const SPAN_WORDS = 'AMC cannot read this time span. Write it as a number and a unit, such as 7d, 12h, 30m or 45s.';
+const UNIT_MS: Readonly<Record<string, number>> = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1_000 };
+
+/** A time span of a request in milliseconds, or null when it is none. AMC guesses no other one in its place. */
+function readSpan(value: unknown, bareHours = false): number | null {
+  const [, amount, unit] = typeof value === 'string' ? /^(\d{1,6})([dhms]?)$/.exec(value.trim()) ?? [] : [];
+  const span = Number(amount) * (UNIT_MS[unit || (bareHours ? 'h' : '')] ?? 0);
+  return span > 0 ? span : null;
+}
 
 export async function handleCanaryRoute(
   pathname: string,
@@ -131,7 +141,9 @@ export async function handleCanaryRoute(
   if (pathname === '/api/v1/canary/micro/report' && method === 'GET') {
     try {
       const window = queryParam(req.url ?? '', 'window') ?? '1';
-      const sinceTs = Date.now() - parseInt(window, 10) * 3600000;
+      const windowMs = readSpan(window, true);
+      if (windowMs === null) { apiError(res, 400, `window: ${SPAN_WORDS} A number alone means hours.`); return true; }
+      const sinceTs = Date.now() - windowMs;
       const format = queryParam(req.url ?? '', 'format') ?? 'json';
       const mc = await import('../assurance/microCanary.js');
       const report = mc.generateMicroCanaryReport(sinceTs);
@@ -180,23 +192,12 @@ export async function handleCanaryRoute(
       if (!body.packId) { apiError(res, 400, 'packId required'); return true; }
       const { startCanaryMode } = await import('../governor/policyCanaryMode.js');
       const agentId = body.agentId ?? 'default';
-      // Parse duration string like "7d" to ms; default 7 days
-      let durationMs = 7 * 86400000;
-      if (body.duration) {
-        const match = body.duration.match(/^(\d+)([dhms])$/);
-        if (match) {
-          const val = parseInt(match[1]!, 10);
-          const unit = match[2];
-          if (unit === 'd') durationMs = val * 86400000;
-          else if (unit === 'h') durationMs = val * 3600000;
-          else if (unit === 'm') durationMs = val * 60000;
-          else if (unit === 's') durationMs = val * 1000;
-        }
-      }
+      const durationMs = readSpan(body.duration ?? '7d');
+      if (durationMs === null) { apiError(res, 400, `duration: ${SPAN_WORDS}`); return true; }
       const config = startCanaryMode(agentId, body.packId, durationMs);
       apiSuccess(res, config, 201);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Policy canary mode start failed');
+      apiError(res, isRequestBodyError(err) ? err.statusCode : 500, err instanceof Error ? err.message : 'Policy canary mode start failed');
     }
     return true;
   }

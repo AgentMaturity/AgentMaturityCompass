@@ -4,6 +4,8 @@
 that follows the execution contract ([Execution API](sdk/EXECUTION_API.md)). Everything below is true of the current
 source build. The stub provider runs no model; its output is a synthetic demonstration, never a real-model result.
 
+For one question and only its answer, use the shorter `amc ask` ([Ask one question](ASK.md)).
+
 ## Who approves tool calls
 
 `amc agent-loop run` reports the effective approval setting on stderr before dispatch. If you
@@ -18,9 +20,14 @@ describes an unset option. To ask before calls outside `READ_ONLY`, use `--appro
 - `-` reads the prompt from stdin to EOF: `cat task.md | amc agent-loop run - --provider stub`.
 - With no positional prompt, no `--audio-input` and a stdin that is not a terminal, stdin is read as well, so
   `echo "..." | amc agent-loop run` works without the `-`.
-- The stdin prompt is bounded at 10 MiB and refused over it; nothing is cut or sent.
-- A stdin that is never closed (for example `docker run -i` without input) waits for EOF. Pass the prompt
-  positionally there.
+- A typed question takes a pipe along: `cat error.log | amc agent-loop run "Why did this fail?"`. The question comes
+  first, then `Text from the pipe:`, then the text between two fences. A file works in the same way (`< error.log`).
+  The record holds both as one question, and stderr says how much came through the pipe.
+- The stdin prompt is bounded at 10 MiB and refused over it; nothing is cut or sent. Beside a typed question AMC refuses
+  bytes that are not text.
+- An open stdin that never says anything (for example `docker run -i` without input) costs a typed question three
+  seconds. Then AMC says so on stderr and asks only the question. Without a typed question it waits for EOF.
+- In a shell loop that reads its lines from stdin, add `< /dev/null` to the command, or it takes the other lines along.
 - `--list-skills` and `--list-agents` answer before any prompt is read (with `text` or `json`; it is refused with `stream-json`, which
   streams a run, not a catalog). `--audio-input` takes its parts from its manifest and never reads stdin.
 
@@ -210,6 +217,7 @@ Validation packages leave out a session with an erased input, an erased input th
 ## What this is not
 
 - Not `--input-format stream-json`: a multi-turn stdio protocol already exists, `amc acp` ([ACP](ACP.md)).
-- Not a structured-output contract (`--json-schema`): a post-hoc check on the final message would not be one. Deferred
-  until the loop's validation seam can enforce it.
-- Not a cost figure: usage in the summary is read back from the recorded rows; cost stays `not-derived`.
+- Not a structured-output contract: `agent-loop run` has no `--json-schema`. One question whose answer has to be an
+  object with certain fields is `amc ask --shape <file>` ([Ask one question](ASK.md#an-object-for-a-program)).
+- Not a bill. The result holds the usage that the AI company reported and an estimate of the cost, where AMC knows the
+  price of the model. The company's own bill counts.

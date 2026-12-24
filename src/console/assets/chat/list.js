@@ -4,11 +4,19 @@ import { taskStateLabel } from "../nativeTasksView.js";
 import { withWork } from "./setup.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
+import { chosen } from "../choices.js";
 import { btn } from "../look/kit.js";
 import { known, nameOf } from "./ais.js";
 import { questionIn } from "./forThisChat.js";
+import { fitSaid, saidPart } from "./finder.js";
 import { writing } from "./live.js";
-import { clock, dayOf } from "./turns.js";
+import { isAway, isPinned, shown } from "./marks.js";
+import { dot, isNew, toNews } from "./news.js";
+import { FILTERS, groupsOf, ORDERS } from "./order.js";
+import { isPrivate, newPrivate } from "./private.js";
+import { projectOf } from "./project.js";
+import { tidyable, tidyList } from "./tidy.js";
+import { alive, clock, dayOf } from "./turns.js";
 
 const LONGEST = 60; // characters, as many as AMC gives to a name
 const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
@@ -30,37 +38,88 @@ export function nameOfChat({ title, taskId, ...ai }, names) {
 
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
 
-function entry(task, { names, open, chat, decisions, stale }) {
+/** The two lines of a chat in the list: its name, and who answers in it and when. */
+function about(task, state) {
+  const { names, open, chat, decisions, stale } = state;
   const current = task.taskId === open;
   const wait = waitingLine(current && chat ? chat.task : task, decisions, current && stale);
-  const resting = !task.archived && !task.queue && ["idle", "released"].includes(task.state);
-  const status = resting ? when(task.updatedAt) : withWork(task) || task.archived
-    ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? "is writing" : when(task.updatedAt);
-  return html`<li><button type="button" class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`} data-act="open" data-val="${task.taskId}"${
-  task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${task.helperId && "Helper · "}${nameOf(known(task))} · ${
-  wait || status}</small></button></li>`;
+  const resting = task.archived || !task.queue && ["idle", "released"].includes(task.state);
+  const time = when(task.updatedAt), status = resting ? time : withWork(task) ? taskStateLabel(task) + " · " + time : writing(task) ? "is writing" : time;
+  const who = [task.helperId && "Helper", task.terminal && "Terminal", isPrivate({ task }) && "Private", nameOf(known(task))].filter(Boolean).join(" · ");
+  return { wait, lines: html`<strong>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong>${status === time && !wait ? html`<small class="c-one"><span>${who}</span><span> · ${status}</span></small>` : html`<small>${who} · ${wait || status}</small>`}` };
+}
+function entry(task, state, more = "", below = 0) {
+  const { wait, lines } = about(task, state);
+  return html`<li${below > 0 && html` data-below="${Math.min(below, 3)}"`}><button type="button" class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`} data-act="open" data-val="${task.taskId}"${
+  task.taskId === state.open && html` aria-current="true"`}>${lines}</button>${more}</li>`;
 }
 
-const days = (chats, state) => [...new Set(chats.map(({ updatedAt }) => dayOf(updatedAt)))].map((label) =>
-  html`<section><h2>${label}</h2><ul>${chats.filter(({ updatedAt }) => dayOf(updatedAt) === label)
-    .map((task) => entry(task, state))}</ul></section>`);
+const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", news: isNew, folder: ({ tools }) => tools === "workspace" };
+export const orderNow = () => (Object.hasOwn(ORDERS, chosen("list.order") ?? "") ? chosen("list.order") : "days");
+const pin = (task, name, on) => html`<button type="button" class="c-pin" data-act="pin" data-val="${task.taskId}" aria-label="Pin ${name}" aria-pressed="${String(on)}">${ico("pin", 18)}</button>`;
+
+/** The chats under their headings, in the order that the person chose. */
+function groups(chats, state) {
+  const name = (task) => nameOfChat(task, state.names), pinned = (task) => isPinned(task, state.sorted);
+  return groupsOf(chats, orderNow(), { pinned, name, ai: (task) => nameOf(known(task)) || "Terminal", project: (task) => projectOf(task, state.sorted) }).map(({ title, rows }) =>
+    html`<section><h2>${title}</h2><ul>${rows.map(({ task, below }) => {
+      const from = below > 0 && chats.find(({ taskId }) => taskId === task.forkedFrom);
+      return entry(task, state, html`${from && html`<span class="sr">A copy of ${name(from)}</span>`}${state.sorted && pin(task, name(task), pinned(task))}`, below);
+    })}</ul></section>`);
+}
+
+/** Which order and which chats the list shows. Pro has the button for it. A choice that hides chats says so in both. */
+const showing = ({ only = "all" }) => html`<div class="pro"><button type="button" class="c-act" data-act="show-list">${ico("sliders", 20)}<span>Show: ${
+  only === "all" ? ORDERS[orderNow()] : FILTERS[only]}</span></button></div>`;
+const showAll = html`<button type="button" class="c-act" data-act="show-only" data-val="all">${ico("back", 20)}<span>Show all chats</span></button>`;
+
+/** The chats that are not in the list: put away by the person, and closed for good. Those can only be read. */
+function elsewhere({ chats, sorted, work, ...state }) {
+  const away = chats.filter((task) => !task.archived && isAway(task, { sorted, open: state.open }));
+  // With folder work everything that has a record can be found again: chats that go on in another one, and starts that were stopped.
+  const closed = chats.filter((task) => work ? task.archived || task.continuedBy || !alive(task) || task.trial && !task.sessionId && !writing(task)
+    : task.archived && !task.continuedBy);
+  const part = (title, tasks, back) => tasks.length > 0 && html`<section><h2>${title}</h2><ul>${tasks.map((task) =>
+    entry(task, state, back && html`<button type="button" class="c-act c-back" data-act="bring-back" data-val="${task.taskId}"
+      aria-label="Bring it back: ${nameOfChat(task, state.names)}">Bring it back</button>`))}</ul></section>`;
+  return html`${part("Put away", away, true)}${part("Closed for good", closed)}${away.length + closed.length === 0
+    && html`<p class="c-none">Nothing is put away.</p>`}`;
+}
+
+/** The way to them, at the end of the list. */
+function toElsewhere({ chats, sorted, work, open }) {
+  const away = chats.filter((task) => !task.archived && isAway(task, { sorted, open })).length;
+  return (away > 0 || sorted?.closed > 0 || work) && html`<button type="button" class="c-act" data-act="history-list">${ico("folder", 20)}<span>Put away${away > 0 && ` · ${away}`}</span></button>`;
+}
 
 /** `field` is the id of the search field: the column and the box can stand in the page at the same time. */
-export const list = ({ chats, work, archived, listNotice = "", ...state }, field = "c-find") => html`${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
-  (work || archived) && html`<button class="c-act" data-act="history-list">${archived ? "Show current chats" : "Show archived chats"}</button>`}${
-  listNotice && html`<p class="c-off" role="status">${listNotice}</p>`}${chats.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
-      <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>
-    <div class="c-days">${days(chats, state)}<p class="c-none" hidden>No chat has these words in its name.</p></div>`
-    : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>`}`;
+export function list({ archived, listNotice = "", ...state }, field = "c-find") {
+  const { only = "all" } = state, all = shown(state), chats = only === "all" ? all : all.filter((task) => FITS[only](task, state)), notice = listNotice || state.sorted?.problem;
+  return html`${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${!archived && newPrivate(state)}${
+  archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
+  notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || all.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
+      <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${state.tidy ? tidyList({ ...state, archived }, (task) => about(task, state).lines) : html`${!archived && html`${showing(state)}${toNews(state)}`}${toTidy({ ...state, archived })}
+    <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}${!archived && html`${toElsewhere(state)}${state.terminalNotes?.map((note) => html`<p class="c-none pro">${note}</p>`)}`}</div>`}`
+    : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>${toElsewhere(state)}`}`;
+}
+const toTidy = (state) => !state.readOnly && state.sorted && tidyable(state).length > 1
+  && html`<button type="button" class="c-act" data-act="tidy" data-val="on">${ico("list", 20)}<span>Tidy</span></button>`;
+/** The list beside the chat. A person can hide it and choose its width (list.hidden, list.width). */
+export const column = (state) => html`<aside class="c-list" aria-label="Your chats">${list(state)}${state.chats.length > 0
+  && html`<button type="button" class="c-hide" data-act="hide-list" aria-label="Hide the list of your chats">${ico("back", 18)}</button>`}</aside>`;
+export const columnLook = ({ chats }) => html`${chosen("list.hidden") === true && chats.length > 0 && html` data-list="hidden"`}${["narrow", "wide"].includes(chosen("list.width")) && html` data-list-width="${chosen("list.width")}"`}`;
+/** The same list in a box, where the window has no room for the column. */
+export const listBox = (state) => html`<div class="c-listpop">${list(state, "c-find-box")}</div>`;
 
 /** Hides the chats that do not have the words in their name. Returns how many are left. */
 export function find(host) {
-  const wanted = host.querySelector("[data-find]")?.value.trim().toLowerCase() ?? "";
-  const entries = [...host.querySelectorAll(".c-days li")];
-  for (const one of entries) one.hidden = !one.textContent.toLowerCase().includes(wanted);
+  const typed = host.querySelector("[data-find]")?.value.trim() ?? "", wanted = typed.toLowerCase();
+  const entries = [...host.querySelectorAll(".c-days li:not(.c-hit)")];
+  for (const one of entries) one.hidden = !one.querySelector(".c-open").textContent.toLowerCase().includes(wanted);
   for (const part of host.querySelectorAll(".c-days section")) part.hidden = !part.querySelector("li:not([hidden])");
   const left = entries.filter((one) => !one.hidden).length;
-  const none = host.querySelector(".c-days .c-none");
-  if (none) none.hidden = left > 0;
+  const none = host.querySelector("[data-no-hit]");
+  if (none) none.hidden = left > 0 || !wanted;
+  fitSaid(host, typed);
   return left;
 }

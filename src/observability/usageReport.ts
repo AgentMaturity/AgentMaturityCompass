@@ -14,9 +14,10 @@ import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { nearestRank } from "../experiments/stats.js";
 import { verifyMonitorTrustRoot } from "../persistence/sessionStoreVerification.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
+import { projectsOfChats, type ProjectsOfChats } from "../session/chatProjects.js";
 import type { EvidenceEvent } from "../types.js";
 
-type UsageBucketKey = "day" | "session" | "model" | "provider" | "agent";
+type UsageBucketKey = "day" | "session" | "model" | "provider" | "agent" | "project";
 const TOKEN_FIELDS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] as const;
 type TokenField = typeof TOKEN_FIELDS[number];
 
@@ -31,6 +32,8 @@ interface UsageReportOptions {
   readonly expectedMonitorFingerprint?: string;
   /** Count requests from case-execution sessions too (left out by default). */
   readonly includeEval?: boolean;
+  /** For `project`: the project of each record of the person's chats (src/session/chatProjects.ts). Other records are left out. */
+  readonly projects?: ProjectsOfChats;
 }
 
 interface UsageBucket {
@@ -57,6 +60,8 @@ export interface UsageReport {
   readonly totals: UsageBucket;
   /** Requests in the window and agent filter that were left out; zero with `includeEval`. */
   readonly excluded: { readonly requests: number; readonly reason: "case-execution" };
+  /** Only by project: what these numbers cover, and the requests of all other chats, which are not in them. */
+  readonly ownChats?: { readonly notes: readonly string[]; readonly otherRequests: number };
 }
 
 /**
@@ -121,18 +126,19 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
     settlements.set(headerId, row);
   }
   const folded: FoldedRequest[] = [];
-  let excluded = 0;
+  let excluded = 0, others = 0;
   for (const header of rows) {
     if (header.event_type !== "request/header" || header.ts < options.since || header.ts > options.until) continue;
     const agent = owners.get(header.session_id) ?? null;
     if (agent === null || (options.agentId !== undefined && agent !== options.agentId)) continue;
     if (options.includeEval !== true && carriesCaseExecution(header)) { excluded += 1; continue; }
+    if (options.by === "project" && !options.projects?.bySession.has(header.session_id)) { others += 1; continue; }
     const settled = settlements.get(header.id);
     const usage = projectNativeRunUsage(settled ? [header, settled] : [header], header.session_id);
     const parsed = parseRequestHeaderMeta(header.meta_json);
     const settledMeta = settled ? budgetMeta(settled) : {};
     const durationMs = typeof settledMeta.durationMs === "number" && Number.isFinite(settledMeta.durationMs) && settledMeta.durationMs >= 0 ? settledMeta.durationMs : null;
-    const key = options.by === "day" ? dayKey(header.ts, options.utc === true) : options.by === "session" ? header.session_id : options.by === "agent" ? agent
+    const key = options.by === "day" ? dayKey(header.ts, options.utc === true) : options.by === "session" ? header.session_id : options.by === "agent" ? agent : options.by === "project" ? options.projects!.bySession.get(header.session_id)!
       : options.by === "provider" ? parsed?.providerId ?? "(invalid header)" : parsed ? `${parsed.providerId}/${parsed.model}` : "(invalid header)";
     folded.push({ key, usage, durationMs });
   }
@@ -144,8 +150,10 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
   }
   const buckets = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, members]) => bucketOf(key, members));
   return { schema: "amc.usage-report/v2", by: options.by, window: { since: options.since, until: options.until, dayBasis: options.utc ? "utc" : "local" },
-    verification, buckets, totals: bucketOf("total", folded), excluded: { requests: excluded, reason: "case-execution" } };
+    verification, buckets, totals: bucketOf("total", folded), excluded: { requests: excluded, reason: "case-execution" },
+    ...(options.by === "project" ? { ownChats: { notes: [...options.projects?.notes ?? [], ...PROJECT_NOTES], otherRequests: others } } : {}) };
 }
+const PROJECT_NOTES = ["Only the chats in your own list count here, not those of other people and not deleted ones.", "The project names are your own marks. The signed record does not hold them."];
 
 /**
  * Read every native row through the verified budget reader (chain, signatures, envelopes, seals: fails closed with
@@ -153,7 +161,9 @@ export function foldUsageReport(rows: readonly EvidenceEvent[], options: Omit<Us
  */
 export function buildUsageReport(options: UsageReportOptions): UsageReport {
   const { rows, verification } = readVerifiedNativeRows(options.workspace, options.expectedMonitorFingerprint);
-  return foldUsageReport(rows, options, verification);
+  if (options.by !== "project") return foldUsageReport(rows, options, verification);
+  const agents = [...budgetSessionOwners(rows).values()].filter(agent => agent !== null);
+  return foldUsageReport(rows, { ...options, projects: projectsOfChats(options.workspace, agents) }, verification);
 }
 
 /** The verified read `amc usage` and `amc trace query` share: every row checked by the budget reader, then the monitor pin. */
@@ -182,6 +192,8 @@ export function renderUsageReport(report: UsageReport): string {
   lines.push("  ---");
   render(report.totals);
   if (report.excluded.requests > 0) lines.push(`  Left out ${report.excluded.requests} request${report.excluded.requests === 1 ? "" : "s"} from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials; their rows carry caseExecution); --include-eval counts them.`);
+  if (report.ownChats && report.ownChats.otherRequests > 0) lines.push(`  Not in these numbers: ${report.ownChats.otherRequests} request${report.ownChats.otherRequests === 1 ? "" : "s"} of other chats.`);
+  for (const note of report.ownChats?.notes ?? []) lines.push(`  ${note}`);
   lines.push("  Unreported counts are not zero; catalog estimates are indicative, not billing; failed requests keep their reported usage when the provider reported it.");
   return lines.join("\n");
 }

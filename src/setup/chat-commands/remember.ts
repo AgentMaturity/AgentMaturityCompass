@@ -2,7 +2,9 @@ import type { ChatCommand } from "./command.js";
 
 export const remember: ChatCommand = {
   name: "remember",
-  description: "Keep a sentence for every chat, or only for this folder.",
+  group: "ai",
+  words: "<words>",
+  description: "Keep a sentence for every chat",
   changes: true,
   run: async (words, chat) => {
     if (words === "") { chat.say("Say what to remember, for example: /remember I work in Hamburg."); return; }
