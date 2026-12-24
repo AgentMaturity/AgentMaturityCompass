@@ -68,6 +68,11 @@ Before an AI opens a page, AMC checks two things: is the address on your list of
 
 Without a proxy nothing changes. An address that nobody can look up is refused.
 
-## Not yet
+## Commands of an AI
 
-A command that an AI runs in the fence does not use the proxy.
+A command that an AI runs in the fence, such as `npm`, `git` or `pip`, reaches only the sites that you allowed. AMC checks the site first and then goes through the proxy of your company. The command never sees the address of that proxy, its name or its password.
+
+- A site that you did not allow never reaches the proxy.
+- When the proxy says no, the command gets this sentence: "The proxy of your company does not let this command reach registry.npmjs.org."
+- When you named a certificate file, `npm`, `git`, `pip` and programs in Node and Python trust it in the fence too, beside the usual ones. On a Mac, the `curl` of Apple and programs written in Go do not read such a file.
+- A program of a tool server that you start with `npx` does not go this way. Give it what it needs where you set up the server.

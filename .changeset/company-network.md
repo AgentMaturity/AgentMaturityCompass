@@ -6,6 +6,8 @@ AMC works behind the proxy of a company. It takes `HTTPS_PROXY`, `HTTP_PROXY`, `
 
 Web pages, web search, messages to services, time stamps, sign-ins at a company and the gateway go through the proxy too. The list of allowed sites counts first. When only the proxy can look up an address, the record says so. Names inside your network are refused before the proxy hears of them.
 
+Commands of an AI in the fence, such as `npm`, `git` and `pip`, reach the sites that you allowed through the proxy too, and trust the certificate file of your company. They never see the address or the password of the proxy.
+
 Where a company opens encrypted traffic, AMC trusts the certificates that the computer trusts, as a browser does, and the file that `NODE_EXTRA_CA_CERTS` names. The usual public certificates go on counting beside them, also for messages to services. An unknown, ended or wrong certificate gets a sentence that says what to do.
 
 Settings, This computer, has "Company network" for people who start AMC without a shell. An owner types the proxy, chooses the certificate file, presses "Try it" and reads what works. The settings are signed. Connections can say who opens the traffic to an AI company on its way.
