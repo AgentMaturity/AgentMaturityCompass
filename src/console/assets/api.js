@@ -519,6 +519,7 @@ export async function keepChoices(values) {
   try {
     const view = await apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: { ...(settings === null && before), ...values } } });
     state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && one.from !== "default").map(one => [one.id, one.value])) };
+    adoptChoices(state.me.settings); // no copy of what only the account keeps, such as the person's own questions
     return view;
   } catch (error) {
     adoptChoices(before);

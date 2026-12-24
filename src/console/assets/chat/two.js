@@ -17,6 +17,7 @@ import { archive, deliver } from "./send.js";
 import { canMove, read, rename } from "./server.js";
 import { carried } from "./tune.js";
 import { costOf, turnsOf, wordsOnly } from "./turns.js";
+import { moveList } from "./waiting.js";
 
 /** A second AI needs the chat up to the question. Where AMC cannot copy it, only a first question can go to both. */
 export const canAskBoth = ({ task, turns, canCopyChat }) => task.tools === "none"
@@ -131,6 +132,7 @@ async function takeOne(which, _, api) {
     // AMC names the second chat after its first words. A name that the person gave to this chat goes along.
     if (canMove(two.task) && two.task.title !== chat.task.title) await rename(two.task, chat.task.title).catch(() => undefined);
     await pinAlong(api, chat.task.taskId, two.task.taskId);
+    moveList(chat.task.taskId, two.task.taskId);
     await openChat(api, two.task.taskId, "replaceState");
     const { task } = api.state.chat;
     api.draw({ next, chats: [task, ...others.filter(({ taskId }) => taskId !== task.taskId)] });
