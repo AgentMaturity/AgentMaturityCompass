@@ -1,6 +1,6 @@
 /**
  * The requests AMC makes to an AI company besides the chats: its list of models, one question that shows whether it
- * accepts a key, and the swap that ends a sign-in with OpenRouter. Model servers on this computer are asked for their list
+ * accepts a key, what is left on a key, and the swap that ends a sign-in with OpenRouter. Model servers on this computer are asked for their list
  * the same way. The organisation's rules, the workspace's rules and the stop switch come first. The address is fixed. A
  * key travels in a header, never in the address, and no error carries what the company answered: an answer can repeat the
  * request.

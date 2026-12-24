@@ -16,7 +16,7 @@ import { ControlFileLockError } from "../../lifecycle/controlFileLock.js";
 import { ownerKey, signInStore, SignInRequired, storeFault, TryLater, type KeptSignIn, type OpenStore } from "./keptSignIn.js";
 import { OAuthRefusal } from "../oidc/jwtVerify.js";
 import { registrationFor } from "./registration.js";
-import { planProxyProblem } from "../../studio/firmProxy.js";
+import { planProxyProblem, studioProxyProblem } from "../../studio/firmProxy.js";
 
 const direct = "chatgpt.tokens.use.direct";
 const bearer = z.string().regex(/^[!-~]{8,16384}$/);
@@ -61,6 +61,7 @@ function assertNoProxy(workspace: string) {
 }
 
 async function revoke(workspace: string, client: string, refresh: string) {
+  if (studioProxyProblem(workspace, process.env, "chatgpt") !== null) return false; // the sign-in still ends on this computer
   const body = new URLSearchParams({ token: refresh, token_type_hint: "refresh_token", client_id: client });
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await delay(350);
