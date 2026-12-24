@@ -14,7 +14,7 @@ import { appendOpsAuditEvent } from "../ops/audit.js";
 import { bwrapBackend } from "../sandbox/bwrapBackend.js";
 import { nativeShellSandboxPolicy } from "../sandbox/nativeSandboxPolicy.js";
 import { SandboxRunner } from "../sandbox/sandboxRunner.js";
-import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
+import type { SandboxBackend, SandboxPolicy } from "../sandbox/sandboxTypes.js";
 import { seatbeltNativeShell } from "../sandbox/seatbeltNativeShell.js";
 import { rewindActor, type SignedInOwner } from "../session/sessionRewindApply.js";
 import { sessionChanges } from "../session/sessionRewindChanges.js";
@@ -96,7 +96,10 @@ export async function runPersonCheck({ workspace, sessionId, signal, backend = p
   if (!commandVerdict(shell, { command: check.command, timeoutMs: check.timeoutMs }).ok || managedFloorDenial(loadManagedState(), { name: "bash", definition: shell, declaredClass: "WRITE_HIGH", requestedMode: "EXECUTE" }) !== undefined)
     throw new CheckRefused("NOT_ALLOWED", "The rules of this folder do not allow this command, so AMC did not start it.");
   // The same folders and closed files as the shell of the AI. The hosts that the AI may reach stay out.
-  const { allowHosts: _, ...policy } = nativeShellSandboxPolicy(workspace, check.timeoutMs, signal, undefined, rules);
+  let policy: SandboxPolicy;
+  try { const { allowHosts: _, ...own } = nativeShellSandboxPolicy(workspace, check.timeoutMs, signal, undefined, rules); policy = own; } catch {
+    throw new CheckRefused("NOT_ALLOWED", "AMC cannot build the fence that the rules of this folder ask for, so it did not start the check. Look at bash in .amc/tools.yaml.");
+  }
   const by = rewindActor(owner), before = filesNow(workspace, sessionId);
   const row = (auditType: string, more: Record<string, unknown>): string => appendOpsAuditEvent({ workspace, auditType, subjectId: sessionId,
     payload: { by, username: by.user, check: id, commandSha256: sha256Hex(check.command), rulesSha256: rules, ...before, ...more } }).eventId;

@@ -21,7 +21,7 @@ export async function checksInTerminal({ workspace, sessionId, say, log }: Pick<
     const { result, text, fix, record } = await runPersonCheck({ workspace, sessionId }, { id, rules });
     say(`${title}: ${RESULT[result]}`);
     if (result === "passed") passed += 1; else {
-      for (const line of text.trimEnd().split("\n").slice(-MOST_LINES)) log(`  ${escapeTerminalControls(line)}`);
+      if (text.trim() !== "") for (const line of text.trimEnd().split("\n").slice(-MOST_LINES)) log(`  ${escapeTerminalControls(line)}`);
       if (fix !== null) say(`How to repair it: ${fix}`);
       if (result === "failed" || result === "slow") failed = Math.min(failed, stage);
     }
