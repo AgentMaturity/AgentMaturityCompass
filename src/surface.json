@@ -232,6 +232,7 @@
       "login status",
       "mcp",
       "mcp add",
+      "mcp bring",
       "mcp config",
       "mcp get",
       "mcp list",
