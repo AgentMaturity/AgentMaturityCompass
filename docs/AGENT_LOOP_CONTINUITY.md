@@ -255,12 +255,14 @@ amc session changes --git                 # all open changes of the Git folder
 
 In `amc chat`, type `/diff` for the last answer, `/diff 3` for answer 3, `/diff chat` for the whole chat and `/diff git` for the Git folder.
 
+On the page, press "What changed" under an answer of a chat that works in a folder. The menu of the chat has the same for the whole chat. The page shows the files, their lines, which AI answered, who said yes and when, and whether the checks passed. What the record does not say is left out. With "Pro" switched on, the page also shows two columns, the whole chat and all open changes of the Git folder. Only the person of the chat can open the page, and only on the computer where AMC runs.
+
 For each file AMC shows how many lines came and went, and the lines themselves with their numbers. The list comes from the signed record of the chat. AMC checks that record first and shows nothing when the check fails. A chat that is still open can be read too. `--json` prints the same as data.
 
 - The text before a change is the copy that AMC kept. The text after it is the kept copy of a later step, or the file as it is now if it still holds what the chat wrote. When neither is there, AMC shows the single changes of the AI one after the other and says so. When AMC kept no copy, it says why.
 - The list holds the changes of AMC's own file tools. What a command, a job, another agent or an outside tool changed is not in it. AMC counts those steps below the list. `/diff git` and `--git` show all open changes of a Git folder, whoever made them, and new files that Git does not ignore.
 - Keys are hidden in the text. Files that usually hold keys, such as `.env`, are shown by name only.
-- AMC shows up to 400 lines for each file.
+- The terminal shows up to 400 lines for each file, the page up to 5,000. A longer file is shown by name only. Open the file to see it.
 - Git runs inside the fence: without network, without writing, without hooks and without its file monitor. On a computer without a fence AMC does not start Git, and the changes of the chat are shown all the same.
 - `amc session changes` is refused in agent mode, because it shows the earlier text of files.
 

@@ -5,7 +5,7 @@ import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { readRegularFile, regularFileStat } from "../tools/builtin/fsRegularFile.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
 import { isClosedPath } from "./closedPaths.js";
-import { NO_GIT, runGit } from "./fencedGit.js";
+import { GitRefused, NO_GIT, runGit } from "./fencedGit.js";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 
 /** Git knows this object in every folder: the tree without files. A folder without a commit is compared with it. */
@@ -66,12 +66,12 @@ export async function openGitChanges(folder: string, wanted: { readonly path?: s
   const workspace = realpathSync(folder), lines = wanted.lines ?? 400;
   const git = (...args: readonly string[]) => runGit(workspace, args, wanted.backend === undefined ? {} : { backend: wanted.backend });
   const head = await git("rev-parse", "--is-inside-work-tree");
-  if (head.code !== 0 || head.text.trim() !== "true") throw new Error(NO_GIT);
+  if (head.code !== 0 || head.text.trim() !== "true") throw new GitRefused(NO_GIT);
   const base = (await git("rev-parse", "--verify", "-q", "HEAD")).code === 0 ? "HEAD" : NO_FILES;
   const only = wanted.path === undefined ? [] : ["--", wanted.path];
   const list = await git(...DIFF, "--raw", "--numstat", "-z", base, ...only);
   const added = await git("ls-files", "-z", "--others", "--exclude-standard", ...only);
-  if (list.code !== 0 || added.code !== 0) throw new Error("Git could not list the changes of this folder. Type git status there to see why.");
+  if (list.code !== 0 || added.code !== 0) throw new GitRefused("Git could not list the changes of this folder. Type git status there to see why.");
   // AMC's own folder is closed to Git inside the fence, so what Git says about it is not so.
   const ours = (path: string): boolean => path !== "" && path !== ".amc" && !path.startsWith(".amc/");
   const known = listed(list.text).filter((file) => ours(file.path)), names = new Set(known.map((file) => file.path));

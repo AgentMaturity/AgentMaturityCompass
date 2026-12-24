@@ -1,0 +1,85 @@
+// How the changes look: who stands behind them, one group for each file, and its lines in one column or in two.
+import { known, madeUp, nameOf } from "../chat/ais.js";
+import { moment } from "../chat/turns.js";
+import { html } from "../look/html.js";
+import { btn, seg } from "../look/kit.js";
+import { back, lede } from "../look/parts/facts.js";
+import { pairsOf, rowsOf } from "./lines.js";
+
+const OPEN_AT_ONCE = 8;
+const many = (number, one, more = `${one}s`) => `${number} ${number === 1 ? one : more}`;
+const listed = (words) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+
+const SIGNS = { new: ["+", "New: "], old: ["−", "Gone: "], same: ["", ""], end: ["", ""] };
+const sign = (kind) => html`<td class="h-sign"><span aria-hidden="true">${SIGNS[kind][0]}</span><span class="sr">${SIGNS[kind][1]}</span></td>`;
+const line = (row, number) => html`<td class="h-no">${number}</td>${sign(row.kind)}<td class="h-text">${row.words}</td>`;
+const gap = (columns) => html`<tr class="is-gap"><td colspan="${columns}"><span aria-hidden="true">⋯</span><span class="sr">Some lines did not change.</span></td></tr>`;
+
+const oneColumn = (rows) => rows.map((row) => row.kind === "gap" ? gap(3) : html`<tr class="is-${row.kind}">${line(row, row.now ?? row.old)}</tr>`);
+const half = (row, side) => row === null ? html`<td class="h-none" colspan="3"></td>`
+  : html`<td class="h-no is-${row.kind}">${row[side]}</td><td class="h-sign is-${row.kind}"><span aria-hidden="true">${SIGNS[row.kind][0]}</span><span class="sr">${SIGNS[row.kind][1]}</span></td><td class="h-text is-${row.kind}">${row.words}</td>`;
+const twoColumns = (rows) => pairsOf(rows).map(([left, right]) => left?.kind === "gap" ? gap(6) : html`<tr>${half(left, "old")}${half(right, "now")}</tr>`);
+
+/** The lines of one file. A table, so that a screen reader can go through it line by line. */
+export function linesView(file, side) {
+  const rows = rowsOf(file.text);
+  return html`<div class="h-frame" tabindex="0" role="region" aria-label="Lines of ${file.path}"><table class="h-lines${side && " is-two"}">
+    <colgroup>${(side ? [1, 2] : [1]).map(() => html`<col class="h-c-no"><col class="h-c-sign"><col>`)}</colgroup>
+    ${side && html`<thead class="sr"><tr><th colspan="3" scope="colgroup">Before</th><th colspan="3" scope="colgroup">After</th></tr></thead>`}
+    <tbody>${side ? twoColumns(rows) : oneColumn(rows)}</tbody></table></div>`;
+}
+
+export const counts = ({ added, removed }) => added === null || removed === null ? "" : html`<span class="h-count">${
+  (added > 0 || removed === 0) && html`<b class="is-new">+${added}<span class="sr"> new lines</span></b>`}${removed > 0 && html`<b class="is-old">−${removed}<span class="sr"> lines gone</span></b>`}</span>`;
+
+/** "Answer 3, by Claude. Sam said yes at 14:02. Checks passed." What the record does not say is left out. */
+export function behind(file, facts) {
+  if (!file.answers.length) return "";
+  const mine = facts.filter(({ answer }) => file.answers.includes(answer));
+  const writers = [...new Set(mine.filter(({ provider }) => provider && !madeUp({ provider })).map((one) => nameOf(known(one))))];
+  const yes = [...new Map(file.yes.map((one) => [one.name, one])).values()].map(({ name, at }) => `${name} said yes ${moment(at)}.`);
+  const checks = mine.at(-1)?.checks; // of the newest answer that changed this file
+  return [`${file.answers.length === 1 ? "Answer" : "Answers"} ${listed(file.answers.map(String))}${writers.length ? `, by ${listed(writers)}` : ""}.`,
+    mine.some(madeUp) && "Made-up data. No AI ran.", ...yes, checks && (checks === "passed" ? "Checks passed." : "Checks failed.")].filter(Boolean).join(" ");
+}
+
+const KIND = { new: "New file", removed: "Removed", changed: "" };
+function fileView(file, at, { data, side }) {
+  const words = behind(file, data.facts ?? []);
+  return html`<li><details class="h-file" id="h-file-${at}"${data.files.length <= OPEN_AT_ONCE && html` open`}>
+    <summary><h2><bdi>${file.path}</bdi></h2>${KIND[file.kind] && html`<span class="h-kind">${KIND[file.kind]}</span>`}${counts(file)}</summary>
+    ${words && html`<p class="soft">${words}</p>`}
+    ${file.edits && html`<p class="soft">The file changed again since. These are the single changes of the AI, one after the other.</p>`}
+    ${file.why && html`<p>${file.why}</p>`}
+    ${file.text && linesView(file, side)}
+    ${file.cut && html`<p class="soft">More lines changed than AMC shows here. Open the file to see them all.</p>`}
+  </details></li>`;
+}
+
+const total = (files, key) => files.reduce((sum, file) => sum + (file[key] ?? 0), 0);
+
+function headline({ scope, answer, data }) {
+  const files = data?.files ?? [], what = scope === "git" ? "All open changes in the Git folder." : scope === "chat" ? "What this chat changed." : `What answer ${answer} changed.`;
+  if (!data) return lede(what, "AMC cannot show it.");
+  if (!files.length) return lede(what, scope === "git" ? "Every change is in a commit." : "No file.",
+    scope === "git" ? "" : "AMC lists what its own file tools changed.");
+  const sum = { added: total(files, "added"), removed: total(files, "removed") };
+  return html`${lede(what, `${many(files.length, "file")}${data.more ? " and more" : ""}.`)}<p class="h-sum">${counts(sum)}</p>`;
+}
+
+const others = ({ otherSteps }) => otherSteps > 0 && html`<p class="h-note">The AI also took ${many(otherSteps, "other step")}, such as a command. What a command changed is not in this list.${
+  html`<span class="pro"> All open changes shows that too, if this is a Git folder.</span>`}</p>`;
+
+export function changesView(state) {
+  const { chat, agent, answer, scope, side, data, failure } = state;
+  const scopes = [answer && ["answer", `Answer ${answer}`], ["chat", "Whole chat"], ["git", "All open changes"]].filter(Boolean);
+  return html`${back(`./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat })}`, "Back to the chat")}
+    ${headline(state)}
+    <div class="h-tools">${answer && html`<div class="${data?.files.length || scope !== "answer" ? "pro" : ""}">${seg("h-scope", scope, scopes, "What to show")}</div>`}
+      ${!answer && html`<div class="pro">${seg("h-scope", scope, scopes, "What to show")}</div>`}
+      ${data?.files.length > 0 && html`<div class="pro h-side">${seg("h-side", side ? "two" : "one", [["one", "One column"], ["two", "Two columns"]], "How to show it")}</div>`}</div>
+    ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-scope", val: scope })}</div>`}
+    ${data?.working && html`<p class="h-note">The AI still works in this chat, so more can come. ${btn("Look again", { act: "h-scope", val: scope, quiet: true })}</p>`}
+    ${data && others(data)}
+    <ol class="h-files">${data?.files.map((file, at) => fileView(file, at, state))}</ol>`;
+}

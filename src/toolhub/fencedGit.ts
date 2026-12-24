@@ -15,6 +15,9 @@ export const NO_GIT = "This folder is not a Git folder, or Git is not installed.
 const SAFE = ["--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 const GIT_TIMEOUT_MS = 30_000;
 
+/** Its words are for the person. */
+export class GitRefused extends Error { constructor(message: string) { super(message); this.name = "GitRefused"; } }
+
 export interface GitAnswer {
   readonly code: number;
   readonly text: string;
@@ -28,7 +31,7 @@ export async function runGit(workspace: string, args: readonly string[], { write
 { readonly write?: boolean; readonly backend?: SandboxBackend } = {}): Promise<GitAnswer> {
   const outcome = await new SandboxRunner({ backends: [backend] }).run(["/usr/bin/env", "GIT_OPTIONAL_LOCKS=0", "git", ...SAFE, ...args], workspace,
     { writableRoots: write ? [workspace] : [], timeoutMs: GIT_TIMEOUT_MS, network: "deny", maxProcesses: DEFAULT_MAX_PROCESSES });
-  if (!outcome.confined || outcome.failure !== null) throw new Error(outcome.failure?.kind === "unavailable" ? NO_FENCE : "AMC could not start Git inside its fence. Nothing was changed.");
-  if (outcome.timedOut || outcome.exitCode === null) throw new Error("Git took too long, so AMC stopped it.");
+  if (!outcome.confined || outcome.failure !== null) throw new GitRefused(outcome.failure?.kind === "unavailable" ? NO_FENCE : "AMC could not start Git inside its fence. Nothing was changed.");
+  if (outcome.timedOut || outcome.exitCode === null) throw new GitRefused("Git took too long, so AMC stopped it.");
   return { code: outcome.exitCode, text: outcome.stdout, problem: outcome.stderr, cut: (outcome.droppedBytes ?? 0) > 0 };
 }

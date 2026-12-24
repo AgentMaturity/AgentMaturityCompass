@@ -1,5 +1,17 @@
 import { html } from "../look/html.js";
-import { checkWords, planLine, stepLine, stopped, summary } from "./workFacts.js";
+import { ico } from "../look/icons.js";
+import { changedFiles, checkWords, planLine, stepLine, stopped, summary } from "./workFacts.js";
+
+/** The changed lines of a result, with the sign that each has anyway. Everything else stays as it is. */
+function coloured(output) {
+  if (!/^@@ -\d/m.test(output)) return output;
+  let inside = false;
+  return output.split("\n").map((line, at) => {
+    inside = line.startsWith("@@ -") || inside && /^[ +\\-]/.test(line) && !line.startsWith("--- a/");
+    const kind = inside && (line[0] === "+" ? "c-came" : line[0] === "-" ? "c-went" : "");
+    return html`${at > 0 && "\n"}${kind ? html`<span class="${kind}">${line}</span>` : line}`;
+  });
+}
 
 export function steps(list, finished = false) {
   if (!list.length) return "";
@@ -7,11 +19,17 @@ export function steps(list, finished = false) {
     <details><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
-      ${step.output && html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${step.output}</pre>`}</details></li>`)}</ol>`;
+      ${step.output && html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${coloured(step.output)}</pre>`}</details></li>`)}</ol>`;
   const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
     ${finished ? html`<details class="c-work"><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }
+
+/** The page Changes for one answer, or for the whole chat. Only a chat in a folder has one. */
+export const changesLink = (task, answer) => `./changes?${new URLSearchParams({ ...(task.agentId && task.agentId !== "default" && { agent: task.agentId }),
+  chat: task.taskId, ...(answer && { answer }) })}`;
+export const whatChanged = (turn, task) => task.tools === "workspace" && changedFiles(turn.steps)
+  && html`<a class="c-act" href="${changesLink(task, turn.n)}">${ico("file", 18)}What changed</a>`;
 
 export function plans(task) {
   if (!task?.plans?.length || task.history?.status !== "authenticated") return "";

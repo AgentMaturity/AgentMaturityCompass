@@ -1,0 +1,80 @@
+/* What an answer changed. Every class here starts with h-. A sign stands before each line, so colour is never the only hint. */
+.h-sum { margin-top: 14px; font-size: 18px; }
+.h-count { display: inline-flex; gap: 10px; font-family: var(--mono); font-size: .9em; white-space: nowrap; }
+.h-count .is-new { color: var(--mark-2); }
+.h-count .is-old { color: var(--stop); }
+.h-tools { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-block: 22px 8px; }
+.h-tools + p[role="alert"] { margin-block: 14px 18px; }
+.h-note { margin-block: 14px; max-width: 44em; color: var(--ink-2); }
+
+.h-files { display: grid; gap: 18px; margin: 22px 0 0; padding: 0; list-style: none; }
+.h-file {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--solid);
+  overflow: clip;
+}
+.h-file > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 56px;
+  padding: 10px 20px;
+  cursor: pointer;
+}
+.h-file > summary::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: solid var(--ink-3);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.h-file[open] > summary::before { transform: rotate(45deg); }
+.h-file > summary::-webkit-details-marker { display: none; }
+.h-file > summary:hover { background: var(--hover); }
+.h-file > summary:focus-visible { outline-offset: -3px; }
+.h-file h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: 500 16px/1.45 var(--mono);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.h-kind { color: var(--ink-2); font-size: 15px; white-space: nowrap; }
+.h-file > p { margin: 0; padding: 0 20px 14px; }
+
+.h-frame { max-height: 76vh; overflow: auto; border-top: 1px solid var(--line); background: var(--sunk); }
+.h-frame:focus-visible { outline-offset: -3px; }
+.h-lines { width: 100%; border-collapse: collapse; table-layout: fixed; font: 14px/1.6 var(--mono); }
+.h-lines td { padding: 0; border: 0; vertical-align: top; }
+.h-c-no { width: 4.4em; }
+.h-c-sign { width: 1.6em; }
+.h-lines .h-no {
+  padding-inline-end: 1em;
+  color: var(--ink-3);
+  text-align: end;
+  user-select: none;
+}
+.h-sign { user-select: none; }
+.h-lines .h-text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; padding-inline-end: 16px; tab-size: 4; }
+tr.is-new td, td.is-new { background: color-mix(in srgb, var(--mark-2) 13%, transparent); }
+tr.is-old td, td.is-old { background: color-mix(in srgb, var(--stop) 13%, transparent); }
+:is(tr.is-new, td.is-new) .h-sign, .h-sign.is-new { color: var(--mark-2); font-weight: 700; }
+:is(tr.is-old, td.is-old) .h-sign, .h-sign.is-old { color: var(--stop); font-weight: 700; }
+.h-lines .is-gap td { padding: 4px 20px; color: var(--ink-3); text-align: center; }
+.is-end .h-text { color: var(--ink-3); }
+.is-two td + td.h-no { border-inline-start: 1px solid var(--line); }
+.h-none { background: var(--hover); }
+
+@media (max-width: 640px) {
+  .h-file > summary { flex-wrap: wrap; padding: 12px 14px; }
+  .h-file > p { padding-inline: 14px; }
+  .h-file h2 { flex-basis: calc(100% - 28px); }
+  .h-lines { font-size: 13px; }
+  .h-c-no { width: 3.4em; }
+  .h-lines .h-no { padding-inline-end: .6em; }
+  .h-lines .h-text { padding-inline-end: 8px; }
+}

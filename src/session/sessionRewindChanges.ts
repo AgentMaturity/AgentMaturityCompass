@@ -15,6 +15,7 @@ import { CHECKPOINT_SALT_BYTES, FILE_CHECKPOINT_AUDIT } from "../tools/builtin/f
 import { readRegularFile } from "../tools/builtin/fsRegularFile.js";
 import { shownDiff } from "../tools/builtin/fsWritePrimitives.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadSessionEventHistory, SessionHistoryRefused } from "./sessionEventHistory.js";
@@ -36,8 +37,14 @@ export interface ChangedFile {
   readonly edits: boolean;
   /** Why there are no lines, in words. */
   readonly why: string | null;
-  /** The answers of the chat that changed the file. */
+  /** The answers of the chat that changed the file, and the calls in them. Git knows neither. */
   readonly answers: readonly number[];
+  readonly calls?: readonly string[];
+}
+
+/** Its words are for the person. */
+export class ChangesRefused extends Error {
+  constructor(readonly code: "UNKNOWN" | "ANSWER_UNKNOWN" | "UNREADABLE" | "CHANGED", message: string) { super(message); this.name = "ChangesRefused"; }
 }
 
 export interface SessionChanges {
@@ -171,22 +178,25 @@ function linesOfFile(record: ChatRecord, path: string, mine: readonly Change[], 
   return { added: sum("added"), removed: sum("removed"), text: edits.map((edit) => edit!.text).join("\n"), cut, edits: mine.length > 1, why: null };
 }
 
-function historyOf(workspace: string, sessionId: string): readonly EvidenceEvent[] {
-  try { return loadSessionEventHistory({ workspace, sessionId }).events; } catch (error) {
+/** The record of one chat, checked. */
+export function chatHistory(workspace: string, sessionId: string): readonly EvidenceEvent[] {
+  try { return loadSessionEventHistory({ workspace, sessionId }).events.map((row) => evidenceWithOpenedMetadata(workspace, row)); } catch (error) {
     if (error instanceof SessionHistoryRefused && error.code === "MISSING" && /no persisted events|no events/.test(error.message)) {
-      throw new Error("AMC has no chat with this number in this folder. See your chats with: amc sessions list");
+      throw new ChangesRefused("UNKNOWN", "AMC has no chat with this number in this folder. See your chats with: amc sessions list");
     }
-    if (error instanceof SessionHistoryRefused && error.code === "CHANGED") throw new Error("The record of this chat grew while AMC read it. Try again.");
-    throw new Error("AMC could not check the record of this chat. No changes are shown.");
+    if (error instanceof SessionHistoryRefused && error.code === "CHANGED") throw new ChangesRefused("CHANGED", "The record of this chat grew while AMC read it. Try again.");
+    throw new ChangesRefused("UNREADABLE", "AMC could not check the record of this chat. No changes are shown.");
   }
 }
 
 /** What a chat changed in the files. It takes no writer, so it also answers while the chat stands open. */
-export function sessionChanges(workspace: string, sessionId: string, wanted: ChangesWanted = {}): SessionChanges {
-  const rows = historyOf(workspace, sessionId);
+export const sessionChanges = (workspace: string, sessionId: string, wanted: ChangesWanted = {}): SessionChanges =>
+  changesOf(workspace, sessionId, chatHistory(workspace, sessionId), wanted);
+
+export function changesOf(workspace: string, sessionId: string, rows: readonly EvidenceEvent[], wanted: ChangesWanted = {}): SessionChanges {
   const turns = [...new Set(rows.filter((row) => row.event_type === "turn/start").map(turnOf))];
   const last = turns.at(-1) ?? 0, answer = wanted.answer === "last" ? last : wanted.answer ?? null;
-  if (answer !== null && answer !== last && !turns.includes(answer)) throw new Error(`This chat has no answer ${answer}. Its last answer is number ${last}.`);
+  if (answer !== null && answer !== last && !turns.includes(answer)) throw new ChangesRefused("ANSWER_UNKNOWN", `This chat has no answer ${answer}. Its last answer is number ${last}.`);
   try {
     const asked = answer === null ? rows : rows.filter((row) => turnOf(row) === answer);
     const changes = changesIn(workspace, asked).filter((change) => FILE_TOOLS.has(change.tool));
@@ -196,7 +206,7 @@ export function sessionChanges(workspace: string, sessionId: string, wanted: Cha
       const mine = changes.filter((change) => change.path === path);
       const before = mine[0]!.beforeSha256, after = mine.at(-1)!.afterSha256;
       if (before === after) return []; // made and removed again, or put back to what it was
-      return [{ path, kind: before === null ? "new" : after === null ? "removed" : "changed", answers: [...new Set(mine.map((change) => turnOf(change.row)))],
+      return [{ path, kind: before === null ? "new" : after === null ? "removed" : "changed", answers: [...new Set(mine.map((change) => turnOf(change.row)))], calls: mine.map((change) => change.callId),
         ...linesOfFile(record, path, mine, wanted.lines) }];
     });
     const refused = new Set(asked.filter((row) => row.event_type === "tool/result" && metaOf(row).outcome === "DENIED").map((row) => metaOf(row).toolCallId));
@@ -205,7 +215,7 @@ export function sessionChanges(workspace: string, sessionId: string, wanted: Cha
     return { sessionId, answer, answers: turns.length, files, otherSteps };
   } catch (error) {
     if (error instanceof SessionRewindRefused && error.code === "UNREADABLE") {
-      throw new Error("AMC could not read the record of this chat, so no changes are shown. If this folder is locked, unlock it with: amc vault unlock");
+      throw new ChangesRefused("UNREADABLE", "AMC could not read the record of this chat, so no changes are shown. If this folder is locked, unlock it with: amc vault unlock");
     }
     throw error;
   }

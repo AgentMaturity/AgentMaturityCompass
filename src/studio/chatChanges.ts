@@ -1,0 +1,100 @@
+/**
+ * What a chat on the page changed in the files, for its person: the files with their lines, and who stands behind each
+ * answer. That is the AI that wrote it, the person who said yes, and the result of the checks. Whatever the record does not
+ * say is left out. The page counts the messages of the chat, the record counts its turns; a copied chat has messages without a turn.
+ */
+import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
+import { projectTurnChecks } from "../agent/turnVerification.js";
+import { listApprovalDecisions } from "../approvals/approvalChainStore.js";
+import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
+import { answerWriters } from "../session/answerWriters.js";
+import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
+import { messageCounter } from "../session/forkWords.js";
+import { changesOf, chatHistory, ChangesRefused, type ChangedFile } from "../session/sessionRewindChanges.js";
+import { turnOf, wordsOf } from "../session/sessionRewind.js";
+import type { EvidenceEvent } from "../types.js";
+import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+
+const MAX_FILES = 300, MAX_CHARS = 100_000, MAX_ALL_CHARS = 2_000_000, MAX_LINES = 5_000;
+export const TOO_LONG = "Too long to show here. Open the file.";
+
+export interface Yes { readonly name: string; readonly at: number }
+export interface PageFile extends Omit<ChangedFile, "calls"> { readonly yes: readonly Yes[] }
+export interface AnswerFacts {
+  readonly answer: number;
+  readonly at: number | null;
+  readonly provider: string | null;
+  readonly model: string | null;
+  readonly checks: "passed" | "failed" | null;
+}
+export interface ChatChanges {
+  readonly answer: number | null;
+  readonly files: readonly PageFile[];
+  readonly otherSteps: number;
+  readonly facts: readonly AnswerFacts[];
+  /** The AI still works in this chat, so the list can grow. */
+  readonly working: boolean;
+  /** The newest row of the record that this list was made from. */
+  readonly head: string | null;
+}
+
+/** The page shows a list. What is too long for it keeps its name and loses its lines. */
+export function forPage(files: readonly ChangedFile[], yes: (file: ChangedFile) => readonly Yes[] = () => []): PageFile[] {
+  let all = 0;
+  return files.map(({ calls, ...file }, at) => {
+    const length = file.text?.length ?? 0, fits = at < MAX_FILES && length <= MAX_CHARS && all + length <= MAX_ALL_CHARS;
+    if (fits) all += length;
+    return { ...file, ...(fits ? {} : { text: null, cut: false, why: file.why ?? TOO_LONG }), yes: yes({ ...file, ...(calls && { calls }) }) };
+  });
+}
+
+/** The turn of the record behind each message of the page, as src/studio/nativeTaskProjection.ts counts them. */
+function messagesOf(workspace: string, rows: readonly EvidenceEvent[]): ReadonlyMap<number, number> {
+  const inSummary = compactionSummaryRows(rows), numberOf = messageCounter(), turns = new Map<number, number>();
+  for (const row of rows) {
+    if ((row.event_type !== "user/message" && row.event_type !== "user/attachment") || inSummary(row)) continue;
+    if (row.event_type === "user/message" && isContextSnapshot(wordsOf(workspace, row))) continue;
+    const number = numberOf(row);
+    if (number !== null) turns.set(number, turnOf(row));
+  }
+  return turns;
+}
+
+function saidYes(workspace: string, agentId: string, rows: readonly EvidenceEvent[]): (file: ChangedFile) => readonly Yes[] {
+  const asked = new Map<string, string>(), given = new Map<string, string>();
+  for (const row of rows) {
+    if (row.event_type === "approval/request") { const request = readApprovalRequestMeta(row.meta_json); if (request) asked.set(request.toolCallId, request.approvalId); }
+    if (row.event_type === "approval/answer") {
+      const answer = readApprovalAnswerMeta(row.meta_json);
+      if (answer?.answer === "allow" && answer.approvalRequestId !== null) given.set(answer.approvalId, answer.approvalRequestId);
+    }
+  }
+  if (given.size === 0) return () => [];
+  const decisions = listApprovalDecisions({ workspace, agentId }).filter((one) => one.decision === "APPROVE_EXECUTE");
+  return ({ calls = [] }) => {
+    const requests = new Set(calls.map((call) => given.get(asked.get(call) ?? "")));
+    return decisions.filter((one) => requests.has(one.approvalRequestId)).map((one) => ({ name: one.username, at: one.decisionTs }));
+  };
+}
+
+export function chatChanges(workspace: string, chat: NativeTaskDescriptor, message?: number): ChatChanges {
+  const working = chat.pendingTurn;
+  if (chat.sessionId === null) return { answer: message ?? null, files: [], otherSteps: 0, facts: [], working, head: null };
+  const rows = chatHistory(workspace, chat.sessionId), messages = messagesOf(workspace, rows);
+  const turn = message === undefined ? undefined : messages.get(message);
+  if (message !== undefined && turn === undefined) throw new ChangesRefused("ANSWER_UNKNOWN", `This chat has no answer ${message}. Open the chat again.`);
+  const head = rows.at(-1)?.event_hash ?? null;
+  // Turn 0: these words were copied from another chat, and no work came along with them.
+  if (turn === 0) return { answer: message ?? null, files: [], otherSteps: 0, facts: [], working, head };
+  const changes = changesOf(workspace, chat.sessionId, rows, { lines: MAX_LINES, ...(turn === undefined ? {} : { answer: turn }) });
+  const numbers = new Map([...messages].map(([number, of]) => [of, number])), writers = answerWriters(rows), checks = projectTurnChecks(rows);
+  const files = forPage(changes.files, saidYes(workspace, chat.agentId, rows)).map((file) => ({ ...file, answers: file.answers.map((of) => numbers.get(of) ?? of) }));
+  const facts = [...new Set(changes.files.flatMap((file) => file.answers))].map((of): AnswerFacts => {
+    const writer = rows.filter((row) => row.event_type === "assistant/block" && turnOf(row) === of).map((row) => writers.get(row.id)).filter(Boolean).at(-1);
+    const status = checks.find((one) => one.turn === of)?.status;
+    return { answer: numbers.get(of) ?? of, at: rows.find((row) => row.event_type === "turn/end" && turnOf(row) === of)?.ts ?? null,
+      provider: writer?.provider ?? null, model: writer?.model ?? null,
+      checks: status === "changed-and-checked-pass" ? "passed" : status === "changed-and-checked-fail" ? "failed" : null };
+  });
+  return { answer: message ?? null, files, otherSteps: changes.otherSteps, facts, working, head };
+}
