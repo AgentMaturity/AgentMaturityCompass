@@ -492,7 +492,7 @@ export function decideApprovalForIntent(params: {
   const reviewerUsername = params.username ?? "owner";
   // Initiator is never approver where distinct users are required (P1-78): by the signed request's own rule, or by the
   // class's rule in the signed approval policy now (the lookup operator resolutions use, P1-04).
-  if (params.decision === "APPROVED" && requesterExcluded(request, { userId: reviewerUserId, username: reviewerUsername },
+  if (params.decision === "APPROVED" && requesterExcluded(params.workspace, request, { userId: reviewerUserId, username: reviewerUsername },
     () => approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass).requireDistinctUsers)) {
     throw new Error("initiator cannot approve their own request; this action class requires a different approver (approval policy requireDistinctUsers)");
   }

@@ -451,7 +451,9 @@ form.y-find { grid-template-columns: auto minmax(0,1fr) auto; }
 .ask .actions section { flex-basis: 100%; }
 .ask .actions section > h3 { margin: 0; }
 .y-drawer > label { display: block; margin: 24px 0 14px; }
+.y-may ~ p { margin-top: 16px; }
 .y-users td:nth-child(3) { overflow-wrap: normal; }
+@media (min-width: 1200px) { .y-users .y-do { flex-wrap: nowrap; gap: 8px; } .y-users .y-do .btn { flex: none; white-space: nowrap; } }
 .y-users + .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 16px; }
 .y-users + .row button { font: inherit; color: var(--ink); background: var(--btn); border: 1px solid var(--btn-edge); min-height: 44px; border-radius: var(--r-ctl); }
 .y-users + .row button:disabled { color: var(--ink-3); }
