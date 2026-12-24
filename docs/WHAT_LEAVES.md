@@ -1,0 +1,38 @@
+# What leaves this computer
+
+AMC sends nothing to its maker, and it does not look for new versions by itself. Your chats, records, keys and settings lie on this computer. What goes out goes to the places that you set up.
+
+Open **Settings**, choose **Privacy and history**, then **Show it** (`/console/leaves`). In a terminal, type `amc leaves` in the folder of the workspace.
+
+## Ways out
+
+The page reads each way as it is set up at this moment:
+
+| Way | What goes there |
+| --- | --- |
+| The AIs you use | What you write in a chat, the files you add and what its tools read. AMC names the companies that have a key, and ChatGPT when you signed in to it. |
+| Sites that agents may reach | What an agent asks for. The signed rules for tools name the sites. |
+| Tool servers | What an agent asks a server. A server on this computer can send things on, and AMC does not see that. |
+| Messages | Short messages to the places under **Connections**, for example when a decision waits. |
+| Traces for your own monitoring | Which agent did what, and when. They are off until `AMC_OTEL_ENABLED` switches them on ([Observability](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/OBSERVABILITY.md)). |
+| A second signer | The fingerprint of what it signs. AMC signs on this computer until you set up another signer ([Notary](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NOTARY.md)). |
+
+**Not known** means that AMC could not read this way now. It never means that nothing goes out.
+
+## What went out
+
+Below stands what went out in the last 30 days: the place, how often, how often AMC refused it, and when it was last. AMC counts this from its signed records and checks each signature first. A record names the place and not what was sent there. An AI on this computer is not in the list.
+
+## Who sees what
+
+Everybody who may open the console sees which ways are open. Only an owner sees the names of the places. Only owners and auditors see what went out, because it also tells about the chats of others. In a terminal, `amc leaves` answers a person and not an AI.
+
+AMC shows only the name of a computer or a company. It never shows a key, a header or a whole address.
+
+## What AMC does not see
+
+Programs beside AMC send on their own, for example Claude Code or a tool server on this computer. When AMC watches such a program, it records what the program reports and does not carry its words. What an AI company keeps is up to that company.
+
+## For programs that use the API
+
+`GET /api/v1/leaves` answers the ways out, and `GET /api/v1/leaves/went` answers what went out. `amc leaves --json` prints both.

@@ -1,0 +1,126 @@
+/**
+ * What leaves this computer (docs/WHAT_LEAVES.md): every way out that AMC knows, as it is set up at this moment. Each line reads
+ * its own signed file or its own environment and says so when it cannot. A line never carries a key, a header or a whole
+ * address. An area of AMC that opens a new way out adds a line to WAYS.
+ */
+import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { credentialRef } from "../credentials/credentialRef.js";
+import { ownerKey } from "../identity/chatgpt/keptSignIn.js";
+import { integrationsConfigPath, integrationsConfigSigPath, loadVerifiedIntegrationsConfig } from "../integrations/integrationStore.js";
+import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
+import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
+import { resolveOtelEnvConfig } from "../observability/otelEnvConfig.js";
+import { STUDIO_KEY_PROVIDERS } from "../studio/nativeTaskTypes.js";
+import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { loadTrustConfig, trustConfigPath, verifyTrustConfigSignature } from "../trust/trustConfig.js";
+import { pathExists } from "../utils/fs.js";
+import { aiCompanies, aiName } from "../you/aboutYouCompanies.js";
+
+export interface WayOut {
+  readonly id: string;
+  readonly title: string;
+  /** closed: nothing goes this way. open: it is set up. unknown: AMC could not read it now. */
+  readonly state: "closed" | "open" | "unknown";
+  readonly text: string;
+  /** The names of the places, for an owner. Another person learns only how many there are. */
+  readonly places: readonly string[];
+  /** The page where a person changes it. */
+  readonly page?: string;
+}
+type Answer = Pick<WayOut, "state" | "text"> & { readonly places?: readonly string[] };
+interface Asked { readonly workspace: string; readonly env: NodeJS.ProcessEnv; readonly ais: readonly string[] | null }
+
+const closed = (text: string): Answer => ({ state: "closed", text });
+const open = (text: string, places: readonly string[] = []): Answer => ({ state: "open", text, places: [...new Set(places)].sort() });
+const several = (count: number, one: string, more = `${one}s`): string => `${count} ${count === 1 ? one : more}`;
+
+/** Only the name of the computer. An address can carry a key in its path or its query. */
+export function hostOf(address: string): string {
+  try { return new URL(address).hostname.replace(/^\[|\]$/g, ""); } catch { return "an address AMC cannot read"; }
+}
+const LOCAL = /^(localhost|127(\.\d+){3}|::1|.+\.localhost)$/i;
+export const isHere = (host: string): boolean => LOCAL.test(host);
+
+export const companyOf = (ai: string): string => aiCompanies([]).find(({ ais }) => ais.includes(ai))?.name ?? aiName(ai);
+
+function ais({ ais: connected }: Asked): Answer {
+  if (connected === null) return { state: "unknown", text: "AMC cannot read now which AIs have a key." };
+  if (connected.length === 0) return closed("No AI of a company is connected. An AI on this computer gets your words here.");
+  return open("What you write in a chat goes to the AI you chose, with the files you add and what its tools read.",
+    connected.map(ai => companyOf(ai) === aiName(ai) ? aiName(ai) : `${aiName(ai)} (${companyOf(ai)})`));
+}
+
+function sites({ workspace, env }: Asked): Answer {
+  const { config, signatureValid } = loadVerifiedToolsConfigSnapshot(workspace);
+  if (config === null || !signatureValid) return closed("No signed rules name a site, so the tools of agents reach none.");
+  if (env.AMC_UNSAFE_UNCONFINED_SHELL === "1") return { state: "unknown", text: "Commands of agents run outside the fence here, so they can reach any site. AMC does not see which." };
+  const hosts = config.tools.allowedTools.flatMap(tool => tool.allow?.hostAllowlist ?? []);
+  return hosts.length === 0 ? closed("The signed rules name no site for the tools of agents.")
+    : open(`The signed rules name ${several(new Set(hosts).size, "site")} that the tools of agents may reach.`, hosts);
+}
+
+function servers({ workspace }: Asked): Answer {
+  const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace));
+  const far = entries.flatMap(({ config: { server } }) => "url" in server ? [hostOf(server.url)] : []).filter(host => !isHere(host));
+  const near = entries.length - far.length;
+  const here = near === 0 ? "" : ` ${several(near, "server")} ${near === 1 ? "runs" : "run"} on this computer. AMC does not see what ${near === 1 ? "it sends" : "they send"} on.`;
+  if (problems.length > 0) return { state: "unknown", text: `AMC cannot read ${several(problems.length, "saved tool server")}.${here}` };
+  if (far.length === 0) return closed(`No tool server on another computer is saved.${here}`);
+  return open(`${several(far.length, "tool server")} on another computer ${far.length === 1 ? "is" : "are"} saved. A server gets what an agent asks it.${here}`, far);
+}
+
+function messages({ workspace }: Asked): Answer {
+  if (!pathExists(integrationsConfigPath(workspace)) && !pathExists(integrationsConfigSigPath(workspace))) return closed("AMC sends no messages to other programs.");
+  const channels = loadVerifiedIntegrationsConfig(workspace).integrations.channels.filter(channel => channel.enabled);
+  if (channels.length === 0) return closed("AMC sends no messages to other programs.");
+  return open(`AMC sends messages to ${several(channels.length, "place")}, for example when a decision waits.`,
+    channels.map(channel => channel.type === "slack_webhook" ? "Slack" : hostOf(channel.url)));
+}
+
+function traces({ env }: Asked): Answer {
+  const { config, disabledReason } = resolveOtelEnvConfig(env);
+  if (!config.enabled) return closed(disabledReason === null ? "Off. Only the start of AMC can switch them on, with AMC_OTEL_ENABLED." : "Somebody asked for them, but AMC cannot send them as they are set up.");
+  const hosts = config.targets.flatMap(({ endpoint, signalEndpoints }) => [endpoint, ...Object.values(signalEndpoints ?? {})]).flatMap(at => at ? [hostOf(at)] : []);
+  const far = hosts.filter(host => !isHere(host));
+  return far.length === 0 ? closed("They go to a program on this computer only.")
+    : open("Traces say which agent did what, and when. They go to your own monitoring.", far);
+}
+
+function signer({ workspace }: Asked): Answer {
+  if (!pathExists(trustConfigPath(workspace))) return closed("AMC signs on this computer.");
+  if (!verifyTrustConfigSignature(workspace).valid) return { state: "unknown", text: "AMC cannot check the signature of the file that says who signs." };
+  const { mode, notary } = loadTrustConfig(workspace).trust;
+  if (mode !== "NOTARY") return closed("AMC signs on this computer.");
+  const host = hostOf(notary.baseUrl);
+  return notary.unixSocketPath !== null || isHere(host) ? closed("A second signer runs on this computer.")
+    : open("A second signer gets the fingerprint of what it signs, not the words.", [host]);
+}
+
+const WAYS: readonly (Pick<WayOut, "id" | "title" | "page"> & { readonly read: (asked: Asked) => Answer })[] = [
+  { id: "ais", title: "The AIs you use", page: "integrations?view=ais", read: ais },
+  { id: "sites", title: "Sites that agents may reach", page: "toolhub", read: sites },
+  { id: "servers", title: "Tool servers", page: "integrations", read: servers },
+  { id: "messages", title: "Messages", page: "integrations?view=messages", read: messages },
+  { id: "traces", title: "Traces for your own monitoring", read: traces },
+  { id: "signer", title: "A second signer", page: "trust", read: signer }
+];
+
+export function waysOut(asked: Asked, namesPlaces: boolean): readonly WayOut[] {
+  return WAYS.map(({ id, title, page, read }) => {
+    let answer: Answer;
+    // The reason can name a file or an address, so it stays out of the answer.
+    try { answer = read(asked); } catch { answer = { state: "unknown", text: "AMC cannot read this now. Run amc doctor to see what is wrong." }; }
+    return { id, title, state: answer.state, text: answer.text, places: namesPlaces ? answer.places ?? [] : [], ...(page === undefined ? {} : { page }) };
+  });
+}
+
+/** The AIs of companies that have a key on this computer, and ChatGPT when this person signed in to it. Null while AMC cannot read its key store. */
+export async function connectedAis(workspace: string, principal: string | null, env: NodeJS.ProcessEnv = process.env): Promise<readonly string[] | null> {
+  try {
+    const store = new LocalCredentialsService({ env, projectDir: null, includeDotenv: false, watch: false });
+    try {
+      const has = (ref: string | null): boolean => ref !== null && store.describe(credentialRef(ref)).configured === true;
+      return [...STUDIO_KEY_PROVIDERS.filter(id => has(defaultCredentialRefFor(id, undefined))), ...(principal !== null && has(`AMC_CHATGPT_SIGN_IN_${ownerKey(workspace, principal).slice(0, 32)}`) ? ["chatgpt"] : [])];
+    } finally { await store.close(); }
+  } catch { return null; }
+}

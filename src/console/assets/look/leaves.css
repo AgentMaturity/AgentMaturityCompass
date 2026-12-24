@@ -1,0 +1,9 @@
+/* The page What leaves this computer. Its rows are those of the settings page (parts/rows.css). */
+[data-page=leaves] .block { margin-top: 52px; }
+[data-page=leaves] .block > h2 + p { margin-top: 8px; }
+[data-page=leaves] .block > p + p { margin-top: 14px; }
+.l-state { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: flex-end; }
+.l-state strong { font-weight: 600; color: var(--ink-2); }
+.l-state .open { color: var(--ink); }
+.l-state .unknown { color: var(--stop); }
+#went .table-wrap, #went .card { margin-top: 18px; }
