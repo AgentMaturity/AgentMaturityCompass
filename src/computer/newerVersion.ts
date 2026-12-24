@@ -1,8 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { join, sep } from "node:path";
+import { getMode } from "../mode/mode.js";
 import { isEgressRefusal, residencyFetch } from "../residency/checkEgress.js";
 import { StepRefusal } from "../studio/localOwner.js";
+import { agentMarker } from "../vault/operatorContext.js";
 import { amcVersion } from "../version.js";
 
 /**
@@ -69,6 +71,7 @@ export function howToGet(folder = packageFolder(), windows = process.platform ==
 
 /** `ask` stands in for the one request in a trial. */
 export async function newerVersion(workspace: string, ask: (workspace: string) => Promise<string> = newestRelease, here = amcVersion): Promise<NewerVersion> {
+  if (agentMarker() !== null || getMode(workspace) === "agent") throw new StepRefusal(403, "AGENT_PROCESS", "Only a person can let AMC look for a newer version. Type amc update in your own terminal.");
   const newest = await ask(workspace);
   return { here, newest, newer: isNewer(newest, here), get: howToGet() };
 }
