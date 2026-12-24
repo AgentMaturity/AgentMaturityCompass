@@ -61,6 +61,7 @@ import { handleDomainProofRoute } from './domainProofRouter.js';
 import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
+import { handleFenceRoute } from './fenceRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
 import { handleExampleRoute } from '../studio/exampleRuns.js';
@@ -207,6 +208,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleSettingsRoute
+  },
+  {
+    id: 'fence',
+    description: 'A try of the fence around commands, with three fixed commands (docs/SANDBOX.md)',
+    prefixes: ['/api/v1/fence'],
+    methods: ['POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleFenceRoute
   },
   {
     id: 'clinic-example', description: 'Private North Clinic example with a real stop and decision',

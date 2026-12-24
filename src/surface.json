@@ -1377,6 +1377,7 @@
       "rules propose",
       "sandbox",
       "sandbox run",
+      "sandbox try",
       "scan",
       "scan model-scan",
       "scim",

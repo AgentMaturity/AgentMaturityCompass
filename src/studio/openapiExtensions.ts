@@ -1,6 +1,7 @@
 import { a4Endpoints, a4Schemas } from "./a4Openapi.js";
 import { bringOperations } from "./bringOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
+import { fenceOperations } from "./fenceOpenapi.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
 import { projectTraceEndpoints, projectTraceSchemas } from "./projectTraceOpenapi.js";
@@ -18,6 +19,7 @@ export function studioExtensionPaths() {
     ...aboutYouOperations(),
     ...settingsOperations(),
     ...keptSettingsOperations(),
+    ...fenceOperations(),
   };
 }
 

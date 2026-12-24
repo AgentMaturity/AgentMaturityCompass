@@ -420,6 +420,7 @@ function staticAssets() {
     assetPath("assets/preferences/never.js"),
     assetPath("assets/preferences/parts.js"),
     assetPath("assets/preferences/parts/copies.js"),
+    assetPath("assets/preferences/parts/fence.js"),
     assetPath("assets/preferences/parts/here.js"),
     assetPath("assets/preferences/parts/note.js"),
     assetPath("assets/preferences/parts/places.js"),
