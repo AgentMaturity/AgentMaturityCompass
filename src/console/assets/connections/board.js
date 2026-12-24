@@ -71,7 +71,7 @@ function inventory({mcp,passes,now,pro}, prepared) {
       [row.id,row.scope,row.state === "changed" ? "Changed since review" : row.state === "reviewed" ? "Reviewed" : "Waiting for review",row.tools.join(", ") || "None"]))
       : html`<p>No saved program found.</p>`}
     ${mcp.problems.map(row=>html`<p>AMC could not read ${row.id || "a program"} in ${row.scope}.</p>`)}</section>`}
-    ${passes === null ? html`<p>AMC could not check the passes.</p>` : passes && html`<section class="block"><h2>Passes for programs</h2>
+    ${passes === null ? html`<p>AMC could not check the passes.</p>` : passes && html`<section class="block"><h2>Passes for agents</h2>
       ${!passes.complete && html`<p>AMC cannot list every older pass.</p>`}${passes.warning && html`<p>${passes.warning}</p>`}
       ${table(["Agent","What it covers","End","Pass"],passes.leases.map(row=>[row.agentId,row.scopes.join(", "),
         row.revoked ? "Taken back" : when(row.expiresTs,now),row.leaseId]))}</section>`}`;
