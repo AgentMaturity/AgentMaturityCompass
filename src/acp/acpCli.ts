@@ -65,11 +65,12 @@ export function registerAcpCommands(program: Command): void {
     .option("--input-bytes <n>", "Longest line the client may send (262144 to 12582912, default 262144); a picture grows by a third on its way as text")
     .option("--context-window <tokens>", "Override the reviewed model context window for automatic compaction")
     .option("--compact-threshold <fraction>", "Use ratio trigger instead of the catalog token reserve (0.5-0.95)")
+    .option("--keep-recent-steps <n>", "Newest steps that automatic compaction leaves word for word (1-1024, default 2)")
     .option("--no-auto-summary", "Prune old tool output only; never run a model-written summary step")
     .option("--no-auto-compact", "Turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--agent-id <id>", "Agent identity recorded in the ledger", "default")
     .option("--system-prompt <text>", "System prompt for each session", "You are a careful assistant.")
-    .action((opts: Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "maxSteps" | "contextWindow" | "compactThreshold" | "autoSummary" | "autoCompact"> & {
+    .action((opts: Pick<RunOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "maxSteps" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact"> & {
       provider: string;
       model?: string;
       baseUrl?: string;

@@ -34,7 +34,7 @@ export function chatProgram({ task: d, environment, systemPrompt, unconfinedShel
     ...taskApprovalOptions(setup.workspace, d),
     ...usual, ...(stop ? { stop } : {}),
     // A reviewed example and work without a person refuse these options.
-    ...(d.trial || d.detached ? { contextWindow: undefined, compactThreshold: undefined, autoCompact: undefined, stop: undefined } : {}),
+    ...(d.trial || d.detached ? { contextWindow: undefined, compactThreshold: undefined, keepRecentSteps: undefined, autoCompact: undefined, stop: undefined } : {}),
     ...(d.tools === "web" || d.trial || d.detached || isPersonOnlyProvider(d.provider) ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
     ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
     ...(d.toolNames ? { toolNames: d.toolNames } : {}),

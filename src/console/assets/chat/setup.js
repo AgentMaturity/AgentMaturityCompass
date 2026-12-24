@@ -97,8 +97,6 @@ function permissions({ scope, limits, shell }, folder, task) {
 export function folderOptions({ can, task, settings = {}, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
-  const number = (key, label) => html`<label>${label}<input type="number" id="c-${key}" name="${key}"
-    min="1" max="${limits[key]}" step="1" placeholder="AMC chooses" value="${settings[key] ?? ""}"></label>`;
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
     ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task)}
     <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
@@ -111,8 +109,7 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
       ${settings.detached && html` checked`}${files.length > 0 && html` disabled`}> Keep working after I leave</label>
       <p>Use made-up text only. Leave AMC running. It saves the request, waits for permission and closes when done.
       After a break it may ask the AI for a summary. Each request can cost money.</p>`}</div>
-    ${!task && html`<div class="pro">${ai?.provider !== "chatgpt" && number("maxTokens", "Maximum output tokens")}
-      <button class="btn" type="submit">Use these settings</button></div>`}
+    ${!task && (folder || !web && can.detachedAvailable) && html`<div class="pro"><button class="btn" type="submit">Use these settings</button></div>`}
     <div class="pro">${folder && html`<p>${scope.message} ${can.shell?.reason}</p>`}
     <details><summary>Permissions and limits</summary><p>${can.boundary}</p>
       ${web ? "The web." : !folder ? "Only this chat." : task && task.toolsDigest !== scope.digest ? "Permissions changed. Start a new chat to use the new permissions."
@@ -227,7 +224,7 @@ export const setupActs = {
   settings(_, form, api) {
     if (api.state.chat || !api.state.folder && !api.state.work) return;
     const data = new FormData(form), checkIds = data.getAll("check");
-    const settings = Object.fromEntries(["maxTokens"].filter(k => data.get(k)).map(k => [k, Number(data.get(k))]));
+    const settings = {};
     if (checkIds.length) settings.validation = { configSha256: form.dataset.config, checkIds };
     if (data.has("detached")) settings.detached = true;
     api.shut();

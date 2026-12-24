@@ -69,7 +69,7 @@ function readBounded(path: string, size: number): Buffer {
  * extensions, presets and validation are never restored either.
  */
 const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget",
-  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold"] as const;
+  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold", "keepRecentSteps"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
 export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; /** The `--stop` conditions, with a space between them. */ readonly stop?: string };
 

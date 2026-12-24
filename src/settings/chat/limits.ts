@@ -1,5 +1,7 @@
 /** What the settings about long chats do to the program that runs a chat. */
 import { createModelMetadataSnapshot } from "../../llm/modelCatalog.js";
+import { TURN_GUARD_DEFAULTS } from "../../agent/turnGuards.js";
+import { hasOwnLength } from "../../llm/chatOutputLimit.js";
 import type { ChatAi, ChatOptions } from "./option.js";
 
 const FORMS = ["openai-chat-completions", "openai-responses", "deepseek-chat-completions", "anthropic-messages", "gemini-generate-content"];
@@ -19,8 +21,12 @@ const NO_PRICE = { values: [], known: [], why: "AMC does not know what this AI c
 export const LONG_CHATS: ChatOptions = {
   "chat.stop-usd": { takes: ai => knowsPrice(ai) ? undefined : NO_PRICE, program: (_, dollars) => dollars === null ? {} : { stop: [`max-cost-usd:${dollars}`] } },
   "chat.stop-tokens": { program: (_, tokens) => tokens === null ? {} : { stop: [`max-tokens:${tokens}`] } },
+  // The length is a number of the chat itself, beside its steps (nativeTaskService.ts), and no option of its program.
+  "chat.max-tokens": { takes: ({ provider }) => hasOwnLength(provider) ? { values: [], known: [], why: "The length of an answer is fixed for this AI." } : undefined, program: () => ({}) },
+  "rules.repeats": { program: (_, times) => times === null || times === TURN_GUARD_DEFAULTS.repeatedCalls ? {} : { stop: [`repeated-calls:${times}`] } },
+  "rules.refusals": { program: (_, times) => times === null || times === TURN_GUARD_DEFAULTS.denials ? {} : { stop: [`denials:${times}`] } },
   "chat.shorten": {
-    program: (_, when) => ({ early: { compactThreshold: 0.6 }, late: { compactThreshold: 0.92 }, never: { autoCompact: false }, normal: {} })[when]
+    program: (_, when) => ({ early: { compactThreshold: 0.6 }, late: { compactThreshold: 0.92, keepRecentSteps: 6 }, never: { autoCompact: false }, normal: {} })[when]
   },
   "ai.memory-size": {
     // The record of a chat names its own AI only.

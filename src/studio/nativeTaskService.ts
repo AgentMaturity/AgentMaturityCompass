@@ -538,7 +538,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
-          maxSteps: input.maxSteps ?? chosenSteps(chosen.settings) ?? (actor.pageChat ? LIMITS.steps : CAREFUL_STEPS), maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null),
+          maxSteps: input.maxSteps ?? chosenSteps(chosen.settings) ?? (actor.pageChat ? LIMITS.steps : CAREFUL_STEPS), maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null, { length: chosen.settings?.["chat.max-tokens"] }),
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
           submissions: [{ clientRequestId: input.clientRequestId, bodyHash, revision: 1 }] };
         if (input.detached) supervisor.accept(actor.principalId, input, source);

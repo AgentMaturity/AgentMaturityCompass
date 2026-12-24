@@ -86,6 +86,7 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly maxSteps?: string;
   readonly contextWindow?: string;
   readonly compactThreshold?: string;
+  readonly keepRecentSteps?: string;
   readonly autoSummary?: boolean;
   readonly autoCompact?: boolean;
   /** `--stop`: limits over the whole session, as `agent-loop run` takes them. */
@@ -414,6 +415,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
       ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
       ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
+      ...(options.keepRecentSteps === undefined ? [] : ["--keep-recent-steps", options.keepRecentSteps]),
       ...(options.autoSummary === false ? ["--no-auto-summary"] : []), ...(options.autoCompact === false ? ["--no-auto-compact"] : []),
       ...(stop ?? []).flatMap(condition => ["--stop", condition]),
       ...(approvalClass === undefined ? [] : ["--approve-tools", approvalClass, "--approve-risk", approvalRisk]),
@@ -426,7 +428,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
       effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
       maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
-      contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
+      contextWindow: options.contextWindow, keepRecentSteps: options.keepRecentSteps, compactThreshold: options.compactThreshold,
       autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: options.stop?.length ? options.stop.join(" ") : undefined
     }).filter(([, value]) => value !== undefined)) as ChatSettings;
     const resumeCommand = (id: string, full = false) => renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat",

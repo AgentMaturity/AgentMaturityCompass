@@ -90,7 +90,7 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   /** Reasoning controls, provider-honest (src/llm/reasoningParams.ts): refused for a provider that has no decoded reasoning wire. */
   readonly thinking?: "enabled" | "disabled";
   readonly reasoningEffort?: string;
-  readonly thinkingBudget?: number; /** When the older part of a long chat gets a short form: see the same options of `amc acp`. */ readonly contextWindow?: number; readonly compactThreshold?: number; readonly autoCompact?: boolean;
+  readonly thinkingBudget?: number; /** When the older part of a long chat gets a short form: see the same options of `amc acp`. */ readonly contextWindow?: number; readonly compactThreshold?: number; readonly keepRecentSteps?: number; readonly autoCompact?: boolean;
   readonly cacheRetention?: "short" | "long";
   readonly maxRetries?: number;
   readonly retryMaxDelayMs?: number;
@@ -266,7 +266,7 @@ export class AMCNativeClient {
       ["--credentials-home", options.credentialsHome], ["--credentials-file", options.credentialsFile], ["--credentials-mode", options.credentialsMode],
       ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
       ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelayMs], ["--retry-max-provider-delay", options.retryMaxProviderDelayMs ?? options.retryMaxDelayMs ?? 10_000],
-      ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps], ["--input-bytes", options.inputBytes], ["--context-window", options.contextWindow], ["--compact-threshold", options.compactThreshold]] as const) {
+      ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps], ["--input-bytes", options.inputBytes], ["--context-window", options.contextWindow], ["--compact-threshold", options.compactThreshold], ["--keep-recent-steps", options.keepRecentSteps]] as const) {
       if (value !== undefined) args.push(flag, String(value));
     }
     if (options.toolNames !== undefined) {
