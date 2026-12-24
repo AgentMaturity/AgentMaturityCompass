@@ -22,6 +22,8 @@ export interface ChatDisplay {
   busy(label: string): void;
   /** Remove the spinner line, if shown. */
   clear(): void;
+  /** While a person answers a question, keep what the child says and show it afterwards: the AI goes on beside a question about a command in the background. */
+  hold(on: boolean): void;
   /** Start a new turn: forget the last turn's live text and context reading. */
   beginTurn(): void;
   /** The live reply text streamed in this turn, unrendered. */
@@ -112,6 +114,7 @@ export function createChatDisplay(options: {
   let label = "";
   let started = 0;
   let frame = 0;
+  let held: string | null = null;
   const draw = () => { options.write(`\r\x1b[K${chalk.cyan(SPINNER[frame++ % SPINNER.length])} ${label} ${chalk.dim(`· ${Math.floor((Date.now() - started) / 1000)}s · Ctrl-C cancels`)}`); };
   const clear = () => {
     if (timer === null) return;
@@ -173,9 +176,18 @@ export function createChatDisplay(options: {
     live += reply; current.markdown.feed(reply);
   };
 
+  const child = (text: string) => { if (held !== null) held += text; else if (region === null) outside(text); else inside(text); };
+  const hold = (on: boolean) => {
+    if (on) { clear(); held ??= ""; return; }
+    const kept = held ?? "";
+    held = null;
+    if (kept !== "") child(kept);
+  };
+
   return {
-    child: text => { if (region === null) outside(text); else inside(text); },
+    child, hold,
     end: () => {
+      hold(false);
       if (region !== null) { const current = region; region = null; live += current.tail; current.markdown.feed(current.tail); current.markdown.flush(); }
       if (line !== "") { const rest = line; line = ""; onLine(rest); }
       clear();

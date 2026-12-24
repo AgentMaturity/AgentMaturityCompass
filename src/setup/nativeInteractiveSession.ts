@@ -194,11 +194,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         signal?.removeEventListener("abort", aborted);
         if (pendingAnswer === finish) pendingAnswer = null;
         controller.abort();
+        chatDisplay.hold(false);
         resolveAnswer(answer);
       };
       const aborted = () => finish(null);
       pendingAnswer = finish;
-      chatDisplay.clear();
+      chatDisplay.hold(true);
       signal?.addEventListener("abort", aborted, { once: true });
       try { terminal.question(prompt, { signal: controller.signal }, finish); }
       catch { finish(null); }
