@@ -26,7 +26,8 @@ export function unnote(id) {
   if (others.length < all.length) keep(others);
 }
 
-/** One reading for each agent. A chat of a helper program is read by itself: AMC ends its answer when no page follows it. */
+/** One reading for each agent. A chat of a helper program is read by itself: AMC ends its answer when no page follows it.
+ *  One that cannot be read now counts as still running, so that it does not stand in the way of the others. */
 async function tasksOf(agent, ids) {
   const native = ids.some((id) => !id.startsWith(HELPER))
     ? (await apiNativeRequest(`/api/v1/native-tasks?agentId=${encodeURIComponent(agent)}`)).tasks : [];
@@ -35,8 +36,7 @@ async function tasksOf(agent, ids) {
       const { task } = await apiNativeRequest(`/api/v1/program-chats/${encodeURIComponent(id.slice(HELPER.length))}?cursor=99999`);
       return { ...task, taskId: id };
     } catch (error) {
-      if (error?.status === 404) return null;
-      throw error;
+      return [403, 404].includes(error?.status) ? null : { taskId: id, state: "running" };
     }
   }));
   return [...native, ...helpers.filter(Boolean)];
