@@ -166,7 +166,8 @@ export function gateToolCallsOnApproval(
       const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, intent,
         where: execution.background === undefined ? `from inside the program of call ${execution.rootCallId}`
           : `in the background, for up to ${Math.ceil(execution.background.timeoutMs / 60_000)} minutes`, signal: execution.signal,
-        legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments } });
+        legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments,
+          ...(execution.background === undefined ? {} : { backgroundMs: execution.background.timeoutMs }) } });
       return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } : null;
     }
   });
