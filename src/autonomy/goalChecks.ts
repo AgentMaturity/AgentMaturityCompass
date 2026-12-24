@@ -24,7 +24,7 @@ const DIGEST_OUTPUT_BYTES = 4096;
 const ISO_TIMESTAMP = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g;
 /** A number directly followed by a time unit (a duration); bare numbers such as failure counts are kept. */
 const DURATION = /\d+(?:\.\d+)?\s?(?:seconds|secs|sec|min|ms|s|m)\b/g;
-const SAME_FAILURE_REASON = "the failing checks, their exit codes, timed-out flags and the last 4096 bytes of each one's normalised output were equal three rounds running";
+export const SAME_FAILURE_REASON = "the failing checks, their exit codes, timed-out flags and the last 4096 bytes of each one's normalised output were equal three rounds running";
 
 type CheckSession = Pick<SessionService, "workspace" | "readEvents" | "recordProjectedEvidence" | "startTurn" | "endTurn" | "sealTurn">;
 interface CheckRun { readonly session: CheckSession; readonly tools: Pick<AgentToolSeam, "execute">; readonly signal: AbortSignal; readonly abandonGraceMs: number }
@@ -56,7 +56,7 @@ export function handsOffPathProblem(workspace: string, path: string): string | n
 }
 
 /** Per path: the sha256 of a regular file, "missing", or "not-a-regular-file" (a symlink is never followed). */
-function snapshotHandsOff(workspace: string, paths: readonly string[]): ReadonlyMap<string, string> {
+export function snapshotHandsOff(workspace: string, paths: readonly string[]): ReadonlyMap<string, string> {
   return new Map(paths.map(path => {
     try {
       return [path, readContainedStream(workspace, path, fd => hashDescriptor(fd)) ?? "missing"];
@@ -107,6 +107,8 @@ interface GoalCheckOptions {
   readonly validation?: NativeValidationPlan;
   readonly verifyOnStop?: false;
   readonly handsOff?: readonly string[];
+  /** Hands-off files that a person took as they are now, each with its fingerprint at the start of an earlier goal. */
+  readonly handsOffTaken?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
   readonly abandonGraceMs?: number;
 }
@@ -123,6 +125,8 @@ export function goalRoundChecks(options: GoalCheckOptions): { readonly afterRoun
     abandonGraceMs: options.abandonGraceMs ?? DEFAULT_AGENT_LOOP_CONFIG.toolAbandonGraceMs };
   const before = snapshotHandsOff(options.workspace, handsOff);
   if (handsOff.length > 0) record(run.session, { phase: "hands-off-snapshot", paths: Object.fromEntries(before) });
+  const taken = Object.entries(options.handsOffTaken ?? {});
+  if (taken.length > 0) record(run.session, { phase: "hands-off-taken", paths: Object.fromEntries(taken.map(([path, earlier]) => [path, { earlier, now: before.get(path) }])) });
   const digests: string[] = [];
   const handsOffChange = (round: number): RoundCheckResult | null => {
     const now = snapshotHandsOff(options.workspace, handsOff);

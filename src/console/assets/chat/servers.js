@@ -35,7 +35,8 @@ export async function readServers(me) {
 const chosen = ({ served, servers }) => (served ?? []).filter(({ id, on }) => (servers ? servers.includes(id) : on));
 
 /** Why the chosen programs stay out of a chat, or "". */
-const hindered = ({ can, ai, web, settings, tune }) => (isPrivate({ tune }) ? "Tool programs stay out of a private chat, because AMC keeps the record of their work."
+const hindered = ({ can, ai, web, settings, tune, setup }) => (setup && (setup.tools !== "workspace" || setup.toolNames) ? `The set-up “${setup.name}” has its own tools, so tool programs stay out.`
+  : isPrivate({ tune }) ? "Tool programs stay out of a private chat, because AMC keeps the record of their work."
   : web ? "Tool programs stay out of a chat that searches the web."
   : settings?.detached ? "Tool programs stay out of work that goes on after you leave."
     : ai && offerOf(can, ai)?.tools === false ? `${nameOf(ai)} cannot use tool programs, so they stay out.`

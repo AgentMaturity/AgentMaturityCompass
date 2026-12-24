@@ -260,6 +260,8 @@ export type ApprovalRecord =
       readonly actionClass?: string | null;
       /** HP-14: how the call's arguments were coerced before the question (field and types, never values). */
       readonly argumentCoercions?: readonly { readonly field: string; readonly from: string; readonly to: string }[];
+      /** Neither this chat's way of asking nor a rule wants a person for each such step, so a yes may cover it for the chat. */
+      readonly mayStand?: true;
     }
   | {
       readonly phase: "answer";

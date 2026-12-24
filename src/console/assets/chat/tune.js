@@ -10,7 +10,8 @@ import { now } from "./flow.js";
 import { menu } from "./menus.js";
 import { withoutPrivate } from "./private.js";
 import { canMove } from "./server.js";
-import { programs, readServers, switched } from "./servers.js";
+import { onlyPrograms, programs, readServers, switched } from "./servers.js";
+import { looser } from "./setups.js";
 import { withWork } from "./setup.js";
 import { wordsOnly } from "./turns.js";
 
@@ -30,9 +31,9 @@ async function rowsFor(ai, tools) {
 }
 
 /** What goes out with a new chat: the choices for this chat, over the usual ones that only this browser keeps. */
-export async function chosenFor({ tune = {}, web, folder, mcp }, ai) {
+export async function chosenFor({ tune = {}, web, folder, mcp, setup }, ai) {
   if (!withoutAccount() || !keptHere()) return tune;
-  const usual = (await rowsFor(ai, toolsOf({ web, folder, mcp }))).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
+  const usual = (await rowsFor(ai, toolsOf({ web, folder, mcp }))).filter(({ from, id }) => from === "you" && !(id in (setup?.settings ?? {}))).map(({ id, value }) => [id, value]);
   return { ...Object.fromEntries(usual), ...tune };
 }
 
@@ -50,7 +51,7 @@ export async function fitTo(api, ai) {
   const lost = rows.filter(({ id, offered, control }) => id in tune && offered && tune[id] !== control.default && !offered.includes(tune[id]));
   if (!lost.length || api.state.tune !== tune) return;
   api.draw({ tune: Object.fromEntries(Object.entries(tune).filter(([id]) => !lost.some((one) => one.id === id))) });
-  api.toast(`${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
+  api.toast(lost[0].control.kind === "switch" ? lost[0].note : `${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
 }
 
 const isFixed = ({ from }) => from === "organisation" || from === "ai";
@@ -87,7 +88,7 @@ function content(view, rows) {
   if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>${programs(view)}
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
   return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>${programs(view)}
-    <div class="c-tuned"><p>${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
+    <div class="c-tuned"><p>${view.setup && `This chat starts with the set-up “${view.setup.name}”. `}${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}<a href="./settings#chat">All settings</a></div>`;
 }
 
@@ -95,9 +96,13 @@ let open = []; // the rows of the open box
 async function tune(from, button, api) {
   if (!api.state.ai) return api.toast("Choose an AI first.");
   if (!api.state.chat) api.set({ served: await readServers(api.me) }); // somebody may have added one in another tab
-  const { ai, task, ...view } = now(api.state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
+  const { ai, task, settings, ...view } = now(api.state);
+  // Helpers belong to a folder. Work in the background goes on without the person, and helpers are not part of it.
+  const helped = !settings?.detached && (task ? !onlyPrograms(task) : Boolean(view.folder));
+  const rows = (await rowsFor(ai, toolsOf(view))).filter(({ group }) => helped || group !== "helpers"), has = task && await carried(task, ai);
   // The record of every chat names its steps, also when nobody chose them.
-  open = has ? rows.map((one) => recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows;
+  const signed = api.state.setup?.settings ?? {};
+  open = has ? rows.map((one) => recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows.map((one) => one.id in signed && !isFixed(one) ? { ...one, value: signed[one.id], from: "default", note: "" } : one);
   menu(api, document.querySelector(".c-tools [data-act=tune]") ?? button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
   if (from === "programs") document.getElementById("c-programs")?.scrollIntoView();
   document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {
@@ -112,6 +117,11 @@ async function tune(from, button, api) {
 /** `value` undefined: as usual again. The box stays open, so a person can change several things. */
 function use(api, id, value) {
   const { [id]: _, ...others } = api.state.tune ?? {}, one = open.find((row) => row.id === id);
+  const signed = api.state.setup?.settings?.[id];
+  if (value !== undefined && signed !== undefined && looser(id, signed, value ?? one.control.default)) {
+    fill(document.getElementById("c-tune"), content(now(api.state), open));
+    return api.toast(`This set-up has “${valueWords({ ...one, value: signed })}” for “${one.title}”. A chat can be stricter than its set-up, not looser.`);
+  }
   // null is an empty field: what AMC came with, also when the person usually has something else.
   api.draw({ tune: value === undefined ? others : { ...others, [id]: value ?? one.control.default } });
   const box = document.getElementById("c-tune");

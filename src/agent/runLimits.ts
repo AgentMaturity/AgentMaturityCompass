@@ -16,14 +16,17 @@
  * steps THIS driver ran, plus the tokens a RESUMED session's earlier steps
  * reported (seeded by the caller from `sessionTokenCounts`; a fork starts at
  * zero, its parent's counts recorded beside it). `timeout-ms:N` is wall clock
- * from the driver's construction. In-process delegated children run under their
- * own driver and are not counted; a run that needs a child bound uses
- * `--delegate-stop`.
+ * from the driver's construction. In-process delegated children share one count of
+ * tokens and dollars with their run ({@link LimitFamily}): what they use counts, and
+ * a limit that one of them reaches ends them all. Turns and minutes of a child are
+ * bounded by `--delegate-stop`.
  *
  * FAIL CLOSED ON UNMEASURED USAGE. Under `max-tokens`, a step whose provider
  * reported no usage is a step the bound cannot see. The run stops there with
  * condition `max-tokens` and `unmeasured: true`, rather than counting the step
- * as zero and letting an unmeasured route run past its budget.
+ * as zero and letting an unmeasured route run past its budget. Such a stop ends only
+ * the run or the child whose request it was, so a child that a person or its clock
+ * cuts off leaves the others at work, with at most that one request uncounted.
  *
  * Separate from `parseSubagentStopConditions` on purpose: that parser's output
  * is signed into delegation packets children enforce, and widening it would sign
@@ -128,6 +131,10 @@ export function describeRunLimit(breach: RunLimitBreach): string {
   return `${condition}:${breach.bound}${breach.unmeasured === true ? unmeasured : ""}`;
 }
 
+/** The result of a goal, with the limit that ended it in the place of what the last round said. */
+export const limitNamed = <T extends { readonly stoppedBy: string; readonly reason: string }>({ breached }: LimitFamily, result: T): T =>
+  breached === null || result.stoppedBy !== "failed" ? result : { ...result, reason: `the limit ${describeRunLimit(breached)} was reached` };
+
 /** The part of a native cost projection (src/budgets/nativeCostProjection.ts) the cost limit reads. */
 export interface RunCostView {
   readonly status: "complete" | "partial" | "unavailable" | "invalid";
@@ -156,19 +163,31 @@ function totalTokensOf(usage: TokenUsage | null): number | null {
 
 const NO_COST: RunCostView = Object.freeze({ status: "unavailable", attributedSubtotalUsd: null, partialRequests: 0, unknownRequests: 0 });
 
+/** One count for a run and for the children that it sends out in this process: what they used, and the first limit that they reached together. `usd`: what children cost before this program began. */
+export interface LimitFamily { tokens: number; usd: number; breached: RunLimitBreach | null; readonly costs: Map<RunLimitTracker, RunCostView> }
+export const limitFamily = (): LimitFamily => ({ tokens: 0, usd: 0, breached: null, costs: new Map() });
+
+/** What a child gets of the limits of its run. The turns and the clock of the run are not the child's own. */
+export const childRunLimits = ({ maxTurns: _turns, deadlineMs: _clock, ...limits }: RunLimits, family: LimitFamily): { readonly limits: RunLimits; readonly family: LimitFamily } => ({ limits, family });
+
 /** The driver's bookkeeping for one run. Pure except for the clock it is told. */
 export class RunLimitTracker {
-  private tokens: number;
-  private breached: RunLimitBreach | null = null;
-
+  /** A request of this one that nobody could count. */
+  private own: RunLimitBreach | null = null;
   /** `cost` reads the session's cost projection; it is called only while a cost limit is set. */
-  constructor(private readonly limits: RunLimits, priorTokens = 0, priorUnmeasured = false, private readonly cost: () => RunCostView = () => NO_COST) {
-    this.tokens = priorTokens;
+  constructor(private readonly limits: RunLimits, priorTokens = 0, priorUnmeasured = false, private readonly cost: () => RunCostView = () => NO_COST,
+    private readonly family: LimitFamily = limitFamily()) {
+    this.tokens += priorTokens;
     // A history with steps that reported no usage is one the token bound cannot see: fail closed.
     if (priorUnmeasured && limits.maxTotalTokens !== undefined) {
       this.breached = { kind: "limit", condition: "max-tokens", bound: limits.maxTotalTokens, unmeasured: true };
     }
   }
+
+  private get tokens(): number { return this.family.tokens; }
+  private set tokens(tokens: number) { this.family.tokens = tokens; }
+  private get breached(): RunLimitBreach | null { return this.own ?? this.family.breached; }
+  private set breached(breach: RunLimitBreach | null) { if (breach?.unmeasured) this.own = breach; else this.family.breached = breach; }
 
   /** The first breach recorded, if any: once breached, no further turn opens. */
   get breach(): RunLimitBreach | null { return this.breached; }
@@ -182,11 +201,12 @@ export class RunLimitTracker {
    */
   recordCost(): RunLimitBreach | null {
     if (this.breached !== null || this.limits.maxCostUsd === undefined) return this.breached;
-    const view = this.cost();
-    const bound = this.limits.maxCostUsd;
+    // Each driver looks at its own session after each of its steps, so the last view of the others is their newest.
+    const bound = this.limits.maxCostUsd, view = this.cost();
+    this.family.costs.set(this, view);
     const seen = view.status === "complete" || (view.status === "unavailable" && view.partialRequests + view.unknownRequests === 0);
     if (!seen) this.breached = { kind: "limit", condition: "max-cost-usd", bound, unmeasured: true };
-    else if ((view.attributedSubtotalUsd ?? 0) > bound) this.breached = { kind: "limit", condition: "max-cost-usd", bound };
+    else if ([...this.family.costs.values()].reduce((sum, one) => sum + (one.attributedSubtotalUsd ?? 0), this.family.usd) > bound) this.breached = { kind: "limit", condition: "max-cost-usd", bound };
     return this.breached;
   }
 

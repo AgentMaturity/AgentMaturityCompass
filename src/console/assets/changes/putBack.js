@@ -27,7 +27,7 @@ export function putBackView({ answer, files, stays, otherSteps }) {
     ${files.length > 0 && html`<ul class="h-fates" role="list">${files.map(fate)}</ul>`}
     ${stays.length > 0 && html`<p><strong>${stays.length === 1 ? "This file stays" : "These files stay"}</strong></p>
       <ul class="h-fates" role="list">${stays.map(({ path, why }) => html`<li><strong><bdi>${path}</bdi></strong><span>${why}</span></li>`)}</ul>`}
-    ${otherSteps > 0 && html`<p>What a command or another program changed stays as it is.</p>`}
+    ${otherSteps > 0 && html`<p>What a command, a helper or another program changed stays as it is.</p>`}
     ${todo.length ? html`<p>What the AI wrote in ${todo.length === 1 ? "this file" : "these files"} is gone afterwards.</p>
       <form data-act="h-yes"><label for="h-word">Your password</label>
         <input id="h-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">

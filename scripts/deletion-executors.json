@@ -423,7 +423,7 @@
     {
       "siteId": "src/approvals/nativeApprovalLogin.ts:unlinkSync:ce2a9bd22c725241:1",
       "path": "src/approvals/nativeApprovalLogin.ts",
-      "line": 148,
+      "line": 177,
       "call": "unlinkSync",
       "source": "try { unlinkSync(tokenFile); } catch { rollbackFailed = true; }",
       "status": "blocked-pending",
@@ -643,7 +643,7 @@
     {
       "siteId": "src/autonomy/scheduleStore.ts:unlinkSync:2b9407c2488c4d44:1",
       "path": "src/autonomy/scheduleStore.ts",
-      "line": 152,
+      "line": 153,
       "call": "unlinkSync",
       "source": "finally { try { closeSync(fd); } finally { unlinkSync(scheduleLockPath(workspace)); } }",
       "status": "non-data-exempt",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2309,
+      "line": 2310,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -1262,7 +1262,7 @@
     {
       "siteId": "src/esign/esignPolicyAdmin.ts:removeContained:753ed56d081f5560:1",
       "path": "src/esign/esignPolicyAdmin.ts",
-      "line": 105,
+      "line": 118,
       "call": "removeContained",
       "source": "removeContained(workspace, ESIGN_POLICY_PATH);",
       "status": "blocked-pending",
@@ -1272,7 +1272,7 @@
     {
       "siteId": "src/esign/esignPolicyAdmin.ts:removeContained:d01eaa0c72273663:1",
       "path": "src/esign/esignPolicyAdmin.ts",
-      "line": 106,
+      "line": 119,
       "call": "removeContained",
       "source": "removeContained(workspace, ESIGN_POLICY_SIGNATURE_PATH);",
       "status": "blocked-pending",
@@ -1472,7 +1472,7 @@
     {
       "siteId": "src/fleet/registry.ts:rmSync:277b24bb66a872df:1",
       "path": "src/fleet/registry.ts",
-      "line": 450,
+      "line": 453,
       "call": "rmSync",
       "source": "rmSync(root, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2306,7 +2306,7 @@
     {
       "siteId": "src/sandbox/bwrapBackend.ts:rmSync:f311a1459737794d:1",
       "path": "src/sandbox/bwrapBackend.ts",
-      "line": 331,
+      "line": 333,
       "call": "rmSync",
       "source": "if (temporary) rmSync(temporary, { recursive: true, force: true });",
       "status": "blocked-pending",

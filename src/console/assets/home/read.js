@@ -204,6 +204,7 @@ export function watch(api, more, regular) {
     const keys = s.offline ? [...regular, ...more] : [...regular];
     if (s.page !== "score" && s.me.userId !== "local-demo" && Date.now() - (s.projectsAt || 0) >= 60000) keys.push("projects", "inbox", "options");
     if (s.me.userId !== "local-demo" && Date.now() - (s.inventoryAt || 0) >= 300000) keys.push("inventory", ...more.filter(key => ["runtime", "today", "usage", "reports", "tasks"].includes(key)));
+    if (s.runtime?.working > 0) keys.push("runtime"); // "works now" must not grow old
     void refresh(api, [...new Set(keys)]);
   };
   const flush = () => queueMicrotask(() => {

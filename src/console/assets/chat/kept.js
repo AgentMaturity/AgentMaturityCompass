@@ -1,5 +1,5 @@
 // What a person chose for a new chat, until its first question is out: the AI, the web, the folder, the tool programs, the limits and the choices
-// of "How the AI works". It stands beside the draft (bar.js) in this window only, so a reload loses nothing.
+// of "How the AI works", or the name of a whole set-up. It stands beside the draft (bar.js) in this window only, so a reload loses nothing.
 import { windowKey } from "./bar.js";
 import { same } from "./ais.js";
 import { usualWeb } from "./setup.js";
@@ -14,14 +14,14 @@ export const staying = ({ maxSteps, maxTokens, ...ofFolder } = {}, folder = null
   ({ ...(maxSteps && { maxSteps }), ...(maxTokens && { maxTokens }), ...(folder && ofFolder) });
 
 /** `usual`: the AI that a new chat takes by itself. It is not a choice, unless other choices were made for it. */
-export function keepChoices({ open, chat, can, ai, web, folder, settings, tune, servers }, usual) {
+export function keepChoices({ open, chat, can, ai, web, folder, settings, tune, servers, setup }, usual) {
   const id = key();
   if (!id || open !== "new" || chat || can?.demo || ai?.helperId) return;
   // web: null stands for "wanted, and this AI cannot search". It is a choice only when it is not what this person usually wants.
   const wanted = web !== false, choseWeb = !folder && wanted !== (usualWeb(can, ai) !== false);
   const kept = {
     ...(ai && (filled(tune) || !usual || !same(ai, usual)) && { ai }), ...(choseWeb && { web: wanted }), ...(folder && { folder }),
-    ...(filled(staying(settings)) && { settings: staying(settings) }), ...(filled(tune) && { tune }), ...(servers && { servers })
+    ...(filled(staying(settings)) && { settings: staying(settings) }), ...(filled(tune) && { tune }), ...(servers && { servers }), ...(setup && { setup: setup.name })
   };
   try {
     if (filled(kept)) sessionStorage.setItem(id, JSON.stringify(kept));

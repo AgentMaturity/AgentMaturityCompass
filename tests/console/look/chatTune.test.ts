@@ -9,6 +9,7 @@ import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 const HAIKU = { provider: "anthropic", model: "claude-haiku-5-5", name: "Claude Haiku 5.5", leaves: null, pictures: true };
 const DEEPSEEK = { provider: "deepseek", model: "deepseek-v4", name: "DeepSeek V4", leaves: null, pictures: false };
 const EFFORT = "How hard the AI thinks";
+const HELPERS = "May use helpers";
 const FOLDER = { tools: "workspace", toolsDigest: "f".repeat(64) } as const;
 
 const button = (page: Page) => page.getByRole("button", { name: "How the AI works in this chat" });
@@ -37,7 +38,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   test("the box shows what the chosen AI takes, and says why something is missing", () => withChat(browser, async ({ page, trouble }) => {
     await openBox(page);
-    expect(await box(page).getByRole("heading").allInnerTexts()).toEqual(["How Claude works here", EFFORT, "Steps for one answer", "Tool programs"]);
+    expect(await box(page).getByRole("heading").allInnerTexts()).toEqual(["How Claude works here", EFFORT, "Steps for one answer", HELPERS, "Tool programs"]);
     expect(await box(page).getByRole("group", { name: EFFORT }).getByRole("button").allInnerTexts()).toEqual(["The AI decides", "No thinking"]);
     expect([await pressed(page), await box(page).getByText("A change counts for this chat.").count()]).toEqual(["The AI decides", 1]);
     expect(await box(page).getByRole("link", { name: "All settings" }).getAttribute("href")).toBe("./settings#chat");
@@ -138,6 +139,54 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
       }, { chats, at: "?chat=new" });
     });
   }
+
+  test("helpers: the switch stands still without a folder, works with one, and the choice goes out with the question", () => {
+    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) }), helpers = (page: Page) => box(page).getByRole("switch", { name: HELPERS });
+    const why = "Helpers read the files of a folder. Start a chat with a folder first.";
+    return withChat(browser, async ({ page, trouble }) => {
+      await openBox(page);
+      expect([await helpers(page).getAttribute("aria-checked"), await helpers(page).isDisabled(), await box(page).getByText(why).count()]).toEqual(["false", true, 1]);
+      await shut(page);
+      await pick(page, /^What it may use/, /^A folder/);
+      await openBox(page);
+      await box(page).getByText("Each one asks the AI by itself, and that costs extra.").waitFor();
+      expect(await box(page).getByText(why).count()).toBe(0);
+      await helpers(page).focus();
+      await page.keyboard.press("Space");
+      await expect.poll(() => page.locator("#live").textContent()).toBe(`${HELPERS}: On.`);
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("set-chat-helpers");
+      await picture(page, "helpers-1440-dark");
+      for (const measure of [cutOff, outOfReach, tooSmall, faint]) expect(await measure(page)).toEqual([]);
+      await shut(page);
+      await page.getByRole("button", { name: /^What it may use/ }).click();
+      await box(page).getByText("Send out helpers that read").waitFor();
+      await shut(page);
+      await ask(page, "What do these files say?");
+      await answered(page);
+      expect(chats.sent[0]!.body).toMatchObject({ ...FOLDER, settings: { "chat.helpers": true } });
+      expect(trouble).toEqual([]);
+    }, { chats, at: "?chat=new" });
+  });
+
+  test("helpers: a folder without them says why, and a choice that lost its folder goes with the reason", () => {
+    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) }), helpers = (page: Page) => box(page).getByRole("switch", { name: HELPERS });
+    return withChat(browser, async ({ page }) => {
+      await pick(page, /^What it may use/, /^A folder/);
+      await openBox(page);
+      await helpers(page).click();
+      expect(await marked(page)).toBe(1);
+      await shut(page);
+      await pick(page, /^What it may use/, /^Only this chat/);
+      await page.locator("#toast").getByText("Helpers read the files of a folder. Start a chat with a folder first.").waitFor();
+      expect(await marked(page)).toBe(0);
+      chats.settings.noHelpers = "The reason of this folder.";
+      await page.reload();
+      await pick(page, /^What it may use/, /^A folder/);
+      await openBox(page);
+      expect(await helpers(page).isDisabled()).toBe(true);
+      await box(page).getByText("The reason of this folder.").waitFor();
+    }, { chats, at: "?chat=new" });
+  });
 
   /* ---- a chat that runs already ---- */
 

@@ -4,7 +4,10 @@ import { btn, cmd, seg } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
 import { seal } from "../look/parts/seal.js";
 import { demo, stamp } from "../home/facts.js";
+import { allowedSteps } from "../chat/allowed.js";
 import { plainCode } from "../plainError.js";
+import { answersPart, ideasPart } from "./earlier.js";
+import { severalButton, severalView } from "./several.js";
 import { closed, queue, safeId, vote, when } from "./facts.js";
 
 const tabs = [["you", "For you"], ["asked", "You asked"], ["decided", "Decided"]];
@@ -83,7 +86,7 @@ function forYou(q, s) {
   if (!q.all.length && !q.notes.length && !q.stopped) return example(false);
   return html`${q.stopped && html`<div class="pane d-pad"><p>Agents are stopped. Their requests can still expire.</p>
     ${btn("See what stopped", { to: "./stop-all" })}</div>`}
-    ${q.mine.length > 0 && html`${!q.group && html`<ol class="d-line">${q.mine.slice(0, 3).map((item, i) => paper(item, i, s.preview))}</ol>`}
+    ${s.several ? severalView(s) : q.mine.length > 0 && html`${severalButton(q)}${!q.group && html`<ol class="d-line">${q.mine.slice(0, 3).map((item, i) => paper(item, i, s.preview))}</ol>`}
       ${rows(q.group ? q.mine : q.mine.slice(3), s)}
       <div class="pro">${table(["Request", "Who can answer", "Ends"], q.mine.map(item =>
         [html`<a href="${item.to}">${item.title}</a> ${aiRequest(item) ? "" : item.toolName || ""}`, item.people, item.left]))}</div>`}
@@ -103,10 +106,12 @@ export function listView(s) {
     ${s.error && html`<p role="alert">${s.error} This list is from ${stamp(s.now)}. ${btn("Refresh", { act: "reload" })}</p>`}
     ${q.notes.map(note => html`<p class="small">${note}</p>`)}
     ${q.last > 0 && html`<p data-range>Requests ${q.range}</p>`}
+    ${s.tab === "you" && allowedSteps(s.allowed)}
     ${s.tab === "you" ? forYou(q, s) : q.all.length ? rows(q.all, s) : html`<p>No entries to show here.</p>`}
     ${q.last > 0 && html`<div role="group" class="actions" aria-label="Request groups">
       ${q.group > 0 && btn("Previous group", { act: "group", val: q.group - 1 })}
       ${q.group < q.last && btn("Next group", { act: "group", val: q.group + 1 })}</div>`}
+    ${s.tab === "you" && ideasPart(s.teaching)}${s.tab === "decided" && answersPart(s.teaching)}
     ${s.tab === "you" && html`<div>${historyButton()}</div>`}
     ${search(s)}
     ${safeId(id) && cmd("amc approvals list --agent " + id + " --status pending", "Open requests for this agent. J and K move between requests. Enter opens one.")}

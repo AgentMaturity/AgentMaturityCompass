@@ -4,6 +4,7 @@ import { keepFromChat } from "../skillForm.js";
 import { canKeep } from "./keptQuestions.js";
 import { isPrivate } from "./private.js";
 import { requests, waitingLine } from "./requests.js";
+import { helpers } from "./helpers.js";
 import { thinking, work } from "./workSeen.js";
 import { checks, whatChanged } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
@@ -66,9 +67,9 @@ const question = ({ you, files, pictures, helperId }, index, now) => html`<div c
 
 /** The quiet buttons under an own question. */
 function under(you, index, now) {
-  const change = canChange(now, index), keep = you && !now.turns[index].lost && !now.readOnly && !now.task?.helperId && !isPrivate(now) && canKeep();
-  return (change || keep) && html`<div class="c-change">${change && html`<button type="button" class="c-act" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}${
-    keep && html`<button type="button" class="c-act" data-act="keep-question" data-val="${index}" aria-label="Keep question ${index + 1}">${ico("save", 18)}<span>Keep</span></button>`}</div>`;
+  const change = canChange(now, index), later = index === now.turns.length - 1 && !now.busy && atSetTimes(now, now.turns[index]), keep = you && !now.turns[index].lost && !now.readOnly && !now.task?.helperId && !isPrivate(now) && canKeep();
+  return (change || keep || later) && html`<div class="c-change">${change && html`<button type="button" class="c-act" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}${
+    keep && html`<button type="button" class="c-act" data-act="keep-question" data-val="${index}" aria-label="Keep question ${index + 1}">${ico("save", 18)}<span>Keep</span></button>`}${later}</div>`;
 }
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
@@ -135,7 +136,7 @@ function writingNow(turn, index, view) {
     (searching ? "Searching the web" : task ? "is writing" : "is getting ready");
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
-    state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index), false, task)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
+    state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index), false, task)}${helpers(view, turn)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
     ${note("chat", "AMC shows the answer when it is complete.", "c-complete")}
     ${note("lock", "AMC shows the rest when the answer is complete. This part may hold a password.", "c-held")}
     ${note("retry", "AMC does not answer right now. This page asks again by itself.", "c-lost")}
@@ -148,7 +149,7 @@ function answer(turn, index, now, last) {
   const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, began, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task)}${whatChanged(turn, task)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${last && helpers(now, turn)}${whatChanged(turn, task)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: end[1] === "Go on" ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, began, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
@@ -183,6 +184,11 @@ function change(turns, index) {
   return mark(`From here ${nameOf(ai)} answers. ${
     onThisComputer(ai) ? `It got the chat from ${nameOf(known(before))}.` : `${companyOf(ai)} got the chat up to this point.`}`);
 }
+
+/** Under the last question: the page Schedules takes its words from this chat, so the address names the chat and never the words. */
+const atSetTimes = ({ can, task, readOnly }, { n, you, files, pictures }) => can?.owner && !readOnly && you && Number.isSafeInteger(n) && files.length + pictures.length === 0
+  && task?.tools === "none" && !isPrivate({ task }) && !task.helperId && !task.trial && !task.queue && !madeUp(task)
+  && html`<a class="c-act c-later" href="./schedules?${new URLSearchParams({ new: "1", chat: task.taskId, turn: String(n), agent: task.agentId })}">${ico("retry", 18)}Ask this at a set time</a>`;
 
 function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;

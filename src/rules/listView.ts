@@ -113,7 +113,7 @@ function groupRow(id: Group, list: ToolsConfig, now: (tool: ToolDefinition) => s
     const files = here.filter((tool) => tool.name.startsWith("fs.") || tool.name === "apply_patch" || (tool.name === "grep" && !had.has("fs.read")));
     extra.push(files.every(secretsClosed) ? "Secret files stay closed." : "Files that usually hold secrets are not closed.");
   }
-  if (sentence.startsWith("Yes") && id === "helpers") extra.push("A helper only reads.");
+  if (sentence.startsWith("Yes") && id === "helpers") extra.push("A helper only reads, unless its chat lets it do more.");
   return { id, title, on: true, sentence: [sentence, ...extra].join(" "), action: change(here.map(({ name }) => name), false) };
 }
 

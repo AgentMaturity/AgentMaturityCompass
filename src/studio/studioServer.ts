@@ -277,8 +277,7 @@ import { orgCommitmentPath } from "../org/orgCommitments.js";
 import { prepareOrgConfigUpdateLog } from "../org/orgPublication.js";
 import { listOrgRuns, loadOrgRun, orgRunRoleDefinitions, orgRunSummaryForUi, parseOrgRoleList, runOrg } from "../org/orgRun.js";
 import { scheduleRecordCheck, watchRecords } from "./recordChecks.js";
-import { watchClosedChats } from "./closedChatWords.js";
-import { watchCopyPlan } from "../ops/backup/copyPlan.js";
+import { endNightTests, nightTestsTick, watchByTheClock } from "./studioClock.js";
 import { followHouse, writesHouseRule } from "../org/houseEvents.js";
 import { OrgSseHub } from "../org/orgSse.js";
 import {
@@ -1209,6 +1208,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const scheduledWork = () => {
     try {
       drainIntegrationQueue();
+      nightTestsTick(options.workspace);
       const orgWorkspace = resolve(options.workspace), orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("scheduler org recompute stopped"); if (resolve(options.workspace) !== orgWorkspace) throw new Error("original scheduler workspace changed while preparing optional org recompute"); }, emitOrgEvent); const readinessWorkspace = options.workspace;
       const readiness = buildReadiness({ ...options, workspace: orgWorkspace }, () => {
         if (shuttingDown) throw new Error("assurance readiness scheduler stopped");
@@ -8465,7 +8465,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   let schedulerTimer: NodeJS.Timeout | undefined, shutdown: Promise<void> | undefined;
   let started = false;
   const stop = async () => {
-    shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
+    shuttingDown = true; clearInterval(schedulerTimer); await Promise.allSettled([endNightTests(), ...forecastSchedulerWork, ...integrationQueueWork, ...outcomeOrgWork.snapshot()]);
     let nativeCleanupError: unknown;
     if (started) await endSignIns(options.workspace);
     try { await nativeTaskService?.close(); } catch (error) { nativeCleanupError = error; }
@@ -8518,7 +8518,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       drainIntegrationQueue();
       schedulerTimer = setInterval(scheduledWork, 60_000);
       server.once("close", scheduleRecordCheck(options.workspace));
-      for (const watch of [watchCopyPlan, watchClosedChats]) server.once("close", watch(options.workspace, () => !shuttingDown && !requiresReadOnlyMode(options.workspace)));
+      watchByTheClock(server, options.workspace, () => !shuttingDown && !requiresReadOnlyMode(options.workspace));
       server.once("close", watchRecords(options.workspace, orgSse));
     }
     started = true;

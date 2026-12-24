@@ -1,4 +1,7 @@
+import { getCurrentUser } from "../api.js";
+import { clock } from "../home/facts.js";
 import { html } from "../look/html.js";
+import { askAgain } from "./again.js";
 import { ico } from "../look/icons.js";
 import { cmd } from "../look/kit.js";
 import { longResult } from "./longResult.js";
@@ -20,21 +23,23 @@ function coloured(output) {
   });
 }
 
-/** `id` of this answer: with it an open step stays open in the next drawing of the page. `task`: with a chat that works in the
- *  folder, a step leads to its file. */
-export function steps(list, finished = false, id = "", task = null) {
+/** `id` of this answer: with it an open step and the focus survive the next drawing of the page. `task`: with a chat that works in the
+ *  folder, a step leads to its file. `again`: the last answer of a chat that goes on, so the person can ask for a step once more. */
+export function steps(list, finished = false, id = "", task = null, again = false) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
-    <details${id && step.id && html` id="${id}-${step.id}"`}><summary><bdi>${stepLine(step, task)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${(neverRule(step) || outsideList(step) || closedFile(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}</p>`}
+    <details${id && step.id && html` id="${id}-${step.id}"`}><summary${id && step.id && html` id="${id}-${step.id}-line"`}><bdi>${stepLine(step, task)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${step.refused?.by === "rule" && !waitsFor(step) && finished && " Your yes would not change that."}${(neverRule(step) || outsideList(step) || closedFile(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}</p>`}${
+      step.allowed && html`<p>Ran without a question. ${step.allowed.by === getCurrentUser()?.username ? "You" : step.allowed.by} allowed it at ${clock(step.allowed.since)}.</p>`}
       ${byRule(step) && html`<p>Ran without a question. Rule: <bdi>${byRule(step)}</bdi>. <a class="link" href="./ai-rules">See the rules</a></p>`}
       ${waitsFor(step) && resolving(waitsFor(step))}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
       ${task?.tools === "workspace" && fileOf(step) && html`<a class="c-act" href="${filesLink(task)}&file=${encodeURIComponent(fileOf(step))}">${ico("file", 18)}Look at this file</a>`}
-      ${step.output && (longResult(step.output) ?? html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${coloured(outputWords(step.output))}</pre>`)}</details></li>`)}</ol>`;
+      ${step.output && (longResult(step.output) ?? html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${coloured(outputWords(step.output))}</pre>`)}</details>${
+        again && step.id && step.refused?.again && askAgain(step)}</li>`)}</ol>`;
   const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
-    ${finished ? html`<details class="c-work"${id && html` id="${id}-all"`}><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
+    ${finished ? html`<details class="c-work"${id && html` id="${id}-all"`} ${again && list.some(step => step.refused?.again) && html`open`}><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }
 
 /** The page Changes for one answer, or for the whole chat. Only a chat in a folder has one. `back`: it asks at once what to put back. */

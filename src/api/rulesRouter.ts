@@ -4,12 +4,15 @@ import { z } from "zod";
 import { agentRulesSchema } from "../governor/agentRules.js";
 import { AgentRulesConflict, saveAgentRules } from "../governor/agentRulesSave.js";
 import { agentRulesView } from "../governor/agentRulesView.js";
+import { controlNoteFields } from "../governor/controlNote.js";
 import { RulesConflict, switchRules } from "../governor/workingRules.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { apiError, apiRequestError, apiSuccess, bodyWithoutQuery, queryParam } from "./apiHelpers.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const switchBody = z.strictObject({ set: z.enum(["working", "previous"]), approve: digest.optional() });
+/** The other kinds have no switch here, so the server does not take them either. */
+const kindWish = z.strictObject({ kind: z.literal("NETWORK_EXTERNAL"), forReal: z.boolean(), why: controlNoteFields.why, reviewBy: controlNoteFields.reviewBy });
+const switchBody = z.strictObject({ set: z.union([z.enum(["working", "previous"]), kindWish]), approve: digest.optional() });
 /** Every field has to be there, so that nothing falls out of the list without an owner saying so. */
 const agentBody = agentRulesSchema.pick({ agentId: true, actions: true, dailyLimits: true, folder: true }).extend({ expected: digest.nullable() });
 const STATUS: Partial<Record<AgentRulesConflict["code"], number>> = { LOOSER_THAN_HOUSE: 400, FOLDER_OUTSIDE: 400, AGENT_NOT_FOUND: 404 };

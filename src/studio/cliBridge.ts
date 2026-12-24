@@ -361,6 +361,8 @@ export function runAmcCommand(workspace: string, input: {
   env: NodeJS.ProcessEnv;
   timeoutMs: number;
   label: string;
+  /** Ends the command early, for example when Studio closes. */
+  signal?: AbortSignal;
 }): Promise<CliExecResult> {
   const start = Date.now();
   return new Promise((resolvePromise) => {
@@ -372,6 +374,7 @@ export function runAmcCommand(workspace: string, input: {
       env: { ...input.env, AMC_NON_INTERACTIVE: "1", NO_COLOR: "1", FORCE_COLOR: "0" },
       stdio: ["ignore", "pipe", "pipe"],
       timeout: input.timeoutMs,
+      ...(input.signal && { signal: input.signal }),
     });
 
     child.stdout?.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));

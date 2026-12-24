@@ -1,0 +1,35 @@
+import { shellStep, endYesForChat, standingYesNow } from "../../approvals/standing/grant.js";
+import { cliInitiator } from "../../approvals/approvalEngine.js";
+import { askedStep } from "../../evidence/sessionAudit.js";
+import { clock } from "../../utils/time.js";
+import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import type { ChatCommand } from "./command.js";
+
+export const allowed: ChatCommand = {
+  name: "allowed",
+  group: "ai",
+  words: "[end 1]",
+  description: "See what runs without a question",
+  changes: true,
+  async run(words, { workspace, sessionId, copyWaits, say, log }) {
+    const [verb, number, ...more] = words.trim().split(/\s+/);
+    if (verb !== "" && (verb !== "end" || !/^[1-9][0-9]{0,2}$/.test(number ?? "") || more.length > 0)) throw new Error("Type /allowed, or /allowed end 1 with a number of that list.");
+    // A copy of a chat begins without the yeses of the first one.
+    const steps = sessionId === null || copyWaits ? [] : standingYesNow(workspace, sessionId);
+    if (steps.length === 0) { say("Nothing runs without a question in this chat."); return; }
+    if (verb === "end") {
+      const step = steps[Number(number) - 1];
+      if (!step) throw new Error(`This list has ${steps.length} ${steps.length === 1 ? "line" : "lines"}. Type /allowed to see it.`);
+      say(await endYesForChat(workspace, step.record, cliInitiator()) ? "AMC asks again."
+        : "AMC asks again. It could not sign the end, so the record holds it without a signature.");
+      return;
+    }
+    say(`${steps.length} ${steps.length === 1 ? "step runs" : "steps run"} without a question in this chat:`);
+    steps.forEach(({ record, request }, at) => {
+      const asked = askedStep(workspace, request), step = asked && shellStep(asked.call);
+      log(escapeTerminalControls(`${at + 1}. ${record.covers === "small-changes" ? "Small changes to files" : step?.command ?? "A command that AMC cannot show"}`));
+      say(`   ${escapeTerminalControls(record.givenBy.username)} allowed it at ${clock(Date.parse(record.from))}. It ends with the chat, or at ${clock(Date.parse(record.until))}.`);
+    });
+    say("/allowed end 1 asks again before the first one.");
+  }
+};

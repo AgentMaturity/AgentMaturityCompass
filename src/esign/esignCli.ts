@@ -105,7 +105,7 @@ function registerPolicy(esign: Command): void {
     else if (state.state === "absent") out("No esign policy is installed; no signature is required by this workspace.");
     else if (state.state === "invalid") err(`The esign policy is invalid: ${state.missing}`);
     else {
-      out(`esign policy sequence ${state.sequence}, sha256 ${state.policySha256}`);
+      out(`esign policy sequence ${state.sequence}, sha256 ${state.policySha256}, set ${state.by === "page" ? "in House rules" : "in a terminal"}`);
       for (const rule of state.policy.rules) out(`  ${rule.select}: decisions ${(rule.decisions ?? ["APPROVE_EXECUTE"]).join(", ")}; meanings ${(rule.meanings ?? ["any"]).join(", ")}; roles ${(rule.roles ?? ["request roles"]).join(", ")}`);
       out("Re-authentication: user name at sign-in and password re-entry at every signing.");
     }

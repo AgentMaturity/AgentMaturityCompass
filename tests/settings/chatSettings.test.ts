@@ -7,6 +7,7 @@ import { deepseekChatEncoderV2 } from "../../src/llm/request/deepseekChatEncoder
 import type { EncodablePart, EncodableRequest } from "../../src/llm/request/requestSpec.js";
 import { reasoningParamsFor } from "../../src/llm/reasoningParams.js";
 import { chatChoices, programOptions, recordedChoices, type ChatAi, type ChatChoice, type Choices } from "../../src/settings/chatSettings.js";
+import { helperLimits } from "../../src/settings/chat/helpers.js";
 import { settingsFrom, SettingsError } from "../../src/settings/settingsStore.js";
 import { installLayer } from "../helpers/managedLayer.js";
 import { ownHome } from "./home.js";
@@ -123,5 +124,34 @@ describe("the second message to DeepSeek without a folder", () => {
   test("would be refused if the first answer had thinking in it, as it has without that record", () => {
     expect(body(second({}, [said])).thinking).toEqual({ type: "enabled" });
     expect(() => body(second({}, [{ kind: "thinking", text: "A greeting.", producer: "deepseek" }, said]))).toThrow("DeepSeek ignores reasoning history without tools");
+  });
+});
+
+describe("helpers", () => {
+  const folder = { ...CLAUDE, tools: "workspace", answerMinutes: 10 }, on = settingsFrom({ "chat.helpers": true }, {});
+  const rows = (to: ChatAi, kept = usual(), asked?: Choices) => chatChoices(to, kept, asked).filter(({ id }) => id.startsWith("chat.helpers"));
+
+  test("a chat with a folder has the choice, and its record holds only what differs", () => {
+    expect(rows(folder)).toMatchObject([{ id: "chat.helpers", value: false, from: "default" }, { id: "chat.helpers.may", value: "read" }, { id: "chat.helpers.at-once", value: 3 }, { id: "chat.helpers.minutes", value: 5 }]);
+    expect(recordedChoices(rows(folder))).toEqual({});
+    expect(recordedChoices(rows(folder, on, { "chat.helpers.at-once": 8 }))).toEqual({ "chat.helpers": true, "chat.helpers.at-once": 8 });
+    expect(helperLimits({ "chat.helpers": true, "chat.helpers.at-once": 8 })).toEqual({ atOnce: 8, minutes: 5, may: "read" });
+    expect(helperLimits({ "chat.helpers.at-once": 8 })).toBeNull();
+  });
+
+  test("elsewhere the switch stands still and says why, the usual choice steps aside, and asking for it is refused", () => {
+    const why = "Helpers read the files of a folder. Start a chat with a folder first.";
+    expect(rows(CLAUDE, on)[0]).toMatchObject({ value: false, from: "ai", note: why });
+    expect(recordedChoices(rows(CLAUDE, on))).toEqual({});
+    expect(refusal(() => rows(CLAUDE, usual(), { "chat.helpers": true }))).toEqual(["AI_LACKS_VALUE", 409, why]);
+    expect(refusal(() => rows({ ...folder, noHelpers: "The reason of the folder." }, usual(), { "chat.helpers": true }))).toEqual(["AI_LACKS_VALUE", 409, "The reason of the folder."]);
+  });
+
+  test("a helper has less time than the answer", () => {
+    const why = "One answer may take 10 minutes here, so a helper gets at most 9.";
+    expect(rows(folder, usual(), { "chat.helpers.minutes": 9 })[3]).toMatchObject({ value: 9, from: "chat" });
+    expect(refusal(() => rows(folder, usual(), { "chat.helpers.minutes": 10 }))).toEqual(["AI_LACKS_VALUE", 409, why]);
+    expect(rows(folder, settingsFrom({ "chat.helpers.minutes": 30 }, {}))[3]).toMatchObject({ value: 5, note: `Your usual choice "30 minutes" does not count here. ${why}` });
+    expect(rows({ ...folder, answerMinutes: 3 })[3]).toMatchObject({ value: 2, from: "ai" });
   });
 });

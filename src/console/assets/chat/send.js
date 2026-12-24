@@ -55,11 +55,11 @@ const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune
 export const webMoves = (web, task) => typeof web === "boolean" && task.tools !== "workspace" && web !== (task.tools === "web");
 
 /** The settings of folder work do not apply to company searches.
- *  @param {{ web?: boolean, folder?: string | null, settings?: object, tune?: object, mcp?: { names: string[], digest?: string } }} sent */
-export function startOptions({ web = false, folder, settings = {}, tune = undefined, mcp = undefined }) {
+ *  @param {{ web?: boolean, folder?: string | null, settings?: object, tune?: object, mcp?: { names: string[], digest?: string }, setup?: { name: string, fingerprint: string } | null }} sent */
+export function startOptions({ web = false, folder, settings = {}, tune = undefined, mcp = undefined, setup = null }) {
   // Tool programs without a folder: the AI gets the search that finds their tools, and nothing for files.
   const along = mcp?.names.length > 0 && { ...(!folder && { tools: "workspace", toolsDigest: mcp.digest, toolNames: ["tool_search"] }), mcp: mcp.names };
-  if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...along, ...settings, ...tuned(tune) };
+  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...along, ...settings, ...tuned(tune) };
   return { tools: "web", ...tuned(tune) };
 }
 
@@ -75,9 +75,9 @@ export function startOptions({ web = false, folder, settings = {}, tune = undefi
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
-export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, mcp, takeOver }, task) {
+export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, mcp, setup, takeOver }, task) {
   if (!task) {
-    const body = { ...startOptions({ folder, settings, tune, web, mcp }),
+    const body = { ...startOptions({ folder, settings, tune, web, mcp, setup }),
       clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
       ...words
     };

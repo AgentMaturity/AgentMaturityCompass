@@ -18,7 +18,7 @@ interface ChatScopeInput {
 
 /** The lines at the start of a chat and in /status: which AI, which tools, what asks first. */
 export function chatScope({ route, options, presetId, extensions, checks, plan, month, sessionId, forkFrom }: ChatScopeInput): string[] {
-  const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk, maxSteps, maxTokens } = route;
+  const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk, maxSteps, maxTokens } = route, refuses = approvalMode === "refuse";
   const lines: string[] = [], say = (line: string) => { lines.push(line); };
   say(`Chat with ${provider === "stub" ? "made-up answers" : model + " (" + provider + ")"} · agent ${guide.agentId}`);
   if (guide.baseUrl !== null) say(`AI address: ${guide.baseUrl}`);
@@ -27,11 +27,11 @@ export function chatScope({ route, options, presetId, extensions, checks, plan, 
   if (options.delegate) say("Native in-process delegation enabled under the signed tool grant, configured scope and depth bound.");
   say(provider === "stub" ? "No AI runs. AMC repeats your words so you can check the record." : "Your words go to the selected AI. The AI company may charge you.");
   say(tools === "workspace"
-    ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
+    ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${refuses ? "Actions that need a yes are refused." : gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
     : tools === "echo" ? "The agent can repeat text. It cannot edit files here."
       : "No tools. The AI cannot edit files through this chat.");
   const asks = "When a rule asks first, read the request here. If you can decide alone, type y or n and press Enter. Otherwise a signed-in reviewer decides.";
-  if (approvalMode !== null) say(`Approval mode: ${approvalMode}${modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
+  if (approvalMode !== null) say(`Approval mode: ${approvalMode}${refuses ? ". What needs a yes is not done, and nobody is asked. The AI goes on without it." : modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
   if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
   if (route.mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp details shows each mount.");
   const programs = route.mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1));

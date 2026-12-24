@@ -1,5 +1,6 @@
 import { openAgentSession, resumeAgentSession, type OrderedAgentSession, type AgentSessionInit } from "../agent/agentSession.js";
 import type { AgentToolset } from "../agent/agentToolset.js";
+import { withReadingHelpers, type ReadingHelpers } from "../agent/readingHelpers.js";
 import { EMPTY_TOOL_SEAM } from "../agent/toolSeam.js";
 import { gateToolCallsOnApproval, type ToolApprovalGateOptions } from "../agent/approvalGate.js";
 import { ApprovalSeam } from "../approvals/seam/approvalSeam.js";
@@ -26,6 +27,8 @@ export async function prepareAcpNativeSession(options: {
   readonly session: AgentSessionInit & { readonly sessionId: string };
   readonly claimant?: RecoveryClaimant;
   readonly approval?: ToolApprovalGateOptions;
+  /** Helpers that a person switched on for this chat. */
+  readonly helpers?: ReadingHelpers;
   readonly mcp?: LoadedNativeMcpConfiguration | readonly LoadedNativeMcpConfiguration[];
   readonly credentialsHome?: string;
   readonly credentialsFile?: string;
@@ -49,7 +52,7 @@ export async function prepareAcpNativeSession(options: {
   const binding: { value?: { readonly session: SessionService; readonly toolset: AgentToolset | null } } = {};
   const mcpStatus: NativeMcpResourceSource[] = [];
   const waits = new PersonWaits(options.session.workspace, options.session.agentId);
-  const init: AgentSessionInit & { sessionId: string } = {
+  const chat: AgentSessionInit & { sessionId: string } = {
     ...options.session,
     ...(reviewed.length ? { additionalCapabilities: reviewed.flatMap(entry => entry.review.capabilities) } : {}),
     ...(chosen.length ? { chosenBesideList: chosen } : {}),
@@ -66,11 +69,12 @@ export async function prepareAcpNativeSession(options: {
       const inner = context.toolset?.seam ?? EMPTY_TOOL_SEAM;
       if (!options.approval) return inner;
       const approval = new ApprovalSeam({ session: context.session, workspace: options.session.workspace,
-        agentId: options.session.agentId, initiator: options.initiator, onRaised: event => { waits.raised(event); options.onApprovalRaised(event); } });
+        agentId: options.session.agentId, initiator: options.initiator, ...(options.approval.refuses ? { refuses: true as const } : {}), onRaised: event => { waits.raised(event); options.onApprovalRaised(event); } });
       return waits.timeCalls(gateToolCallsOnApproval(inner, waits.track(approval), { ...options.approval, signedRule: call => signedRuleFor(options.session.workspace, call),
         ...(options.session.journalAllCalls ? { detached: true } : {}), ...reviewedNativeMcpApprovalOptions(reviewed) }));
     }
   };
+  const helped = options.helpers && withReadingHelpers(chat, options.helpers, options.approval, options.initiator, waits), init = helped?.init ?? chat;
   let session: OrderedAgentSession;
   try { session = options.claimant ? resumeAgentSession({ ...init, claimant: options.claimant }) : openAgentSession(init); }
   catch (error) {
@@ -127,7 +131,7 @@ export async function prepareAcpNativeSession(options: {
     })();
     return finishing;
   };
-  return { ...session, personWait: () => waits.current(),
+  return { ...session, personWait: () => waits.current(), ...(helped && { stopHelper: helped.stop }),
     noteServersLeftOut: names => { binding.value?.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: EDITOR_SERVERS_LEFT_OUT, servers: names } }); },
     // Tool invocations receive the native turn signal. Cancelling one prompt
     // must not permanently abort the reviewed mount needed by the next prompt.

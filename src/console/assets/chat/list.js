@@ -32,7 +32,7 @@ const UNNAMED = "New chat";
 const FIRST_TASK = /^You are (.+), an agent being/;
 export function nameOfChat({ title, taskId, ...ai }, names) {
   const name = (title !== UNNAMED && title) || names[taskId], test = name && FIRST_TASK.exec(name), who = nameOf(known(ai));
-  return test ? `${test[1]}: its test in Setup` : name || (who ? `Chat with ${who}` : UNNAMED);
+  return test ? `${test[1]}: its test in Setup` : name || (who ? `Chat with ${who}` : "A chat without a question");
 }
 
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));

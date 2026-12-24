@@ -11,6 +11,7 @@ import { encodeNativeOrderedInput, materializeNativeInputParts, snapshotNativeIn
 import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudioParts, MAX_NATIVE_AUDIO_BYTES, NativeAudioInputError, NATIVE_AUDIO_INPUT_FORMAT,
   type NativeAudioPart, type QueuedNativeAudioPart } from "../attachments/nativeAudioInput.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
+import { setupPin } from "./nativeTaskDescriptors.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskInputCapabilities, type NativeTaskPrompt, type NativeTaskProvider,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
@@ -72,7 +73,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   toolNames: toolNamesSchema.optional(), mcp: chatMcpNames.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
   detached: z.literal(true).optional(), ...payload,
-  maxSteps: z.number().int().min(1).max(MOST_STEPS).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional()
+  maxSteps: z.number().int().min(1).max(MOST_STEPS).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(), setup: setupPin.optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
   if (value.tools === "web" && value.detached) context.addIssue({ code: "custom", message: "Only a chat can use the web." });
