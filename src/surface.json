@@ -378,6 +378,7 @@
       "session away",
       "session back",
       "session compact",
+      "session delete",
       "session export",
       "session find",
       "session latest",
