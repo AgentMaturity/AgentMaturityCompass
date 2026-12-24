@@ -3,6 +3,7 @@
 // A key presses a control that stands on the page, or it opens a page. When the control is missing or switched off, nothing
 // happens and the browser keeps the key. So roles, locks and waiting count here too. No entry says yes, signs, signs out or
 // changes a rule: such a step needs the eyes of a person.
+import { chosen } from "../choices.js";
 import { show } from "./boxes.js";
 import { html } from "./html.js";
 import { ico } from "./icons.js";
@@ -115,6 +116,21 @@ export function run(id) {
   return control ?? null;
 }
 
+/* ---- what Enter does ---- */
+
+/**
+ * In the message field. "send", "other" (the other way once, while the AI works) or "": the key stays with the browser.
+ * how: the setting keys.send. "short" sends a text without a line break.
+ */
+export function sends(event, text, how = "enter") {
+  // 229: Safari marks the Enter that ends a composed word in this way only.
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return "";
+  const { shiftKey } = event, main = event.metaKey || event.ctrlKey;
+  if (how === "enter") return shiftKey ? "" : main ? "other" : "send";
+  if (main) return shiftKey ? "other" : "send";
+  return !shiftKey && how === "short" && !text.includes("\n") ? "send" : "";
+}
+
 /* ---- in words ---- */
 
 const NAMES = { mod: APPLE ? "Cmd" : "Ctrl", other: APPLE ? "Ctrl" : "Windows", alt: APPLE ? "Option" : "Alt", shift: "Shift", escape: "Esc" };
@@ -124,6 +140,8 @@ const shownKeys = (entry) => (macApp() && entry.app) || keysOf(entry)[0];
 const entryOf = (id) => KEYS.find((some) => some.id === id);
 /** "Cmd+/", for a line in a menu. */
 export const keyWords = (id) => named(shownKeys(entryOf(id)), NAMES).join("+");
+/** Under the message field, when Enter alone is not enough. */
+export const sendWords = () => ["short", "mod"].includes(chosen("keys.send")) ? `${NAMES.mod}+Enter sends.` : "";
 /** For aria-keyshortcuts. */
 export const spokenKeys = (id) => keysOf(entryOf(id)).map((keys) => named(keys, SPOKEN).join("+")).join(" ");
 const caps = (names) => html`<span class="k-caps">${names.map((name) => html`<kbd>${name}</kbd>`)}</span>`;
@@ -135,11 +153,10 @@ const PLACES = { chat: "Chat", approvals: "Approvals" };
 const row = ({ title, names, place }) => html`<li${place && place !== page() && html` class="off"`}><span>${title}${
   place && place !== page() && html`<small>On the page ${PLACES[place]}</small>`}</span>${caps(names)}</li>`;
 const line = (entry) => ({ title: entry.title, names: named(shownKeys(entry), NAMES), place: entry.to ? undefined : entry.on });
-const writing = () => [
-  { title: "Send the message", names: ["Enter"], place: "chat" },
-  { title: "Start a new line", names: ["Shift", "Enter"], place: "chat" },
-  { title: "Choose a skill, in an empty message", names: ["/"], place: "chat" }
-];
+const writing = (how = chosen("keys.send")) => [
+  how === "short" && ["Send one line", "Enter"], ["short", "mod"].includes(how) ? ["Send the message", NAMES.mod, "Enter"] : ["Send the message", "Enter"],
+  how === "mod" ? ["Start a new line", "Enter"] : ["Start a new line", "Shift", "Enter"], ["Choose a skill, in an empty message", "/"]
+].filter(Boolean).map(([title, ...names]) => ({ title, names, place: "chat" }));
 const DECIDING = [
   { title: "Next request, with Pro", names: ["J"], place: "approvals" },
   { title: "Request before, with Pro", names: ["K"], place: "approvals" }
