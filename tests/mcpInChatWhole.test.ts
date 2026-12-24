@@ -10,8 +10,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
 // Which keys count as an answer has its own tests (tests/nativeApprovalAnswer.test.ts).
-vi.mock("../src/setup/nativeApprovalAnswer.js", () => ({ readApprovalAnswer: async () => "y" }));
+vi.mock("../src/setup/nativeApprovalAnswer.js", () => ({ readApprovalAnswer: vi.fn(async () => "y") }));
 
+import { readApprovalAnswer } from "../src/setup/nativeApprovalAnswer.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -25,7 +26,7 @@ interface Tool { readonly name: string; readonly schemaDigestSha256: string }
 const [node, args, argv] = [process.execPath, process.execArgv, process.argv];
 let f: ReturnType<typeof mcpFolders>, folder: string, ai: Server, last: string[];
 beforeEach(async () => {
-  f = mcpFolders(); folder = f.temp("whole"); last = [];
+  vi.mocked(readApprovalAnswer).mockClear(); f = mcpFolders(); folder = f.temp("whole"); last = [];
   initWorkspace({ workspacePath: folder }); applyStarterProfile(folder, "coding", { username: "owner", password: "a-password-of-this-test" });
   trustFolderForTest(folder);
   process.execArgv = []; process.argv = [node, resolve("dist/cli.js")];
@@ -62,6 +63,8 @@ test("the AI finds the tool, loads it, a person says y, and the program gets the
   const first = await chat(["add a note", "hello"]);
   expect(first.problems, first.said).toEqual([]);
   expect(calls()).toEqual(['notes call {"text":"milk"}']);
+  // One question: for the call, and none for the search or the loading.
+  expect(readApprovalAnswer).toHaveBeenCalledTimes(1);
   expect(last.at(-1)).toContain("the note is saved");
   const screen = vi.mocked(process.stderr.write).mock.calls.map(([part]) => String(part)).join("").replace(/\s+/g, " ");
   expect(screen).toContain("db did not start. Last words of the program: Error: the file with the notes is gone. Look closer: amc mcp test db");
@@ -94,5 +97,6 @@ test("a tool of the kind Reading only is loaded, and the answer says why the pro
   const { problems, said } = await chat(["add a note"]);
   expect(problems, said).toEqual([]);
   expect(calls()).toEqual([]);
+  expect(readApprovalAnswer).not.toHaveBeenCalled();
   expect(last.at(-1)).toContain("The program was not called. The signed rules of this folder only try out tools of the kind Reading only");
 }, 120_000);

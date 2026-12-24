@@ -12,3 +12,5 @@ freeze-exception: SH-UI - `amc mcp review` Look at the tools of a saved MCP serv
 freeze-exception: SH-UI - `amc mcp login` Sign in to the service behind a saved MCP server, in your browser.
 freeze-exception: SH-UI - `amc mcp logout` Forget the sign-in for a saved MCP server on this computer; works without a network.
 freeze-exception: SH-UI - `amc mcp test` Start the MCP servers that this folder allows, or one of them, and say which work and why one does not.
+freeze-exception: SH-UI - `amc mcp on` Start a saved MCP server with each new chat in this folder; with --must a chat does not start without it.
+freeze-exception: SH-UI - `amc mcp off` Stop starting a saved MCP server with each new chat in this folder; your yes to its tools stays.

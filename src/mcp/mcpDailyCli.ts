@@ -51,6 +51,9 @@ export function registerMcpDailyCommands(mcp: Command): void {
           ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }), again: { file, allowed: here === "allowed", asSaved } });
       } catch (error) { fail(error, opts.json === true); }
     });
+  const saved = (name: string, workspace: string, home?: string): boolean => {
+    try { findScopedMcp(workspace, name, scopedMcpDirs(workspace, home)); return true; } catch { return false; }
+  };
   mcp.command("on <name>")
     .description("Start a saved MCP server with each new chat in this folder; with --must a chat does not start without it")
     .option("--must", "end the start of a chat when this server does not start")
@@ -74,7 +77,7 @@ export function registerMcpDailyCommands(mcp: Command): void {
         if (listed.length > 1) throw new McpScopeError(`${name} is on twice. Say which one: amc mcp off project:${name} or amc mcp off user:${name}`);
         const entry = listed[0] ?? (({ scope, id }) => `${scope}:${id}`)(findScopedMcp(workspace, name, scopedMcpDirs(workspace, opts.credentialsHome)));
         const { recorded } = switchMcp(workspace, entry, "off", opts.credentialsHome), id = entry.slice(entry.indexOf(":") + 1);
-        console.log(`${id} is off in this folder. Your yes to its tools stays. On again: amc mcp on ${id}`);
+        console.log(`${id} is off in this folder.${saved(entry, workspace, opts.credentialsHome) ? ` Your yes to its tools stays. On again: amc mcp on ${id}` : ""}`);
         if (!recorded) console.error("AMC could not write that into its record (is the vault unlocked? amc vault unlock).");
       } catch (error) { fail(error, false); }
     });

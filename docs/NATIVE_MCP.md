@@ -84,7 +84,7 @@ amc chat --no-mcp         # one chat without any of them
 - A chat keeps the servers that it began with. When you switch one on or off, that counts from the next new chat. When a server of an older chat is gone or has a new yes, AMC goes on in a copy, and the first chat stays as it is.
 - The AI sees only the name of a tool at first. It searches for the tool, loads it and calls it. AMC asks you before a call, as the rules of this folder say.
 - Servers stay out of a chat that only plans, of a chat without the tools of this folder, and of a chat in which nobody can answer a question. The folder must be set up: `amc init --coding`.
-- To name servers for one chat yourself, use `--mcp <name>`. Then only those start, and each one is needed.
+- To add a server to one chat yourself, use `--mcp <name>`. It starts beside the ones that are on, and the chat does not start without it.
 - Which ones are on stands in `<AMC home>/state/mcp-use/this-computer.json`, only for you on this computer. A project cannot switch one on. The list is not a yes: a server without your yes in this folder never starts.
 - Only a person can switch. The signed record gets a row for each switch, and for each server that a chat left out. With a locked vault `on` is refused; `off` works, and says that the row is missing.
 - `amc mcp add --yes` in a script that an AI started allows the tools but does not switch the server on.
@@ -193,7 +193,7 @@ Pass the reviewed file to `agent-loop run` or `agent-loop chat` with `--mcp-conf
 
 The stdio path was qualified on installed candidate `90855cf7` through native CLI and the public SDK/ACP on macOS ARM64: real authenticated approvals, exact tool effects, catalog/grant refusal, process cleanup and cold verification. The dated receipt is an internal record that is not published. This is local protocol conformance with a scripted provider, not a vendor or model-quality evaluation.
 
-## Scopes: `amc mcp add|review|test|login|logout|remove|list|get|sign` and `--mcp <id>`
+## Scopes: `amc mcp add|review|on|off|test|login|logout|remove|list|get|sign` and `--mcp <id>`
 
 Instead of a path on every run, a reviewed file can live in a scope: the user scope `<AMC home>/mcp/<id>.json` (`~/.config/amc/mcp`, or `$AMC_HOME/mcp`, the same home as the OAuth token store; `--credentials-home` selects another) or the project scope `<workspace>/.amc/mcp/<id>.json`. The file format is exactly the one above, and `--mcp <id>` on `agent-loop run`, `agent-loop chat` and `amc acp` resolves the id to that file and its current sha256 and hands both to the unchanged `--mcp-config` review. A scoped mount therefore needs everything an explicit one needs: `expectedCatalogDigest`, `grants`, and the generated names and `tool_search` in the signed tool allowlist (`amc mcp add` at a terminal writes all three). `amc mcp list` names each file it cannot read and why.
 

@@ -78,11 +78,18 @@ it("leaves out what has no yes or changed, whatever the list says, and ends the 
   expect(now.says).toEqual(["db changed since your yes. It is off until you look again: amc mcp review user:db",
     "gone is not saved any more, so it stays out of this chat. Take it off the list: amc mcp off user:gone", expect.stringMatching(/^later stays out of this chat: .*amc mcp review later/)]);
   expect(f.rows(folder).rows.filter(row => row.status === "left-out").map(row => row.serverId)).toEqual(["db", "gone", "later"]);
+  // The way out that the line names works, also for one that is not saved any more.
+  expect(await f.amc(folder, "off", "user:gone")).toMatchObject({ code: 0, out: "gone is off in this folder." });
+  expect(chat(folder).says.join(" ")).not.toContain("gone");
 
   writeFileSync(saved, before);
   await f.amc(folder, "on", "db", "--must");
   writeFileSync(saved, before.replace('"schemaVersion"', ' "schemaVersion"'));
   expect(chat(folder).stop).toBe("db changed since your yes. It is off until you look again: amc mcp review user:db. AMC did not start the chat, because you said that the chat needs it. Go on without it: amc mcp off user:db");
+  expect((await f.amc(folder, "review", "user:db", "--yes")).out).toContain("db is on in this folder");
+  expect(chat(folder)).toMatchObject({ stop: null, kept: [{ name: "user:db" }, { name: "user:notes" }] });
+  expect((await f.amc(folder, "off", "user:db")).code).toBe(0);
+  expect(chat(folder).kept.map(({ name }) => name)).toEqual(["user:notes"]);
 }, 90_000);
 
 it("goes on with the servers that a chat began with, and in a copy when one of them is gone", async () => {

@@ -1,10 +1,14 @@
+import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { McpServerNeeded, mountChosenServers } from "../src/mcp/mountChosenServers.js";
 import { MCP_NEEDS_ENV, mcpNeedsFrom, type McpNeeds } from "../src/mcp/mcpNeeds.js";
 import type { MountedNativeMcpServer } from "../src/mcp/nativeMcpClient.js";
+import { discoverNativeMcpCatalog } from "../src/mcp/nativeMcpClient.js";
+import { mountRunServers } from "../src/mcp/mountRunServers.js";
 import { McpCatalogPinRefused } from "../src/mcp/nativeMcpReviewPin.js";
 import type { ReviewedNativeMcpServer } from "../src/setup/nativeMcpConfig.js";
+import { closeNativeMcpFixtures, setupNativeMcpFixture } from "./helpers/nativeMcpStdioFixture.js";
 
 /** Several tool programs start side by side, and one that fails is left out, or ends the start where it is needed. */
 const server = (id: string) => ({ config: { path: `/${id}.json`, sha256: "a".repeat(64), config: { schemaVersion: 1, server: { id, command: "node" } } }, review: {} }) as unknown as ReviewedNativeMcpServer;
@@ -62,3 +66,30 @@ it("starts nothing more and closes all when the person stops it", async () => {
   await expect(pending).rejects.toThrow("cancelled");
   expect(w.closed.sort()).toEqual(["db", "web"]);
 });
+
+afterEach(async () => { await closeNativeMcpFixtures(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+it("tells the person of a run which one is missing, and writes one row for each, without the words of the program", async () => {
+  const f = setupNativeMcpFixture({ tools: [{ name: "lookup", description: "Looks up", inputSchema: { type: "object" } }] });
+  const { digest } = await discoverNativeMcpCatalog(f.server, f.workspace);
+  const grants = [{ name: "lookup", actionClass: "READ_ONLY" as const }];
+  const entry = (server: typeof f.server) => ({ config: { path: join(f.workspace, `${server.id}.json`), sha256: "b".repeat(64), config: { schemaVersion: 1, server, expectedCatalogDigest: digest, grants } },
+    review: { expectedCatalogDigest: digest, grants, capabilities: [] } }) as unknown as ReviewedNativeMcpServer;
+  const servers = [entry(f.server), entry({ ...f.server, id: "broken", args: ["-e", "console.error('Error: no notes here'); process.exit(1)"] } as typeof f.server)];
+  vi.spyOn(process, "cwd").mockReturnValue(f.workspace);
+  const said: string[] = [], rows: Record<string, unknown>[] = [];
+  const run = () => mountRunServers({ servers, toolset: f.tools, agentId: "default", signal: new AbortController().signal, options: {}, sampling: undefined, progress: () => undefined, error: line => said.push(line) });
+  vi.stubEnv(MCP_NEEDS_ENV, JSON.stringify({ fixture: "may-fail", broken: "may-fail" }));
+  const chosen = await run();
+  expect(chosen?.mounted).toHaveLength(1);
+  expect(said).toEqual(["broken did not start. Last words of the program: Error: no notes here. Look closer: amc mcp test broken"]);
+  chosen!.record(row => rows.push(row));
+  expect(rows.filter(row => row.status === "left-out")).toEqual([expect.objectContaining({ serverId: "broken", reason: "did not start" })]);
+  expect(JSON.stringify(rows)).not.toContain("no notes here");
+  await chosen!.mounted[0]!.mount.close();
+
+  vi.stubEnv(MCP_NEEDS_ENV, JSON.stringify({ fixture: "may-fail", broken: "must" }));
+  expect(await run()).toBeNull();
+  expect(said.at(-1)).toContain("broken did not start, and you said that the chat needs it.");
+  vi.stubEnv(MCP_NEEDS_ENV, "");
+  await expect(run()).rejects.toThrow();
+}, 60_000);
