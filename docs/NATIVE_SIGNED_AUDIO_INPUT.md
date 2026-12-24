@@ -44,7 +44,7 @@ security inspection, semantic speech validation or provider qualification**.
 Model-specific modality support must be independently established; adapter
 selection does not prove that every model accepts this input.
 
-Native limits: eight audio files, eight images, 256 ordered parts, 4 MiB per audio,
+Native limits: eight audio files, twenty images, 256 ordered parts, 4 MiB per audio,
 8 MiB combined original image/audio bytes. Text and the canonical inbox envelope
 have a 16 MiB bound. Gemini2 applies media limits across its complete model-visible
 history and an independent 32 MiB request-body bound. No truncation or upload is

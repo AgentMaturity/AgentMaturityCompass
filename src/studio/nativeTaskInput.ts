@@ -4,10 +4,10 @@ import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { materializeAcpImages } from "../acp/acpPromptInput.js";
 import { advertisesNativeAudio, materializeAcpAudio } from "../acp/acpAudioInput.js";
-import { NativeImageInputError } from "../attachments/nativeImageInput.js";
+import { MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_IMAGES, NativeImageInputError } from "../attachments/nativeImageInput.js";
 import { encodeNativeOrderedInput, materializeNativeInputParts, snapshotNativeInputParts, NATIVE_ORDERED_INPUT_FORMAT,
   type NativeInputPart, type QueuedNativeInputPart } from "../attachments/nativeOrderedInput.js";
-import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudioParts, NativeAudioInputError, NATIVE_AUDIO_INPUT_FORMAT,
+import { encodeNativeAudioInput, materializeNativeAudioParts, snapshotNativeAudioParts, MAX_NATIVE_AUDIO_BYTES, NativeAudioInputError, NATIVE_AUDIO_INPUT_FORMAT,
   type NativeAudioPart, type QueuedNativeAudioPart } from "../attachments/nativeAudioInput.js";
 import type { AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
@@ -22,32 +22,37 @@ import { CHAT_MAX_TEXT_BYTES, chatText as text, NATIVE_TASK_MAX_TEXT_BYTES } fro
 export { CHAT_MAX_TEXT_BYTES, NATIVE_TASK_MAX_TEXT_BYTES };
 // Reserve more than the worst escaped 200-character descriptor session ID plus RPC metadata.
 export const NATIVE_TASK_MAX_PARTS_BYTES = MAX_CHAT_LINE_BYTES - 2048;
-/** One picture or sound. When a chat goes on, its history comes back in frames of 900,000 bytes, and a file must fit into one as text. */
-export const NATIVE_TASK_MAX_FILE_BYTES = 640 * 1024;
-const fileText = z.string().min(1).max(Math.ceil(NATIVE_TASK_MAX_FILE_BYTES / 3) * 4);
+/** All pictures of one message. It is one piece in the store, a piece may have 10,485,760 bytes, and a picture grows by a third as text. */
+const MAX_CHAT_PICTURES_BYTES = 7 * 1024 * 1024;
+const fileText = (most: number) => z.string().min(1).max(Math.ceil(most / 3) * 4);
+const megabytes = (bytes: number): string => `${Math.ceil(bytes / 1024 / 1024 * 10) / 10} MB`;
 const kilobytes = (bytes: number): string => `${Math.ceil(bytes / 1024)} KB`;
 /** Refuses words above their size, and says both sizes. `wordsRefusal` finds the sentence again. */
 function wordsFit(bytes: number, most: number, rest: string, context: z.RefinementCtx): void {
-  if (bytes > most) context.addIssue({ code: "custom", params: { tooManyWords: true },
+  if (bytes > most) context.addIssue({ code: "custom", params: { tooLarge: true },
     message: `This message has ${kilobytes(bytes)} of words. Up to ${kilobytes(most)} fit${rest}. Send the rest in a second message.` });
 }
 /** The sentence for a message with too many words, or null when a request was refused for something else. */
 export function wordsRefusal(error: z.ZodError): NativeTaskServiceError | null {
-  const issue = error.issues.find(item => item.code === "custom" && item.params?.tooManyWords === true);
+  const issue = error.issues.find(item => item.code === "custom" && item.params?.tooLarge === true);
   return issue ? new NativeTaskServiceError("INPUT_TOO_LARGE", 413, issue.message) : null;
 }
 const image = z.object({ type: z.literal("image"), mimeType: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]),
-  data: fileText }).strict();
+  data: fileText(MAX_NATIVE_IMAGE_BYTES) }).strict();
 const audio = z.object({ type: z.literal("audio"), mimeType: z.literal("audio/wav"),
-  data: fileText }).strict();
+  data: fileText(MAX_NATIVE_AUDIO_BYTES) }).strict();
 export const nativeTaskStructuredInputSchema = z.object({
   format: z.enum([NATIVE_ORDERED_INPUT_FORMAT, NATIVE_AUDIO_INPUT_FORMAT]),
   parts: z.array(z.discriminatedUnion("type", [z.object({ type: z.literal("text"), text }).strict(), image, audio])).min(1).max(256)
 }).strict().superRefine((value, context) => {
   const images = value.parts.filter(part => part.type === "image").length;
   const audios = value.parts.filter(part => part.type === "audio").length;
-  if (images > 8 || audios > 8 || (value.format === NATIVE_ORDERED_INPUT_FORMAT ? !images || audios > 0 : !audios))
-    context.addIssue({ code: "custom", message: "Choose the exact image-bearing or audio-bearing input format, with at most eight of each attachment." });
+  if (images > MAX_NATIVE_IMAGES) context.addIssue({ code: "custom", params: { tooLarge: true }, message: "Twenty pictures are the most for one message." });
+  const pictures = value.parts.reduce((sum, part) => sum + (part.type === "image" ? Buffer.byteLength(part.data, "base64") : 0), 0);
+  if (pictures > MAX_CHAT_PICTURES_BYTES) context.addIssue({ code: "custom", params: { tooLarge: true },
+    message: `These pictures have ${megabytes(pictures)} together. 7 MB fit into one message. Send the others in a second one.` });
+  if (audios > 8 || (value.format === NATIVE_ORDERED_INPUT_FORMAT ? !images || audios > 0 : !audios))
+    context.addIssue({ code: "custom", message: "Choose the exact image-bearing or audio-bearing input format, with at most eight sound files." });
   wordsFit(value.parts.reduce((sum, part) => sum + (part.type === "text" ? Buffer.byteLength(part.text, "utf8") : 0), 0), CHAT_MAX_TEXT_BYTES, "", context);
 });
 const payload = { prompt: text.refine(value => value.trim().length > 0, "Enter a task.")
@@ -122,9 +127,9 @@ export function nativeTaskInputCapabilities(provider: NativeTaskProvider): Nativ
   // deepseek-chat@1 refuses signed image input at its encoder; ollama-chat@1 carries images in its separate array.
   const images = ["openai", "openai-responses", "chatgpt", "anthropic", "gemini", "gemini-audio", "ollama"].includes(provider), audio = provider === "gemini-audio";
   return { formats: ["text", ...(images ? [NATIVE_ORDERED_INPUT_FORMAT] as const : []), ...(audio ? [NATIVE_AUDIO_INPUT_FORMAT] as const : [])],
-    imageMimeTypes: !images ? [] : provider === "gemini" || audio ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg", "image/gif", "image/webp"],
-    audioMimeTypes: audio ? ["audio/wav"] : [], maxParts: 256, maxImages: images ? 8 : 0, maxAudios: audio ? 8 : 0,
-    maxTextBytes: CHAT_MAX_TEXT_BYTES, maxFileBytes: NATIVE_TASK_MAX_FILE_BYTES, maxSerializedPartsBytes: NATIVE_TASK_MAX_PARTS_BYTES,
+    imageMimeTypes: !images ? [] : provider === "gemini" || provider === "ollama" || audio ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg", "image/gif", "image/webp"],
+    audioMimeTypes: audio ? ["audio/wav"] : [], maxParts: 256, maxImages: images ? MAX_NATIVE_IMAGES : 0, maxAudios: audio ? 8 : 0,
+    maxTextBytes: CHAT_MAX_TEXT_BYTES, maxFileBytes: MAX_NATIVE_IMAGE_BYTES, maxAudioFileBytes: MAX_NATIVE_AUDIO_BYTES, maxImagesBytes: MAX_CHAT_PICTURES_BYTES, maxSerializedPartsBytes: NATIVE_TASK_MAX_PARTS_BYTES,
     maxPromptFrameBytes: MAX_CHAT_LINE_BYTES, modelSupport: "not-probed" };
 }
 export type PreparedNativeTaskInput =

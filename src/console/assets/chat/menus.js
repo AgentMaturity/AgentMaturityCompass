@@ -250,7 +250,7 @@ async function add(_, button, api) {
   if (api.state.settings?.detached) return api.toast("Background work takes text only.");
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
   const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0;
-  const why = takes ? "From this computer" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
+  const why = takes ? "Up to 5 MB, twenty in one message" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
   const cards = list.map(({ name, about }) => line("memory", name, { act: "skill", val: name, text: about }));
   const slash = cards.length > 0 ? /^\/(\S*)$/.exec(field()?.value ?? "") : null;
   if (slash) {
@@ -286,9 +286,9 @@ export async function takeFiles(api, files) {
   if (bad.length > 0) {
     const [{ name, type }] = bad, picture = type.startsWith("image/");
     const blind = picture && pictures(api.state).length === 0;
-    const most = picture || /^audio/.test(type) ? input?.maxFileBytes : can.limits.maxPromptBytes;
+    const most = picture ? input?.maxFileBytes : /^audio/.test(type) ? input?.maxAudioFileBytes : can.limits.maxPromptBytes;
     api.toast(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
-      : bad[0].size > most ? `“${name}” has ${inKB(bad[0].size)}. Up to ${inKB(most)} fit.`
+      : bad[0].size > most ? `${picture ? "This picture" : `“${name}”`} has ${inKB(bad[0].size)}. Up to ${inKB(most)} fit.`
         : `AMC could not take “${name}”. ${picture ? "Take a picture as PNG, JPEG, GIF or WebP." : "Take a file with plain text."}`,
     { stay: true });
   }

@@ -45,7 +45,7 @@ type Notify = (message: string, eventIds?: readonly string[]) => void;
 interface Outcome { readonly eventIds: readonly string[]; readonly freed: readonly string[]; readonly steps: number }
 const NOTHING: Outcome = { eventIds: [], freed: [], steps: 0 };
 
-function positions(events: readonly EvidenceEvent[]): ReadonlyMap<string, Position> {
+export function positions(events: readonly EvidenceEvent[]): ReadonlyMap<string, Position> {
   return new Map(events.map(row => {
     const envelope = extractEnvelope(row.meta_json);
     return [row.id, { turn: envelope?.turn ?? null, step: envelope?.step ?? null }];

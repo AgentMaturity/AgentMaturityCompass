@@ -68,7 +68,8 @@ export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
   readonly imageMimeTypes: readonly string[]; readonly audioMimeTypes: readonly string[];
   readonly maxParts: number; readonly maxImages: number; readonly maxAudios: number;
-  /** `maxFileBytes`: one picture or sound file, as it stands on the disk. */
+  /** As the files stand on the disk. `maxFileBytes`: one picture. `maxImagesBytes`: all pictures of one message. */
+  readonly maxAudioFileBytes: number; readonly maxImagesBytes: number;
   readonly maxTextBytes: number; readonly maxFileBytes: number; readonly maxSerializedPartsBytes: number; readonly maxPromptFrameBytes: number;
   readonly modelSupport: "not-probed";
 }

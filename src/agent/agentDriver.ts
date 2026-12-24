@@ -10,6 +10,7 @@ import { canonicalTurnCancelCause } from "../session/turnLifecycleMeta.js";
 import { LoopInbox } from "./inbox.js";
 import { TurnSteering, type SteeringOwner, type SteeringResult } from "./steering.js";
 import type { NativeImageInput } from "../attachments/nativeImageInput.js";
+import { makeRoomForPictures } from "./compaction/olderPictures.js";
 import { recordNativeImageMessage } from "./nativeImageMessage.js";
 import type { NativeInputPart } from "../attachments/nativeOrderedInput.js";
 import { recordNativeOrderedMessage } from "./nativeOrderedMessage.js";
@@ -590,6 +591,8 @@ export class AgentDriver {
         // A person's message reaching the turn is a reason to repeat a call: the repeat counts start again.
         if (decision.messages.some(message => sentByPerson(message) && !this.inbox.steeringOf(message.messageId))) this.guards.clearRepeats();
         signal.throwIfAborted();
+        const left = makeRoomForPictures(this.stepInit, decision.messages, turnRef.turn);
+        if (left > 0) this.hooks.notify({ kind: "compaction", turn: turnRef.turn, step, eventIds: [], message: `${left} older picture(s) left the memory of the AI, so that the new ones fit into one request` });
         this.head = this.session.startStep();
         phase.step = step;
         this.hooks.notify({ kind: "step-start", turn: turnRef.turn, step });

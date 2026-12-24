@@ -1,3 +1,4 @@
+import { bytesWithoutPictures } from "./pictureTokens.js";
 import { policyParser } from "../config/policyParser.js";
 import { readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -323,7 +324,7 @@ function readsStoredContent(value: unknown): boolean {
  * its usage: no output limit, more than one answer asked for, a field this function does not know, or content read
  * from elsewhere. Only for bodies AMC encoded itself; a client's body through the gateway gets no estimate.
  */
-export function requestTokenCeiling(requestBody: Buffer): number | null {
+export function requestTokenCeiling(requestBody: Buffer, url?: string): number | null {
   let body: unknown;
   try { body = JSON.parse(requestBody.toString("utf8")); } catch { return null; }
   if (!record(body) || !Object.keys(body).every(key => CEILING_FIELDS.has(key))) return null;
@@ -337,8 +338,8 @@ export function requestTokenCeiling(requestBody: Buffer): number | null {
   if (limits.length === 0) return null;
   const thinkingConfig = configValue("thinkingConfig"), thinking = record(thinkingConfig) ? thinkingConfig.thinkingBudget : undefined;
   if (thinking === -1 || (record(thinkingConfig) && thinkingConfig.thinkingLevel !== undefined)) return null; // thinking of no stated size
-  // A token is at least one byte for byte-level tokenizers, so the bytes sent bound the input.
-  return requestBody.length + PROVIDER_WRAPPING_ALLOWANCE + Math.max(...limits) + (Number.isSafeInteger(thinking) && (thinking as number) > 0 ? thinking as number : 0);
+  // A token is at least one byte for byte-level tokenizers, so the bytes sent bound the input. A picture has its own number.
+  return bytesWithoutPictures(requestBody, body, url) + PROVIDER_WRAPPING_ALLOWANCE + Math.max(...limits) + (Number.isSafeInteger(thinking) && (thinking as number) > 0 ? thinking as number : 0);
 }
 
 /** `starting`: the numbers of a new folder (startingBudgets.ts). Without them the careful ones are written. */

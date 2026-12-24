@@ -7,6 +7,7 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { projectAcpAttachment } from "./acpImageHistory.js";
 import { acpToolCallView } from "./acpToolCallView.js";
+import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -125,9 +126,9 @@ export function projectSessionUpdates(
     if (update) {
       if (options.includeUser) {
         // The replay array is preflighted before session/load emits ANY prefix.
-        // Local collectors retain their own bounded state; each frame still passes the same check.
+        // Local collectors retain their own bounded state; no frame leaves this program then, so a large picture passes.
         const bytes = Buffer.byteLength(JSON.stringify({ sessionId: event.session_id, update }), "utf8");
-        if (bytes > 900_000 || (!options.collectUpdate && historyBytes + bytes > ACP_MAX_TURN_UPDATE_BYTES)) {
+        if (bytes > (options.collectUpdate ? MAX_CHAT_LINE_BYTES : 900_000) || (!options.collectUpdate && historyBytes + bytes > ACP_MAX_TURN_UPDATE_BYTES)) {
           throw new AcpFailure(ACP_ERROR.internal,
             "Session history exceeds the ACP replay frame or aggregate bound; no partial replay is available.", { reason: "history-output-limit" });
         }

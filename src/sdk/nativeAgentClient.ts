@@ -372,8 +372,8 @@ export class AMCNativeClient {
     this.sessions.add(result.sessionId);
     return new AMCNativeSession(this, result.sessionId, [], orphanSessions);
   }
-  /** A peer must advertise verified loading. Never substitute a new session for a failed resume. */
-  async resumeSession(sessionId: string): Promise<AMCNativeSession> {
+  /** A peer must advertise verified loading. Never substitute a new session for a failed resume. `withoutHistory`: checked, and not sent. */
+  async resumeSession(sessionId: string, options: { readonly withoutHistory?: boolean } = {}): Promise<AMCNativeSession> {
     this.assertAvailable();
     if (this.negotiatedCapabilities.loadSession !== true) throw new AMCNativeRefusedError(-32601,
       "This installed ACP runtime does not support session loading. Use the native CLI resume workflow.");
@@ -384,7 +384,7 @@ export class AMCNativeClient {
     const history = { updates: [] as AMCNativeUpdate[], bytes: 0 };
     this.loading.set(sessionId, history);
     try {
-      const loaded = await this.request("session/load", { sessionId, cwd: this.workspace, mcpServers: [] });
+      const loaded = await this.request("session/load", { sessionId, cwd: this.workspace, mcpServers: [], ...(options.withoutHistory ? { _meta: { "dev.agentmaturity.amc": { withoutHistory: true } } } : {}) });
       this.assertAvailable();
       const orphanSessions = readSessionOrphanNotice(loaded);
       this.sessions.add(sessionId);

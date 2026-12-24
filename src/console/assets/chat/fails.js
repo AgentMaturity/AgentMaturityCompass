@@ -55,6 +55,8 @@ const FAILS = {
     `${KEPT} ${at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
+  pictureLimit: () => ["This workspace has a limit in dollars, and that limit does not cover pictures.",
+    `${KEPT} Send them without the picture, or ask the owner.`, AGAIN],
   day: () => ["This workspace reached its limit for today.", `${KEPT} An owner can review the limits in House rules.`, HOUSE],
   minute: () => ["That was too much for one minute.", `${KEPT} Send them again in a minute.`, AGAIN],
   unsized: () => ["AMC cannot tell how much an earlier question used, so it stopped here.",
@@ -116,7 +118,7 @@ const KINDS = {
   A4_KEY_MISSING: "missing", A4_KEY_REFUSED: "refused", A4_KEY_STORE_LOCKED: "locked", A4_KEY_STORE_UNUSABLE: "locked",
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
-  DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced",
+  DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced", PICTURE_LIMIT: "pictureLimit",
   DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking",
   AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong"
 };

@@ -129,10 +129,11 @@ export function nativeTaskMediaCapabilities(value) {
     formats: value.formats.filter(format => ["text", IMAGE_FORMAT, AUDIO_FORMAT].includes(format)),
     imageMimeTypes: value.formats.includes(IMAGE_FORMAT) && value.maxImages > 0 ? value.imageMimeTypes.filter(mime => IMAGE_MIMES.includes(mime)) : [],
     audioMimeTypes: value.formats.includes(AUDIO_FORMAT) && value.maxAudios > 0 ? value.audioMimeTypes.filter(mime => mime === "audio/wav") : [],
-    maxParts: Math.min(value.maxParts, 256), maxImages: Math.min(value.maxImages, 8), maxAudios: Math.min(value.maxAudios, 8),
+    maxParts: Math.min(value.maxParts, 256), maxImages: Math.min(value.maxImages, 20), maxAudios: Math.min(value.maxAudios, 8),
     maxTextBytes: Math.min(value.maxTextBytes, MOST_TEXT_BYTES), maxSerializedPartsBytes: Math.min(value.maxSerializedPartsBytes, JSON_BODY_LIMIT),
     maxPromptFrameBytes: Math.min(value.maxPromptFrameBytes, JSON_BODY_LIMIT),
-    maxFileBytes: Number.isSafeInteger(value.maxFileBytes) && value.maxFileBytes > 0 ? value.maxFileBytes : 0, modelSupport: "not-probed"
+    maxFileBytes: Number.isSafeInteger(value.maxFileBytes) && value.maxFileBytes > 0 ? value.maxFileBytes : 0,
+    maxAudioFileBytes: Number.isSafeInteger(value.maxAudioFileBytes) && value.maxAudioFileBytes > 0 ? value.maxAudioFileBytes : 0, modelSupport: "not-probed"
   };
 }
 
@@ -161,7 +162,8 @@ export async function readNativeMediaAttachment(file, discovery) {
   if (!Number.isSafeInteger(file.size) || file.size < 1 || Math.ceil(file.size / 3) * 4 > capability.maxSerializedPartsBytes) {
     throw new Error("Original media exceeds the advertised serialized input limit after base64 encoding. No file bytes were loaded or sent.");
   }
-  if (capability.maxFileBytes && file.size > capability.maxFileBytes) throw new Error(`One original media file may have up to ${capability.maxFileBytes / 1024} KB. No file bytes were loaded or sent.`);
+  const most = /^audio\/|\.wav$/i.test(file.type || file.name) ? capability.maxAudioFileBytes : capability.maxFileBytes;
+  if (most && file.size > most) throw new Error(`One original media file may have up to ${most / 1024} KB. No file bytes were loaded or sent.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.byteLength !== file.size) throw new Error("The selected original media changed. Select it again; nothing was submitted.");
   const kind = originalMediaType(bytes);

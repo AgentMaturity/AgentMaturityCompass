@@ -147,7 +147,7 @@ const folderIdeas = [
 export const suggestions = (folder = false) => (folder ? folderIdeas : RUN_SUGGESTIONS).map(([label, text]) =>
   html`<button type="button" class="pill" data-act="suggest" data-val="${text}">${label}</button>`);
 
-export const inKB = bytes => `${Math.ceil(bytes / 1024)} KB`;
+export const inKB = bytes => bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${Math.ceil(bytes / 1024 / 1024 * 10) / 10} MB`;
 /** The room for the words of one message. A question that goes on after a person leaves stands in one signed row, so it has less. */
 export const roomFor = ({ can, chat, settings }) => settings?.detached && !chat?.task ? ALONE_TEXT_BYTES : can.limits.maxPromptBytes;
 
@@ -167,7 +167,7 @@ export function fileReview({ can, ai, typed, files, chat, settings }) {
   }
   return html`<details class="c-work" id="nativeTaskSubmissionPreview"><summary>Review files and message</summary>
     <p>Up to 20 text files. Their text goes first with your words. Original pictures or WAV audio follow in this order.
-    The AI may get the original pictures and audio. Their names stay here. Leave out secrets. AMC has not checked whether the AI can read them.</p>
+    The AI may get the original pictures and audio. Their names stay here. Your pictures stand encrypted on this computer, in the folder of the workspace, until an owner takes old ones away. Leave out secrets. AMC has not checked whether the AI can read them.</p>
     ${files.map((f, i) => html`<p>${f.type && `Media ${++count} · `}${f.name} <span class="pro">· ${f.bytes} bytes ${f.mimeType}</span>
       ${f.type && count > 1 && html`<button type="button" data-act="earlier" data-val="${i}"
         data-native-move-attachment="${i}">Move earlier</button>`}</p>`)}

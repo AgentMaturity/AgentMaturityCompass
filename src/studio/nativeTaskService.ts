@@ -335,7 +335,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     checkStart(entry);
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     // Once the writer is opening, wait for its handle. Closing its pipe here could seal a resumable chat.
-    try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom) : await entry.client.newSession(); }
+    try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!, { withoutHistory: true }) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom) : await entry.client.newSession(); }
     catch (error) { throw nativeUpdateStartupRefusal(error); }
     checkStart(entry);
     // Only the successful writer may replace the lease. Sign the outstanding IDs with its new

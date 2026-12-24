@@ -2,6 +2,7 @@
  * Wire images contain data + mimeType, not filenames, local paths or digests.
  * Optional uri is a source annotation, NEVER a fetch instruction.
  */
+import { OLLAMA_CHAT_ID } from "../llm/providers/ollamaContract.js";
 import { materializeNativeImages, snapshotNativeImages, NativeImageInputError,
   type NativeImageInput, type NativeImageMediaType, type QueuedNativeImage } from "../attachments/nativeImageInput.js";
 import type { PinnedRoute } from "../llm/adapter/adapterRegistry.js";
@@ -36,16 +37,17 @@ export function acpSupportsImageInput(route?: AcpPromptRoute): boolean {
     || (route.encoderId === OPENAI_CHAT_ENCODER_ID && route.encoderVersion >= 4 && route.encoderVersion <= 7
       && route.capabilities.protocol === "openai-chat-completions")
     || (route.encoderId === GEMINI_CONTENT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2)
-      && route.capabilities.protocol === "gemini-generate-content");
+      && route.capabilities.protocol === "gemini-generate-content")
+    || (route.encoderId === OLLAMA_CHAT_ID && route.encoderVersion === 1 && route.capabilities.protocol === "ollama-chat");
 }
 
 /** Gemini's documented MIME intersection is narrower than the native codec.
  * Refuse before an ACP turn/inbox is admitted; never silently convert GIF.
  */
 export function assertAcpRouteContent(route: AcpPromptRoute | undefined, blocks: readonly AcpPromptBlock[]): void {
-  if (route?.encoderId === GEMINI_CONTENT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2)
+  if ((route?.encoderId === OLLAMA_CHAT_ID || route?.encoderId === GEMINI_CONTENT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2))
       && blocks.some(block => block.type === "image" && !["image/png", "image/jpeg", "image/webp"].includes(block.mimeType ?? ""))) {
-    throw new AcpFailure(ACP_ERROR.invalidParams, "Gemini native image input supports original PNG, JPEG and WebP only. No image conversion or fallback was performed.");
+    throw new AcpFailure(ACP_ERROR.invalidParams, "This AI's native image input supports original PNG, JPEG and WebP only. No image conversion or fallback was performed.");
   }
 }
 

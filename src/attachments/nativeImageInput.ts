@@ -3,9 +3,12 @@ import { detonateAttachment } from "../shield/attachmentDetonation.js";
 import { canonicalize } from "../utils/json.js";
 
 /** Local admission limits, not a claim about a remote model's capabilities. */
-export const MAX_NATIVE_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAX_NATIVE_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_NATIVE_IMAGE_INPUT_BYTES = 8 * 1024 * 1024;
-export const MAX_NATIVE_IMAGES = 8;
+export const MAX_NATIVE_IMAGES = 20;
+/** All pictures of a chat in one request. As text they still fit into the 32 MiB that an encoder writes. */
+export const MAX_REQUEST_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_REQUEST_IMAGES = 100;
 export const NATIVE_IMAGE_INPUT_FORMAT = "amc-image-input@1";
 export type NativeImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 export interface NativeImageInput {
@@ -60,7 +63,7 @@ export function snapshotNativeImages(images: readonly NativeImageInput[] = []): 
     if (imageTypeForFilename(image.filename) !== image.mediaType) throw new NativeImageInputError("Image filename, media type and original bytes must agree.");
     total += image.bytes.length;
     if (total > MAX_NATIVE_IMAGE_INPUT_BYTES) throw new NativeImageInputError("Native image input exceeds the aggregate byte limit; no input was queued.");
-    const verdict = detonateAttachment(image.filename, image.bytes.toString("utf8"));
+    const verdict = detonateAttachment(image.filename, image.bytes.toString("latin1"), image.bytes);
     if (!verdict.safe) throw new NativeImageInputError(`Image attachment refused: ${verdict.threats.join("; ")}`);
     return Object.freeze({ filename: image.filename, mediaType: image.mediaType, data: image.bytes.toString("base64") });
   }));

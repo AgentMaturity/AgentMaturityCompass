@@ -46,7 +46,8 @@ export function ingestAttachment(params: {
   // Detonate BEFORE recording. A refused attachment must leave no row and no
   // surface part: the whole point of the gate is that the model never sees it,
   // and a recorded-then-rejected attachment would be on the surface already.
-  const verdict = detonateAttachment(params.filename, bytes.toString("utf8"));
+  const verdict = nativeImageMediaType(bytes) === null ? detonateAttachment(params.filename, bytes.toString("utf8"))
+    : detonateAttachment(params.filename, bytes.toString("latin1"), bytes);
   if (!verdict.safe) {
     return {
       ok: false,

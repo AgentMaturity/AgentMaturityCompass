@@ -1,4 +1,4 @@
-import { assertNativeImageBytes, MAX_NATIVE_IMAGE_INPUT_BYTES, MAX_NATIVE_IMAGES } from "../../attachments/nativeImageInput.js";
+import { assertNativeImageBytes, MAX_REQUEST_IMAGE_BYTES, MAX_REQUEST_IMAGES } from "../../attachments/nativeImageInput.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { assertRequestCapabilities, OPENAI_RESPONSES_CAPABILITIES } from "../adapter/providerCapabilities.js";
@@ -54,7 +54,7 @@ export const openaiResponsesEncoderV3: RequestEncoder = {
         catch (error) { throw new RequestEncodingError(error instanceof Error ? error.message : "Invalid image payload."); }
         if (sha256Hex(part.bytes) !== part.sha256) throw new RequestEncodingError("Image bytes disagree with their committed SHA-256.");
         imageBytes += part.bytes.length;
-        if (++imageCount > MAX_NATIVE_IMAGES || imageBytes > MAX_NATIVE_IMAGE_INPUT_BYTES) {
+        if (++imageCount > MAX_REQUEST_IMAGES || imageBytes > MAX_REQUEST_IMAGE_BYTES) {
           throw new RequestEncodingError("Image history exceeds native request image count/byte limits; no truncation was performed.");
         }
         content.push({ type: "input_image", image_url: `data:${part.mediaType};base64,${part.bytes.toString("base64")}`, detail: "auto" });

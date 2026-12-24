@@ -17,6 +17,7 @@ const words = {
   SIZE_UNKNOWN: "AMC cannot tell how much an earlier question used, so it stopped here. An owner can look at it and go on: amc budgets reset --agent default --accept-unknown.",
   NO_PRICE: "This workspace has a limit in dollars, and AMC has no signed price for this AI. An owner can change the limit in House rules.",
   OLD_SPENDING_LIMIT: "Your spending limit was signed for an older form of this request. Look at it and sign it again: amc budgets sign.",
+  PICTURE_LIMIT: "This workspace has a limit in dollars, and that limit does not cover pictures. Send it without the picture, or ask the owner.",
   DEVICE_LENGTH: "This is too long for the small AI. Ask in fewer words or choose another AI.",
   DEVICE_MARK: "The small AI cannot read the signs <| . Take them out and send it again.",
   THINKING_LIMIT: "The AI used the whole length for thinking. Ask a smaller question."
@@ -61,7 +62,8 @@ function limitReached(message: string): AiCode | null {
 
 export function recordedAiFailure(plan: boolean, code: string, message: string): AiCode | null {
   switch (code) {
-    case "AMC_NATIVE_BUDGET_REFUSED": return message === words.OLD_SPENDING_LIMIT ? "OLD_SPENDING_LIMIT" : limitReached(message);
+    case "AMC_NATIVE_BUDGET_REFUSED": return message === words.OLD_SPENDING_LIMIT ? "OLD_SPENDING_LIMIT"
+      : message === words.PICTURE_LIMIT ? "PICTURE_LIMIT" : limitReached(message);
     case "AUTH": return plan ? message?.endsWith(words.PLAN_NOT_ALLOWED) ? "PLAN_NOT_ALLOWED" : "SIGN_IN_AGAIN" : "KEY_REFUSED";
     case "QUOTA": return plan ? "PLAN_USED_UP" : "QUOTA";
     case "CONTEXT_WINDOW_EXCEEDED": return "CHAT_TOO_LONG";

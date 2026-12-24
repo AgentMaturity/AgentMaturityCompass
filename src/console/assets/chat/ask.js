@@ -39,6 +39,9 @@ export function pack(state, text, files, ai) {
   if (files.some(({ type }) => type === "image") && sees(can, ai).length === 0) {
     return { no: `${nameOf(ai)} cannot see pictures. Take the picture out, or choose another AI.` };
   }
+  const seen = files.filter(({ type }) => type === "image"), size = seen.reduce((sum, { bytes }) => sum + bytes, 0), room = offerOf(can, ai)?.input;
+  if (seen.length > room?.maxImages) return { no: "Twenty pictures are the most for one message." };
+  if (size > room?.maxImagesBytes) return { no: `These pictures have ${inKB(size)} together. ${inKB(room.maxImagesBytes)} fit into one message. Send the others in a second one.` };
   try {
     return { body: composeNativeTaskInput(text, files, offerOf(can, ai)?.input ?? null, roomFor(state)) };
   } catch {
