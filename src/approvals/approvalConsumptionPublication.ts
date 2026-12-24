@@ -184,7 +184,8 @@ export function captureApprovalConsumptionEntry(inputWorkspace: string) {
             const physical = physicalPathWithMissingSuffix(output);
             if (parents.some(parent => isWithin(physical, parent.physical))) throw new Error("audit output would replace an original approval parent");
             const candidate = captureOrgFiles([output]).members[0]!;
-            for (const old of [...before.members, ...decisionBefore.members, ...policies.members])
+            // `expected`, not `before`: AMC replaces some of these files here, and Linux gives a freed inode to the next new file.
+            for (const old of [...expected.members, ...decisionBefore.members, ...policies.members])
               if (physical === physicalPathWithMissingSuffix(old.path) || (candidate.identity !== null && candidate.identity === old.identity))
                 throw new Error("audit output aliases an original approval input");
           }
