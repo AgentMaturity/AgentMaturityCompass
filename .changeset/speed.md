@@ -1,0 +1,9 @@
+---
+"agent-maturity-compass": minor
+---
+
+AMC starts much sooner. With Node.js 22.15 or later a command such as `amc help`, `amc settings` or `amc session list` answers in about a quarter of a second instead of a full one, `amc up` opens the page sooner, and a new chat on the page begins to answer sooner, because each of its programs loads only the parts that it needs. Every check runs as before.
+
+A tool call of Claude Code that AMC watches or decides about waits about a tenth of a second for AMC's hook instead of more than one second. Hooks that are installed already need no change.
+
+`node scripts/quality/start-speed.mjs` measures how long the commands take that people type most.

@@ -10,7 +10,7 @@ import { decideApprovalForIntent, verifyApprovalForExecution } from "../src/appr
 import { listApprovalRequests, loadApprovalConsumed } from "../src/approvals/approvalChainStore.js";
 import { defaultApprovalPolicy, initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { getHookIntegrationStatus, installHookIntegration, mapProviderHookEvent } from "../src/adapters/hookIntegration.js";
-import { forwardProviderHookControl, forwardProviderHookEvent } from "../src/adapters/hookForwarder.js";
+import { forwardProviderHookControl, forwardProviderHookEvent } from "../src/adapters/hookForward.js";
 import { startBridgeServer } from "../src/bridge/bridgeServer.js";
 import { evaluateProviderHookControl, HookControlError, verifyProviderHookControlResult } from "../src/bridge/hookControl.js";
 import { renderProviderControlResponse, validateProviderControlResponse } from "../src/bridge/hookProviders.js";

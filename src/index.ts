@@ -510,7 +510,7 @@ export {
   type HookMutationResult,
   type HookProvider
 } from "./adapters/hookIntegration.js";
-export { forwardProviderHookEvent } from "./adapters/hookForwarder.js";
+export { forwardProviderHookEvent } from "./adapters/hookForward.js";
 export {
   defaultBridgeConfig,
   bridgeConfigSchema,

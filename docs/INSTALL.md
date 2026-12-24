@@ -166,6 +166,12 @@ you edit them (`npm run build:vendor`).
 
 A fresh source clone restores committed development work, not private runtime state or credentials. Choose an AI company and model on the new device using [the setup guide](NATIVE_AGENT_WORKFLOW.md), or explicitly select `stub` for a local recording demonstration. Session recovery does not grant cross-host takeover; review the [session ownership limits](SESSION_RESUME.md) before attempting runtime continuation.
 
+**How quickly AMC starts.** The last step of `npm run build` packs the program into one file, `dist/amc-program.cjs`
+(`scripts/pack-program.mjs`). `amc` starts it with Node.js 22.15 or later and loads each part when a command first needs it.
+An older Node.js loads the separate files of `dist/`, which takes about one second longer for each command. So does a source
+folder in which you compiled single files after the build. The packed file holds the same code as the separate files, and
+every check runs as before. `node scripts/quality/start-speed.mjs` measures the commands that people type most.
+
 **Source runtime vs published release.** The native governed agent loop is
 built on the composition kernel `@amc/core` and the vendored `@amc/cordis`
 family, which are private workspace packages. Since the build bundles that

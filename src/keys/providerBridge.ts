@@ -57,7 +57,7 @@ export function callProviderSync(request: BridgeRequest, opts: { script?: string
   throw new KeyProviderError("KEY_PROVIDER_UNAVAILABLE", request.ref.provider, `${request.op}: the provider bridge did not answer`);
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+async function answerOnce(): Promise<void> {
   const request = JSON.parse(readFileSync(0, "utf8")) as BridgeRequest | BridgeUnwrapRequest;
   const { loadKeyProvider } = await import("./purposeProviders.js");
   const answer = request.ref.provider === "file"
@@ -66,3 +66,6 @@ if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.
     : await answerBridgeRequest(request, loadKeyProvider("", request.ref.provider));
   process.stdout.write(`${JSON.stringify(answer)}\n`);
 }
+
+// A failure ends this program with an error code, which the parent reads as "no answer".
+if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) void answerOnce();

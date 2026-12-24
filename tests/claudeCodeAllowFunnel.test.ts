@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { runHookForward, type HookForwardOptions } from "../src/adapters/hookForwarder.js";
+import { runHookForward, type HookForwardOptions } from "../src/adapters/hookForward.js";
 import { startBridgeServer } from "../src/bridge/bridgeServer.js";
 import { agentId, claudeWorkspace, recorded } from "./helpers/claudeCodeHookFixtures.js";
 import { freePort, removeFixtureWorkspaces } from "./helpers/piHookFixtures.js";

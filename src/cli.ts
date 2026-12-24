@@ -239,6 +239,7 @@ import { assuranceSarifEntries, describeAssurancePack, noFailedScenariosLine, OV
 import { executedRerunFlags, selectExecutedAssuranceOptions, withExecutedAssuranceOptions, type AssuranceRunCliOptions } from "./assurance/executed/cliOptions.js";
 import { getAssurancePack, listAssurancePacks } from "./assurance/packs/index.js";
 import { registerMirofishCommands } from "./mirofish/cli.js";
+import { registerHarnessComparisonCommands } from "./benchmarks/harnessComparisonCli.js";
 import { registerCompositionCommands } from "./cli-composition-commands.js";
 import { registerVaultZkCommands } from "./cli-vault-zk-commands.js";
 import { registerKeysCommands, registerVaultHistoryCommands, registerVaultRotationCommand } from "./cli-vault-history-commands.js";
@@ -17180,7 +17181,6 @@ audit
   });
 
 const bench = program.command("bench").description("Public benchmark registry + ecosystem comparative view");
-const { registerHarnessComparisonCommands } = await import("./benchmarks/harnessComparisonCli.js");
 registerHarnessComparisonCommands(bench);
 
 bench

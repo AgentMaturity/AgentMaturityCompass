@@ -107,7 +107,7 @@ describe("CLI Bridge", () => {
 });
 
 describe("CLI entry (H2)", () => {
-  it("runs the running package's own dist/cli.js, not <workspace>/dist/cli.js", async () => {
+  it("runs the running package's own dist/amc.js, not a file of the workspace", async () => {
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join, resolve } = await import("node:path");
@@ -115,7 +115,7 @@ describe("CLI entry (H2)", () => {
     const workspace = mkdtempSync(join(tmpdir(), "amc-clibridge-"));
     try {
       const result = await execCliCommand(workspace, { command: "amc --version", format: "text", timeout: 60_000 }, "full");
-      expect(result.stderr).not.toContain(resolve(workspace, "dist/cli.js"));
+      expect(result.stderr).not.toContain(resolve(workspace, "dist/amc.js"));
       expect(result.ok, result.stderr).toBe(true);
       expect(result.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
     } finally {

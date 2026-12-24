@@ -9,7 +9,7 @@ import { lastChainCheck, lastCheckWasWhole, recordCount, rememberCheck, storeAns
 import { bridgedCliChildEnv } from "../utils/providerKeys.js";
 
 const running = new Set<string>();
-const cli = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
+const cli = fileURLToPath(new URL("../../dist/amc.js", import.meta.url));
 const result = z.object({
   errors: z.array(z.string()), status: z.string().optional(), onlyMoved: z.boolean().optional(),
   chain: z.object({ ok: z.boolean(), errors: z.array(z.string()) }).strict(),

@@ -1,0 +1,40 @@
+/**
+ * Finds dist/amc-program.cjs, AMC's program packed into one file by scripts/pack-program.mjs, for the two files that a
+ * person or another program starts: dist/amc.js and dist/adapters/hookForwarder.js. It holds the same code as the other
+ * files of dist, and each part loads when it is first used. Answers null where the packed file is not used: a Node before
+ * 22.15 (it needs `require` for ES modules), and a folder with AMC's sources in which a part of dist was compiled later.
+ *
+ * Node's compile cache (V8 bytecode, keyed by each file's own source) stays inside the package (node_modules/.cache)
+ * rather than in a shared temporary folder another account could write to.
+ */
+import * as nodeModule from "node:module";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export interface PackedProgram {
+  /** Runs dist/cli.js. */
+  readonly cli: () => void;
+  /** Loads dist/adapters/hookForward.js. */
+  readonly hookForward: () => typeof import("./adapters/hookForward.js");
+}
+
+/** In a folder with sources one file can be compiled alone. An installed AMC changes only as a whole, so nobody asks there. */
+function newerPartIn(folder: string, packedAt: number): boolean {
+  return readdirSync(folder, { withFileTypes: true }).some(entry => {
+    const path = join(folder, entry.name);
+    // The page files are never packed.
+    return entry.isDirectory() ? entry.name !== "console" && newerPartIn(path, packedAt)
+      : /\.js(?:on)?$/.test(entry.name) && statSync(path).mtimeMs > packedAt;
+  });
+}
+
+export function packedProgram(): PackedProgram | null {
+  // Node 20 has neither API; Node 22 and later have both.
+  const { enableCompileCache, registerHooks } = nodeModule as Partial<typeof nodeModule>;
+  enableCompileCache?.(fileURLToPath(new URL("../node_modules/.cache/amc-compile-cache", import.meta.url)));
+  const packed = fileURLToPath(new URL("./amc-program.cjs", import.meta.url));
+  if (registerHooks === undefined || !existsSync(packed)) return null;
+  if (existsSync(new URL("../src/cli.ts", import.meta.url)) && newerPartIn(fileURLToPath(new URL("./", import.meta.url)), statSync(packed).mtimeMs)) return null;
+  return nodeModule.createRequire(import.meta.url)(packed) as PackedProgram;
+}
