@@ -379,6 +379,7 @@ function staticAssets() {
     assetPath("assets/chat/tune.js"),
     assetPath("assets/chat/turns.js"),
     assetPath("assets/chat/two.js"),
+    assetPath("assets/chat/waits.js"),
     assetPath("about-you"),
     assetPath("skills"),
     assetPath("bring"),

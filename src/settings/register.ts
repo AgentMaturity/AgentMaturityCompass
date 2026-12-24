@@ -6,9 +6,10 @@
  */
 import { CHAT_SETTINGS } from "./register/chat.js";
 import { LOOK_SETTINGS } from "./register/look.js";
+import { THINK_SETTINGS } from "./register/think.js";
 import type { ControlValue, Setting } from "./settingTypes.js";
 
-export const SETTINGS = { ...LOOK_SETTINGS, ...CHAT_SETTINGS } as const;
+export const SETTINGS = { ...LOOK_SETTINGS, ...CHAT_SETTINGS, ...THINK_SETTINGS } as const;
 export type SettingId = keyof typeof SETTINGS;
 export type ValueOf<K extends SettingId> = ControlValue<(typeof SETTINGS)[K]["control"]>;
 
