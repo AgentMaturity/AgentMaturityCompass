@@ -19,6 +19,8 @@ import { turnFailureSchema } from "./nativeResidency.js";
 const id = z.string().uuid();
 const runtimeLeaseId = z.string().regex(/^lease_[a-f0-9]{32}$/);
 const revision = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
+/** A whole set-up under one name (src/presets/agentPresets.ts), exactly as the person saw it. */
+export const setupPin = z.strictObject({ name: z.string().min(1).max(200), fingerprint: z.string().regex(/^[a-f0-9]{64}$/) });
 const MAX_RECORD_BYTES = 32 * 1024;
 export const taskDescriptorSchema = z.object({
   kind: z.literal("amc/studio-native-task/v1"), taskId: z.string().regex(/^[a-f0-9]{64}$/),
@@ -34,7 +36,9 @@ export const taskDescriptorSchema = z.object({
   fast: z.literal(true).optional(),
   // What one "Go on for … more" adds to a limit of the chat (src/studio/nativeTaskStop.ts); omitted likewise.
   stopSteps: z.strictObject({ "chat.stop-usd": z.number().positive().optional(), "chat.stop-tokens": z.number().positive().optional() }).optional(),
-  approvalMode: z.literal("default").optional(),
+  approvalMode: z.enum(["default", "untrusted", "plan"]).optional(),
+  // The set-up the chat started with (src/studio/chatSetup.ts): its name and its fingerprint, never its words.
+  setup: setupPin.optional(),
   trial: trialBinding.optional(),
   dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
     signerIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional() }).optional(),

@@ -63,6 +63,8 @@ Not every AI takes every value. The box shows what the AI of this chat takes. Wh
 
 The signed record of a chat holds the settings it started with. AMC does not change that record, with one exception: when a chat reached the price or the number of tokens that you chose, **Go on for 5.00 dollars more** writes the larger number into it. When you change a setting in a running chat, your next message goes on in a new chat with the same words, and the old one stays in the records. A chat that uses a folder, or that holds a picture, a sound or a file, keeps its settings to the end.
 
+**May use helpers** lets the AI send out other AIs that read in your folder. [Helpers](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/HELPERS.md) says what they may do and why the switch sometimes does not move. It counts for chats in the browser.
+
 ## In the terminal
 
 ```bash

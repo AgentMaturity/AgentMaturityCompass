@@ -10,7 +10,7 @@ import {
 import { field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
 import { inMenu, now, openChat } from "./flow.js";
-import { canMove, modelsOf, skills } from "./server.js";
+import { canMove, modelsOf, setups, skills } from "./server.js";
 import { staying } from "./kept.js";
 import { fitPictures, readMedia } from "./pictures.js";
 import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
@@ -19,6 +19,7 @@ import { everything } from "./slash.js";
 import { factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
 import { audio, checkWeb, folderOptions, inKB, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
+import { setupLines, startWith } from "./setups.js";
 import { fitTo, fixed } from "./tune.js";
 import { acts as webActs, changeWeb } from "./web.js";
 import { wordsOnly } from "./turns.js";
@@ -77,14 +78,15 @@ export function choices({ can, ai: now }, { without, pick = take } = {}) {
 
 export const anotherAi = (act) => line("plus", "Connect another AI", { act, text: "A key, or an AI on this computer" });
 
-function who(_, button, api) {
+async function who(_, button, api) {
   if (api.state.can.demo) {
     offered = [];
     picked = take;
     return menu(api, button, "Which AI should answer?", html`${offer(api.state.ai, api.state.ai)}<hr>${
       line("connections", "Use AMC for real", { act: "amc-real", text: "Then Claude, GPT or an AI on this computer can answer." })}`, "c-right");
   }
-  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${usualLine(api.state)}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
+  const signed = await setups();
+  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${usualLine(api.state)}${setupLines(signed, now(api.state))}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
 }
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */
@@ -180,7 +182,7 @@ async function goOnWith(api, ai, next) {
   checkWeb(api, ai);
   if (noFolder(api.state, ai)) api.set({ folder: null, settings: staying(api.state.settings) });
   if (api.state.fail) return again(api, ai);
-  api.draw({ ai, next, fresh: false });
+  api.draw({ ai, next, fresh: false, setup: null });
   field()?.focus();
   return fitTo(api, ai);
 }
@@ -254,7 +256,7 @@ function use(what, _, api) {
   if (view.chat) return folder || view.pending || view.waits ? undefined : changeWeb(api, web);
   if (view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
   if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web }); // chosen now, not only usual
-  api.draw({ web, folder, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
+  api.draw({ web, folder, setup: null, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
   else url.searchParams.delete("folder");
@@ -397,6 +399,7 @@ export const acts = {
   ...usualActs, ...webActs,
   who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
+  "take-setup": async (name, _, api) => startWith(api, name),
   "take-all": (index, _, api) => moveOn(api, offered[index]),
   "take-new": takeNew
 };

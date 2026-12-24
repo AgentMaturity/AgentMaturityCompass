@@ -9,18 +9,18 @@
 import { ANSWERS } from "./chat/answers.js";
 import { FINE } from "./chat/fine.js";
 import { COMMANDS } from "./chat/commands.js";
-import type { ChatAi, ChatOptions, ProgramOptions } from "./chat/option.js";
+import { HELPERS } from "./chat/helpers.js";
+import type { ChatAi, ChatOptions, Choices, ProgramOptions } from "./chat/option.js";
 import { LONG_CHATS } from "./chat/limits.js";
 import { THINKING } from "./chat/thinking.js";
 import { isSettingId, settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { assertValue, knownSetting, settingsFrom, SettingsError, type Settings, type SettingSource } from "./settingsStore.js";
 import { inWords, type SettingValue } from "./settingTypes.js";
 
-export type { ChatAi } from "./chat/option.js";
-export type Choices = Readonly<Record<string, SettingValue>>;
+export type { ChatAi, Choices } from "./chat/option.js";
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...COMMANDS, ...FINE, ...LONG_CHATS };
+const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...COMMANDS, ...HELPERS, ...FINE, ...LONG_CHATS };
 
 /** One setting of one chat. */
 export interface ChatChoice {
@@ -53,7 +53,7 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
   const has = (value: SettingValue | null, among: readonly SettingValue[] | undefined): boolean => among === undefined || value === control.default || value !== null && among.includes(value);
   if (asked !== undefined) {
     assertValue(id, asked);
-    if (!has(asked, takes?.values)) throw new SettingsError("AI_LACKS_VALUE", 409, `This AI cannot use "${inWords(control, asked)}" for "${title}". ${takes!.why}`);
+    if (!has(asked, takes?.values)) throw new SettingsError("AI_LACKS_VALUE", 409, control.kind !== "choice" ? takes!.why : `This AI cannot use "${inWords(control, asked)}" for "${title}". ${takes!.why}`);
   }
   const mine: SettingValue | null = own ?? kept.get(id), from = own === undefined ? kept.source(id) : kept.source(option!.ownIn!);
   if (asked !== undefined && own !== undefined && from === "organisation" && asked !== own) throw new SettingsError("SET_BY_ORGANISATION", 403, `Your organisation set "${title}" for this AI.`);
@@ -84,7 +84,7 @@ export function chatChoices(ai: ChatAi, kept: Pick<Settings, "get" | "source">, 
 
 /** What goes into the signed record: each choice that somebody or the AI made, and nothing for a plain default. */
 export function recordedChoices(choices: readonly ChatChoice[]): Choices {
-  return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || from === "default" ? [] : [[id, value]]));
+  return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || from === "default" || (from === "ai" && value === settingAt(id).control.default) ? [] : [[id, value]]));
 }
 
 /** The recorded choices as options of the program that runs the chat. The organisation's values are in the record already. */

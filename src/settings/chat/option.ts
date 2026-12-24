@@ -18,7 +18,12 @@ export interface ChatAi {
   readonly effort?: string;
   /** Whose signed numbers count for it there. */
   readonly agentId?: string;
+  /** Why a chat with a folder cannot have helpers in this workspace (src/studio/helpersOfChat.ts). */
+  readonly noHelpers?: string | null;
+  /** The minutes that one answer may take. */
+  readonly answerMinutes?: number;
 }
+export type Choices = Readonly<Record<string, SettingValue>>;
 
 /** What one AI takes of a setting. */
 interface Takes {
@@ -42,7 +47,7 @@ export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "
   | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop">>;
 
 interface ChatOption<K extends SettingId> {
-  /** Without it, or without an answer, the setting works the same way with every AI. */
+  /** Without it, or without an answer from it, the setting works the same way with every AI. */
   readonly takes?: (ai: ChatAi) => Takes | undefined;
   /** A value that the person keeps for this one AI. It counts before the usual one. */
   readonly own?: (ai: ChatAi, kept: Pick<Settings, "get">) => ValueOf<K> | undefined;

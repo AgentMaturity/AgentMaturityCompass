@@ -47,7 +47,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--validation-config-sha256 <digest>", "Pin exact reviewed validation configuration bytes")
     .option("--validation-repair <json>", "Explicit bounded repair policy for selected public checks, including allowed edit paths")
     .option("--validate <id>", "Run this public check after each completed turn; repeat to select more", (id: string, previous: string[] = []) => [...previous, id])
-    .option("--approval-mode <mode>", "Choose plan, default, accept-edits or untrusted for workspace tools")
+    .option("--approval-mode <mode>", "Choose plan, default, accept-edits, untrusted or refuse for workspace tools")
     .option("--approve-tools <actionClass>", "Require the existing signed approval gate for tool calls")
     .option("--approve-risk <tier>", "Signed approval risk tier; requires --approve-tools")
     .option("--reviewer-session-token-file <path>", "Offer allow_once on session/request_permission, recorded under this private tracked-login token file's own roles; requires a signed approval gate")

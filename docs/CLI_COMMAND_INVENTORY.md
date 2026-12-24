@@ -83,7 +83,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc api routes` | List all available REST API route families | - | - |
 | `amc api start` | Start the AMC API server (alias for 'amc up') | `--port <port>` | - |
 | `amc api status` | Show API integration status | - | - |
-| `amc approvals` | Read requests and decide what an agent may do. | - | - |
+| `amc approvals` | Answer what an agent asks, one question after the other. | `--watch` | - |
+| `amc approvals allowed` | See what runs without a question in this folder, and end it. | - | - |
+| `amc approvals allowed end` | Ask again before one line of that list. | - | - |
 | `amc approvals approve` | Say yes and record your reason. | `--agent <agentId>`<br>`--mode <simulate|execute>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
 | `amc approvals deny` | Say no and record your reason. | `--agent <agentId>`<br>`--reason <text>`<br>`--username <username>`<br>`--roles <roles>`<br>`--user-id <userId>`<br>`--session-token-file <path>`<br>`--expect-request-digest <sha256>`<br>`--sign <meaning>` | - |
 | `amc approvals list` | See requests for one agent. | `--agent <agentId>`<br>`--status <status>`<br>`--query <requestId>`<br>`--action-class <class>`<br>`--risk-tier <tier>`<br>`--effective-mode <mode>`<br>`--created-after <timestamp>`<br>`--created-before <timestamp>`<br>`--order <order>`<br>`--limit <count>`<br>`--json` | - |

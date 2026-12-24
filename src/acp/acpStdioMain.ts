@@ -9,6 +9,7 @@ import { whyNotFast } from "../llm/fastRules.js";
 import { withFast } from "../llm/providers/fastWays.js";
 import { waitsFor } from "../llm/patience.js";
 import { chatAnswers, personTask, personTransport } from "./acpPersonChat.js";
+import { helpersOfProgram } from "../studio/helpersOfChat.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
 import { isPersonOnlyProvider, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
@@ -351,7 +352,10 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const approval: ToolApprovalGateOptions | undefined = actionClass === undefined ? mode?.gate : {
     actionClass: actionClass as ToolApprovalGateOptions["actionClass"], riskTier: riskTier as ToolApprovalGateOptions["riskTier"] };
   // JSON.stringify loses Set members. Preserve the exact pre-mode encoding for earlier sessions.
-  const modeIdentity = mode ? { approvalMode: mode.mode, gatesClasses: mode.gate ? [...mode.gate.gatesClasses].sort() : null } : {};
+  // Helpers count too, and only where a person switched them on.
+  const helpers = helpersOfProgram(init);
+  const modeIdentity = { ...(mode ? { approvalMode: mode.mode, gatesClasses: mode.gate ? [...mode.gate.gatesClasses].sort() : null } : {}),
+    ...(helpers ? { helpers: { atOnce: helpers.atOnce, minutes: helpers.minutes, ...(helpers.may === "chat" ? { may: helpers.may } : {}) } } : {}) };
   init = mergeScopedMcpSelection(init, init.workspace);
   if (init.mcpConfigSha256 !== undefined && init.mcpConfig === undefined) throw new NativeMcpConfigError("ACP MCP digest pin requires an explicit config path.", "mcp-config-unpaired");
   if (init.mcpConfig !== undefined && (tools !== "workspace" || !approval)) throw new Error("ACP MCP requires --tools workspace and a signed approval gate.");
@@ -488,7 +492,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     return prepareAcpNativeSession({
     // The original signed identity pins this recovery rule. A replacement writer can only summarize prior work.
     session: resumed && init.detachedTask ? recoveryOnly(session) : session, signal, ...(resumed ? { claimant } : {}),
-    ...(approval && !(resumed && init.detachedTask) ? { approval } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
+    ...(approval && !(resumed && init.detachedTask) ? { approval } : {}), ...(helpers ? { helpers } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
     ...(init.credentialsHome === undefined ? {} : { credentialsHome: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { credentialsFile: init.credentialsFile }),
     initiator: init.initiator ?? cliInitiator(),

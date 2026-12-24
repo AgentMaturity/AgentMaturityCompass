@@ -8,6 +8,10 @@ import { hooksOperations } from "../extensions/hooksOpenapi.js";
 import { addonsOperations } from "../plugins/addonsOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
 import { fenceOperations } from "./fenceOpenapi.js";
+import { helperKindsOperations } from "./helperKindsOpenapi.js";
+import { otherProgramsOperations } from "./otherProgramsOpenapi.js";
+import { setupsOperations } from "./setupsOpenapi.js";
+import { schedulesOperations } from "./schedulesOpenapi.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
 import { programPassOperations } from "./programPassOpenapi.js";
@@ -25,6 +29,10 @@ export function studioExtensionPaths() {
     ...skillsOperations(),
     ...hooksOperations(),
     ...addonsOperations(),
+    ...helperKindsOperations(),
+    ...otherProgramsOperations(),
+    ...setupsOperations(),
+    ...schedulesOperations(),
     ...bringOperations(),
     ...accountOperations(),
     ...changesOperations(),

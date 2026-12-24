@@ -12,7 +12,7 @@ The extension requires a trusted local workspace and an installed AMC CLI that s
 | **AMC: List and Open Sessions** | Native session IDs and lifecycle states. Opens the selected session as a plain-text JSON document. |
 | **AMC: Verify a Session** | Runs the session verifier. The status bar and AMC output show its result. |
 | **AMC: Run a Suite** | Runs a selected YAML suite with the stand-in model and shows each criterion in the AMC output channel. |
-| **AMC: Show Pending Approvals** | Lists pending requests for an agent. The decision buttons draft editable terminal commands. You complete and submit any decision. |
+| **AMC: Show Pending Approvals** | Lists what waits for an answer: the kind of each step and when it was asked. Choosing one drafts `amc approvals` in the terminal, where you read the whole question and answer it. |
 | **AMC: Quick Score**, **AMC: Open Dashboard** | Draft the existing interactive Quick Score and Dashboard commands in the terminal. |
 | **AMC: Lint Agent Config**, **AMC: Doctor (Health Check)** | Show the configuration checks and health report in the AMC output channel. |
 

@@ -76,6 +76,9 @@ export const agentConfigSchema = z.object({
     auth: authSchema
   }),
   environment: fleetEnvironmentSchema.default("development"),
+  /** After how many days a new note of this agent ends, and after how many a person looks at it again (agentDetails.ts). */
+  notesEndDays: z.number().int().min(1).max(3650).optional(),
+  notesReviewDays: z.number().int().min(1).max(3650).optional(),
   createdTs: z.number(),
   updatedTs: z.number()
 });

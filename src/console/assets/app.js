@@ -4112,7 +4112,7 @@ async function renderPage() {
         <button id="driftCheck" class="btn go" data-roles="OWNER,OPERATOR">Check for drift now</button>
         <div id="driftOut" aria-live="polite"></div>
       `);
-      void showDriftSetup(document.getElementById("driftSetup"), getCurrentUser());
+      void showDriftSetup(document.getElementById("driftSetup"), getCurrentUser(), agentId);
       const check = document.getElementById("driftCheck");
       const output = document.getElementById("driftOut");
       onAction(check, "click", async () => {

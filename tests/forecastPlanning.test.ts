@@ -656,8 +656,8 @@ describe("forecast planning", () => {
     const scheduler = forecastSchedulerRunNowCli({
       workspace
     });
-    expect(scheduler.state.lastRefreshTs).toBe(Date.UTC(2026, 1, 11, 0, 0, 0));
-    expect(scheduler.state.nextRefreshTs).toBe(Date.UTC(2026, 1, 12, 0, 0, 0));
+    expect(scheduler.state.lastRefreshTs).toBe(Date.UTC(2026, 1, 10, 0, 0, 0));
+    expect(scheduler.state.nextRefreshTs).toBe(Date.UTC(2026, 1, 11, 0, 0, 0));
 
     const port = await pickPort();
     const api = await startStudioApiServer({

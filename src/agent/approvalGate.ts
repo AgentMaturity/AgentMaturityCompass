@@ -37,6 +37,7 @@
  */
 import { NOBODY_TO_ASK, type BoundApprovalGate } from "../tools/toolPipelineTypes.js";
 import type { AuthorizationIntentResult } from "../actions/authorize.js";
+import { saidSentence } from "../approvals/seam/denialWords.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import type { ActionClass } from "../types.js";
@@ -89,6 +90,8 @@ export interface ToolApprovalGateOptions {
    * "ask" (a terminal or the chat approval channel). Absent: such an "ask" is refused at once instead of waiting.
    */
   readonly forcedQuestions?: boolean;
+  /** Nobody is asked: the approval seam of this gate refuses at once what needs a yes (`--approval-mode refuse`). */
+  readonly refuses?: true;
   /** Only a chat of AMC composes it: the signed rule that takes the question away before a command (src/rules/commandQuestions.ts). A chat that asks before everything has none. */
   readonly signedRule?: NonNullable<BoundApprovalGate["signedRule"]>;
 }
@@ -109,7 +112,7 @@ function refusalText(decision: ApprovalDecision, toolName: string): string {
   return (
     `[amc:approval] "${toolName}" was not approved (answer: ${decision.answer}, ` +
     `decided by: ${decision.answeredBy}). Reason: ${decision.reason} ` +
-    `Approval id: ${decision.approvalId}.`
+    `Approval id: ${decision.approvalId}.${saidSentence(decision.said)}`
   );
 }
 
@@ -117,7 +120,7 @@ function refusalText(decision: ApprovalDecision, toolName: string): string {
 async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions, call: {
   readonly callId: string; readonly toolName: string; readonly where: string; readonly signal?: AbortSignal;
   readonly intent: AuthorizationIntentResult | null; readonly legacyPayload: Record<string, unknown>;
-  readonly display: ApprovalAskDisplay; readonly argumentCoercions?: ToolCallRequest["argumentCoercions"];
+  readonly display: ApprovalAskDisplay; readonly mayStand?: boolean; readonly argumentCoercions?: ToolCallRequest["argumentCoercions"];
 }): Promise<ApprovalDecision> {
   const intent = call.intent?.ok === true ? call.intent : null;
   const reviewed = options.reviewedActionClasses;
@@ -136,6 +139,7 @@ async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions,
     ...(intent?.reviewFiles ? { reviewFiles: intent.reviewFiles } : {}),
     // Not hashed, not stored: what a person at a prompt is shown.
     display: call.display,
+    ...(call.mayStand === true && options.detached !== true ? { mayStand: true as const } : {}),
     ...(call.argumentCoercions === undefined ? {} : { argumentCoercions: call.argumentCoercions }),
     // The turn's signal, so a cancelled turn withdraws the question instead of leaving a live grant behind.
     ...(call.signal === undefined ? {} : { signal: call.signal })
@@ -171,7 +175,8 @@ export function gateToolCallsOnApproval(
           : `in the background, for up to ${Math.ceil(execution.background.timeoutMs / 60_000)} minutes`, signal: execution.signal,
         legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments,
           ...(execution.background === undefined ? {} : { backgroundMs: execution.background.timeoutMs }) } });
-      return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } : null;
+      return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] }
+        : options.refuses ? { refused: ` ${decision.reason}` } : decision.said === undefined ? null : { refused: saidSentence(decision.said) };
     }
   });
   return {
@@ -219,6 +224,9 @@ export function gateToolCallsOnApproval(
         where: `during turn ${request.turn}, step ${request.step}`, signal: request.signal,
         // Without an intent, the model's own arguments, verbatim.
         legacyPayload: { toolName: request.toolName, rawArguments: request.rawArguments }, display: { rawArguments: request.rawArguments },
+        // Never in a chat that asks before everything (no list means all kinds), nor where a hook or a rule asked for a person.
+        mayStand: forced !== "ask" && options.gatesClasses !== undefined && !options.gatesClasses.has("READ_ONLY") && (inner.needsPerson?.(request.toolName) ?? null) === null
+          && managedApprovalRequirement(loadManagedState(), request.toolName, null, classOf(request.toolName, request.rawArguments)) === null,
         ...(request.argumentCoercions === undefined ? {} : { argumentCoercions: request.argumentCoercions }) });
 
       if (!decision.proceed) {

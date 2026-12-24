@@ -133,6 +133,7 @@ function today(s) {
     return a.watched ? { ...a, say: status + ". " + time + "." } : a;
   });
   return html`<section class="h-today"><header><h2>Today</h2>${btn("All agents", { to: "./fleet" })}</header>
+    ${s.runtime?.working > 0 && html`<a class="h-more" href="./agent-runs?agent=${encodeURIComponent(s.id)}">${s.runtime.working} ${s.runtime.working === 1 ? "thing works" : "things work"} now</a>`}
     ${projects(s).filter(p => p.hold).map(p => html`<a href="${planUrl(p)}">${p.name} is on hold. ${p.holdReason}</a>`)}
     ${[...rows.values()].filter(a => a.alert || a.stopped).map(a => html`<a class="h-more" href="${agentUrl(a.agentId)}">${a.name} · ${a.alert || a.say}</a>`)}
     ${s.reports?.incidents?.map(r => html`<a class="h-more" href="${installed("incident") ? "./incident?id=" + encodeURIComponent(r.incidentId) : "./monitoring?agent=" + encodeURIComponent(r.agentId)}">${r.title} · ${stamp(r.createdTs)}</a>`)}

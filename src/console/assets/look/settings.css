@@ -51,3 +51,14 @@
 .org-rules { margin-top: 22px; }
 .org-rules li { padding: 14px 0; border-top: 1px solid var(--line); font-size: 17px; overflow-wrap: anywhere; }
 .org-rules small { display: block; font-size: 15px; color: var(--ink-2); }
+/* The form for a kind of helper. */
+.s-helper label { display: block; margin-top: 24px; font-weight: 600; }
+.s-helper .y-pick { display: flex; margin-top: 8px; font-weight: 400; }
+.s-helper small { display: block; margin: 4px 0 8px; font-size: 15px; line-height: 1.4; color: var(--ink-2); }
+.s-helper h3 { margin-top: 24px; }
+.s-helper > ul, .s-helper > details { margin-top: 18px; }
+.s-helper :is(textarea, select) { width: 100%; min-height: 46px; padding: 8px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); color: var(--ink); font: inherit; font-weight: 400; line-height: 1.45; }
+.s-helper textarea { resize: vertical; }
+.s-helper :is(#helper-problem, #program-problem):not(:empty) { color: var(--stop); font-weight: 600; }
+.s-part .y-lines code { overflow-wrap: anywhere; }
+.s-part .y-lines .btn.quiet { color: var(--ink); }

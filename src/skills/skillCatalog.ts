@@ -164,7 +164,7 @@ export function judgeSkillFile(name: string, kind: Skill["kind"], sourcePath: st
 }
 
 /** Agent definitions use their own flat frontmatter vocabulary and validate every authored field. */
-function parseLayoutEntry(dirName: string, sourcePath: string, raw: string, where = "directory"): Skill | SkillProblem {
+export function parseLayoutEntry(dirName: string, sourcePath: string, raw: string, where = "directory"): Skill | SkillProblem {
   const matched = FRONTMATTER.exec(raw);
   if (!matched) {
     return { name: dirName, sourcePath, reason: "no --- frontmatter block at the top of the file" };

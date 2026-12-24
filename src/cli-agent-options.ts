@@ -164,7 +164,7 @@ export interface RunOptions extends CommandLimitOptions, FineFlags {
   listSkills?: boolean | string;
   approveTools?: string;
   approveRisk?: string;
-  /** SH-SANDBOX-04: plan | default | accept-edits | untrusted. */
+  /** SH-SANDBOX-04: plan | default | accept-edits | untrusted | refuse. */
   approvalMode?: string;
   /** SH-SANDBOX-07: operator consent for this workspace's signed configuration. */
   trustWorkspace?: boolean;
@@ -177,6 +177,7 @@ export interface RunOptions extends CommandLimitOptions, FineFlags {
   goalRounds?: string;
   /** HL-10: workspace files a goal run must leave unchanged. */
   goalHandsOff?: string[];
+  goalHandsOffTaken?: string[];
   /** SH-ORCH-03: a reviewed plan file to run headless, and the durable run to resume in a resumed session. */
   workflowPlan?: string;
   workflowPlanSha256?: string;
@@ -223,6 +224,7 @@ export interface ApprovalGateChoice {
   readonly gatesClasses?: ReadonlySet<ActionClass>;
   readonly exemptToolNames?: readonly string[];
   readonly mode?: ApprovalMode;
+  readonly refuses?: true;
 }
 
 /** The parsed --approval-mode, or undefined when none was given; an invalid spelling is reported by `approvalGateFor`. */
@@ -239,7 +241,7 @@ export function parsedApprovalMode(opts: Pick<RunOptions, "approvalMode">): Appr
 function approvalModeGate(io: AgentLoopCliIo, opts: RunOptions): ApprovalGateChoice | null | undefined {
   try {
     const { mode, gate } = composeApprovalMode(opts);
-    io.error(chalk.dim(`approval mode ${mode}: ${!gate ? "nothing executes (every call outside READ_ONLY is SIMULATE)" : `calls in ${[...gate.gatesClasses].join(", ")} are asked`}`));
+    io.error(chalk.dim(`approval mode ${mode}: ${!gate ? "nothing executes (every call outside READ_ONLY is SIMULATE)" : `calls in ${[...gate.gatesClasses].join(", ")} are ${gate.refuses ? "refused, and nobody is asked" : "asked"}`}`));
     return gate && { ...gate, answerers: [] };
   } catch (error) {
     io.error(chalk.red(error instanceof Error ? error.message : String(error)));

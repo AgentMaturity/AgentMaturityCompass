@@ -9,6 +9,7 @@ import { EFFORT_LEVELS } from "../llm/reasoningParams.js";
 import { learnLocalModel } from "../llm/companyRequest.js";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
+import type { ChatAi } from "../settings/chatSettings.js";
 import { chatView, NOBODY, settingsView, type SettingsView } from "../settings/settingsView.js";
 import { personMonth } from "../studio/personMonth.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
@@ -33,6 +34,7 @@ export async function handleSettingsRoute(
 
   const account = person !== null && /^(?:session:)?LOCAL_USER:/.test(context.nativeTasks.principalId);
   const view = (): SettingsView => withAccountRule(context.workspace, account, settingsView(person));
+  const { service } = context.nativeTasks, chatAi = (ai: ChatAi): ChatAi => service?.chatAi?.(ai) ?? ai;
 
   // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
   const query = [...new URL(req.url ?? "/", "http://amc.invalid").searchParams], asked = Object.fromEntries(query);
@@ -57,7 +59,7 @@ export async function handleSettingsRoute(
       // Only a person who may chat makes AMC ask a program on this computer, and only at its fixed address.
       if (context.nativeTasks.executionAllowed()) await learnLocalModel(context.workspace, provider, model);
       if (context.revalidateAuthority?.() === false) return true;
-      apiSuccess(res, chatView(person, { provider, model, tools, workspace: context.workspace, agentId, effort, private: secret !== undefined }));
+      apiSuccess(res, chatView(person, chatAi({ provider, model, tools, workspace: context.workspace, agentId, effort, private: secret !== undefined })));
     }
     else if (pathname === `${PREFIX}/month` && method === "GET") {
       nothingAsked();

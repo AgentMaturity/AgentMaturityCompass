@@ -14,6 +14,7 @@ import {
   clearDecisionPassword,
   type StudioDecisionSigner
 } from "../approvals/approvalStudioService.js";
+import { REASON_TOO_LONG } from "../approvals/seam/denialWords.js";
 import { assertSignableApproval } from "../esign/esignApproval.js";
 import { floorEsignSelectors } from "../esign/esignEnforce.js";
 import { appendReauthFailure } from "../esign/esignLedger.js";
@@ -229,6 +230,10 @@ async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit
   const parsed = studioApprovalDecisionInputSchema.safeParse(body);
   const esign = parsed.success ? parsed.data.esign : undefined;
   try {
+    if (parsed.error?.issues.some(issue => issue.path[0] === "reason" && issue.code === "too_big")) {
+      ctx.json(ctx.res, 400, { code: "REASON_TOO_LONG", error: REASON_TOO_LONG });
+      return;
+    }
     if (!parsed.success) { ctx.json(ctx.res, 400, { code: "APPROVAL_INVALID", error: "invalid approval decision" }); return; }
     const { esign: _taken, ...input } = parsed.data;
     let sign: StudioDecisionSigner | undefined;
@@ -253,7 +258,7 @@ async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit
     });
     ctx.onDecided(decided.approvalEvent, found.agentId);
     ctx.json(ctx.res, 200, { approval: decided.approval, approvalDelivery: decided.approvalDelivery,
-      ...approvalOutcomeFields(ctx.workspace, found.agentId, approvalId), ...(decided.signature === undefined ? {} : { signature: decided.signature }) });
+      ...approvalOutcomeFields(ctx.workspace, found.agentId, approvalId), ...(decided.forChat === undefined ? {} : { forChat: decided.forChat }), ...(decided.signature === undefined ? {} : { signature: decided.signature }) });
   } catch (error) {
     if (!answerError(ctx, error)) throw error;
   } finally {

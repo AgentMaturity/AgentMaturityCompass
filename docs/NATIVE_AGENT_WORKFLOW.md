@@ -97,7 +97,7 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/show` | Opens the last step of the last answer that had steps, `/show 3` step 3, `/show all` every step, read again from the checked record. |
 | `/copy` | Copies the last answer as the AI wrote it, `/copy 2` the one before. |
 | `/export` | Writes this chat into a page (`/export report.html`) that a browser opens and that anybody with AMC can check. The page holds every word of the chat, so AMC asks you first. |
-| `/receipt` | Says in one line what the AI did: the files it changed, the commands that ran, how often a person said yes and no, and whether a check ran after the last change. The same line stands at the end when you leave a chat with tools. |
+| `/receipt` | Says in one line what the AI did: the files it changed, the commands that ran, how often a person said yes and no, how many steps ran on a yes for the whole chat, how many steps AMC refused because nobody was there to say yes, and whether a check ran after the last change. The same line stands at the end when you leave a chat with tools. |
 | `/cost`, `/usage` | Shows the tokens used and the estimated cost of this chat. Estimates come from AMC's price list; the AI company's bill is what counts. |
 | `/status` | Shows the chat, its settings, the workspace's limits (write scope, policy, shell sandbox), full usage and diagnostics, and the full resume command. |
 | `/inspect` | Shows the current chat's transcript (what the model saw), usage and diagnostics. It is not a verification verdict. |

@@ -40,6 +40,7 @@ const body = (schema: string) => ({ required: true, content: { "application/json
 
 const agentParameter = { name: "agentId", in: "query", required: false, schema: agent,
   description: "Selected agent; defaults to the workspace selection. A task remains pinned to its original owner and agent." };
+const helperParameter = { name: "helperId", in: "path", required: true, schema: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,128}$" }, description: "The number of the helper's own record, as the list gives it." };
 const taskParameter = { name: "taskId", in: "path", required: true, schema: digest };
 export const mutationHeaders = [
   { name: "x-amc-native-intent", in: "header", required: true,
@@ -115,6 +116,9 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
         { name: "short", in: "query", required: false, schema: { type: "string", pattern: "^[a-zA-Z0-9_-]{8,128}$" },
           description: "The summaryEventId of a short form, from memory.shortened of the chat. The answer then holds its words, which the AI wrote." }]) },
     [`${prefix}/{taskId}/live`]: { get: liveWords() },
+    [`${prefix}/{taskId}/helpers`]: { get: operation("List the helpers of the last answer of a chat, with what each one does now", "ChatHelpersResponse", false, undefined, "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/helpers/{helperId}`]: { get: operation("Read the steps of one helper of this chat", "ChatHelperStepsResponse", false, undefined, "200", [taskParameter, helperParameter, agentParameter]) },
+    [`${prefix}/{taskId}/helpers/{helperId}/stop`]: { post: operation("Stop one helper of the running answer. The answer goes on. HELPER_FINISHED if it is not at work any more", "ChatHelperStopResponse", true, "NativeTaskControl", "200", [taskParameter, helperParameter, agentParameter]) },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
       get: operation("List native tasks owned by the caller and selected agent", "NativeTaskListResponse", false, undefined, "200", [agentParameter,
@@ -172,7 +176,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: MOST_STEPS, description: "The most steps for one answer. Without it a chat of the page has the ones its person keeps, or 64, and every other task has 8." },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." },
       settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." },
-      fast: { type: "boolean", const: true, description: "The faster way of this AI for this one chat, at a higher price. GET /settings/chat says whether the AI has it and what it costs. Not with the web and not for detached work." }
+      fast: { type: "boolean", const: true, description: "The faster way of this AI for this one chat, at a higher price. GET /settings/chat says whether the AI has it and what it costs. Not with the web and not for detached work." },
+      setup: { ...object({ name: { ...string, minLength: 1, maxLength: 200 }, fingerprint: digest }), description: "Start with this signed set-up from GET /setups. Its values count, and the others of this request can only be stricter." }
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       anyOf: [{ properties: { tools: { enum: ["none", "workspace"] } } }, {
         properties: { tools: { const: "web" }, provider: { enum: ["anthropic", "openai-responses"] } }, required: ["model"],
@@ -260,6 +265,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       near: { ...object({ what: { type: "string", enum: ["requests", "tokens", "dollars", "actions", "chat", "month"] }, percent: integer }), description: "After an answer: the limit of the day, the price of this chat, or the person's own limit for a month, that is nearly used up. From the percent that the person chose (limit.notice)." },
       maxSteps: integer, maxTokens: integer, settings: { ...chatSettings, description: "The settings the chat started with. One that has its default is not here." },
       fast: { type: "boolean", const: true, description: "The chat asks for the faster way, at a higher price. The record of each answer says which speed ran." },
+      setup: { ...string, description: "The name of the set-up the chat started with." },
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
       pendingLeaseRetirement: { type: "boolean", const: true, description: "Release can end a provisional permission after an interrupted start without sending the prompt." },
       pendingExampleStart: { type: "boolean", const: true, description: "This approved example is pending with no model session attached." },
@@ -279,7 +285,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "fast", "failure", "waiting", "leftOut", "plans", "usage", "memory", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
+    }, undefined, ["settings", "setup", "fast", "failure", "waiting", "leftOut", "plans", "usage", "memory", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -296,7 +302,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       description: "Actual selected-backend session metadata status; never a private payload access grant or JSONL writer-resume capability. When unavailable, withhold previous transcript/validation/verifier displays. eventCount zero then means unknown, not verified empty history." },
     NativeTaskApproval: object({ approvalRequestId: string, requestDigestSha256: digest, toolName: string,
       actionClass: string, riskTier: string, status: string, required: integer, received: integer, expiresTs: integer,
-      rolesAllowed: { type: "array", items: string } }),
+      rolesAllowed: { type: "array", items: string }, helper: { ...string, description: "The name of the helper that asks, when it is not the AI of the chat itself." } }, undefined, ["helper"]),
     NativeTaskValidationSelection: { ...object({ configSha256: digest, checkIds: { type: "array", minItems: 1, maxItems: 8, uniqueItems: true,
       items: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,64}$" } } }),
       description: "Creation-only selection from the operator's public check catalogue. The digest and ordered IDs stay pinned across follow-up and resume; no commands, paths or grants are accepted." },
@@ -335,6 +341,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       provider: { ...string, description: "Who wrote this answer. In a copied chat it is the AI that wrote it, not the AI of the copy." }, model: string,
       answered: { type: ["string", "null"], description: "The model that the provider says it answered with. Null: it gave no name." },
       at: { ...integer, description: "When this answer was written." }, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
+      refused: { ...object({ by: { type: "string", enum: ["person", "nobody", "rule"] }, words: string, again: string }, ["by"]), description: "On the result of a step that AMC did not let run: a person said no, with the words when there are some, nobody answered, or a rule stopped it. again: the message that asks the AI to send the step once more; it is no yes." },
+      allowed: { ...object({ by: string, since: integer }, ["by", "since"]), description: "On the result of a step that ran without a question: who said yes for the whole chat, and when." },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
       skill: { ...object({ name: string, alone: { type: "boolean", const: true } }, ["name"]), description: "The skill that the person started with this message. alone: only its name was typed, and text is its description." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
@@ -378,6 +386,12 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         thinking: { ...bool, const: true, description: "At a turn/end when the record holds what the AI was thinking before that answer." } }, undefined, ["cost", "thinking"]) },
       thoughts: { ...object({ text: string, cut: bool, gone: bool }), description: "Only with answer. Secrets are hidden. cut: longer than 256 KB. gone: a part is not kept any more." } }, undefined, ["cost", "thoughts"])),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
+    ChatHelper: { ...object({ id: string, name: string, task: string, state: { type: "string", enum: ["working", "done", "stopped", "failed"] }, note: string, startedAt: integer,
+      endedAt: { type: ["integer", "null"], minimum: 0 }, lastStep: { oneOf: [object({ text: string, status: string }), { type: "null" }] }, tokens: { type: ["integer", "null"], minimum: 0 }, unchecked: string },
+      ["id", "name", "task", "state", "startedAt", "endedAt", "lastStep", "tokens"]), description: "Name and task are words of an AI. unchecked: AMC could not check the record of this helper, so nothing from it is shown." },
+    ChatHelpersResponse: envelope(object({ helpers: { type: "array", items: ref("ChatHelper") } })),
+    ChatHelperStepsResponse: envelope(object({ helper: ref("ChatHelper"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") } })),
+    ChatHelperStopResponse: envelope(object({ status: { type: "string", const: "stopped" } })),
     NativeTaskListResponse: envelope(object({ tasks: { type: "array", items: ref("NativeTask") } })),
     NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: MOST_EVENTS, items: ref("NativeTaskEvent") }, truncated: bool,
       page: ref("NativeTaskPage") }, ["task", "events", "truncated"]))

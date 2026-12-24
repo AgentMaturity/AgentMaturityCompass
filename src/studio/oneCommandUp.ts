@@ -204,7 +204,9 @@ export async function printUpSummary(workspace: string, state: import("./studioS
     try {
       const { listApprovalInbox } = await import("../approvals/approvalInbox.js");
       let incomplete = false;
-      const rows = listApprovalInbox({ workspace, agentId, status: "PENDING", onInvalidContext: () => { incomplete = true; } });
+      const rows = listApprovalInbox({ workspace, agentId, status: "PENDING",
+        // After a change of the rules, AMC cannot check a finished question any more. It waits for nobody.
+        onInvalidContext: ({ status, expiresTs }) => { incomplete ||= (status === "PENDING" || status === "QUORUM_MET") && expiresTs > Date.now(); } });
       if (incomplete) throw new Error();
       process.stdout.write(`${agentId} has ${rows.length || "no"} ${rows.length === 1 ? "request" : "requests"} waiting for approval.\n`);
     } catch { process.stdout.write("AMC could not check which requests need approval. Open Approvals.\n"); }

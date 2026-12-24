@@ -15,7 +15,9 @@ const signature = {
 };
 const decision = {
   ...object({ decision: { ...text, enum: ["APPROVE_EXECUTE", "APPROVE_SIMULATE", "DENY"] },
-    mode: { ...text, enum: ["SIMULATE", "EXECUTE"] }, reason, expectedRequestDigestSha256: digest, esign: signature }),
+    mode: { ...text, enum: ["SIMULATE", "EXECUTE"] }, reason, expectedRequestDigestSha256: digest, esign: signature,
+    lasts: { ...text, enum: ["chat", "small-changes"], description: "With APPROVE_EXECUTE. chat: the same command in the same folder runs without a question until this chat ends, 8 hours at most. small-changes: the same for every small change of files in this chat, where an owner allows it for the folder. Refused with 409 CHAT_YES_REFUSED before anything is written when the step needs more than that." },
+    weaker: { const: true, description: "With small-changes: the signed-in owner also allows them for this folder, for everybody." } }),
   additionalProperties: false,
   allOf: [
     { if: { required: ["esign"] }, then: { required: ["expectedRequestDigestSha256"] } },
@@ -26,6 +28,10 @@ const decision = {
   ]
 };
 const result = { $ref: "#/components/schemas/DecisionResponse" };
+export const chatYesProperties = {
+  forChat: { ...object({ until: { type: ["string", "null"], format: "date-time" } }, ["until"]),
+    description: "After a yes for the whole chat: until when it holds, or null when AMC could not keep it and asks again next time." }
+};
 /** Beside every answer to a question about a tool call: what a yes does, and what became of the call (approvals/approvalOutcome.ts). */
 export const approvalOutcomeProperties = {
   afterYes: { type: ["string", "null"], enum: ["runs", "next_step", "simulated", "refused", "unknown", null],

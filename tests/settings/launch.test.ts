@@ -154,16 +154,52 @@ describe("a new chat of the page", () => {
   }, 60_000);
 });
 
-test("a chat with a folder lets DeepSeek think as hard as the person usually wants", async () => {
-  open({}, { startingRules: true });
+/** A workspace with a folder that chats may use. */
+async function withFolder(environment: NodeJS.ProcessEnv = {}): Promise<Pick<NativeTaskStart, "tools" | "toolsDigest">> {
+  open(environment, { startingRules: true });
   initUsersConfig({ workspace: at.project, username: "owner", password: randomUUID() });
   initApprovalPolicy(at.project);
   initToolsConfig(at.project, startingToolsConfig());
-  changeSettings(PERSON, { "chat.effort": "high" });
   const { scope } = await service.configuration(me);
   expect(scope.ready, scope.message).toBe(true);
-  expect(await start({ ...DEEPSEEK, tools: "workspace", toolsDigest: scope.digest! })).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
+  expect(scope.tools.map(tool => tool.name)).not.toContain("delegate"); // nobody gets helpers from the list alone
+  return { tools: "workspace", toolsDigest: scope.digest! };
+}
+
+test("a chat with a folder lets DeepSeek think as hard as the person usually wants", async () => {
+  const folder = await withFolder();
+  changeSettings(PERSON, { "chat.effort": "high" });
+  expect(await start({ ...DEEPSEEK, ...folder })).toMatchObject({ settings: { "chat.effort": "high" }, program: { reasoningEffort: "high" } });
 }, 60_000);
+
+describe("helpers", () => {
+  const ON = { "chat.helpers": true };
+  const refused = (input: Partial<NativeTaskStart>, actor = me) => service.start(actor, request({ ...CLAUDE, settings: ON, ...input })).then(() => { throw new Error("expected a refusal"); }, (error: unknown) => error);
+
+  test("a chat with a folder keeps the choice in its record, and so does the one that goes on from it", async () => {
+    const folder = await withFolder(), old = await start({ ...CLAUDE, ...folder, settings: { ...ON, "chat.helpers.at-once": 2 } });
+    expect(old.settings).toEqual({ ...ON, "chat.helpers.at-once": 2 });
+    const { taskId } = await service.fork(me, old.id, { clientRequestId: randomUUID(), expectedRevision: record(old.id).revision });
+    expect((await ready(taskId)).settings).toEqual(old.settings);
+    changeSettings(PERSON, ON);
+    expect((await start({ ...CLAUDE, ...folder })).settings).toEqual(ON);
+    // The usual choice steps aside where it cannot count, and nothing of it is in the record.
+    expect((await start(CLAUDE)).settings).toBeUndefined();
+  }, 90_000);
+
+  test("asking for them where they cannot work is refused with the reason, and no chat starts", async () => {
+    const folder = await withFolder({ AMC_DETACHED_TASKS: "1" });
+    expect(await refused({})).toMatchObject({ code: "NATIVE_AI_LACKS_VALUE", statusCode: 409, message: "Helpers read the files of a folder. Start a chat with a folder first." });
+    expect(await refused({ ...folder, toolNames: ["fs.read"] })).toMatchObject({ statusCode: 409, message: "This agent has a fixed list of tools. Helpers are not on it." });
+    expect(await refused({ ...folder, settings: { ...ON, "chat.helpers.minutes": 59 } })).toMatchObject({ statusCode: 409, message: expect.stringMatching(/^One answer may take \d+ minutes here, so a helper gets at most \d+\.$/) });
+    expect(service.chatAi!({ ...CLAUDE, tools: "workspace" })).toMatchObject({ noHelpers: null });
+    expect(service.chatAi!({ ...CLAUDE, tools: "none" })).toEqual({ ...CLAUDE, tools: "none" });
+    vi.stubEnv("AMC_SESSION_STORE", "jsonl");
+    expect(service.chatAi!({ ...CLAUDE, tools: "workspace" }).noHelpers).toBe("This workspace keeps one record at a time. Helpers need the usual store.");
+    vi.stubEnv("AMC_SESSION_STORE", undefined);
+    expect(chats()).toBe(0);
+  }, 60_000);
+});
 
 describe("a chat that goes on from another one", () => {
   beforeEach(() => { open(); });

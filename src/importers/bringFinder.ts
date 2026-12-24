@@ -105,7 +105,8 @@ function inClaudeCode({ claude }: BringPlaces): Part {
     // Beside its folder, or inside it when the folder has another name.
     tools(root, top === ".claude" ? ".claude.json" : `${top}/.claude.json`),
     inFolder(root, `${top}/projects`, (path, stat) => stat?.isDirectory() === true ? texts("note", root, `${path}/memory`) : NOTHING),
-    ...([["agents", "Sub-agents"], ["plugins", "Plugins"]] as const).map(([folder, what]) => look(root, `${top}/${folder}`) === null ? NOTHING : left(what, "AMC does not copy them yet."))
+    ...([["agents", "Sub-agents", "Copy them in the settings: Helpers and schedules, Kinds of helper, From Claude Code."], ["plugins", "Plugins", "AMC does not copy them yet."]] as const)
+      .map(([folder, what, why]) => look(root, `${top}/${folder}`) === null ? NOTHING : left(what, why))
   ]);
 }
 

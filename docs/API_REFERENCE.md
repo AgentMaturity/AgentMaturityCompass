@@ -2349,6 +2349,7 @@ Run one agent turn and report what the signed log recorded
 | `--web-search-searxng <origin>` | - |
 | `--goal-rounds <n>` | - |
 | `--goal-hands-off <path>` | - |
+| `--goal-hands-off-taken <path=fingerprint>` | - |
 | `--workflow-plan <file>` | - |
 | `--workflow-plan-sha256 <hex>` | - |
 | `--workflow-run-id <id>` | - |
@@ -2430,6 +2431,15 @@ Start the AMC API server (alias for 'amc up')
 | Option | Description |
 |--------|-------------|
 | `--port <port>` | - |
+
+#### `amc approvals`
+
+Answer what an agent asks, one question after the other.
+
+
+| Option | Description |
+|--------|-------------|
+| `--watch` | - |
 
 #### `amc approvals approve`
 
