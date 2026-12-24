@@ -8,7 +8,6 @@ import { settingsOf } from "../settings/settingsStore.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { cannotSign, deleteChatWords, earlierParts } from "./nativeTaskDelete.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
-import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 const DAY = 86_400_000, LOOK_EVERY = 30 * 60_000;
 const MOST_AT_ONCE = 10;
@@ -26,23 +25,25 @@ function due(workspace: string, userId: string, descriptors: NativeTaskDescripto
   // Without the person's own file nobody knows what they want kept.
   if (problem !== null || !Number.isInteger(after)) return [];
   const before = Date.now() - after * DAY;
+  // The page offers no deletion for a trial either: it belongs to the check of an agent.
   return chatsOfPerson(descriptors, userId).filter(chat => chat.archivedAt !== undefined && chat.archivedAt < before
-    && chat.continuedBy === undefined && (later.get(chat.taskId) ?? 0) < Date.now());
+    && !chat.trial && !chat.demo && chat.continuedBy === undefined && (later.get(chat.taskId) ?? 0) < Date.now());
 }
 
 async function look(workspace: string, allowed: () => boolean): Promise<void> {
   if (!allowed() || cannotSign(workspace)) return;
-  const descriptors = new NativeTaskDescriptors(workspace), people = listVerifiedUsers(workspace).users.filter(user => user.status === "ACTIVE");
-  for (const { userId } of people) {
+  const descriptors = new NativeTaskDescriptors(workspace);
+  // The chats name everybody, also people whose account a host keeps. Of the accounts here only the active ones count.
+  const ended = new Set(listVerifiedUsers(workspace).users.filter(user => user.status !== "ACTIVE").map(user => user.userId));
+  const people = new Set(descriptors.list(true).flatMap(chat => browserPerson(chat.principalId) ?? []));
+  for (const userId of people) {
+    if (ended.has(userId)) continue;
     for (const { taskId, agentId } of due(workspace, userId, descriptors).slice(0, MOST_AT_ONCE)) {
       const chat = due(workspace, userId, descriptors).find(one => one.taskId === taskId);
       if (!chat?.sessionId || !allowed()) continue;
       const earlier = earlierParts(chatsOfPerson(descriptors, userId), taskId);
       try { await deleteChatWords(workspace, { number: taskId, agentId, sessionId: chat.sessionId, earlier }, { account: userId, descriptors }); }
-      catch (error) {
-        if (!(error instanceof NativeTaskServiceError)) throw error;
-        later.set(taskId, Date.now() + DAY); // Held, kept by a rule, or part of a piece of work. The page says why when the person asks.
-      }
+      catch { later.set(taskId, Date.now() + DAY); } // Held, kept by a rule, or unreadable. The page says why when the person deletes it there.
     }
   }
 }

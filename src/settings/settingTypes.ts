@@ -41,6 +41,8 @@ export interface Setting {
   readonly help: string;
   /** What to know before a change: what it costs, what leaves this computer, or what gets harder. */
   readonly careful?: string;
+  /** The question that a person answers before anything but the default is kept, when a change does something that cannot be taken back. */
+  readonly asks?: string;
   /** More words that find it. */
   readonly find?: string;
   /** Shown only in Pro. */

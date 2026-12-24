@@ -46,9 +46,13 @@ async function changeKept(api, one, value, confirmed) {
   }
 }
 
-async function change(api, id, value) {
+async function change(api, id, value, sure = false) {
   const one = settingAt(api, id);
   if (one.file) return changeKept(api, one, value);
+  if (one.asks && value !== null && value !== one.control.default && !sure) {
+    api.draw({ sure: { id, value } }); // as above: the page shows what counts until the person has said yes
+    return api.ask(`${one.title}: ${valueWords({ ...one, value })}?`, one.asks, html`${btn("Leave it as it is", { act: "amc-shut" })}${btn("Turn this on", { act: "set-sure", cls: "stop" })}`);
+  }
   const view = await saving(api, () => keepChoices({ [id]: value }));
   saved(api, id, { ...(view && { view }), here: here() });
 }
@@ -101,6 +105,11 @@ export const acts = {
     const { id, value } = api.state.weaker;
     api.shut();
     await changeKept(api, settingAt(api, id), value, true);
+  },
+  async "set-sure"(_, __, api) {
+    const { id, value } = api.state.sure;
+    api.shut();
+    await change(api, id, value, true);
   },
   "set-mine": (_, __, api) => open(api, { mine: !api.state.mine }),
   "set-all-back": (_, __, api) => api.ask("Put everything back?", "All your settings go back to what AMC came with. Your chats, your agents and the rules of the workspace stay as they are.",
