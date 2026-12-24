@@ -10,7 +10,7 @@ import { chatHistory } from "../session/sessionRewindChanges.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { isClosedPath } from "./closedPaths.js";
 import { askedFor } from "./commitChange.js";
-import { GitRefused, NO_GIT, runGit, SHOWN_ANYWAY } from "./fencedGit.js";
+import { gitIn, GitRefused, NO_GIT, SHOWN_ANYWAY } from "./fencedGit.js";
 import { quoted } from "./personCommit.js";
 
 const MOST_FILES = 50, MOST_COMMITS = 20, LONGEST_LINE = 200;
@@ -54,7 +54,7 @@ function checked(workspace: string, sessionId: string): string {
 }
 
 export async function pullRequestDraft(folder: string, sessionId: string, options: { readonly backend?: SandboxBackend } = {}): Promise<PullRequestDraft> {
-  const workspace = realpathSync(folder), git = (...args: readonly string[]) => runGit(workspace, args, options);
+  const workspace = realpathSync(folder), git = await gitIn(workspace, options);
   const words = async (...args: readonly string[]): Promise<string | null> => { const { code, text } = await git(...args); return code === 0 ? text.replace(/\n$/, "") : null; };
   if (await words("rev-parse", "--git-dir") === null) throw new GitRefused(NO_GIT.replace(` ${SHOWN_ANYWAY}`, ""));
   const title = await words("log", "-1", "--format=%s");

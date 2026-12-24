@@ -1,7 +1,7 @@
 /**
  * "Commit my change": a person picks files, writes the words, and Git makes one commit of exactly these files. Git runs in
- * AMC's fence and may write only in this folder. Checks of the project (hooks) are not started, and a key for signing is
- * not touched: AMC says so and gives the command to copy. The one call outside the fence reads the name, the address and
+ * AMC's fence and may write only in this folder. Checks of the project (hooks) and filters are not started, and a key for
+ * signing is not touched: AMC says so and gives the command to copy. The one call outside the fence reads the name, the address and
  * the wish to sign from the person's own Git settings, because the fence has a home folder of its own.
  */
 import { execFile } from "node:child_process";
@@ -12,7 +12,7 @@ import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 import type { ChangedFile } from "../session/sessionRewindChanges.js";
 import { sha256Hex } from "../utils/hash.js";
 import { isClosedPath } from "./closedPaths.js";
-import { GitRefused, NO_GIT, runGit, SHOWN_ANYWAY } from "./fencedGit.js";
+import { gitIn, GitRefused, NO_GIT, SHOWN_ANYWAY, withFilter } from "./fencedGit.js";
 import { openGitChanges } from "./gitChanges.js";
 
 export const NO_COMMIT = "No commit was made.";
@@ -29,11 +29,12 @@ export const COMMIT_PROBLEMS: Readonly<Record<Problem, string>> = {
   NO_NAME: "Git does not know your name yet. Copy these two commands, put in your name and your address, and run them in your terminal.",
   SIGNS: "Your commits are signed with your own key. AMC does not touch that key. Copy the command and run it in your terminal.",
   BUSY: "This Git folder is in the middle of a merge or another step. Finish that in your terminal first.",
-  ABOVE: "The Git folder begins above this folder, and AMC writes only in this one. Copy the command and run it in your terminal."
+  ABOVE: "The Git folder lies outside this folder, and AMC writes only in this one. Copy the command and run it in your terminal."
 };
 export const NAME_COMMANDS = ['git config --global user.name "Your Name"', 'git config --global user.email "you@example.com"'];
 export const HOOKS_WAIT = "This project runs its own checks before a commit. AMC does not start them. To run them, copy the command.";
 export const CLOSED = "This file usually holds keys. Take it out of the list.";
+export const FILTERED = "A filter of Git changes this file when it goes into a commit, as Git LFS does. AMC does not start it. Copy the command and run it in your terminal.";
 /** Beside its name in the list. */
 export const STAYS_OUT = "This file usually holds keys, so it stays out.";
 export const NO_CLAIM = "This line may say that an AI helped. It may not say that a person checked the change.";
@@ -41,7 +42,8 @@ const CLAIM = /\b(?:reviewed|checked|approved|tested|verified|acked|signed[\s_-]
 /** Would this line say that a person checked the change? */
 export const claimsACheck = (line: string): boolean => CLAIM.test(line.normalize("NFKC").replace(/[\p{Cf}\p{Mn}]/gu, ""));
 
-export interface CommitFile { readonly path: string; readonly kind: ChangedFile["kind"]; /** Stands for this state of the file. A commit names it. */ readonly mark: string; readonly closed: boolean }
+export interface CommitFile { readonly path: string; readonly kind: ChangedFile["kind"]; /** Stands for this state of the file. A commit names it. */ readonly mark: string; readonly closed: boolean;
+  /** Only the person's own Git can put it into a commit as it should be. */ readonly filtered: boolean }
 export interface CommitList {
   readonly files: readonly CommitFile[];
   readonly more: boolean;
@@ -52,6 +54,8 @@ export interface CommitList {
 }
 export interface CommitOptions {
   readonly backend?: SandboxBackend;
+  /** The files of the chat. They stand in the list also when the folder holds more than the list. */
+  readonly first?: ReadonlySet<string>;
 }
 
 /** `key\nvalue\0`; a key without a value means yes. The last one counts. */
@@ -92,9 +96,9 @@ function markOf(workspace: string, { path, kind, text, added, removed, why }: Ch
 }
 
 /** What a commit could hold now, who it would name, and what stands in its way. It changes nothing. */
-export async function commitList(folder: string, { backend }: CommitOptions = {}): Promise<CommitList> {
-  const workspace = realpathSync(folder), git = (...args: readonly string[]) => runGit(workspace, args, backend === undefined ? {} : { backend });
-  const { files, more } = await openGitChanges(workspace, { lines: 5_000, ...(backend && { backend }) });
+export async function commitList(folder: string, { backend, first }: CommitOptions = {}): Promise<CommitList> {
+  const workspace = realpathSync(folder), { files, more, filtered } = await openGitChanges(workspace, { lines: 5_000, ...(first && { first }), ...(backend && { backend }) });
+  const git = await gitIn(workspace, backend === undefined ? {} : { backend });
   const place = await git("rev-parse", "--git-dir", "--show-prefix"), here = place.text.split("\n")[0] === ".git";
   const mine = valuesOf((await git("config", "--local", "--includes", "-z", "--get-regexp", KEYS)).text), own = await ownGitSettings(workspace);
   const name = oneLine(mine.get("user.name")) || oneLine(own.get("user.name")), address = oneLine(mine.get("user.email")) || oneLine(own.get("user.email"));
@@ -102,7 +106,7 @@ export async function commitList(folder: string, { backend }: CommitOptions = {}
   const problem: Problem | null = !here ? "ABOVE" : ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].some(inside) ? "BUSY"
     : name === "" || address === "" ? "NO_NAME" : yes(mine.get("commit.gpgsign") ?? own.get("commit.gpgsign")) ? "SIGNS" : null;
   const chosen = mine.get("core.hookspath") ?? own.get("core.hookspath");
-  return { files: files.slice(0, MOST_FILES).map((file) => ({ path: file.path, kind: file.kind, mark: markOf(workspace, file), closed: isClosedPath(file.path) })),
+  return { files: files.slice(0, MOST_FILES).map((file) => ({ path: file.path, kind: file.kind, mark: markOf(workspace, file), closed: isClosedPath(file.path), filtered: filtered.has(file.path) })),
     more: more || files.length > MOST_FILES, who: name === "" || address === "" ? null : { name, address }, hooks: hooksIn(workspace, chosen ?? ".git/hooks"), problem };
 }
 
@@ -126,33 +130,43 @@ export function assertCanCommit(list: CommitList, { files }: CommitChoice): asse
   for (const { path, mark } of files) {
     const now = list.files.find((file) => file.path === path);
     if (now?.closed) throw new GitRefused(`${path}: ${CLOSED} ${NO_COMMIT}`);
+    if (now?.filtered) throw new GitRefused(`${path}: ${FILTERED} ${NO_COMMIT}`);
     if (now?.mark !== mark) throw new GitRefused(`${path} changed while you were reading. Open the list again. ${NO_COMMIT}`);
   }
 }
 
-/** Makes the commit and gives back its number. What was added before and is not chosen stays as it was. */
-export async function makeCommit(folder: string, list: CommitList, choice: CommitChoice, { backend }: CommitOptions = {}): Promise<string> {
+/** Git was stopped, and then it did not say what stands in the folder. */
+export const UNSURE = "Git took too long, so AMC stopped it and does not know whether the commit is made. Type git log -1 in your terminal to see it.";
+/** Makes the commit and gives back its number, or null when the commit is there and Git did not say which one it is. What was added before and is not chosen stays as it was. */
+export async function makeCommit(folder: string, list: CommitList, choice: CommitChoice, { backend }: CommitOptions = {}): Promise<string | null> {
   assertCanCommit(list, choice);
-  const workspace = realpathSync(folder), git = (...args: readonly string[]) => runGit(workspace, [...WRITES, ...args], { write: true, ...(backend && { backend }) });
-  const paths = choice.files.map(({ path }) => path);
+  const workspace = realpathSync(folder), start = await gitIn(workspace, { write: true, ...(backend && { backend }) }), git = (...args: readonly string[]) => start(...WRITES, ...args);
+  const paths = choice.files.map(({ path }) => path), [filtered] = await withFilter(start, paths);
+  if (filtered !== undefined) throw new GitRefused(`${filtered}: ${FILTERED} ${NO_COMMIT}`);
+  // Null: Git did not answer. Empty: the folder has no commit yet.
+  const newest = async (): Promise<string | null> => (await git("rev-parse", "--verify", "-q", "HEAD").catch(() => null))?.text.trim() ?? null;
+  const before = await newest();
+  if (before === null) throw new GitRefused(`Git took too long, so AMC stopped it. ${NO_COMMIT}`);
   const fresh = (await git("ls-files", "-z", "--others", "--exclude-standard", "--", ...paths)).text.split("\0").filter(Boolean);
   // Git refuses a commit that names a file it has never seen.
   const seen = fresh.length === 0 || (await git("add", "--intent-to-add", "--", ...fresh)).code === 0;
-  const done = seen ? await git("-c", `user.name=${list.who.name}`, "-c", `user.email=${list.who.address}`,
-    "commit", "--quiet", "--no-verify", "--no-gpg-sign", ...choice.words.flatMap((part) => ["-m", part]), "--", ...paths).catch(() => null) : null;
-  if (done?.code !== 0) {
-    if (fresh.length > 0) await git("reset", "--quiet", "--", ...fresh).catch(() => null);
-    throw new GitRefused(`Git did not make the commit. Copy the command and run it in your terminal to see why. ${NO_COMMIT}`);
-  }
-  return (await git("rev-parse", "HEAD")).text.trim();
+  // The folder may name an author of its own, and Git takes that one before the user.
+  const who = ["user", "author", "committer"].flatMap((one) => ["-c", `${one}.name=${list.who.name}`, "-c", `${one}.email=${list.who.address}`]);
+  const done = seen ? await git(...who, "commit", "--quiet", "--no-verify", "--no-gpg-sign", ...choice.words.flatMap((part) => ["-m", part]), "--", ...paths).catch(() => null) : null;
+  // Git may have made the commit and answered too late, so what stands in the folder counts.
+  const now = await newest() ?? await newest();
+  if (done?.code === 0 || (now !== null && now !== before)) return now !== null && now !== before ? now : null;
+  if (seen && done === null && now === null) throw new GitRefused(UNSURE);
+  if (fresh.length > 0) await git("reset", "--quiet", "--", ...fresh).catch(() => null);
+  throw new GitRefused(`Git did not make the commit. Copy the command and run it in your terminal to see why. ${NO_COMMIT}`);
 }
 
 /** One word for the shell. */
 export const quoted = (word: string): string => /^[\w@%+=:,./-]+$/.test(word) && !word.startsWith("-") ? word : `'${word.replaceAll("'", "'\\''")}'`;
-/** The same step for the person's own terminal, where the checks of the project and the person's key count. */
+/** The same step for the person's own terminal, in the folder of the chat, where the checks of the project and the person's key count. */
 export function commitCommand({ files, words }: { readonly files: readonly { readonly path: string; readonly kind: string }[]; readonly words: readonly string[] }): string {
   const fresh = files.filter(({ kind }) => kind === "new").map(({ path }) => quoted(path)).join(" "), all = files.map(({ path }) => quoted(path)).join(" ");
-  return `${fresh && `git add --intent-to-add -- ${fresh} && `}git commit ${words.map((part) => `-m ${quoted(part)}`).join(" ")} -- ${all}`;
+  return `${fresh && `git --literal-pathspecs add --intent-to-add -- ${fresh} && `}git --literal-pathspecs commit ${words.map((part) => `-m ${quoted(part)}`).join(" ")} -- ${all}`;
 }
 
 /** The end of a refusal of openGitChanges speaks of a list that is not here. */

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SandboxBackend, SandboxOutcome } from "../src/sandbox/sandboxTypes.js";
-import { NO_FENCE, NO_GIT, runGit } from "../src/toolhub/fencedGit.js";
+import { gitIn, NO_FENCE, NO_GIT } from "../src/toolhub/fencedGit.js";
 import { openGitChanges } from "../src/toolhub/gitChanges.js";
 import { diff } from "../src/setup/chat-commands/diff.js";
 import type { ChatCommandView } from "../src/setup/chat-commands/command.js";
@@ -85,7 +85,7 @@ describe("the open changes of a Git folder", () => {
     expect((await list()).files.map((file) => file.path)).toEqual(["a.txt"]);
     expect(existsSync(mark)).toBe(false);
     expect(asked.every((one) => one.writable.length === 0 && one.network === "deny")).toBe(true);
-    await runGit(root, ["rev-parse", "HEAD"], { write: true, backend: open() });
+    await (await gitIn(root, { write: true, backend: open() }))("rev-parse", "HEAD");
     expect(asked.at(-1)!.writable).toEqual([root]);
   });
 
@@ -100,7 +100,7 @@ describe("the open changes of a Git folder", () => {
   it("answers /diff git inside the real fence of this computer, or says that there is none", async () => {
     put("a.txt", "a\nc\n");
     const said: string[] = [], view = { workspace: root, sessionId: null, say: (line: string) => { said.push(line); }, log: (line: string) => { said.push(line); } } as unknown as ChatCommandView;
-    const fence = await runGit(root, ["rev-parse", "HEAD"]).then(() => true, () => false);
+    const fence = await gitIn(root).then((run) => run("rev-parse", "HEAD")).then(() => true, () => false);
     if (!fence) { await expect(diff.run("git", view)).rejects.toThrow(NO_FENCE); return; }
     await diff.run("git", view);
     expect(said.join("\n")).toMatch(/Open changes of this Git folder.*1 file\n\na\.txt/);

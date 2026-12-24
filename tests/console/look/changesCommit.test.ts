@@ -49,7 +49,7 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in the browser", ()
           : route.fulfill({ status: 403, json: { ok: false, error: "That is not your password. No commit was made.", code: "PASSWORD_WRONG" } });
       });
       await page.goto(`${base}/changes?chat=${chat}`);
-      const open = page.getByRole("button", { name: "Commit…" }), box = page.getByRole("dialog"), words = box.getByLabel("What did you change?"), key = box.getByLabel("Your password");
+      const open = page.getByRole("button", { name: "Commit these files…" }), box = page.getByRole("dialog"), words = box.getByLabel("What did you change?"), key = box.getByLabel("Your password");
       await page.getByRole("button", { name: "Put it back" }).waitFor();
       expect(await open.isVisible(), "Simple does not show it").toBe(false);
       await page.evaluate(() => { document.documentElement.dataset.depth = "pro"; });

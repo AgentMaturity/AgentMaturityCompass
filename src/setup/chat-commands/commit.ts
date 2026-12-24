@@ -1,5 +1,5 @@
 import { commitChange, commitPlan, type CommitPlace } from "../../toolhub/commitChange.js";
-import { commitCommand, commitWords, HOOKS_WAIT, NO_COMMIT, STAYS_OUT } from "../../toolhub/personCommit.js";
+import { commitCommand, commitWords, FILTERED, HOOKS_WAIT, NO_COMMIT, STAYS_OUT } from "../../toolhub/personCommit.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
@@ -37,14 +37,15 @@ export async function commitInTerminal(words: string, { workspace, sessionId, sa
     message = typed.trim() || plan.first;
   }
   const command = commitCommand({ files: chosen, words: [...commitWords(message), plan.end].filter(Boolean) });
-  if (problem !== null) { say(problem.words); log(`  ${command}`); return; }
+  const filtered = chosen.find((file) => file.filtered);
+  if (problem !== null || filtered !== undefined) { say(problem?.words ?? `${filtered!.path}: ${FILTERED}`); log(`  ${command}`); return; }
   say(`This commit holds ${chosen.length === 1 ? "1 file" : `${chosen.length} files`}, in the name of ${plan.who!.name} <${plan.who!.address}>:`);
   for (const line of [message, ...plan.end.split("\n").filter(Boolean)]) say(`  ${line}`);
   if (plan.hooks) { say(HOOKS_WAIT); log(`  ${command}`); }
   const done = await commitChange(place, { files: chosen.map(({ path, mark }) => ({ path, mark })), message }, undefined,
     async () => (await question("Type commit to make it, anything else changes nothing: "))?.trim().toLowerCase() === "commit");
   if (done === null) { say(NO_COMMIT); return; }
-  say(`Commit ${done.commit.slice(0, 10)} is made. Nothing was sent anywhere.`);
+  say(`${done.commit === null ? "The commit" : `Commit ${done.commit.slice(0, 10)}`} is made. Nothing was sent anywhere.`);
   if (done.record === null) say("AMC could not write the last row of its record about it.");
 }
 
