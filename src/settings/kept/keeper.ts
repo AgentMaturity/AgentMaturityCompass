@@ -57,6 +57,8 @@ function valueAt(config: unknown, [step, ...rest]: readonly string[]): SettingVa
 }
 
 export function keeper<C>({ read, parse, weakenings, sign, refusal = () => null, ...file }: Definition<C>): Keeper {
+  /** A switch that the file does not name stands as AMC came with it. */
+  const unset = (id: string): SettingValue | null => { const { control } = file.settings[id]!; return control.kind === "switch" ? control.default : null; };
   const steps = (id: string): string[] => file.settings[id]!.at.split(".");
   /** The same text with other values. The owner's comments, the order and everything else in the file stay. */
   const changed = (bytes: Buffer, changes: KeptValues): Buffer => {
@@ -74,7 +76,7 @@ export function keeper<C>({ read, parse, weakenings, sign, refusal = () => null,
       const before = parse(now.bytes);
       return {
         digest: now.digest,
-        values: Object.fromEntries(Object.keys(file.settings).map(id => [id, valueAt(before, steps(id))])),
+        values: Object.fromEntries(Object.keys(file.settings).map(id => [id, valueAt(before, steps(id)) ?? unset(id)])),
         weaker: changes => Object.keys(changes).filter(id => weakenings(before, parse(changed(now.bytes, { [id]: changes[id]! }))).length > 0),
         sign: async (changes, signing) => { await sign(workspace, changed(now.bytes, changes), now.digest, signing); }
       };

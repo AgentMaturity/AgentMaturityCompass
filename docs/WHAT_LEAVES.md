@@ -19,6 +19,14 @@ The page reads each way as it is set up at this moment:
 
 **Not known** means that AMC could not read this way now. It never means that nothing goes out.
 
+## Close every way but the one to the AIs
+
+An owner can switch on **Reach only the AIs** in Settings, under **Privacy and history**. In a terminal, type `amc settings set privacy.only-ais on` in the folder of the workspace. AMC then refuses sites, tool servers on other computers, messages and traces, and it writes down each refusal. The switch counts for everybody in the workspace. AMC asks a second time before it goes off again.
+
+Two ways stay open: the one to the AIs, and the one to a second signer. A second signer gets fingerprints and no words, and without it no record gets a signature. An agent that goes to its AI through the proxy of AMC is refused too, because AMC sees only the name of the site there. Programs beside AMC still go out on their own, as the last part of this page says.
+
+The value stands in the signed file `.amc/ops-policy.yaml` (`opsPolicy.onlyAis`). When the signature of this file does not verify, AMC cannot know what an owner wants, and it refuses the same ways.
+
 ## What went out
 
 Below stands what went out in the last 30 days: the place, how often, how often AMC refused it, and when it was last. AMC counts this from its signed records and checks each signature first. A record names the place and not what was sent there. An AI on this computer is not in the list.

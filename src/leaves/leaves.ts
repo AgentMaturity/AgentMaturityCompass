@@ -10,6 +10,7 @@ import { integrationsConfigPath, integrationsConfigSigPath, loadVerifiedIntegrat
 import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { resolveOtelEnvConfig } from "../observability/otelEnvConfig.js";
+import { reachesOnlyAis } from "../residency/onlyAis.js";
 import { STUDIO_KEY_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { loadTrustConfig, trustConfigPath, verifyTrustConfigSignature } from "../trust/trustConfig.js";
@@ -34,6 +35,8 @@ const closed = (text: string): Answer => ({ state: "closed", text });
 const open = (text: string, places: readonly string[] = []): Answer => ({ state: "open", text, places: [...new Set(places)].sort() });
 const several = (count: number, one: string, more = `${one}s`): string => `${count} ${count === 1 ? one : more}`;
 
+const REFUSED = "AMC refuses this. An owner lets it reach only the AIs.";
+
 /** Only the name of the computer. An address can carry a key in its path or its query. */
 export function hostOf(address: string): string {
   try { return new URL(address).hostname.replace(/^\[|\]$/g, ""); } catch { return "an address AMC cannot read"; }
@@ -53,7 +56,9 @@ function ais({ ais: connected }: Asked): Answer {
 function sites({ workspace, env }: Asked): Answer {
   const { config, signatureValid } = loadVerifiedToolsConfigSnapshot(workspace);
   if (config === null || !signatureValid) return closed("No signed rules name a site, so the tools of agents reach none.");
+  const onlyAis = reachesOnlyAis(workspace);
   if (env.AMC_UNSAFE_UNCONFINED_SHELL === "1") return { state: "unknown", text: "Commands of agents run outside the fence here, so they can reach any site. AMC does not see which." };
+  if (onlyAis) return closed(REFUSED);
   const hosts = config.tools.allowedTools.flatMap(tool => tool.allow?.hostAllowlist ?? []);
   return hosts.length === 0 ? closed("The signed rules name no site for the tools of agents.")
     : open(`The signed rules name ${several(new Set(hosts).size, "site")} that the tools of agents may reach.`, hosts);
@@ -65,6 +70,7 @@ function servers({ workspace }: Asked): Answer {
   const near = entries.length - far.length;
   const here = near === 0 ? "" : ` ${several(near, "server")} ${near === 1 ? "runs" : "run"} on this computer. AMC does not see what ${near === 1 ? "it sends" : "they send"} on.`;
   if (problems.length > 0) return { state: "unknown", text: `AMC cannot read ${several(problems.length, "saved tool server")}.${here}` };
+  if (far.length > 0 && reachesOnlyAis(workspace)) return closed(`${REFUSED}${here}`);
   if (far.length === 0) return closed(`No tool server on another computer is saved.${here}`);
   return open(`${several(far.length, "tool server")} on another computer ${far.length === 1 ? "is" : "are"} saved. A server gets what an agent asks it.${here}`, far);
 }
@@ -73,15 +79,17 @@ function messages({ workspace }: Asked): Answer {
   if (!pathExists(integrationsConfigPath(workspace)) && !pathExists(integrationsConfigSigPath(workspace))) return closed("AMC sends no messages to other programs.");
   const channels = loadVerifiedIntegrationsConfig(workspace).integrations.channels.filter(channel => channel.enabled);
   if (channels.length === 0) return closed("AMC sends no messages to other programs.");
+  if (reachesOnlyAis(workspace)) return closed(REFUSED);
   return open(`AMC sends messages to ${several(channels.length, "place")}, for example when a decision waits.`,
     channels.map(channel => channel.type === "slack_webhook" ? "Slack" : hostOf(channel.url)));
 }
 
-function traces({ env }: Asked): Answer {
+function traces({ workspace, env }: Asked): Answer {
   const { config, disabledReason } = resolveOtelEnvConfig(env);
   if (!config.enabled) return closed(disabledReason === null ? "Off. Only the start of AMC can switch them on, with AMC_OTEL_ENABLED." : "Somebody asked for them, but AMC cannot send them as they are set up.");
   const hosts = config.targets.flatMap(({ endpoint, signalEndpoints }) => [endpoint, ...Object.values(signalEndpoints ?? {})]).flatMap(at => at ? [hostOf(at)] : []);
   const far = hosts.filter(host => !isHere(host));
+  if (far.length > 0 && reachesOnlyAis(workspace)) return closed(REFUSED);
   return far.length === 0 ? closed("They go to a program on this computer only.")
     : open("Traces say which agent did what, and when. They go to your own monitoring.", far);
 }

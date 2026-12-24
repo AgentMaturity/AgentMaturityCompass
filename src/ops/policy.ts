@@ -22,6 +22,8 @@ import { assertRetentionMeetsRegimes } from "./retention/regimeRetention.js";
 export const opsPolicySchema = z.object({
   opsPolicy: z.object({
     version: z.literal(1),
+    /** AMC itself reaches the AIs and nothing else outside this computer (src/residency/onlyAis.ts). Absent means off. */
+    onlyAis: z.boolean().optional(),
     retention: z.object({
       prunePayloadsAfterDays: z.number().int().min(1),
       archivePayloadsAfterDays: z.number().int().min(1),

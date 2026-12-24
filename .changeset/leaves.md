@@ -15,3 +15,5 @@ The page **Keys for signing** says in one sentence who signs the records. Owners
 freeze-exception: SH-UI - `amc leaves` Show what AMC sends out of this computer, and to whom.
 freeze-exception: SH-UI - `amc settings history` Show who changed the settings of this workspace.
 freeze-exception: SH-UI - `amc evidence summary` Save one readable page about what happened on some days.
+
+An owner can let AMC reach only the AIs, with one switch for the workspace (`privacy.only-ais`).

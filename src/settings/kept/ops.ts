@@ -1,4 +1,4 @@
-/** `.amc/ops-policy.yaml`: copies of the workspace, how long things stay, and tidying up. */
+/** `.amc/ops-policy.yaml`: which ways out are open, copies of the workspace, how long things stay, and tidying up. */
 import YAML from "yaml";
 import { configWeakenings } from "../../domains/operatingProfiles/operatingProfileActivation.js";
 import { opsPolicyPath, opsPolicySchema, readVerifiedOpsPolicy, replaceOpsPolicyAsync, type OpsPolicy } from "../../ops/policy.js";
@@ -9,6 +9,12 @@ import { keeper } from "./keeper.js";
 export const opsKeeper = keeper<OpsPolicy>({
   file: ".amc/ops-policy.yaml", make: "amc ops init",
   settings: {
+    "privacy.only-ais": {
+      at: "opsPolicy.onlyAis", group: "privacy", title: "Reach only the AIs",
+      help: "AMC refuses every other way out: sites, tool servers on other computers, messages and traces.",
+      careful: "Agents cannot search or open the web then. Programs that run on this computer, such as a tool server or Claude Code, can still go out on their own.",
+      find: "quiet offline internet web network block close leaves egress private", takesEffect: "now", control: { kind: "switch", default: false }
+    },
     "records.copy-warning": {
       at: "opsPolicy.backups.maxBackupAgeDaysWarning", group: "records", title: "When a copy is too old",
       help: "AMC says so when the last copy of this workspace is older than this.", find: "backup copy old warning remind age", takesEffect: "now",
