@@ -46,6 +46,7 @@ export const runSentences: Readonly<Record<string, string>> = {
   NATIVE_SKILL_PERSON_LOAD: "A skill was chosen for a chat.",
   NATIVE_STEERING_REFUSED: "AMC refused a message to a running answer.",
   NATIVE_UNTRUSTED_CONTENT: "Text from an outside source entered the chat.",
+  EDITOR_SERVERS_LEFT_OUT: "An editor sent servers with this chat. AMC did not start them.",
   NOBODY_AT_TERMINAL: "Nobody was at a terminal when this began.",
   REASONING_MEMORY_BASELINE: "AMC recorded the starting state of an agent's memory.",
   REASONING_MEMORY_NATIVE_REMOVED: "A memory of an agent was removed.",
