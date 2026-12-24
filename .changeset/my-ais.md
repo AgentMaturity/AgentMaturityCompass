@@ -8,4 +8,6 @@ The lists of AIs say more before you choose. In a chat, "All AIs of ..." shows a
 
 The web can go on or off in a chat that already runs. Open the menu that shows what the AI may use, and press "The web" or "Only this chat". The change counts from your next message. Before the web goes on, AMC says who chooses the search words. The setting "New chats may look things up on the web" (`amc settings set ai.web on`) makes it your usual choice.
 
+AMC works behind the proxy of a firm. `amc up` takes `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS` from your shell, and chats in the browser use them. Programs on this computer, such as Ollama, are still asked directly. When AMC cannot use the proxy, it sends nothing and says why.
+
 freeze-exception: SH-UI - `amc models first` Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6.

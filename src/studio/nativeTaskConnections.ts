@@ -10,6 +10,7 @@ import { patchCredentialsFile } from "../credentials/credentialsFileFormat.js";
 import { CredentialsFilePermissionsError } from "../credentials/credentialsStoreErrors.js";
 import { keyStoreWords, openCredentialDocument, writeCredentialDocument } from "../credentials/credentialsVault.js";
 import { isCredentialValuePresent } from "../credentials/credentialValue.js";
+import { chatProxyEnv } from "./firmProxy.js";
 import { nativeTaskInputCapabilities } from "./nativeTaskInput.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { isTrialOnlyProvider, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskKeys } from "./nativeTaskTypes.js";
@@ -50,7 +51,7 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     env.AMC_HOME = paths.amcHome; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
     const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
     if (!env.AMC_CONTROL_CHECKPOINT_DIR?.trim() && controlCheckpointRoot(env) !== checkpoints) env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
-    return runtimeChildEnv(env, true);
+    return runtimeChildEnv({ ...env, ...chatProxyEnv(workspace, environment, provider) }, true);
   }
   /** Only each company's own environment variable stands above the key store's file. */
   function keyEnvironment(): NodeJS.ProcessEnv {
