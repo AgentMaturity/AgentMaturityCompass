@@ -24,7 +24,7 @@ const WORKING_KINDS: readonly WorkingKind[] = ["WRITE_LOW", "WRITE_HIGH"];
 const defaultTool = (name: string): ToolDefinition => defaultToolsConfig().tools.allowedTools.find((tool) => tool.name === name)!;
 
 /** fs.read, fs.write and fs.edit over the workspace folder, without the files that usually hold secrets. */
-export function fileToolRows(): ToolDefinition[] {
+function fileToolRows(): ToolDefinition[] {
   return ["fs.read", "fs.write", "fs.edit"].map((name) => {
     const tool = defaultTool(name);
     return { ...tool, allow: { ...tool.allow, paths: ["./**"] }, deny: { ...tool.deny, paths: [...(tool.deny?.paths ?? []), ...SECRET_PATHS] } };
@@ -34,6 +34,11 @@ export function fileToolRows(): ToolDefinition[] {
 /** The to-do list of the AI, its plan, the hand-over of a plan, and its questions. They write into the signed record of their own chat and change no file. */
 export const RECORD_TOOL_NAMES: readonly string[] = ["todo", "plan", "plan_exit", "ask_user"];
 export const recordToolRows = (): ToolDefinition[] => RECORD_TOOL_NAMES.map((name) => ({ name, actionClass: "READ_ONLY" }));
+/** Listing names, and searching the text of files. The search keeps to the files that fs.read may read (src/tools/builtin/searchTools.ts). */
+function searchRows(): ToolDefinition[] {
+  const { allow, deny } = fileToolRows()[0]!;
+  return [defaultTool("ls"), defaultTool("glob"), { ...defaultTool("grep"), allow: { paths: allow!.paths }, deny: { paths: deny!.paths } }];
+}
 
 /**
  * The same policy, except that a call of these kinds runs for real once people approved exactly that call
@@ -47,13 +52,32 @@ export function withWorkingYes(policy: ActionPolicy, kinds: readonly WorkingKind
 }
 
 /**
- * The tool list of a new workspace: its files, the two tools that only list names, and the four that write only into the
- * record of a chat (`recordToolRows`). No shell and nothing that uses
- * the network. No `grep` either: it reads the content of every file it finds, and a path rule cannot hold it back.
+ * The tool list of a new workspace: its files, the tools that list names and search text, and the four that write only into the
+ * record of a chat (`recordToolRows`). No shell and nothing that uses the network.
  */
 export function startingToolsConfig(): ToolsConfig {
   const { tools } = defaultToolsConfig();
-  return toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), defaultTool("ls"), defaultTool("glob"), ...recordToolRows()] } });
+  return toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), ...searchRows(), ...recordToolRows()] } });
+}
+
+/** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. `record`: with the to-do list, the plan and the questions of the AI. */
+export function starterToolsText({ webHosts = [], spillRead = false, search = false, record = false }: { readonly webHosts?: readonly string[]; readonly spillRead?: boolean; readonly search?: boolean; readonly record?: boolean }): string {
+  const { tools } = defaultToolsConfig();
+  const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
+  const config = toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), ...(search ? searchRows() : []),
+    { ...defaultTool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
+    ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
+    ...(record ? recordToolRows() : []),
+    ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
+  return [
+    "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",
+    "# no network: without nativeSandbox.egress every connection is denied. To let it reach a package registry, add",
+    "# under bash.nativeSandbox, for example:",
+    "#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }",
+    "# then run: amc tools sign",
+    "# Note: each entry covers ports 443 and 80 only; write host:port for another port.",
+    YAML.stringify(config)
+  ].join("\n");
 }
 
 /** The default tool lists of earlier versions, by the sha256 of the file AMC wrote. */
@@ -61,14 +85,24 @@ const EARLIER_DEFAULT_LISTS: ReadonlySet<string> = new Set([
   "13314a2a6b8942d15f0124867dd7edb9537d74be3f22e7efdc3393113dcd74f3", // from 17 February 2026
   "fe830cd7ba8a30367d6e332300051ddf36820db0bef86ce34517f759ec26a9f7", // from 25 August 2026
   "5c905e75193056ed990b41424c28c79ae10920f70682141e58d9dad1b7d83549", // from 25 August 2026, until 8 November 2026
-  "5a161408f4bedc309e897277cf5862afdb51e0caa013135da3b7da05f334c95f"  // the first list without a shell, from 23 December 2026
+  "5a161408f4bedc309e897277cf5862afdb51e0caa013135da3b7da05f334c95f", // the starting list from 23 December 2026, without grep
+  "2427c006f2fa75cc9615ecec520f598880981e0570c95aa72c3729900dc22b66"  // from 25 December 2026: with grep, without the to-do list, the plan and the questions of the AI
 ]);
-/** Whether a tool list is an earlier default that nobody touched, so no person ever chose it. */
+/** Whether a tool list is one that AMC wrote by itself and nobody touched. */
 export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
+
+/** Today's coding list, when this one is an earlier list of `amc init --coding` that nobody touched; null for every other list. */
+function codingListOfToday(tools: ToolsConfig, digest: string): ToolsConfig | null {
+  const coding = { webHosts: tools.tools.allowedTools.find(({ name }) => name === "web_fetch")?.allow?.hostAllowlist ?? [], spillRead: true };
+  // Before it searched text, and before it had the list, the plan and the questions of the AI.
+  return ![false, true].some((search) => sha256Hex(starterToolsText({ ...coding, search })) === digest) ? null
+    : toolsConfigSchema.parse(YAML.parse(starterToolsText({ ...coding, search: true, record: true })));
+}
 
 /**
  * What an owner signs to give an existing workspace the working rules, or null when it has them. The values a person made
- * stricter stay. A tool list that somebody wrote stays too; only an untouched default gives way to the newer list. Where
+ * stricter stay. A tool list that somebody wrote stays too; an untouched default gives way to today's starting list, and an
+ * untouched coding list keeps its shell and gets the search and the tools that only write into the record. Where
  * the approval rules ask fewer than two different people for WRITE_HIGH, that kind stays as it is. `kinds` are the kinds
  * whose rule changes.
  */
@@ -76,7 +110,8 @@ export function missingWorkingRules(now: { readonly policy: ActionPolicy; readon
   readonly firewall: boolean }): { readonly policy: ActionPolicy; readonly tools: ToolsConfig; readonly firewall: boolean; readonly kinds: readonly ActionClass[] } | null {
   const sending = approvalRuleForAction(now.approvals, "WRITE_HIGH");
   const policy = withWorkingYes(now.policy, sending.requiredApprovals >= 2 && sending.requireDistinctUsers ? WORKING_KINDS : ["WRITE_LOW"]);
-  const tools = now.toolsDigest !== null && isDefaultToolList(now.toolsDigest) ? startingToolsConfig() : now.tools;
+  const tools = now.toolsDigest !== null && isDefaultToolList(now.toolsDigest) ? startingToolsConfig()
+    : (now.toolsDigest === null ? null : codingListOfToday(now.tools, now.toolsDigest)) ?? now.tools;
   const kinds = policy.actions.filter((rule, index) => canonicalize(rule) !== canonicalize(now.policy.actions[index])).map((rule) => rule.actionClass);
   return kinds.length === 0 && tools === now.tools && now.firewall ? null : { policy, tools, firewall: !now.firewall, kinds };
 }

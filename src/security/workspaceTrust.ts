@@ -101,6 +101,14 @@ function readStore(opts: TrustOptions): Store | null | "corrupt" {
   }
 }
 
+/** The folders with a record of trust on this machine, the newest first; null when the store cannot be read. `scope` names one without its path. */
+export function trustedFolders(opts: TrustOptions = {}): readonly { readonly scope: string; readonly folder: string; readonly since: string }[] | null {
+  const store = readStore(opts);
+  if (store === "corrupt" || readUnconsented(opts) === "corrupt") return null;
+  return Object.entries(store?.workspaces ?? {}).map(([scope, { realpath, trustedAt }]) => ({ scope, folder: realpath, since: trustedAt }))
+    .sort((one, two) => two.since.localeCompare(one.since));
+}
+
 function realWorkspace(workspace: string): string {
   try { return realpathSync(workspace); } catch { return resolve(workspace); }
 }

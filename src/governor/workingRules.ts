@@ -124,8 +124,10 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
   words.push(...aboutTheirScore(set, now, then, kinds.filter((row) => ruleChanges(now, then, row.actionClass)).map((row) => row.actionClass)));
   if (now.toolsDigest !== then.toolsDigest) {
     words.push(set === "previous" ? `The earlier list of tools comes back.${added.length > 0 ? ` Offered again: ${added.join(", ")}.` : ""}`
-      : `AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed.${removed.length > 0 ? ` No longer offered: ${removed.join(", ")}.` : ""}`,
-      ...(added.includes("todo") ? ["New in the list: the to-do list of the AI, its plan and its questions. They change no file."] : []),
+      : removed.length === 0 ? `AMC adds to the list of tools: ${added.join(", ")}. Nobody had changed the list.`
+        : `AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed. No longer offered: ${removed.join(", ")}.`,
+      ...(set === "working" && added.includes("grep") ? ["The AI may then search the text of your files without a question. Files that usually hold keys stay closed."] : []),
+      ...(set === "working" && added.includes("todo") ? ["New in the list: the to-do list of the AI, its plan and its questions. They change no file."] : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
   if (set === "previous" && opened) words.push("Tools that only read go on working, and the list of tools stays. AMC cannot go back to a workspace where no tool works.");
@@ -187,7 +189,7 @@ function plan(workspace: string, set: RulesSet): Switch {
   if (set === "previous" && last === null) throw noEarlierRules();
   if (set === "previous" && known === null) throw new RulesConflict("NO_WAY_BACK", "The rules were changed again after the switch, so AMC does not put the old ones back.");
   const next = set === "working"
-    ? { [TOOLS]: missing === null || missing.tools === sound.tools ? bytes[TOOLS] : Buffer.from(YAML.stringify(missing.tools)),
+    ? { [TOOLS]: missing === null || missing.tools === sound.tools ? bytes[TOOLS] : Buffer.from(`${/^(?:#.*\n)*/.exec(bytes[TOOLS].toString("utf8"))![0]}${YAML.stringify(missing.tools)}`),
       [POLICY]: missing === null || missing.kinds.length === 0 ? bytes[POLICY] : Buffer.from(YAML.stringify(missing.policy)) }
     // With that firewall in place, the earlier list of tools would offer more than it ever did.
     : { [TOOLS]: opened ? bytes[TOOLS] : keptCopy(workspace, known!.files[TOOLS].previous), [POLICY]: keptCopy(workspace, known!.files[POLICY].previous) };

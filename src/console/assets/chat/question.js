@@ -35,7 +35,7 @@ export function questionCard(view) {
 /** A choice is the AI's own text. At the start of a message a slash would call a skill, so such a choice goes out in quotes. */
 const said = (choice) => (/^\s*\//.test(choice) ? `"${choice}"` : choice);
 
-export const questionActs = {
+export const handedQuestionActs = {
   "question-pick"(value, _, api) {
     const { turn, questions } = api.state.chat.task.handed, [index, at] = value.split(" ").map(Number);
     const { choices, multiSelect } = questions[index];

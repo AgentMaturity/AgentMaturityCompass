@@ -54,9 +54,10 @@ import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
 import type { AcpSink } from "./acpConnection.js";
 import { acpAskUserAnswerer } from "./acpAskUser.js";
+import { keptChats } from "./acpSessionList.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
 import { bindAcpSteering } from "./acpSteering.js";
-import { browserAboutYou } from "../you/aboutYouChat.js";
+import { browserAboutYou, type AboutYouInChat } from "../you/aboutYouChat.js";
 
 /**
  * Running the ACP agent on stdio (plan P7.1a).
@@ -135,6 +136,8 @@ export interface AcpStdioInit {
   /** Review digest for the one-turn Studio example. Only the two reviewed messages may be model-visible. */
   readonly trialReview?: string;
   readonly detachedTask?: string;
+  /** The chat is private: no lines about the person go along. */
+  readonly privateChat?: boolean;
   /** `--reviewer-session-token-file`: offer `allow_once` on `session/request_permission`, decided under this tracked login (SH-UI-04). */
   readonly reviewerSessionTokenFile?: string;
   /** `--reviewer-reason`: the decision reason when the client's response carries none. */
@@ -160,6 +163,8 @@ export interface AcpStdioInit {
   readonly initiator?: string;
   /** Trusted launcher bindings for the private ACP connection. */
   readonly steeringTaskId?: string;
+  /** `--keep-chats`: put chats aside at the end and list them, so that an editor can go on with them. */
+  readonly keepChats?: boolean;
   readonly sdkSteering?: "sdk" | "denied";
   readonly validationConfig?: string;
   readonly validationConfigSha256?: string;
@@ -390,6 +395,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(init.trialReview ? { review: { digest: init.trialReview, provider: route.providerId, model: init.model ?? null,
       initiator: init.initiator!, systemPrompt: init.systemPrompt } } : {}),
     ...(init.steeringTaskId === undefined ? {} : { taskId: init.steeringTaskId }) });
+  /** A private chat gets no lines. The check of lines that a chat was given before stays. */
+  const personIn = ({ part, stops }: AboutYouInChat): AboutYouInChat => ({ stops, ...(part && !init.privateChat ? { part } : {}) });
   const sessionOptions = (params: { sessionId: string; workspace: string; agentId: string }, lease = sessionLease()): AgentSessionInit & { sessionId: string } =>
     ({
       workspace: params.workspace,
@@ -419,7 +426,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       },
       systemPrompt: init.systemPrompt,
       ...(init.trialReview || init.detachedTask ? { fixedContext: true }
-        : { aboutYou: browserAboutYou({ ...params, principal: init.initiator, ais: [route], amcHome: init.credentialsHome }) }),
+        : { aboutYou: personIn(browserAboutYou({ ...params, principal: init.initiator, ais: [route], amcHome: init.credentialsHome })) }),
       ...(init.trialReview ? { rowStamp: { reviewedExample: true } } : {}),
       ...(init.detachedTask === undefined ? {} : { journalAllCalls: true }),
       harnessVersion: amcVersion,
@@ -495,6 +502,9 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     lineageForkFactory: params => forkNative(params, params.words !== undefined),
     write: createAcpStdioSink(stdout),
     sessionFactory: params => nativeSession(sessionOptions(params), params.signal, false, params.approvalRaised),
+    ...(init.keepChats === true ? { keptChats: keptChats({ workspace: init.workspace, agentId: init.agentId,
+      // Only the two fingerprints are read, and no chat is opened, so no lease is made.
+      controls: () => sessionOptions({ sessionId: "", workspace: init.workspace, agentId: init.agentId }, { leaseToken: "" }) }) } : {}),
     resumeSessionFactory: params => nativeSession(sessionOptions(params), params.signal, true, params.approvalRaised),
     ...(permission === undefined ? {} : { onApprovalRaised: event => permission.handle(event) }),
     // Skills only: `amc acp` loads no native extensions, so nothing else is runnable here. The same roots an ACP prompt

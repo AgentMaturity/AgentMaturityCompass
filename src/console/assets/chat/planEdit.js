@@ -3,11 +3,11 @@
 // the AI stays in the record as it was.
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
-import { saveText } from "./answers.js";
 import { ask } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now, openChat } from "./flow.js";
 import { acts as menuActs, menu } from "./menus.js";
+import { saveText } from "./save.js";
 
 /** The words of the plan. An AI that could not hand it over wrote it as its answer. */
 const words = ({ task, turns }) => task.handed.text ?? turns.at(-1)?.say ?? "";

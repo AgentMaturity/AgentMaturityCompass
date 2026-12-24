@@ -31,7 +31,7 @@ export const canWork = (view, way) => way === "usual" || (!noWays(view) && Boole
 export function wayPill(view) {
   const { name, short = name } = wayOf(view.way);
   return pill("way", short, `Way of working: ${name}`, { icon: wayOf(view.way).icon,
-    off: view.busy && "“Send now” goes to the answer that is being written, and that one keeps its way." });
+    off: view.busy && "“Send it now” goes to the answer that is being written, and that one keeps its way." });
 }
 
 const TALK = "Ask me what you need to know, one question at a time with choices. Then make a plan.";

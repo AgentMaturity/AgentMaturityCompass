@@ -20,6 +20,7 @@ import { registerSessionCompactionCommands } from "./cli-session-compaction-comm
 import { registerSessionContinuityCommands } from "./cli-session-continuity-commands.js";
 import { registerSessionSpillReadCommand } from "./cli-session-spill-read-command.js";
 import { registerSessionExportCommands } from "./cli-session-export-commands.js";
+import { registerSessionListCommands } from "./cli-session-list-commands.js";
 import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
 import { registerSessionSearchCommand } from "./cli-subject-rights-commands.js"; import { registerSessionHeadCommand } from "./cli-session-head-command.js";
 import type { ReplayRequestOptions } from "./cli-session-replay-run.js";
@@ -118,7 +119,7 @@ function describeSteering({ surface, principalRef, targetTurn, disposition }: In
 export function registerSessionCommands(program: Command): void {
   const session = program
     .command("session")
-    .description("Native signed sessions: inspect, compact, verify, replay and recover (list them with amc sessions list)");
+    .description("Native signed sessions: inspect, compact, verify, replay and recover; open, name and sort your chats (list them with amc sessions list)");
 
   registerSessionCompactionCommands(session);
   registerSessionNoteDraftCommand(session); // HL-22
@@ -128,6 +129,7 @@ export function registerSessionCommands(program: Command): void {
   registerSessionExportCommands(session);
   registerSessionRewindCommand(session);
   registerSessionSearchCommand(session); registerSessionHeadCommand(session);
+  registerSessionListCommands(session);
 
   withTrustFlags(session
     .command("verify")

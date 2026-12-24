@@ -53,6 +53,11 @@ supervise:
 
 Use `argsTemplate` for harness mode if discovery fails in your environment.
 
+AMC starts the programs and passes the environment values that this file names only when a person trusts the folder on this
+computer (`amc trust workspace`) and the file is signed as it stands (`amc verify --sign-config` after a change). Otherwise
+it starts its own defaults and says so. When a folder already holds this file before AMC is set up there, AMC keeps it
+beside as `.amc/amc.config.yaml.found-<time>`, does not use it, and begins with its own settings.
+
 ## Adapter Run Examples
 
 Choose a signed profile for the matching [launcher](ADAPTER_COMPATIBILITY.md#built-in-declarations). Supply only arguments after `--` for an executable launcher. Give the generic launcher the whole command.

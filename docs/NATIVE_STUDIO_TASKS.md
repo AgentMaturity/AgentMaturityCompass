@@ -38,7 +38,7 @@ You can use a read-only workspace policy for repository review. The native runti
 
 A task that uses workspace tools may need a temporary permission called a lease. If Studio says it could not revoke one, leave the task paused. Ask the workspace owner to check that AMC can read and update its signed list of revoked permissions. The permission may remain active after you close the app.
 
-After the owner restores access, refresh the task. Choose **Go on after a break** for an open task, or **Put away** for a closed one. If the start stopped before Studio attached a session, choose **End temporary permission**. Studio checks the earlier permissions before it lets the task continue or finish archiving. It keeps their IDs in the signed task record so it can retry after a restart. A competing request to resume cannot take permission away from a running session.
+After the owner restores access, refresh the task. Choose **Go on after a break** for an open task, or **Close for good** for a closed one. If the start stopped before Studio attached a session, choose **End temporary permission**. Studio checks the earlier permissions before it lets the task continue or finish archiving. It keeps their IDs in the signed task record so it can retry after a restart. A competing request to resume cannot take permission away from a running session.
 
 Check the recorded messages before you send another prompt. Resume does not replay it.
 
@@ -61,12 +61,12 @@ Open **Check output** to read the available result. AMC checks its complete byte
 | Send | Records one admission, then executes one bounded native turn. Wait for the previous answer to finish before sending another message. |
 | Stop | Requests cancellation of the currently displayed revision. Inspect the ending reason; a canceled task is not a successful result. |
 | End temporary permission | Checks and ends a permission left by an interrupted start. It does not send a prompt. |
-| Put aside for later | Releases an idle native writer while retaining an eligible session for later continuation. |
+| Pause this chat | Releases an idle native writer while retaining an eligible session for later continuation. |
 | Go on after a break | Reopens your signed, unsealed session under the same agent and scope. It never replays an uncertain prompt automatically. |
 | Close and verify | Seals an idle session and checks native evidence. A sealed session cannot resume. |
 | Verify evidence | Checks released/closed evidence without creating a new model turn. Other open ledger writers can prevent complete verification. |
-| Put away | Removes an eligible closed task from the current list while retaining its signed descriptor, request identities and native evidence. Active, uncertain or unsealed tasks cannot be archived. |
-| Show archived chats | Includes retained archived tasks in the list for inspection, and chats that go on in a new one. Archiving does not make a sealed session resumable. |
+| Close for good | Removes an eligible closed task from the current list while retaining its signed descriptor, request identities and native evidence. Active, uncertain or unsealed tasks cannot be archived. |
+| Open “Put away” | Shows the chats that you put away ([Your chats](CHATS.md)), and below them the closed ones for inspection: archived tasks, stopped starts, and chats that go on in a new one. Archiving does not make a sealed session resumable. |
 | Refresh status | Checks the current state after a disconnected or uncertain request without sending it again. In Pro you can also refresh a confirmed answer. |
 | Retry original submission | After a successful status refresh leaves admission unconfirmed, explicitly resends the original request and identity. Edited draft text is preserved for a later submission. |
 
@@ -142,7 +142,7 @@ Studio allows one answer at a time in a chat, eight steps per answer and up to 1
 
 The service retains at most 512 displayed events and 2 MiB of event text, 100 messages per chat (`limits.maxMessages` in `GET /api/v1/native-tasks/options`) and 256 current chats. The signed record of one task is never written above 32 KiB. A stopped approved example with no session attached releases its place. Its signed request stays available by ID or through **Show archived chats**. The task has no session to archive or resume. A separate runtime can have opened a session before cancellation reached it. The browser labels a partial transcript when earlier updates are missing. Display retention does not replace or weaken the native evidence verifier. Reaching capacity refuses new admissions; it does not silently delete signed history.
 
-Use **Close and verify**, then **Put away** to free a current-history slot. Archival authenticates the sealed native history and keeps the signed descriptor and every admitted request identity. It does not delete evidence, change a verification verdict, replay a turn or make the closed session resumable. Active operations, uncertain admissions, unsealed sessions and untrusted history must be resolved before archival. Under an active compiled plan, archival also revokes the task's lease and refuses (`NATIVE_LEASE_UNREVOKED`) while the signed lease revocation store does not verify or cannot be signed; nothing is archived then. Choose **Show archived chats** to inspect retained history. A damaged archived descriptor still causes a trust refusal; hiding it from the current list does not bypass authentication. History lookup and duplicate detection scan retained signed descriptors, so their cost grows with the archive.
+Use **Close and verify**, then **Close for good** to free a current-history slot. Archival authenticates the sealed native history and keeps the signed descriptor and every admitted request identity. It does not delete evidence, change a verification verdict, replay a turn or make the closed session resumable. Active operations, uncertain admissions, unsealed sessions and untrusted history must be resolved before archival. Under an active compiled plan, archival also revokes the task's lease and refuses (`NATIVE_LEASE_UNREVOKED`) while the signed lease revocation store does not verify or cannot be signed; nothing is archived then. Choose **Open “Put away”** to inspect retained history. A damaged archived descriptor still causes a trust refusal; hiding it from the current list does not bypass authentication. History lookup and duplicate detection scan retained signed descriptors, so their cost grows with the archive.
 
 ## API clients and hosted workspaces
 
@@ -235,6 +235,42 @@ A signed-in owner or operator on this computer can read their own
 `GET /api/v1/native-tasks/{taskId}/draft?agentId=…`. It returns the revision,
 first question, last finished answer, its SHA-256 fingerprint, and folder and skill notes.
 A draft saves nothing. See [Skills](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_SKILLS.md) and [Agent projects](A4_FORGE.md).
+
+Type `@` in a chat with a folder, or choose **A file of the folder** behind the plus button, to put the name of a file into
+your message. The AI reads the file with its own tool, and the record shows that step. The page gets the names from
+`GET /api/v1/native-tasks/files?agentId=…`, for a signed-in owner or operator on this computer only. It returns
+`{files, more}` with at most 5,000 names, the newest first. It leaves out what the signed rules close for the AI,
+what `.gitignore` names, links, build folders, and files that can hold keys or passwords.
+
+Type `/` in an empty message to find what the chat can do, your own questions and your skills. **Keep** under a question of
+yours puts it into that list. Up to 50 questions of up to 500 characters stand in your account as the setting `start.questions`.
+They are personal words, so AMC does not sign them before you send one. A word in square brackets, such as `[customer]`, is a blank.
+AMC marks the first one, and Tab goes to the next. When a blank is still open, AMC says so once before it sends your message.
+
+The line under an answer says how long it took and what it cost. `GET /api/v1/native-tasks/{taskId}/timeline?agentId=…` gives
+both: the times of the rows, `cost` with `{usd, estimate}` at each `turn/end`, and `cost` with `{usd, estimate, unpriced}` for the
+whole chat. `estimate` says that a price comes from a price list and not from the provider. An answer with a request whose price
+AMC does not know has no `cost`. `unpriced` counts such requests, and then `usd` is only the part that is known.
+
+**What it was thinking** above an answer opens the words that the AI wrote for itself before it answered, when its company gives
+them. They stand there with Pro, or when **How much of the work you see** in the settings says every step. A `turn/end` with
+`thinking: true` has such words. `GET /api/v1/native-tasks/{taskId}/timeline?agentId=…&answer=…` takes the `eventHash` of that row
+and returns `thoughts` with `{text, cut, gone}`. AMC hides keys and passwords that it recognises. `cut` says that the text was longer
+than 256 KB, and `gone` that a part is not kept any more. The words of the chat, a copy of it and a saved file stay without them.
+
+While an answer is written and its end is out of sight, **To the newest line** goes there. With **Follow the new words** in the
+settings the page goes along by itself until you scroll up. Mark words of an answer and choose **Ask about these words** to put them
+into your message as a quote, up to 2,000 characters. **Read it aloud** stands under **More** at an answer. It takes only a voice that
+works on this computer, so the answer does not leave it. Code and tables are left out, and the voice says so. The settings `look.follow`,
+`look.voice` and `look.voice-speed` belong to this. AMC does not record that you listened or scrolled.
+
+Of a long result of a step the chat holds the beginning and the end. The step says how long the whole result is, and **Show all of
+it** and **Save as a file** read the rest with `GET /api/v1/native-tasks/{taskId}/output?agentId=…&locator=…`. The `locator` stands
+in the shortened result and must belong to a step of this chat. The answer is `{text, bytes}`: AMC compares the bytes with the signed
+step first and hides keys and passwords that it recognises in the whole text. It refuses with `OUTPUT_LARGE` over 1 MiB,
+`OUTPUT_BINARY` when the result is not text, `OUTPUT_GONE` when AMC does not keep it any more, `OUTPUT_UNREADABLE` when it could not
+check it, and `OUTPUT_UNKNOWN` when it belongs to no step of the chat. `amc session spill-read <locator>` reads a large one in the
+terminal, piece by piece. This route needs an account with the role owner or operator.
 
 After a recorded AI connection, key or allowance failure, read `GET /api/v1/native-tasks/{taskId}/next?agentId=…`.
 It returns one choice from your order in About you, or null. This checks local settings

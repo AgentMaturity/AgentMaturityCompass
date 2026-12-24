@@ -1,5 +1,5 @@
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -126,10 +126,15 @@ describe("Trust Composition Config", () => {
     expect(loaded.defaultInheritanceMode).toBe("strict");
   });
 
-  test("load auto-initializes if missing", () => {
+  test("reading the delegations writes no file, and the first one that is added does", () => {
     const ws = newWorkspace();
-    const loaded = loadTrustCompositionConfig(ws);
-    expect(loaded.schemaVersion).toBe(1);
+    const file = join(ws, ".amc", "trust-composition.yaml");
+    expect(loadTrustCompositionConfig(ws)).toEqual({ schemaVersion: 1, defaultInheritanceMode: "strict", defaultWeight: 1, blastRadiusThreshold: 0.3, edges: [] });
+    expect(listDelegationEdges(ws)).toEqual([]);
+    expect(existsSync(file)).toBe(false);
+    addDelegationEdge(ws, { fromAgentId: "lead", toAgentId: "helper", purpose: "letters" });
+    expect(existsSync(file)).toBe(true);
+    expect(listDelegationEdges(ws)).toMatchObject([{ fromAgentId: "lead", toAgentId: "helper" }]);
   });
 });
 

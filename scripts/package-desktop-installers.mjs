@@ -25,6 +25,8 @@ const archivesRoot = join(outRoot, "archives");
 const studioAppName = preview ? "AMC Preview" : "AMC";
 const studioMacAppBundleName = preview ? "AMC Preview.app" : "AMC.app";
 const studioMacIconName = "amc-studio.icns";
+// StudioLinks.h knows the same two names.
+const studioMacLinkScheme = preview ? "amc-preview" : "amc";
 const studioWindowsCmdName = "Open AMC.cmd";
 const studioWindowsPs1Name = "Open AMC.ps1";
 // The one Node.js rule (package.json engines.node) every installer and launcher states and checks.
@@ -37,6 +39,8 @@ const studioMacDemoUrl = "http://127.0.0.1:3232/w/demo/console/";
 // AMC_DESKTOP_DEV_BUNDLE=1 builds a test copy with its own bundle id, WebKit profile and support folder.
 const studioMacBundleId = preview ? "co.agentmaturity.studio.preview"
   : process.env.AMC_DESKTOP_DEV_BUNDLE === "1" ? "co.agentmaturity.studio.dev" : "co.agentmaturity.studio";
+// AMC itself owns case files. A preview or a test copy opens one only when a person chooses it for that.
+const studioMacOwnsCaseFiles = studioMacBundleId === "co.agentmaturity.studio";
 // STUDIO_URL: the console URL launch-studio.sh printed (the port Studio bound); the default URL when it printed none.
 const studioMacBrowserOpenCommand = `open "\${STUDIO_URL:-${studioMacDemoUrl}}"`;
 const studioMacStopCommand = 'cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtime/node_modules/.bin/amc down';
@@ -220,6 +224,9 @@ function writeMacLauncherExecutable(executablePath) {
       "-framework", "Cocoa",
       "-framework", "WebKit",
       "-framework", "UniformTypeIdentifiers",
+      "-framework", "UserNotifications",
+      "-framework", "ServiceManagement",
+      "-framework", "Carbon",
       `-mmacosx-version-min=${MACOS_MINIMUM}`,
       "-arch", "arm64",
       ...(preview ? ["-DAMC_PREVIEW=1", "-framework", "Security"] : ["-arch", "x86_64"]),
@@ -256,7 +263,7 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   writeUpdateCheck(resourcesDir);
   // The app carries its own copy so it still starts after it is moved out of the extracted folder.
   if (!preview) cpSync(join(targetDir, tarballName), join(resourcesDir, tarballName));
-  for (const file of ["menu.js", "startLink.mjs"]) {
+  for (const file of ["menu.js", "startLink.mjs", "own-folder.sh"]) {
     cpSync(join(root, "scripts", "desktop", file), join(resourcesDir, file));
   }
   for (const icon of [studioMacIconName, "NeedleTemplate.png", "NeedleTemplate@2x.png"]) {
@@ -271,6 +278,21 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   <string>en</string>
   <key>CFBundleDisplayName</key>
   <string>${studioAppName}</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>AMC case file</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>${studioMacOwnsCaseFiles ? "Owner" : "Alternate"}</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>co.agentmaturity.case-file</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleExecutable</key>
   <string>${studioAppName}</string>
   <key>CFBundleIconFile</key>
@@ -285,6 +307,19 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>${pkg.version}</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleURLName</key>
+      <string>${studioMacBundleId}</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>${studioMacLinkScheme}</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleVersion</key>
   <string>${pkg.version}</string>
   <key>LSMinimumSystemVersion</key>
@@ -296,6 +331,45 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   </dict>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSServices</key>
+  <array>
+    <dict>
+      <key>NSMenuItem</key>
+      <dict>
+        <key>default</key>
+        <string>Ask ${studioAppName}</string>
+      </dict>
+      <key>NSMessage</key>
+      <string>askAMC</string>
+      <key>NSPortName</key>
+      <string>${studioAppName}</string>
+      <key>NSSendTypes</key>
+      <array>
+        <string>NSStringPboardType</string>
+        <string>public.utf8-plain-text</string>
+      </array>
+    </dict>
+  </array>
+  <key>${studioMacOwnsCaseFiles ? "UTExportedTypeDeclarations" : "UTImportedTypeDeclarations"}</key>
+  <array>
+    <dict>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeDescription</key>
+      <string>AMC case file</string>
+      <key>UTTypeIdentifier</key>
+      <string>co.agentmaturity.case-file</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>amcaudit</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
   </dict>
 </plist>
 `);
@@ -327,6 +401,7 @@ It needs macOS ${MACOS_MINIMUM} or later. It does not bundle Electron, Chromium,
 
 function writeWindowsStudioApp(targetDir, tarballName, tarballDigest) {
   writeUpdateCheck(targetDir);
+  cpSync(join(root, "scripts", "desktop", "startLink.mjs"), join(targetDir, "startLink.mjs"));
   const ps1Name = studioWindowsPs1Name;
   const cmdName = studioWindowsCmdName;
   const ps1 = desktopFile("studio-windows.ps1", { PACKAGE_NAME: tarballName, PACKAGE_SHA256: tarballDigest, NODE_MIN_MAJOR: nodeMajor });
@@ -354,6 +429,7 @@ function writeWindowsStudioApp(targetDir, tarballName, tarballDigest) {
 // with a .desktop file).
 function writeLinuxStudioApp(targetDir, tarballName, tarballDigest) {
   writeUpdateCheck(targetDir);
+  cpSync(join(root, "scripts", "desktop", "startLink.mjs"), join(targetDir, "startLink.mjs"));
   writeFileSync(join(targetDir, "launch-studio.sh"), launchStudioScript("linux", tarballName, tarballDigest), { mode: 0o755 });
   writeFileSync(join(targetDir, "amc-studio.sh"), desktopFile("amc-studio-linux.sh", {}), { mode: 0o755 });
   for (const [size, source] of [[48, "amc-studio-48.png"], [128, "amc-studio-128.png"], [256, "amc-studio-256.png"], [512, "amc-studio.png"]]) {
@@ -393,14 +469,14 @@ When you quit the app it offers to stop AMC, and stops the one it started unless
     },
     "windows-x64": {
       command: `& ".\\${studioWindowsCmdName}"`,
-      about: `The ${studioAppName} launcher starts AMC in your own workspace and opens ${studioUrl} in your browser. On first launch it creates the workspace in %LOCALAPPDATA%\\Agent Maturity Compass, asks you in its window for the password of your owner account, and adds a Start menu shortcut with the AMC icon. Add \`-Demo\` for the view-only demo. It uses the app's own ports (3230 to 3232), so a Studio started with \`amc up\` in a terminal can run beside it. It does not bundle Electron or a browser runtime. Not yet tested on a Windows machine.
+      about: `The ${studioAppName} launcher starts AMC in your own workspace and opens ${studioUrl} in your browser. On first launch it creates the workspace in %LOCALAPPDATA%\\Agent Maturity Compass, opens a chat without a password, and adds a Start menu shortcut with the AMC icon. Add \`-Account\` to make your account, \`-StartWithComputer\` or \`-NotWithComputer\` to choose if AMC starts with this computer, and \`-Demo\` for the view-only demo. It uses the app's own ports (3230 to 3232), so a Studio started with \`amc up\` in a terminal can run beside it. It does not bundle Electron or a browser runtime. Not yet tested on a Windows machine.
 
 AMC keeps running after you close the browser tab or the launcher window. Stop it with:`,
       stop: studioWindowsStopCommand
     },
     "linux-x64": {
       command: "sh ./amc-studio.sh",
-      about: `\`amc-studio.sh\` starts AMC in your own workspace (in ~/.local/share/agent-maturity-compass) and opens ${studioUrl} in your browser. On first launch it asks in the terminal for the password of your owner account. Add \`--demo\` for the view-only demo. \`sh ./amc-studio.sh --add-to-menu\` adds AMC, with its icon, to your applications menu. It does not bundle Electron or a browser runtime. Not yet tested on a Linux desktop.
+      about: `\`amc-studio.sh\` starts AMC in your own workspace (in ~/.local/share/agent-maturity-compass) and opens ${studioUrl} in your browser. The first launch opens a chat without a password. Add \`--account\` to make your account, \`--start-with-computer\` or \`--not-with-computer\` to choose if AMC starts with this computer, and \`--demo\` for the view-only demo. \`sh ./amc-studio.sh --add-to-menu\` adds AMC, with its icon, to your applications menu. It does not bundle Electron or a browser runtime. Not yet tested on a Linux desktop.
 
 AMC keeps running after you close the browser tab or the terminal. Stop it with:`,
       stop: studioLinuxStopCommand

@@ -55,7 +55,8 @@ function workspace(): string {
   writeFileSync(join(dir, ".amc", "studio", "canary.txt"), "AMC-CANARY-SECRET\n");
   mkdirSync(join(dir, ".git"), { recursive: true });
   writeFileSync(join(dir, ".git", "config"), "[remote] url = GIT-CANARY-SECRET\n");
-  writeFileSync(join(dir, "visible.txt"), "VISIBLE-CANARY\n");
+  mkdirSync(join(dir, "workspace"), { recursive: true }); // where fs.read may read, so a search may too
+  writeFileSync(join(dir, "workspace", "visible.txt"), "VISIBLE-CANARY\n");
   mkdirSync(join(dir, "pkg", ".amc"), { recursive: true });
   writeFileSync(join(dir, "pkg", ".amc", "nested.txt"), "AMC-CANARY-SECRET\n");
   return dir;

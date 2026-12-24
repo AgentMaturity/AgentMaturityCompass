@@ -164,6 +164,31 @@ describe("the rules an owner keeps for one agent", () => {
     expect(rules("beta")).toMatchObject({ thresholds: { minIntegrityIndex: 0.7 }, governance: { review: "always" }, fleetPolicy: { policyId: "org", environment: "development" } });
   }, LOADED_MS);
 
+  test("a folder without a letter or digit in its name is no agent: the policy reaches the others and names the folder", () => {
+    const workspace = fleetWith("alpha"), folder = join(".amc", "agents", "---");
+    mkdirSync(join(workspace, folder));
+    const applied = applyFleetGovernancePolicy({ workspace, ...POLICY });
+    expect(applied.updatedAgentIds).toEqual(["alpha", "default"]);
+    expect(applied.notUpdated).toEqual([{ agentId: "---", file: folder, reason: expect.stringContaining(`The folder ${folder} has no letter from a to z and no digit in its name`) }]);
+    expect(buildFleetHealthDashboard({ workspace }).agents.map((agent) => agent.agentId)).toEqual(["alpha", "default"]);
+  }, LOADED_MS);
+
+  test("an agent whose settings AMC cannot read has no known environment, and every answer about objectives names it", () => {
+    const workspace = fleetWith("alpha", "beta"), file = agentFile("alpha", "agent.config.yaml");
+    tagFleetAgentEnvironment({ workspace, agentId: "alpha", environment: "production" });
+    tagFleetAgentEnvironment({ workspace, agentId: "beta", environment: "production" });
+    defineFleetSlo({ workspace, objective: "90% of production agents must score L3+ on dimension 2", sloId: "prod" });
+    put(workspace, file, "id: [");
+    const health = buildFleetHealthDashboard({ workspace, reports: [observedRunReport("alpha"), observedRunReport("beta")] });
+    expect(health.agents.map((agent) => [agent.agentId, agent.environment])).toEqual([["alpha", null], ["beta", "production"], ["default", "development"]]);
+    expect(health.sloStatuses[0]).toMatchObject({ eligibleAgents: 1, agentsNotKnown: ["alpha"] });
+    generateFleetComplianceReport({ workspace, outFile: "report.md", format: "md" });
+    expect(text(workspace, "report.md")).toContain("| alpha | not known |");
+    for (const words of [["fleet", "health"], ["fleet", "status"], ["fleet", "slo", "status"]]) {
+      expect(amc(workspace, ...words).said, words.join(" ")).toContain("Environment not known: alpha. AMC cannot read the file agent.config.yaml there");
+    }
+  }, LOADED_MS);
+
   test("amc fleet policy apply names the agent and the file, says what to do, and ends with 1", () => {
     const workspace = fleetWith("alpha"), file = agentFile("alpha", "guardrails.yaml");
     const run = () => amc(workspace, "fleet", "policy", "apply", "--policy-id", "org", "--description", "Review required");

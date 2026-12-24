@@ -43,6 +43,7 @@ vi.mock("node:child_process", async importOriginal => {
   const { EventEmitter } = await import("node:events");
   const { PassThrough } = await import("node:stream");
   return { ...actual, spawn: (executable: string, argv: string[], options: { cwd: string; shell: boolean; env: NodeJS.ProcessEnv; stdio?: unknown[] }) => {
+    if (options.env?.AMC_CHAT_NEXT_RUN === "1") throw new Error("This chat starts no program before its question.");
     // As a real child: a piped stdin exists and is read to EOF before the turn runs; otherwise there is none.
     const stdin = Array.isArray(options.stdio) && options.stdio[0] === "pipe" ? new PassThrough() : null;
     const child = Object.assign(new EventEmitter(), {

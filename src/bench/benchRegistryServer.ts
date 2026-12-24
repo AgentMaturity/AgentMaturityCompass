@@ -23,7 +23,7 @@ import {
   type IssuerAdmission, type TrustContext, type VerifierReportV1
 } from "../trust/index.js";
 import { fileSha256 } from "../trust/signatureCheck.js";
-import { assertNoRegistryYet, isRegistrySegment, listenRegistryServer, moveLegacyRegistryKey, newRegistryKeyPair, registryEntryPath, resolveRegistryRequest, rotateRegistryKey, storeRegistryKey } from "../registry/staticRegistry.js";
+import { assertNoRegistryYet, isRegistrySegment, listenRegistryServer, moveLegacyRegistryKey, newRegistryKeyPair, readRegistryFile, registryEntryPath, resolveRegistryRequest, rotateRegistryKey, storeRegistryKey } from "../registry/staticRegistry.js";
 
 const BENCH_LAYOUT = { content: "benches", artifact: "bench.amcbench" } as const;
 
@@ -374,6 +374,8 @@ export async function serveBenchRegistry(params: {
       res.end("not found");
       return;
     }
+    const body = readRegistryFile(file, res);
+    if (body === null) return;
     res.setHeader("content-type", contentType(file));
     res.setHeader("cache-control", "no-store");
     res.setHeader("x-content-type-options", "nosniff");
@@ -384,7 +386,7 @@ export async function serveBenchRegistry(params: {
       return;
     }
     res.statusCode = 200;
-    res.end(readFileSync(file));
+    res.end(body);
   });
   const port = await listenRegistryServer(server, params.port, host);
   return {

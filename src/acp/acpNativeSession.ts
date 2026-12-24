@@ -13,6 +13,7 @@ import { bindNativeMcpResourceStatus, projectNativeResourceStatus, type NativeMc
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { NativeUpdatePolicyRefused } from "../lifecycle/admitNativeUpdate.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
+import { EDITOR_SERVERS_LEFT_OUT } from "./acpClientServers.js";
 import { PersonWaits } from "./acpPersonWait.js";
 import type { AcpAgentSession } from "./acpRuntimeContracts.js";
 
@@ -114,6 +115,7 @@ export async function prepareAcpNativeSession(options: {
     return finishing;
   };
   return { ...session, personWait: () => waits.current(),
+    noteServersLeftOut: names => { binding.value?.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: EDITOR_SERVERS_LEFT_OUT, servers: names } }); },
     // Tool invocations receive the native turn signal. Cancelling one prompt
     // must not permanently abort the reviewed mount needed by the next prompt.
     // The server lifetime is stopped only by preparation failure or teardown.

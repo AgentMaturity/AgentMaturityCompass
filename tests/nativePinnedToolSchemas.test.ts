@@ -242,7 +242,8 @@ test("HL-21: session.spill_inspect and session.spill_query are denied until the 
 // Review optional bash workdir/description and search path through one explicit digest change.
 // SH-TOOLS-04: grep gained fixedStrings, multiline, context, mode and offset; glob gained sortBy.
 // HP-50 appends the one-shot cleanup notice to the bash description. Its argument schema is unchanged.
-const BASH_SEARCH_TOOL_SCHEMAS_SHA256 = "90c9dbca5c86e23276b8eb5098d06a00b67c28700937c85eed35481ba586305e";
+// grep tells the model to name `path` and says that closed files are left out. Its arguments are unchanged.
+const BASH_SEARCH_TOOL_SCHEMAS_SHA256 = "eaf875f1ed570a50ff75f86fdd25fc4161bea483d1f1c1ca0d81a540c949c606";
 test("the bash and search schemas pin the reviewed WP34b arguments", () => {
   const offered = [bashTool(), ...searchTools()].map(({ name, description, parameters }) => ({ name, description, parameters }))
     .sort((a, b) => a.name.localeCompare(b.name));
