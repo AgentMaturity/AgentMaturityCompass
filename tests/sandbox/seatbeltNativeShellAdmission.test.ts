@@ -50,7 +50,7 @@ const policy = (extra: Partial<SandboxPolicy> = {}): SandboxPolicy => ({ writabl
 const ADMISSION_FAILED = "macOS shell admission or launcher execution failed; no unconfined fallback was attempted.";
 function refusal(reason: string, extra: Record<string, unknown> = {}) {
   return { confined: false, backend: "seatbelt", failure: { kind: "runner-failure", reason }, exitCode: null,
-    timedOut: false, stdout: "", stderr: "", writableRoots: [], treeExitProven: true, ...extra };
+    timedOut: false, stdout: "", stderr: "", writableRoots: [], treeExitProven: true, notStarted: true, ...extra };
 }
 function outcome(extra: Partial<Outcome> = {}): Outcome {
   return { exitCode: 0, terminatedBy: "exit", treeExitProven: true, stdout: { text: "out", droppedBytes: 0 }, stderr: { text: "", droppedBytes: 0 }, ...extra };
@@ -163,6 +163,6 @@ describe("reading a launch", () => {
 
   test("a launcher that throws after launch is a failure whose tree exit is not proven", async () => {
     synthetic.launch.mockImplementation(() => { throw new Error("spawn failed at /some/host/path"); });
-    expect(await seatbeltNativeShell().run(["true"], workspace, policy())).toEqual(refusal(ADMISSION_FAILED, { treeExitProven: false }));
+    expect(await seatbeltNativeShell().run(["true"], workspace, policy())).toEqual(refusal(ADMISSION_FAILED, { treeExitProven: false, notStarted: undefined }));
   });
 });
