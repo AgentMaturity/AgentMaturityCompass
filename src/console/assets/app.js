@@ -26,6 +26,7 @@ import { showOwnerCheck } from "./ownerCheck.js";
 import { passwordSavedText } from "./ownerNotices.js";
 import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, installConsoleWorker, login, logout, navigationPending, onClaims, pendingApprovalCount, setAdminToken, waitForPage, whoami } from "./api.js";
 import { stamp } from "./home/facts.js";
+import { count } from "./evidence/words.js";
 import { CLAIM_PAGES, installClaimStrip, uncheckedAssessment } from "./components/claimBadge.js";
 import { QUESTIONNAIRE_NOTICE, industryPackDetailHtml, industryPackResultHtml } from "./industryPackView.js";
 import { renderBars, renderLine } from "./charts.js";
@@ -2188,20 +2189,28 @@ async function renderTransparency() {
   const clientVerify = await verifyTransparencyClientSide(raw);
   root.innerHTML = `
     ${card("Check the signed log", `
-      <p>Server verdict: <strong>${serverVerify.ok ? "OK" : "FAILED"}</strong></p>
-      <p class="muted">The browser checks below are consistency only: they use the key the server sent with the seal, so they cannot show who signed it.</p>
-      <p>Client chain check (consistency only): <strong>${clientVerify.ok ? "OK" : "FAILED"}</strong></p>
-      <p>Client seal check (consistency only): <strong>${clientVerify.signatureVerified ? "CONSISTENT" : "FAILED"}</strong></p>
-      ${jsonDetails(`${Number(serverVerify.entryCount || 0)} entries; ${(serverVerify.errors || []).length + (clientVerify.errors || []).length} error(s).`, { serverVerify, clientVerify })}
+      <p>AMC read the whole log and checked it: <strong>${plainCodeHtml(serverVerify.ok ? "PASS" : "FAILED")}</strong></p>
+      <p class="muted">This browser checked it a second time. It uses the key that came with the log. So it can say if the entries fit together, but not who signed them.</p>
+      <p>Each entry fits the one before it: <strong>${plainCodeHtml(clientVerify.ok ? "YES" : "NO")}</strong></p>
+      <p>The seal fits the entries: <strong>${plainCodeHtml(clientVerify.signatureVerified ? "YES" : "NO")}</strong></p>
+      ${jsonDetails(`${count(Number(serverVerify.entryCount || 0), "entry", "entries")}, ${count((serverVerify.errors || []).length + (clientVerify.errors || []).length, "error")}.`, { serverVerify, clientVerify })}
     `)}
-    ${card("Fingerprint of the whole log (Merkle root)", `
-      <p>Fingerprint check <strong>${merkleVerify ? (merkleVerify.ok ? "OK" : "FAILED") : "could not load (refresh to try again)"}</strong></p>
-      <p>Current root: <code>${htmlEscape(merkleRoot?.current?.root || "n/a")}</code></p>
-      <p>Leaf count: ${Number(merkleRoot?.current?.leafCount || 0)}</p>
-      ${jsonDetails(`${(merkleRoot?.history || []).length} earlier root(s).`, merkleRoot?.history || [])}
+    ${card("Fingerprint of the whole log", `
+      <p>Fingerprint check: <strong>${merkleVerify ? plainCodeHtml(merkleVerify.ok ? "PASS" : "FAILED") : "could not load (refresh to try again)"}</strong></p>
+      <p>Fingerprint now: <code>${htmlEscape(merkleRoot?.current?.root || "none yet")}</code></p>
+      <p>It covers ${count(Number(merkleRoot?.current?.leafCount || 0), "entry", "entries")}.</p>
+      ${jsonDetails(`${count((merkleRoot?.history || []).length, "earlier fingerprint")}.`, merkleRoot?.history || [])}
     `)}
-    ${card("Latest 100 entries", jsonDetails(`${(raw.entries || []).length} entries; latest: ${htmlEscape(plainCode(raw.entries?.at(-1)?.type || "none"))}${raw.entries?.at(-1)?.ts ? ` at ${formatTime(raw.entries.at(-1).ts)}` : ""}.`, raw.entries || []))}
+    ${card("Latest 100 entries", jsonDetails(`${count((raw.entries || []).length, "entry", "entries")}, the newest one: ${htmlEscape(plainCode(raw.entries?.at(-1)?.type || "none"))}${raw.entries?.at(-1)?.ts ? ` at ${formatTime(raw.entries.at(-1).ts)}` : ""}.`, raw.entries || []))}
   `;
+}
+
+/** What an action needs before it may run, "assurance:unsafe_tooling": in words, the code beside it for Pro. */
+function gateWords(gateId) {
+  const [family, ...rest] = String(gateId).split(":"), id = rest.join(":"), code = `<small class="code-note">${htmlEscape(gateId)}</small>`;
+  if (family === "assurance") return `Attack test “${htmlEscape(id.replaceAll("_", " ").toLowerCase())}”${code}`;
+  if (family === "maturity") return `Level of question ${htmlEscape(id.replace(/^AMC-/, ""))} ${code}`;
+  return `<code>${htmlEscape(gateId)}</code>`;
 }
 
 async function renderPolicyPacks() {
@@ -2362,12 +2371,12 @@ async function renderPolicyPacks() {
     evidenceLogicGroups.forEach((group, index) => group.forEach((gateId) => assigned.set(gateId, index)));
     evidenceLogicGateList.innerHTML = gates.length === 0
       ? ""
-      : gates.map((gate) => `<div><code>${htmlEscape(gate.gateId)}</code> <span>${htmlEscape(
+      : gates.map((gate) => `<div>${gateWords(gate.gateId)}: <span class="muted">${htmlEscape(
         !evidenceLogicBuilderCompatible
-          ? "nested tree (CLI/API editing)"
+          ? "part of a nested rule. Change it in the terminal"
           : assigned.has(gate.gateId)
             ? `alternative ${Number(assigned.get(gate.gateId)) + 1}`
-            : "mandatory"
+            : "always needed"
       )}</span></div>`).join("");
     evidenceLogicAlternativeGroups.innerHTML = evidenceLogicGroups.map((group, index) => {
       const family = gateById().get(group[0])?.family;
@@ -2853,7 +2862,7 @@ async function renderOutcomes() {
     .slice(0, 12);
   root.innerHTML = `
     ${card("Expected and recorded results", `
-      ${reportEnvelope.report ? "" : '<p>No outcome report yet. Review <a href="./agent">My agent</a> and ask the owner to set the expected outcomes with <code>amc outcomes init</code>.</p>'}
+      ${reportEnvelope.report ? "" : '<p>No outcome report yet. Review <a href="./agent">My agent</a> and tell the owner which results you expect. With this command the owner writes them down and signs them. Afterwards this page shows for each one what the records say: <code>amc outcomes init</code></p>'}
       <p class="muted">The agreement lists what the agent should deliver. Compare each result with the records below.</p>
       <p>Contract signature: <strong>${plainCodeHtml(verify.valid ? "VALID" : "INVALID")}</strong>${verify.reason ? ` (${htmlEscape(verify.reason)})` : ""}</p>
       <div class="grid">
@@ -2889,7 +2898,7 @@ async function renderOutcomes() {
     ${card("What Would Make This SATISFIED?", metricRows.length === 0
       ? "<p class='muted'>Nothing tracked yet, so there is nothing to satisfy.</p>"
       : `<ul class="list">${unsatisfiedChecklist.map((item) => `<li>${htmlEscape(item)}</li>`).join("") || "<li>All tracked metrics are SATISFIED.</li>"}</ul>`)}
-    ${card("Report Metadata", jsonDetails(`Report ${htmlEscape(report.reportId || "not written yet")}, trust label ${htmlEscape(report.trustLabel || "none")}, ${(history.rows || []).length} earlier report(s).`, {
+    ${card("Report Metadata", jsonDetails(`Report ${htmlEscape(report.reportId || "not written yet")}, trust label ${htmlEscape(report.trustLabel || "none")}, ${count((history.rows || []).length, "earlier report")}.`, {
       reportId: report.reportId,
       trustLabel: report.trustLabel,
       nonClaims: report.nonClaims || [],
@@ -3351,7 +3360,7 @@ async function renderFleetLifecycle() {
         ${metric("Graph", graphRef?.graphId || graph?.graphId || "none")}
         ${metric("Nodes", graphRef?.nodeCount ?? (graph?.nodes || []).length ?? 0)}
         ${metric("Edges", graphRef?.edgeCount ?? (graph?.edges || []).length ?? 0)}
-        ${metric("Digest", graphRef?.digestSha256 ? graphRef.digestSha256.slice(0, 16) : "n/a")}
+        ${metric("Digest", graphRef?.digestSha256 ? graphRef.digestSha256.slice(0, 16) : "none yet")}
       </div>
       <p class="muted">${htmlEscape(graphValidation?.summary || "No typed graph has been written yet.")}</p>
       <div class="scroll">
@@ -3425,10 +3434,13 @@ async function renderFirewall() {
           <button id="firewallEnable" data-roles="OWNER">Enable</button>
           <button id="firewallDisable" data-roles="OWNER" class="secondary">Disable</button>
         </div>
-        <div class="studio-terminal-line"><strong>Policy journal</strong><span>${status.policyCommitted ? htmlEscape(workspacePath(status.policyJournalPath || "")) : "missing"}</span></div>
-        <div class="studio-terminal-line"><strong>Compatibility mirror</strong><span>${status.mirrorExists ? htmlEscape(workspacePath(status.policyPath || "")) : "missing"}</span></div>
+        <div class="studio-terminal-line"><strong>Signed rules</strong><span>${status.policyCommitted ? "Saved in this workspace" : "None yet"}</span></div>
+        <div class="pro">
+          <div class="studio-terminal-line"><strong>Policy journal</strong><span>${status.policyCommitted ? htmlEscape(workspacePath(status.policyJournalPath || "")) : "missing"}</span></div>
+          <div class="studio-terminal-line"><strong>Compatibility mirror</strong><span>${status.mirrorExists ? htmlEscape(workspacePath(status.policyPath || "")) : "missing"}</span></div>
+        </div>
         <div class="studio-terminal-line"><strong>Decisions</strong><span>${Number(status.eventCount || 0)}</span></div>
-        <div class="studio-terminal-line"><strong>Latest</strong><span>${latest ? `${htmlEscape(latest.action)} risk ${Number(latest.riskScore || 0)}` : "-"}</span></div>
+        <div class="studio-terminal-line"><strong>Latest</strong><span>${latest ? `${htmlEscape(latest.action)}, risk ${Number(latest.riskScore || 0)}` : "None yet"}</span></div>
       `)}
       ${card("Try a message", `
         <div class="row wrap">
@@ -3708,7 +3720,7 @@ async function renderOrg() {
           <div><div class="muted">Peers</div><div class="tile-value">${Number(rollup.peerCount || 0)}</div></div>
           <div><div class="muted">Overall Percentile</div><div class="tile-value">${Number(rollup.percentiles?.overall || 0).toFixed(1)}</div></div>
           <div><div class="muted">Integrity Percentile</div><div class="tile-value">${Number(rollup.percentiles?.integrity || 0).toFixed(1)}</div></div>
-          <div><div class="muted">Value Percentile</div><div class="tile-value">${rollup.percentiles?.value === null ? "n/a" : Number(rollup.percentiles.value || 0).toFixed(1)}</div></div>
+          <div><div class="muted">Value Percentile</div><div class="tile-value">${rollup.percentiles?.value === null ? "Not measured yet" : Number(rollup.percentiles.value || 0).toFixed(1)}</div></div>
         </div>`
       : "<p class='muted'>No ecosystem benchmark rollup available yet.</p>";
   }
@@ -4015,7 +4027,7 @@ function runSealFails(latestRun) {
 
 function runStateSummary(agentId, latestRun) {
   if (!latestRun) {
-    return `No run yet for agent <strong>${htmlEscape(agentId)}</strong>. Run <code>amc run</code> in a terminal to create one.`;
+    return `No run yet for agent <strong>${htmlEscape(agentId)}</strong>. This command works out a full score and signs it. Afterwards this page shows when it ran and if you can rely on it: <code>amc run</code>`;
   }
   const when = latestRun.ts ? ` (${htmlEscape(formatTime(latestRun.ts))})` : "";
   return `Latest run for agent <strong>${htmlEscape(agentId)}</strong>: <code>${htmlEscape(shortId(latestRun.runId))}</code>${when}, `
@@ -4037,7 +4049,7 @@ function runStateWarning(latestRun) {
   if (status === "VALID" && !/DO NOT USE/i.test(label)) {
     return "";
   }
-  return `<p class="status-bad">Do not rely on this run: its status is ${htmlEscape(status)}${label ? ` and its trust label says "${htmlEscape(label)}"` : ""}. Nothing on this page can back a claim until a new valid run exists.</p>`;
+  return `<p class="status-bad">Do not rely on this run: ${status === "VALID" ? "" : `its status is “${plainCodeHtml(status)}”`}${label ? `${status === "VALID" ? "" : " and "}its trust label says “${htmlEscape(label)}”` : ""}. Nothing on this page can back a claim until a new valid run exists.</p>`;
 }
 
 // Studio has no work-order read route, so the page says where they live and shows the run they would be checked against.
@@ -4045,7 +4057,7 @@ async function renderWorkOrders() {
   const agentId = currentAgent();
   const status = await apiGet(`/agents/${encodeURIComponent(agentId)}/status`);
   root.innerHTML = card("Work orders", `
-    <p class="muted">List them in a terminal: <code>amc workorder list --agent ${htmlEscape(agentId)}</code></p>
+    <p class="muted">This page cannot list the signed tasks yet. It shows the last full score of the agent. This command lists the tasks: <code>amc workorder list --agent ${htmlEscape(agentId)}</code></p>
     ${moreInfo("What is a work order?", "<p>A work order is a signed task for an agent: what it may do, at what risk, in simulate or execute mode. This console does not list them.</p>")}
     ${jsonDetails(runStateSummary(agentId, status.latestRun), status)}
     ${runStateWarning(status.latestRun)}
