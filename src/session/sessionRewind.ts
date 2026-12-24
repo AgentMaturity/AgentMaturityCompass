@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { READ_ONLY_TOOLS } from "../agent/turnVerification.js";
 import { loadVerifiedToolsConfigSnapshot, pathAllowedByPatterns } from "../toolhub/toolhubValidators.js";
+import { leftByHooks } from "../extensions/hookFiles.js";
 import { FILE_CHECKPOINT_AUDIT } from "../tools/builtin/fileCheckpoint.js";
 import { readRegularFile } from "../tools/builtin/fsRegularFile.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
@@ -52,7 +53,7 @@ type RewindAction = "restore" | "recreate" | "remove" | "already";
 export interface RewindFile {
   readonly path: string;
   readonly action: RewindAction;
-  /** What the file must hold now: the session's last recorded afterSha256 (null: the session deleted it). */
+  /** What the file must hold now: the session's last recorded afterSha256, or what its hooks made of that (null: the session deleted it). */
   readonly fromSha256: string | null;
   /** What it is put back to (null: the session created it, so it is removed). */
   readonly toSha256: string | null;
@@ -171,6 +172,7 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
   try { prepareForkConversation(workspace, prefix); }
   catch (error) { throw new SessionRewindRefused("FORK", `The conversation cannot continue from turn ${toTurn}, so nothing was rewound: ${error instanceof Error ? error.message : String(error)}`); }
   assertNoLiveWriter(events);
+  const hookRows = after.filter((row) => row.event_type === "audit").map((row) => ({ meta: metaOf(row), payload: () => payloadOf(workspace, row) }));
   const firstTs = new Map<string, number>();
   for (const change of changes) if (!firstTs.has(change.path)) firstTs.set(change.path, change.row.ts);
   // Only another session's rows from after this session's first change matter; older ones are not read at all.
@@ -202,11 +204,12 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
     if (deniedByPolicy(workspace, last.tool, full)) { conflict("symlink-or-protected"); continue; }
     if (others.some((change) => change.path === path && change.row.ts >= first)) { conflict("other-session"); continue; }
     const now = digestOrUnknown(full);
+    const left = leftByHooks(hookRows, last.callId, path, last.afterSha256); // a hook, such as one that formats, may have changed it since
     const already = now === head.beforeSha256;
-    if (!already && now !== last.afterSha256) { conflict("changed-since"); continue; }
+    if (!already && now !== left) { conflict("changed-since"); continue; }
     const mode = typeof checkpoint.payload.mode === "number" ? checkpoint.payload.mode : null;
     files.push({ path, action: already ? "already" : head.beforeSha256 === null ? "remove" : last.afterSha256 === null ? "recreate" : "restore",
-      fromSha256: last.afterSha256, toSha256: head.beforeSha256, bytes: Number(checkpoint.payload.bytes ?? 0), mode,
+      fromSha256: left, toSha256: head.beforeSha256, bytes: Number(checkpoint.payload.bytes ?? 0), mode,
       flags: surfaceFlags(path, mode, hooks), checkpointEventId: checkpoint.row.id, commitmentEventId: commitment?.id ?? null });
   }
   const uncoveredCalls = after.filter((row) => row.event_type === "tool/call" && !FILE_TOOLS.has(String(metaOf(row).toolName))
