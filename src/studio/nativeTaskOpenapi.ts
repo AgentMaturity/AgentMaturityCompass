@@ -85,7 +85,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/next`]: personal("Suggest the next permitted AI after a failure. Sends nothing. Null if unavailable.", "NativeTaskNextResponse"),
     [`${prefix}/{taskId}/output`]: { get: { ...operation("Read all of a step's result of which the chat holds the beginning and the end, at most 1 MiB of text with secrets hidden. OUTPUT_UNKNOWN, OUTPUT_GONE, OUTPUT_LARGE, OUTPUT_BINARY or OUTPUT_UNREADABLE if AMC cannot show it.",
       "NativeTaskOutputResponse", false, undefined, "200", [taskParameter, agentParameter,
-        { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]), security: [{ sessionCookie: [] }] } },
+        { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]) } },
     [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed.",
       "NativeTaskFilesResponse", false, undefined, "200", [agentParameter]), security: [{ sessionCookie: [] }] } },
     "/api/v1/triggers/{workflowId}": { post: {
