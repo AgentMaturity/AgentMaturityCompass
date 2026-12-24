@@ -19,7 +19,7 @@ export const field = () => document.getElementById("c-in");
 /* ---- words that wait: they survive a new chat, a reload and a sign-in, in this window only ---- */
 
 /** One name for each person, workspace, agent and chat. `kind`: what is kept under it. `page`: the address of the page that keeps it. */
-export function windowKey(kind, open, page = location.pathname) {
+export function windowKey(kind, open, page = globalThis.location?.pathname) {
   const me = getCurrentUser();
   if (!me?.userId || !globalThis.location) return null; // the bar can also be drawn without a window
   const owner = me.thisComputer ? me.issuedTs : me.createdTs;

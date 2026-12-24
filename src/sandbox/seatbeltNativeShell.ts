@@ -9,6 +9,7 @@ import { closedInside, lookAfter, placesForRecord, placesNote } from "./closedPl
 import { seatbeltHiddenNames } from "./hiddenNames.js";
 import { closedHomes, homeNote, openInHome } from "./homeReading.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
+import { LEFTOVERS_LIMITATION, LEFTOVERS_NOT_LOOKED, endLeftovers } from "./seatbeltLeftovers.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, sbplString, seatbeltNetworkRules, seatbeltOwnSocketRules, seatbeltSocketFileRules } from "./seatbeltRules.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
 import { homeForRecord } from "./toolHomes.js";
@@ -101,6 +102,9 @@ export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): str
     `(deny file-read* file-write* ${subpaths(denied)})`,
     ...seatbeltHiddenNames(input.workspace, input.names ?? []),
     ...(closed.length + files.length === 0 ? [] : [`(deny file-write* ${[subpaths(closed), ...files.map(path => `(literal "${sbplString(path)}")`)].filter(Boolean).join(" ")})`]),
+    ";; A terminal of the person holds what the person types. Only one that the command made itself is open.",
+    '(deny file-read-data (regex #"^/dev/(tty|pty)"))',
+    '(allow file-read-data (require-all (regex #"^/dev/(tty|pty)") (extension "com.apple.sandbox.pty")))',
     ...seatbeltSocketFileRules([...input.writableRoots, ...homes]),
     // Denied paths are name-based. Renaming a writable parent would otherwise move the secret out of the deny-list.
     // The home folder keeps its place too, so that no command puts a link there for the next one.
@@ -135,6 +139,7 @@ const LIMITATIONS = [
   "This confines a shell subprocess, not AMC or worker-thread Code Mode.",
   `Hard-link creation is denied. ${WRITE_GRANT_LIMITATION}`,
   "A command may use socket files of its own in its private temporary folder. A folder with a socket file that another program makes while the command runs, or in the minute after AMC looked, could be moved there and reached.",
+  LEFTOVERS_LIMITATION,
   "A successful command does not establish a count of denied operations."
 ];
 
@@ -192,6 +197,7 @@ export function seatbeltNativeShell(): SandboxBackend {
         const probe = join(launcher, "probe");
         const marker = join(privateTmp, MARKER);
         launched = true;
+        const startedAt = Date.now();
         const outcome = await runProcess({
           argv: [SANDBOX_EXEC, "-f", profilePath, "/bin/sh", "-c", PROBE_WRAPPER, "amc-seatbelt-probe", probe, marker,
             ...(capped === null ? command : withProcessLimit(capped, command))],
@@ -201,21 +207,24 @@ export function seatbeltNativeShell(): SandboxBackend {
           ...(policy.signal ? { signal: policy.signal } : {})
         }).done;
         leftoverCleanup = outcome.leftoverCleanup;
+        const left = await endLeftovers({ startedAt, privateTmp, folders: [workspace, privateTmp, ...(policy.home ? [policy.home] : [])] });
         // A profile sandbox-exec refused never reaches the wrapper, so no marker covers that case too.
-        const applied = existsSync(marker) && !existsSync(probe), failed = outcome.exitCode !== 0, after = await lookAfter(this, closed, workspace, policy, false);
+        const applied = existsSync(marker) && !existsSync(probe), failed = outcome.exitCode !== 0, looked = await lookAfter(this, closed, workspace, policy, false);
+        const after = { ...looked, notes: [...left.notes, ...looked.notes] };
         return {
           confined: applied, backend: "seatbelt",
           failure: !applied ? { kind: "runner-failure", reason: "Seatbelt did not confirm the profile before the command; the command did not run under it and no unconfined fallback was attempted." }
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? outcome.exitCode : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
           stdout: outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, withRefusals(homeReading === undefined ? outcome.stderr.text : homeNote(failed, outcome.stderr.text), proxy ?? null)), after), writableRoots: applied ? writableRoots : [],
-          treeExitProven: outcome.treeExitProven, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
+          // Not a failure: the command itself ran and ended as the outcome says.
+          treeExitProven: outcome.treeExitProven && left.clear, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {
             boundary: "macos-seatbelt" as const, hostWrites: "declared-roots-only" as const, reads: homeReading === undefined ? "open-except-denylist" as const : "home-closed" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: [...(policy.allowHosts ?? [])],
             processLimit: capped === null ? null : { mechanism: "rlimit-nproc" as const, max: capped },
             ...closedForRecord(grant, workspace), ...placesForRecord(closed, after), ...homeForRecord(policy), readonlyRoots: ["/"], privateWritableRoots: [privateTmp, ...(policy.home ? [policy.home] : []), "/dev/null"], launcherStatus: "command-exited" as const,
-            sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [homeReading === undefined ? READS_OPEN : READS_HOME_CLOSED, ...LIMITATIONS, ...(policy.maxProcesses === undefined ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
+            sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [homeReading === undefined ? READS_OPEN : READS_HOME_CLOSED, ...LIMITATIONS, ...(left.looked ? [] : [LEFTOVERS_NOT_LOOKED]), ...(policy.maxProcesses === undefined ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
           } } : {})
         };
       } catch (error) {

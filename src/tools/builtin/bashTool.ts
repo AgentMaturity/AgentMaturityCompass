@@ -134,7 +134,8 @@ async function runConfinedBash(deps: BashToolDeps, run: NonNullable<BashToolDeps
   // Proven exits retain their orthogonal exit/timeout facts; ok:false keeps
   // nonzero, timed-out and stopped commands on the failure path.
   if (!outcome.confined || outcome.failure || outcome.treeExitProven !== true) {
-    const words = [outcome.failure?.reason ?? `Confined shell did not complete successfully (exit ${outcome.exitCode ?? "unknown"}).`, ...sections].join("\n");
+    const words = [outcome.failure?.reason ?? (outcome.confined && !outcome.cancelled ? "AMC did not see every program of this command end, so its result is not known."
+      : `Confined shell did not complete successfully (exit ${outcome.exitCode ?? "unknown"}).`), ...sections].join("\n");
     throw outcome.notStarted === true ? new DefiniteFailureError(words) : new Error(words);
   }
   return { ok: outcome.exitCode === 0 && !outcome.timedOut && !outcome.cancelled, output: sections.join("\n"), exitCode: outcome.exitCode, timedOut: outcome.timedOut };

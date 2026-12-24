@@ -26,6 +26,8 @@ On a Mac, commands in a new coding folder read this folder and your tools, and n
 
 Settings, "After an AI read something from a stranger", switches the care for Claude Code and Gemini CLI: AMC asks again before the AI sends something or changes something bigger, only notes it, or works as usual. It was a terminal command before.
 
+On a Mac, AMC ends a program that a command left running outside its process group, and the output names it. When AMC cannot tell whether a program came from the command, it leaves it alone and names it. Commands on a Mac cannot read your terminals.
+
 freeze-exception: SH-UI - `amc sandbox try` Try the fence around commands: three fixed tries, or a command of your own after --.
 freeze-exception: SH-UI - `amc sandbox downloads` Show how much space the downloads of commands take, such as packages of a build.
 freeze-exception: SH-UI - `amc sandbox downloads empty` Delete the downloads of commands of this folder. The next build downloads what it needs again.
