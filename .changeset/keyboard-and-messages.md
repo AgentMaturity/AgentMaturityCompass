@@ -18,4 +18,6 @@ When nothing needs you, Home ends with one small tip for the day. **No more tips
 
 You choose what Enter does in a chat with the setting `keys.send`: it sends, it sends only a text of one line, or it always starts a new line. In the last two cases Command+Enter or Ctrl+Enter sends.
 
+`keys.spelling` switches the spelling marks of the browser on or off in the message field.
+
 Find opens more than pages. It knows your chats and agents by name, every setting, and things to do on the page, each with its shortcut. What you type stays in the page.
