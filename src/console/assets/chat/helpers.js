@@ -25,7 +25,7 @@ const minutes = ({ startedAt, endedAt }) => {
 export function headline(list) {
   const working = list.filter(({ state }) => state === "working").length, n = working || list.length;
   return `${working && working < list.length ? `${working} of ${list.length}` : n} ${n === 1 && list.length === 1 ? "helper" : "helpers"} ${
-    working ? working === 1 ? "works" : "work" : "finished"}`;
+    working ? working === 1 ? "works" : "work" : list.some(({ note }) => note) ? "ended" : "finished"}`;
 }
 const stateOf = ({ state, note }) => note?.replace(/\.$/, "") ?? (state === "working" ? "Works now" : "Finished");
 

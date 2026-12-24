@@ -132,7 +132,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("kinds of helper in th
   }));
 
   test("a folder that nobody trusts yet says what to do, and only an owner makes one", async () => {
-    await open(async ({ page }) => { await page.getByText("run amc trust workspace in a terminal there.").waitFor(); }, { used: false });
+    await open(async ({ page }) => { await page.getByRole("link", { name: "Look at this folder" }).waitFor(); }, { used: false });
     await open(async ({ page }) => {
       await page.getByText("An owner makes them for this folder.").waitFor();
       expect(await page.getByRole("button", { name: "New" }).count()).toBe(0);

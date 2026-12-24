@@ -13,8 +13,8 @@ const one = (id: string, name: string, more: Partial<ChatHelper> = {}): ChatHelp
 
 test("the heading counts the helpers in words", () => {
   const working = one("a", "x"), done = one("b", "y", { state: "done" });
-  expect([[working], [working, working, working], [working, done], [working, working, done], [done], [done, done]].map(headline))
-    .toEqual(["1 helper works", "3 helpers work", "1 of 2 helpers works", "2 of 3 helpers work", "1 helper finished", "2 helpers finished"]);
+  expect([[working], [working, working, working], [working, done], [working, working, done], [done], [done, done], [done, one("c", "z", { state: "stopped", note: "A person stopped it." })]].map(headline))
+    .toEqual(["1 helper works", "3 helpers work", "1 of 2 helpers works", "2 of 3 helpers work", "1 helper finished", "2 helpers finished", "2 helpers ended"]);
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("helpers at work under the answer", { timeout: BUSY_MAC }, () => {

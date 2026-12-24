@@ -36,7 +36,7 @@ function lines(data, { me }) {
   if (!data) return [SCHEDULES, { title, find, text: data === undefined ? "One moment." : "AMC could not read the folder .amc/agents. Open this page again." }];
   const left = data.ready.filter(({ name }) => !data.kinds.some(kind => kind.name === name));
   return [SCHEDULES, { title, find, text: "Each one has its own words and its own limits. The AI of a chat with helpers picks one, or you name it.",
-    result: !data.used && "AMC does not use the files of this folder yet. If you trust the folder, run amc trust workspace in a terminal there.",
+    result: !data.used && html`AMC uses them only in a folder that you trust. <a href="./folders">Look at this folder</a>`,
     control: html`<div class="actions">${left.length > 0 && btn("Add a ready one", { act: "helpers-ready" })}${btn("From Claude Code", { act: "helpers-claude" })}${btn("New", { act: "helpers-new", icon: "plus" })}</div>` }, ...data.kinds.map(row)];
 }
 
