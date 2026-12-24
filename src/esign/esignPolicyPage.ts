@@ -29,7 +29,7 @@ const NAMED: readonly Act[] = [
 const ACTS: readonly Act[] = [...(Object.keys(WHAT) as ActionClass[]).map((kind): Act => ({ select: `approval:class:${kind}`, what: WHAT[kind], kind })), ...NAMED];
 const selectorsOf = ({ select, kind }: Act): EsignSelector[] => kind === null || select === `approval:class:${kind}` ? [select] : [select, `approval:class:${kind}`];
 
-export interface SignedAct {
+interface SignedAct {
   readonly select: EsignSelector; readonly what: string; readonly needs: boolean;
   /** The words one of which stands under the signature, and who may sign. Empty: nothing is asked. Roles null: whoever may say yes. */
   readonly meanings: readonly string[]; readonly roles: readonly string[] | null;

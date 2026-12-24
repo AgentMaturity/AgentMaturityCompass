@@ -25,7 +25,7 @@ const TOOL = "acp_delegate", MINUTE = 60_000, MOST = 32;
 
 /** What a person types about a program. `replaces`: it is one of the list that changes. */
 export interface ProgramWords { readonly name: string; readonly place: string; readonly words: readonly string[]; readonly minutes: number; readonly folder: string | null; readonly replaces: boolean }
-export interface OtherProgram extends Omit<ProgramWords, "replaces"> {
+interface OtherProgram extends Omit<ProgramWords, "replaces"> {
   /** Why it does not start, or null. */
   readonly problem: string | null;
 }

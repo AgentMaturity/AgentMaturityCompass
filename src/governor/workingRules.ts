@@ -35,7 +35,7 @@ import { newestSignedRow } from "./newestSignedRow.js";
 import { kindOutcomes, organisationRefuses, ORGANISATION_REFUSES, rulesInForce, workingRulesMissing, type RulesInForce } from "./yesOutcomes.js";
 
 /** What an owner chooses for one kind by itself, with the note that says why. Only a kind that AMC has a switch for. */
-export interface KindWish extends Pick<ControlNote, "why" | "reviewBy"> { readonly kind: "NETWORK_EXTERNAL"; readonly forReal: boolean }
+interface KindWish extends Pick<ControlNote, "why" | "reviewBy"> { readonly kind: "NETWORK_EXTERNAL"; readonly forReal: boolean }
 export type RulesSet = "working" | "previous" | KindWish;
 export class RulesConflict extends Error {
   constructor(readonly code: "RULES_CHANGED" | "NOTHING_TO_CHANGE" | "NO_SWITCH_HERE" | "NO_WAY_BACK" | "RULES_NOT_TRUSTED" | "SWITCH_STOPPED", message: string, cause?: unknown) {

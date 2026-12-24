@@ -8,7 +8,7 @@ import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { listApprovalDecisions, loadApprovalRequestRecord } from "../approvalChainStore.js";
 import { decisionDigestMatchesIfPresent, type ApprovalDecisionRecord } from "../approvalSchemas.js";
 
-export const MAX_REASON_CHARS = 1_000;
+const MAX_REASON_CHARS = 1_000;
 export const REASON_TOO_LONG = "Write at most 1,000 characters.";
 export const REASON_LOOKS_SECRET = "This looks like a password or a key. The AI would read it, and AMC would keep it. Write it without that.";
 

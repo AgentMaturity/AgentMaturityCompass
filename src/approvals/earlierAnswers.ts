@@ -75,7 +75,7 @@ export const earlierLine = inCheckPass((workspace: string, request: ApprovalRequ
   return words.join(" ");
 });
 
-export interface Idea { readonly command: string; readonly folder: string; readonly words: string }
+interface Idea { readonly command: string; readonly folder: string; readonly words: string }
 export interface Teaching {
   /** Commands that always got a yes. For owners; null for everybody else. */
   readonly ideas: { readonly shown: readonly Idea[]; /** Such commands from chats and answers of other people. Their words stay there. */ readonly others: number; /** Questions whose words are gone or locked. */ readonly unread: number } | null;

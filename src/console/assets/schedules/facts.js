@@ -8,10 +8,10 @@ export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0].map(day => [String(day), DAYS[day]
 export const HOURS = [1, 2, 3, 4, 6, 8, 12, 24];
 export const KINDS = [["once", "Once"], ["every-day", "Every day"], ["working", "Working days"], ["week", "One day of the week"], ["hours", "Every few hours"]];
 
-export const zoneHere = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
+const zoneHere = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** "2026-12-25 08:00", as the clock of that place shows it. The fields for a day and a time take the two halves. */
 const wall = (at, timeZone) => new Date(at).toLocaleString("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" });
-export const dayField = (at, timeZone) => wall(at, timeZone).slice(0, 10);
+const dayField = (at, timeZone) => wall(at, timeZone).slice(0, 10);
 const timeField = (at, timeZone) => wall(at, timeZone).slice(11);
 export const dayWords = (at, timeZone) => new Date(at).toLocaleDateString("en-GB", { timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const two = n => String(n).padStart(2, "0");

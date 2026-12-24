@@ -40,7 +40,7 @@ export interface HelperKindStep { readonly name: string; readonly place: string;
 const placeOf = (name: string, on: boolean): string => `${FOLDER}/${name}.md${on ? "" : ".off"}`;
 const refuse = (code: string, message: string): StepRefusal => new StepRefusal(code === "HELPER_TAKEN" ? 409 : 400, code, message);
 const TAKEN = "There is a helper with this name already. Open it to change it.";
-export const ONLY_LESS = "A kind of helper can only take rights away.";
+const ONLY_LESS = "A kind of helper can only take rights away.";
 
 interface Kept { readonly kind: HelperKind; readonly definition: AgentDefinition | null }
 

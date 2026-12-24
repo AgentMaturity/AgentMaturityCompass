@@ -46,7 +46,7 @@ const refuse = (code: string, message: string, status: 400 | 409 = 400): StepRef
 const seenOf = (sha256: string | null): string => sha256 ?? "";
 
 /** A set-up in the list. The words are only for an owner. */
-export type ListedSetup = Omit<ChatSetup, "words"> & { readonly words?: string | null };
+type ListedSetup = Omit<ChatSetup, "words"> & { readonly words?: string | null };
 /** `terminal`: the names of the entries that need something that only the terminal has. */
 export interface SetupList { readonly seen: string; readonly damaged: string | null; readonly setups: readonly ListedSetup[]; readonly terminal: readonly string[] }
 

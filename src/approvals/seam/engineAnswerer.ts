@@ -69,7 +69,7 @@ export interface EngineApprovalInput {
 }
 
 /** The sentence for the record, and what the AI reads after it. */
-export const NOBODY_HERE = "Nobody is here to say yes, so AMC did not do this step. Do what you can without it, and say at the end what is missing.";
+const NOBODY_HERE = "Nobody is here to say yes, so AMC did not do this step. Do what you can without it, and say at the end what is missing.";
 
 /** What the engine decided, in the seam's vocabulary. */
 export interface EngineVerdict {

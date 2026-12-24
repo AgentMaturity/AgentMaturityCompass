@@ -159,7 +159,7 @@ Each run sends the question to the company of the AI and can cost money. An AI o
 | Commands run without a fence here. | Start AMC without `AMC_UNSAFE_UNCONFINED_SHELL`. |
 | This workspace keeps one record at a time. | Use the usual store. |
 
-In the terminal, `amc native-schedule list` shows the same plans. [Signed schedules](NATIVE_SCHEDULES.md) explains the file.
+In the terminal, `amc native-schedule list` shows the same plans. [Signed schedules](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_SCHEDULES.md) explains the file.
 
 ## Let AMC test an agent by itself
 

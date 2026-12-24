@@ -19,7 +19,7 @@ import { denialWordsRefusal, NO_REASON_GIVEN, terminalReason } from "./seam/deni
 import { chatYesRefusal, giveYesForChat, type AskedStep } from "./standing/grant.js";
 import { waitingList, type WaitingItem } from "./waitingList.js";
 
-export interface AnswerIo {
+interface AnswerIo {
   readonly log: (line: string) => void;
   /** One of `letters`, or null for anything else. */
   readonly letter: (prompt: string, signal: AbortSignal, letters: readonly string[]) => Promise<string | null>;

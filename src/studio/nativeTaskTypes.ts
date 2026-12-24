@@ -14,6 +14,7 @@ import type { LiveReader, LiveStream } from "./nativeTaskLive.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import type { ChatAi } from "../settings/chatSettings.js";
 import type { SettingValue } from "../settings/settingTypes.js";
+import type { AllowedStep, RefusedStep } from "./refusedSteps.js";
 
 /** `holds`: the chat takes no message before its person says that it goes on. `more`: what one press adds. `unmeasured`: the AI did not say what a request used, so AMC can no longer count. `fixed`: the organisation set the limit, so a person cannot raise it. */
 export interface NativeTaskStop { readonly condition: import("../session/sessionTypes.js").TurnLimitCondition | "month"; readonly at: number; readonly holds: boolean; readonly more?: number; readonly unmeasured?: true; readonly fixed?: true }
@@ -141,9 +142,9 @@ export interface NativeTaskEvent {
   readonly answered?: string | null;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
   /** On the result of a step that AMC did not let run: who stopped it, from the signed record. */
-  readonly refused?: import("./refusedSteps.js").RefusedStep;
+  readonly refused?: RefusedStep;
   /** On the result of a step that ran without a question, on a yes for the whole chat. */
-  readonly allowed?: import("./refusedSteps.js").AllowedStep;
+  readonly allowed?: AllowedStep;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** The skill that the person started with this message. `alone`: only its name was typed, and `text` is its description. */

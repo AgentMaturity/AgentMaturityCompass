@@ -54,7 +54,7 @@ export function shellStep(call: ReportedCall): { command: string; workdir: strin
 }
 
 /** The fingerprint of this step in this chat, or null when the call is not a command or not the one that the question names. */
-export function stepFingerprint(workspace: string, request: ApprovalRequestRecord, { sessionId, call }: AskedStep): string | null {
+function stepFingerprint(workspace: string, request: ApprovalRequestRecord, { sessionId, call }: AskedStep): string | null {
   const step = shellStep(call);
   if (step === null || !callMatchesRequest(workspace, request, call)) return null;
   try {

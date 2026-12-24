@@ -36,9 +36,9 @@ export const planBody = z.strictObject({
 });
 export type PlanInput = z.infer<typeof planBody>;
 
-export type PlanWhen = { readonly kind: "once"; readonly at: number } | { readonly kind: "days"; readonly days: readonly number[]; readonly hour: number; readonly minute: number }
+type PlanWhen = { readonly kind: "once"; readonly at: number } | { readonly kind: "days"; readonly days: readonly number[]; readonly hour: number; readonly minute: number }
   | { readonly kind: "every"; readonly ms: number };
-export interface PlanRun { readonly taskId: string | null; readonly at: number; readonly result: "asking" | "answered" | "stopped" | "failed" }
+interface PlanRun { readonly taskId: string | null; readonly at: number; readonly result: "asking" | "answered" | "stopped" | "failed" }
 export interface PlanCard {
   readonly id: string; readonly question: string; readonly agentId: string; readonly ownerUserId: string; readonly provider: string; readonly model: string | null;
   readonly when: PlanWhen; readonly timeZone: string | null; readonly until: number; readonly times: number; readonly maxTokens: number;

@@ -17,7 +17,7 @@ function reason(words) {
   return html`<p class="p-why">${words}</p>${command && cmd(command, null)}`;
 }
 
-export function closed(s) {
+function closed(s) {
   if (s.denied) return html`${lede("Schedules", "An owner with an account sets this up.", "AMC then asks an AI at set times, and each answer becomes a chat.")}
     <div class="actions" data-lamp>${btn("Open Chat", { to: "./chat", go: true })}</div>`;
   return unavailable(s, "Schedules");
