@@ -214,7 +214,7 @@ export function followOpen(api) {
       showNote("c-lost", true);
     }
   }, chat.task.revision) };
-  note(api.state.agent, open); // from now on every page of AMC tells how it ended
+  note(api.state.agent, open, chat.task.revision); // from now on every page of AMC tells how it ended
 }
 
 async function seen(api, chat) {

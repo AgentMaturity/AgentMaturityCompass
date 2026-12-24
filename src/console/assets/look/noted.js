@@ -1,6 +1,6 @@
 // The chats of this browser in which an AI still answers, so that every page of AMC can say when one is ready. The chat page
 // notes a chat when it begins to follow it (chat/flow.js) and takes it out at the end or after Stop. notices.js asks how they
-// go on. The note holds the agent, the number of the chat and the time, and no words.
+// go on. The note holds the agent, the numbers of the chat and of its answer, and the time. It holds no words.
 import { apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { store } from "../shell.js";
 import { macApp } from "./parts/account.js";
@@ -16,12 +16,13 @@ function noted() {
 }
 const keep = (all) => store(key(), all.length > 0 ? JSON.stringify(all.slice(-MOST)) : null);
 
-/** The example has made-up answers, and the Mac app has notices of its own. */
-export function note(agent, id) {
+/** The example has made-up answers, and the Mac app has notices of its own. The time goes on for the same answer, also when the
+ *  page was loaded again. The next answer of the chat, by its revision, begins anew. */
+export function note(agent, id, revision) {
   const me = getCurrentUser();
   if (!me || me.userId === "local-demo" || macApp()) return;
-  const all = noted(), at = all.find((one) => one.id === id)?.at ?? Date.now(); // a page that was loaded again goes on with the old time
-  keep([...all.filter((one) => one.id !== id), { agent, id, at }]);
+  const all = noted(), old = all.find((one) => one.id === id), at = old?.revision === revision && old.at || Date.now();
+  keep([...all.filter((one) => one.id !== id), { agent, id, revision, at }]);
 }
 export function unnote(id) {
   const all = noted(), others = all.filter((one) => one.id !== id);
@@ -59,7 +60,11 @@ export async function readNoted() {
     return ids.flatMap((id) => {
       const task = tasks.find(({ taskId }) => taskId === id);
       const known = task && { id, revision: task.revision, path: pathOf(agent, id), name: task.named === true ? task.title : "" };
-      if (known && writing(task)) return [{ ...known, busy: true, agent, at: all.find((one) => one.id === id).at, asks: task.approvals?.length > 0 }];
+      if (known && task.revision === undefined) return []; // it could not be read now
+      if (known && writing(task)) {
+        note(agent, id, task.revision); // a message that waited went out, and its answer is another one
+        return [{ ...known, busy: true, agent, at: noted().find((one) => one.id === id)?.at ?? Date.now(), asks: task.approvals?.length > 0 }];
+      }
       unnote(id);
       return known ? [{ ...known, ok: !endedBadly(task) && !["stopped", "failed"].includes(task.state) && task.turnEndReason !== "cancelled",
         needs: Boolean(task.handed) }] : [];

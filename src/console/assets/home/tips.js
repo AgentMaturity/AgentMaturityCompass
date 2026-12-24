@@ -6,10 +6,10 @@ import { html } from "../look/html.js";
 import { keyWords } from "../look/keys.js";
 import { btn } from "../look/kit.js";
 import { macApp } from "../look/parts/account.js";
-import { demo, owner } from "./facts.js";
+import { account, owner } from "../self/facts.js";
+import { demo } from "./facts.js";
 
 const setting = (id) => `./settings#${id}`;
-const account = (me) => !me.thisComputer;
 const notices = () => !macApp() && isSecureContext; // the Mac app has its own, and a browser allows them only over https
 
 /** At most twelve. `key`: an entry of KEYS, its keys begin the sentence, and without keys the tip is left out. who: for whom it is. */
