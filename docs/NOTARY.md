@@ -32,6 +32,9 @@ amc notary verify-attest /tmp/current.amcattest --pubkey <recorded-notary.pub>  
 ## Enable Notary trust mode in workspace
 
 ```bash
+# the secret that you gave the notary; AMC keeps it in its key store
+export AMC_NOTARY_AUTH_SECRET_FILE=/path/to/secret
+
 # pin the notary public key and require SOFTWARE or HARDWARE attestation
 amc trust enable-notary \
   --base-url http://127.0.0.1:4343 \
@@ -104,7 +107,7 @@ No basis is "attested": AMC does not verify hardware attestations. `trust enable
 ## Auth and isolation
 
 - Notary endpoints require HMAC request auth for signing/log access.
-- Shared auth secret is stored in vault (`vault:notary/auth`).
+- Shared auth secret is stored in vault (`vault:notary/auth`). `amc trust enable-notary` takes it from `AMC_NOTARY_AUTH_SECRET_FILE` or `AMC_NOTARY_AUTH_SECRET`, the names that the notary reads too. Without a secret there or in the vault it changes nothing and says so.
 - Agents cannot use leases to call Notary endpoints.
 
 ## Deployment notes

@@ -17,6 +17,8 @@ import { captureNotaryTrustConfig } from "./trustConfigPublication.js";
 interface NotaryInputs {
   workspace: string; baseUrl: string; pinPubkeyPath: string;
   requiredAttestationLevel: "SOFTWARE" | "HARDWARE"; unixSocketPath?: string | null;
+  /** The secret that the notary already has. Without one, the kept secret counts. */
+  authSecret?: string;
 }
 interface NotaryEnablementProgress {
   readonly secretSetAttempted: boolean; readonly secretSetReturned: boolean; readonly secretReadBack: boolean;
@@ -67,12 +69,12 @@ function readNotaryPin(path: string) {
   if (snapshot.members[0]?.bytes?.toString("utf8") !== pem) throw new Error("notary pin changed during its original read");
   return { pem, snapshot, fingerprint: sha256Hex(Buffer.from(pem, "utf8")) };
 }
-function notarySecret(workspace: string, progress: ReturnType<typeof notaryProgress>, required?: string) {
+function notarySecret(workspace: string, progress: ReturnType<typeof notaryProgress>, required?: string, given?: string) {
   let secret = getVaultSecret(workspace, "notary/auth");
   if (required !== undefined) {
     if (!required || secret !== required) throw new Error("required bootstrap notary auth secret did not read back");
-  } else if (!secret) {
-    secret = randomBytes(32).toString("base64"); progress.secretSetAttempted = true;
+  } else if (!secret || (given !== undefined && given !== secret)) {
+    secret = given ?? randomBytes(32).toString("base64"); progress.secretSetAttempted = true;
     setVaultSecret(workspace, "notary/auth", secret); progress.secretSetReturned = true;
   }
   if (getVaultSecret(workspace, "notary/auth") !== secret) throw new Error("original notary auth secret did not read back");
@@ -177,7 +179,7 @@ export async function publishNotaryEnablement(input: NotaryInputs, beforePublish
   const params = { ...input }, workspace = params.workspace, progress = notaryProgress(), state = notaryFailure(progress);
   try {
     const roots = notaryRoot(workspace), pin = readNotaryPin(params.pinPubkeyPath);
-    const secret = notarySecret(workspace, progress);
+    const secret = notarySecret(workspace, progress, undefined, params.authSecret);
     return captureNotaryOperation(params, beforePublish, roots, secret, pin, progress, state).publishSelected();
   } catch (cause) { return state.fail(cause); }
 }

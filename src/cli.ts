@@ -727,7 +727,8 @@ import {
   adaptersRunCli,
   adaptersVerifyCli
 } from "./adapters/adapterCli.js";
-import { loadStudioRuntimeConfig } from "./config/loadConfig.js";
+import { loadStudioRuntimeConfig, readSecretFromEnvOrFile } from "./config/loadConfig.js";
+import { getVaultSecret } from "./vault/vault.js";
 import { configExplainCli, configPrintCli } from "./config/configCli.js";
 import { runBootstrap } from "./bootstrap/bootstrap.js";
 import { registerQuickSetupCommand } from "./setup/quickSetupCli.js";
@@ -11920,13 +11921,16 @@ trust
       assertOwnerMode(workspace, "trust enable-notary");
     };
     assertCurrent();
+    const authSecret = readSecretFromEnvOrFile(process.env, "AMC_NOTARY_AUTH_SECRET") ?? undefined;
+    if (authSecret === undefined && !getVaultSecret(workspace, "notary/auth")) throw new Error("AMC and the notary need the same secret. Set AMC_NOTARY_AUTH_SECRET_FILE to the file with the secret that you gave the notary, then type this again. Nothing was changed.");
     const required = fixed.require.toUpperCase() === "SOFTWARE" ? "SOFTWARE" : "HARDWARE";
     const enabled = await enableNotaryTrust({
       workspace,
       baseUrl: fixed.baseUrl,
       pinPubkeyPath: fixed.pin,
       requiredAttestationLevel: required,
-      unixSocketPath: fixed.unixSocket ?? null
+      unixSocketPath: fixed.unixSocket ?? null,
+      authSecret
     }, assertCurrent);
     assertCurrent();
     console.log(chalk.green("Notary trust mode enabled."));

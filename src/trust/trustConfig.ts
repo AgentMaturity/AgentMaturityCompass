@@ -362,6 +362,8 @@ export async function enableNotaryTrust(params: {
   pinPubkeyPath: string;
   requiredAttestationLevel: "SOFTWARE" | "HARDWARE";
   unixSocketPath?: string | null;
+  /** The secret that the notary already has. Without one, the kept secret counts. */
+  authSecret?: string;
 }): Promise<{
   path: string;
   sigPath: string;
@@ -374,8 +376,8 @@ export async function enableNotaryTrust(params: {
   const pubPem = readUtf8(pubPath);
   const fingerprint = sha256Hex(Buffer.from(pubPem, "utf8"));
   let authSecret = getVaultSecret(params.workspace, "notary/auth");
-  if (!authSecret) {
-    authSecret = randomBytes(32).toString("base64");
+  if (!authSecret || (params.authSecret !== undefined && params.authSecret !== authSecret)) {
+    authSecret = params.authSecret ?? randomBytes(32).toString("base64");
     setVaultSecret(params.workspace, "notary/auth", authSecret);
   }
   const current = loadTrustConfig(params.workspace);
