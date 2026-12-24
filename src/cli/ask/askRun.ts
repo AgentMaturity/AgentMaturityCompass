@@ -18,7 +18,7 @@ import { unlockWithPassphraseFile } from "../../vault/passphraseFile.js";
 import { unlockVault, vaultExists, vaultStatus } from "../../vault/vault.js";
 import { registerAgentCommands } from "../../cli-agent-commands.js";
 import type { AgentLoopCliIo } from "../../cli-agent-options.js";
-import { readHeadlessPrompt, readProcessStdin, RUN_EXIT_CODES } from "../agentLoopOutputOptions.js";
+import { fencedText, readHeadlessPrompt, readProcessStdin, RUN_EXIT_CODES } from "../agentLoopOutputOptions.js";
 import { AskAnswer, askJson, plainLine, recordLines, type AskOutput, type AskResult } from "./askAnswer.js";
 import { earlierRecord, findAi, splitAi, type AskAi } from "./askAi.js";
 import { askForShape } from "./askShape.js";
@@ -87,7 +87,8 @@ async function questionOf(words: readonly string[], opts: AskOptions, host: AskH
     { promptParts: fromPipe ? (typed === "-" ? ["-"] : []) : [attached.prompt] });
   if (read === null || read === "") throw new AskRefusal(read === null && said.length > 0 ? said.join("\n") : NO_QUESTION);
   for (const note of said) host.error(note); // How much came through the pipe.
-  return fromPipe ? read + attached.prompt : read;
+  // `/name` at the beginning loads a skill or a command, and only a person who types it decides about that.
+  return fromPipe ? (read.startsWith("/") ? `Text from the pipe:\n${fencedText(read)}` : read) + attached.prompt : read;
 }
 
 /** The key of the folder: from the environment, from a named file, or from a person at the terminal. `nobody` decides when there is no person. */

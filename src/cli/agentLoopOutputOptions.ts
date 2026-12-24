@@ -35,6 +35,7 @@ const FLUSH_INTERVAL_MS = 100;
 /** How long a typed question waits for the first byte beside it. Many programs start AMC with an input that never ends. */
 const FIRST_BYTE_MS = 3000;
 const NOTHING_CAME = "Nothing came through the pipe in three seconds, so AMC asks only your question. For a slow program, write its words into a file and use amc ask --file.";
+const PARTLY_READ = "Another command has read the beginning of this input already, so AMC sends nothing of the rest and asks only your question. In a loop, end the command with < /dev/null.";
 
 /**
  * Derived from the execution contract's phases (docs/sdk/EXECUTION_API.md), not restated beside it:
@@ -115,6 +116,11 @@ export function inputIsPiped(fd = 0): boolean {
   try { const kind = fstatSync(fd); return kind.isFIFO() || kind.isFile() || kind.isSocket(); } catch { return false; }
 }
 
+/** The length of the file behind this input, null for everything else. */
+function fileBytes(fd = 0): number | null {
+  try { const kind = fstatSync(fd); return kind.isFile() ? kind.size : null; } catch { return null; }
+}
+
 /**
  * The real CLI's stdin: null when it is a terminal and no `-` asked for it. Beside a typed question only a pipe, a file or a
  * socket is read, and only when its first byte comes in time; otherwise the input is let go, or the command would never end.
@@ -123,6 +129,7 @@ export async function readProcessStdin(options: { readonly explicit: boolean; re
   given: { readonly piped?: () => boolean; readonly firstByteMs?: number; readonly note?: (line: string) => void } = {}): Promise<string | null> {
   if (!options.explicit && process.stdin.isTTY) return null;
   if (options.besideQuestion && !(given.piped ?? inputIsPiped)()) return null;
+  const whole = options.besideQuestion ? fileBytes() : null;
   const input = process.stdin, words = input[Symbol.asyncIterator](), chunks: Buffer[] = [];
   let next = words.next();
   if (options.besideQuestion && !await inTime(next, given.firstByteMs ?? FIRST_BYTE_MS)) {
@@ -140,6 +147,11 @@ export async function readProcessStdin(options: { readonly explicit: boolean; re
       throw new Error(`the stdin prompt exceeds ${MAX_STDIN_PROMPT_BYTES} bytes; nothing was sent`);
     }
     chunks.push(buffer);
+  }
+  // `while read name; do amc ask "…"; done < names.txt`: the other names belong to the loop, not to this question.
+  if (whole !== null && bytes < whole) {
+    (given.note ?? (line => { console.error(line); }))(PARTLY_READ);
+    return null;
   }
   return Buffer.concat(chunks).toString("utf8");
 }

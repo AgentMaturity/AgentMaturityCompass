@@ -20,6 +20,17 @@ folder `AMC` for itself and works there.
 cat error.log | amc ask --ai ollama/llama3.2 "Why did this fail?"
 ```
 
+Text from a pipe is only read. A `/name` in it starts no skill, and an `@name` takes no file along. To start a skill, type it
+yourself: `amc ask "/name …"`.
+
+Inside a loop (`while read line`), or in a script that is itself fed to a shell, the rest of that input belongs to somebody
+else. AMC sees that when the input is a file, and sends nothing of it. Behind a pipe, and over `ssh`, it cannot see it and
+would send the rest along. So end the command with `< /dev/null` there:
+
+```
+while read -r name; do amc ask --ai ollama/llama3.2 "Who is $name?" < /dev/null; done < names.txt
+```
+
 **On a server.** Set the folder up once, then ask as often as you like:
 
 ```
