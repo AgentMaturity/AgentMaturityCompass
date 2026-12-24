@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { initComplianceMaps, loadComplianceMaps } from "../../src/compliance/complianceEngine.js";
+import { initComplianceMaps, loadComplianceMaps, verifyComplianceMapsSignature } from "../../src/compliance/complianceEngine.js";
 import { getAgentPaths } from "../../src/fleet/paths.js";
 import { buildAgentConfig, initFleet, scaffoldAgent, verifyFleetConfigSignature } from "../../src/fleet/registry.js";
 import { buildAgentFixPlan } from "../../src/mechanic/agentFixPlan.js";
@@ -67,9 +67,10 @@ test("settings that changed after signing stay as the owner wrote them", async (
   expect(saved(workspace)).toEqual(before);
   expect(fleet.status, fleet.said).toBe(0);
   expect(verifyFleetConfigSignature(workspace).valid).toBe(true);
-  // AMC signs no changed compliance rows by itself. It names the file and leaves the choice to the owner.
-  expect(comply.status, comply.said).toBe(1);
-  expect(comply.said).toContain("compliance-maps.yaml");
+  // The same command signs the changed compliance rows as they stand, once the owner has read them.
+  expect(step("Comply")).toBe("amc fix-signatures");
+  expect(comply.status, comply.said).toBe(0);
+  expect(verifyComplianceMapsSignature(workspace).valid).toBe(true);
 }, LOADED_MS);
 
 test("each area names the one command that comes next", async () => {

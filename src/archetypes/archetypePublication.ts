@@ -103,7 +103,12 @@ export function captureArchetypeApply(params: { workspace: string; agentId?: str
       };
       const ownCurrent = () => assertOrgPairsCurrent({ members: [...own.values()] });
       try {
-        directory(agentPaths.rootDir);
+        // The settings are read before anything is written, so a file that AMC cannot read is named as such.
+        phase = "guardrails-render";
+        const guardrails = renderGuardrails(archetype, root, agentPaths.guardrails);
+        phase = "eval-render";
+        const evalHarness = renderEvalHarness(archetype, root, agentPaths.evalHarness);
+        phase = "root-directory"; directory(agentPaths.rootDir);
         phase = "targets-directory"; directory(agentPaths.targetsDir);
         phase = "context-render";
         // Bind the actual loader recipe to the captured original path, not a later default-path redirect.
@@ -126,15 +131,10 @@ export function captureArchetypeApply(params: { workspace: string; agentId?: str
         const mergedContext = mergeContextGraph(existingContext, archetype);
         const contextDiff = topLevelDiff(existingContext, mergedContext);
         phase = "context-write"; member(agentPaths.contextGraph, Buffer.from(JSON.stringify(mergedContext, null, 2)));
-
-        phase = "guardrails-render";
-        const guardrails = renderGuardrails(archetype, pathExists(agentPaths.guardrails) ? readUtf8(agentPaths.guardrails) : null);
         phase = "guardrails-write"; member(agentPaths.guardrails, Buffer.from(guardrails));
         phase = "prompt-render";
         const prompt = renderPromptAddendum(archetype, pathExists(agentPaths.promptAddendum) ? readUtf8(agentPaths.promptAddendum) : null);
         phase = "prompt-write"; member(agentPaths.promptAddendum, Buffer.from(prompt));
-        phase = "eval-render";
-        const evalHarness = renderEvalHarness(archetype, pathExists(agentPaths.evalHarness) ? readUtf8(agentPaths.evalHarness) : null);
         phase = "eval-write"; member(agentPaths.evalHarness, Buffer.from(evalHarness));
 
         phase = "target-prepare";

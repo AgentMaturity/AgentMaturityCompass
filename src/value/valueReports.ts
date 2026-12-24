@@ -229,6 +229,7 @@ async function createValueSnapshotRun(params: {
       method: contract.valueContract.constraints.attributionMethod,
       entries: attributionEntries.map((row) => ({
         kpiId: row.kpiId,
+        reasons: row.reasons,
         attributedTo: row.attributedTo
       }))
     },

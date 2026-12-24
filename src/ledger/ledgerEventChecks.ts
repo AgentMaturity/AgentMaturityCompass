@@ -18,7 +18,9 @@ import { sessionSealVerification, type SessionSealDowngradeStatus, type SessionS
 import { quarantineJournalProblems } from "../session/sessionQuarantineJournal.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
+import { KeyProviderError } from "../keys/provider.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
+import { VAULT_UNLOCK_PATHS } from "../vault/vaultLockedError.js";
 import { isLiveLegacySession, type LiveLegacySession } from "./sessionLiveness.js";
 import { gatewaySealWitnesses } from "./interruptedSessions.js";
 
@@ -49,11 +51,11 @@ export function verifyEvents(
     eventByHash.set(event.event_hash, event);
   }
 
-  let previous = from.previous;
+  let previous = from.previous, closed = 0;
   for (const event of events) {
     if (protectedLedger) {
       try { openSealedMetadata(workspace, event.id, event.meta_json); }
-      catch { errors.push(`Event ${event.id} metadata authentication failed`); }
+      catch (error) { if (error instanceof KeyProviderError && error.code === "KEY_PROVIDER_UNAVAILABLE") closed += 1; else errors.push(`Event ${event.id} metadata authentication failed`); }
     }
     verifyEvidencePayload(event, workspace, errors, externallyAuthenticatedPayloads, retentionProofs, notEvaluated, blobKeyOptional);
 
@@ -118,6 +120,7 @@ export function verifyEvents(
 
     previous = event.event_hash;
   }
+  if (closed > 0) errors.unshift(`AMC could not open the key for the protected details of ${closed} record${closed === 1 ? "" : "s"}, so it did not check them. If the vault is locked: ${VAULT_UNLOCK_PATHS}, then retry.`);
 }
 
 /**

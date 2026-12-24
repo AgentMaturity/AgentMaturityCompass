@@ -10,6 +10,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { isCredentialValuePresent } from "../credentials/credentialValue.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { canonicalize } from "../utils/json.js";
 
 const authSchema = z.discriminatedUnion("type", [
@@ -456,16 +457,24 @@ export function gatewayConfigSnapshot(workspace: string, explicitPath?: string) 
 
 
 
+/** What `amc gateway init` writes for the chosen provider. A file with settings of the owner is refused. */
+export function startingGatewayConfig(workspace: string, config: GatewayConfig = defaultGatewayConfig()): Buffer {
+  const bytes = Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config)));
+  assertStartingFile(workspace, gatewayPaths(workspace).configPath, bytes, "amc fix-signatures");
+  return bytes;
+}
+
 export function initGatewayConfig(workspace: string, config?: GatewayConfig): { configPath: string; sigPath: string } {
   assertOwnerMode(workspace, "gateway init");
-  const bytes = Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config ?? defaultGatewayConfig())));
+  const bytes = config === undefined ? startingGatewayConfig(workspace) : Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config)));
   const pair = captureGatewayConfigPair(workspace, gatewayPaths(workspace).configPath, bytes,
     { beforePublish() { assertOwnerMode(workspace, "gateway init"); } }).publishSync();
   return { configPath: pair.path, sigPath: pair.sigPath };
 }
-export async function initGatewayConfigAsync(workspace: string, config?: GatewayConfig): Promise<{ configPath: string; sigPath: string }> {
+/** `starting` says that `config` is what the owner chose for a first file, not a change to the file that is there. */
+export async function initGatewayConfigAsync(workspace: string, config?: GatewayConfig, starting = config === undefined): Promise<{ configPath: string; sigPath: string }> {
   assertOwnerMode(workspace, "gateway init");
-  const bytes = Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config ?? defaultGatewayConfig())));
+  const bytes = starting ? startingGatewayConfig(workspace, config) : Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config)));
   const pair = (await prepareGatewayConfigPair(workspace, bytes,
     { beforePublish() { assertOwnerMode(workspace, "gateway init"); } })).publish();
   return { configPath: pair.path, sigPath: pair.sigPath };

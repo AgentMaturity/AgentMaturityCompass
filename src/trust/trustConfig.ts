@@ -6,6 +6,7 @@ import { z } from "zod";
 import YAML from "yaml";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { publishTrustConfig, verifyTrustConfigPublication } from "./trustConfigPublication.js";
 import { publishNotaryEnablement } from "./notaryEnablementPublication.js";
 import { assertKeysetComplete, keysetDeclared } from "../keys/keyset.js";
@@ -154,14 +155,19 @@ export const loadTrustConfig = inCheckPass(function loadTrustConfig(workspace: s
   return trustConfigSchema.parse(YAML.parse(readUtf8(path)) as unknown);
 });
 
+function startingTrustConfig(workspace: string): TrustConfig {
+  const config = defaultTrustConfig();
+  assertStartingFile(workspace, trustConfigPath(workspace), YAML.stringify(config));
+  return config;
+}
+
 export function initTrustConfig(workspace: string): {
   path: string;
   sigPath: string;
   config: TrustConfig;
 } {
+  const path = trustConfigPath(workspace), config = startingTrustConfig(workspace);
   ensureDir(trustDir(workspace));
-  const path = trustConfigPath(workspace);
-  const config = defaultTrustConfig();
   writeFileAtomic(path, YAML.stringify(config), 0o644);
   const sigPath = signTrustConfigWithVault(workspace, path);
   return { path, sigPath, config };
@@ -172,7 +178,7 @@ export async function initTrustConfigAsync(workspace: string, beforePublish?: ()
   if (process.env.AMC_NO_SIGN === "1") return initTrustConfig(workspace);
   const keyset = assertKeysetComplete(workspace);
   if (keyset === null && !keysetDeclared(workspace)) return initTrustConfig(workspace);
-  const config = defaultTrustConfig();
+  const config = startingTrustConfig(workspace);
   const completed = await publishTrustConfig(workspace, Buffer.from(YAML.stringify(config), "utf8"), beforePublish);
   completed.assertCurrent();
   return { path: completed.path, sigPath: completed.sigPath, config };

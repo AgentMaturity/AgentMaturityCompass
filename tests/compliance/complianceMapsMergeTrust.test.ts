@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { initWorkspace } from "../../src/workspace.js";
 import { initComplianceMapsCliAsync } from "../../src/compliance/complianceCli.js";
 import { ComplianceMapsUntrustedError, loadVerifiedComplianceMaps, verifyComplianceMapsSignature } from "../../src/compliance/complianceEngine.js";
+import { fixSignatures, fixSignaturesAsync, inspectSignatures } from "../../src/studio/signatures.js";
 import { complianceMapsPath } from "../../src/compliance/complianceMapPublication.js";
 
 /**
@@ -50,6 +51,27 @@ describe("compliance maps merge trusts verified bytes only", () => {
     await expect(initComplianceMapsCliAsync(ws, { merge: true })).rejects.toThrow(/signature missing/);
     expect(bytes(ws).equals(signed)).toBe(true);
   });
+
+  test.each([["in the terminal", fixSignaturesAsync], ["in a program", (ws: string) => Promise.resolve(fixSignatures(ws))]])(
+    "maps that the owner changed are signed as they stand, %s", async (_where, sign) => {
+    const ws = workspace();
+    expect(inspectSignatures(ws).statuses.map((row) => row.kind)).not.toContain("compliance-maps");
+    await initComplianceMapsCliAsync(ws);
+    tamper(ws);
+    const owned = bytes(ws), row = () => inspectSignatures(ws).statuses.find((status) => status.kind === "compliance-maps");
+    expect(row()).toMatchObject({ valid: false, reason: "digest mismatch" });
+    await expect(initComplianceMapsCliAsync(ws, { merge: true })).rejects.toThrow("sign it as it stands with `amc fix-signatures`");
+    await expect(initComplianceMapsCliAsync(ws)).rejects.toThrow("Change it there, then sign it with `amc fix-signatures`.");
+
+    expect((await sign(ws)).resigned.map((signed) => signed.kind)).toEqual(["compliance-maps"]);
+    expect(row()).toMatchObject({ valid: true, reason: null });
+    expect(bytes(ws).equals(owned)).toBe(true);
+    expect(loadVerifiedComplianceMaps(ws).complianceMaps.mappings.length).toBeGreaterThan(0);
+
+    writeFileSync(complianceMapsPath(ws), "complianceMaps: 3\n");
+    await expect((async () => sign(ws))()).rejects.toThrow();
+    expect(row()).toMatchObject({ valid: false });
+  }, 60_000);
 
   test("the CLI refuses --merge over a tampered file with a non-zero exit and leaves the file as it was", () => {
     const ws = workspace();

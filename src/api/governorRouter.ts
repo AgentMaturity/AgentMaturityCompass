@@ -4,7 +4,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, queryParam, startingErrorStatus } from './apiHelpers.js';
 
 export async function handleGovernorRoute(
   pathname: string,
@@ -110,7 +110,7 @@ export async function handleGovernorRoute(
       const result = initActionPolicy(workspace);
       apiSuccess(res, { initialized: true, ...result });
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Policy init failed');
+      apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Policy init failed');
     }
     return true;
   }

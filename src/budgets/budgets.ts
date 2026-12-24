@@ -21,6 +21,7 @@ import { canonicalize } from "../utils/json.js";
 import { vaultStatus } from "../vault/vault.js";
 import { pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import type { ActionClass, EvidenceEvent } from "../types.js";
 import { projectBudgetUsage, readBudgetEvents, type BudgetProjectionOptions, type BudgetUsage } from "./nativeBudgetUsage.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -341,11 +342,16 @@ export function requestTokenCeiling(requestBody: Buffer): number | null {
   return requestBody.length + PROVIDER_WRAPPING_ALLOWANCE + Math.max(...limits) + (Number.isSafeInteger(thinking) && (thinking as number) > 0 ? thinking as number : 0);
 }
 
+function startingBudgets(workspace: string, agentId: string): Buffer {
+  const bytes = Buffer.from(YAML.stringify(defaultBudgets(agentId)));
+  assertStartingFile(workspace, budgetsPath(workspace), bytes, "amc budgets sign");
+  return bytes;
+}
 export function initBudgets(workspace: string, agentId = "default"): { configPath: string; sigPath: string } {
-  return captureBudgetsPublication(workspace).prepareLocal(Buffer.from(YAML.stringify(defaultBudgets(agentId)))).publish();
+  return captureBudgetsPublication(workspace).prepareLocal(startingBudgets(workspace, agentId)).publish();
 }
 export async function initBudgetsAsync(workspace: string, agentId = "default"): Promise<{ configPath: string; sigPath: string }> {
-  return (await captureBudgetsPublication(workspace).prepareAsync(Buffer.from(YAML.stringify(defaultBudgets(agentId))))).publish();
+  return (await captureBudgetsPublication(workspace).prepareAsync(startingBudgets(workspace, agentId))).publish();
 }
 
 export function budgetForAgent(config: BudgetsConfig, agentId: string): BudgetsConfig["budgets"]["perAgent"][string] | null {

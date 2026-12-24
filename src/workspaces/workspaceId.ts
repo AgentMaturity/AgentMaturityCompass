@@ -2,12 +2,15 @@ const WORKSPACE_ID_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
 
 export const DEFAULT_WORKSPACE_ID = "default";
 
+/** The caller named a workspace with an id that no workspace can have. The message is for that person. */
+export class InvalidWorkspaceIdError extends Error {
+  constructor() { super("That is not a workspace id. It has 2 to 63 small letters, digits and hyphens, and starts with a letter or a digit."); }
+}
+
 export function normalizeWorkspaceId(input: string): string {
   const normalized = input.trim().toLowerCase();
   if (!WORKSPACE_ID_RE.test(normalized)) {
-    throw new Error(
-      `Invalid workspace id '${input}'. Expected lowercase URL-safe id matching ${WORKSPACE_ID_RE.source}.`
-    );
+    throw new InvalidWorkspaceIdError();
   }
   return normalized;
 }

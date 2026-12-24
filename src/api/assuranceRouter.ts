@@ -56,7 +56,8 @@ import {
   bodyJsonSchema,
   apiRequestError,
   pathParam,
-  queryParam
+  queryParam,
+  startingErrorStatus
 } from "./apiHelpers.js";
 import { optionalRequestFile, requestFile } from "./requestFile.js";
 
@@ -103,7 +104,7 @@ export async function handleAssuranceRoute(
       const out = assuranceInitForApi(workspace);
       apiSuccess(res, out);
     } catch (err) {
-      apiError(res, 400, err instanceof Error ? err.message : "init failed");
+      apiError(res, startingErrorStatus(err, 400), err instanceof Error ? err.message : "init failed");
     }
     return true;
   }

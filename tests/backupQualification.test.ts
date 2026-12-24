@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, renameSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import YAML from "yaml";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
 import { createBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
@@ -187,7 +188,7 @@ test("repeating ops setup retains a signed selection even when the folders do no
   const policy = loadOpsPolicy(workspace);
   policy.opsPolicy.backups.includePaths = [".amc", "a4-projects"];
   policy.opsPolicy.backups.excludePaths.push("a4-projects/held");
-  writeFileSync(opsPolicyPath(workspace), JSON.stringify(policy));
+  writeFileSync(opsPolicyPath(workspace), YAML.stringify(policy));
   signOpsPolicy(workspace);
   await initOpsPolicyAsync(workspace);
   expect(loadOpsPolicy(workspace).opsPolicy.backups).toEqual(policy.opsPolicy.backups);

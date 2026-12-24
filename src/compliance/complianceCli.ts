@@ -2,6 +2,10 @@ import { familyReview, type ComplianceFramework, type FamilyReview } from "./fra
 import type { Station } from "../domains/stations.js";
 import { generateComplianceReport, initComplianceMaps, initComplianceMapsAsync, loadVerifiedComplianceMaps, verifyComplianceMapsSignature } from "./complianceEngine.js";
 import { mergeMissingBuiltInFrameworks } from "./complianceMapsUpgrade.js";
+import YAML from "yaml";
+import { assertStartingFile } from "../utils/startingFile.js";
+import { defaultComplianceMapsFile } from "./builtInMappings.js";
+import { complianceMapsPath } from "./complianceMapPublication.js";
 import { writeComplianceReport, diffComplianceReports } from "./complianceReport.js";
 import { listAgents } from "../fleet/registry.js";
 import { envelopeForComplianceReport } from "../claims/eligibility/adapters/results.js";
@@ -9,7 +13,12 @@ import { claimFields, type ClaimFields } from "../claims/eligibility/render.js";
 import { parseWindowToMs } from "../utils/time.js";
 import type { ClaimEnvelope } from "../claims/eligibility/types.js";
 
+function assertComplianceMapsStart(workspace: string): void {
+  assertStartingFile(workspace, complianceMapsPath(workspace), YAML.stringify(defaultComplianceMapsFile()), "amc fix-signatures");
+}
+
 export function initComplianceMapsCli(workspace: string): { path: string; sigPath: string } {
+  assertComplianceMapsStart(workspace);
   return initComplianceMaps(workspace);
 }
 
@@ -19,6 +28,7 @@ export function initComplianceMapsCli(workspace: string): { path: string; sigPat
  * (`ComplianceMapsUntrustedError`) and left untouched (fix3 S11).
  */
 export async function initComplianceMapsCliAsync(workspace: string, options: { merge?: boolean } = {}): Promise<{ path: string; sigPath: string }> {
+  if (options.merge !== true) assertComplianceMapsStart(workspace);
   return initComplianceMapsAsync(workspace, options.merge === true ? mergeMissingBuiltInFrameworks(loadVerifiedComplianceMaps(workspace)) : undefined);
 }
 

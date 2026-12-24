@@ -5,6 +5,7 @@ import YAML from "yaml";
 import { z } from "zod";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { assertPolicySignerCurrent, describePolicySigner, signDigestWithPolicy, signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { signingPurposeForKind } from "../crypto/signing/signerTypes.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
@@ -183,6 +184,7 @@ function prepare(workspace: string, initialize: boolean, options: OpsPolicyOptio
   if (onlyIfMissing && (previous.body !== null || previous.signature !== null)) throw new Error("ops policy pair is no longer absent; retry");
   const bytes = initialize ? initialPolicyBytes(workspace, previous) : previous.body;
   if (bytes === null) throw new Error("ops policy missing");
+  if (initialize && !onlyIfMissing) assertStartingFile(workspace, opsPolicyPath(workspace), bytes, "amc ops sign");
   if (validate || !initialize) {
     const parsed = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
     // P2-26: applying (signing) a policy whose pruning undercuts an applicable regime's floor is refused, naming the regime.

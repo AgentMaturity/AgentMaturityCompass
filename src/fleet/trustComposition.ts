@@ -118,14 +118,16 @@ function configPath(workspace: string): string {
   return join(fleetRoot(workspace), "trust-composition.yaml");
 }
 
+const startingConfig = (): TrustCompositionConfig => ({
+  schemaVersion: 1,
+  defaultInheritanceMode: "strict",
+  defaultWeight: 1,
+  blastRadiusThreshold: 0.3,
+  edges: [],
+});
+
 export function initTrustComposition(workspace: string): TrustCompositionConfig {
-  const config: TrustCompositionConfig = {
-    schemaVersion: 1,
-    defaultInheritanceMode: "strict",
-    defaultWeight: 1,
-    blastRadiusThreshold: 0.3,
-    edges: [],
-  };
+  const config = startingConfig();
   const file = configPath(workspace), text = YAML.stringify(config);
   if (pathExists(file) && readFileSync(file, "utf8") !== text) {
     throw new StartingFileKeptError(relative(workspace, file), "See the delegations in it with `amc fleet trust-edges`.");
@@ -135,16 +137,18 @@ export function initTrustComposition(workspace: string): TrustCompositionConfig 
   return config;
 }
 
+/** Without a file there are no delegations yet. Reading writes none. */
 export function loadTrustCompositionConfig(workspace: string): TrustCompositionConfig {
   const file = configPath(workspace);
   if (!pathExists(file)) {
-    return initTrustComposition(workspace);
+    return startingConfig();
   }
   const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
   return trustCompositionConfigSchema.parse(raw);
 }
 
 export function saveTrustCompositionConfig(workspace: string, config: TrustCompositionConfig): void {
+  ensureDir(fleetRoot(workspace));
   writeFileAtomic(configPath(workspace), YAML.stringify(config), 0o644);
 }
 

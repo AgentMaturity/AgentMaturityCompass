@@ -12,6 +12,7 @@ import {
   generateTransparencyReport,
   renderTransparencyReportMarkdown,
   renderTransparencyReportJson,
+  trustScoreText,
 } from "./transparencyReport.js";
 
 export function registerTransparencyReportCommands(program: Command): void {
@@ -66,7 +67,7 @@ export function registerTransparencyReportCommands(program: Command): void {
               writeFileSync(filename, content, "utf8");
               console.log(
                 chalk.green(`✓ ${a.id}`) +
-                  chalk.gray(` → ${filename} (trust: ${report.identity.trustScore}/100, ${report.identity.maturityLabel})`)
+                  chalk.gray(` → ${filename} (trust: ${trustScoreText(report)}, ${report.identity.maturityLabel})`)
               );
               printLabelledReport(`  ${report.claimLabel}`);
             } catch (err) {
@@ -105,7 +106,7 @@ export function registerTransparencyReportCommands(program: Command): void {
             printLabelledReport(report.claimLabel);
             console.log(
               chalk.cyan(
-                `  Trust Score: ${report.identity.trustScore}/100 · ${report.identity.maturityLabel} · evidence standing: ${report.identity.evidenceStanding}`
+                `  Trust Score: ${trustScoreText(report)} · ${report.identity.maturityLabel} · evidence standing: ${report.identity.evidenceStanding}`
               )
             );
           } else {

@@ -1,5 +1,6 @@
 import { mean } from "../experiments/stats.js";
 import { randomUUID } from "node:crypto";
+import YAML from "yaml";
 import {
   FORECAST_INDEX_IDS,
   FORECAST_VALUE_DIMENSIONS,
@@ -17,6 +18,7 @@ import { FORECAST_MODEL_VERSION, fitSeriesForecast } from "./forecastModels.js";
 import { captureForecastSignals, type ForecastSignalBundle } from "./forecastSignals.js";
 import {
   defaultForecastSchedulerState,
+  forecastPolicyPath,
   loadAdvisory,
   loadForecastPolicy,
   loadForecastSchedulerState,
@@ -38,6 +40,7 @@ import { listAgents } from "../fleet/registry.js";
 import { loadOrgConfig } from "../org/orgStore.js";
 import { readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { canonicalize } from "../utils/json.js";
 
 function now(): number {
@@ -317,12 +320,17 @@ export function defaultForecastPolicy(): ForecastPolicy {
   };
 }
 
+export function assertForecastPolicyStart(workspace: string, policy: ForecastPolicy): void {
+  assertStartingFile(workspace, forecastPolicyPath(workspace), YAML.stringify(policy), "amc forecast policy apply --file .amc/forecast/policy.yaml");
+}
+
 export function initForecastPolicy(workspace: string): {
   path: string;
   sigPath: string;
   policy: ForecastPolicy;
 } {
   const policy = defaultForecastPolicy();
+  assertForecastPolicyStart(workspace, policy);
   const saved = saveForecastPolicy(workspace, policy);
   const contentSha = sha256Hex(readUtf8(saved.path));
   appendTransparencyEntry({

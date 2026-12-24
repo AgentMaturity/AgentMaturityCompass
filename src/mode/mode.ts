@@ -296,9 +296,28 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "value scheduler disable",
     "value scheduler enable",
     "value scheduler run-now",
-    "value snapshot"
+    "value snapshot",
+    // These sign rules or settings that hold for every agent.
+    "assurance init",
+    "assurance scheduler disable",
+    "assurance scheduler enable",
+    "budgets sign",
+    "compliance init",
+    "fleet tag",
+    "fleet trust-init",
+    "integrations init",
+    "ops circuit-breaker-init",
+    "ops sign",
+    "outcomes init",
+    "tools sign"
 ];
 const OWNER_ONLY = new Set(OWNER_ONLY_COMMAND_PATHS);
+
+/** What a page or a program is told when agent mode refuses its request. */
+export const AGENT_MODE_ANSWER = { status: 403, code: "AGENT_MODE", error: "AMC is running for agents. Open it in owner mode." } as const;
+/** Whether an error, or its message, says that agent mode refused the work. */
+export const isAgentModeRefusal = (error: unknown): boolean =>
+  / is blocked in agent mode\. Switch to owner mode with: amc mode owner$/.test(error instanceof Error ? error.message : String(error));
 
 /** For work that only the owner may do: agent mode refuses it, whatever the name. The name is for the message. */
 export function assertOwnerMode(workspace: string, commandPath: string): void {

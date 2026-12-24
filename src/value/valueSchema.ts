@@ -69,6 +69,8 @@ export const valueSnapshotSchema = z.object({
     entries: z.array(
       z.object({
         kpiId: z.string(),
+        /** Why nobody is named, or why a share is weak. Reports saved before this field existed do not have it. */
+        reasons: z.array(z.string()).optional(),
         attributedTo: z.array(
           z.object({
             agentIdHash: z.string(),

@@ -25,7 +25,9 @@ Can modify signed posture and governance:
 - set targets
 - rotate vault keys
 - apply archetypes/tuning/upgrades
-- sign artifacts (bundles/certs/configs)
+- sign artifacts (bundles/certs/configs), such as `amc tools sign`, `amc budgets sign` and `amc ops sign`
+- create and sign the first settings of a part of AMC, such as `amc compliance init` and `amc integrations init`
+- name the owner or the environment of an agent (`amc fleet tag`)
 
 ## Agent Mode
 

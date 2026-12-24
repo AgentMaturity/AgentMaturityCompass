@@ -10,6 +10,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import YAML from "yaml";
 import { captureRawConfigPairForAsync } from "../src/config/configSignaturePair.js";
 import { agentRulesPath, readAgentRules } from "../src/governor/agentRules.js";
+import { agentRulesChecks } from "../src/doctor/agentRulesCheck.js";
+import { runDoctorRules } from "../src/doctor/doctorRules.js";
 import { saveAgentRules, type AgentRulesWish } from "../src/governor/agentRulesSave.js";
 import { newestSignedRow } from "../src/governor/newestSignedRow.js";
 import { appendOpsAuditEvent } from "../src/ops/audit.js";
@@ -96,6 +98,34 @@ describe("the file with the rules of one agent", () => {
     expect(readAgentRules(dir, "bookkeeper"), "nobody else is touched").toEqual({ state: "none", digest: null });
     await save(dir, { actions: { WRITE_HIGH: "ASK_FIRST" } }, now.digest);
     expect(readAgentRules(dir, "letter-writer")).toMatchObject({ state: "signed", rules: { actions: { WRITE_HIGH: "ASK_FIRST" } } });
+  });
+
+  it("amc doctor names the agent for which nothing runs, its file and what to do", async () => {
+    const dir = workspace(), about = async () => (await runDoctorRules(dir)).checks.filter((check) => check.id.startsWith("agent-rules"));
+    expect(await about()).toEqual([]);
+    await save(dir, { actions: { WRITE_HIGH: "NEVER" } }, null);
+    expect(await about()).toEqual([{ id: "agent-rules", status: "PASS", message: "Rules of single agents: signed for letter-writer" }]);
+    const { path } = old(dir);
+    writeFileSync(path, readFileSync(path, "utf8").replace("NEVER", "ASK_FIRST"));
+    rmSync(join(dir, ".amc", "agents", "letter-writer"), { recursive: true });
+    expect(await about()).toEqual([{ id: "agent-rules-letter-writer", status: "FAIL", fixHint: expect.stringContaining("choose Save the rules"),
+      message: "Nothing runs for letter-writer. AMC could not check the rules of this agent: the file was changed after an owner signed it. An owner has to save them again. (.amc/agent-rules/letter-writer.yaml)" }]);
+  });
+
+  it("amc doctor says once what stops several agents for the same reason", () => {
+    const dir = workspace(), path = highWater.highWaterPath(), bytes = readFileSync(path);
+    try {
+      writeFileSync(path, "{");
+      const checks = agentRulesChecks(dir);
+      expect(checks).toHaveLength(1);
+      expect(checks[0]).toMatchObject({ status: "FAIL", message: expect.stringMatching(/^Nothing runs for default, letter-writer\. .+not readable/) });
+    } finally { writeFileSync(path, bytes); }
+  });
+
+  it("amc doctor goes on when the folder of the rules or of the agents is none", () => {
+    const dir = workspace(), rules = join(dir, ".amc", "agent-rules"), agents = join(dir, ".amc", "agents");
+    for (const folder of [rules, agents]) { rmSync(folder, { recursive: true, force: true }); writeFileSync(folder, "not a folder"); }
+    expect(agentRulesChecks(dir).map(({ id, status }) => [id, status])).toEqual([["agent-folders", "FAIL"], ["agent-rules-default", "FAIL"]]);
   });
 
   it("refuses an unreadable machine record even for an agent with no file", () => {

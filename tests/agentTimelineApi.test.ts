@@ -318,5 +318,8 @@ describe("amc observe timeline", () => {
     await program.parseAsync(["observe", "timeline", "--agent", "agent-cli"], { from: "user" });
     expect(lines).toContain(`    2023-11-14T22:13:20  ${"█".repeat(12)} 60.0%  (measured)`);
     expect(lines).toContain("    2023-11-14T22:14:20  not measured  (empty)");
+    // Only an event with a severity shows one.
+    expect(lines.filter((line) => line.startsWith("    2023-11-14T22:13:20  score_change"))).toHaveLength(1);
+    expect(lines.join("\n")).not.toContain("undefined");
   });
 });

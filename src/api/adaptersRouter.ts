@@ -4,7 +4,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, queryParam, startingErrorStatus } from './apiHelpers.js';
 import { adapterRunModeSchema } from '../adapters/adapterTypes.js';
 import { KeyProviderError } from '../keys/provider.js';
 
@@ -36,7 +36,7 @@ export async function handleAdaptersRoute(
       if (res.headersSent) return true;
       if (err instanceof AdaptersActorChanged) { apiError(res, 403, err.message); return true; }
       if (err instanceof KeyProviderError) { apiError(res, err.status, err.message); return true; }
-      apiError(res, 500, err instanceof Error ? err.message : 'Adapters init failed');
+      apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Adapters init failed');
     }
     return true;
   }

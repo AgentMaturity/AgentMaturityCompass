@@ -10,7 +10,7 @@ import type { RiskTier } from "../types.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import type { AgentConfig } from "./registry.js";
+import { agentConfigText, type AgentConfig } from "./registry.js";
 import { currentAgentPath, getAgentPaths, normalizeAgentId } from "./paths.js";
 
 export function defaultAgentArtifactBodies(paths: ReturnType<typeof getAgentPaths>) {
@@ -151,7 +151,7 @@ async function prepareAndPublishScaffold(workspace: string, input: AgentConfig, 
   assertStable();
   // Capture BOTH actual purpose authorities and all old targets before the first provider await.
   // This callback contains no stale own agent-pair target; C8 owns that pair's expected-state transition.
-  const configAttempt = captureRawConfigPairForAsync(workspace, paths.agentConfig, Buffer.from(YAML.stringify(config)), {
+  const configAttempt = captureRawConfigPairForAsync(workspace, paths.agentConfig, Buffer.from(agentConfigText(workspace, paths.agentConfig, config)), {
     previous: previousConfig, beforePublish: assertStable
   });
   const target = await prepareTargetProfileSignatureAsync({ workspace, name: "default", contextGraphHash: contextHash,
