@@ -14,7 +14,7 @@
 .w-lock { position: relative; display: grid; place-items: center; min-height: min(700px, calc(100vh - 150px)); }
 .w-ring { position: absolute; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; }
 .w-ring .dial { display: block; width: min(760px, 96vw); height: auto; }
-.w-lock:has(details[open]) .dial { opacity: .15; }
+.w-lock:has(details[open], .org-line) .dial { opacity: .15; }
 .w-lens { position: relative; display: grid; gap: 16px; justify-items: center; width: min(340px, 100%); text-align: center; }
 .w-lens h1 { font-size: 30px; letter-spacing: -.026em; }
 .w-lens > *, .w-form > *, .auth-card form > * { min-width: 0; }

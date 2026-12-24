@@ -6,7 +6,7 @@ import { cmd } from "../../look/kit.js";
 import { companyLine } from "../../look/parts/company.js";
 import { table } from "../../look/parts/table.js";
 
-const day = (time) => new Date(time).toLocaleDateString("en", { dateStyle: "long" });
+const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
 const count = ({ rules, policy }) => rules.length === 0 ? "Your organisation set no rules." : `${rules.length === 1 ? "One rule counts" : `${rules.length} rules count`} for everybody on this computer${policy.expiresAt ? `, until ${day(policy.expiresAt)}` : ""}. Nobody can switch them off here.`;
 
