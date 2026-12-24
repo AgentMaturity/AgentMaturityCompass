@@ -106,6 +106,7 @@
       "backup verify",
       "chat",
       "commands",
+      "completion",
       "config",
       "config explain",
       "config init",
