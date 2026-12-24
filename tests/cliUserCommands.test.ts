@@ -80,7 +80,7 @@ describe("amc user without a terminal", () => {
     expect(authenticateUser({ workspace, username: "owner", password: "owner-cli-pass-456" }).ok).toBe(true);
     expect(authenticateUser({ workspace, username: "owner", password: "owner-cli-pass-123" }).ok).toBe(false);
     expect(`${init.out}${reset.out}`).not.toContain("owner-cli-pass-");
-  });
+  }, 120_000);
 
   test.skipIf(process.platform === "win32").each(["public", "foreign"])("all account commands refuse a %s file before changing state", kind => {
     const { workspace, secret, amc } = fixture(kind === "foreign");

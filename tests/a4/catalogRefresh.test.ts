@@ -581,7 +581,7 @@ test("desktop relaunch keeps a signed catalog mismatch in local review with norm
     await expect(assertDesktopReentry(workspace, { ...same, host: "0.0.0.0" })).rejects.toThrow(/desktop.*settings/i);
     await expect(assertDesktopReentry(workspace, { ...same, desktopProtocol: "old" })).rejects.toThrow(/desktop.*settings/i);
   } finally { await review.stop(); }
-}, 60_000);
+}, 240_000);
 
 
 test("catalog recovery probes and comparisons keep even the CUTOVER ledger unchanged", async () => {

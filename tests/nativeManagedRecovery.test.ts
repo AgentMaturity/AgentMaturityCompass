@@ -145,7 +145,9 @@ if (process.env.AMC_RECOVERY_CONTROL_BROWSER === "1") test("Chromium restores a 
     const id = admitted.sessionId!, prior = f.history(id).events;
     await interrupt(f, id); await resumable(f, admitted.taskId);
     await page.locator("#nativeTaskRefresh").click(); await ui.more(); await browserExpect(page.locator("#nativeTaskResume")).toBeEnabled();
-    await browserExpect(page.locator("#nativeTaskSubmit")).toBeDisabled(); expect(f.history(id).events).toEqual(prior);
+    // A resting chat takes the next question: AMC checks the record when it is sent. Until then nothing is written.
+    await browserExpect(page.locator("#nativeTaskErrorText")).toContainText("This chat rests.");
+    await browserExpect(page.locator("#nativeTaskSubmit")).toBeEnabled(); expect(f.history(id).events).toEqual(prior);
     const pattern = `**/api/v1/native-tasks/${admitted.taskId}/resume?*`;
     await page.route(pattern, async route => { const response = await route.fetch({ maxRetries: 0 }); assert.equal(response.status(), 200); await route.abort("connectionreset"); });
     await page.locator("#nativeTaskResume").click();

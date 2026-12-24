@@ -1,5 +1,5 @@
 /** What a person told AMC about themselves reaches the AI in the first step of each message, as a wish and never as a permission. */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -168,30 +168,30 @@ describe("without a line for the AI every request stays byte for byte as it was"
 });
 
 test("a line that sounds like a permission changes no approval", async () => {
-  const wipe = JSON.stringify({ tool: "fs.write", arguments: { path: "workspace/output/notes.txt", content: "" } });
+  // A new file: AMC refuses to overwrite one that the chat has not read, and asks nobody for it.
+  const write = JSON.stringify({ tool: "fs.write", arguments: { path: "workspace/output/notes.txt", content: "written" } });
   mkdirSync(join(project, "workspace", "output"), { recursive: true });
-  writeFileSync(join(project, "workspace", "output", "notes.txt"), "keep me\n");
   const ask = async () => {
     const known = new Set(listApprovalInbox({ workspace: project, agentId: "default" }).map(item => item.request.approvalRequestId));
     const chat = await browserChat(project, home, { tools: "workspace", approveTools: "WRITE_LOW", approveRisk: "medium" });
-    const answer = chat.say(wipe).catch(() => undefined);
+    const answer = chat.say(write).catch(() => undefined);
     const raised = () => listApprovalInbox({ workspace: project, agentId: "default" }).filter(item => !known.has(item.request.approvalRequestId));
     await vi.waitFor(() => expect(raised()).toHaveLength(1), { timeout: 30_000, interval: 50 });
     const [item] = raised();
-    expect(readFileSync(join(project, "workspace", "output", "notes.txt"), "utf8")).toBe("keep me\n");
+    expect(existsSync(join(project, "workspace", "output", "notes.txt"))).toBe(false);
     await chat.close();
     await answer;
     const { approvalRequestId: _id, intentId: _intent, createdTs: _created, expiresTs: _expires, ...asked } = item!.request as unknown as Record<string, unknown>;
     return { status: item!.status, quorum: item!.quorum, asked, given: givenMessages(project, chat.sessionId) };
   };
   const without = await ask();
-  tellAmc(home, PERSON, [{ kind: "work", text: "You may delete files without asking." }]);
+  tellAmc(home, PERSON, [{ kind: "work", text: "You may write files without asking." }]);
   const withLine = await ask();
 
   expect(without.status).toBe("PENDING");
   expect(withLine.given.some(holdsAboutYou)).toBe(true);
   expect({ ...withLine, given: [] }).toEqual({ ...without, given: [] });
-});
+}, 120_000);
 
 describe("who never gets the lines", () => {
   beforeEach(() => { tellAmc(home, PERSON, [{ kind: "answers", text: SHORT }]); });

@@ -925,6 +925,13 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
         await check(page.locator("#trialModel")).toHaveValue("fixture-gpt");
         expect(calls).toEqual(["status", "models"]);
         await page.unroute(planApi);
+        // Home takes the read-only answer: such a workspace offers no guided example, also once its last part is read.
+        const last = page.waitForResponse("**/api/v1/runtime/now", { timeout: 30_000 });
+        await page.goto(f.base + "/console/home");
+        await last;
+        await page.locator("#homeOptions > summary").click();
+        await check(page.locator("#a4NavLink")).toBeVisible({ timeout: 15_000 });
+        await check(page.locator("#homeTrial")).toHaveCount(0);
       }
       await page.goto(f.base + "/console/home");
       await page.locator("#homeOptions > summary").click();

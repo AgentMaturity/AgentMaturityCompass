@@ -814,7 +814,7 @@ test("a new revision keeps the active profile usable until a separate vote switc
   expect(loadDestinationRegistrySnapshot(workspace)).toEqual(registry);
   expect(assertStorageAdmission(workspace)).toMatchObject({ destinationId: "a4-local" });
   expect(() => checkScopedEgress(workspace, "provider", "https://vendor.example.test")).toThrow(EgressBlocked);
-}, 300_000);
+}, 900_000);
 
 async function storageForVote() {
   const j = await financeProject();

@@ -14,7 +14,7 @@ test("write controls the VIEWER role cannot use carry data-roles", () => {
   for (const id of ["applyBudgets", "issueLeaseBtn", "firewallEnable", "evidenceSnapshot", "evidenceRunScore", "addUserBtn"]) {
     expect(app, id).toMatch(new RegExp(`id="${id}" data-roles="OWNER`));
   }
-  expect(app).toContain('data-apply="${pack.id}" data-roles="OWNER"');
+  expect(app).toContain('data-apply="${htmlEscape(pack.id)}" data-roles="OWNER"');
   expect(readFileSync("src/console/assets/standard.js", "utf8")).toContain('id="standardGenerateBtn" data-roles="OWNER"');
   expect(readFileSync("src/console/assets/equalizer.js", "utf8")).toContain('id="targetsApplyBtn" data-roles="OWNER"');
   expect(readFileSync("src/console/assets/api.js", "utf8")).toContain("export function applyRoleGates");

@@ -72,7 +72,8 @@ describe("DXB-14: the unconfined shell gets an allow-listed environment", () => 
     const result = await pipeline.execute({ name: "bash", agentId: "alice", arguments: { command: "env" }, requestedMode: "EXECUTE" });
     expect(result.exitCode, JSON.stringify(result.denied)).toBe(0);
     const amcVariables = result.output.split("\n").filter(line => line.startsWith("AMC_"));
-    expect(amcVariables).toEqual(["AMC_STARTED_BY_AI=1", `AMC_CONTROL_CHECKPOINT_DIR=${checkpointRoot}`]);
+    // Each shell prints its variables in its own order.
+    expect(amcVariables.sort()).toEqual([`AMC_CONTROL_CHECKPOINT_DIR=${checkpointRoot}`, "AMC_STARTED_BY_AI=1"]);
     expect(result.output).not.toContain("GH_TOKEN");
   });
 

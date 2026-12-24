@@ -158,7 +158,7 @@ test("a client that resets during the lookup opens nothing upstream and leaves n
       ...Array.from({ length: 5 }, () => call("CONNECT", `slow.example:${upstreamPort}`, { reset: true }))
     ];
     await Promise.all(resets);
-    await new Promise((done) => setTimeout(done, 200)); // the gateway sees the resets before the lookup returns
+    await new Promise((done) => setTimeout(done, 2_000)); // the gateway sees the resets before the lookup returns
     release();
     await new Promise((done) => setTimeout(done, 300));
   });

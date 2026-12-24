@@ -32,7 +32,8 @@ describe("standalone API compatibility and readiness", () => {
     for (const [rapid, points] of [[true, 5], [false, 5], [true, 0], [false, 0], [true, 1], [false, 1]] as const) {
       const responses = Object.fromEntries((rapid ? getRapidQuestions() : getAllQuestions()).map(q => [q.id, points]));
       const result = rapid ? scoreRapidAssessment(responses) : scoreFullDiagnostic(responses, 0);
-      const r = await fetch(origin + "/api/quickscore", { method: "POST", body: JSON.stringify({ responses, mode: rapid ? "rapid" : "full" }) });
+      // One connection for each request: the scoring above can outlast an idle connection.
+      const r = await fetch(origin + "/api/quickscore", { method: "POST", headers: { connection: "close" }, body: JSON.stringify({ responses, mode: rapid ? "rapid" : "full" }) });
       const data = await r.json();
       expect(r.status).toBe(200);
       expect(data.composite).toBe(points * 20);

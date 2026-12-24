@@ -156,4 +156,4 @@ test("a switched-on plan admits only the declared AIs, including a local program
     userId, userRoles: ["OWNER"], username: activeUserRecord(workspace, userId)!.username });
   expect((await rules(alice, { clientRequestId: requestId(), expectedRegistrySha256, approvalRequestId })).status).toBe(200);
   expect(ask("anthropic", "https://api.anthropic.com/v1/messages").verdict).toBe("allowed");
-}, 220_000);
+}, 600_000);

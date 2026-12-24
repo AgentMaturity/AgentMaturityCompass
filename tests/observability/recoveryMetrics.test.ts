@@ -26,7 +26,8 @@ test("an authorized scrape distinguishes missing, verified, failed and unresolve
   pinWorkspaceMonitor(workspace);
   const server = await startMetricsServer({ workspace, host: "127.0.0.1", port: 0 });
   const scrape = async () => {
-    const r = await fetch("http://127.0.0.1:" + server.port + "/metrics");
+    // One connection for each scrape: the work between two of them can outlast an idle connection.
+    const r = await fetch("http://127.0.0.1:" + server.port + "/metrics", { headers: { connection: "close" } });
     expect(r.status).toBe(200);
     return r.text();
   };
