@@ -88,22 +88,24 @@ async function writeSessionExport(id: string, opts: ExportOptions): Promise<void
     }
     const { exportSessionBundle } = await import("./evidence/sessionExport.js");
     const bundle = exportSessionBundle({ workspace, sessionId: id });
-    writeFileSync(outFile, `${JSON.stringify(bundle, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(outFile, `${JSON.stringify(bundle, null, 2)}\n`, { mode: 0o600, flag: "wx" });
     monitorKeyFingerprint = bundle.descriptor.monitorKeyFingerprint;
     eventCount = bundle.rows.length;
   } else {
     if (!isHtmlExport(ext)) throw new Error("Choose an .html, .htm or .json --out path.");
     if (opts.jsonOut !== undefined && exportExtension(opts.jsonOut) !== ".json") throw new Error("--json-out requires a .json path.");
-    const { buildSessionExport } = await import("./observability/sessionExport.js");
+    const { buildSessionExport, exportedContent } = await import("./observability/sessionExport.js");
     const { renderSessionExportHtml } = await import("./observability/sessionExportHtml.js");
     const doc = buildSessionExport({ workspace, sessionId: id, includeContent: opts.includeContent === true,
       decryptContent: opts.decryptContent === true, onOrphans: count => { orphanCount = count; } });
-    writeFileSync(outFile, renderSessionExportHtml(doc), { mode: 0o600 });
-    if (opts.jsonOut !== undefined) writeFileSync(resolve(opts.jsonOut), JSON.stringify(doc, null, 2), { mode: 0o600 });
+    writeFileSync(outFile, renderSessionExportHtml(doc), { mode: 0o600, flag: "wx" });
+    if (opts.jsonOut !== undefined) writeFileSync(resolve(opts.jsonOut), JSON.stringify(doc, null, 2), { mode: 0o600, flag: "wx" });
     monitorKeyFingerprint = doc.monitorKeyFingerprint;
     eventCount = doc.rows.length;
     metadataNote = doc.content === null;
-    description = ` (${eventCount} rows, ${metadataNote ? "payload digests only" : "content included"}, tail ${doc.record?.ended_ts != null ? "sealed" : "unproven"})`;
+    const { read, missing } = exportedContent(doc);
+    const content = metadataNote ? "payload digests only" : missing === 0 ? "content included" : read === 0 ? "content not readable" : `content included, ${missing} of ${read + missing} parts not readable`;
+    description = ` (${eventCount} rows, ${content}, tail ${doc.record?.ended_ts != null ? "sealed" : "unproven"})`;
   }
   if (orphanCount) {
     const { sessionOrphanWarning } = await import("./session/sessionOrphanDisposition.js");
@@ -272,7 +274,8 @@ export function registerSessionExportCommands(session: Command): void {
     .action(async (id: string, opts: ExportOptions) => {
       try { await writeSessionExport(id, opts); }
       catch (error) {
-        console.error(chalk.red(`Export refused: ${error instanceof Error ? error.message : String(error)}`));
+        const taken = (error as NodeJS.ErrnoException).code === "EEXIST" ? (error as NodeJS.ErrnoException).path : undefined;
+        console.error(chalk.red(`Export refused: ${taken !== undefined ? `${escapeTerminalControls(taken)} exists. Choose another name.` : error instanceof Error ? error.message : String(error)}`));
         process.exitCode = 1;
       }
     });

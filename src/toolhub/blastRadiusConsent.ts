@@ -98,7 +98,7 @@ function urlHost(value: unknown): string | null {
   }
 }
 
-function isHighImpactAction(actionClass: ActionClass): boolean {
+export function isHighImpactAction(actionClass: ActionClass): boolean {
   return HIGH_IMPACT_ACTIONS.has(actionClass);
 }
 

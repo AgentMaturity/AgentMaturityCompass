@@ -1,4 +1,5 @@
-import { loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { listApprovalDecisions, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import { eventMeta } from "../claims/evidenceProvenance.js";
 import { loadOpsPolicy } from "../ops/policy.js";
 import { killSwitchStatus } from "../runtime/killSwitch.js";
@@ -63,6 +64,7 @@ function factsFor(reader: RecordReader, row: StoredRow, record: Description, met
     add("Mode", meta.effectiveMode ?? meta.mode);
     add("Request", meta.approvalRequestId);
     add("Rule", meta.denialGuard);
+    add("Ran without a question", meta.signedRule);
     add("Refused at", meta.denialStage);
     const approvalRequestId = name(meta.approvalRequestId);
     if (approvalRequestId && record.agentId) {
@@ -72,6 +74,8 @@ function factsFor(reader: RecordReader, row: StoredRow, record: Description, met
         add("Approvals needed", request.requiredApprovals);
         add("Expires", new Date(request.expiresTs).toJSON());
         if (!meta.actionClass) add("Action", request.actionClass);
+        const yes = listApprovalDecisions({ workspace: reader.workspace, agentId: record.agentId, approvalRequestId }).filter(({ decision }) => decision !== "DENY");
+        if (yes.some((decision) => isApprovalInitiator(request, decision))) add("Asked by", "The same person asked and said yes.");
       } catch { /* A missing or unsigned request supplies no facts. */ }
     }
   }

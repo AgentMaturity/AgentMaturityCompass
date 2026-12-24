@@ -1,5 +1,7 @@
 /** What the settings page, `amc settings` and the API show: every setting with its words, its value and where the value comes from. */
 import { browserPerson } from "../you/aboutYouPerson.js";
+import { mainAi } from "../you/aboutYouCompanies.js";
+import { readAboutYou } from "../you/aboutYouStore.js";
 import type { PersonalFileOptions } from "../you/personalFile.js";
 import { chatChoices, type ChatAi, type ChatChoice } from "./chatSettings.js";
 import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
@@ -11,6 +13,10 @@ export interface SettingView extends Omit<Setting, "takesEffect"> {
   readonly value: SettingValue | null;
   readonly from: SettingSource;
   readonly takesEffect: string;
+  /** The values that make sense for this person now. */
+  readonly offered?: readonly SettingValue[];
+  /** Why there is nothing to choose yet. */
+  readonly note?: string;
 }
 export interface SettingsView {
   /** All of them. The page leaves out a group that has nothing in it for this person. */
@@ -24,11 +30,19 @@ export interface SettingsView {
 
 export const NOBODY = "Without an account AMC keeps no settings here. This browser can keep them.";
 
+/** Only an AI in the person's order can take over, so the page offers no other company. */
+function mayTakeOver(person: string | null, options: PersonalFileOptions): Pick<SettingView, "offered" | "note"> {
+  if (person === null) return { offered: [], note: "This needs an account, because AMC keeps your order of AIs there." };
+  const kept = readAboutYou(person, options), order = kept === "damaged" ? [] : kept.order;
+  const offered = [...new Set(order.map(({ provider }) => mainAi(provider)))];
+  return order.length > 1 ? { offered } : { offered, note: "First put two AIs in your order on Connections." };
+}
+
 export function settingsView(person: string | null, options: PersonalFileOptions = {}): SettingsView {
   const mine = settingsOf(person, options);
-  const settings = SETTING_IDS.map(id => {
+  const settings = SETTING_IDS.filter(id => !settingAt(id).once).map(id => {
     const setting = settingAt(id);
-    return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect] };
+    return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect], ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}) };
   });
   const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(id => ({ id, ...SETTING_GROUPS[id] }));
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem };
@@ -36,7 +50,7 @@ export function settingsView(person: string | null, options: PersonalFileOptions
 
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
 export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[] } {
-  return { settings: chatChoices(ai, settingsOf(person)).map(choice => {
+  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once).map(choice => {
     const setting = settingAt(choice.id);
     return { ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] };
   }) };

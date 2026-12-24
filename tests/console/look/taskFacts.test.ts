@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { taskAddress, sample } from "../../../src/console/assets/chat/taskAddress.js";
+import { steps } from "../../../src/console/assets/chat/workView.js";
 import { toolWords, stepLine, stopped, summary, planLine } from "../../../src/console/assets/chat/workFacts.js";
 import { turnsOf } from "../../../src/console/assets/chat/turns.js";
 
@@ -33,6 +34,11 @@ test("keep the call name when the result holds output and never infer success fr
   expect(summary([unread, unread, { text: "ls", status: "completed" }])).toBe("3 steps · 2 not allowed");
   expect(stopped(step("approval denied: approval denied"))).toBe("Somebody said no to this step.");
   expect(stopped(step("approval denied: approval unavailable"))).toBe("This step needed a yes and did not get one.");
+  const waits = step("authorization denied: blocked_by_unreconciled:act-1: an earlier action's outcome or evidence is unreconciled");
+  expect(stopped(waits)).toBe("AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner opens a terminal in this folder, signs in and says how it ended:");
+  expect(String(steps([waits]))).toContain("amc action resolve act-1 --effect applied");
+  expect(stopped(step("authorization denied: tool is not on the list"))).toBe("The rules of this workspace do not allow it.");
+  expect(String(steps([step("authorization denied: tool is not on the list")]))).not.toContain("amc action resolve");
   expect(stopped({ text: "bash npm test", status: "failed", output: "guard denied: words of a program" })).toBe("");
   expect(stepLine({ text: "bash", status: "unknown" })).toContain("unknown");
   expect(planLine("[completed] Read\n[in_progress] Compare\n[pending] Write")).toBe("Step 2 of 3 · Compare");

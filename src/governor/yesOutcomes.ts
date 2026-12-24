@@ -5,7 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { approvalRuleForAction, defaultApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { defaultApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import type { ApprovalClassPolicy, ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
 import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
@@ -20,6 +20,7 @@ import { missingWorkingRules } from "../setup/startingRules.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { actionPolicyOutcomes, actionPolicyState, type ActionPolicyState, type AfterYes, type PolicyOutcome } from "../tools/guards/actionPolicyGuard.js";
+import { approvalRuleForCall, commandsFenced, OWN_YES_TOOLS } from "../rules/callRule.js";
 import type { ActionClass } from "../types.js";
 import { hostDbPath } from "../workspaces/workspacePaths.js";
 import { ACTION_CLASSES } from "./actionCatalog.js";
@@ -82,13 +83,17 @@ export function rulesInForce(workspace: string, agentIdInput?: string): RulesInF
     own: readAgentRules(workspace, agentId) };
 }
 
+/** How many people here may answer a question under this rule. Null: AMC cannot say. */
+export const peopleWho = ({ people }: RulesInForce, { rolesAllowed }: Pick<ApprovalClassPolicy, "rolesAllowed">): number | null =>
+  people === null ? null : people.filter(({ roles }) => roles.some((role) => rolesAllowed.includes(role))).length;
+
 /** The rule under which AMC would raise a question of this kind now, or null when it cannot raise one. */
-function questionRule(rules: RulesInForce, actionClass: ActionClass, toolName: string): ApprovalClassPolicy | null {
+function questionRule(rules: RulesInForce, actionClass: ActionClass, toolName: string, ofChat: boolean): ApprovalClassPolicy | null {
   if (rules.approvals === null) return null;
   const needsOne = questionOf(rules.own, actionClass) !== null
     || (rules.policyState === "signed" && rules.governor().policy.actions.some((rule) => rule.actionClass === actionClass && rule.sensitive));
   try {
-    const rule = managedApprovalRule(rules.organisation, approvalRuleForAction(rules.approvals, actionClass), toolName, actionClass);
+    const rule = managedApprovalRule(rules.organisation, approvalRuleForCall(rules.approvals, { toolName: ofChat ? toolName : "", actionClass }), toolName, actionClass);
     return needsOne ? { ...rule, requiredApprovals: Math.max(1, rule.requiredApprovals) } : rule;
   } catch { return null; } // the organisation's own rules cannot be checked
 }
@@ -154,22 +159,27 @@ export function workingRulesMissing(rules: RulesInForce): ReturnType<typeof miss
     : missingWorkingRules({ policy: rules.governor().policy, tools: rules.tools, toolsDigest: rules.toolsDigest, approvals: rules.approvals, firewall: rules.firewall === "open" });
 }
 
-export function kindOutcomes(rules: RulesInForce, classes: readonly ActionClass[] = ACTION_CLASSES): KindOutcome[] {
+/** What happens to each kind. With `only` it is about calls of this one tool in a chat, for which the own yes may be enough. */
+export function kindOutcomes(rules: RulesInForce, classes: readonly ActionClass[] = ACTION_CLASSES, only?: string): KindOutcome[] {
   const switched = new Set(workingRulesMissing(rules)?.kinds ?? []), left = agentNumbers(rules.workspace, rules.agentId, rules.own);
+  const ownYesFor = (tool: string): boolean => { const kind = OWN_YES_TOOLS.get(tool); return kind !== undefined && rules.approvals?.approvalPolicy.actionClasses[kind]?.ownYesFor?.includes(tool) === true
+    && rules.tools?.tools.allowedTools.find(({ name }) => name === tool)?.context?.kind !== "mcp" && (tool !== "bash" || commandsFenced(rules.workspace, rules.tools)); };
+  const alone = only !== undefined && ownYesFor(only);
   const outOfReach = (tool: string): string | null => toolRefusal(rules.own, rules.workspace, tool);
   return actionPolicyOutcomes(rules.workspace, rules.agentId, classes, { state: rules.policyState, inputs: rules.governor }).map((row) => {
     const { actionClass } = row;
-    const offered = (rules.tools?.tools.allowedTools ?? []).filter((tool) => tool.actionClass === actionClass
+    const offered = (rules.tools?.tools.allowedTools ?? []).filter((tool) => tool.actionClass === actionClass && (only === undefined || tool.name === only)
       && managedFloorDenial(rules.organisation, { name: tool.name, definition: tool, declaredClass: actionClass, requestedMode: "SIMULATE" }) === undefined).map((tool) => tool.name);
     const tools = offered.filter((tool) => outOfReach(tool) === null);
     const asks = row.outcome === "runs" && (managedApprovalRequirement(rules.organisation, tools[0] ?? "", null, actionClass) ?? questionOf(rules.own, actionClass)) !== null;
     const spent = row.afterYes === "runs" ? noneLeft(rules, actionClass, left) : null, beyond = tools.length === 0 && offered[0] !== undefined ? outOfReach(offered[0]) : null;
     const never = organisationRefuses(rules, actionClass) || refusalOf(rules.own, actionClass) !== null || beyond !== null || spent !== null;
     const outcome = never ? "blocked" : asks ? "asks a person" : row.outcome;
-    const rule = questionRule(rules, actionClass, tools[0] ?? "");
-    const here = rule === null || rules.people === null ? null : rules.people.filter(({ roles }) => roles.some((role) => rule.rolesAllowed.includes(role))).length;
+    const rule = questionRule(rules, actionClass, tools[0] ?? "", alone);
+    const here = rule === null ? null : peopleWho(rules, rule);
     const { afterYes, sentence } = verdict(rules, { ...row, outcome }, rule, here, switched.has(actionClass), { beyond, spent });
-    const note = rules.tools !== null && offered.length === 0 ? " No tool of this kind is switched on here." : afterYes === "refused" ? "" : folderNote(rules.own, tools);
+    const note = rules.tools !== null && offered.length === 0 ? " No tool of this kind is switched on here." : afterYes === "refused" ? "" : `${folderNote(rules.own, tools)}${only !== undefined ? "" : actionClass === "WRITE_HIGH" && ownYesFor("bash") ? " To run a command in a chat, one yes is enough, also from the person who asked."
+      : actionClass === "NETWORK_EXTERNAL" && ownYesFor("web_fetch") ? " To open a web page in a chat, one yes is enough, also from the person who asked." : ""}`;
     return { actionClass, outcome, reasons: never ? [sentence] : row.reasons, afterYes, peopleNeeded: rule?.requiredApprovals ?? null, peopleHere: here, tools,
       sentence: `${sentence}${note}` };
   });

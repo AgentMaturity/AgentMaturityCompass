@@ -143,7 +143,7 @@ Guardrails are wrapped in markers:
 <!-- AMC-GUARDRAILS-END -->
 ```
 
-Re-running `--apply` replaces only the content between markers. Everything else in your config file is preserved.
+Re-running `--apply` replaces only the content between markers. Everything else in your config file is preserved. When one of the two markers is missing, AMC changes nothing and names the file and the missing marker.
 
 ## Output Formats
 

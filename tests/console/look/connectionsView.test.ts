@@ -1,6 +1,9 @@
 import { existsSync } from "node:fs";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { view } from "../../../src/console/assets/connections/view.js";
+import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
+import { useChoices } from "../../../src/console/assets/choices.js";
+import { askAtOpen } from "../../../src/console/assets/connections/aiMore.js";
 import { acts } from "../../../src/console/assets/connections/actions.js";
 
 const first = { me: { roles: ["OWNER"] }, can: { providers: [] }, keys: { store: "open", companies: [] },
@@ -175,7 +178,7 @@ test("the board distinguishes incomplete history, a changed program and the last
     status:{...full.status,status:{channels:full.status.status.channels.map(c=>({...c,lastDeliveredTs:now}))}}};
   const page = verify(state);
   for (const line of ["Changed since review","Last message 14:03"]) expect(page).toContain(line);
-  expect(page).not.toContain("Passes for programs");
+  expect(page).not.toContain("Passes for agents");
   expect(verify({...state,pro:true})).toMatch(/AMC cannot list every older pass\.[\s\S]*Taken back/);
   expect(verify({...state,view:"messages",status:null,statusError:"DELIVERY_STATUS_UNAVAILABLE"})).toContain("AMC could not check message delivery");
 });
@@ -244,7 +247,7 @@ test("the two template paths and an empty month do not inflate the board", () =>
     passes:{leases:[],complete:true},mcp:{servers:[],problems:[]}};
   const page = verify(state);
   expect(page).toContain("Connect your first AI.");
-  expect(page).not.toMatch(/workspace\/output|Passes for programs|Saved tool programs/);
+  expect(page).not.toMatch(/workspace\/output|Passes for agents|Saved tool programs/);
   expect(page).toContain("Nothing asked yet this month.");
   expect(page.match(/class="next"/g)).toHaveLength(31);
   expect(verify({...state,pro:true})).toMatch(/Folders AMC prepared[\s\S]*workspace\/output/);
@@ -252,11 +255,11 @@ test("the two template paths and an empty month do not inflate the board", () =>
   expect(verify(full)).not.toMatch(/No verified event|No qualified/);
 });
 
-test("Teams starts with four switches and exposes twelve more, including on saved channels", () => {
+test("Teams starts with four switches and exposes thirteen more, including on saved channels", () => {
   const page = verify({...full,view:"messages"});
   expect(page).toContain("Where do I get this address?");
   expect(page.match(/name="events"[^>]* checked/g)).toHaveLength(4);
-  expect(page.match(/name="events"/g)).toHaveLength(16);
+  expect(page.match(/name="events"/g)).toHaveLength(17);
   expect(page.match(/<summary>More<\/summary>/g)).toHaveLength(2);
   expect(page.indexOf("teams-address")).toBeLessThan(page.indexOf("event-PROJECT_WAITING"));
 });
@@ -271,4 +274,33 @@ test("local helpers show discovery state and offer only an available chat alongs
     expect(page.includes("Ask Codex")).toBe(enabled);
     expect(page.includes("./chat?ai=codex")).toBe(enabled);
   }
+});
+
+test("what is left: a button where the company tells it, a sentence and its page where it does not, never a guess", () => {
+  const at = (id: string, more: object = {}) => verify({ ...first, view: "one", open: "key:" + id, now: Date.now(), ...more,
+    keys: { store: "open", companies: AI_COMPANIES.filter((company) => company.id === id).map((company) => ({ ...company, saved: true, from: "file" })) } });
+  expect(at("openrouter")).toMatch(/What is left\?[\s\S]*href="https:\/\/openrouter\.ai\/settings\/credits"/);
+  expect(at("anthropic")).toContain("Anthropic does not tell AMC what is left. Its own page shows it.");
+  expect(at("anthropic")).not.toContain("What is left?");
+  const left = { id: "key:openrouter", words: "The limit of this key leaves $7.50 of $10.00.", askedAt: new Date().toISOString() };
+  expect(at("openrouter", { left })).toMatch(/leaves \$7\.50 of \$10\.00\.[\s\S]*Ask again/);
+  // The answer about one AI is never shown beside another one.
+  expect(at("deepseek", { left })).not.toContain("$7.50");
+});
+
+test("the page asks by itself only when the person chose so, and once", async () => {
+  const asked: string[] = [], state = { open: "key:deepseek", keys: { companies: AI_COMPANIES.map((company) => ({ ...company, saved: true })) } };
+  const run = (values: object, open = state.open) => {
+    useChoices(values);
+    const api = { me: {}, state: { ...state, checked: 1, open, leftAsked: false }, set: (patch: object) => { Object.assign(api.state, patch); }, draw: () => undefined };
+    askAtOpen(api, async (id: string) => { asked.push(id); });
+    askAtOpen(api, async (id: string) => { asked.push(id); });
+  };
+  vi.stubGlobal("document", { documentElement: { dataset: {} } });
+  run({ "ai.show-left": false });
+  expect(asked).toEqual([]);
+  run({ "ai.show-left": true });
+  run({ "ai.show-left": true }, "key:anthropic");
+  expect(asked).toEqual(["key:deepseek"]);
+  vi.unstubAllGlobals();
 });

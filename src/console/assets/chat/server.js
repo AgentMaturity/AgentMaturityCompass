@@ -2,7 +2,7 @@
 import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { owner } from "../self/facts.js";
 import { askRecord } from "../evidence/ask.js";
-import { PLAN } from "./ais.js";
+import { PLAN, useNames } from "./ais.js";
 import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
@@ -20,6 +20,7 @@ export async function options() {
   checkSession(data);
   if (data.agentId && data.agentId !== agent()) throw new Error("AMC returned setup for another agent.");
   proof = data.nativeCsrfToken;
+  useNames(data.start?.ais);
   const me = getCurrentUser();
   return { ...data, owner: owner(me) && !me.isAdmin };
 }
@@ -74,7 +75,31 @@ export async function discover(me) {
 export async function allChats(me, archived = false) {
   const [native, programs] = await Promise.all([chats(archived), agent() === "default" && eligible(me)
     ? apiNativeRequest(PROGRAMS, { signal: AbortSignal.timeout(10000) }).catch(error => ({ error })) : { tasks: [] }]);
-  return { tasks: [...native, ...(programs.tasks ?? []).map(local)], error: programs.error };
+  return { tasks: [...native, ...(programs.tasks ?? []).map(local), ...ofTerminal], error: programs.error };
+}
+
+/* ---- chats that were begun in the terminal. This page reads them. To go on, AMC copies one into a new chat ---- */
+const TERMINAL = "/api/v1/chats/terminal";
+/** The number of a terminal chat is the number of its session. A chat of the browser has a longer one. */
+const isOfTerminal = id => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+let ofTerminal = []; // as the page saw them last: AMC reads the whole record for this list, so the page asks once
+/** `terminal` says how it stands there: open, busy, stopped or closed. */
+const terminalTask = ({ number, name, ai, at, messages, state }) => ({ taskId: number, terminal: state, title: name, provider: ai?.provider ?? "",
+  model: ai?.model ?? null, state: "terminal", revision: messages, updatedAt: at, tools: "none", history: { status: "authenticated" }, agentId: agent() });
+export async function terminalChats() {
+  const { chats: rows, notes } = await apiNativeRequest(`${TERMINAL}?${AGENT}`);
+  ofTerminal = rows.map(terminalTask);
+  return { tasks: ofTerminal, notes };
+}
+async function readTerminal(id) {
+  const { chat, events, droppedEvents } = await apiNativeRequest(`${TERMINAL}/${id}?${AGENT}`), task = { ...terminalTask(chat), droppedEvents };
+  ofTerminal = ofTerminal.map(one => one.taskId === id ? task : one);
+  return { task, events };
+}
+export async function goOnHere(id, clientRequestId) {
+  const task = await change(`${TERMINAL}/${id}/go-on?${AGENT}`, { clientRequestId });
+  if (task.state !== "failed") ofTerminal = ofTerminal.filter(one => one.taskId !== id);
+  return task;
 }
 
 // No automatic second attempt, even for an expired proof.
@@ -93,6 +118,17 @@ const belongs = task => task?.agentId === agent() && /^[a-zA-Z0-9_-]{8,128}$/.te
   && (!task.userId || task.userId === getCurrentUser()?.userId);
 export const chats = async (archived = false) =>
   (await apiNativeRequest(`${CHATS}?${AGENT}${archived ? "&includeArchived=true" : ""}`)).tasks.filter(belongs);
+
+/** How the person sorts the list (marks.js). */
+export const chatMarks = () => apiNativeRequest(`/api/v1/chats/marks?${AGENT}`, { signal: AbortSignal.timeout(10000) });
+/** Finds words in what was said (finder.js). They go in the body, so that they stand in no address. */
+export const searchSaid = (words, after) => change(`/api/v1/chats/search?${AGENT}`, { words, after });
+export const keepMarks = (changes) => change("/api/v1/chats/marks", { chats: changes });
+/** All of a result of which the chat holds the beginning and the end: { text, bytes }. */
+export const wholeResult = (id, locator) => apiNativeRequest(`${CHATS}/${id}/output?${AGENT}&locator=${encodeURIComponent(locator)}`, { signal: AbortSignal.timeout(30000) });
+
+/** The names of the files that a message can name. The whole list at once: a search at each letter would walk through the folder again. */
+export const fileNames = () => apiNativeRequest(`${CHATS}/files?${AGENT}`, { signal: AbortSignal.timeout(20000) });
 
 export const nextAi = id => apiNativeRequest(`${CHATS}/${id}/next?${AGENT}`, { signal: AbortSignal.timeout(15000) });
 
@@ -131,6 +167,7 @@ export async function read(id, tries = 0, have = null) {
       const chat = await apiNativeRequest(programPath(id) + "?cursor=0", { signal: AbortSignal.timeout(15000) });
       return { ...chat, task: local(chat.task) };
     }
+    if (isOfTerminal(id)) return await readTerminal(id);
     if (!/^[a-zA-Z0-9_-]{8,128}$/.test(id)) throw Object.assign(new Error("Unknown chat."), { status: 404 });
     const chat = await apiNativeRequest(`${CHATS}/${id}?${AGENT}&cursor=0`, { signal: AbortSignal.timeout(15000) });
     if (chat.task.history?.status === "unavailable") {
@@ -152,18 +189,31 @@ export async function read(id, tries = 0, have = null) {
 }
 
 export const begin = (body) => change(CHATS, { ...body, agentId: agent() });
-/** turn, cancel, release, resume, verify, archive, fork, forget: all of them name the state that the page has seen. */
+/** turn, cancel, release, resume, verify, archive, fork: all of them name the state that the page has seen. */
 export const act = (task, name, more) => change(`${CHATS}/${task.taskId}/${name}?${AGENT}`, { expectedRevision: task.revision, ...more });
 export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title?${AGENT}`, { title });
-export const rows = async (id) => (await apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}`)).events;
+/** The rows of the record of a chat, and what the whole chat cost: { events, cost }. answer: the end of one answer. Then
+ *  `thoughts` says what the AI was thinking before it: { text, cut, gone }. */
+export const rows = (id, answer) => apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}${answer ? `&answer=${answer}` : ""}`);
 export const liveAddress = (id) => withBase(id.startsWith("program:") ? programPath(id) + "/live" : `${CHATS}/${id}/live?${AGENT}`);
 
 /* What AMC learns next. These two are the only places that know whether it is there. */
 
 /** Names for chats, and copying the words of a chat to another AI: a chat with a name is the sign that AMC does both. */
-export const canMove = (task) => typeof task?.title === "string";
-/** Deleting the words of a chat. AMC has to say so in its options. Until then a chat can only leave the list. */
-export const canForget = (can) => can.forget === true;
+export const canMove = (task) => typeof task?.title === "string" && !task.terminal;
+/** Deleting the words of a chat. Only an account on this computer can do it, the one that also keeps the order of the list. */
+export const canForget = (sorted) => sorted?.here !== true;
+/** What the person has to know first, or a refusal. Nothing changes yet. */
+export const askDeletion = (id) => apiNativeRequest(`/api/v1/chats/${id}/delete-words?${AGENT}`);
+export const deleteWords = (id) => change(`/api/v1/chats/${id}/delete-words?${AGENT}`, { confirmed: true });
+
+/** The whole chat with every word, as `amc session export` writes it: { text, fingerprint, cut, missing }. */
+export const chatFile = (id, as) => apiNativeRequest(`/api/v1/chats/${id}/page?${AGENT}&as=${as}`);
+/** The signed record without the words. The check takes it only in exactly this form. */
+export async function signedRecord(session) {
+  const record = await apiGet(`/api/v1/evidence/sessions/${encodeURIComponent(session)}/export?format=json`);
+  return { text: JSON.stringify(record, null, 2), fingerprint: record.monitorKeyFingerprint };
+}
 
 /* ---- keys of AI companies, a ChatGPT plan, and the AIs on this computer ---- */
 
@@ -200,7 +250,16 @@ export const used = (id, turn) => maybe("about", async () => {
   return turns.find((one) => one.turn === turn)?.lines ?? [];
 }, []);
 /** Tells AMC which button was pressed. It can answer with one question. A press is never worth an error message. */
+/** The questions that this person keeps. They can hold private words, so they never go into the storage of this browser. */
+const QUESTIONS = "start.questions";
+export const keptQuestions = async () => (await apiNativeRequest("/api/v1/settings")).settings.find(({ id }) => id === QUESTIONS)?.value ?? [];
+export const keepQuestions = (list) => change("/api/v1/settings", { values: { [QUESTIONS]: list.length > 0 ? list : null } }, "PATCH");
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);
+/** The AIs of the person, first one first. `was`: the order that this page has read. */
+export const saveOrder = (was, is) => change(ABOUT, { order: { was, is } }, "PATCH");
+/** Which of two answers the person took, for "Which AI works best for me?" on Connections. */
+export const tookAnswer = (took, left) => change(`${ABOUT}/ais`, { took, left });
+export const myAis = () => apiNativeRequest(`${ABOUT}/ais`);
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
 export const skills = async () => !owner(getCurrentUser()) ? [] : maybe("skills", async () =>

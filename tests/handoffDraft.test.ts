@@ -16,7 +16,7 @@ vi.mock("../src/dataflow/processorRegistry.js", async (importOriginal) => {
 
 import { registerAgentCommands, type AgentLoopCliIo } from "../src/cli-agent-commands.js";
 import { SUMMARY_SECTIONS } from "../src/agent/compaction/summaryPrompt.js";
-import { handoffDraftPrompt, writeHandoffDraft } from "../src/session/handoffDraft.js";
+import { handoffDraftPrompt, handoffDraftRun, writeHandoffDraft } from "../src/session/handoffDraft.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -81,6 +81,14 @@ describe("the draft file (HL-22)", () => {
     expect(readFileSync(written.path, "utf8")).toBe("## Goal\nFinish the parser.\n\n## Next step\nWrite the empty-input test.\n");
     expect(lines).toEqual(["A model turn will run on route stub/m1 in a new fork session of abc-123; the fork session is kept."]);
     expect(calls[0]).toContain("--fork-from");
+    expect(calls[0]).not.toContain("--fork-words");
+  });
+
+  it("copies only the words when asked, and gives what has to stay to the AI and not to the command line", () => {
+    const { args, input } = handoffDraftRun("abc-123", route, { words: true, keep: "the numbers" });
+    expect(args).toEqual(expect.arrayContaining(["--fork-from", "abc-123", "--fork-words"]));
+    expect(args.join(" ")).not.toContain("numbers");
+    expect(input).toContain("the person wants this to stay in the note: the numbers");
   });
 
   it("is redacted and 0600; --force writes a new file renamed over the old one, 0600 even over a 0644 file", () => {

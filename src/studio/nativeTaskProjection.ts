@@ -30,6 +30,7 @@ import { opendirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
+import { costsOf, thinkingRows, thoughtsOf } from "./chatReads.js";
 
 /** Bound the existing signed inbox reader before it loads request files. */
 function assertInboxBound(workspace: string, agentId: string): void {
@@ -157,11 +158,16 @@ const timelineTypes = new Set(["session/open", "turn/start", "request/header", "
   "tool/reconciled", "turn/end", "turn/seal", "session/close"]);
 
 /** Display only. A missing journal entry cannot establish that a write did not happen. Inspect the whole
- * authenticated session before clipping the display, including when a second reconciliation returned nothing. */
-export function readNativeTimeline(workspace: string, sessionId: string, agentId: string) {
+ * authenticated session before clipping the display, including when a second reconciliation returned nothing.
+ * `answer`: the hash of a turn/end, to read what the AI was thinking before it. null when it is not in this chat. */
+export function readNativeTimeline(workspace: string, sessionId: string, agentId: string, answer?: string) {
   const history = authenticatedHistory(workspace, sessionId, agentId);
   const events = [];
   const pending = new Set<string>();
+  // From all rows, before the list below is cut. A price is an extra: without it the check of the effects still has to work.
+  let costs: ReturnType<typeof costsOf> | undefined;
+  try { costs = costsOf(history.events, sessionId); } catch { /* no price is shown */ }
+  const thinking = thinkingRows(history.events), asked = answer === undefined ? undefined : thinking.get(answer);
   for (const [index, row] of history.events.entries()) {
     if (!timelineTypes.has(row.event_type)) continue;
     const type = row.event_type;
@@ -177,10 +183,12 @@ export function readNativeTimeline(workspace: string, sessionId: string, agentId
         pending.delete(id);
       } else pending.add(id);
     }
-    events.push({ index, type, ts: row.ts, eventHash: row.event_hash });
+    const cost = costs?.answers.get(row.id);
+    events.push({ index, type, ts: row.ts, eventHash: row.event_hash, ...(cost && { cost }), ...(thinking.get(row.event_hash)?.length && { thinking: true }) });
   }
   return { eventCount: history.events.length, headEventHash: history.headEventHash,
-    events: events.slice(-256), truncated: events.length > 256, review: pending.size ? "check-effects" : "none-flagged" };
+    events: events.slice(-256), truncated: events.length > 256, review: pending.size ? "check-effects" : "none-flagged",
+    ...(costs && { cost: costs.chat }), ...(answer !== undefined && { thoughts: asked ? thoughtsOf(workspace, asked) : null }) };
 }
 
 /** `last` is what this function gave at the look before, for the same chat. Every row is read and checked at each look. When none of them changed, the view of the last look is still right.

@@ -1,13 +1,17 @@
 import { stamp } from "../home/facts.js";
 import { html } from "../look/html.js";
+import { ico } from "../look/icons.js";
+import { line } from "../look/kit.js";
 import { completionWords, queueActive, queueWords, taskRouteSteps, taskStateLabel, waitingForPin, usageFacts } from "../nativeTasksView.js";
 import { evidence } from "../run/trials.js";
 import { setupProblem, withWork } from "./setup.js";
 import { writing } from "./live.js";
-import { act, chats, options, read } from "./server.js";
-import { leave, learnMore, openChat, put } from "./flow.js";
-import { newNumber } from "./ask.js";
+import { act, options, read } from "./server.js";
+import { leave, learnMore, put } from "./flow.js";
 import { requests } from "./requests.js";
+import { changedFiles } from "./workFacts.js";
+import { changesLink, filesLink } from "./workView.js";
+import { cannotFork, forkWhole } from "./whole.js";
 
 const date = n => Number.isFinite(n) ? new Date(n).toLocaleString("en-GB") : "Unknown";
 const verification = {
@@ -124,31 +128,35 @@ export function controls(view) {
   const list = [];
   if (checked && ["idle", "released", "closed", "failed"].includes(t.state))
     list.push(["verify", t.state === "idle" ? "Close and verify" : "Verify evidence"]);
-  if (checked && t.state === "closed" && !t.archived) list.push(["archive", "Put away"]);
+  if (checked && t.state === "closed" && !t.archived) list.push(["archive", "Close for good"]);
   if (t.canResume && !setupProblem({ ...view, changing: false, resuming: true })) list.push(["resume", t.recovery?.state === "interrupted" ? "Recover interrupted chat" : "Go on after a break"]);
   if (t.pendingLeaseRetirement && !t.sessionId) list.push(["retire", "End temporary permission"]);
-  else if (!t.queue && t.sessionId && ["idle", "failed"].includes(t.state)) list.push(["release", "Put aside for later"]);
+  else if (!t.queue && t.sessionId && ["idle", "failed"].includes(t.state)) list.push(["release", "Pause this chat"]);
   if (!t.queue && checked && !t.archived && !t.continuedBy && !setupProblem({ ...view, chat: null,
     folder: t.tools === "workspace" ? t.toolsDigest : null, settings: { validation: t.validationSelection } }))
     list.push(["fork", "New chat from here"]);
   return list;
 }
 
-export const recordMenu = view => html`${controls(view).map(([name, label]) =>
-  html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${label}</button>`)}
-  <button data-act="history-list" type="button">${view.archived ? "Show current chats" : "Show archived chats"}</button>
+const ICONS = { verify: "evidence", archive: "close", resume: "retry", retire: "key", release: "stopped", fork: "copy" };
+export const recordMenu = view => html`${view.task.tools === "workspace" && view.turns.some(turn => changedFiles(turn.steps)) && html`${
+  line("file", "What changed", { to: changesLink(view.task), text: "In the files of this folder" })}${
+  line("retry", "Put my files back", { to: changesLink(view.task, null, true), text: "To the state before this chat" })}`}${
+  view.task.tools === "workspace" && line("folder", "Files of this folder", { to: filesLink(view.task), text: "Look, read and ask about one" })}${controls(view).map(([name, label]) =>
+  html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${ico(ICONS[name])}<span><strong>${label}</strong></span></button>`)}
+  ${view.archived ? line("back", "Back to your chats", { act: "history-list" }) : line("folder", "Open “Put away”", { act: "history-list" })}
   ${view.task.resumeBlockedReason && html`<p>${view.task.resumeBlockedReason}</p>`}`;
 
 const warning = {
   verify: "This can end the chat. AMC checks the record. It cannot check whether the answer is correct.",
-  archive: "This removes the chat from the list. Its signed record stays available under Show archived chats.",
+  archive: "Nobody can write in this chat again. It leaves the list, and you can still read it and its signed record under “Put away”.",
   retire: "This ends the temporary permission. You cannot use it again.",
-  fork: "The new chat keeps these permissions and checks. Only a link to this chat goes along. The words and files stay here."
+  fork: "The new chat takes all of this one along: its words and its steps. The permissions and checks stay the same. This chat stays as it is."
 };
 
 export function confirmControl(name, _, api) {
   const task = api.state.chat.task, item = controls({ ...api.state, task }).find(([key]) => key === name);
-  if (!item) return;
+  if (!item || name === "fork" && cannotFork(api)) return;
   api.set({ controlFor: task });
   if (!warning[name]) return control(name, _, api);
   api.ask(item[1], warning[name], html`<button type="button" class="btn" data-act="confirmed" data-val="${name}">${item[1]}</button>`);
@@ -157,16 +165,13 @@ export function confirmControl(name, _, api) {
 async function control(name, _, api) {
   const { chat, controlFor } = api.state, task = chat?.task;
   if (!task || task !== controlFor || !controls({ ...api.state, task, busy: writing(task) }).some(([key]) => key === name)) return;
+  if (name === "fork") return forkWhole(api);
   api.shut();
   api.draw({ changing: true, controlFor: null });
   try {
-    const response = name === "retire" ? await act(task, "release", { intent: "end-permission" })
-      : await act(task, name, name === "fork" ? { clientRequestId: newNumber() } : {});
+    if (name === "retire") await act(task, "release", { intent: "end-permission" });
+    else await act(task, name, {});
     if (api.state.chat !== chat) return;
-    if (name === "fork") {
-      api.set({ changing: false });
-      return await openChat(api, response.taskId);
-    }
     await recheck("", null, api);
   } catch (err) {
     if (api.state.chat === chat) api.draw({ stale: true, notice: `${err.message} Refresh status before trying again.` });
@@ -209,15 +214,6 @@ export const recordActs = {
     }
   },
   control: confirmControl, confirmed: control, recheck,
-  async "history-list"(_, __, api) {
-    api.shut();
-    const archived = !api.state.archived;
-    const token = {};
-    api.set({ readingList: token });
-    const list = await chats(archived);
-    if (api.state.readingList !== token || api.state.signedOut) return;
-    api.draw({ archived, chats: [...list, ...api.state.chats.filter(t => t.helperId)].sort((a,b) => b.updatedAt - a.updatedAt) });
-  },
   latest() {
     const area = document.querySelector(".c-scroll");
     if (area) area.scrollTop = area.scrollHeight;

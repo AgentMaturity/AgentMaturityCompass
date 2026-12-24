@@ -8,11 +8,15 @@ import * as policyPacks from "../policyPacks/packCli.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fleetSelection, reportComparison, reportSelection } from '../compliance/reportSelection.js';
 import { readReportText, validReportPath } from './complianceFiles.js';
+import { handleAiRulesRoute } from './aiRulesRouter.js';
 import { handleKeptSettingsRoute } from './keptSettingsRouter.js';
 import { handleRulesRoute } from './rulesRouter.js';
+import type { SigningRequest } from '../studio/studioPassword.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
 import { z } from 'zod';
-import { bodyJson, bodyJsonSchema, bodyWithoutQuery, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
+import { bodyJson, bodyJsonSchema, bodyWithoutQuery, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam, startingErrorStatus } from './apiHelpers.js';
+import { StartingFileKeptError } from '../utils/readWholeFile.js';
+import { DebtExpiryError, readDebtExpiry } from '../governor/policyDebt.js';
 import { verifyTrustConfigSignature } from '../trust/trustConfig.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
 import { KeyRevokedError } from '../keys/keyRevocations.js';
@@ -116,7 +120,8 @@ export async function handleComplianceRoute(
   res: ServerResponse,
   workspace = process.cwd(),
   revalidateAuthority?: () => boolean,
-  browserOwnerId?: string
+  browserOwnerId?: string,
+  signing?: SigningRequest
 ): Promise<boolean> {
   // ── Compliance routes (/api/v1/compliance/*) ───────────────────
   if (pathname.startsWith('/api/v1/compliance')) {
@@ -129,7 +134,7 @@ export async function handleComplianceRoute(
         const out = initComplianceMapsCli(workspace);
         apiSuccess(res, { path: out.path, sigPath: out.sigPath }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Compliance init failed');
+        apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Compliance init failed');
       }
       return true;
     }
@@ -256,6 +261,7 @@ export async function handleComplianceRoute(
   // ── Policy routes (/api/v1/policy/*) ───────────────────────────
   if (pathname.startsWith('/api/v1/policy')) {
     if (pathname === '/api/v1/policy/settings' && (method === 'GET' || method === 'POST')) return handleKeptSettingsRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId);
+    if (pathname === '/api/v1/policy/ai-rules' || pathname === '/api/v1/policy/ai-rules/earlier' || pathname === '/api/v1/policy/ai-rules/try' || pathname === '/api/v1/policy/ai-rules/sentences' || pathname === '/api/v1/policy/ai-rules/bring') return handleAiRulesRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId, signing);
     if (pathname === '/api/v1/policy/working-rules' || pathname === '/api/v1/policy/agent-rules') return handleRulesRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId);
     if (pathname === '/api/v1/policy/action/evidence-logic' && method === 'GET') {
       try {
@@ -373,7 +379,7 @@ export async function handleComplianceRoute(
         const created = initActionPolicy(workspace);
         apiSuccess(res, { policyPath: created.policyPath, signaturePath: created.signaturePath }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Action policy init failed');
+        apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Action policy init failed');
       }
       return true;
     }
@@ -526,7 +532,7 @@ export async function handleComplianceRoute(
         if (res.headersSent) return true;
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) { apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': policy-pack signing refused'); return true; }
         if (err instanceof KeyRevokedError) { apiError(res, 409, 'KEY_REVOKED: policy-pack signing key was revoked'); return true; }
-        apiError(res, 500, 'Policy pack apply failed');
+        apiRequestError(res, err, 'Policy pack apply failed', 500);
       }
       return true;
     }
@@ -536,32 +542,17 @@ export async function handleComplianceRoute(
       try {
         const body = await bodyJson<{
           agentId?: string; requirement: string; justification: string;
-          expires: string; createdBy?: string;
+          expires: unknown; createdBy?: string;
         }>(req);
         if (!body.requirement || !body.justification || !body.expires) {
           apiError(res, 400, 'requirement, justification, and expires required'); return true;
         }
         const debt = await import('../governor/policyCanary.js');
-        const agentId = body.agentId ?? 'default';
-        let expiresTs: number;
-        if (/^\d+$/.test(body.expires)) {
-          expiresTs = parseInt(body.expires, 10);
-        } else {
-          const match = body.expires.match(/^(\d+)([dhm])$/);
-          if (match) {
-            const val = parseInt(match[1]!, 10);
-            const unit = match[2];
-            const ms = unit === 'd' ? val * 86400000 : unit === 'h' ? val * 3600000 : val * 60000;
-            expiresTs = Date.now() + ms;
-          } else {
-            expiresTs = Date.now() + 86400000;
-          }
-        }
         const input = {
-          agentId,
+          agentId: body.agentId ?? 'default',
           waivedRequirement: body.requirement,
           justification: body.justification,
-          expiresTs,
+          expiresTs: readDebtExpiry(body.expires),
           createdBy: body.createdBy ?? 'operator',
         };
         const beforePublish = () => {
@@ -577,10 +568,11 @@ export async function handleComplianceRoute(
         apiSuccess(res, { debtId: entry.debtId }, 201);
       } catch (err) {
         if (res.headersSent) return true;
+        if (err instanceof DebtExpiryError) { apiError(res, 400, err.message); return true; }
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) { apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': policy debt signing refused'); return true; }
         if (err instanceof KeyRevokedError) { apiError(res, 409, 'KEY_REVOKED: policy debt signing key was revoked'); return true; }
         if (isVaultLockedError(err)) { apiError(res, 423, 'VAULT_LOCKED: unlock the vault to sign policy debt'); return true; }
-        apiError(res, 500, 'Policy debt registration failed');
+        apiRequestError(res, err, 'Policy debt registration failed', 500);
       }
       return true;
     }
@@ -591,8 +583,8 @@ export async function handleComplianceRoute(
         const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
         const includeExpired = queryParam(req.url ?? '', 'all') === 'true';
         const { getActivePolicyDebt, getExpiredPolicyDebt } = await import('../governor/policyCanary.js');
-        const active = getActivePolicyDebt(agentId);
-        const expired = includeExpired ? getExpiredPolicyDebt(agentId) : [];
+        const active = getActivePolicyDebt(agentId, workspace);
+        const expired = includeExpired ? getExpiredPolicyDebt(agentId, workspace) : [];
         apiSuccess(res, { active, expired, activeCount: active.length, expiredCount: expired.length });
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Policy debt list failed');
@@ -619,6 +611,7 @@ export async function handleComplianceRoute(
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) {
           apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': ops policy signing refused'); return true;
         }
+        if (err instanceof StartingFileKeptError) { apiError(res, 409, err.message); return true; }
         apiError(res, 500, 'Ops policy init failed; inspect the policy pair before retrying');
       }
       return true;

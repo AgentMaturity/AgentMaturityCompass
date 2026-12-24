@@ -56,7 +56,7 @@ import { readerTrustFor } from "../claims/evidenceProvenance.js";
 import { extractAuditType, buildAuditCountMap, countAuditFromMap, includeRunFindings } from "./auditCounts.js";
 import { deriveDeterministicAudits, persistAuditFindings, type AuditFinding } from "./audits.js";
 import { loadTargetProfile, promptMaturityLevel, verifyTargetProfileSignature } from "../targets/targetProfile.js";
-import { loadAMCConfig } from "../workspace.js";
+import { loadAMCConfig } from "../workspace.js"; import { loadRunConfig } from "../config/folderSettings.js";
 import { pathExists } from "../utils/fs.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -552,7 +552,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const { levels: claimedLevels, humanPasted: claimsHumanPasted } = await getClaimedLevels({
       mode: claimMode,
       runtimeForHarness: input.runtimeForHarness,
-      config,
+      config: claimMode === "harness" ? loadRunConfig(workspace) : config,
       contextSummary,
       questions: activeQuestions
     });

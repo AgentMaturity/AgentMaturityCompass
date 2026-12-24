@@ -19,8 +19,8 @@ function chat(answers: readonly (string | null)[], over: Partial<ChatCommandView
   const log = (line: string): void => { lines.push(line); };
   return { lines, view: {
     workspace: "/work", agentId: "default", provider: "anthropic", model: null, tools: "none", sessionId: "chat-1", copyWaits: false, summary: null,
-    say: log, log, error: log, question: async () => left.shift() ?? null, amc: async () => ({ code: 0, stdout: "", truncated: false }), ...over
-  } };
+    say: log, log, error: log, question: async () => left.shift() ?? null, amc: async () => ({ code: 0, stdout: "", truncated: false, cancelRequested: false }), ...over
+  } as ChatCommandView };
 }
 
 describe("/bookmark", () => {

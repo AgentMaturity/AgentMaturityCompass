@@ -50,7 +50,7 @@ import { canonPath, initCanon } from "./canon/canonLoader.js";
 import { diagnosticBankPath, initDiagnosticBank } from "./diagnostic/bank/bankLoader.js";
 import { cgxPolicyPath, initCgxPolicy } from "./cgx/cgxStore.js";
 import { initValuePolicy, valuePolicyPath } from "./value/valueStore.js";
-import { initMechanicWorkspace } from "./mechanic/mechanicApi.js";
+import { initMissingMechanicFiles } from "./mechanic/mechanicApi.js";
 import { mechanicTargetsPath } from "./mechanic/targetsStore.js";
 import { benchPolicyPath, initBenchPolicy } from "./bench/benchPolicyStore.js";
 import { initPromptPolicy, promptPolicyPath } from "./prompt/promptPolicyStore.js";
@@ -59,6 +59,7 @@ import { auditPolicyPath, initAuditPolicy } from "./audit/auditPolicyStore.js";
 import { auditMapActivePath, auditMapBuiltinPath, initAuditMaps } from "./audit/auditMapStore.js";
 import { readFileSync } from "node:fs";
 import { signAmcConfig } from "./config/amcConfigSignature.js";
+import { keepFoundSettings, loadRunConfig } from "./config/folderSettings.js";
 import { saveSignedAmcConfig } from "./config/amcConfigSigning.js";
 import { withAmcConfigPublicationLock } from "./config/configPublicationLock.js";
 import { assertNoPendingKeyset } from "./keys/keyset.js";
@@ -290,6 +291,7 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
   ensureDir(paths.reportsDir);
   ensureDir(paths.bundlesDir);
 
+  if (isNew) keepFoundSettings(workspace); // before the first key: AMC signs only settings of its own here
   ensureSigningKeys(workspace);
 
   if (!pathExists(trustConfigPath(workspace))) {
@@ -384,11 +386,7 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
   }
 
   if (!pathExists(mechanicTargetsPath(workspace))) {
-    initMechanicWorkspace({
-      workspace,
-      scopeType: "WORKSPACE",
-      scopeId: "workspace"
-    });
+    initMissingMechanicFiles(workspace);
   }
 
   if (!pathExists(benchPolicyPath(workspace))) {
@@ -427,7 +425,7 @@ export function runDoctor(workspace = process.cwd()): {
   availableRuntimes: string[];
   gatewayConfigured: boolean;
 } {
-  const config = loadAMCConfig(workspace);
+  const config = loadRunConfig(workspace);
   const detections = detectAllRuntimes(config);
   const lines: string[] = [];
   const available: string[] = [];
@@ -461,7 +459,7 @@ export function runDoctor(workspace = process.cwd()): {
   } else if (fleetSig.signatureExists) {
     lines.push(`WARNING fleet config signature invalid: ${fleetSig.reason}`);
   } else {
-    lines.push("WARNING fleet config missing/unsigned. Run `amc fleet init`.");
+    lines.push(`WARNING fleet config missing/unsigned. Run \`amc ${pathExists(fleetSig.path) ? "fix-signatures" : "fleet init"}\`.`);
   }
 
   const activeAgent = getWorkspacePaths(workspace).agentId;

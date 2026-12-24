@@ -12,7 +12,8 @@ import { saveAgentRules } from "../src/governor/agentRulesSave.js";
 import { governorOutcomes } from "../src/governor/yesOutcomes.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
-import { missingWorkingRules, startingToolsConfig } from "../src/setup/startingRules.js";
+import { codingActionPolicy } from "../src/setup/starterProfiles.js";
+import { missingWorkingRules, starterToolsText, startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
 import { nativeCsrfTokenForSession, NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { defaultToolsConfig, toolsConfigSchema } from "../src/toolhub/toolsSchema.js";
@@ -83,20 +84,20 @@ describe("an owner switches the working rules on, and back", () => {
     expect(everything(join(dir, ".amc")), "looking writes nothing").toEqual(before);
     const off = "It does not run. No tool works here until an owner switches the working rules on.";
     expect(data!.kinds).toEqual([
-      { actionClass: "READ_ONLY", now: off, then: "It runs on its own.", tools: ["fs.read", "ls", "glob"] },
+      { actionClass: "READ_ONLY", now: off, then: "It runs on its own.", tools: ["fs.read", "ls", "glob", "grep"] },
       { actionClass: "WRITE_LOW", now: off, then: "It asks first. One person says yes, then it runs.", tools: ["fs.write", "fs.edit"] },
       { actionClass: "WRITE_HIGH", now: off, tools: [], then: "It asks first. Two people say yes, then it runs. A person who started the agent while signed in does not count."
         + " Too few people here may say yes, so it cannot run yet. Invite someone. No tool of this kind is switched on here." },
     ]);
-    expect([data!.added, data!.removed]).toEqual([[], ["apply_patch", "grep", "bash", "git.status", "git.commit", "git.push", "http.fetch", "process.spawn"]]);
+    expect([data!.added, data!.removed]).toEqual([[], ["apply_patch", "bash", "git.status", "git.commit", "git.push", "http.fetch", "process.spawn"]]);
     expect(data!.openRequestsThatEnd).toBe(0);
     expect(data!.words).toEqual([
-      `Reading (fs.read, ls, glob). Until now: ${off} From now on: It runs on its own.`,
+      `Reading (fs.read, ls, glob, grep). Until now: ${off} From now on: It runs on its own.`,
       `Saving or changing a file (fs.write, fs.edit). Until now: ${off} From now on: It asks first. One person says yes, then it runs.`,
       `Sending, deleting or running a command. Until now: ${off} From now on: ${data!.kinds[2]!.then}`,
       "Sending, deleting or running a command no longer needs a ticket from an owner.",
       "AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed."
-        + " No longer offered: apply_patch, grep, bash, git.status, git.commit, git.push, http.fetch, process.spawn.",
+        + " No longer offered: apply_patch, bash, git.status, git.commit, git.push, http.fetch, process.spawn.",
       "A chat that is open now may have to be started again, because the list of tools changes.",
     ]);
 
@@ -147,6 +148,53 @@ describe("an owner switches the working rules on, and back", () => {
     expect(after(written)).toEqual(startingToolsConfig());
     expect(after(`${written}# mine\n`), "one line more, and somebody wrote it").toBe(tools);
   });
+
+  it.each(readdirSync("tests/fixtures/coding-tool-lists"))("an untouched coding list keeps its shell and its sites and gets the search (%s)", (file) => {
+    const written = readFileSync(join("tests/fixtures/coding-tool-lists", file), "utf8"), tools = toolsConfigSchema.parse(YAML.parse(written));
+    const after = (text: string) => missingWorkingRules({ policy: codingActionPolicy(), tools, toolsDigest: sha256Hex(text), approvals: defaultApprovalPolicy(), firewall: true });
+    const { tools: next, kinds } = after(written)!, added = ["ls", "glob", "grep"];
+    expect(kinds).toEqual([]);
+    const kept = next.tools.allowedTools.filter(({ name }) => !added.includes(name)); // the file tools close more usual names of secret files
+    expect(kept).toEqual(tools.tools.allowedTools.map((tool) => ({ ...tool, ...(tool.name.startsWith("fs.") && { deny: { ...tool.deny, paths: expect.arrayContaining(tool.deny!.paths!) as unknown } }) })));
+    expect(next.tools.allowedTools.map(({ name }) => name)).toEqual(expect.arrayContaining(["bash", ...added]));
+    expect(after(`${written}# mine\n`), "one line more, and somebody wrote it").toBeNull();
+  });
+
+  it("a folder with yesterday's starting list is offered the search alone, in words that say what the AI may do", async () => {
+    const dir = earlier();
+    initActionPolicy(dir, withWorkingYes(defaultActionPolicy()));
+    writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    writeFileSync(join(dir, ".amc", TOOLS), readFileSync(join(DEFAULT_LISTS, "2026-12-23.yaml")));
+    toolsStore.signToolsConfig(dir);
+    const { data } = await press(dir, { set: "working" });
+    expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["grep"], []]);
+    expect(data!.words).toEqual(["AMC adds to the list of tools: grep. Nobody had changed the list.",
+      "The AI may then search the text of your files without a question. Files that usually hold keys stay closed.",
+      "A chat that is open now may have to be started again, because the list of tools changes."]);
+    await sign(dir, "working");
+    writeFileSync(join(dir, "plain.txt"), "a price\n");
+    // No question and no refusal. What it finds is in searchTools.test.ts: the search needs the built program.
+    const found = await agentCall({ workspace: dir, tool: "grep", args: { pattern: "price", path: "." }, voters: [OWNER_ONE] });
+    expect(found.asked).toEqual([]);
+    expect(found.content).toMatch(/grepWorker|plain\.txt/);
+    await sign(dir, "previous");
+    expect(bytes(dir, TOOLS)).toBe(readFileSync(join(DEFAULT_LISTS, "2026-12-23.yaml"), "utf8"));
+  }, 240_000);
+
+  it("a coding folder signs the search in, keeps its shell and the note at the top of its list, and can go back", async () => {
+    const dir = earlier(), before = readFileSync("tests/fixtures/coding-tool-lists/2026-12-23.yaml", "utf8");
+    initActionPolicy(dir, codingActionPolicy());
+    writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    writeFileSync(join(dir, ".amc", TOOLS), before);
+    toolsStore.signToolsConfig(dir);
+    const { data } = await press(dir, { set: "working" });
+    expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["ls", "glob", "grep"], []]);
+    await sign(dir, "working");
+    expect(bytes(dir, TOOLS), "what amc init --coding writes today").toBe(starterToolsText({ spillRead: true, search: true }));
+    expect(toolsStore.loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.find(({ name }) => name === "bash")?.nativeSandbox).toMatchObject({ kind: "os-native", writableDirectories: ["."] });
+    await sign(dir, "previous");
+    expect(bytes(dir, TOOLS)).toBe(before);
+  }, 240_000);
 
   it("where one person alone may approve everything, sending stays as it is", async () => {
     const dir = earlier(), rules = defaultApprovalPolicy(), one = { ...rules.approvalPolicy.actionClasses.WRITE_LOW! };

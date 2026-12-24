@@ -28,7 +28,7 @@ import { quoteSpans } from "./quoteMatch.js";
 import { judgeSessionMs, judgeSessionUsage, retrySpend, type JudgeUsage } from "./judgeUsage.js";
 
 const JUDGE_AGENT_ID = "eval-judge";
-const MAX_JUDGED_CHARS = 16_384;
+export const MAX_JUDGED_CHARS = 16_384;
 const JUDGE_TIMEOUT_MS = 120_000;
 const FENCE_SOURCE = "agent answer";
 
@@ -201,7 +201,7 @@ export interface JudgeSession {
  * has a fixed context (HP-36 third review): these instructions and this user text, no runtime context beside them.
  */
 export async function runJudgeSession(input: { workspace: string; provider: TrialProviderSelection; system: (nonce: string) => string; user: string;
-  configDigest: string; caseSha256: string; label: string; stubTransport?: HttpTransport; casebookId?: string; trialId?: string }): Promise<JudgeSession> {
+  configDigest: string; caseSha256: string; label: string; stubTransport?: HttpTransport; casebookId?: string; trialId?: string; timeoutMs?: number }): Promise<JudgeSession> {
   const nonce = randomBytes(16).toString("hex");
   let sessionId: string | null = null;
   const stamp = { agentId: JUDGE_AGENT_ID, caseExecution: { v: 1 as const, casebookId: input.casebookId ?? `eval-judge:${input.label}`, caseId: "judge",
@@ -209,7 +209,7 @@ export async function runJudgeSession(input: { workspace: string; provider: Tria
   const { runTrial } = providerTrialRunner(input.workspace, JUDGE_AGENT_ID, { ...input.provider, maxSteps: 1 },
     { verbatimPrompt: true, tools: "none", fixedContext: true, onSession: (id) => { sessionId = id; }, stubTransport: input.stubTransport ?? stubJudgeTransport() });
   const result = await runBounded(runTrial, { view: { caseId: "judge", prompt: input.user, context: null, allowedActionClasses: ["READ_ONLY"] },
-    config: Buffer.from(input.system(nonce), "utf8"), stamp, mode: "supervise" }, JUDGE_TIMEOUT_MS);
+    config: Buffer.from(input.system(nonce), "utf8"), stamp, mode: "supervise" }, input.timeoutMs ?? JUDGE_TIMEOUT_MS);
   // The session too: a calibration item's retry session carries the same stamp as its first session.
   const rows = readBudgetEvents(input.workspace).filter((row) => row.session_id === sessionId && canonicalize(budgetMeta(row).caseExecution ?? null) === canonicalize(stamp.caseExecution));
   const spent = { usage: judgeSessionUsage(input.workspace, stamp, sessionId), durationMs: judgeSessionMs(rows) };

@@ -31,6 +31,7 @@
  * they are the entire point of human-in-the-loop. The operator's policy decides
  * how long a question may stay open; this module obeys it.
  */
+import { ownYesCounts } from "../../rules/callRule.js";
 import {
   approvalStatusPayload,
   cancelApprovalRequestForIntent,
@@ -44,6 +45,7 @@ import {
   type ApprovalPollSchedule,
   type ApprovalWaitRuntime
 } from "./approvalSeamTypes.js";
+import { refusedForNobody } from "../../vault/nobodyHere.js";
 
 export interface EngineApprovalInput {
   readonly workspace: string;
@@ -126,6 +128,10 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
     };
   }
 
+  // Nobody sits at a terminal and AMC opened the folder by itself: a question would only wait until it runs out.
+  const nobody = refusedForNobody(workspace, ask);
+  if (nobody !== null) return { answer: "unavailable", approvalRequestId: null, reason: nobody };
+
   let raised: ReturnType<typeof createApprovalForIntent>;
   try {
     raised = createApprovalForIntent({
@@ -139,6 +145,7 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       toolName: ask.toolName,
       actionClass: ask.actionClass,
       ...(ask.classFloor ? { classFloor: ask.classFloor } : {}),
+      ...(ownYesCounts(workspace, ask.toolName) ? { ownYes: true } : {}),
       requestedMode: mode,
       effectiveMode: mode,
       riskTier: ask.riskTier,

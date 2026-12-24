@@ -67,7 +67,10 @@ export async function leaveAgentMode(workspace: string, passphrase: string): Pro
   setMode(workspace, "owner");
 }
 
-/** Commands agent mode refuses (assertOwnerMode); the vault's governance confirmation (src/vault/operatorContext.ts) reuses them. */
+/**
+ * Commands agent mode refuses before they start (assertCommandAllowed); the vault's governance confirmation
+ * (src/vault/operatorContext.ts) reuses them. A command whose own code calls assertOwnerMode stands here too.
+ */
 export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "init",
     "quickstart",
@@ -104,6 +107,8 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "connect hooks health --recover-latch",
     // HP-06: restoring files from a session's checkpoints is the person's act, never an agent's.
     "session rewind",
+    // It shows the text of files before a change, which AMC keeps for the person.
+    "session changes",
     "watch profiler-start",
     "compliance regulatory-check",
     "target set",
@@ -221,15 +226,155 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "a4 resume",
     "a4 retire",
     "a4 rollback",
-    "a4 tune"
+    "a4 tune",
+    // These ask for the owner in their own code as well.
+    "acp sign-hosts",
+    "audit binder create",
+    "audit binder export-execute",
+    "audit binder export-request",
+    "audit binder validation build",
+    "audit init",
+    "audit map apply",
+    "audit policy apply",
+    "audit request approve",
+    "audit request fulfill",
+    "audit request reject",
+    "audit scheduler disable",
+    "audit scheduler enable",
+    "audit scheduler run-now",
+    "bench compare",
+    "bench create",
+    "bench import",
+    "bench init",
+    "bench publish execute",
+    "bench publish request",
+    "bench registries-apply",
+    "bench registry init",
+    "bench registry publish",
+    "bench registry rotate-key",
+    "benchmark export",
+    "bootstrap",
+    "canon init",
+    "cgx build",
+    "cgx init",
+    "diagnostic bank init",
+    "identity workload-trust publish",
+    "incident oversight",
+    "mechanic init",
+    "mechanic plan execute",
+    "mechanic plan request-approval",
+    "mechanic profile apply",
+    "mechanic targets apply",
+    "mechanic targets init",
+    "mechanic targets set",
+    "mechanic tuning apply",
+    "mechanic tuning init",
+    "mechanic tuning set",
+    "outcomes attest",
+    "passport create",
+    "passport export-latest",
+    "passport init",
+    "passport policy apply",
+    "plugin registry rotate-key",
+    "prompt init",
+    "prompt pack build",
+    "prompt policy apply",
+    "prompt scheduler disable",
+    "prompt scheduler enable",
+    "prompt scheduler run-now",
+    "release init",
+    "release pack",
+    "rules allow",
+    "rules ask",
+    "rules bring",
+    "rules never",
+    "rules only",
+    "rules remove",
+    "standard generate",
+    "trust enable-notary",
+    "trust init",
+    "trust resign",
+    "value contract apply",
+    "value contract init",
+    "value import",
+    "value ingest",
+    "value init",
+    "value policy apply",
+    "value report",
+    "value scheduler disable",
+    "value scheduler enable",
+    "value scheduler run-now",
+    "value snapshot",
+    // These sign rules or settings that hold for every agent, or decide who and what AMC trusts.
+    "api key create",
+    "api key revoke",
+    "assurance init",
+    "assurance policy-apply",
+    "assurance scheduler disable",
+    "assurance scheduler enable",
+    "assurance waiver revoke",
+    "blobs key init",
+    "blobs key rotate",
+    "budgets sign",
+    "casebook add",
+    "casebook init",
+    "cert revoke",
+    "compliance init",
+    "esign policy install",
+    "esign policy remove",
+    "evolve trust add",
+    "evolve trust remove",
+    "federate import",
+    "federate init",
+    "federate peer add",
+    "fleet policy apply",
+    "fleet tag",
+    "fleet trust-add-edge",
+    "fleet trust-init",
+    "fleet trust-mode",
+    "fleet trust-remove-edge",
+    "forecast init",
+    "forecast policy apply",
+    "forecast scheduler disable",
+    "forecast scheduler enable",
+    "integrations add",
+    "integrations init",
+    "integrations remove",
+    "mcp add",
+    "mcp remove",
+    "mcp sign",
+    "notary init",
+    "notary sign",
+    "ops circuit-breaker-init",
+    "ops circuit-breaker-reset",
+    "ops sign",
+    "outcomes init",
+    "policy action logic apply",
+    "policy pack apply",
+    "policy scope apply",
+    "scim init",
+    "skills sign",
+    "sso configure",
+    "studio lan disable",
+    "studio lan enable",
+    "tools sign"
 ];
 const OWNER_ONLY = new Set(OWNER_ONLY_COMMAND_PATHS);
 
+/** What a page or a program is told when agent mode refuses its request. */
+export const AGENT_MODE_ANSWER = { status: 403, code: "AGENT_MODE", error: "AMC is running for agents. Open it in owner mode." } as const;
+/** Whether an error, or its message, says that agent mode refused the work. */
+export const isAgentModeRefusal = (error: unknown): boolean =>
+  / is blocked in agent mode\. Switch to owner mode with: amc mode owner$/.test(error instanceof Error ? error.message : String(error));
+
+/** For work that only the owner may do: agent mode refuses it, whatever the name. The name is for the message. */
 export function assertOwnerMode(workspace: string, commandPath: string): void {
-  if (getMode(workspace) !== "agent") {
-    return;
-  }
-  if (OWNER_ONLY.has(commandPath)) {
+  if (getMode(workspace) === "agent") {
     throw new Error(`Command '${commandPath}' is blocked in agent mode. Switch to owner mode with: amc mode owner`);
   }
+}
+
+/** For any command before it starts: the list says whether it is the owner's. */
+export function assertCommandAllowed(workspace: string, commandPath: string): void {
+  if (OWNER_ONLY.has(commandPath)) assertOwnerMode(workspace, commandPath);
 }

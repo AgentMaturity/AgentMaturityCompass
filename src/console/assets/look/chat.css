@@ -150,6 +150,33 @@
   font-size: 14px;
 }
 
+/* What was said in a chat, around the words that a person looked for. */
+.c-quote {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.c-said[hidden],
+.c-said [hidden] {
+  display: none;
+}
+
+/* A chat that is put away, with its way back below the name. */
+.c-back {
+  min-height: 44px;
+  margin: -8px 0 6px 2px;
+}
+
+.c-days > .c-act {
+  margin-top: 14px;
+}
+
 .c-none {
   padding: 16px 14px;
   color: var(--ink-2);
@@ -217,6 +244,7 @@
 .c-turns {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long line of code moves in its own frame and makes nothing wider */
   gap: 34px;
   margin: 0;
   padding: 12px 0 0;
@@ -225,6 +253,7 @@
 
 .c-turn {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 22px;
 }
@@ -251,6 +280,52 @@
 
 .c-you p {
   white-space: pre-wrap;
+}
+
+/* It takes no height of its own: it goes away while an answer is written, and nothing below may jump then. */
+.c-change {
+  position: relative;
+  display: flex;
+  z-index: 1;
+  justify-self: end;
+  margin: 2px 0 -46px;
+}
+
+.c-change:has(+ .c-fail) {
+  margin-bottom: 0; /* a card takes the whole line, where an answer leaves the right side free */
+}
+
+.c-turn > :has(+ .c-change) {
+  margin-bottom: -22px; /* the gap of the row that Change adds */
+}
+
+.c-long > p {
+  margin-top: 10px;
+}
+
+.c-long summary {
+  display: block;
+  cursor: pointer;
+}
+
+.c-begin {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.c-long b {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+}
+
+.c-long[open] :is(.c-begin, .c-open-it),
+.c-long:not([open]) .c-fold-it {
+  display: none;
 }
 
 .c-who {
@@ -323,6 +398,11 @@
   margin-top: 14px;
 }
 
+.c-note > .ico + span {
+  flex: 1;
+  min-width: 0;
+}
+
 .c-cut {
   font-weight: 600;
 }
@@ -379,6 +459,7 @@
   color: var(--ink-2);
   font-size: 15px;
   font-weight: 600;
+  text-decoration: none; /* one of them can be a link */
   white-space: nowrap;
 }
 
@@ -579,6 +660,31 @@
   padding: 4px 0 18px;
 }
 
+/* Buttons for reading. They stand over the end of the conversation and take no height. */
+.c-reading {
+  display: flex;
+  z-index: 2;
+  flex-wrap: wrap;
+  align-items: end;
+  align-content: end;
+  justify-content: center;
+  gap: 8px;
+  height: 0;
+}
+
+.c-reading .btn {
+  margin-bottom: 10px;
+  background: var(--solid);
+}
+
+.c-recap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+
 /* ---- a new chat: one question in the middle of the light ---- */
 
 .is-new .c-list {
@@ -616,8 +722,15 @@
   font-size: 20px;
 }
 
-.c-ideas {
+.c-ideas,
+.c-kinds {
   justify-content: center;
+}
+
+.c-kinds .pill[aria-pressed=true] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
 }
 
 /* ---- two answers to one question ---- */
@@ -732,7 +845,7 @@
     font-size: 16.5px;
   }
 
-  .c-foot {
+  .c-do {
     margin-left: -9px;
   }
 
@@ -761,8 +874,8 @@
   }
 }
 
-/* A low window: the page itself moves, and no bar takes the room of the words. */
-@media (max-height: 560px) {
+/* A low window, and paper: the page itself moves, and no bar takes the room of the words. */
+@media print, (max-height: 560px) {
   [data-page=chat] main:has(.c-room:not(.is-new)) {
     height: auto;
   }
@@ -785,6 +898,19 @@
   .c-act.c-all {
     display: inline-flex;
   }
+}
+
+/* On paper stands the talk alone, in black. Safari cuts a line in two where a page ends inside a grid. */
+@media print {
+  [data-page=chat] main { --ink: black; --ink-2: dimgray; --ink-3: var(--ink-2); --code-word: var(--ink); --code-text: var(--ink); --code-number: var(--ink); --code-mark: var(--ink); color: var(--ink); }
+  [data-page=chat] :is(.sky, .field, .top, .tabs), .c-room > .c-list, .c-talk > .c-dock, .c-room .c-head button, .c-do { display: none; }
+  .c-talk :is(.c-change, .c-reading, .w-show, .w-wrap, .icon-btn) { display: none; }
+  .c-room, .c-turns, .c-turn { display: block; }
+  .c-turn > * { margin-top: 22px; }
+  .c-turn > .c-you { width: fit-content; margin-left: auto; }
+  .c-talk :is(tr, .c-you) { break-inside: avoid; }
+  .c-talk :is(.w-table, pre) { overflow: visible; }
+  .c-talk pre { white-space: pre-wrap; }
 }
 
 /* ---- wishes of the person: from the system, or from Settings ---- */
@@ -857,7 +983,7 @@
 .c-sources { margin-top: 1em; color: var(--ink-2); font-size: 15px; overflow-wrap: anywhere; }
 .c-sources a { display: grid; min-height: 44px; padding: 6px 0; }
 .c-sources small { color: var(--ink-2); font-size: 14px; }
-:is(.c-sources, .c-rest) summary { cursor: pointer; padding-block: 10px; min-height: 44px; }
+.c-sources summary { cursor: pointer; padding-block: 10px; min-height: 44px; }
 .c-cited > p:has(+ sup), .c-cited > sup + p { display: inline; }
 .c-cited sup a { padding: 0 .25em; font-weight: 600; }
 /* A chat that takes no more words: one sentence and the way to a new one, where the field stood. */
@@ -871,4 +997,14 @@
 }
 .c-over p {
   margin: 0;
+}
+.c-over .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+.c-over .btn {
+  max-width: 100%;
+  white-space: normal;
 }

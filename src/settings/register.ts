@@ -5,11 +5,16 @@
  * What counts for everybody in a workspace is not here. It stands in the signed files of the workspace (keptSettings.ts).
  */
 import { CHAT_SETTINGS } from "./register/chat.js";
+import { CHATS_SETTINGS } from "./register/chats.js";
+import { CODE_SETTINGS } from "./register/code.js";
 import { LIMIT_SETTINGS } from "./register/limits.js";
 import { LOOK_SETTINGS } from "./register/look.js";
+import { MODELS_SETTINGS } from "./register/models.js";
+import { PAGE_SETTINGS } from "./register/page.js";
+import { TERMINAL_SETTINGS } from "./register/terminal.js";
 import type { ControlValue, Setting } from "./settingTypes.js";
 
-export const SETTINGS = { ...LOOK_SETTINGS, ...CHAT_SETTINGS, ...LIMIT_SETTINGS } as const;
+export const SETTINGS = { ...LOOK_SETTINGS, ...CHAT_SETTINGS, ...LIMIT_SETTINGS, ...PAGE_SETTINGS, ...CHATS_SETTINGS, ...TERMINAL_SETTINGS, ...CODE_SETTINGS, ...MODELS_SETTINGS } as const;
 export type SettingId = keyof typeof SETTINGS;
 export type ValueOf<K extends SettingId> = ControlValue<(typeof SETTINGS)[K]["control"]>;
 

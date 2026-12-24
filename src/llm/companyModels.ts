@@ -19,6 +19,10 @@ export interface CompanyModel {
   /** Whether it looks at pictures. */
   readonly pictures: boolean | null;
   readonly maxOutput: number | null;
+  /** How many tokens it reads at once. */
+  readonly reads: number | null;
+  /** The day on which its company switches it off, true when the company names no day; null: no end is announced. */
+  readonly ends: string | true | null;
   /** Only for a model server on this computer: true when it says that the model runs elsewhere, null when it does not say. */
   readonly leaves?: boolean | null;
 }
@@ -27,12 +31,14 @@ interface Facts {
   readonly name: string | null;
   readonly pictures: boolean | null;
   readonly maxOutput: number | null;
+  readonly reads: number | null;
+  readonly ends: string | true | null;
   readonly leaves: boolean | null;
   /** The higher, the newer: the day it came out, or the number in its name where the company gives no day. */
   readonly rank: number;
   /** False when the company's own facts say that it does not answer in text. */
   readonly chats: boolean;
-  /** Stays in the list and is never suggested: its end is announced, or it runs on another computer than the list says. */
+  /** Stays in the list and is never suggested, like one with an end: it runs on another computer than the list says. */
   readonly passing: boolean;
   /** What `strongest` is matched with when it is not the model's own name. */
   readonly line: string | null;
@@ -64,6 +70,12 @@ const count = (value: unknown): number | null => typeof value === "number" && Nu
 const flag = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
 const has = (value: unknown, word: string): boolean | null => Array.isArray(value) ? value.includes(word) : null;
 const day = (value: unknown): number => { const ms = Date.parse(text(value) ?? ""); return Number.isNaN(ms) ? 0 : Math.floor(ms / 1000); };
+/** The day an end is announced for. A company that writes something else than a day still announced an end. */
+const endOn = (value: unknown): string | true | null => {
+  if (text(value) === null) return null;
+  const at = day(value);
+  return at === 0 ? true : new Date(at * 1000).toISOString().slice(0, 10);
+};
 const numberIn = (name: unknown): number => Number(/\d+(?:\.\d+)?/.exec(text(name) ?? "")?.[0] ?? 0);
 
 const bearer = (key: string): Record<string, string> => ({ authorization: `Bearer ${key}` });
@@ -96,16 +108,16 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
   anthropic: { protocols: ["anthropic-messages"], path: "/v1/models", query: { limit: "1000" }, rows: "data", next: after("after_id"),
     headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
     facts: (row) => ({ name: text(row.display_name), rank: day(row.created_at), maxOutput: count(row.max_tokens),
-      pictures: flag(at(row, "capabilities", "image_input", "supported")), passing: (text(row.lifecycle) ?? "active") !== "active", line: text(row.line) }),
+      pictures: flag(at(row, "capabilities", "image_input", "supported")), ends: (text(row.lifecycle) ?? "active") !== "active" ? true : null, line: text(row.line) }),
     strongest: [/^opus$/, /^sonnet$/] },
   openai: { protocols: [...chatDialect, "openai-responses"], path: "/v1/models", query: {}, headers: bearer, rows: "data", next: after("after"),
-    facts: (row) => ({ rank: count(row.created) ?? 0, passing: text(row.shutdown_date) !== null,
+    facts: (row) => ({ rank: count(row.created) ?? 0, ends: endOn(row.shutdown_date),
       chats: !/babbage|davinci|instruct|computer-use|deep-research/.test(text(row.id) ?? "") }),
     strongest: [/^gpt-\d+(?:\.\d+)?-astra$/, /^gpt-\d+(?:\.\d+)?-sol$/, /^gpt-\d+(?:\.\d+)?$/] },
   gemini: { protocols: ["gemini-generate-content"], path: "/v1beta/models", query: { pageSize: "1000" }, rows: "models", headers: (key) => ({ "x-goog-api-key": key }),
     idOf: (row) => text(row.name)?.replace(/^models\//, ""),
     next: (answer) => { const token = text(answer.nextPageToken); return token === null ? null : { pageToken: token }; },
-    facts: (row) => ({ name: text(row.displayName), rank: numberIn(row.name), maxOutput: count(row.outputTokenLimit),
+    facts: (row) => ({ name: text(row.displayName), rank: numberIn(row.name), maxOutput: count(row.outputTokenLimit), reads: count(row.inputTokenLimit),
       chats: has(row.supportedGenerationMethods, "generateContent") !== false
         && !/nano-banana|omni|genie|robotics|computer-use|deep-research|antigravity|decision/.test(text(row.name) ?? "") }),
     strongest: [/^gemini-\d+(?:\.\d+)?-carbon$/, /^gemini-\d+(?:\.\d+)?-neon$/, /^gemini-\d+(?:\.\d+)?-flash$/] },
@@ -118,7 +130,7 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
     strongest: [/^openai\/gpt-oss-120b$/, /^llama-\d+(?:\.\d+)?-70b-versatile$/] },
   mistral: { protocols: chatDialect, path: "/v1/models", query: {}, headers: bearer, rows: "data", next: onePage,
     facts: (row) => ({ name: text(row.name), rank: day(row.released_at), pictures: flag(at(row, "capabilities", "vision")),
-      chats: at(row, "capabilities", "completion_chat") !== false, passing: text(row.deprecation) !== null || row.archived === true }),
+      chats: at(row, "capabilities", "completion_chat") !== false, ends: endOn(row.deprecation) ?? (row.archived === true ? true : null) }),
     strongest: [/^mistral-large-\d/, /^mistral-medium-\d/] },
   xai: { protocols: chatDialect, path: "/v1/language-models", query: {}, headers: bearer, rows: "models", next: onePage,
     facts: (row) => ({ rank: count(row.created) ?? 0, pictures: has(row.input_modalities, "image"), chats: has(row.output_modalities, "text") !== false }),
@@ -127,7 +139,7 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
     // The next page is counted here. The address the answer offers for it is not followed: AMC asks fixed addresses only.
     next: (answer, seen) => text(at(answer, "links", "next")) === null ? null : { offset: String(seen) },
     facts: (row) => ({ name: text(row.name), rank: count(row.created) ?? 0, maxOutput: count(at(row, "top_provider", "max_completion_tokens")),
-      pictures: has(at(row, "architecture", "input_modalities"), "image"), passing: text(row.expiration_date) !== null,
+      pictures: has(at(row, "architecture", "input_modalities"), "image"), ends: endOn(row.expiration_date), reads: count(row.context_length),
       chats: has(at(row, "architecture", "input_modalities"), "text") !== false && has(at(row, "architecture", "output_modalities"), "text") !== false }),
     strongest: [/^anthropic\/claude-opus-\d+(?:\.\d+)?$/, /^openai\/gpt-\d+(?:\.\d+)?-astra$/, /^google\/gemini-\d+(?:\.\d+)?-carbon$/] }
 };
@@ -135,10 +147,17 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
 const LISTS: ReadonlyMap<string, CompanyList> = new Map([...Object.entries(COMPANY_LISTS),
   ["openai-responses", { ...COMPANY_LISTS.openai!, protocols: ["openai-responses"] }], ...Object.entries(LOCAL_LISTS)]);
 
+/** The end that a company named when AMC last read its list. Only a press reads a list, and AMC forgets this when it stops. */
+const ENDS = new Map<string, ReadonlyMap<string, string | true>>();
+/** The two ways to OpenAI share one list. */
+const listOf = (providerId: string): string => providerId === "openai-responses" ? "openai" : providerId;
+export function keepEnds(providerId: string, models: readonly Pick<CompanyModel, "id" | "ends">[]): void {
+  ENDS.set(listOf(providerId), new Map(models.flatMap(({ id, ends }) => ends === null ? [] : [[id, ends] as const])));
+}
+export const endOfModel = (providerId: string, model: string): string | true | null => ENDS.get(listOf(providerId))?.get(model) ?? null;
+
 /** The list this company or local server publishes; null when AMC knows none (Together, Fireworks, Azure: the name is typed). */
 export const companyListFor = (providerId: string): CompanyList | null => LISTS.get(providerId) ?? null;
-/** What `amc models list --provider` takes. */
-export const listedProviders = (): readonly string[] => [...LISTS].filter(([, list]) => list.protocols.length > 0).map(([id]) => id);
 
 export interface ListPage { readonly rows: readonly { readonly id: unknown; readonly row: Row }[]; readonly next: Query | null }
 
@@ -159,9 +178,9 @@ const PREVIEW = /(?:^|[-_./:])(?:preview|exp|experimental|alpha|beta|free)(?:$|[
 
 /** The models of a list that can chat, newest first, and the one AMC suggests: never a preview, never one that is about to end. */
 export function chatModels(list: CompanyList, listed: readonly { readonly id: string; readonly row: Row }[]): { readonly models: readonly CompanyModel[]; readonly suggested: string | null } {
-  const models = listed.map(({ id, row }) => ({ id, rank: 0, pictures: null, maxOutput: null, chats: true, passing: false, line: null, ...list.facts(row) }))
+  const models = listed.map(({ id, row }) => ({ id, rank: 0, pictures: null, maxOutput: null, reads: null, ends: null, chats: true, passing: false, line: null, ...list.facts(row) }))
     .filter((model) => model.chats && !NO_CHAT.test(model.id)).sort((left, right) => right.rank - left.rank);
-  const settled = models.filter((model) => !model.passing && !PREVIEW.test(model.id));
+  const settled = models.filter((model) => !model.passing && model.ends === null && !PREVIEW.test(model.id));
   const suggested = list.strongest.map((line) => settled.find((model) => line.test(model.line ?? model.id))).find((model) => model !== undefined);
-  return { models: models.map(({ id, name, pictures, maxOutput, leaves }) => ({ id, name: name ?? id, pictures, maxOutput, leaves })), suggested: suggested?.id ?? null };
+  return { models: models.map(({ id, name, pictures, maxOutput, reads, ends, leaves }) => ({ id, name: name ?? id, pictures, maxOutput, reads, ends, leaves })), suggested: suggested?.id ?? null };
 }

@@ -17,6 +17,8 @@ import { qualifiedReleases, UNQUALIFIED_RELEASE_MARK } from "../adapters/hookPro
 import { budgetForAgent, loadBudgetsConfig, type NearestLimit } from "../budgets/budgets.js";
 import { readDisplayEvents } from "../budgets/displayEvents.js";
 import { foldUsageReport } from "../observability/usageReport.js";
+import { endOfModel } from "../llm/companyModels.js";
+import { readReportedModel } from "../session/reportedModel.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { EvidenceEvent } from "../types.js";
 import { FREEZE_SCOPE_NOTE } from "./fleetActions.js";
@@ -51,6 +53,11 @@ export interface FleetInventoryRow extends QuietStatus {
   domain: string | null;
   primaryTask: string | null;
   lastModel: string | null;
+  /** Who was asked for `lastModel`, the name that it gave with its answer (null: none), and the end it announced for that
+   *  model when AMC last read its list. Absent where the record or the list does not say. */
+  lastProvider?: string;
+  lastAnswered?: string | null;
+  lastModelEnds?: string | true;
   watchedRuns: number | null;
   limit: { ok: boolean; reasons: string[]; nearest?: NearestLimit } | null;
   registered: boolean;
@@ -119,7 +126,7 @@ const releaseQualified = (runtime: string, version: string): boolean | null =>
   runtime === "claude-code" || runtime === "pi" ? qualifiedReleases(runtime).includes(version) : null;
 
 type InventoryEvent = Pick<EvidenceEvent, "ts" | "runtime" | "meta_json"> & Partial<Pick<EvidenceEvent, "event_type" | "session_id">>;
-type Seen = { model?: { name: string; ts: number }; watched: Set<string>; lastSeenTs: number; runtimes: Set<string>; versions: Map<string, { version: string; ts: number }> };
+type Seen = { model?: { name: string; ts: number; provider?: string; session?: string; answered?: string | null }; watched: Set<string>; lastSeenTs: number; runtimes: Set<string>; versions: Map<string, { version: string; ts: number }> };
 function observed(events: Iterable<InventoryEvent>): Map<string, Seen> {
   const seen = new Map<string, Seen>();
   const owners = new Map<string, string>();
@@ -148,7 +155,10 @@ function observed(events: Iterable<InventoryEvent>): Map<string, Seen> {
     const watched = watchedRunId(meta, event.session_id);
     if (typeof watched === "string" && watched) row.watched.add(watched);
     if ((event.event_type === "request/header" || event.event_type === "llm_request" || event.event_type === "llm_response" || meta.codexObservationSchemaVersion !== undefined)
-      && typeof meta.model === "string" && (row.model?.ts ?? -1) <= event.ts) row.model = { name: meta.model, ts: event.ts };
+      && typeof meta.model === "string" && (row.model?.ts ?? -1) <= event.ts) row.model = { name: meta.model, ts: event.ts,
+        ...(typeof meta.providerId === "string" ? { provider: meta.providerId } : {}), ...(event.session_id ? { session: event.session_id } : {}) };
+    const answered = event.event_type === "request/response" ? readReportedModel(meta.reportedModel) : undefined;
+    if (answered !== undefined && row.model?.provider === meta.providerId && row.model?.session === event.session_id) row.model = { ...row.model!, answered };
     seen.set(agentId, row);
   }
   return seen;
@@ -162,6 +172,12 @@ function missingFor(row: Omit<FleetInventoryRow, "missing">): string[] {
     row.hooks.some((hook) => hook.controlVerified) ? null : "verified control",
     row.runtimes.some((entry) => entry.qualified === false) || row.hooks.some((hook) => hook.releaseWarning !== null) ? "a qualified runtime release" : null
   ].filter((item): item is string => item !== null);
+}
+
+function modelWords(model: Seen["model"]): Pick<FleetInventoryRow, "lastProvider" | "lastAnswered" | "lastModelEnds"> {
+  if (model?.provider === undefined) return {};
+  const ends = endOfModel(model.provider, model.name) ?? (model.answered ? endOfModel(model.provider, model.answered) : null);
+  return { lastProvider: model.provider, ...(model.answered === undefined ? {} : { lastAnswered: model.answered }), ...(ends === null ? {} : { lastModelEnds: ends }) };
 }
 
 /** Pure assembly of the inventory from facts already read; the caller decides where the facts come from. */
@@ -184,7 +200,7 @@ export function assembleFleetInventory(facts: InventoryFacts): FleetInventory {
       owner: config?.owner?.trim() ? config.owner.trim() : null,
       environment: config?.environment ?? null, riskTier: config?.riskTier ?? null, runtimes, hooks,
       role: config?.role ?? null, domain: config?.domain ?? null, primaryTask: config?.primaryTasks?.[0] ?? null,
-      lastModel: found?.model?.name ?? null, watchedRuns: facts.events === null ? null : found?.watched.size ?? 0,
+      lastModel: found?.model?.name ?? null, ...modelWords(found?.model), watchedRuns: facts.events === null ? null : found?.watched.size ?? 0,
       limit: facts.limitFor?.(agentId) ?? null,
       ...(facts.quietFor?.(agentId, found?.lastSeenTs ?? null) ?? { quiet: null, quietKnown: true }),
       lastSeenTs: found ? found.lastSeenTs : null,

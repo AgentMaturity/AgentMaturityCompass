@@ -26,6 +26,12 @@ start a provider server.
 
 `provider="stub"` is a local recording demonstration with a canned answer, and remains the Python compatibility default. It does not establish real provider access or successful model work.
 
+## Ask one question
+
+`ask("Why did this fail?", ai="ollama/llama3.2", files=["error.log"]).answer` starts `amc ask` once and gives back its answer and its signed
+record. `watch_approvals(show_to_a_person, …)` starts an agent and calls your function when a step waits for a yes. Both stand in
+[the guide of the kits](../../docs/NATIVE_SDK.md#one-question-one-answer).
+
 ## Receive committed updates and cancel
 
 ```python
@@ -219,8 +225,9 @@ together with `timeout`.
 Workspace tools retain AMC's signed allowlist/firewall, budget, sandbox and
 owning-session evidence path. MCP requires workspace tools, an explicit signed
 approval gate, reviewed config/catalog digests and existing matching signed
-grants. No discovery or policy mutation happens automatically. Client-supplied
-ACP `mcpServers` remain refused; use the reviewed startup configuration.
+grants. No discovery or policy mutation happens automatically. AMC starts no
+server that a client names in ACP `mcpServers`: it leaves it out and names it in the
+signed record. Use the reviewed startup configuration.
 
 `mcp_config` and `mcp_config_sha256` also take lists: one reviewed config per
 server and, when pinning, one SHA-256 per config in the same order. An unpaired

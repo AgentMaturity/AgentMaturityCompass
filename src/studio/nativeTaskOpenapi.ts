@@ -8,6 +8,7 @@ import { MAX_NATIVE_PDF_BYTES } from "../attachments/nativeImageInput.js";
 import { MAX_NATIVE_AUDIO_BYTES } from "../attachments/nativeAudioInput.js";
 import { MOST_EVENTS } from "./nativeTaskProjection.js";
 import { CHAT_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
+import { WORK_KINDS } from "../you/aboutYouStore.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -88,6 +89,11 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
   const paths: Record<string, Record<string, OpenApiOperation>> = {
     [`${prefix}/{taskId}/draft`]: personal("Read your verified question and last finished answer on this computer. CHAT_UNREADABLE if incomplete.", "NativeTaskDraftResponse"),
     [`${prefix}/{taskId}/next`]: personal("Suggest the next permitted AI after a failure. Sends nothing. Null if unavailable.", "NativeTaskNextResponse"),
+    [`${prefix}/{taskId}/output`]: { get: { ...operation("Read all of a step's result of which the chat holds the beginning and the end, at most 1 MiB of text with secrets hidden. OUTPUT_UNKNOWN, OUTPUT_GONE, OUTPUT_LARGE, OUTPUT_BINARY or OUTPUT_UNREADABLE if AMC cannot show it.",
+      "NativeTaskOutputResponse", false, undefined, "200", [taskParameter, agentParameter,
+        { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]), security: [{ sessionCookie: [] }] } },
+    [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed.",
+      "NativeTaskFilesResponse", false, undefined, "200", [agentParameter]), security: [{ sessionCookie: [] }] } },
     "/api/v1/triggers/{workflowId}": { post: {
       summary: "Signal one approved Studio workflow",
       description: "Owner-enabled preview. Send no body, query, browser credentials or other authorization. A dedicated event lease can admit one occurrence of its exact signed task. Repeat delivery returns the same ID while the permission is current.",
@@ -101,7 +107,8 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
       }
     } },
     [`${prefix}/{taskId}/timeline`]: { get: operation("Read the latest 256 authenticated task milestones and check for interrupted effects",
-      "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter]) },
+      "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter,
+        { name: "answer", in: "query", required: false, schema: digest, description: "The eventHash of a turn/end with thinking. The answer then has thoughts." }]) },
     [`${prefix}/{taskId}/memory`]: { get: operation("Read what fills the memory of the AI in this chat, or the words of one short form",
       "NativeTaskMemoryResponse", false, undefined, "200", [taskParameter, agentParameter,
         { name: "short", in: "query", required: false, schema: { type: "string", pattern: "^[a-zA-Z0-9_-]{8,128}$" },
@@ -129,7 +136,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/shorten`]: { post: operation("Put a short form in the place of the older part of the AI's memory. message is the number of the last message, whose finished answer is the short form. The person's own words stay, and the record keeps everything.", "NativeTaskResponse", true, "NativeTaskShorten", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/go-past`]: { post: operation("Let a chat go on that stopped at a price or a number of tokens (stop.holds). more adds stop.more to the limit, none takes it away. Send the next message after it.", "NativeTaskResponse", true, "NativeTaskGoPast", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/steer`]: { post: operation("Steer an owned running turn at its next safe point and return the disposition", "NativeTaskSteerResponse", true, "NativeTaskSteer", "200", [taskParameter, agentParameter]) },
-    [`${prefix}/{taskId}/fork`]: { post: operation("Start a new chat that comes from this one, empty or with the words so far. Its signed record names this one (P2-13). Copying words to another AI company or replacing the chat requires a direct local session.", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
+    [`${prefix}/{taskId}/fork`]: { post: operation("Start a new chat that comes from this one, empty, with the words so far or with all of it. Its signed record names this one (P2-13). Copying words to another AI company, taking the tools of today or replacing the chat requires a direct local session.", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
   };
   for (const [action, summary] of [
     ["cancel", "Request cancellation of this task revision. Cancelling a pending local example before session attachment prevents it from starting."],
@@ -150,7 +157,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       folder: { ...object({ label: string, toolsDigest: digest }), type: ["object", "null"] },
       skills: { type: "array", items: object({ name: string, digest, review: { ...bool, const: true } }, ["name", "digest"]) }
     })),
-    NativeTaskNextResponse: envelope({ ...object({ provider, model: string, name: string, online: bool, sentence: string }), type: ["object", "null"] }),
+    NativeTaskOutputResponse: envelope(object({ text: string, bytes: { type: "integer", minimum: 0, maximum: 1_048_576 } })),
+    NativeTaskFilesResponse: envelope(object({ files: { type: "array", maxItems: 5_000, items: string }, more: bool })),
+    NativeTaskNextResponse: envelope({ ...object({ provider, model: string, name: string, online: bool, sentence: string,
+      takesOver: { ...integer, minimum: 1, description: "The number of the message that this AI may answer without a question, because the person allowed it in the setting ai.fallback." } }), type: ["object", "null"] }),
     NativeTaskError: { type: "object", required: ["error"], properties: {
       ok: { type: "boolean", const: false }, error: string, code: string
     } },
@@ -199,10 +209,14 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       model: { ...string, minLength: 1, maxLength: 200, description: "Needed with another provider, except stub." },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS },
       settings: { ...chatSettings, description: "Choices that change with the new chat. The others stay as they are in the old one." },
-      replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." }
+      replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." },
+      tools: { type: "string", enum: ["none", "web"], description: "Switches the web on or off in the new chat. A chat that works in a folder refuses it." },
+      takeOver: { type: "boolean", const: true, description: "Nobody pressed a button: the next AI answers because the person allowed it in the setting ai.fallback. AMC checks that again and refuses with NATIVE_FORK_TAKE_OVER." },
+      whole: { type: "boolean", const: true, description: "Copy the whole conversation with its steps, for the same AI. Of a very long result the copy has the short form that the AI saw." },
+      newTools: { type: "boolean", const: true, description: "With whole: the copy begins under the signed list of tools of today, with the tools of the old chat that are still in it. Its record names the old list too." }
     }, ["clientRequestId", "expectedRevision"]),
-      anyOf: [{ required: ["words"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "replaces"].map(key => ({ required: [key] })) } }],
-      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true. The child keeps the parent's pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model, and starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
+      anyOf: [{ required: ["words"] }, { required: ["whole"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "tools", "takeOver", "replaces", "newTools"].map(key => ({ required: [key] })) } }],
+      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true, or whole: true for replaces and newTools. Without tools the child keeps the parent's tools, and always its pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model. Without words and whole it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>
         [phase, { type: "string", enum: ["pending", "succeeded", "failed", "refused", "unknown"] }]))) }),
@@ -215,7 +229,9 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     }, undefined, ["verdict"]),
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
       title: { ...string, description: "The name that the person gave, or the first words of the first message." },
+      named: { const: true, description: "The person gave the title. Without this field the title holds words of the chat." },
       forkedFrom: { ...digest, description: "The chat that this one comes from." }, continuedBy: { ...digest, description: "The chat that goes on in place of this one. This one takes no more messages." },
+      tookOver: { ...object({ provider, message: { ...integer, minimum: 1 } }), description: "This AI did not answer the message, so the AI of this chat answered it without a question. The person allowed that in the setting ai.fallback." },
       queue: ref("NativeTaskQueue"),
       trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,
         packDigest: { ...digest, type: ["string", "null"] }, reviewDigest: digest, connectionId: uuid,
@@ -258,7 +274,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "memory", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "memory", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -312,6 +328,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskEvent: object({ cursor: { ...integer, description: "Raw source sequence in page mode; legacy projected-update position otherwise. Read page.nextSeq to advance over source rows without visible updates." }, kind: { type: "string", enum: ["user", "assistant", "tool", "tool-update", "plan"] },
       web: ref("NativeTaskWeb"), text: string, recordId: string,
       provider: { ...string, description: "Who wrote this answer. In a copied chat it is the AI that wrote it, not the AI of the copy." }, model: string,
+      answered: { type: ["string", "null"], description: "The model that the provider says it answered with. Null: it gave no name." },
       at: { ...integer, description: "When this answer was written." }, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
@@ -323,7 +340,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskToolScope: object({ ready: bool, digest: { ...digest, type: ["string", "null"] }, approvalRequired: { type: "boolean", const: true },
       tools: { type: "array", items: object({ name: string, actionClass: string, paths: strings, deniedPaths: strings, hosts: strings, binaries: strings,
         nativeSandbox: { oneOf: [{ type: "null" }, object({ kind: { type: "string", enum: ["linux-bwrap", "os-native"] }, writableDirectories: strings,
-          egress: object({ allowHosts: strings }), readDeny: strings, maxProcesses: integer }, ["kind", "writableDirectories"])] }
+          egress: object({ allowHosts: strings }), readDeny: strings, hiddenNames: strings, maxProcesses: integer }, ["kind", "writableDirectories"])] }
       }) }, message: string }),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
       providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" },
@@ -333,8 +350,11 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
       ] }, input: ref("NativeTaskInputCapabilities") }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
       limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "steps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
-      boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool
-    }, undefined, ["detachedAvailable"]),
+      boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool,
+      start: { ...object({ ais: { type: "array", items: object({ provider: string, model: string, called: string }, ["provider", "model"]) }, work: object(Object.fromEntries(WORK_KINDS.map(kind => [kind, object({ provider: string, model: string })])), []),
+        damaged: { type: "boolean", const: true } }, ["ais"]), description: "The AIs of this person, the first one to answer first, with the names the person gave them, and the AI for each kind of work." },
+      proxy: { ...object({ through: nullableString, words: string }), description: "How questions leave this computer when its environment names a proxy or a certificate." }
+    }, undefined, ["detachedAvailable", "start", "proxy"]),
     NativeTaskShell: { ...object({ offered: bool, decision: { type: "string", enum: ["confined", "unconfined-opt-in", "refused"] },
       enforcement: { type: "string", enum: ["enforced", "none"] }, boundary: { type: ["string", "null"], enum: ["linux-bwrap", "macos-seatbelt", null] },
       reason: nullableString, optInSource: { type: ["string", "null"], enum: ["cli-flag", "sdk-option", null] } }),
@@ -344,7 +364,12 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       description: "Sizes in bytes of text, for shares and not for tokens. A picture counts as a fixed size." }, words: string }, [])),
     NativeTaskTimelineResponse: envelope(object({ taskId: string, eventCount: integer, headEventHash: nullableString, truncated: bool,
       review: { type: "string", enum: ["not-started", "check-effects", "none-flagged"] },
-      events: { type: "array", maxItems: 256, items: object({ index: integer, type: string, ts: integer, eventHash: digest }) } })),
+      cost: { ...object({ usd: { type: ["number", "null"], minimum: 0 }, estimate: bool, unpriced: integer }),
+        description: "The cost of all requests of this chat with a known price. estimate: at least one price comes from a price list. unpriced: requests without a known price, which are not in usd." },
+      events: { type: "array", maxItems: 256, items: object({ index: integer, type: string, ts: integer, eventHash: digest,
+        cost: { ...object({ usd: { type: "number", minimum: 0 }, estimate: bool }), description: "At a turn/end when each request of that answer has a known price." },
+        thinking: { ...bool, const: true, description: "At a turn/end when the record holds what the AI was thinking before that answer." } }, undefined, ["cost", "thinking"]) },
+      thoughts: { ...object({ text: string, cut: bool, gone: bool }), description: "Only with answer. Secrets are hidden. cut: longer than 256 KB. gone: a part is not kept any more." } }, undefined, ["cost", "thoughts"])),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
     NativeTaskListResponse: envelope(object({ tasks: { type: "array", items: ref("NativeTask") } })),
     NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: MOST_EVENTS, items: ref("NativeTaskEvent") }, truncated: bool,

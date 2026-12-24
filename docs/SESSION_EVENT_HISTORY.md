@@ -62,7 +62,9 @@ By default `verification.payloads` is `not-read`. This is deliberately a
 **signed-metadata** verdict: it neither reads/decrypts event payload blobs nor
 retrieves retained tool output. Set `verifyPayloads: true` for the native stored
 event payload/compaction verifier as well. That option can require decryption
-keys and refuses missing payloads and retention formats it does not adjudicate.
+keys and refuses missing payloads. A row that the clean-up archived, or whose
+payload it deleted, needs its proof in the signed archive; without it the
+verifier refuses the row.
 It still does not verify retained spill objects, request reconstruction,
 operator task success or an entire exported archive. Use the dedicated native
 run verifier and retained-output APIs for those distinct questions.

@@ -1,13 +1,17 @@
 import { agentBrief } from "./taskAddress.js";
 import { webAnswer } from "./sources.js";
 import { keepFromChat } from "../skillForm.js";
+import { canKeep } from "./keptQuestions.js";
+import { isPrivate } from "./private.js";
 import { requests, waitingLine } from "./requests.js";
-import { checks, steps } from "./workView.js";
+import { thinking, work } from "./workSeen.js";
+import { checks, whatChanged } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
 import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
+import { answeredBy } from "./aiFacts.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "./ais.js";
 import { beginning } from "./earlier.js";
 import { shortened } from "./memory.js";
@@ -15,7 +19,10 @@ import { takesPlace } from "./shorten.js";
 import { longLine, nearLine } from "./near.js";
 import { stopLine } from "./stopAt.js";
 import { failCard } from "./fails.js";
-import { clock, costOf, over } from "./turns.js";
+import { later } from "./later.js";
+import { ownPicture } from "./pictures.js";
+import { tookOver } from "./takeOver.js";
+import { canChange, clock, costOf, over, tookWords } from "./turns.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
 export const WISHES = {
@@ -29,7 +36,7 @@ const KINDS = {
 };
 
 /** The page Evidence, at the record of this answer. */
-const recordOf = ({ record }, agent = "default") => `./evidence?agent=${encodeURIComponent(agent)}${record ? `&record=${encodeURIComponent(record)}` : ""}`;
+export const recordOf = ({ record }, agent = "default") => `./evidence?agent=${encodeURIComponent(agent)}${record ? `&record=${encodeURIComponent(record)}` : ""}`;
 
 /** Reading 100 long answers takes a fifth of a second. Each is read once, and the page is drawn often. */
 const drawn = new Map();
@@ -43,25 +50,30 @@ export const answerText = turn => turn.web ? webAnswer(turn, asWords) : asWords(
 
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-/** A long message shows its first dozen lines and folds the rest, so the answer stays in reach. Nothing is left out of it. */
-function folded(you) {
-  if (you.length <= 2400 && you.split("\n", 41).length <= 40) return [you, ""];
-  const near = you.split("\n", 12).join("\n").slice(0, 600), space = Math.max(near.lastIndexOf("\n"), near.lastIndexOf(" ")) + 1;
-  const at = near.length < 600 ? near.length : space || [...near].slice(0, -1).join("").length;
-  return [you.slice(0, at), you.slice(at)];
-}
-const written = (text, plain) => plain ? html`<bdi>${text}</bdi>` : text;
+/** A long question shows its beginning, so that its answer stands in the window. `id`: a new drawing leaves it open. */
+const LINES = 12, LETTERS = 1200, FIRST_LINES = 6, FIRST_LETTERS = 500;
+const isLong = (you) => you.length > LETTERS || you.split("\n", LINES + 1).length > LINES;
+const folded = (you, id) => html`<span class="sr">You wrote: </span><details class="c-long" id="${id}"><summary><span class="c-begin">${
+  you.split("\n").slice(0, FIRST_LINES).join("\n").slice(0, FIRST_LETTERS)}…</span><b class="c-open-it">Show all of it</b><b class="c-fold-it">Show less</b></summary><p>${you}</p></details>`;
 
-const question = ({ you, files, pictures, helperId }) => { const [start, rest] = folded(you); return html`<div class="c-you native-task-event-user"><p><span class="sr">You wrote: </span>${written(start, helperId)}</p>${
-  rest && html`<details class="c-rest"><summary>Show the rest of this message (${size(new Blob([rest]).size)})</summary><p>${written(rest, helperId)}</p></details>`}${
+const question = ({ you, files, pictures, helperId }, index, now) => html`<div class="c-you native-task-event-user">${
+  !helperId && isLong(you) ? folded(you, `c-you-${now.task?.taskId ?? "new"}-${index}`) : html`<p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>`}${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
-    pictures.map(({ byteLength, type, mimeType, sha256 }) => html`<li>${ico(mimeType === PDF ? "file" : "picture", 18)}${type === "audio" ? "Audio" : mimeType === PDF ? "A PDF" : "A picture"}, ${size(byteLength)}
-      ${sha256 && html`<details><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
-        <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>`; };
+    pictures.map(({ byteLength, type, mimeType, sha256, own = sha256 }) => html`<li>${mimeType === PDF ? ico("file", 18) : ownPicture(own)}${type === "audio" ? "Audio" : mimeType === PDF ? "A PDF" : "A picture"}, ${size(byteLength)}
+      ${sha256 && html`<details class="pro"><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
+        <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>${
+  under(you, index, now)}`;
+
+/** The quiet buttons under an own question. */
+function under(you, index, now) {
+  const change = canChange(now, index), keep = you && !now.readOnly && !now.task?.helperId && !isPrivate(now) && canKeep();
+  return (change || keep) && html`<div class="c-change">${change && html`<button type="button" class="c-act" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}${
+    keep && html`<button type="button" class="c-act" data-act="keep-question" data-val="${index}" aria-label="Keep question ${index + 1}">${ico("save", 18)}<span>Keep</span></button>`}</div>`;
+}
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
 export function buildLink({ canBuild, task, fail }, turn, last) {
-  if (!canBuild || !turn?.say || !turn.n || !task || task.helperId || task.trial || task.queue || madeUp(task)
+  if (!canBuild || !turn?.say || !turn.n || !task || task.helperId || task.terminal || task.trial || task.queue || isPrivate({ task }) || madeUp(task)
     || madeUp(turn) || (last && (fail || task.failure || task.state === "failed" || task.turnEndReason !== "complete"))) return "";
   return agentBrief(task.taskId, task.agentId);
 }
@@ -71,7 +83,7 @@ function foot(turn, index, view, last) {
   const offer = view.offered === turn.n && buildLink(view, turn, last);
   const complete = !last || (!fail && task.state !== "failed" && !task.failure &&
     (task.helperId ? task.state === "ready" : task.turnEndReason === "complete"));
-  const keep = can?.owner && complete && !task.queue && !task.trial && !madeUp(task) && !madeUp(turn)
+  const keep = can?.owner && complete && !task.terminal && !task.queue && !task.trial && !isPrivate(view) && !madeUp(task) && !madeUp(turn)
     && Number.isSafeInteger(turn.n) && turn.n > 0;
   const { at } = turn, cost = !task.helperId && costOf(turn, task, turns.length), n = index + 1;
   return html`<div class="c-foot"><div class="c-do">${!view.readOnly && last && !over(task) && Object.entries(WISH_LABELS).map(([wish, label]) =>
@@ -81,10 +93,12 @@ function foot(turn, index, view, last) {
     ${keep && html`<a class="c-act" href="${keepFromChat(task.taskId, turn.n, task.agentId)}">${ico("edit", 18)}Keep this as a skill</a>`}
     <button type="button" class="c-act" data-act="more" data-val="${index}" aria-label="More for answer ${n}">${
     ico("more", 18)}<span>More</span></button></div>
-    <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${cost && html`<span>${cost}</span>`}${
+    <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${typeof turn.took === "number" && html`<span class="c-took" title="From your question to the end, with the time that AMC waited for you.">${tookWords(turn.took)}</span>`}${
+      cost && html`<span class="c-cost">${cost}</span>`}${
       (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn, task.agentId)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
     ${offer && html`<a class="c-act" href="${offer}">${ico("agents", 18)}Let an agent do this</a>`}
     <p class="c-pro mono pro">${turn.helperId || turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.replace(/^program:/, "").slice(0, 12)}</p>
+    ${turn.answered !== undefined && html`<p class="c-pro pro">${answeredBy(turn)}</p>`}
     ${task.helperId && html`<p class="c-note">${programs?.words?.answer || "AMC recorded the question and the answer."}</p>`}`;
 }
 
@@ -110,8 +124,10 @@ const everyTime = (ask) => ask && html`<div class="c-every"><span>${ico("memory"
 
 const madeUpNote = (ai) => madeUp(ai) && html`<span class="c-made-up">Made-up data. No AI ran.</span>`;
 
+const restOf = ({ task }, index) => `c-unseen-${task?.taskId ?? "new"}-${index}`;
+
 /** The answer that is being written. Its words come into #c-live piece by piece (live.js), without drawing the page. */
-function writingNow(turn, view) {
+function writingNow(turn, index, view) {
   const { writer: ai, task, stopping } = view;
   const step = turn.steps.at(-1);
   const searching = task?.tools === "web" && step?.status === "in_progress" && step.text === "web_search";
@@ -119,7 +135,7 @@ function writingNow(turn, view) {
     (searching ? "Searching the web" : task ? "is writing" : "is getting ready");
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
-    state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
+    state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index))}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
     ${note("chat", "AMC shows the answer when it is complete.", "c-complete")}
     ${note("lock", "AMC shows the rest when the answer is complete. This part may hold a password.", "c-held")}
     ${note("retry", "AMC does not answer right now. This page asks again by itself.", "c-lost")}
@@ -131,7 +147,7 @@ function answer(turn, index, now, last) {
   const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${steps(turn.steps, true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task)}${whatChanged(turn, task)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, turn.say, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
@@ -161,7 +177,7 @@ const mark = (text) => html`<li class="c-mark"><span>${text}</span></li>`;
 /** Another AI took over between two answers. It is said where it happened, also after a week. */
 function change(turns, index) {
   const before = turns.slice(0, index).findLast(({ provider }) => provider), now = turns[index];
-  if (!before || !now.provider || (before.provider === now.provider && before.model === now.model)) return "";
+  if (!before || !now.provider || (before.provider === now.provider && (!now.model || before.model === now.model))) return "";
   const ai = known(now);
   return mark(`From here ${nameOf(ai)} answers. ${
     onThisComputer(ai) ? `It got the chat from ${nameOf(known(before))}.` : `${companyOf(ai)} got the chat up to this point.`}`);
@@ -169,16 +185,17 @@ function change(turns, index) {
 
 function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
+  const by = tookOver(now.task, turn, index);
   const said = turn.say || turn.steps.length > 0 || (last && now.task && (now.task.stop || cut(now.task, turn.say)));
-  return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn)}${shortened(now.task, turn)}${
-    waits ? writingNow(turn, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
+  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${shortened(now.task, turn)}${
+    waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${
     last && now.task?.helperId && now.task.state === "stopped" && html`<p class="c-cut">This chat stopped. ${
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail)}</li>`;
+    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail, later(now))}</li>`;
 }
 
 /**

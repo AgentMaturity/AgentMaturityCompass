@@ -5,6 +5,7 @@ import YAML from "yaml";
 import { z } from "zod";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { assertPolicySignerCurrent, describePolicySigner, signDigestWithPolicy, signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { signingPurposeForKind } from "../crypto/signing/signerTypes.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
@@ -34,7 +35,9 @@ export const opsPolicySchema = z.object({
        * ops-policy.yaml. Absent means "do not prune", which is the behaviour
        * every existing workspace already has.
        */
-      pruneGuardEventsAfterDays: z.number().int().min(1).optional()
+      pruneGuardEventsAfterDays: z.number().int().min(1).optional(),
+      /** False: nobody may open a private chat here. Absent means allowed, so the owner can only close it. */
+      privateChats: z.boolean().optional()
     }),
     encryption: z.object({
       blobEncryptionEnabled: z.boolean(),
@@ -192,6 +195,7 @@ function prepare(workspace: string, initialize: boolean, options: OpsPolicyOptio
   if (replace !== undefined && (previous.body === null || sha256Hex(previous.body) !== replace.seen)) throw new Error("ops policy changed since it was read; read it again");
   const bytes = replace?.bytes ?? (initialize ? initialPolicyBytes(workspace, previous) : previous.body);
   if (bytes === null) throw new Error("ops policy missing");
+  if (initialize && !onlyIfMissing) assertStartingFile(workspace, opsPolicyPath(workspace), bytes, "amc ops sign");
   if (validate || !initialize) {
     const parsed = opsPolicySchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
     // P2-26: applying (signing) a policy whose pruning undercuts an applicable regime's floor is refused, naming the regime.
@@ -421,6 +425,12 @@ export function readVerifiedOpsPolicy(workspace: string) {
   const check = verifyOpsPolicyBytes(workspace, body, signature);
   if (!check.valid || !body) throw new Error(`ops policy invalid: ${check.reason ?? "unknown reason"}`);
   return { policy: opsPolicySchema.parse(YAML.parse(body.toString("utf8"))), sha256: sha256Hex(body), bytes: body };
+}
+
+/** Whether a person may open a private chat here: yes where the owner said nothing. A file that does not check out closes it, because AMC cannot know what it says. */
+export function privateChatsAllowed(workspace: string): boolean {
+  if (!pathExists(opsPolicyPath(workspace)) && !pathExists(opsPolicySigPath(workspace))) return true;
+  try { return readVerifiedOpsPolicy(workspace).policy.opsPolicy.retention.privateChats !== false; } catch { return false; }
 }
 
 /** Current-file facade; consumers already holding a verified input pair use verifyOpsPolicyBytes without reopening it. */

@@ -23,8 +23,19 @@ export function bindStudioPersonWaitCheck(options: AMCNativeClientOptions, check
   return options;
 }
 
-/** The check Studio bound to these options, or undefined for every other SDK caller. */
-export const studioPersonWaitCheck = (options: AMCNativeClientOptions): PersonWaitCheck | undefined => studioPersonWaitChecks.get(options);
+type PersonWaitWatch = (sessionId: string, wait: PersonWait) => void;
+const personWaitWatches = new WeakMap<AMCNativeClientOptions, PersonWaitWatch>();
+/** Hears each sign that the runtime waits for a person (src/sdk/approvalWatch.ts). It decides nothing about the clock. */
+export function bindPersonWaitWatch(options: AMCNativeClientOptions, watch: PersonWaitWatch): AMCNativeClientOptions {
+  personWaitWatches.set(options, watch);
+  return options;
+}
+
+/** The check Studio bound to these options, or undefined for every other SDK caller. A watch hears the sign beside it. */
+export function studioPersonWaitCheck(options: AMCNativeClientOptions): PersonWaitCheck | undefined {
+  const check = studioPersonWaitChecks.get(options), watch = personWaitWatches.get(options);
+  return watch === undefined ? check : (sessionId, wait) => { watch(sessionId, wait); return check?.(sessionId, wait) ?? true; };
+}
 
 /** What only Studio sets for its chats. Public SDK option properties cannot populate it. */
 export interface StudioTurn {

@@ -1,6 +1,7 @@
+import { MAX_NATIVE_AUDIO_BYTES } from "../src/attachments/nativeAudioInput.js";
 import { describe, expect, test, vi } from "vitest";
 import { assertNativeTaskData, assertNativeTaskInputCapability, dispatchNativeTaskInput, nativeTaskInputCapabilities,
-  nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, wordsRefusal, CHAT_MAX_TEXT_BYTES, NATIVE_MESSAGE_BYTES, NATIVE_TASK_MAX_FILE_BYTES,
+  nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, wordsRefusal, CHAT_MAX_TEXT_BYTES, NATIVE_MESSAGE_BYTES,
   NATIVE_TASK_MAX_PARTS_BYTES } from "../src/studio/nativeTaskInput.js";
 import { taskBodyHash } from "../src/studio/nativeTaskDescriptors.js";
 import type { NativeTaskInputPart, NativeTaskPrompt, NativeTaskProvider } from "../src/studio/nativeTaskTypes.js";
@@ -105,10 +106,10 @@ describe("P10 exact original input admission", () => {
   test("counts UTF-8 across text siblings and rejects ACP-size input before materializing media", () => {
     expect(() => prepareNativeTaskInput(mixed([audio(), { type: "text", text: "α".repeat(65_536) }, { type: "text", text: "α".repeat(65_537) }]), "gemini-audio"))
       .toThrow("This message has 257 KB of words. Up to 256 KB fit. Send the rest in a second message.");
-    const large = { type: "audio" as const, mimeType: "audio/wav" as const, data: "A".repeat(Math.ceil(NATIVE_TASK_MAX_FILE_BYTES / 3) * 4) };
-    expect(8 * large.data.length).toBeLessThan(NATIVE_TASK_MAX_PARTS_BYTES);
+    const large = { type: "audio" as const, mimeType: "audio/wav" as const, data: "A".repeat(Math.ceil(MAX_NATIVE_AUDIO_BYTES / 3) * 4) };
+    expect(large.data.length).toBeLessThan(NATIVE_TASK_MAX_PARTS_BYTES);
     expect(() => prepareNativeTaskInput(mixed([{ ...large, data: large.data + "AAAA" }]), "gemini-audio")).toThrow(/Invalid ordered/);
-    expect(nativeTaskInputCapabilities("gemini-audio")).toMatchObject({ maxTextBytes: 262_144, maxFileBytes: 655_360, maxPromptFrameBytes: 12_582_912,
+    expect(nativeTaskInputCapabilities("gemini-audio")).toMatchObject({ maxTextBytes: 262_144, maxFileBytes: 5_242_880, maxAudioFileBytes: 4_194_304, maxPromptFrameBytes: 12_582_912,
       maxSerializedPartsBytes: 12_580_864, modelSupport: "not-probed" });
   });
 

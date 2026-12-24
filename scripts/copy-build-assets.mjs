@@ -86,7 +86,7 @@ writeFileSync(checker, html.replace("'sha256-AMC_CHECKER'", `'sha256-${hash}'`))
 // from this origin only. The page makes no API calls and the integrity pin covers the same bytes.
 const desktopChecker = template
   .replace("'sha256-AMC_CHECKER'", "'self'")
-  .replace("<main>", '<main>\n<p><a href="../a4?try=1">Back to Build an agent</a></p>')
+  .replace("<main>", '<main>\n<p><a href="../">Back to AMC</a></p>')
   .replace(/<script>[\s\S]*?<\/script>/, `<script src="./desktop-check.js" integrity="sha256-${hash}"></script>`);
 writeFileSync(join(dirname(checker), "desktop-check.js"), script);
 writeFileSync(join(dirname(checker), "desktop-check.html"), desktopChecker);

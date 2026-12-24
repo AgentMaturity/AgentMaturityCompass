@@ -4,6 +4,7 @@ import YAML from "yaml";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { childPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { captureOrgPairsAuthority, captureOrgPairs, orgPairBytes, publishOrgPairs, publishOrgPairsAsync, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import {
@@ -80,12 +81,18 @@ export function saveCgxPolicy(workspace: string, policy: CgxPolicy): { path: str
   return publishOrgPairs(workspace, [{ path: cgxPolicyPath(workspace), bytes: Buffer.from(YAML.stringify(cgxPolicySchema.parse(policy))) }])[0]!;
 }
 
+function startingCgxPolicy(workspace: string): CgxPolicy {
+  const policy = defaultCgxPolicy();
+  assertStartingFile(workspace, cgxPolicyPath(workspace), YAML.stringify(cgxPolicySchema.parse(policy)));
+  return policy;
+}
+
 export function initCgxPolicy(workspace: string): {
   path: string;
   sigPath: string;
   policy: CgxPolicy;
 } {
-  const policy = defaultCgxPolicy();
+  const policy = startingCgxPolicy(workspace);
   const saved = saveCgxPolicy(workspace, policy);
   return {
     ...saved,
@@ -170,7 +177,7 @@ export async function saveCgxPolicyAsync(workspace: string, policy: CgxPolicy, o
   return (await publishOrgPairsAsync(workspace, [{ path: cgxPolicyPath(workspace), bytes: Buffer.from(YAML.stringify(cgxPolicySchema.parse(policy))) }], options, previous))[0]!;
 }
 export async function initCgxPolicyAsync(workspace: string, options: OrgPairsOptions = {}) {
-  const policy = defaultCgxPolicy(), saved = await saveCgxPolicyAsync(workspace, policy, options); return { ...saved, policy };
+  const policy = startingCgxPolicy(workspace), saved = await saveCgxPolicyAsync(workspace, policy, options); return { ...saved, policy };
 }
 export async function loadCgxPolicyAsync(workspace: string, options: OrgPairsOptions = {}): Promise<CgxPolicy> {
   if (!pathExists(cgxPolicyPath(workspace))) return (await initCgxPolicyAsync(workspace, options)).policy;

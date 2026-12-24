@@ -67,6 +67,7 @@ import { BudgetEvidenceIntegrityError } from "../../budgets/nativeBudgetUsage.js
 import { bindProviderToolNames, usesProviderToolNames } from "../request/providerToolNames.js";
 import { ProviderToolBinding } from "./providerToolBinding.js";
 import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
+import { KillSwitchDenied } from "../../runtime/killSwitch.js";
 import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
 import { assertAnthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
@@ -402,7 +403,7 @@ export class LlmRuntime {
       try {
         // The same gate covers injected transports and fetch, before either can transmit the pinned bytes. checkEgress
         // resolves the session's workspace itself and refuses a missing one as workspace_scope_required.
-        checkEgress({ workspace: this.init.session.workspace, channel: "provider", url: request.url, providerId: route.providerId }, this.transport);
+        checkEgress({ workspace: this.init.session.workspace, channel: "provider", url: request.url, providerId: route.providerId, ...this.init.session.agentForEgress }, this.transport);
         assertTrialDispatchAuthority();
         dispatchAttempted = true;
         response = await dispatchWithTimeouts(this.transport, { ...request, redirect: "error",
@@ -443,8 +444,9 @@ export class LlmRuntime {
         const web: WebReply = { sources: [], failed: false };
         const limit = searchLimit({ ...route, params: spec.params });
         const prior = limit && spec.params.webContinuation ? continuationSchema.parse(spec.params.webContinuation) : undefined;
-        const stream = !limit ? route.adapter.decode(response) : route.providerId === "anthropic"
-          ? route.adapter.decode({ ...response, body: claudeSearch(response.body, web, prior, secret) }) : decodeResponses(response, false, web);
+        const heard = { ...response, reportModel: recorder.hearModel };
+        const stream = !limit ? route.adapter.decode(heard) : route.providerId === "anthropic"
+          ? route.adapter.decode({ ...heard, body: claudeSearch(response.body, web, prior, secret) }) : decodeResponses(heard, false, web);
         for await (const decoded of stream) {
           // A decoder may salvage already reported usage while unwinding a
           // failed read. Retain that subtotal, but publish no content after abort.
@@ -533,6 +535,8 @@ export class LlmRuntime {
       return { failure: { message: error.message, code: "AMC_RESIDENCY_EGRESS_BLOCKED" }, kind: "error", httpStatus: null, cause: "residency_blocked",
         residency: { reason: error.decision.reason, detail: error.decision.detail ?? error.decision.reason } };
     }
+    // An owner stopped AMC or this agent. Nothing was sent, and asking again would meet the same stop.
+    if (error instanceof KillSwitchDenied) return { failure: { message: error.message, code: error.code }, kind: "error", httpStatus: null, cause: "kill_switch" };
     if (signal?.aborted === true) {
       return {
         failure: { message: "request aborted before the provider responded", code: LLM_FAILURE_CODE.ABORTED },

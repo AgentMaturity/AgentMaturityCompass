@@ -142,6 +142,8 @@ amc bootstrap --workspace /data/amc
 Bootstrap creates and signs required configs, initializes transparency + Merkle state, and writes:
 - `.amc/bootstrap/bootstrap_<ts>.json`
 
+A workspace in agent mode that has all of this already stays exactly as it is, and the container starts. When something is still missing or the environment asks for other network settings, bootstrap names it and stops: run `amc mode owner` in that folder first.
+
 ## Healthchecks
 
 - Liveness: `/healthz`

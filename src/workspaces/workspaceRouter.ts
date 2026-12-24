@@ -1,5 +1,5 @@
 import { manageSignIns } from "../auth/sessionRecords.js";
-import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
+import { requestUrl, writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
 import { bindAnswerWorkspace } from "../utils/answerJson.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -29,7 +29,7 @@ import { isOtlpPath } from "../watch/otlpReceiver.js";
 import { proxyStudioWorkspaceRequest, readsAsAnotherPath } from "./workspaceStudioProxy.js";
 import { newRouterSecret } from "../studio/routerSecret.js";
 import { WorkspaceRuntimeRegistry, WorkspaceRuntimeClosingError } from "./workspaceRuntimeRegistry.js";
-import { DEFAULT_WORKSPACE_ID, isWorkspaceId, normalizeWorkspaceId } from "./workspaceId.js";
+import { DEFAULT_WORKSPACE_ID, InvalidWorkspaceIdError, isWorkspaceId, normalizeWorkspaceId } from "./workspaceId.js";
 import {
   appendHostAudit,
   createHostUser,
@@ -49,6 +49,7 @@ import { createTrackedSessionAsync, revokeSessionByToken, verifyTrackedSessionTo
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 import { createWorkspaceLeaseAdmission } from "./workspaceLeaseAdmission.js";
 import { sha256Hex } from "../utils/hash.js";
+import { refusedNameWords } from "../utils/pathSafety.js";
 import { initWorkspace } from "../workspace.js";
 import { hostWorkspaceDir } from "./workspacePaths.js";
 import { assertStandaloneWorkspace } from "./standaloneWorkspace.js";
@@ -553,7 +554,8 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
     if (workspaceApis.closing) { writeControlError(res, 503, "workspace router is stopping"); return; }
     bindAnswerWorkspace(res, options.hostDir);
     try {
-      const url = new URL(req.url ?? "/", `http://${options.host}:${options.port}`);
+      const url = requestUrl(req, res);
+      if (!url) return;
       const pathname = url.pathname;
       // LIVE-RUNTIME-19/-20: the client and whether a trusted hop vouches for it; the host name; the allow list; headers.
       const { clientIp, trustForwarded, addressTrusted } = resolveClientAddress(req, { trustedProxyHops: options.trustedProxyHops ?? 0, trustedProxyCidrs: options.trustedProxyCidrs ?? [] });
@@ -1415,6 +1417,11 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         writeControlError(res, 400, "invalid JSON body");
         return;
       }
+      if (error instanceof InvalidWorkspaceIdError) { writeControlError(res, 400, error.message); return; }
+      if (error instanceof URIError) { writeControlError(res, 400, "AMC cannot read this request. Check it and try again."); return; }
+      const refused = refusedNameWords(error);
+      if (refused !== null) { writeControlError(res, 400, refused); return; }
+      console.error("[workspace host] %s %s failed:", req.method, (req.url ?? "").split("?")[0], error);
       writeControlError(res, 500, "internal server error");
     }
   });

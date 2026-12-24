@@ -233,7 +233,7 @@ describe.each(["sqlite", "jsonl"] as const)("%s orphan isolation", backend => {
     inject(backend, stage);
     const originalOrphan = stored(backend, orphan);
 
-    const listing = await cli("sessions", "list");
+    const listing = await cli("sessions", "list", "--full");
     expect(listing.status, output(listing)).toBe(0);
     expect(listing.out).toContain(intact);
     expect(listing.out.split("\n").find(line => line.includes(orphan))).toMatch(directions[stage]);

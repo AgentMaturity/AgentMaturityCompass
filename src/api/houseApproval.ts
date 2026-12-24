@@ -8,7 +8,7 @@ import { ACTION_CLASSES, ACTION_CLASS_TITLES } from "../governor/actionCatalog.j
 import { captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
-import { assertOwnerMode } from "../mode/mode.js";
+import { assertOwnerMode, getMode } from "../mode/mode.js";
 import { writeStudioAuditEvent } from "../studio/studioAudit.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
 
@@ -45,6 +45,7 @@ function warnings(start: ApprovalClassPolicy, before: ApprovalClassPolicy, after
 export async function editHouseApproval(req: IncomingMessage, res: ServerResponse, workspace: string,
   ownerId?: string, revalidate?: () => boolean): Promise<void> {
   if (!ownerId || !revalidate) return apiError(res, 403, "Sign in as an owner to change the rules.");
+  if (getMode(workspace) === "agent") return apiError(res, 403, "AMC is running for agents. Open it in owner mode.", "AGENT_MODE");
   const changed = () => apiError(res, 409, "It changed while you were reading. Open it again.", "RULES_CHANGED");
   let started = false;
   try {
@@ -70,13 +71,15 @@ export async function editHouseApproval(req: IncomingMessage, res: ServerRespons
       return floor("Keep the auditor role. A project needs an auditor to check its rules.");
     if (policy.a4?.maxTtlMinutes !== undefined && ttlMinutes > policy.a4.maxTtlMinutes && ttlMinutes > before.ttlMinutes)
       return floor("The project rules allow at most " + policy.a4.maxTtlMinutes + " minutes.");
-    const after = { ...before, requiredApprovals, ttlMinutes, rolesAllowed,
+    const { ownYesFor: _names, ...plain } = before, changesNumber = requiredApprovals !== before.requiredApprovals; // the own yes for a command goes with the old number
+    const after = { ...(changesNumber ? plain : before), requiredApprovals, ttlMinutes, rolesAllowed,
       requireDistinctUsers: before.requireDistinctUsers || start.requireDistinctUsers || requiredApprovals > 0 };
     const weaker = warnings(start, before, after);
     const view = { actionClass, name: ACTION_CLASS_TITLES[actionClass], before: shown(before), after: shown(after), weaker };
     // Preserve extensions, comments and project floors. Reject aliases that also change another rule.
     const document = YAML.parseDocument(bytes.toString("utf8"));
     for (const [key, value] of Object.entries(shown(after))) document.setIn(["approvalPolicy", "actionClasses", actionClass, key], value);
+    if (changesNumber) document.deleteIn(["approvalPolicy", "actionClasses", actionClass, "ownYesFor"]);
     const replacement = Buffer.from(document.toString());
     const expected = { approvalPolicy: { ...policy, actionClasses: { ...policy.actionClasses, [actionClass]: after } } };
     if (canonicalize(approvalPolicySchema.parse(YAML.parse(replacement.toString("utf8")) as unknown)) !== canonicalize(expected))

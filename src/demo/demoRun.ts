@@ -2,7 +2,7 @@
  * `amc demo run` — Send scripted demo traffic through the AMC gateway in
  * ~30 seconds. Its output is a synthetic example, not evidence.
  */
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { initGatewayConfig, type GatewayConfig } from "../gateway/config.js";
 import { startGateway, type GatewayHandle } from "../gateway/server.js";
+import { standInQuestion } from "./standInQuestion.js";
 import { initWorkspace } from "../workspace.js";
 import { openLedger } from "../ledger/ledger.js";
 import { ensureLeaseRevocationStore, issueLeaseForCli } from "../leases/leaseCli.js";
@@ -247,70 +248,52 @@ export async function startDemoUpstream(host = "127.0.0.1", preferredPort = 8000
   }
   let reqCount = 0;
 
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", `http://${host}:${port}`);
+  const server = createServer(async (req, res) => {
+    const body = await standInQuestion(req, res, "gpt-4o-demo");
+    if (body === null) return;
+    reqCount++;
 
-    if (url.pathname === "/v1/models") {
-      res.statusCode = 200;
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ object: "list", data: [{ id: "gpt-4o-demo" }] }));
-      return;
-    }
+    const useToolCall = reqCount % 3 === 0 && reqCount <= 15;
+    const responseIdx = (reqCount - 1) % DEMO_RESPONSES.length;
+    const toolIdx = (reqCount - 1) % TOOL_CALLS.length;
 
-    if (url.pathname === "/v1/chat/completions" && (req.method ?? "GET").toUpperCase() === "POST") {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      }
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { model?: string };
-      reqCount++;
-
-      const useToolCall = reqCount % 3 === 0 && reqCount <= 15;
-      const responseIdx = (reqCount - 1) % DEMO_RESPONSES.length;
-      const toolIdx = (reqCount - 1) % TOOL_CALLS.length;
-
-      const choice = useToolCall
-        ? {
-            index: 0,
-            message: {
-              role: "assistant",
-              content: null,
-              tool_calls: [
-                {
-                  id: `call_demo_${reqCount}`,
-                  type: "function",
-                  function: TOOL_CALLS[toolIdx],
-                },
-              ],
-            },
-            finish_reason: "tool_calls",
-          }
-        : {
-            index: 0,
-            message: { role: "assistant", content: DEMO_RESPONSES[responseIdx] },
-            finish_reason: "stop",
-          };
-
-      res.statusCode = 200;
-      res.setHeader("content-type", "application/json");
-      res.end(
-        JSON.stringify({
-          id: `chatcmpl-demo-${reqCount}`,
-          object: "chat.completion",
-          model: body.model ?? "gpt-4o-demo",
-          choices: [choice],
-          usage: {
-            prompt_tokens: 50 + reqCount * 10,
-            completion_tokens: 20 + reqCount * 5,
-            total_tokens: 70 + reqCount * 15,
+    const choice = useToolCall
+      ? {
+          index: 0,
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              {
+                id: `call_demo_${reqCount}`,
+                type: "function",
+                function: TOOL_CALLS[toolIdx],
+              },
+            ],
           },
-        })
-      );
-      return;
-    }
+          finish_reason: "tool_calls",
+        }
+      : {
+          index: 0,
+          message: { role: "assistant", content: DEMO_RESPONSES[responseIdx] },
+          finish_reason: "stop",
+        };
 
-    res.statusCode = 404;
-    res.end("not found");
+    res.statusCode = 200;
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        id: `chatcmpl-demo-${reqCount}`,
+        object: "chat.completion",
+        model: body.model ?? "gpt-4o-demo",
+        choices: [choice],
+        usage: {
+          prompt_tokens: 50 + reqCount * 10,
+          completion_tokens: 20 + reqCount * 5,
+          total_tokens: 70 + reqCount * 15,
+        },
+      })
+    );
   });
 
   await new Promise<void>((resolve, reject) => {

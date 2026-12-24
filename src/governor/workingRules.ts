@@ -75,14 +75,16 @@ function lastSwitch(workspace: string): Versions | null {
   return startedRow.parse(JSON.parse(payload.bytes.toString("utf8")));
 }
 
-const copyPath = (workspace: string, digest: string): string => join(workspace, ".amc", "rule-copies", `${digest}.yaml`);
-function keptCopy(workspace: string, digest: string): Buffer {
+export const copyPath = (workspace: string, digest: string): string => join(workspace, ".amc", "rule-copies", `${digest}.yaml`);
+/** The bytes of an earlier version, or a refusal when its copy is gone or changed. */
+export function keptCopy(workspace: string, digest: string): Buffer {
   const path = copyPath(workspace, digest), kept = orgPairBytes(captureOrgFiles([path], workspace), path);
   if (kept === null || sha256Hex(kept) !== digest) throw untrusted("its copy of the earlier rules");
   return kept;
 }
 
-const WHAT: Readonly<Record<ActionClass, string>> = { READ_ONLY: "Reading", WRITE_LOW: "Saving or changing a file", WRITE_HIGH: "Sending, deleting or running a command",
+/** Each kind of action in words. */
+export const WHAT: Readonly<Record<ActionClass, string>> = { READ_ONLY: "Reading", WRITE_LOW: "Saving or changing a file", WRITE_HIGH: "Sending, deleting or running a command",
   DEPLOY: "Going live", SECURITY: "Changing security settings", FINANCIAL: "Moving money", NETWORK_EXTERNAL: "Reaching the network", DATA_EXPORT: "Taking data out",
   IDENTITY: "Changing who has access" };
 const inside = (what: string): string => what[0]!.toLowerCase() + what.slice(1);
@@ -124,7 +126,9 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
   words.push(...aboutTheirScore(set, now, then, kinds.filter((row) => ruleChanges(now, then, row.actionClass)).map((row) => row.actionClass)));
   if (now.toolsDigest !== then.toolsDigest) {
     words.push(set === "previous" ? `The earlier list of tools comes back.${added.length > 0 ? ` Offered again: ${added.join(", ")}.` : ""}`
-      : `AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed.${removed.length > 0 ? ` No longer offered: ${removed.join(", ")}.` : ""}`,
+      : removed.length === 0 ? `AMC adds to the list of tools: ${added.join(", ")}. Nobody had changed the list.`
+        : `AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed. No longer offered: ${removed.join(", ")}.`,
+      ...(set === "working" && added.includes("grep") ? ["The AI may then search the text of your files without a question. Files that usually hold keys stay closed."] : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
   if (set === "previous" && opened) words.push("Tools that only read go on working, and the list of tools stays. AMC cannot go back to a workspace where no tool works.");
@@ -186,7 +190,7 @@ function plan(workspace: string, set: RulesSet): Switch {
   if (set === "previous" && last === null) throw noEarlierRules();
   if (set === "previous" && known === null) throw new RulesConflict("NO_WAY_BACK", "The rules were changed again after the switch, so AMC does not put the old ones back.");
   const next = set === "working"
-    ? { [TOOLS]: missing === null || missing.tools === sound.tools ? bytes[TOOLS] : Buffer.from(YAML.stringify(missing.tools)),
+    ? { [TOOLS]: missing === null || missing.tools === sound.tools ? bytes[TOOLS] : Buffer.from(`${/^(?:#.*\n)*/.exec(bytes[TOOLS].toString("utf8"))![0]}${YAML.stringify(missing.tools)}`),
       [POLICY]: missing === null || missing.kinds.length === 0 ? bytes[POLICY] : Buffer.from(YAML.stringify(missing.policy)) }
     // With that firewall in place, the earlier list of tools would offer more than it ever did.
     : { [TOOLS]: opened ? bytes[TOOLS] : keptCopy(workspace, known!.files[TOOLS].previous), [POLICY]: keptCopy(workspace, known!.files[POLICY].previous) };
@@ -201,8 +205,8 @@ function plan(workspace: string, set: RulesSet): Switch {
 }
 
 /** The questions that wait for an answer or for their call. Each is bound to the exact rules it was asked under. */
-function questionsThatEnd(workspace: string, { writes }: Switch): number {
-  if (writes.size === 0) return 0;
+export function questionsThatEnd(workspace: string, filesWritten: number): number {
+  if (filesWritten === 0) return 0;
   return agentsOf(workspace).flatMap((agentId) => listApprovalRequests({ workspace, agentId })).filter((request) => {
     if (request.expiresTs <= Date.now() || (request.status !== "PENDING" && request.status !== "QUORUM_MET")) return false;
     const { status, contextIntegrity } = getApprovalInboxItem({ workspace, agentId: request.agentId, approvalRequestId: request.approvalRequestId });
@@ -210,9 +214,15 @@ function questionsThatEnd(workspace: string, { writes }: Switch): number {
   }).length;
 }
 
-const wordsOf = ({ seen }: Switch, ends: number): string[] => ends === 0 ? [...seen.words] : [...seen.words, ends === 1
+export const endWords = (ends: number): string[] => ends === 0 ? [] : [ends === 1
   ? "One open question ends, because it was asked under the old rules. The agent has to ask again."
   : `${ends} open questions end, because they were asked under the old rules. The agents have to ask again.`];
+const wordsOf = ({ seen }: Switch, ends: number): string[] => [...seen.words, ...endWords(ends)];
+
+/** Whether House rules can go back to the rules before its last switch. Any other change of a rule file ends that way. */
+export function canGoBack(workspace: string): boolean {
+  try { return plan(workspace, "previous").writes.size > 0; } catch { return false; }
+}
 
 /** Without `approve` it only says what would change, and writes nothing. `checkOwner` throws once the owner is no longer signed in. */
 export async function switchRules(input: { readonly workspace: string; readonly ownerId: string; readonly checkOwner: () => void; readonly set: RulesSet; readonly approve?: string }): Promise<RulesPreview | RulesSigned> {
@@ -220,12 +230,12 @@ export async function switchRules(input: { readonly workspace: string; readonly 
   const allowed = (): void => { input.checkOwner(); assertOwnerMode(workspace, "policy action init"); };
   allowed();
   if (approve === undefined) {
-    const planned = plan(workspace, set), ends = questionsThatEnd(workspace, planned);
+    const planned = plan(workspace, set), ends = questionsThatEnd(workspace, planned.writes.size);
     return { signed: false, set, digest: planned.digest, ...planned.seen, openRequestsThatEnd: ends, words: wordsOf(planned, ends) };
   }
   if (process.env.AMC_NO_SIGN === "1") throw new RulesConflict("RULES_NOT_TRUSTED", "AMC runs without signing here, so it changed nothing.");
   return withControlFileLockAsync({ root: join(workspace, ".amc"), name: "working-rules", operation: async () => {
-    const planned = asSeen(workspace, set, approve), ends = questionsThatEnd(workspace, planned);
+    const planned = asSeen(workspace, set, approve), ends = questionsThatEnd(workspace, planned.writes.size);
     const eventId = await publish(workspace, ownerId, set, planned, allowed);
     return { signed: true, set, digest: planned.digest, eventId, words: wordsOf(planned, ends) };
   } });

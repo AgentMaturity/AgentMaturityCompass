@@ -22,6 +22,7 @@ import { canonicalize } from "../utils/json.js";
 import { vaultStatus } from "../vault/vault.js";
 import { pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import type { ActionClass, EvidenceEvent } from "../types.js";
 import { projectBudgetUsage, readBudgetEvents, type BudgetProjectionOptions, type BudgetUsage } from "./nativeBudgetUsage.js";
 import type { TrustContext } from "../trust/trustContext.js";
@@ -342,12 +343,17 @@ export function requestTokenCeiling(requestBody: Buffer, url?: string): number |
   return bytesWithoutPictures(requestBody, body, url) + PROVIDER_WRAPPING_ALLOWANCE + Math.max(...limits) + (Number.isSafeInteger(thinking) && (thinking as number) > 0 ? thinking as number : 0);
 }
 
-/** `starting`: the numbers of a new folder (startingBudgets.ts). Without them the careful ones are written. */
-export function initBudgets(workspace: string, agentId = "default", starting?: BudgetsConfig): { configPath: string; sigPath: string } {
-  return captureBudgetsPublication(workspace).prepareLocal(Buffer.from(YAML.stringify(starting ?? defaultBudgets(agentId)))).publish();
+function startingFile(workspace: string, starting: BudgetsConfig): Buffer {
+  const bytes = Buffer.from(YAML.stringify(starting));
+  assertStartingFile(workspace, budgetsPath(workspace), bytes, "amc budgets sign");
+  return bytes;
 }
-export async function initBudgetsAsync(workspace: string, agentId = "default", starting?: BudgetsConfig): Promise<{ configPath: string; sigPath: string }> {
-  return (await captureBudgetsPublication(workspace).prepareAsync(Buffer.from(YAML.stringify(starting ?? defaultBudgets(agentId))))).publish();
+/** `starting`: the numbers of a new folder (startingBudgets.ts). Without them the careful ones are written. */
+export function initBudgets(workspace: string, agentId = "default", starting = defaultBudgets(agentId)): { configPath: string; sigPath: string } {
+  return captureBudgetsPublication(workspace).prepareLocal(startingFile(workspace, starting)).publish();
+}
+export async function initBudgetsAsync(workspace: string, agentId = "default", starting = defaultBudgets(agentId)): Promise<{ configPath: string; sigPath: string }> {
+  return (await captureBudgetsPublication(workspace).prepareAsync(startingFile(workspace, starting))).publish();
 }
 
 export function budgetForAgent(config: BudgetsConfig, agentId: string): BudgetsConfig["budgets"]["perAgent"][string] | null {

@@ -27,6 +27,8 @@ const HUMAN_ANALYZER_PATHS = new Set([
   "/api/v1/vault/zk/verify",
   "/api/v1/enforce/evaluate",
   "/api/v1/policy/simulate",
+  "/api/v1/policy/ai-rules/try",
+  "/api/v1/policy/ai-rules/bring",
   "/api/v1/policy/scope-templates/compile",
   "/api/v1/policy/action/evidence-logic/compile",
   "/api/v1/governor/check",
@@ -178,8 +180,8 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   if (isOwnerPath(pathname) || matchesPrefix(pathname, "/api/v1/a4/examples")) {
     return { access: "owner", roles: [...OWNER_ROLES] };
   }
-  if (/^\/api\/v1\/native-tasks\/[^/]+\/(draft|next)$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
-  if (matchesPrefix(pathname, "/api/v1/program-chats")) return { access: "operate", roles: [...OPERATOR_ROLES] };
+  if (/^\/api\/v1\/native-tasks\/(files|[^/]+\/(draft|next|output))$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
+  if (matchesPrefix(pathname, "/api/v1/chats") || matchesPrefix(pathname, "/api/v1/program-chats") || matchesPrefix(pathname, "/api/v1/changes") || matchesPrefix(pathname, "/api/v1/folders")) return { access: "operate", roles: [...OPERATOR_ROLES] };
 
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
     if (pathname === "/api/v1/mcp/servers" || pathname.startsWith("/api/v1/vault/secret/")) {
@@ -188,6 +190,10 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     if (pathname === "/api/v1/config/logs") {
       return { access: "verify", roles: [...VERIFIER_ROLES] };
     }
+    // Who changed the rules when: personal data, so it goes to owners and auditors.
+    if (pathname === "/api/v1/policy/ai-rules/earlier") return { access: "attest", roles: [...ATTESTER_ROLES] };
+    // Sentences out of the files of the folder, for the person who can make rules of them.
+    if (pathname === "/api/v1/policy/ai-rules/sentences") return { access: "owner", roles: [...OWNER_ROLES] };
     // P2-22: reviewer timing is personal data (owner only); a review packet goes to auditors and owners.
     if (pathname === "/api/v1/operator/review-timing/export") {
       return { access: "owner", roles: [...OWNER_ROLES] };

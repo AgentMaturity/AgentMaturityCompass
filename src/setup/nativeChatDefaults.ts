@@ -1,9 +1,10 @@
 import { CAREFUL_STEPS, recordedLoopSteps } from "../agent/answerSteps.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { joinStops } from "../agent/runLimits.js";
+import { forOneStart, startOptions, type StartOptions } from "../cli/ask/forOneStart.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { chatChoices, programOptions, recordedChoices, type ChatAi } from "../settings/chatSettings.js";
-import { settingsOf } from "../settings/settingsStore.js";
+import { settingsFrom, settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { loadChatSettings } from "./nativeChatInput.js";
@@ -14,14 +15,14 @@ import type { NativeChatOptions } from "./nativeInteractiveSession.js";
  * Action Policy), else the echo demo (stub) or none; the output limit Studio's chats share (`chatMaxTokens`); and whether
  * the signed Action Policy runs effects on approval.
  */
-export function chatDefaults(workspace: string, provider: string, model: string | null):
+export function chatDefaults(workspace: string, provider: string, model: string | null, set?: readonly string[]):
   { readonly tools: string; readonly maxTokens: string; readonly asksBeforeEffects: boolean } {
   // Workspace tools by default only under a signed Action Policy: "not configured" passes readiness but governs nothing.
   let ready = false;
   try { ready = actionPolicyState(workspace) === "signed" && checkToolsetReadiness(workspace).ready; } catch { ready = false; }
   return {
     tools: ready ? "workspace" : provider === "stub" ? "echo" : "none",
-    maxTokens: String(chatMaxTokens(provider, model, { length: settingsOf(terminalPerson(workspace), { workspace }).get("chat.max-tokens") })),
+    maxTokens: String(chatMaxTokens(provider, model, { length: forOneStart(set)["chat.max-tokens"] ?? settingsOf(terminalPerson(workspace), { workspace }).get("chat.max-tokens") })),
     asksBeforeEffects: executeOnApprovalClasses(workspace).size > 0
   };
 }
@@ -29,35 +30,39 @@ export function chatDefaults(workspace: string, provider: string, model: string 
 /**
  * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
  * about thinking leaves all of it to the person. A chat that goes on keeps what it started with, so there only the needs
- * of the AI count.
+ * of the AI count. A setting typed for this start (`--set`) comes before the kept ones, and before the chat of a copy.
  */
-export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
-  { readonly flags: Pick<NativeChatOptions, "effort">; readonly note?: string } {
-  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: {} };
-  const mine = settingsOf(terminalPerson(workspace), { workspace });
-  const { value, from, note } = chatChoices(ai, mine).find(choice => choice.id === "chat.effort")!;
-  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
+export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
+  { readonly flags: Pick<NativeChatOptions, "effort"> & StartOptions; readonly note?: string } {
+  const asked = typed.session === undefined ? forOneStart(typed.set) : {}, level = asked["chat.effort"], more = startOptions(asked, ai);
+  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: more };
+  const mine = level === undefined ? settingsOf(terminalPerson(workspace), { workspace }) : settingsFrom({ "chat.effort": level });
+  const { value, from, note } = chatChoices(ai, mine, {}, level !== undefined).find(choice => choice.id === "chat.effort")!;
+  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined && level === undefined)) return { flags: more };
   // The note matters where the AI decides, or where the person's own choice does not count.
-  return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
+  return { flags: value === "auto" ? more : { ...more, effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
 }
 
-/** When AMC shortens and when it stops a long chat, as the person usually wants it. A flag about shortening leaves all of that to the person, a typed `--stop` only its own condition, and a chat that goes on keeps what it began with. */
-export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact" | "stop">, ai: ChatAi):
+/**
+ * When AMC shortens and when it stops a long chat, as the person usually wants it. A flag about shortening leaves all of that
+ * to the person, a typed `--stop` only its own condition, and a chat that goes on keeps what it began with. A setting typed
+ * for this start (`--set`) comes before the kept ones.
+ */
+export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact" | "stop">, ai: ChatAi):
   Pick<NativeChatOptions, "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop"> {
-  const { contextWindow, compactThreshold, keepRecentSteps, autoCompact } = typed;
-  if (typed.session !== undefined || typed.forkFrom !== undefined) {
-    const kept = typed.session === undefined ? undefined : loadChatSettings(workspace, typed.session)?.stop?.split(" ");
-    return { contextWindow, compactThreshold, keepRecentSteps, autoCompact, stop: joinStops(typed.stop, kept) };
-  }
-  const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, settingsOf(terminalPerson(workspace), { workspace }))));
-  const stop = joinStops(typed.stop, usual.stop);
+  const { contextWindow, compactThreshold, keepRecentSteps, autoCompact } = typed, goesOn = typed.session !== undefined || typed.forkFrom !== undefined;
+  const mine = goesOn ? settingsFrom({}) : settingsOf(terminalPerson(workspace), { workspace });
+  const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, mine, typed.session === undefined ? forOneStart(typed.set) : {})));
+  const kept = typed.session === undefined ? undefined : loadChatSettings(workspace, typed.session)?.stop?.split(" ");
+  const stop = joinStops(typed.stop, joinStops(usual.stop, kept));
   if (contextWindow !== undefined || compactThreshold !== undefined || keepRecentSteps !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow, compactThreshold, keepRecentSteps, autoCompact, stop };
   return { stop, contextWindow: usual.contextWindow?.toString(), compactThreshold: usual.compactThreshold?.toString(), keepRecentSteps: usual.keepRecentSteps?.toString(), autoCompact: usual.autoCompact };
 }
 
 /** The steps for one answer: what the person typed, else the number a chat that goes on began with, or what the person usually wants. The stand-in AI needs two. */
-export function usualSteps(workspace: string, { maxSteps, session }: Pick<NativeChatOptions, "maxSteps" | "session">, provider: string): string {
-  if (maxSteps !== undefined) return maxSteps;
+export function usualSteps(workspace: string, { maxSteps, session, set }: Pick<NativeChatOptions, "maxSteps" | "session" | "set">, provider: string): string {
+  const asked = maxSteps ?? (session === undefined ? forOneStart(set)["chat.steps"] : undefined);
+  if (asked !== undefined) return String(asked);
   if (provider === "stub") return "2";
   if (session === undefined) return String(settingsOf(terminalPerson(workspace), { workspace }).get("chat.steps"));
   return loadChatSettings(workspace, session)?.maxSteps ?? String(recordedLoopSteps(workspace, session) ?? CAREFUL_STEPS);

@@ -42,7 +42,8 @@ function fakeService() {
     cancel: vi.fn<NativeTaskService["cancel"]>(() => view), release: vi.fn<NativeTaskService["release"]>(async () => view),
     resume: vi.fn<NativeTaskService["resume"]>(async () => view), verify: vi.fn<NativeTaskService["verify"]>(async () => view),
     archive: vi.fn<NativeTaskService["archive"]>(() => view), title: vi.fn<NativeTaskService["title"]>(() => ({ ...view, title: "Garden" })), fork: vi.fn<NativeTaskService["fork"]>(async () => view),
-    close: vi.fn<NativeTaskService["close"]>(async () => {})
+    fromTerminal: vi.fn<NativeTaskService["fromTerminal"]>(async () => view), close: vi.fn<NativeTaskService["close"]>(async () => {}),
+    goPast: vi.fn<NativeTaskService["goPast"]>(async () => view), shorten: vi.fn<NativeTaskService["shorten"]>(async () => view)
   } satisfies NativeTaskService;
 }
 async function fixture(auth: StudioApiAuthContext | null = human) {
@@ -126,6 +127,16 @@ describe("P10 native media HTTP admission", () => {
     const anonymous = await fixture(null);
     expect([401, 403]).toContain((await anonymous.post(turn, words)).status);
     expect(anonymous.service.turn).not.toHaveBeenCalled();
+  });
+
+  test("only somebody who signed in on this computer can start a private chat", async () => {
+    const body = { clientRequestId: requestId, agentId: "default", provider: "anthropic", model: "fixture-model", tools: "none", prompt: "The secret garden", settings: { "chat.private": true } };
+    const away = await fixture({ ...human, sessionAuthSource: "WORKSPACE_ROUTER" }), refused = await away.post("/api/v1/native-tasks", body);
+    expect([refused.status, await refused.json()]).toEqual([403, expect.objectContaining({ code: "CHAT_PRIVATE", error: "Sign in on this computer to start a private chat. Only there AMC can end it." })]);
+    expect(away.service.start).not.toHaveBeenCalled();
+    const here = await fixture();
+    expect((await here.post("/api/v1/native-tasks", body)).status).toBe(202);
+    expect(here.service.start).toHaveBeenCalledOnce();
   });
 
   test("a chat gets its name from its own person, with the checks of every other change", async () => {

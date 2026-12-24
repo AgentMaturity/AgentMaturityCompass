@@ -19,7 +19,7 @@ export const earlierActs = {
     const { sent, times } = api.state, scroller = document.querySelector(".c-scroll");
     const below = scroller.scrollHeight - scroller.scrollTop;
     // What counts the questions of the page counts the new ones in front, too.
-    api.draw({ chat: next, fresh: false, times: [...Array(added).fill(null), ...times], ...(sent && { sent: { ...sent, before: sent.before + added } }) });
+    api.draw({ chat: next, fresh: false, times: [...Array(added).fill(null), ...times], ends: [...Array(added).fill(null), ...api.state.ends ?? []], ...(sent && { sent: { ...sent, before: sent.before + added } }) });
     const place = document.querySelector(".c-scroll");
     place.scrollTop = place.scrollHeight - below; // the person goes on reading at the same line
     if (!document.getElementById("c-earlier")) place.focus({ preventScroll: true });

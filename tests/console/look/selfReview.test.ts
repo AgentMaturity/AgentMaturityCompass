@@ -27,7 +27,7 @@ test("without an account Settings offers what this browser can keep and nothing 
     .map((part) => String(settings({ me: person, view: settingsView(null), here: {}, at: { part, one: "" } }))).join("");
   const own = all({ ...me, username: "this-computer", roles: ["OPERATOR"], thisComputer: true, account: false });
   for (const text of ["How much you see", "See-through panels", "Pictures may move", "Keep my work"]) expect(own).toContain(text);
-  expect(own).not.toMatch(/Check this AMC|Measure space|Copies|The workspace<|amc doctor|>TC</);
+  expect(own).not.toMatch(/Check this AMC|Measure space|Copies of the records|The workspace<|amc doctor|>TC</);
   const named = all({ ...me, roles: ["OWNER"] });
   for (const text of ["Check this AMC", "Measure space", "Copies", "The workspace<"]) expect(named).toContain(text);
 });

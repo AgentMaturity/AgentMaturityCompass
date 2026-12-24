@@ -54,7 +54,9 @@ const toolLabels = {
   job_start: "Start a job", job_list: "List jobs", job_output: "Read job output", job_kill: "Stop a job",
   terminal_open: "Open a terminal", terminal_list: "List terminals", terminal_read: "Read terminal output",
   terminal_send: "Send terminal input", terminal_signal: "Signal a terminal", terminal_resize: "Resize a terminal",
-  terminal_close: "Close a terminal", acp_delegate: "Ask another agent", acp_delegate_permission: "Review another agent’s request"
+  terminal_close: "Close a terminal", acp_delegate: "Ask another agent", acp_delegate_permission: "Review another agent’s request",
+  delegate: "Ask a helper", delegate_continue: "Go on with a helper", workflow: "Let helpers work in steps",
+  "session.spill_read": "Read a long result again", "session.spill_inspect": "Look at a long result", "session.spill_query": "Search a long result"
 };
 const toolLabel = (name, plain) => Object.hasOwn(toolLabels, name) ? toolLabels[name] + (plain ? "" : " (" + name + ")") : name;
 export const choiceLabel = (id, name, plain = false) => id === "tools" ? toolLabel(name, plain) : labelFor(name);

@@ -89,6 +89,10 @@ test.each([401, 403, 409, 429, 500])("a refused save (%i) never repeats or offer
   expect(api.state.message).toEqual(status === 409 ? "It changed while you were reading. Open it again." : issue({ status, message: "Failed" }));
 });
 
+test("a refusal because AMC runs for agents says so", () => {
+  expect(issue({ status: 403, code: "AGENT_MODE", message: "" })).toBe("AMC is running for agents. Open it in owner mode.");
+});
+
 test.each(["APPROVAL_FLOOR", "SAVE_INCOMPLETE"])("approval confirmation keeps each warning and the server sentence for %s", async code => {
   const { api, server, posts } = workspace();
   const request = { actionClass: "SECURITY", requiredApprovals: 2, ttlMinutes: 30, rolesAllowed: ["AUDITOR"], expectedDigest: digest };

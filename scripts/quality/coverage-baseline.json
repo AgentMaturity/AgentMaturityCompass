@@ -20111,24 +20111,6 @@
         "covered": 45
       }
     },
-    "src/integrations/autogenAdapter.ts": {
-      "lines": {
-        "total": 12,
-        "covered": 0
-      },
-      "functions": {
-        "total": 5,
-        "covered": 0
-      },
-      "branches": {
-        "total": 6,
-        "covered": 0
-      },
-      "statements": {
-        "total": 12,
-        "covered": 0
-      }
-    },
     "src/integrations/automationBridge.ts": {
       "lines": {
         "total": 30,
@@ -20163,24 +20145,6 @@
       "statements": {
         "total": 93,
         "covered": 28
-      }
-    },
-    "src/integrations/crewaiAdapter.ts": {
-      "lines": {
-        "total": 12,
-        "covered": 0
-      },
-      "functions": {
-        "total": 5,
-        "covered": 0
-      },
-      "branches": {
-        "total": 5,
-        "covered": 0
-      },
-      "statements": {
-        "total": 12,
-        "covered": 0
       }
     },
     "src/integrations/integrationDeadLetters.ts": {
@@ -20325,24 +20289,6 @@
       "statements": {
         "total": 18,
         "covered": 3
-      }
-    },
-    "src/integrations/langchainAdapter.ts": {
-      "lines": {
-        "total": 12,
-        "covered": 0
-      },
-      "functions": {
-        "total": 5,
-        "covered": 0
-      },
-      "branches": {
-        "total": 8,
-        "covered": 0
-      },
-      "statements": {
-        "total": 12,
-        "covered": 0
       }
     },
     "src/integrations/noCodeGovernanceCli.ts": {

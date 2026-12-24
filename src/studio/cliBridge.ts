@@ -117,7 +117,7 @@ const RESTRICTED_NEVER = /^(user|lease|host|vault|mode|agent-loop)( |$)|sign/;
  */
 export const DANGEROUS_COMMANDS = [
   "agent remove", "connect hooks remove", "esign policy remove", "evolve trust remove", "integrations remove",
-  "mcp remove", "native-schedule remove", "plugin remove", "run-alias remove", "marketplace uninstall", "pack uninstall",
+  "mcp remove", "native-schedule remove", "plugin remove", "rules remove", "run-alias remove", "marketplace uninstall", "pack uninstall",
   "api key revoke", "assurance waiver revoke", "cert revoke", "host membership revoke", "keys revoke", "lease revoke",
   "trace hosted-read revoke", "user revoke",
   "host workspace delete", "host workspace purge", "spill erase", "vault dsar erase", "vault forget",
@@ -131,7 +131,7 @@ export const DANGEROUS_COMMANDS = [
   "eval online cancel", "eval online schedule cancel", "runtime cancel", "trace research-schedule cancel",
   "down",
   "credentials unset", "dataset remove-case", "fleet trust-remove-edge", "native-schedule reset-failures",
-  "ops circuit-breaker-reset", "native-extension hooks untrust", "workorder expire", "a4 retire", "session rewind", "me forget",
+  "ops circuit-breaker-reset", "native-extension hooks untrust", "workorder expire", "a4 retire", "session rewind", "session delete", "me forget", "settings reset",
 ];
 
 /** The other spellings of a DANGEROUS_COMMANDS path (Commander aliases); a test fails if one is missing. */
@@ -146,6 +146,7 @@ export const INTERACTIVE_COMMANDS = [
   "host init",
   "host bootstrap",
   "target set",
+  "session delete",
 ];
 
 const UNSAFE_SHELL_FLAG = "--unsafe-unconfined-shell";
@@ -197,6 +198,41 @@ function restrictedRefusal(req: CliExecRequest): CliBridgeRefusal | null {
   return null;
 }
 
+/** The words that name the command. --agent is the one program option that takes a value, and it takes whatever comes next. */
+function commandWords(argv: readonly string[]): string[] {
+  const words: string[] = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--agent") i += 1;
+    else if (!argv[i]!.startsWith("-")) words.push(argv[i]!);
+  }
+  return words;
+}
+
+/** `amc sessions list --json` gives a program the activity of other programs. In every other form it lists a person's chats. */
+function listsActivityOnly(argv: readonly string[]): boolean {
+  let json = false;
+  for (let i = argv.indexOf("list") + 1; i < argv.length; i += 1) {
+    if (argv[i] === "--json") json = true;
+    else if (/^--(?:agent|limit|sort)=./.test(argv[i]!)) continue;
+    else if (["--agent", "--limit", "--sort"].includes(argv[i]!) && argv[i + 1] !== undefined && !argv[i + 1]!.startsWith("-")) i += 1;
+    else return false;
+  }
+  return json;
+}
+
+/**
+ * The command, when it finds its person by the computer account (terminalPerson). Here that is the account that runs Studio
+ * and not the person who signed in, who has their own chats and lines on the page.
+ */
+function ownPersonCommand(argv: readonly string[]): string | null {
+  const [command = "", sub = ""] = commandWords(argv);
+  if (command === "me" || command === "settings") return command;
+  if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit"].includes(sub)) return `session ${sub}`;
+  if ((command === "models" && sub === "first") || (command === "folders" && sub === "open")) return `${command} ${sub}`;
+  if (command === "sessions" && sub === "list" && !listsActivityOnly(argv)) return "sessions list";
+  return command === "usage" && argv.some(word => /^(--by=)?project$/.test(word)) ? "usage --by project" : null;
+}
+
 /** Full-bridge callers: no shell characters, no unconfined-shell opt-in, confirm for destructive and no interactive commands. */
 function fullRefusal(req: CliExecRequest): CliBridgeRefusal | null {
   const cmd = req.command.trim();
@@ -217,23 +253,19 @@ function fullRefusal(req: CliExecRequest): CliBridgeRefusal | null {
     let from = 0;
     return phrase.split(" ").every(word => { const i = words.indexOf(word, from); from = i + 1; return i >= 0; });
   };
-  // The command is the first word that is not the value of --agent, the one program option that takes a value. `amc me`
-  // finds its person by the computer account, which is Studio's here and not the one of the person who signed in.
-  if (argv.find((word, i) => !word.startsWith("-") && argv[i - 1] !== "--agent") === "me") {
-    return malformed("Only the person at the terminal of this computer can use amc me.");
-  }
+  const personal = ownPersonCommand(argv);
+  if (personal !== null) return malformed(`Only the person at the terminal of this computer can use amc ${personal}.`);
   // Only an actual revoke verb can make "protect" an operand here. Never discard option values to decide that.
   if (inOrder("credentials bind-search")) return malformed("Manage private tool credentials from the operator terminal.");
   if (inOrder("user protect") && argv.slice(0, 2).join(" ") !== "user revoke") return malformed("Issue a pairing code from the operator terminal.");
-  const dangerous = [...DANGEROUS_COMMANDS, ...DANGEROUS_COMMAND_ALIASES].find(inOrder);
-  if (dangerous && req.confirm !== true) return malformed(`dangerous command "${dangerous}" requires confirm:true`);
-
   // First, or after one value of a program-level option (`--agent default quickscore`). Not anywhere: a refusal has no
   // override, and a later argument may legitimately be the word `setup`.
   const interactive = INTERACTIVE_COMMANDS.find(p => at(p, 0) || at(p, 1));
   if (interactive) {
     return malformed(`interactive command "${interactive}" cannot run headless via API — use --non-interactive flag or equivalent API endpoint`);
   }
+  const dangerous = [...DANGEROUS_COMMANDS, ...DANGEROUS_COMMAND_ALIASES].find(inOrder);
+  if (dangerous && req.confirm !== true) return malformed(`dangerous command "${dangerous}" requires confirm:true`);
   return null;
 }
 

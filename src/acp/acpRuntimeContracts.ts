@@ -36,6 +36,8 @@ export const NATIVE_TASK_INITIATOR_ENV = "AMC_NATIVE_TASK_INITIATOR";
 export const NATIVE_TASK_SYSTEM_PROMPT_ENV = "AMC_NATIVE_TASK_SYSTEM_PROMPT";
 /** Only a Studio-spawned, tool-free trial may request the literal reviewed context. */
 export const NATIVE_TRIAL_REVIEW_ENV = "AMC_NATIVE_TRIAL_REVIEW_SHA256";
+/** A private chat (src/studio/nativeTaskPrivate.ts) gives its AI no lines about the person. */
+export const NATIVE_PRIVATE_CHAT_ENV = "AMC_NATIVE_PRIVATE_CHAT";
 export const NATIVE_DETACHED_TASK_ENV = "AMC_NATIVE_DETACHED_TASK_ID";
 export const ACP_RUNTIME_LIMITS = Object.freeze({
   inputFrameBytes: MAX_WIRE_LINE_BYTES,
@@ -84,7 +86,9 @@ export interface PersonWait { readonly kind: "approval"; readonly approvalReques
  * A session as the ACP runtime holds it: an {@link AgentSession} that may also say which signed approval request its
  * running turn waits on now (src/acp/acpPersonWait.ts). Internal to the ACP host, so it is not part of the SDK surface.
  */
-export type AcpAgentSession = AgentSession & { personWait?(): PersonWait | null };
+export type AcpAgentSession = AgentSession & { personWait?(): PersonWait | null;
+  /** Signs the names of the servers that the editor sent and AMC did not start (src/acp/acpClientServers.ts). */
+  noteServersLeftOut?(names: readonly string[]): void };
 
 export function nativeAcpCapabilities(options: {
   readonly route?: AcpPromptRoute;
@@ -94,6 +98,8 @@ export function nativeAcpCapabilities(options: {
   readonly inputBytes?: number;
   readonly loadSession: boolean;
   readonly forkSession: boolean;
+  /** `--keep-chats`: `session/list` and `session/close` (./acpSessionList.ts). */
+  readonly keptChats?: boolean;
   readonly lineageFork?: boolean;
   readonly nativeExecution?: { readonly tools: "none" | "workspace"; readonly signedApprovalGate: boolean;
     readonly reviewedMcpConfigured: boolean; readonly taskValidation?: boolean };
@@ -106,7 +112,8 @@ export function nativeAcpCapabilities(options: {
   const audio = acpSupportsAudioInput(options.route) && options.audioInput === true;
   return Object.freeze({
     loadSession: options.loadSession,
-    ...(options.forkSession ? { sessionCapabilities: Object.freeze({ fork: Object.freeze({}) }) } : {}),
+    ...(options.forkSession || options.keptChats ? { sessionCapabilities: Object.freeze({ ...(options.forkSession ? { fork: Object.freeze({}) } : {}),
+      ...(options.keptChats ? { list: Object.freeze({}), close: Object.freeze({}) } : {}) }) } : {}),
     promptCapabilities: Object.freeze({ image, audio, embeddedContext: false }),
     _meta: Object.freeze({ [ACP_RUNTIME_META_KEY]: Object.freeze({
       ...(options.nativeExecution ?? {}),
