@@ -15,5 +15,10 @@ export const CHATS_SETTINGS = {
     group: "chat", title: "Width of the list", help: "How much room the list of your chats takes beside the chat.",
     find: "sidebar column size", page: true, takesEffect: "now",
     control: { kind: "choice", values: { narrow: "Narrow", normal: "Normal", wide: "Wide" }, default: "normal" }
+  },
+  "list.put-away-after": {
+    group: "privacy", title: "Put old chats away", help: "A chat without a new message for so long leaves the list on the page and stands under Put away. AMC deletes nothing and closes nothing.",
+    find: "archive clean up history old chats days", page: true, takesEffect: "now",
+    control: { kind: "choice", values: { never: "Never", "30": "After 30 days", "90": "After 90 days", "365": "After a year" }, default: "never" }
   }
 } as const satisfies Record<string, Setting>;
