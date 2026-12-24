@@ -12,6 +12,7 @@ import { isAway, isPinned, keep, nextOpen } from "./marks.js";
 import { menu } from "./menus.js";
 import { canUnread } from "./news.js";
 import { canAskBoth } from "./two.js";
+import { isPrivate } from "./private.js";
 import { saveText } from "./save.js";
 import { archive } from "./send.js";
 import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
@@ -31,7 +32,7 @@ const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 async function wish(api, words, name) {
   api.shut();
   const helper = api.state.ai?.helperId;
-  if (!(await ask(api, words, [], undefined, name?.startsWith("answers."))) || !name || helper) return;
+  if (!(await ask(api, words, [], undefined, name?.startsWith("answers."))) || !name || helper || isPrivate(now(api.state))) return; // AMC remembers no wish of a private chat
   const id = api.state.open, question = await signal(name, id);
   if (question && api.state.open === id) api.draw({ ask: question });
 }
@@ -123,6 +124,10 @@ const GONE = {
     line: "Delete this chat", small: "The record of it stays, without the words", title: "Delete this chat?",
     button: "Delete it", done: "The chat is deleted. AMC signed a note of it, without the words."
   },
+  end: {
+    line: "End it", small: "Its words go for good", title: "End this private chat?",
+    button: "End it", done: "The private chat has ended, and its words are gone. AMC signed a note of it, without the words."
+  },
   archive: {
     line: "Close for good", small: "It ends. You can still read it", title: "Close this chat for good?",
     text: "Nobody can write in this chat again. You can still read it under Put away. AMC keeps its words in the record on this computer.",
@@ -143,7 +148,8 @@ function chatMenu(_, button, api) {
   menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${!task.trial && !task.archived && pinLine(api.state, task)}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       away}${task.trial || task.terminal ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
-        : !task.helperId && html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
+        : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")
+          : !task.helperId && html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
 }
 
 const nameBox = (_, __, api) => api.show(html`<h2 tabindex="-1">Another name for this chat</h2><form class="c-name" data-act="rename">
@@ -165,7 +171,7 @@ async function gone(way, _, api) {
   const { title, button } = GONE[way];
   const { taskId } = api.state.chat.task;
   let { text } = GONE[way];
-  if (way === "forget") {
+  if (way !== "archive") {
     api.ask(title, "One moment. AMC looks whether it can delete this chat.", "");
     try { ({ question: text } = await askDeletion(taskId)); }
     catch (error) {
@@ -194,9 +200,9 @@ async function goneYes(way, _, api) {
   try {
     if (!closed) await archive(task);
     closed = true;
-    if (way === "forget") await deleteWords(task.taskId);
+    if (way !== "archive") await deleteWords(task.taskId);
   } catch (error) {
-    if (way === "forget" && closed) {
+    if (way !== "archive" && closed) {
       const why = whyNot(error) ?? "AMC did not answer, so the words can be gone or still there. Open the chat to see.";
       await afterGone(api, task, `The chat is closed for good. ${why}`, task.archived ? 0 : 1, true);
       return;
@@ -226,5 +232,9 @@ export const acts = {
   "go-on-new": (_, __, api) => copyOn(api, "AMC copies the chat. This takes some seconds."),
   copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
-  "chat-menu": chatMenu, name: nameBox, rename: keepName, gone, "gone-yes": goneYes
+  "chat-menu": chatMenu, name: nameBox, rename: keepName, gone, "gone-yes": goneYes,
+  async "end-private"(id, _, api) {
+    await openChat(api, id);
+    if (api.state.open === id) await gone("end", _, api);
+  }
 };

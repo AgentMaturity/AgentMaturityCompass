@@ -19,6 +19,7 @@ import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
+import { privateActs, promise, stillOpen } from "./chat/private.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
@@ -116,7 +117,7 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
 
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${keepMyWork(me)}
+  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${bar(view, true)}${keepMyWork(me)}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
@@ -126,7 +127,7 @@ const menuButton = work => html`<button type="button" class="c-round" data-act="
   ico("more", 22)}</button>`;
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && (view.task.helperId ? html`<button type="button" class="c-round" data-act="save-chat" aria-label="Save this chat as a file">${ico("save", 22)}</button>` : menuButton(view.work))}${projectLink(view)}</header>
-  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${!view.stale && talk(view)}${!view.pending && record(view)}</div>
+  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk(view)}${!view.pending && record(view)}</div>
   <div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
@@ -141,7 +142,7 @@ function render(state) {
   if (state.example) return sample(state.agent, state.agreed, clinicOwner(person));
   const view = now(state), isNew = !view.task && view.turns.length === 0;
   return html`<div class="c-room${isNew && " is-new"}"${columnLook(state)}>${column(state)}
-    <section class="c-talk">${isNew ? fresh(view, person) : conversation(view, person)}</section></div>`;
+    <section class="c-talk">${stillOpen(view)}${isNew ? fresh(view, person) : conversation(view, person)}</section></div>`;
 }
 
 /* ---- after every drawing ---- */
@@ -273,6 +274,7 @@ const acts = {
   ...tidyActs,
   ...saveActs,
   ...newsActs,
+  ...privateActs,
   ...wayActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {

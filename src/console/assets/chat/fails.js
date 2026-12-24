@@ -71,6 +71,7 @@ const FAILS = {
   full: () => ["This chat is full.", `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
   closed: () => ["This chat cannot go on.", `${KEPT} A new chat can take them. What was said here stays.`, NEW],
   nocopy: ({ why }) => ["AMC could not copy this chat for the other AI.", `${KEPT} ${why}`, NEW],
+  private: ({ why }) => ["AMC did not send this in a private chat.", `${KEPT} ${why}`, NEW],
   many: () => ["AMC has no room for another chat.",
     `${KEPT} Close a chat for good that you do not need. Then try again.`, AGAIN],
   long: () => ["That is too much for one message.", `${KEPT} Make them shorter, or send a part of them.`, CHANGE],
@@ -140,6 +141,7 @@ export function kindOf(error, ai) {
   if (error.status === 401) return "out";
   if (NO_LIST.includes(error.code) && !onThisComputer(ai)) return "nameless";
   if (NO_COPY.test(error.code)) return "nocopy";
+  if (error.code?.startsWith("NATIVE_PRIVATE_")) return "private";
   return KINDS[error.code] ?? (error.status === 403 ? "reader" : error.status >= 500 ? "amc" : "unknown");
 }
 
