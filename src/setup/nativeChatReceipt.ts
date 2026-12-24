@@ -1,6 +1,7 @@
 import { projectTurnChecks } from "../agent/turnVerification.js";
 import { personAnswered } from "../evidence/recordStrength.js";
 import { askedHosts } from "../session/askedHosts.js";
+import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { fileChangesOf } from "../tools/toolEvidence.js";
@@ -37,13 +38,15 @@ function lastCheck(events: readonly EvidenceEvent[]): string | null {
  */
 function chatReceipt(workspace: string, sessionId: string, leaving: boolean): string | null {
   const { events } = loadSessionEventHistory({ workspace, sessionId }), files = new Set<string>();
-  let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, unanswered = 0, brokeOff = 0, unread = 0;
+  let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, onChatYes = 0, unanswered = 0, notAsked = 0, brokeOff = 0, unread = 0;
   for (const event of events) {
     const meta = metaOf(event);
     if (event.event_type === "turn/end" && meta.reason !== "complete") brokeOff += 1;
-    if (event.event_type === "approval/answer" && personAnswered(meta)) { if (meta.answer === "allow") yes += 1; else no += 1; }
-    // Only a question that was put to somebody has a request of its own.
-    if (event.event_type === "approval/answer" && meta.answer === "unavailable" && typeof meta.approvalRequestId === "string") unanswered += 1;
+    if (event.event_type === "approval/answer" && personAnswered(meta)) {
+      if (meta.reason === ON_CHAT_YES) onChatYes += 1; else if (meta.answer === "allow") yes += 1; else no += 1;
+    }
+    // Only a question that was put to somebody has a request of its own. Without one, AMC refused the step at once.
+    if (event.event_type === "approval/answer" && meta.answer === "unavailable") { if (typeof meta.approvalRequestId === "string") unanswered += 1; else notAsked += 1; }
     if (event.event_type !== "audit" || !/^TOOL_CALL_(ALLOWED|FAILED|DENIED)$/.test(String(meta.auditType))) continue;
     steps += 1;
     if (meta.auditType === "TOOL_CALL_DENIED") { if (meta.denialStage !== "approval") refused += 1; continue; }
@@ -55,7 +58,7 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
     if (changed === null) unread += 1; else changed.forEach(path => files.add(path));
     if (changed?.length === 0 && meta.auditType === "TOOL_CALL_ALLOWED" && !["bash", "job_start", "delegate"].includes(String(meta.toolName))) others += 1;
   }
-  if (steps + yes + no + unanswered === 0) return null;
+  if (steps + yes + no + unanswered + notAsked === 0) return null;
   const hosts = askedHosts(events), names = [...files].slice(0, NAMES).map(escapeTerminalControls);
   return [files.size === 0 ? "no file changed by the file tools" : `${count(files.size, "file")} changed: ${names.join(", ")}${files.size > NAMES ? ` and ${files.size - NAMES} more` : ""}`,
     ...(unread === 0 ? [] : [`AMC could not read what ${count(unread, "step")} changed`]),
@@ -63,8 +66,10 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
     ...(helpers === 0 ? [] : [`a helper worked ${times(helpers)}, with a record of its own`]),
     ...(others === 0 ? [] : [`${count(others, "other step")}`]),
     ...(simulated === 0 ? [] : [`${count(simulated, "step")} only simulated`]),
-    ...(yes + no > 0 ? [`a person said yes ${times(yes)} and no ${times(no)}`] : unanswered === 0 ? ["nobody was asked for a yes"] : []),
+    ...(yes + no > 0 ? [`a person said yes ${times(yes)} and no ${times(no)}`] : unanswered + onChatYes + notAsked === 0 ? ["nobody was asked for a yes"] : []),
+    ...(onChatYes === 0 ? [] : [`${count(onChatYes, "step")} ran on a yes for the whole chat`]),
     ...(unanswered === 0 ? [] : [`${count(unanswered, "question")} got no answer`]),
+    ...(notAsked === 0 ? [] : [`AMC did not do ${count(notAsked, "step")} that needed a yes, and asked nobody`]),
     ...(refused === 0 ? [] : [`AMC refused ${count(refused, "step")}`]),
     ...(failed === 0 ? [] : [`${count(failed, "step")} failed`]),
     ...(brokeOff === 0 ? [] : [`${count(brokeOff, "answer")} broke off`]),

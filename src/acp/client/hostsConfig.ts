@@ -12,7 +12,7 @@ import { isAbsolute, join } from "node:path";
 import { tmpdir } from "node:os";
 import YAML from "yaml";
 import { z } from "zod";
-import { captureRawConfigPairForAsync, verifyRawConfigSignature } from "../../config/configSignaturePair.js";
+import { captureRawConfigPairForAsync, verifyRawConfigSignature, type ConfigSignaturePairOptions } from "../../config/configSignaturePair.js";
 import { mcpExecutablePinSchema, reviewMcpExecutable, McpExecutableRefused, type McpExecutablePin } from "../../mcp/mcpExecutablePin.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../../security/workspaceTrust.js";
@@ -73,13 +73,13 @@ export type LoadedHosts =
   | { readonly ok: true; readonly config: HostsConfig; readonly digest: string; readonly path: string }
   | { readonly ok: false; readonly reason: string; readonly path: string };
 
-function hostsConfigPath(workspace: string): string {
+export function hostsConfigPath(workspace: string): string {
   return join(workspace, ".amc", "hosts.yaml");
 }
 
 const signatureFileSchema = z.object({ digestSha256: z.string().length(64), signature: z.string().min(1) }).passthrough();
 
-function parseHosts(bytes: Buffer): HostsConfig {
+export function parseHosts(bytes: Buffer): HostsConfig {
   return hostsSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown);
 }
 
@@ -152,14 +152,18 @@ export async function signHostsConfig(workspace: string, allowUnpinned: boolean)
     document.setIn(["hosts", "delegates", index, "executablePin"], pin);
     lines.push({ id: delegate.id, command: delegate.command, args: delegate.args, pin: pinLabel(pin), vendor: delegate.vendor ?? null });
   }
-  const bytes = Buffer.from(document.toString(), "utf8");
+  return { path, digest: await publishHosts(workspace, Buffer.from(document.toString(), "utf8"), lines), lines };
+}
+
+/** Signs these bytes as the hosts file and writes the event. The pins in them were taken by the caller's review. */
+export async function publishHosts(workspace: string, bytes: Buffer, lines: readonly Pick<HostsReviewLine, "id" | "pin">[], options: ConfigSignaturePairOptions = {}): Promise<string> {
   parseHosts(bytes); // never sign bytes that do not parse
-  const pair = captureRawConfigPairForAsync(workspace, path, bytes);
+  const pair = captureRawConfigPairForAsync(workspace, hostsConfigPath(workspace), bytes, options);
   const prepared = await pair.prepare();
   prepared.publish();
   prepared.assertCurrent();
   const log = openAuditLog(workspace, "amc-acp-hosts");
   try { log.append({ auditType: "ACP_HOSTS_SIGNED", digest: pair.digestSha256, delegates: lines.map(line => ({ id: line.id, pin: line.pin })) }); }
   finally { log.close(); }
-  return { path, digest: pair.digestSha256, lines };
+  return pair.digestSha256;
 }

@@ -39,7 +39,7 @@ Choose **AMC: Run a Suite** and select a local YAML file. Each task and attempt 
 
 ## Review pending approvals
 
-Use **AMC: Show Pending Approvals**, enter the agent ID, and select a request from the read-only list. Choose **Open approve command** or **Open deny command** to draft the corresponding command in the integrated terminal. The draft includes the request digest from the approval inbox. Review the request, complete the decision mode where required, give the reason and reviewer credentials, then submit the command yourself. See [approval commands](SHIELD_ENFORCE_REFERENCE.md#amc-approvals-listshowapprovedeny).
+Use **AMC: Show Pending Approvals**, enter the agent ID, and see what waits: each line says what kind of step it is and when it was asked. The command or the changed lines are not in the list, because nobody signed in there. Choose a line, and `amc approvals` stands in the terminal. Press Enter to run it. It shows each question whole and takes your answer. The list itself answers nothing. See [approvals in the terminal](APPROVALS.md#answer-in-any-terminal).
 
 Quick Score and Dashboard also put their interactive commands in the terminal for you to submit. Lint and Doctor run directly and show their reports in the AMC output channel.
 

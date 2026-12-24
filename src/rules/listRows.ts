@@ -15,7 +15,7 @@ const SWITCHED = "WORKSPACE_RULES_SWITCHED", TOOLS = "tools.yaml";
 export const NEWEST = 50;
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const listRow = z.object({ auditType: z.literal(LIST_CHANGED), ownerUserId: z.string(), previousDigest: sha256, digest: sha256, words: z.array(z.string()) });
-const switchRow = z.object({ auditType: z.literal(SWITCHED), set: z.enum(["working", "previous"]), ownerUserId: z.string(),
+const switchRow = z.object({ auditType: z.literal(SWITCHED), set: z.union([z.enum(["working", "previous"]), z.object({ kind: z.string() })]), ownerUserId: z.string(),
   files: z.object({ [TOOLS]: z.object({ previous: sha256, working: sha256 }) }) });
 
 /** One change of the list: who, when, the fingerprints before and after, and what changed in words. */
@@ -29,9 +29,9 @@ export function listRows(workspace: string): ListRow[] {
     const said = z.union([listRow, switchRow]).parse(JSON.parse(payload.bytes.toString("utf8")));
     const start = { at: row.ts, eventId: row.id, ownerId: said.ownerUserId };
     if (said.auditType === LIST_CHANGED) return [{ ...start, previous: said.previousDigest, digest: said.digest, words: said.words }];
-    const { previous, working } = said.files[TOOLS], on = said.set === "working";
+    const { previous, working } = said.files[TOOLS], on = said.set !== "previous";
     return previous === working ? [] : [{ ...start, previous: on ? previous : working, digest: on ? working : previous,
-      words: [on ? "An owner switched the working rules on." : "An owner went back to the rules before."] }];
+      words: [on ? said.set === "working" ? "An owner switched the working rules on." : "An owner changed the house rules." : "An owner went back to the rules before."] }];
   });
 }
 

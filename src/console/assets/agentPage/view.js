@@ -11,6 +11,9 @@ import { answeredBy, endWarning } from "../chat/aiFacts.js";
 import { plainCode } from "../plainError.js";
 import { answer, nextStep, runButton, scoreUrl, selected } from "./facts.js";
 import { ownKeys } from "./keys.js";
+import { details } from "./details.js";
+import { nightTests } from "./nightTests.js";
+import { scoreLimits } from "./scoreLimits.js";
 import { coverageFor } from "./scoreFacts.js";
 
 export function scoreControl(s, a, go = false) {
@@ -117,6 +120,7 @@ export function view(s) {
     ${coverage && html`<p>AMC has a record for ${coverage.matched} of ${coverage.total} questions.</p>`}
     <div class="actions">${btn("Open the score", { to: scoreUrl(a.agentId) })}${!a.watched && scoreControl(s, a)}</div></section>
     ${!a.watched && ownKeys(s, a)}
+    ${nightTests(s, a)}${scoreLimits(s, a)}${details(s, a)}
     ${!a.watched && !s.offline && html`<details id="agentTools"><summary>Agent state and local presets</summary><div id="lifecyclePanel"></div></details>`}
     ${a.watched && cmd(`amc evidence export --agent ${s.id} --format csv --out ${s.id}.csv`, "Export the records")}
     ${owner(s.me) && a.mayStop && cmd(`amc fleet status --freeze ${s.id} --reason "This is a test"`, "Stop changes by this agent")}

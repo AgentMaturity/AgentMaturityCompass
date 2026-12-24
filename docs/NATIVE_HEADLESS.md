@@ -187,6 +187,9 @@ path is a plain relative path: no globs, no `..`, not absolute. A symlink, a dir
 directory is refused at start. A difference stops the run `check-failed`, naming
 the path. This detects a change; it does not prevent one.
 
+`--goal-hands-off-taken <path=fingerprint>` (repeatable) is for a second run of the same goal. It says that you take this file as
+it is now, although it had the given fingerprint at the start of the earlier goal. The record of the new run names both.
+
 `2` is `amc agent-loop verify`'s integrity-only exit and is never produced by `run`. The `json` summary and the
 `result` event carry the same `exitCode` and include `runLimit` when an operator limit stopped the run; the process exit code is authoritative (a cleanup failure after the result
 line still exits 1, and a stream that ends with a terminal `error` always exits non-zero). A code once recorded is

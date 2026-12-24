@@ -447,8 +447,8 @@ export class ToolPipeline {
       const intent = authorizes ? authorizationIntentFor(draft, this.init.authorizationContext?.()) : null;
       // An intent that cannot bind is not put to a human; the authorization stage denies it after the guards.
       const granted = intent?.ok === false ? undefined : await waitingOnApproval(draft, () => asking.ask(draft, intent)).catch((): null => null);
-      if (granted === null) {
-        return { refused: { stage: "approval", reason: "approval not granted for this sub-call", guardLabel: null },
+      if (granted === null || (granted !== undefined && "refused" in granted)) {
+        return { refused: { stage: "approval", reason: `approval not granted for this sub-call${granted === null ? "" : `.${granted.refused}`}`, guardLabel: null },
           context: null, bound: null, required: false };
       }
       authority = granted;

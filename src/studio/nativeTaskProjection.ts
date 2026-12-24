@@ -15,7 +15,7 @@ import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { validateAcpCommittedTail } from "../acp/acpCommittedUpdates.js";
 import { validateAcpOrderedHistory } from "../acp/acpHistoryContinuity.js";
 import { projectSessionUpdates, type AcpSessionUpdate } from "../acp/acpProjection.js";
-import { readApprovalRequestMeta, readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
+import { StillOpen } from "./chatHelperQuestions.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import { isTurnCancelCause } from "../session/sessionTypes.js";
 import type { StopCause } from "./nativeTaskStop.js";
@@ -28,25 +28,28 @@ import { listApprovalRequests } from "../approvals/approvalChainStore.js";
 import { getApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import type { NativeTaskApproval, NativeTaskEvent, NativeTaskValidationOutput, NativeTaskHistory, NativeTaskPlan, NativeTaskUsage } from "./nativeTaskTypes.js";
+import { stepAnswers, type StepAnswer } from "./refusedSteps.js";
 import { opendirSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import { sha256Hex } from "../utils/hash.js";
 import { costsOf, thinkingRows, thoughtsOf } from "./chatReads.js";
 
-/** Bound the existing signed inbox reader before it loads request files. */
-function assertInboxBound(workspace: string, agentId: string): void {
+/** Bound the existing signed inbox reader before it loads request files. Returns when the newest of them was written, or 0. */
+function assertInboxBound(workspace: string, agentId: string): number {
   const path = join(getAgentPaths(workspace, agentId).rootDir, "approvals", "requests");
   let dir: ReturnType<typeof opendirSync>;
-  try { dir = opendirSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
-  let count = 0, bytes = 0;
+  try { dir = opendirSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0; throw error; }
+  let count = 0, bytes = 0, newest = 0;
   try {
     for (let file = dir.readSync(); file; file = dir.readSync()) {
       if (!file.name.endsWith(".json")) continue;
       const info = lstatSync(join(path, file.name));
       if (!info.isFile() || info.isSymbolicLink() || info.size > 64 * 1024 || ++count > 4096 || (bytes += info.size) > 16 * 1024 * 1024) throw new Error("Signed approval inbox exceeds the native display bound");
+      newest = Math.max(newest, Math.ceil(info.mtimeMs));
     }
   } finally { dir.closeSync(); }
+  return newest;
 }
 
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
@@ -56,7 +59,8 @@ function contentText(value: unknown): string {
   return "";
 }
 /** `message` numbers the message that begins with this update; a later part of the same message has none. */
-export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number, message?: number | null, recordId?: string, web?: WebRecord, writer?: AnswerWriter, skill?: StartedSkill): NativeTaskEvent | null {
+export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number, message?: number | null, recordId?: string, web?: WebRecord, writer?: AnswerWriter,
+  answer?: StepAnswer, skill?: StartedSkill): NativeTaskEvent | null {
   const kind = update.sessionUpdate === "agent_message_chunk" ? "assistant" : update.sessionUpdate === "user_message_chunk" ? "user"
     : update.sessionUpdate === "tool_call" ? "tool" : update.sessionUpdate === "tool_call_update" ? "tool-update" : null;
   if (kind === null) return null;
@@ -79,6 +83,7 @@ export function projectNativeTaskUpdate(update: AcpSessionUpdate, cursor: number
     ...(kind === "assistant" && web ? { web } : {}),
     ...(kind === "assistant" && recordId ? { recordId } : {}),
     ...(kind === "assistant" && writer),
+    ...(kind === "tool-update" ? answer : {}),
     ...(typeof update.toolCallId === "string" ? { toolCallId: `call_${sha256Hex(update.toolCallId)}` } : {}),
     ...(typeof status === "string" ? { status } : {}) };
 }
@@ -123,6 +128,7 @@ export interface NativeTaskProjection {
   /** Each recorded part of a message of the person, with the number of the message that begins there or null. */
   readonly web?: ReadonlyMap<string, WebRecord>;
   readonly writers: ReadonlyMap<string, AnswerWriter>;
+  readonly answers?: ReadonlyMap<string, StepAnswer>;
   readonly skills?: ReadonlyMap<string, StartedSkill>;
   readonly messages: ReadonlyMap<string, number | null>;
   readonly droppedEvents: number; readonly ending: string | null; readonly closed: boolean;
@@ -207,7 +213,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const rows = history.events;
   const events: NativeTaskEvent[] = [];
   const plans: NativeTaskPlan[] = [];
-  const requests = new Map<string, NonNullable<ReturnType<typeof readApprovalRequestMeta>>>();
+  const open = new StillOpen(), requests = open.questions;
   let leftOut: number | undefined, stopCause: StopCause | undefined;
   let interrupted = false;
   let endingTurn: number | null = null;
@@ -217,8 +223,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     if (row.event_type === "loop/cancel") { const { cause } = JSON.parse(row.meta_json) as { cause?: unknown }; if (isTurnCancelCause(cause) && cause.kind === "limit") stopCause = cause; }
     if (row.event_type === "turn/seal") interrupted = false;
     if (row.event_type === "request/header") leftOut = parseRequestHeaderMeta(row.meta_json)?.leftOutMessages;
-    if (row.event_type === "approval/request") { const request = readApprovalRequestMeta(row.meta_json); if (request) requests.set(request.approvalId, request); }
-    if (row.event_type === "approval/answer") { const answer = readApprovalAnswerMeta(row.meta_json); if (answer) requests.delete(answer.approvalId); }
+    open.add(row);
     if (row.event_type === "turn/end") {
       const meta = readTurnEndMeta(row.meta_json);
       endingTurn = meta?.turn ?? null;
@@ -228,12 +233,12 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     }
     if (row.event_type === "session/close") closed = true;
   }
-  const web = webAnswers(rows), writers = answerWriters(rows), skills = skillsOfMessages(rows);
+  const web = webAnswers(rows), writers = answerWriters(rows), answers = stepAnswers(workspace, agentId, rows), skills = skillsOfMessages(rows);
   const messages = new Map<string, number | null>(), numberOf = messageCounter();
   const collectUpdate = (update: AcpSessionUpdate, source: EvidenceEvent): void => {
     if (update.sessionUpdate === "plan") { const plan = standingPlan(update); if (plan) plans.push(plan); else plans.length = 0; return; }
     if (update.sessionUpdate === "user_message_chunk") messages.set(source.id, numberOf(source));
-    const event = projectNativeTaskUpdate(update, ++cursor, messages.get(source.id), history.backend === "sqlite" ? source.id : undefined, web.get(source.id), writers.get(source.id), skills.get(source.id));
+    const event = projectNativeTaskUpdate(update, ++cursor, messages.get(source.id), history.backend === "sqlite" ? source.id : undefined, web.get(source.id), writers.get(source.id), answers.get(source.id), skills.get(source.id));
     if (!event) { cursor--; return; }
     if (cursor >= before) return;
     const size = Buffer.byteLength(JSON.stringify(event));
@@ -249,11 +254,11 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   if (projected.unsigned !== 0) throw new Error("Native history contains unsigned output.");
   const approvals: NativeTaskApproval[] = [];
   let approvalError: string | null = null;
-  if (requests.size > 0) {
+  if (requests.size > 0 || open.helpers.size > 0) {
     try {
+      open.addHelpers(assertInboxBound(workspace, agentId), id => authenticatedHistory(workspace, id, agentId).events);
       if (requests.size > 32) throw new Error();
-      assertInboxBound(workspace, agentId);
-      const candidates = listApprovalRequests({ workspace, agentId });
+      const candidates = requests.size > 0 ? listApprovalRequests({ workspace, agentId }) : [];
       for (const candidate of candidates) {
         const native = requests.get(candidate.intentId);
         if (!native) continue;
@@ -264,7 +269,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
         approvals.push({ approvalRequestId: item.request.approvalRequestId, requestDigestSha256: item.requestDigestSha256,
           toolName: item.request.toolName, actionClass: item.request.actionClass, riskTier: item.request.riskTier,
           status: item.status, required: item.quorum.required, received: item.quorum.received, expiresTs: item.request.expiresTs,
-          rolesAllowed: [...item.request.rolesAllowed] });
+          rolesAllowed: [...item.request.rolesAllowed], ...(native.helper === undefined ? {} : { helper: native.helper }) });
       }
     } catch { approvals.length = 0; approvalError = "Pending approval records could not be authenticated; use the signed approval inbox before deciding."; }
   }
@@ -275,11 +280,11 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const apiCost = usage.status === "recorded" && usage.syntheticRequests === 0 ? singleRequestPrice(cost) : undefined;
   const newest = history.stored.at(-1)!, validationOutputs = readNativeTaskValidationOutputs(workspace, rows, validation);
   return { writer: readSessionWriter(newest), ...(interrupted ? { interruptedAt: newest.ts } : {}),
-    ...(requests.size || validationOutputs.length ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now() } }),
+    ...(requests.size || open.helpers.size || validationOutputs.length ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now() } }),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: spent.status === "complete" ? spent.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
-    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), hosts: askedHosts(rows), events, messages, web, writers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
+    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), hosts: askedHosts(rows), events, messages, web, writers, answers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 

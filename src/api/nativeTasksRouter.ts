@@ -158,6 +158,19 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }
+    const helpersAt = async (taskId: string, helperId?: string, stop = false): Promise<boolean> => {
+      assertQuery(params, ["agentId"]);
+      const { handleChatHelpers } = await import("./chatHelpersRouter.js"), actor = actorFor(context.workspace, native, params.get("agentId"));
+      await handleChatHelpers({ actor, taskId, helperId, stop }, req, res, { ...context, nativeTasks: native });
+      return true;
+    };
+    const helpers = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})\/helpers$/);
+    if (helpers && method === "GET") return await helpersAt(helpers[1]!);
+    const helper = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})\/helpers\/([a-zA-Z0-9_-]{1,128})$/);
+    if (helper && method === "GET") return await helpersAt(helper[1]!, helper[2]);
+    const helperStop = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})\/helpers\/([a-zA-Z0-9_-]{1,128})\/stop$/);
+    if (helperStop && method === "POST") return await helpersAt(helperStop[1]!, helperStop[2], true);
+    if (helpers || helper || helperStop) { apiError(res, 405, helperStop ? "Stopping a helper needs its button." : "The helpers of a chat can only be read here."); return true; }
     const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|memory|shorten|go-past|live|output|draft|next))?$/);
     if (!match) { apiError(res, 404, "AMC could not find this chat. Open the chat list again."); return true; }
     const taskId = match[1]!;

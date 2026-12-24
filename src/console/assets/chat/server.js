@@ -272,5 +272,7 @@ export const tookAnswer = (took, left) => change(`${ABOUT}/ais`, { took, left })
 export const myAis = () => apiNativeRequest(`${ABOUT}/ais`);
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
+/** The set-ups that a chat can start with. An owner makes them on the page Agents. */
+export const setups = () => maybe("setups", async () => (await apiNativeRequest("/api/v1/setups")).setups, []);
 export const skills = async () => !owner(getCurrentUser()) ? [] : maybe("skills", async () =>
   (await apiNativeRequest("/api/v1/skills")).skills.filter(({ state }) => state === "ready"), []);
