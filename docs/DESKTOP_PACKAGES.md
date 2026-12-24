@@ -176,6 +176,8 @@ Open the **AMC** menu, then **This Mac**. With an account the same choices stand
 
 Start a long task, go to another program, and let the Mac tell you when AMC has something for you. Open the **AMC** menu, then **Notices**. Nothing is on until you choose it, and macOS asks you once whether AMC may send notices.
 
+With an account, the app follows your choices under **Settings**, **Sounds and messages**, together with the sound, the quiet hours and the news during long work. A line of the menu then opens that page. Press **Allow** there once, so that macOS lets AMC send notices.
+
 - **When an answer is ready:** never, only while you are away from AMC, or always. AMC leaves out the chat that you have open in front of you. If your AI breaks off, the notice says that. A chat that you stopped yourself gives no notice. Chats with Codex give no notice yet, and AMC watches the chats of five agents at most.
 - **Tell Me When an Agent Needs Me** is for people with an account. It says that an agent asks you something and how many minutes are left. You say yes or no on the page. The notice has no button for it.
 - **Show the Name of the Chat** is off. macOS keeps the text of notices, so a notice shows only the name that you gave a chat, or the name of the agent that asks. A chat without a name is "A chat". The words of a chat never stand in a notice.

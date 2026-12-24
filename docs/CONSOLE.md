@@ -39,7 +39,7 @@ An action already running may finish. Close programs AMC only watches where they
 
 ## Keyboard
 
-Press **Command+K** on Mac or **Ctrl+K** elsewhere to open Find. Type a word: a page, the name of a chat or an agent, a setting, or something to do, such as "new chat" or "dark". Move with **↑** or **↓** and press **Enter**. **Escape** closes Find. The search runs in the page, so what you type is not sent. No row says yes for you. **Tab** and **Shift+Tab** move between controls.
+Press **Command+K** on Mac or **Ctrl+K** elsewhere to open Find. Type a word: a page, the name of a chat or an agent, a setting, or something to do, such as "new chat" or "dark". Move with **↑** or **↓** and press **Enter**. **Escape** closes Find. The search runs in the page, so what you type is not sent. Only the last row, **Look for “…” in all your chats**, looks through what you asked and what the AI answered. It asks your own AMC, and no AI gets your words. No row says yes for you. **Tab** and **Shift+Tab** move between controls.
 
 In Chat, **Enter** sends and **Shift+Enter** starts a line. Under **Settings**, **Keyboard** you can let Enter send only a text of one line, or let it always start a new line. Then **Command+Enter** or **Ctrl+Enter** sends, and the line under the field says so. A word that you are still composing is never sent. Under Pro, **Mark spelling mistakes** switches the marks of your browser in that field on or off (`keys.spelling`).
 
@@ -70,6 +70,8 @@ A shortcut presses the same button that you can press. Where that button is miss
 The title of the tab says what waits: **(2) Chat · AMC** means that two things need you, and **• Chat · AMC** that an answer got ready while you looked at something else.
 
 AMC can also show a notice of your browser. Open **Settings**, **Sounds and messages** and press **Allow**. AMC asks once in Chat too, after a long answer that came while you were away. Choose there whether AMC tells you that an answer is ready (never, when you are away, or always) and that an agent needs you. A press on a notice opens the chat or the requests. No notice can say yes.
+
+The Mac app shows notices too, also while its window is closed. With an account it follows the same choices: what AMC tells you, the names, the sound, the quiet hours and the news during long work. Open **Settings**, **Sounds and messages** in the app and press **Allow** once. Without an account you choose in the menu **AMC**, **Notices**.
 
 You can leave the chat while the AI answers. Every page of AMC looks after your last 20 running chats in that browser. When you work on another page of AMC, a short note there says that the answer is ready. When you are away, the notice comes. This counts for chats that you began in this browser, also with Codex. AMC looks every 30 seconds.
 

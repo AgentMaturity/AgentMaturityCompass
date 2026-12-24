@@ -20,4 +20,10 @@ You choose what Enter does in a chat with the setting `keys.send`: it sends, it 
 
 `keys.spelling` switches the spelling marks of the browser on or off in the message field.
 
-Find opens more than pages. It knows your chats and agents by name, every setting, and things to do on the page, each with its shortcut. What you type stays in the page.
+Find opens more than pages. It knows your chats and agents by name, every setting, and things to do on the page, each with its shortcut. What you type stays in the page. Its last row looks for your words in everything that was said in your chats, on your own AMC.
+
+Command+B or Ctrl+B shows and hides the list of chats.
+
+The Mac app follows what your account says about notices: which ones come, names, sound, quiet hours and news during long work.
+
+In the terminal chat, `/keys` shows your keys and gives an action other ones, for a terminal that needs Ctrl+J, Ctrl+R or Ctrl+G itself. `/keys vim` switches vim keys on. The settings are `terminal.keys` and `terminal.vim`. A message of several lines that arrives at once is drawn only once now.
