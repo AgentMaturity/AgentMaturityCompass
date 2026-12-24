@@ -55,8 +55,9 @@ export interface AgentLoopCliIo {
   readonly fail: () => void;
   /** Reports a non-failure exit code from the run table (3–6, src/cli/agentLoopOutputOptions.ts). Absent: the code is not observable. */
   readonly exit?: (code: number) => void;
-  /** The prompt on stdin (SH-UI-01): null when stdin is a terminal and `-` was not given. Absent: this invocation has no stdin. */
-  readonly readStdin?: (options: { readonly explicit: boolean }) => Promise<string | null>;
+  /** The prompt on stdin (SH-UI-01): null when stdin is a terminal and `-` was not given. Absent: this invocation has no stdin.
+   * `besideQuestion`: a question was typed as well, so an input that says nothing is not waited for. */
+  readonly readStdin?: (options: { readonly explicit: boolean; readonly besideQuestion?: boolean }) => Promise<string | null>;
 }
 
 export const defaultAgentLoopIo: AgentLoopCliIo = {
