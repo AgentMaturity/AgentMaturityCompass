@@ -140,7 +140,7 @@ export function resolveImportPath(target: string, importedBy: string): { ok: tru
  * Why a workspace-relative path's segments may never be imported, or null.
  * Folded on purpose: the filesystem may be case-insensitive, and `.AMC/vault.json` must not read what `.amc/vault.json` cannot.
  */
-function refusedPathDetail(segments: readonly string[]): string | null {
+export function refusedPathDetail(segments: readonly string[]): string | null {
   const folded = segments.map(foldName);
   if (namesSecretDirectory(folded)) return "the import names AMC state, version control, dependencies or a credential directory";
   if (isRefusedFileName(folded.at(-1)!)) return "the import names an environment or credential file";

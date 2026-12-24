@@ -47,6 +47,7 @@ export const runSentences: Readonly<Record<string, string>> = {
   NATIVE_STEERING_REFUSED: "AMC refused a message to a running answer.",
   NATIVE_UNTRUSTED_CONTENT: "Text from an outside source entered the chat.",
   EDITOR_SERVERS_LEFT_OUT: "An editor sent servers with this chat. AMC did not start them.",
+  CHANGE_REVIEW: "AMC recorded what an AI said about a part of a change.",
   ANSWER_SHAPE: "The answer had to be an object with a certain shape.",
   ANSWER_SHAPE_RESULT: "AMC compared the answer with the shape.",
   "automatic-schema-retry": "The answer had the wrong shape. AMC asked the AI once more.",
