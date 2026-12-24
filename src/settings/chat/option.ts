@@ -3,7 +3,14 @@ import type { AMCNativeClientOptions } from "../../sdk/nativeAgentClient.js";
 import type { SettingId, ValueOf } from "../register.js";
 import type { SettingValue } from "../settingTypes.js";
 
-export interface ChatAi { readonly provider: string; readonly model: string | null; readonly tools: string }
+export interface ChatAi {
+  readonly provider: string; readonly model: string | null; readonly tools: string;
+  /** Why a chat with a folder cannot have helpers in this workspace (src/studio/helpersOfChat.ts). */
+  readonly noHelpers?: string | null;
+  /** The minutes that one answer may take. */
+  readonly answerMinutes?: number;
+}
+export type Choices = Readonly<Record<string, SettingValue>>;
 
 /** What one AI takes of a setting. */
 interface Takes {
@@ -20,7 +27,7 @@ interface Takes {
 export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop">>;
 
 interface ChatOption<K extends SettingId> {
-  /** Without it the setting works the same way with every AI. */
+  /** Without it, or without an answer from it, the setting works the same way with every AI. */
   readonly takes?: (ai: ChatAi) => Takes | undefined;
   /** The part of a kept value that is about this AI, or null when none is. Only that part goes into the record of the chat. */
   readonly narrow?: (ai: ChatAi, value: ValueOf<K>) => ValueOf<K> | null;

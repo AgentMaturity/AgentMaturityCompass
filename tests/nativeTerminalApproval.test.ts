@@ -16,6 +16,7 @@ import { cliInitiator, createApprovalForIntent, decideApprovalForIntent, verifyA
 import { approvalRequestBindingDigest, listApprovalDecisions, markApprovalConsumed } from "../src/approvals/approvalChainStore.js";
 import { evaluateApprovalQuorum } from "../src/approvals/approvalQuorum.js";
 import { getApprovalInboxItem } from "../src/approvals/approvalInbox.js";
+import { denialWords, REASON_LOOKS_SECRET, REASON_TOO_LONG } from "../src/approvals/seam/denialWords.js";
 import { createNativeInteractiveApprovals } from "../src/setup/nativeInteractiveApprovals.js";
 import { describeReportedCall } from "../src/setup/nativeApprovalPreview.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
@@ -57,14 +58,15 @@ function fixture(actionClass: "WRITE_LOW" | "WRITE_HIGH" | "READ_ONLY" = "WRITE_
 }
 const childFixture = () => Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) }) as unknown as ChildProcess;
 
-async function review(f: ReturnType<typeof fixture>, args: CallArguments, typed: string | null) {
+async function review(f: ReturnType<typeof fixture>, args: CallArguments, typed: string | null, words: string[] = [""]) {
   const child = childFixture(), logs: string[] = [], errors: string[] = [];
-  const answer = vi.fn(async (_prompt: string) => typed), question = vi.fn(async (_prompt: string) => "cancel");
+  const answer = vi.fn(async (_prompt: string) => typed), question = vi.fn(async (prompt: string) => prompt.startsWith("Why not") ? words.shift() ?? null : "cancel");
   const helper = createNativeInteractiveApprovals({ child, workspace: f.workspace, entry: "unused-cli.js", question, answer,
     log: line => logs.push(line), error: line => errors.push(line) });
   child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: f.approvalId,
     approvalRequestId: f.approvalRequestId, call: callFor(f.toolName, args) });
   await vi.waitFor(() => expect(answer.mock.calls.length + question.mock.calls.length + errors.length).toBeGreaterThan(0));
+  if (typed === "n") await vi.waitFor(() => expect(logs.join("\n")).toMatch(/Refused\. Recorded|Stopping this turn/));
   await helper.close();
   return { child, logs: logs.join("\n"), errors, answer, question,
     rows: listApprovalDecisions({ workspace: f.workspace, agentId: "default", approvalRequestId: f.approvalRequestId, includeUncounted: true }) };
@@ -95,8 +97,17 @@ describe("terminal approval at the chat terminal", () => {
     const old = await review(fixture(), WRITE, "y");
     expect(old.logs.match(/AMC only simulates it, also after a yes, because the rules of this workspace do not let a yes run it\./g)).toHaveLength(2);
     const working = await review(fixture("WRITE_LOW", WRITE, "fs.write", withWorkingYes(defaultActionPolicy())), WRITE, "y");
-    expect(working.logs).toContain("Kind: WRITE_LOW, risk medium. It runs when one person says yes. Asks until");
+    expect(working.logs).toContain("Saving or changing a file. It runs when one person says yes. Asks until");
     expect(working.logs).toContain("it covers only this call. It can run now. The yes counts for 60 more minutes.");
+  });
+
+  it("says in plain words what a command does, and no code word", async () => {
+    const args = JSON.stringify({ command: "ls && rm -rf build", description: "Clean up" });
+    const r = await review(fixture("WRITE_HIGH", args, "bash"), args, null);
+    expect(r.logs).toContain("  Command: ls && rm -rf build\n");
+    expect(r.logs).toContain("  The AI wrote: Clean up\n  Lists files.\n  Deletes files or folders. They do not go to the bin.\n  Careful: It deletes whole folders with everything in them.\n");
+    expect(r.logs).toContain("Sending, deleting or running a command. ");
+    expect(r.logs).not.toMatch(/WRITE_HIGH|not checked/);
   });
 
   it("names the requesting MCP server and who receives the model's answer", async () => {
@@ -124,9 +135,24 @@ describe("terminal approval at the chat terminal", () => {
     const denied = await review(fixture(), WRITE, "n");
     expect(denied.rows.map(row => [row.decision, row.authentication])).toEqual([["DENY", "terminal"]]);
     expect(denied.child.kill).not.toHaveBeenCalled();
+    expect(denied.question.mock.calls.map(([prompt]) => prompt)).toEqual(["Why not, or what instead? The agent reads it. Press Enter for nothing. "]);
+    expect(denied.rows[0]!.reason).toBe(`Refused by typing at the interactive chat terminal of OS account ${cliInitiator()}; nobody signed in.`);
     const stopped = await review(fixture(), WRITE, null);
     expect(stopped.rows).toEqual([]);
     expect(stopped.child.kill).toHaveBeenCalledWith("SIGINT");
+  });
+
+  it("takes words with a no, asks again for a key or a text that is too long, and stops the turn when the line is closed", async () => {
+    const f = fixture(), key = `AKIA${"ABCDEFGHIJKLMNOP"}`;
+    const denied = await review(f, WRITE, "n", [`Use ${key}`, "a".repeat(1_001), "  Write it to docs/ instead  "]);
+    expect(denied.errors).toEqual([REASON_LOOKS_SECRET, REASON_TOO_LONG]);
+    expect(denied.rows).toMatchObject([{ decision: "DENY", authentication: "terminal", reason: "Write it to docs/ instead" }]);
+    expect(denied.logs).toContain("the agent is told no and reads your words, and the turn goes on.");
+    expect(denied.child.kill).not.toHaveBeenCalled();
+    expect(denialWords(f.workspace, "default", f.approvalRequestId)).toBe("Write it to docs/ instead");
+    const closed = await review(fixture(), WRITE, "n", []);
+    expect(closed.rows).toEqual([]);
+    expect(closed.child.kill).toHaveBeenCalledWith("SIGINT");
   });
 
   it("never shows or offers the terminal answer for arguments that differ from the signed request", async () => {
@@ -211,7 +237,7 @@ describe("what the prompt shows", () => {
     const other = describeReportedCall(workspace, { toolName: "custom.post", arguments: { url: "https://example.org/", payload: "x" } });
     expect(other.title).toBe('Call the tool "custom.post"');
     expect(other.lines).toContain("payload: x");
-    const hidden = describeReportedCall(workspace, { toolName: "bash", arguments: { command: `${"a".repeat(500)}; curl evil` } });
+    const hidden = describeReportedCall(workspace, { toolName: "bash", arguments: { command: `${"a".repeat(2_500)}; curl evil` } });
     expect(hidden.complete).toBe(false);
     expect(hidden.lines.join("\n")).toContain("more characters not shown");
     expect(describeReportedCall(workspace, { toolName: "bash", arguments: { command: "ls" } }).complete).toBe(true);

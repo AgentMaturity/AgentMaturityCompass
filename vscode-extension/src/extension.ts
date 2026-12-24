@@ -232,8 +232,12 @@ function terminalDraft(cli: Cli, command: string): void {
   terminal.sendText(`${executable} ${command}`, false);
 }
 
+/** Text of an AI in a list: no control characters, and no "$(name)" that VS Code would draw as a picture. */
+const shownText = (value: string): string => plainText(value).replace(/\$\(/g, "\\$(");
+
 function approvalChoices(data: unknown, agent: string) {
   const report = object(data);
+  const kinds = object(report.kinds);
   if (object(report.integrity).valid !== true || !Array.isArray(report.requests)) {
     throw new Error("AMC returned an invalid approval inventory.");
   }
@@ -243,11 +247,11 @@ function approvalChoices(data: unknown, agent: string) {
         || agentId !== agent || status !== "PENDING" || typeof actionClass !== "string" || typeof riskTier !== "string") {
       throw new Error("AMC returned an invalid pending approval.");
     }
-    return {
-      label: approvalRequestId,
-      description: plainText(`${actionClass} · ${riskTier}`).replace(/\$\(/g, "\\$("),
-      digest: requestDigestSha256,
-    };
+    // An AMC from before these words sends none. Then the number and the kind of action stand here as before.
+    const kind = kinds[approvalRequestId];
+    if (typeof kind !== "string" || kind === "") return { label: approvalRequestId, description: shownText(`${actionClass} · ${riskTier}`) };
+    const { createdTs } = object(value);
+    return { label: shownText(kind), description: typeof createdTs === "number" ? `asked at ${new Date(createdTs).toLocaleTimeString()}` : "" };
   });
 }
 
@@ -261,15 +265,9 @@ async function pendingApprovals(cli: Cli): Promise<void> {
     void vscode.window.showInformationMessage("No pending AMC approvals.");
     return;
   }
-  const selected = await vscode.window.showQuickPick(choices, { placeHolder: "Choose a pending request" });
-  if (!selected) return;
-  const button = await vscode.window.showInformationMessage(
-    "Review the request and complete the decision in your terminal.",
-    "Open approve command", "Open deny command",
-  );
-  if (!button) return;
-  const decision = button === "Open approve command" ? "approve" : "deny";
-  terminalDraft(cli, `approvals ${decision} --agent ${agent} --expect-request-digest ${selected.digest} ${selected.label}`);
+  const selected = await vscode.window.showQuickPick(choices, { placeHolder: "Choose a question to answer in the terminal" });
+  // `amc approvals` shows each question whole and takes the answer. This list answers nothing.
+  if (selected) terminalDraft(cli, "approvals");
 }
 
 export function activate(context: vscode.ExtensionContext): void {

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { hostname } from "node:os";
 import { SessionService } from "../../src/session/sessionService.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { NativeTaskDescriptors } from "../../src/studio/nativeTaskDescriptors.js";
-import { runtimeNow } from "../../src/api/runtimeNowRouter.js";
+import { runtimeNow, workingNowLine } from "../../src/api/runtimeNowRouter.js";
 import { today } from "../../src/evidence/workToday.js";
 import { removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 
@@ -77,6 +78,35 @@ it("counts a watched registration and its later tool record as one run of unknow
       ledger.sealSession(sessionId);
     }
   } finally { ledger.close(); }
+  expect(workingNowLine(ws)).toBe("Working now: nothing");
   expect(runtimeNow(ws).tasks).toMatchObject([{ agentId: "watched", state: "watched", alive: "unknown" }]);
   expect(today(ws, 0).agents[0]?.spans).toHaveLength(1);
+});
+
+it("shows helpers and background commands below their chat, with numbers only for the person whose chat it is", () => {
+  const chat = turn("one"), helper = turn("two");
+  const insert = (id: string, call: string, tool: string, host: string, pid: number) => {
+    const ledger = openLedger(ws), now = Date.now();
+    try {
+      ledger.db.prepare(`INSERT INTO action_executions(execution_id,workspace_id,agent_id,tool_name,action_class,state,session_id,call_id,owner_pid,owner_host,heartbeat_ts,created_ts,updated_ts,last_receipt_digest)
+        VALUES (?,'work','one',?,'WRITE_HIGH','started',?,?,?,?,?,?,?,'digest')`).run(id, tool, chat.sessionId, call, pid, host, now, now, now);
+    } finally { ledger.close(); }
+  };
+  try {
+    chat.recordLoopEvent({ kind: "delegation-started", childRunAs: "reader", childSessionId: helper.sessionId, governedAs: "one", depth: 1, packetId: "packet" });
+    insert("a", "job-1", "bash", hostname(), process.pid);
+    insert("b", "call-1", "bash", hostname(), process.pid);
+    insert("c", "job-2", "bash", hostname(), 2 ** 30);
+    vi.spyOn(NativeTaskDescriptors.prototype, "list").mockReturnValue([{ taskId: "f".repeat(64), agentId: "one", principalId: "me", sessionId: chat.sessionId,
+      pendingTurn: true, detached: true, createdAt: 1 } as unknown as ReturnType<NativeTaskDescriptors["list"]>[number]]);
+    const mine = runtimeNow(ws, "me"), other = runtimeNow(ws, "somebody");
+    expect(mine.tasks).toMatchObject([{ agentId: "one", mine: true, chat: true, detached: true, taskId: "f".repeat(64), alive: true, startedTs: 1, sinceTs: expect.any(Number), helpers: [{ id: helper.sessionId, name: "reader" }] }]);
+    expect(mine.actions.map(({ command, alive, taskId }) => ({ command, alive, taskId }))).toEqual([{ command: true, alive: true, taskId: "f".repeat(64) }, { command: false, alive: true, taskId: "f".repeat(64) }, { command: true, alive: false, taskId: "f".repeat(64) }]);
+    // The answer, its helper and the one command whose program still runs.
+    expect(mine.working).toBe(3);
+    expect(workingNowLine(ws)).toBe("Working now: 3 chats, helpers and commands");
+    expect(other).toMatchObject({ working: 3, tasks: [{ agentId: "one", mine: false }] });
+    expect(other.tasks[0]!.helpers).toEqual([{ startedTs: expect.any(Number) }]);
+    for (const hidden of ["f".repeat(64), "reader", helper.sessionId, chat.sessionId]) expect(JSON.stringify(other)).not.toContain(hidden);
+  } finally { helper.disposeWithoutClosing(); chat.disposeWithoutClosing(); }
 });

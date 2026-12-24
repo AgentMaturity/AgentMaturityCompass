@@ -36,7 +36,8 @@ const agentRules = object({ ...ownRules, state: { ...text, enum: ["none", "signe
 ["agentId", "state", "digest", "actions", "dailyLimits", "folder", "savedBy", "sentence", "kinds"]);
 
 export function rulesOperations(): Paths {
-  const set = { ...text, enum: ["working", "previous"] };
+  const set = { oneOf: [{ ...text, enum: ["working", "previous"] }, { ...object({ kind: { ...text, enum: ["NETWORK_EXTERNAL"] }, forReal: flag, why: { ...text, maxLength: 500 }, reviewBy: { ...text, format: "date" } }, ["kind", "forReal"]), additionalProperties: false }],
+    description: "working: the rules under which a yes works. previous: those before the last switch. An object: whether a yes lets this one kind run for real, with a note. A note that is left out goes away. The other kinds have no switch here." };
   return protectedEndpoints("Workspace policy", [
     { method: "GET", path: "/policy/allowed-ais", summary: "See which AIs the workspace permits",
       description: "Only a person who can change the list sees the transfer reference and who checked it. needsYes means a plan is active.",
@@ -55,8 +56,15 @@ export function rulesOperations(): Paths {
         kinds: { type: "array", items: object({ actionClass: text, now: text, then: text, tools: stringList }, ["actionClass", "now", "then", "tools"]) },
         added: stringList, removed: stringList, openRequestsThatEnd: integer }, ["signed", "set", "digest", "words"]),
       responses: { "201": { description: "Signed. The data holds signed, set, digest, eventId and words." }, "400": { description: "Check the required fields and their values." },
-        "409": { description: "Nothing was signed, or the switch stopped half-way. The code is RULES_CHANGED, NOTHING_TO_CHANGE, NO_WAY_BACK, RULES_NOT_TRUSTED or SWITCH_STOPPED." },
+        "409": { description: "Nothing was signed, or the switch stopped half-way. The code is RULES_CHANGED, NOTHING_TO_CHANGE, NO_SWITCH_HERE, NO_WAY_BACK, RULES_NOT_TRUSTED or SWITCH_STOPPED." },
         ...LOCKED } },
+    { method: "POST", path: "/policy/signatures", summary: "Ask for a signature at one more kind of act",
+      description: "Only an owner who signed in at this computer, with the password once more. It adds acts that need no signature yet and changes no other rule. expected is signatures.digest of the house rules, or null. The answer is signatures of the house rules as they are then.",
+      sessionOnly: true, nativeIntent: true, status: 201, body: { ...object({ add: stringList, meanings: stringList, expected: { ...digest, nullable: true }, password: text }, ["add", "meanings", "expected", "password"]), additionalProperties: false },
+      data: object({ state: text, digest: { ...digest, nullable: true }, setOn: { type: ["string", "null"] }, meanings: { type: "array", items: object({ id: text, label: text }) },
+        acts: { type: "array", items: object({ select: text, what: text, needs: flag, meanings: stringList, roles: { type: ["array", "null"], items: text }, organisation: flag, byKind: { type: ["string", "null"] } }) } }),
+      responses: { "403": { description: "PASSWORD_WRONG, ACCOUNT_NEEDED or READ_ONLY. Nothing was changed." }, "409": { description: "RULES_CHANGED, RULES_NOT_TRUSTED, SIGNATURE_STANDS, NOBODY_COULD_SIGN, SIGNING_RULES_REFUSED or SIGNING_RULES_STOPPED." },
+        "429": { description: "TOO_MANY_TRIES: wait, then try again." }, ...LOCKED } },
     { method: "GET", path: "/policy/agent-rules", summary: "Read the stricter rules of one agent beside those of the workspace", query: { agentId: { ...text, description: "Without it: default." } }, data: agentRules,
       responses: { "404": { description: "AGENT_NOT_FOUND: there is no agent with this name here." }, "409": { description: "The signed records do not verify. Run amc verify all to see what is wrong." } } },
     { method: "POST", path: "/policy/agent-rules", summary: "Sign stricter rules for one agent",

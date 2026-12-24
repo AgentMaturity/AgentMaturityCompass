@@ -1,7 +1,12 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
+import { deliverApprovalLifecycle } from "../approvals/approvalDelivery.js";
+import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
+import { approvalRequestBindingDigest } from "../approvals/approvalSchemas.js";
 import { getApprovalInboxItem, type ApprovalInboxItem } from "../approvals/approvalInbox.js";
+import { denialWordsRefusal, NO_REASON_GIVEN } from "../approvals/seam/denialWords.js";
 import { readNativeApprovalActor } from "../setup/nativeApprovalIdentity.js";
+import { acpAsk, ALLOW, GO_ON } from "./acpAsk.js";
 import { checkAcpShape } from "./acpSchema.js";
 import { ACP_RUNTIME_META_KEY } from "./acpRuntimeContracts.js";
 import { acpToolKind } from "./acpToolCallView.js";
@@ -12,9 +17,12 @@ import { acpToolKind } from "./acpToolCallView.js";
  * The approvals ENGINE decides; the client only chooses between the options this process offers. The request is sent
  * from the gate's `onRaised` hook, AFTER the engine has raised a signed request, so there is no answerer running ahead
  * of it and no client text can grant authority on its own:
- *   - `reject_once` is always offered and cancels the turn (cause `user`, by `acp-client`);
+ *   - `reject_once` ("No, and stop") is always offered and cancels the turn (cause `user`, by `acp-client`);
+ *   - `reject_go_on` ("No, go on") is always offered too. It records a signed no, under the pinned login or, without one,
+ *     marked as given without a sign-in: a no can only stop something. The AI reads that the step was refused and goes on;
  *   - `allow_once` is offered only when the operator pinned an authenticated tracked login at launch
- *     (`amc acp --reviewer-session-token-file`). Selecting it records the decision through the same digest-bound
+ *     (`amc acp --reviewer-session-token-file`), and only for a step the editor could show whole that needs no
+ *     signature. Selecting it records the decision through the same digest-bound
  *     `amc approvals approve` path native chat uses, under that login's own roles. The approval gate continues as soon
  *     as its own engine poll sees that recorded decision; the read-back here only confirms, after the fact, that a
  *     decision by the pinned login with the shown digest exists, and cancels the turn when none does. The reason is
@@ -116,6 +124,24 @@ export function createAcpPermissionHandler(init: AcpPermissionHandlerInit): { re
     }
   };
 
+  /** "No, go on": the no is recorded, the gate reads it, and the turn stays open. Without a recorded no the turn ends. */
+  async function goOn(event: AcpApprovalRaised, item: ApprovalInboxItem, result: unknown): Promise<void> {
+    const current = pending(event), { request } = current;
+    if (current.status !== "PENDING") { init.log(`approval ${event.approvalRequestId} was already ${current.status} when the client said no; nothing decided`); return; }
+    if (current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while the client was deciding; no decision sent");
+    const words = permissionReason(result, undefined), said = words !== null && denialWordsRefusal(words) === null ? words : null;
+    const actor = init.reviewer ? readNativeApprovalActor(workspace, init.reviewer.tokenFile) : null, account = cliInitiator();
+    const { approval } = decideApprovalForIntent({ workspace, agentId: request.agentId, approvalId: request.approvalRequestId, decision: "DENIED",
+      mode: request.effectiveMode, expectedRequestDigestSha256: approvalRequestBindingDigest(request),
+      ...(actor ? { userId: actor.userId, username: actor.username, userRoles: actor.roles, reviewerAuthentication: "authenticated" as const, reason: said ?? NO_REASON_GIVEN }
+        // Nobody signed in: as `amc approvals deny` records it, for the role that this question asks.
+        : { userId: account, username: account, userRoles: request.rolesAllowed.slice(0, 1), reviewerAuthentication: "self-asserted" as const, reason: "Refused in an editor; nobody signed in." }) });
+    if (approval.status !== "DENIED") { init.log("the no did not count; cancelling the turn"); event.cancelTurn("acp-permission-unconfirmed"); return; }
+    init.log(`signed no ${approval.lastDecisionId}; the turn goes on`);
+    await deliverApprovalLifecycle({ workspace, agentId: request.agentId, approvalRequestId: request.approvalRequestId, trigger: "DECISION_RECORDED" })
+      .catch(() => init.log("the message about this answer could not be sent; the no stands"));
+  }
+
   async function decide(event: AcpApprovalRaised): Promise<void> {
     const item = pending(event);
     if (item.status !== "PENDING") { init.log(`approval ${event.approvalRequestId} is already ${item.status}; no permission requested`); return; }
@@ -133,15 +159,12 @@ export function createAcpPermissionHandler(init: AcpPermissionHandlerInit): { re
     const signal = AbortSignal.any([controller.signal, event.turnEnded]);
     try {
       const request = item.request;
-      const options = [
-        ...(init.reviewer ? [{ optionId: "allow_once", name: `Approve ${request.toolName} once (signed by the pinned reviewer)`, kind: "allow_once" }] : []),
-        { optionId: "reject_once", name: "Reject and cancel this turn", kind: "reject_once" }
-      ];
+      const { title, content, options, mayAllow } = acpAsk(workspace, request, init.reviewer !== undefined, init.reviewer?.reason !== undefined);
       let result: unknown;
       try {
         result = await event.request("session/request_permission", {
           sessionId: event.sessionId,
-          toolCall: { toolCallId: event.toolCallId, title: request.toolName, kind: acpToolKind(request.toolName), status: "pending" },
+          toolCall: { toolCallId: event.toolCallId, title, kind: acpToolKind(request.toolName), status: "pending", content },
           options,
           _meta: { [ACP_RUNTIME_META_KEY]: { approvalRequestId: request.approvalRequestId, requestDigestSha256: item.requestDigestSha256,
             actionClass: request.actionClass, riskTier: request.riskTier, effectiveMode: request.effectiveMode, boundHashes: request.boundHashes,
@@ -161,7 +184,8 @@ export function createAcpPermissionHandler(init: AcpPermissionHandlerInit): { re
       const outcome = (result as { outcome: { outcome: string; optionId?: string } }).outcome;
       if (outcome.outcome === "cancelled") return; // The client cancelled the turn itself; nothing to decide.
       // `reject_once` cancels the raising prompt even when the approval was decided elsewhere meanwhile: cancelling is the safe side.
-      if (outcome.optionId !== "allow_once" || !init.reviewer) { event.cancelTurn("acp-client"); return; }
+      if (outcome.optionId === GO_ON) { await goOn(event, item, result); return; }
+      if (outcome.optionId !== ALLOW || !mayAllow || !init.reviewer) { event.cancelTurn("acp-client"); return; }
       const current = pending(event);
       // Decided elsewhere while the answer was in flight: allow_once has nothing left to record, and the gate acts on that decision.
       if (current.status !== "PENDING") { init.log(`approval ${event.approvalRequestId} was already ${current.status} when the client chose allow_once; nothing decided`); return; }
@@ -176,7 +200,8 @@ export function createAcpPermissionHandler(init: AcpPermissionHandlerInit): { re
       const after = pending(event);
       const kind = request.effectiveMode === "EXECUTE" ? "APPROVE_EXECUTE" : "APPROVE_SIMULATE";
       const signed = after.decisions.find(row => !item.decisions.some(old => old.approvalDecisionId === row.approvalDecisionId)
-        && row.userId === actor.userId && row.username === actor.username && row.decision === kind && row.requestDigestSha256 === item.requestDigestSha256);
+        && row.userId === actor.userId && row.username === actor.username && row.decision === kind
+        && (row.requestDigestSha256 === item.requestDigestSha256 || row.requestDigestSha256 === approvalRequestBindingDigest(item.request)));
       if (!completed || !signed) {
         init.log(signed ? `the decision ${signed.approvalDecisionId} is recorded, but its approve command did not complete cleanly; no retry was sent, inspect approval delivery; cancelling the turn`
           : "no matching signed decision was confirmed; cancelling the turn");

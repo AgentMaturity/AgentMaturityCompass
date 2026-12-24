@@ -1,8 +1,9 @@
-import { aiRequest } from "../home/facts.js";
+import { aiRequest, clock } from "../home/facts.js";
 import { apiPost, apiNativeRequest, getCurrentUser } from "../api.js";
 import { bindSignButtons } from "../approvalSign.js";
 import { changed, closed, outcome, remaining } from "./facts.js";
 import { choices, factsFor } from "./decision.js";
+import { readEarlier } from "./earlier.js";
 import { data, get, one, project, readQueue } from "./read.js";
 import { message } from "./refusals.js";
 export { message };
@@ -33,11 +34,11 @@ export function submission(s, reason) {
       body: s.step === "change" ? body : { ...body, expectedRequestDigestSha256: gate.bindingDigest, expectedReadinessBindingDigest: readiness.bindingDigest } };
   }
   if (s.step === "cancel") return { path: one(s.id) + "/cancel", body: {} };
-  return { path: one(s.id) + "/decide", body: { decision: answers[s.step], ...(reason && { reason }),
+  return { path: one(s.id) + "/decide", body: { decision: answers[s.step], ...(reason && { reason }), ...(s.lasts && { lasts: s.lasts, ...(s.weaker && { weaker: true }) }),
     expectedRequestDigestSha256: s.record.requestBindingDigestSha256 } };
 }
 
-const stillHere = api => !api.state.signedOut && api.me?.userId && api.me.nativeCsrfToken === getCurrentUser()?.nativeCsrfToken &&
+export const stillHere = api => !api.state.signedOut && api.me?.userId && api.me.nativeCsrfToken === getCurrentUser()?.nativeCsrfToken &&
   api.me.userId === getCurrentUser()?.userId;
 
 export function recorded(result, answer) {
@@ -46,7 +47,7 @@ export function recorded(result, answer) {
       return { ...result, happened: "unclear", detail: "AMC cannot confirm what happened. Check the record." };
     return result;
   }
-  return { ...result, happened: answer.happened, detail: answer.sentence };
+  return { ...result, happened: answer.happened, detail: answer.sentence + (result.lasts ?? "") };
 }
 
 // Keep the reviewed bytes only on this page and only for a verified, closed copy of the same request.
@@ -96,18 +97,21 @@ async function confirm(api, s, out, reason) {
       out.sentence || (s.step === "no" ? "The request ended." : s.step === "dry" ? "It does not count as a yes."
       : a.status === "PENDING" && a.quorum ? [remaining(a.quorum), outcome(out)].join(" ")
         : "AMC cannot confirm what happened. Check the record.");
+    // Kept apart, because AMC reads the record again and writes its sentence anew.
+    if (s.lasts) result.detail += result.lasts = out.forChat?.until ? ` ${s.lasts === "small-changes" ? "Small changes run" : "The same command runs"} without a question in this chat until ${clock(Date.parse(out.forChat.until))}.`
+      : " AMC could not keep the yes for the whole chat, so it asks again next time.";
   }
   await completed(api, result);
 }
 
 async function failure(api, s, error, sent, reason) {
   if (!stillHere(api)) return;
-  const failed = text => { if (stillHere(api)) api.draw({ error: text, busy: false, reason }); };
-  if (error?.status === 429 || error?.code === "PASSWORD_REFUSED") {
+  const failed = (text, again = false) => { if (stillHere(api)) api.draw({ error: text, busy: false, reason, again }); };
+  if (error?.status === 429 || ["PASSWORD_REFUSED", "REASON_LOOKS_SECRET", "REASON_TOO_LONG", "CHAT_YES_REFUSED"].includes(error?.code)) {
     api.draw({ busy: false, refusal: message(error), reason });
     return;
   }
-  if (error?.status === 500 && (await data("vault/status").catch(() => null))?.unlocked === false) return failed(message({ status: 423 }));
+  if (error?.status === 500 && (await data("vault/status").catch(() => null))?.unlocked === false) return failed(message({ status: 423 }), true);
   const unknown = !error?.status || error.status >= 500 || error.code === "INVALID_RESPONSE";
   if (s.screen === "gate" && (unknown || error.code === "LEASE_REVOKE_FAILED" || error.data?.detail?.leaseIds)) {
     if (stillHere(api)) api.draw({ error: unknown ? message(error) : message({ code: "LEASE_REVOKE_FAILED" }),
@@ -121,7 +125,8 @@ async function failure(api, s, error, sent, reason) {
         && !s.record.decisions.some(old => old.approvalDecisionId === d.approvalDecisionId));
     if (found) return completed(api, { title: "Your answer is on record.", detail: view.sentence || closed[view.status] || "Open the record to check it." });
   }
-  failed(message(error));
+  // No answer is on record as far as the page can see. AMC takes one answer from a person, so it can be sent again.
+  failed(message(error), unknown);
 }
 
 async function submit(api, sent, password) {
@@ -169,6 +174,10 @@ export const decisionActs = {
 
 export function mountDecision(main, api) {
   const s = api.state;
+  if (s.screen === "call" && s.record?.request && s.earlier === undefined) {
+    api.set({ earlier: "" });
+    void readEarlier(s.record).then(earlier => { if (earlier && api.state.record === s.record && !api.state.step && !api.state.busy) api.draw({ earlier }); });
+  }
   const why = main.querySelector("#why");
   if (why) why.oninput = () => {
     draft(s, why.value);

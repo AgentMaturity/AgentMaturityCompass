@@ -1,6 +1,6 @@
 import type { ForecastPolicy, ForecastSchedulerState } from "./forecastSchema.js";
 
-export function computeNextRefreshTs(policy: ForecastPolicy, fromTs: number): number {
+function computeNextRefreshTs(policy: ForecastPolicy, fromTs: number): number {
   const hours = Math.max(1, policy.forecastPolicy.cadence.defaultRefreshHours);
   return fromTs + hours * 3_600_000;
 }

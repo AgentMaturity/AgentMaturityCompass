@@ -5,16 +5,18 @@ import { secretRegions } from "../shield/redaction/redactSecrets.js";
 type Paper = { kind: "message"; to: string; subject: string; text: string }
   | { kind: "file"; path: string; text: string }
   | { kind: "change"; path: string; removed: string[]; added: string[] }
-  | { kind: "command"; line: string; folder: string }
-  | { kind: "web"; method: string; address: string; text: string };
+  | { kind: "command"; line: string; folder: string; said?: string; stopsAfterMs?: number }
+  | { kind: "web"; method: string; address: string; text: string; reads?: string };
 type Preview = { complete: boolean; lines: readonly string[] };
 const field = z.string().min(1).max(400).refine(visibleApprovalName);
 const body = z.string().refine(value => visibleApprovalName(value.replaceAll("\n", "")));
 const message = z.strictObject({ to: field.regex(/^[^,;\s]+$/), subject: field, text: body });
-const command = z.strictObject({ command: field, workdir: field.optional() });
+const command = z.strictObject({ command: body.min(1).max(8_000), workdir: field.optional(), description: field.optional(), timeoutMs: z.number().int().positive().optional() });
+/** What the tool takes beside the address. It changes how AMC reads the answer and sends nothing. */
+const webRead = z.strictObject({ url: z.unknown(), maxBytes: z.number().int().optional(), format: z.enum(["markdown", "text", "html"]).optional() });
+const readWords = ({ format, maxBytes }: { format?: string; maxBytes?: number }): string => "AMC reads this page" + (format === undefined ? "" : " as " + format)
+  + (maxBytes === undefined ? "" : ", " + maxBytes + " bytes at most") + ". Nothing but the address is sent.";
 const web = z.strictObject({ method: field.regex(/^[A-Z]+$/), address: z.string().max(4096).refine(visibleApprovalName).pipe(z.url().regex(/^https?:\/\//)), text: body });
-/** How much of a page web_fetch returns, and in which form, sends nothing away. The address does, so it is always shown whole. */
-const fetched = z.strictObject({ url: z.string(), maxBytes: z.number().optional(), format: z.enum(["markdown", "text", "html"]).optional() });
 const edit = z.strictObject({ find: body, replace: body, replaceAll: z.boolean().optional() });
 const file = z.strictObject({ path: field, content: body });
 const change = z.union([edit.extend({ path: field }), z.strictObject({ path: field, edits: z.array(edit).min(1) })]);
@@ -47,13 +49,17 @@ function one(tool: string, row: Record<string, unknown>, shown: Preview): Paper 
   // A warning in the lines has no place on this paper, and neither has the time of a command that runs on.
   if (["bash", "shell", "run_command"].includes(tool) && !shown.lines.some(line => line.startsWith("AMC could not read this command") || line.startsWith("Runs on in the background"))) {
     const result = command.safeParse(aliases(row, { line: "command", cwd: "workdir", folder: "workdir" }));
-    if (result.success && (result.data.workdir || tool === "bash")) return { kind: "command", line: result.data.command, folder: result.data.workdir ?? "." };
+    if (result.success && (result.data.workdir || tool === "bash")) {
+      const { command: line, workdir, description: said, timeoutMs } = result.data;
+      return { kind: "command", line, folder: workdir ?? ".", ...(said === undefined ? {} : { said }), ...(timeoutMs === undefined ? {} : { stopsAfterMs: timeoutMs }) };
+    }
   }
   if (["web_fetch", "http_request", "http.request"].includes(tool)) {
     // web_fetch only reads an address. A method or a text in its call would not be sent.
-    const input = tool === "web_fetch" ? fetched.safeParse(row).success && { method: "GET", address: row.url } : aliases(row, { url: "address", body: "text" });
+    const read = tool === "web_fetch" ? webRead.safeParse(row) : null;
+    const input = read ? read.success && { method: "GET", address: row.url } : aliases(row, { url: "address", body: "text" });
     const result = web.safeParse({ text: "", ...input });
-    if (result.success && plainAddress(result.data.address)) return { kind: "web", ...result.data, text: text(result.data.text) };
+    if (result.success && plainAddress(result.data.address)) return { kind: "web", ...result.data, text: text(result.data.text), ...(read?.success ? { reads: readWords(read.data) } : {}) };
   }
   if (tool === "fs.write" || tool === "fs.edit") {
     const result = (tool === "fs.write" ? file : change).safeParse(row);
@@ -90,7 +96,7 @@ export function callPaper(tool: string, raw: string, shown: Preview): Paper | Pa
     for (const row of rows) {
       const paper = one(tool, row, shown);
       if (!paper || (batch && (batch !== (paper.kind === "web" ? "requests" : paper.kind + "s") || tool.startsWith("fs.")))) return;
-      if (Object.values(paper).flat().some(value => secretRegions(value).length)) return;
+      if (Object.values(paper).flat().some(value => secretRegions(String(value)).length)) return;
       papers.push(paper);
     }
     return papers.length === 1 ? papers[0] : papers;

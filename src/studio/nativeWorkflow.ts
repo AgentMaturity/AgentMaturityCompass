@@ -2,6 +2,7 @@
 import { assertScheduleClaim, currentScheduleClaim, claimDueRun, completeRun, dueSchedules, interruptedClaims, MAX_CONSECUTIVE_FAILURES,
   readSchedules, type Schedule } from "../autonomy/scheduleStore.js";
 import { nativeTaskId, taskBodyHash, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
+import { nextCalendarOccurrence } from "../autonomy/scheduleCalendar.js";
 import { assertWorkflowPermitCurrent, verifyWorkflowPermit, type PermitRecord } from "../autonomy/workflowPermit.js";
 import type { InternalTaskService } from "./nativeTaskSupervisor.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskStartRequest } from "./nativeTaskTypes.js";
@@ -12,11 +13,12 @@ function refuse(): never {
   throw new NativeTaskServiceError("WORKFLOW_REFUSED", 409,
     "This workflow cannot start. Check the signed definition, owner, run limits, permission and earlier results.");
 }
-function plan(schedule: Schedule) {
+export function plan(schedule: Schedule) {
   const d = schedule.dispatch ?? refuse();
   const actor: NativeTaskActor = { principalId: `session:LOCAL_USER:${d.ownerUserId}`, agentId: schedule.runAs, demo: false };
   // Pausing, resuming or editing a human-readable title must not reset a spending limit.
-  const definition = taskBodyHash({ id: schedule.id, goal: schedule.goal, runAs: schedule.runAs, everyMs: schedule.everyMs, dispatch: d });
+  const definition = taskBodyHash({ id: schedule.id, goal: schedule.goal, runAs: schedule.runAs,
+    ...(schedule.calendar ? { calendar: schedule.calendar } : { everyMs: schedule.everyMs }), dispatch: d });
   function request(ordinal: number): NativeTaskStartRequest & { prompt: string } {
     // A deterministic UUIDv8 identifies this occurrence even if the unsigned scheduler state is lost.
     const h = taskBodyHash(["amc/scheduled-task/v1", definition, ordinal]);
@@ -42,15 +44,24 @@ function plan(schedule: Schedule) {
   return { d, definition, actor, request, validate, history };
 }
 
-function completed(head: QueueHead): boolean {
+export function completed(head: QueueHead): boolean {
   // A sealed answer is a completed occurrence, never evidence of factual correctness.
   const expected = head.admission.workflow?.followUpMs ? 2 : 1;
   return head.state === "NOT_CHECKABLE" && head.teardown === "sealed" && head.attempt === expected;
 }
 
+/** Signed runs say when the last one was asked for. The unsigned clock file can be lost or turned back; this holds without it. */
+export function tooSoon(schedule: Schedule, lastTs: number, now: number): boolean {
+  if (!schedule.calendar) return now < lastTs + schedule.everyMs!;
+  const next = nextCalendarOccurrence(schedule.calendar, lastTs);
+  return next === null || now < next;
+}
+
 export function workflowRunner(workspace: string, store: Store, service: InternalTaskService, descriptors: NativeTaskDescriptors,
-  admit: (actor: NativeTaskActor, input: NativeTaskStartRequest) => void) {
+  admit: (actor: NativeTaskActor, input: NativeTaskStartRequest, plan: boolean) => void) {
   const exhausted = new Set<string>();
+  /** Plans that something stops now. AMC looks again after a minute, not after each tick: a look reads the signed budget rows. */
+  const later = new Map<string, number>();
   let running: Promise<void> | undefined, next = 0, warned = false;
   function authorize(head: QueueHead) {
     const { scheduleId, occurrence, workflow } = head.admission;
@@ -90,26 +101,27 @@ export function workflowRunner(workspace: string, store: Store, service: Interna
     if (view.taskId !== head.taskId) return refuse();
     return view.taskId;
   }
-  async function enqueue(schedule: Schedule, digest: string, permit?: PermitRecord) {
+  async function enqueue(schedule: Schedule, digest: string, permit?: PermitRecord, early = false) {
     const current = plan(schedule);
     if ((current.d.kind === "event") !== !!permit) return refuse();
     const previous = current.history(store);
     const existing = permit && previous.find(h => h.admission.workflow?.permit?.leaseId === permit.leaseId);
     if (existing) return ensurePublished(current.actor, existing);
     const last = previous.at(-1), ordinal = previous.length + 1, now = Date.now();
-    if (ordinal > current.d.maxRuns || (previous.length >= MAX_CONSECUTIVE_FAILURES &&
+    // After three failures in a row only an owner asks again. One answer that works lets the plan go on by itself.
+    if (ordinal > current.d.maxRuns || (!early && previous.length >= MAX_CONSECUTIVE_FAILURES &&
       previous.slice(-MAX_CONSECUTIVE_FAILURES).every(h => queueTerminal(h.state) && !completed(h)))) {
       exhausted.add(digest + schedule.id);
       return;
     }
-    if (last && (!queueTerminal(last.state) || now < last.createdTs + schedule.everyMs!)) return;
+    if (last && (!queueTerminal(last.state) || (!early && tooSoon(schedule, last.createdTs, now)))) return;
     const input = current.request(ordinal);
     if (current.d.followUp) {
       if (now + current.d.followUp.afterMs >= current.d.expiresTs) return refuse();
       assertQueueText({ ...input, prompt: current.d.followUp.prompt });
     }
-    admit(current.actor, input);
-    const claim = claimDueRun(workspace, schedule.id, now, digest, current.d.kind);
+    admit(current.actor, input, !permit);
+    const claim = claimDueRun(workspace, schedule.id, now, digest, current.d.kind, early);
     if (!claim.ok) return;
     try {
       const view = await service.start(current.actor, input, undefined, { scheduleId: schedule.id, occurrence: claim.claimId,
@@ -134,6 +146,14 @@ export function workflowRunner(workspace: string, store: Store, service: Interna
     const permit = verifyWorkflowPermit(workspace, schedule, read.digest, token);
     return await enqueue(schedule, read.digest, permit) ?? refuse();
   }
+  /** An owner asks for the next run now. It counts like every other: only the wait for its time is left out. */
+  async function start(id: string, expectedDigest: string) {
+    const read = readSchedules(workspace);
+    const schedule = read.ok && read.digest === expectedDigest ? read.schedules.find(s => s.id === id && s.dispatch?.kind === "timer") : undefined;
+    exhausted.delete(expectedDigest + id);
+    later.delete(expectedDigest + id);
+    return (schedule && await enqueue(schedule, expectedDigest, undefined, true)) ?? refuse();
+  }
   async function run() {
     const read = readSchedules(workspace);
     if (!read.ok) return refuse();
@@ -152,8 +172,9 @@ export function workflowRunner(workspace: string, store: Store, service: Interna
     }
     const due = new Set(dueSchedules(workspace, Date.now(), "timer").map(s => s.id));
     for (const schedule of read.schedules) {
-      if (!due.has(schedule.id) || schedule.dispatch?.kind !== "timer" || exhausted.has(read.digest + schedule.id)) continue;
-      try { await enqueue(schedule, read.digest); } catch { unavailable = true; }
+      const key = read.digest + schedule.id;
+      if (!due.has(schedule.id) || schedule.dispatch?.kind !== "timer" || exhausted.has(key) || (later.get(key) ?? 0) > Date.now()) continue;
+      try { await enqueue(schedule, read.digest); } catch { unavailable = true; later.set(key, Date.now() + 60_000); }
     }
     if (unavailable) refuse();
   }
@@ -165,5 +186,5 @@ export function workflowRunner(workspace: string, store: Store, service: Interna
       warned = true;
     }).finally(() => { running = undefined; });
   }
-  return { authorize, finish, tick, trigger, drained: async () => { await running; } };
+  return { authorize, finish, tick, trigger, start, drained: async () => { await running; } };
 }

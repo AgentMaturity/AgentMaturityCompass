@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
+import type { ChatAi } from "../settings/chatSettings.js";
 import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
 import { personMonth } from "../studio/personMonth.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
@@ -28,6 +29,8 @@ export async function handleSettingsRoute(
   // The browser of this computer has no account yet, so its choices stay in that browser.
   const person = context.nativeTasks.admissionActor.thisComputer ? null : browserPerson(context.nativeTasks.principalId);
 
+  const { service } = context.nativeTasks, chatAi = (ai: ChatAi): ChatAi => service?.chatAi?.(ai) ?? ai;
+
   // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
   const query = [...new URL(req.url ?? "/", "http://amc.invalid").searchParams], asked = Object.fromEntries(query);
   const nothingAsked = (): void => { if (query.length > 0) throw notUnderstood(); };
@@ -47,7 +50,7 @@ export async function handleSettingsRoute(
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
-      apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
+      apiSuccess(res, chatView(person, chatAi({ ...ai.data, model: ai.data.model ?? null })));
     }
     else if (pathname === `${PREFIX}/month` && method === "GET") {
       nothingAsked();

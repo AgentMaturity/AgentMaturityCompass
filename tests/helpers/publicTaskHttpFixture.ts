@@ -21,7 +21,7 @@ type Identity = { ownerCode?: () => string | undefined; username: string; passwo
 export type PublicTaskFixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
 
 /** Real built Studio/auth/router/service/ACP processes, with disposable operator inputs. */
-export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; fileCheck?: boolean; protectedLedger?: boolean; splitCredentials?: boolean; otherAsOperator?: boolean;
+export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; /** The usual workspace: a fence around commands and no switch for background work. */ fenced?: boolean; fileCheck?: boolean; protectedLedger?: boolean; splitCredentials?: boolean; otherAsOperator?: boolean;
   /** Only the owner has an account. */ alone?: boolean } = {}) {
   const parent = process.env.AMC_PUBLIC_TRANSPORT_RECEIPTS ?? tmpdir();
   mkdirSync(parent, { recursive: true, mode: 0o700 });
@@ -38,7 +38,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
     AMC_NO_SIGN: undefined, AMC_NATIVE_VALIDATION_CONFIG: join(workspace, "operator-checks.json"),
     AMC_CONTROL_CHECKPOINT_DIR: join(root, "control-checkpoints"),
     // Studio's operator-only opt-in for the macOS native shell the validation check runs through (P0-06).
-    AMC_UNSAFE_UNCONFINED_SHELL: options.detached ? undefined : "1", AMC_DETACHED_TASKS: options.detached ? "1" : undefined,
+    AMC_UNSAFE_UNCONFINED_SHELL: options.detached || options.fenced ? undefined : "1", AMC_DETACHED_TASKS: options.detached ? "1" : undefined,
     OPENAI_API_KEY: undefined, ANTHROPIC_API_KEY: undefined,
   };
   const prior = Object.fromEntries(Object.keys(chosen).map(key => [key, process.env[key]]));
