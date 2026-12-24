@@ -132,10 +132,12 @@ async function runConfinedBash(deps: BashToolDeps, run: NonNullable<BashToolDeps
   // No trustworthy command exit exists on refusal, cancellation or
   // incomplete cleanup. Proven command exits retain their orthogonal
   // exit/timeout facts; ok:false keeps nonzero exits on the failure path.
-  if (!outcome.confined || outcome.failure || outcome.treeExitProven !== true || outcome.cancelled) {
+  // A command in the background is started to be stopped: once every process of it is seen to have ended, that is its
+  // ordinary end, like the end of its time, and the next command does not have to wait for a person to settle it.
+  if (!outcome.confined || outcome.failure || outcome.treeExitProven !== true || (outcome.cancelled && execution.background === undefined)) {
     throw new Error([outcome.failure?.reason ?? `Confined shell did not complete successfully (exit ${outcome.exitCode ?? "unknown"}).`, ...sections].join("\n"));
   }
-  return { ok: outcome.exitCode === 0 && !outcome.timedOut, output: sections.join("\n"), exitCode: outcome.exitCode, timedOut: outcome.timedOut };
+  return { ok: outcome.exitCode === 0 && !outcome.timedOut && !outcome.cancelled, output: sections.join("\n"), exitCode: outcome.exitCode, timedOut: outcome.timedOut };
 }
 
 async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
