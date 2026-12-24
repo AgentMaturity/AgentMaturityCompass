@@ -53,6 +53,7 @@ import { droppedPicture, picturesRefusal } from "./nativeChatFiles.js";
 import { createChatNotice, type ChatNotice } from "./nativeChatNotice.js";
 import { receiptOf } from "./nativeChatReceipt.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
+import { plainLines } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 
@@ -130,8 +131,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   if (options.session !== undefined && options.forkFrom !== undefined) {
     io.error("Choose --session or --fork-from, not both."); io.fail(); return;
   }
+  const plain = plainLines(options.workspace);
   const chatDisplay = createChatDisplay({ write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
-    columns: () => process.stdout.columns ?? null, spinner: process.env.TERM !== "dumb" });
+    columns: () => process.stdout.columns ?? null, spinner: !plain });
   const plainIo = io;
   // What AMC says stands above the message box, once there is one.
   let above = (write: () => void) => { write(); };
@@ -517,7 +519,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       },
       pick: async (message, rows) => {
         chatDisplay.clear();
-        const chosen = box.choose(signal => searchList(message, rows.map(row => row.name), signal));
+        const chosen = plain ? null : box.choose(signal => searchList(message, rows.map(row => row.name), signal));
         if (chosen !== null) return rows[await chosen ?? -1]?.value ?? null;
         rows.slice(0, 20).forEach((row, at) => { io.log(`${at + 1}. ${escapeTerminalControls(row.name)}`); });
         if (rows.length > 20) io.log(`The list has ${rows.length - 20} more. Their numbers count too.`);
@@ -599,7 +601,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         // A notice, not an error: written to the terminal's error stream as the child's own notice used to be.
         if (notice !== null) above(() => { for (const part of wrapLine(notice, process.stdout.columns ?? null)) process.stderr.write(`${chalk.dim(part)}\n`); });
       }
-      if (process.env.TERM === "dumb") io.log(`Working (${route.provider}/${route.model}); Ctrl-C cancels.`);
+      if (plain) io.log(`Working (${route.provider}/${route.model}); Ctrl-C cancels.`);
       else chatDisplay.busy(`Working · ${route.provider}/${route.model}`);
       const priorSession = sessionId;
       const pendingFork = forkFrom, asked = Date.now();

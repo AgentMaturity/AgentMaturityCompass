@@ -57,8 +57,9 @@ function seedSession(root: string): string {
   expect(summary.sessionId).toEqual(expect.any(String));
   return summary.sessionId;
 }
-async function terminal(root: string, args: string[], actions: Action[], options: { term?: string; nativeCommand?: "chat" | "run"; captureJson?: boolean; colour?: boolean; person?: boolean } = {}): Promise<TerminalResult> {
+async function terminal(root: string, args: string[], actions: Action[], options: { term?: string; screenReader?: boolean; nativeCommand?: "chat" | "run"; captureJson?: boolean; colour?: boolean; person?: boolean } = {}): Promise<TerminalResult> {
   const env: NodeJS.ProcessEnv = { ...environment(root), TERM: options.term ?? "dumb" };
+  if (options.screenReader === true) env.SCREEN_READER = "1";
   if (options.person === true) for (const marker of AGENT_ENV_MARKERS) delete env[marker];
   if (options.colour === true) { delete env.NO_COLOR; env.FORCE_COLOR = "1"; }
   const child = spawn("python3", [driver], { cwd: root, env, stdio: "pipe", shell: false });
@@ -137,6 +138,20 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     expect(events.some(row => row.event_type === "turn/seal"), result.output).toBe(true);
     expect(events.at(-1)?.event_type, result.output).toBe("session/release");
     measured("run-inspect-validation-state", result, 4);
+  }, 110_000);
+
+  test("plain lines for a screen reader: nothing moves the cursor between a question and the next one", async () => {
+    const root = workspace();
+    const result = await terminal(root, route(root), [
+      { waitFor: "you> ", send: "Say it plainly\r" },
+      { waitFor: "turn 1 complete" },
+      { waitFor: "you> ", send: "/exit\r" }
+    ], { term: "xterm-256color", screenReader: true });
+    expect(result.code, result.output).toBe(0);
+    const answer = result.output.slice(result.output.indexOf("Working ("), result.output.indexOf("turn 1 complete"));
+    expect(answer).toMatch(/^Working \(stub\//);
+    expect(answer).toContain("Say it plainly");
+    expect(answer).not.toMatch(/\u001b\[[0-9;?]*[A-HJKSTfhl]|\r(?!\n)|\u0007/);
   }, 110_000);
 
   test("a gating --approval-mode gives the chat turn its IPC reviewer, so the child does not refuse --interactive-approvals", async () => {

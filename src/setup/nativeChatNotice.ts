@@ -23,7 +23,7 @@ export interface ChatNotice {
  */
 export function createChatNotice(workspace: string, { out = process.stdout, env = process.env, now = Date.now }:
   { readonly out?: { readonly isTTY?: boolean; write(text: string): unknown }; readonly env?: NodeJS.ProcessEnv; readonly now?: () => number } = {}): ChatNotice {
-  const how = out.isTTY !== true || env.TERM === "dumb" ? "off" : settingsOf(terminalPerson(workspace), { workspace }).get("terminal.notice");
+  const how = out.isTTY !== true || env.TERM === "dumb" || env.SCREEN_READER ? "off" : settingsOf(terminalPerson(workspace), { workspace }).get("terminal.notice");
   let began: number | null = null, acted = 0, asking = false, titled = false;
   const title = (words: string): void => {
     if (how === "off") return;

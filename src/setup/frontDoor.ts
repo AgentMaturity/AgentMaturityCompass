@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import inquirer from "inquirer";
 import { getAgentPaths } from "../fleet/paths.js";
+import { menuWanted } from "./terminalChoices.js";
 import { runningStudioBridgeBase } from "../studio/studioBridge.js";
 import { defaultPortOrFree } from "../studio/studioLifecycle.js";
 import { writeFileAtomic } from "../utils/fs.js";
@@ -47,9 +48,9 @@ export interface MenuOption {
   readonly name: string;
 }
 
-/** Bare `amc` with no argument at all, AMC_NO_MENU unset, a terminal on both ends, and a person (interactiveOperator). */
+/** Bare `amc` with no argument at all, AMC_NO_MENU unset, the menu not switched off (terminal.menu), a terminal on both ends, and a person (interactiveOperator). */
 export function shouldShowFrontDoor(input: { args: readonly string[]; env: NodeJS.ProcessEnv; stdinTTY: boolean; stdoutTTY: boolean; operatorOk: boolean }): boolean {
-  return input.args.length === 0 && !input.env.CI && !input.env.GITHUB_ACTIONS && input.env.AMC_NO_MENU !== "1" && input.stdinTTY && input.stdoutTTY && input.operatorOk;
+  return input.args.length === 0 && !input.env.CI && !input.env.GITHUB_ACTIONS && input.env.AMC_NO_MENU !== "1" && input.stdinTTY && input.stdoutTTY && input.operatorOk && menuWanted();
 }
 
 const AGENTS = {

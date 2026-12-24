@@ -129,6 +129,14 @@ When a folder has several accounts, only an owner sees the words of other chats.
 
 After an answer that took 20 seconds or more, the terminal gives a tone, and also when AMC asks you something and you did nothing for five seconds. The title of the window says "AMC works", "AMC asks" or "AMC", and the old title comes back when you leave. `amc settings set terminal.notice message` takes a message of the terminal in place of the tone (iTerm2, Ghostty, WezTerm and others show it), and `off` leaves both and the title alone. The message never holds words of the chat.
 
+Three choices stay, in Settings under This computer or with `amc settings set`:
+
+- `terminal.screen-reader on`: plain lines for a screen reader. No sign turns, no tone comes, lists take a number, and a changed line begins with "added" or "removed". The variable `SCREEN_READER=1` does it for one call.
+- `terminal.colour never`: no colours. `NO_COLOR=1` and `--no-color` do it for one call.
+- `terminal.menu off`: `amc` alone shows the score of the folder and no menu. `--no-menu` does it for one call.
+
+`amc completion zsh` prints the text that lets the Tab key complete AMC's commands, also for `bash`, `fish` and `powershell`. `amc completion --help` says which line goes into which file. AMC does not change your files.
+
 In the menu of `amc`, **Go on with your last chat** starts `amc agent-loop chat --continue`. It stands there when this folder has a chat that can go on.
 
 A chat keeps the AI, the thinking and the way of asking that it was begun with. After `/model`, `/effort` or `/mode` the next question therefore goes on in a signed copy that names the chat before it. A chat without tools goes on in a copy of its words, without the thinking of the old AI. A chat with tools goes on in a whole copy. Before another company gets a chat, AMC asks you once. Some chats cannot be copied yet: those with a result over 32 KB, with sound, or with steps that only their own AI can read, and Ollama cannot take over the steps of another AI. AMC says so before anything changes. When the first question of a copy is refused all the same and nothing went to an AI, your words come back into the box and the chat before it goes on. `/fork cancel` takes a change back before the next question. What asks first stays as it is in a chat that was started with `--approve-tools` or with a preset. In a script, `amc agent-loop run --fork-from SESSION_ID --fork-words` makes the copy of the words.

@@ -66,9 +66,10 @@ const phrase = (tool: string, target: string, when: 0 | 1 | 2): string => {
 const cut = (line: string, max: number): string => line.length <= max ? line : `${line.slice(0, Math.max(1, max - 1))}…`;
 const hidden = (text: string): string => redactSecrets(text, type => `[REDACTED:${type}]`).redacted;
 
-/** A line of a change in colours: what goes red, what comes green. The signs stay, so it reads without colours too. */
+/** A line of a change in colours: what goes red, what comes green. The signs stay, so it reads without colours too. A screen reader gets words for them. */
 export function colourChange(line: string): string {
   if (/^(---|\+\+\+) /.test(line)) return chalk.bold(line);
+  if (process.env.SCREEN_READER && /^[-+]/.test(line)) return `${line.startsWith("+") ? "added" : "removed"}: ${line.slice(1)}`;
   return line.startsWith("+") ? chalk.green(line) : line.startsWith("-") ? chalk.red(line) : line.startsWith("@@") ? chalk.dim(line) : line;
 }
 

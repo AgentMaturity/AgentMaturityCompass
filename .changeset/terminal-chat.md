@@ -27,3 +27,7 @@ freeze-exception: SH-UI - `amc agent-loop run --fork-words` Copy only the words 
 After a long answer the terminal gives a tone, and also when AMC asks something while you look away. The title of the window says whether AMC works or asks. The setting "Tell me when an answer is done" takes a message in place of the tone, or nothing.
 
 `amc chat "What is due today?"` asks the question first and stays in the chat. `/btw What does net mean?` (also `/side`) asks something beside the chat: the answer comes from a signed copy without tools, and the chat goes on as it was.
+
+`amc completion zsh` (or `bash`, `fish`, `powershell`) prints what the Tab key needs to complete the commands of AMC, and its help says where it goes. Three settings stay for the terminal: plain lines for a screen reader, no colours, and no menu.
+
+freeze-exception: SH-UI - `amc completion` Print the names of the commands for the Tab key of a shell, so that people find them; it reads and changes nothing.
