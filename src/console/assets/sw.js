@@ -391,6 +391,8 @@ function staticAssets() {
     assetPath("assets/chat/tune.js"),
     assetPath("assets/chat/turns.js"),
     assetPath("assets/chat/two.js"),
+    assetPath("assets/officeText.js"),
+    assetPath("assets/chat/officeFile.js"),
     assetPath("assets/chat/study.js"),
     assetPath("assets/chat/studyWords.js"),
     assetPath("assets/look/study.css"),
