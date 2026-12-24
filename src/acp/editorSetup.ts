@@ -49,6 +49,8 @@ function passphraseEnv(folder: string, file: string | undefined): Record<string,
   return { AMC_VAULT_PASSPHRASE_FILE: realpathSync(file) };
 }
 
+const ONE_AI = "Name the AI that the address or the key belongs to, for example: --ai ollama/llama3.2";
+
 /** The AI that was named, else every AI of the person's own list, else the one that `amc chat` would take. */
 async function aisFor(folder: string, options: EditorOptions, log: (line: string) => void): Promise<{ readonly ais: readonly AskAi[]; readonly notes: readonly string[] }> {
   const address = { ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }), ...(options.credential === undefined ? {} : { credential: options.credential }) };
@@ -65,6 +67,8 @@ export async function editorSetup(editor: string, options: EditorOptions, log: (
   const known = Object.hasOwn(EDITORS, editor.toLowerCase()) ? editor.toLowerCase() as keyof typeof EDITORS : null;
   if (known === null) throw new AskRefusal("AMC knows zed and jetbrains. Other editors that speak the Agent Client Protocol can start this command: amc acp.");
   if (!existsSync(join(folder, ".amc"))) throw new AskRefusal(NEW_FOLDER);
+  // One address or one key name fits one company. In the entry of another it would send the key there.
+  if (options.ai === undefined && (options.baseUrl !== undefined || options.credential !== undefined)) throw new AskRefusal(ONE_AI);
   const env = passphraseEnv(folder, options.passphraseFile), { ais, notes } = await aisFor(folder, options, log);
   // An editor that was started from the desktop does not know where programs are, so every path is a full one.
   const entries = ais.map((ai): [string, EditorEntry] => {
@@ -78,7 +82,8 @@ export async function editorSetup(editor: string, options: EditorOptions, log: (
   return { where: EDITORS[known].where, block: { agent_servers: Object.fromEntries(entries) },
     notes: [...notes, "When the file has agent_servers already, add only the entries.",
       `Then open the folder ${folder} in ${EDITORS[known].name} and start a chat with "${entries[0]![0]}". The entry works only for this folder.`,
+      "When the file has an entry with this name from another folder, change one of the two names. Else the second takes the place of the first.",
       "The AI may read the files of this folder. A change is only played through.",
-      "The editor lists the chats of this folder and can go on with one. A chat stays with the AI and the settings it began with.",
+      "An editor that can list chats shows the ones of this folder and can go on with one. A chat stays with the AI and the settings it began with.",
       "After an update of AMC or of Node, type this command again: the places of both programs may have changed."] };
 }

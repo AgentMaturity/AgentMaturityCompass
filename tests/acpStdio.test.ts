@@ -172,7 +172,7 @@ describe("amc acp on stdio", () => {
     client.send({ jsonrpc: "2.0", id: 4, method: "session/prompt", params: { sessionId, prompt: [{ type: "text", text: "hello" }] } });
     expect(((await client.reply(4))["result"] as Record<string, unknown>)["stopReason"]).toBe("end_turn");
     expect(existsSync(started)).toBe(false);
-    expect(JSON.stringify(client.frames)).toContain("AMC did not start 1 server of your editor: files.");
+    expect(JSON.stringify(client.frames)).toContain("AMC did not start 1 server of your editor: `files`.");
     children.splice(0).forEach((child) => child.kill("SIGTERM"));
     await new Promise((r) => setTimeout(r, 500));
     const ledger = openLedger(root);

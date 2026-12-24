@@ -705,7 +705,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       if (closing || !entry || entry.projectionFailed) return;
       try {
         if (availableCommands) sendUpdate(entry, sessionId, { sessionUpdate: "available_commands_update", availableCommands: init.availableCommands!() });
-        if (leftOut.length > 0) sendUpdate(entry, sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${clientServersSentence(leftOut)}\n\n` } });
+        if (leftOut.length > 0) sendUpdate(entry, sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${clientServersSentence(leftOut, servers?.length)}\n\n` } });
       } catch (error) { entry.projectionFailed = true; log(`the start of the chat could not be announced: ${error instanceof Error ? error.message : String(error)}`); }
     });
     return leftOut;

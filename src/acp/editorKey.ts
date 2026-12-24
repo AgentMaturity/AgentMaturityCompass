@@ -3,7 +3,7 @@ import { KEPT_FOLDER_WORDS, openKeptFolder } from "../vault/keptFolder.js";
 import { vaultExists, vaultStatus } from "../vault/vault.js";
 import { AcpKeyLocked } from "./acpStartupRefusal.js";
 
-const NAME_A_FILE = "Name a private file with it: amc editor zed --passphrase-file followed by the full path.";
+const NAME_A_FILE = "Name a private file with it: amc editor zed --passphrase-file followed by the full path. For JetBrains, type jetbrains in place of zed.";
 export const NO_TERMINAL = `An editor has no terminal, so AMC cannot ask you for the passphrase of this folder. ${NAME_A_FILE}`;
 
 /** Before anything is served. The environment (a passphrase, or a file with it) has opened the key already, at the start of the command. */

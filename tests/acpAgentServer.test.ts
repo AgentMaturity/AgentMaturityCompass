@@ -181,7 +181,7 @@ describe("session/new", () => {
     await settle();
     expect(resultOf(replyTo(h.sent, 1))).toMatchObject({ sessionId: expect.any(String), _meta: { "dev.agentmaturity.amc": { serversLeftOut: ["github"] } } });
     const said = JSON.stringify(h.sent);
-    expect(said).toContain("AMC did not start 1 server of your editor: github.");
+    expect(said).toContain("AMC did not start 1 server of your editor: `github`.");
     expect(said).not.toContain("private-");
   });
 

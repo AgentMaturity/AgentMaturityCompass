@@ -7,7 +7,7 @@ it("keeps only the names of an editor's servers, each on one line, and says what
   expect(names[0]).toBe("github");
   expect(names.join("|")).not.toMatch(/private|\n|\u001b/);
   expect(names.slice(2)).toEqual(["without a name", "without a name"]);
-  expect(clientServersSentence(["github", "files"])).toBe("AMC did not start 2 servers of your editor: github, files. AMC uses only servers that somebody here has reviewed. Add them in AMC under Connections.");
+  expect(clientServersSentence(["github", "files"])).toBe("AMC did not start 2 servers of your editor: `github`, `files`. AMC uses only servers that somebody here has reviewed. Add them in AMC under Connections.");
   expect(clientServerNames(undefined)).toEqual([]);
   expect(clientServerNames(Array.from({ length: 500 }, () => ({ name: "x".repeat(500) }))).join("").length).toBeLessThan(2_000);
 });

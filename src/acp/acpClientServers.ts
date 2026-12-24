@@ -11,13 +11,16 @@ const MOST_NAMES = 20;
 
 /** The names come from the editor: one line each, escaped and cut. */
 export function clientServerNames(servers: readonly unknown[] | undefined): readonly string[] {
-  return (servers ?? []).slice(0, MOST_NAMES).map(server => {
+  const all = servers ?? [], more = all.length - MOST_NAMES;
+  const names = all.slice(0, MOST_NAMES).map(server => {
     const name = (server as { readonly name?: unknown } | null)?.name;
     return typeof name === "string" && name.trim() !== "" ? oneLineText(name.trim(), 60) : "without a name";
   });
+  return more > 0 ? [...names, `${more} more`] : names;
 }
 
-export function clientServersSentence(names: readonly string[]): string {
-  return `AMC did not start ${names.length === 1 ? "1 server" : `${names.length} servers`} of your editor: ${names.join(", ")}. `
+/** The sentence stands in the chat, so a name is shown as it is and never as a link or a heading. */
+export function clientServersSentence(names: readonly string[], count = names.length): string {
+  return `AMC did not start ${count === 1 ? "1 server" : `${count} servers`} of your editor: ${names.map(name => `\`${name.replaceAll("`", "'")}\``).join(", ")}. `
     + "AMC uses only servers that somebody here has reviewed. Add them in AMC under Connections.";
 }
