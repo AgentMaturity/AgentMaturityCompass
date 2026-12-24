@@ -13,6 +13,7 @@ import { admissionActs, ask, halt } from "./chat/ask.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
+import { goOnActs, goOnLine, goOnOffer, goOnWithList } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
@@ -129,7 +130,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
-    ${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task)}${view.task?.trial || view.task?.queue ? html`
+    ${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task, goOnOffer(view))}${goOnLine(view)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
       ${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
@@ -176,6 +177,7 @@ function mount(main, api) {
   void suggest(api);
   followOpen(api);
   twoAgain(state);
+  goOnWithList(api);
   if (!first) return;
   first = false;
   // With a mouse the person can write at once. On a phone the keyboard would jump over the page.
@@ -270,6 +272,7 @@ const acts = {
   ...planEditActs,
   ...wayMenuActs,
   ...questionActs,
+  ...goOnActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {
     if (api.state.pending || api.state.stale) return;
