@@ -11,7 +11,6 @@
 
 /* ---------- the board: plugs, wires, hub ---------- */
 .l-top{align-items:flex-end}
-.l-top .lede h1{font-size:clamp(32px,3.2vw,46px)}
 .l-top .sub{margin-top:14px;font-size:clamp(16.5px,1.25vw,18px);max-width:44em}
 .l-top .btn{margin-bottom:4px}
 .l-board{position:relative;display:grid;grid-template-columns:minmax(0,1fr) clamp(372px,33.4vw,540px) minmax(0,1fr);align-items:center;margin-top:12px}

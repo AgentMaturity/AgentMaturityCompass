@@ -63,7 +63,7 @@ export function nextStep(a, s) {
     const step = carry(a.inbox) ? "Carry out the plan" : a.next;
     return [step, s.readiness?.nextAction?.label || "Check what is ready before going on.", "Open the plan", planUrl(a.project)];
   }
-  return ["See what it did", a.alert || a.last, "See every action", runs];
+  return ["See what it did", a.alert || (a.say === a.last ? "" : a.last), "See every action", runs];
 }
 
 export function runButton(s, a) {

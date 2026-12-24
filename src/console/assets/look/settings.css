@@ -22,7 +22,15 @@
 .s-part h2 { scroll-margin-top: 110px; }
 .s-part h2:focus { outline: 0; }
 .s-about { margin-top: 6px; color: var(--ink-2); }
-.s-part .y-win { height: clamp(320px, 44vh, 440px); margin-top: 26px; }
+/* Beside the parts there is less room than in self.css: one line of the headline, and a sheet that ends below it. */
+.s-part .y-win { height: clamp(360px, 44vh, 440px); margin-top: 26px; }
+.s-part .y-look > p span { display: none; }
+.s-part .y-row { --k: .86; }
+.s-part .y-ask { --b: 80px; }
+@media (max-height: 880px) {
+  .s-part .y-row { --k: .77; }
+  .s-part .y-ask span { display: none; }
+}
 /* The picture stands beside the parts, so the words of its bar need a wider window here than in self.css. */
 @media (max-width: 1120px) { .s-part .y-bartop > span:not(.word) { visibility: hidden; } }
 

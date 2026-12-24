@@ -128,6 +128,38 @@ a {
   color: inherit;
 }
 
+/* What can be opened has one sign on every page: a small quiet chevron that turns, not the triangle of the browser. */
+summary {
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+:where(summary)::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 11px 2px 3px;
+  border: solid var(--ink-3);
+  border-width: 0 2px 2px 0;
+  rotate: -45deg;
+  transition: rotate var(--t-mid);
+}
+
+:where(details[open] > summary)::before {
+  rotate: 45deg;
+}
+
+/* These have a sign of their own at the other end. */
+:is(.group, .f-list details, .w-lane details, .l-file, .q-prog, .notice-chip, .assessment-note) > summary::before,
+summary.n-see::before {
+  content: none;
+}
+
 button,
 input,
 select,

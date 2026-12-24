@@ -14,6 +14,8 @@
   cursor: pointer;
 }
 .c-work label, .c-work a { display: block; }
+/* The presses below an answer look the same, whether they are buttons or links. */
+a.c-act { text-decoration: none; }
 .c-work input:not([type=checkbox]), .c-work select {
   display: block;
   width: 100%;

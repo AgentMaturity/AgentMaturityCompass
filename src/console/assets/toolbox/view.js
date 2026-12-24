@@ -46,7 +46,7 @@ export function view(state) {
     ${ico("search", 26)}<input id="yFind" name="q" type="search" autocomplete="off" maxlength="200"
     aria-label="Search all tools" placeholder="Try “stop”, “cost” or “auditor”" value="${state.q}">
     <button class="btn go" type="submit">First match</button></form>
-    <div class="y-book paper ${state.part === -1 && !state.q ? "" : "open"}">${book(state)}</div>
+    <div class="y-book ${state.part === -1 && !state.q ? "" : "open"}">${book(state)}</div>
     <div class="block pro"><h2>Every page, by its old name</h2><div class="card y-all">
     ${table(["Old name", "Address", "Name", "Group", "State"], rows)}</div></div>
     ${cmd("amc commands --markdown", `Lists all ${commands.toLocaleString("en-GB")} commands of the terminal.`)}`;
