@@ -630,13 +630,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const result = parseNativeChatResult({ stdout: outcome.stdout, truncated: outcome.truncated,
         requestedSessionId: priorSession, forkFrom: pendingFork, previousSummary, childVaultLocked: outcome.vaultLocked });
       if (!result.ok) {
-        const old = pendingFork ?? priorSession;
+        const old = pendingFork ?? priorSession, noOutput = outcome.code !== 0 && outcome.stdout.trim() === "" && result.code === "RESULT_INVALID";
+        const gone = noOutput && old !== null ? recordGone(cwd, old) : null;
         // The program could not begin: there is nothing to guess about, and the words are not lost.
-        if (outcome.code !== 0 && outcome.stdout.trim() === "" && result.code === "RESULT_INVALID" && old !== null && recordGone(cwd, old)) {
-          if (before !== null) back();
-          refuse(new Error("AMC does not find the record of this chat, so it cannot go on, and nobody can tell whether the AI got this question. /new starts a new chat."));
-          returned = [...returned, sent.back()]; return;
-        }
+        if (gone !== null) { if (before !== null) back(); io.error(ownSentence(gone)); returned = [...returned, sent.back()]; return; }
         unresolvedOutcome = true;
         if (result.code === "VAULT_LOCKED") { io.error(result.message); io.fail(); leaving = true; return; }
         io.error(`${result.code}: ${result.message} Chat has stopped without guessing a session ID or retrying the task. Inspect AMC's session evidence before continuing.`);

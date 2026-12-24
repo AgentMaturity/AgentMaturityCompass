@@ -31,10 +31,13 @@ export function chatCopyFor(workspace: string, sessionId: string, next: { readon
   return "whole";
 }
 
-/** The rows of this chat are not in the record any more: the file was moved, emptied or put back from an older copy. */
-export function recordGone(workspace: string, sessionId: string): boolean {
-  try { loadSessionEventHistory({ workspace, sessionId }); return false; }
-  catch (error) { return error instanceof SessionHistoryRefused && error.code === "MISSING"; }
+/** The words for a chat whose rows are not in the record any more (the file was moved, emptied or put back from an older copy), or null. */
+export function recordGone(workspace: string, sessionId: string): string | null {
+  try { loadSessionEventHistory({ workspace, sessionId }); return null; }
+  catch (error) {
+    return error instanceof SessionHistoryRefused && error.code === "MISSING"
+      ? "AMC does not find the record of this chat, so it cannot go on, and nobody can tell whether the AI got this question. /new starts a new chat." : null;
+  }
 }
 
 /** True only when the record shows that nothing went to an AI since then: no chat that began after it holds a request, and `opened`, an old chat that goes on, holds no new one. */
