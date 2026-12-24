@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 
 export interface MacNetwork { readonly proxy: string | null; readonly direct: readonly string[]; readonly script: boolean }
 
-export function readScutil(text: string): MacNetwork {
+function readScutil(text: string): MacNetwork {
   const value = (name: string): string | null => new RegExp(`^  ${name} : (.+)$`, "m").exec(text)?.[1]?.trim() ?? null;
   const kind = ["HTTPS", "HTTP"].find((one) => value(`${one}Enable`) === "1" && value(`${one}Proxy`) !== null);
   const list = /^  ExceptionsList : <array> \{([\s\S]*?)^  \}/m.exec(text)?.[1] ?? "";

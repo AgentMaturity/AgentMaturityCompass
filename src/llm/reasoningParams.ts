@@ -56,7 +56,7 @@ export interface Translation { readonly thinking?: "disabled"; readonly reasonin
 /** The companies and servers that share OpenAI's older form. What one model lacks is refused by ./providers/compatibleLevels.ts. */
 const SAME_WORDS = { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" }, high: { reasoningEffort: "high" },
   xhigh: { reasoningEffort: "xhigh" }, max: { reasoningEffort: "max" } } as const;
-export const COMPATIBLE_WITH_LEVELS = ["groq", "mistral", "xai", "openrouter", "together", "fireworks", "vllm", "llamacpp"] as const;
+const COMPATIBLE_WITH_LEVELS = ["groq", "mistral", "xai", "openrouter", "together", "fireworks", "vllm", "llamacpp"] as const;
 
 /**
  * HP-10: each level as the provider's own flags, then mapped by the per-provider rules below. Exact only, so the rule

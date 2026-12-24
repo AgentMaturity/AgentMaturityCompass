@@ -10,7 +10,7 @@ const WHY = {
 
 const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 /** 72 is "1 minute 12 seconds". */
-export function span(seconds) {
+function span(seconds) {
   const minutes = Math.floor(seconds / 60), rest = seconds % 60;
   return [minutes > 0 && count(minutes, "minute"), (rest > 0 || minutes === 0) && count(rest, "second")].filter(Boolean).join(" ");
 }

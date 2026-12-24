@@ -185,22 +185,17 @@ export function activeUserRecord(workspace: string, userId: string): UserRecord 
   return listVerifiedUsers(workspace).users.find((user) => user.userId === userId && user.status === "ACTIVE") ?? null;
 }
 
-export function addUser(params: {
-  workspace: string;
-  username: string;
-  roles: UserRole[];
-  password: string;
-  fullName?: string; endsTs?: number;
-}): UserRecord {
+interface NewUser { workspace: string; username: string; roles: UserRole[]; password: string; fullName?: string; endsTs?: number }
+
+function nextUser(users: UsersFile["users"], { username, roles, password, fullName, endsTs }: NewUser): UserRecord {
+  assertAccountMade(users);
+  return createUserRecord({ username, roles, passwordHash: hashPassword(password, { username }), fullName: checkNames(users, username, fullName), endsTs });
+}
+
+export function addUser(params: NewUser): UserRecord {
   return withUsersConfigLock(params.workspace, () => {
   const config = loadUsersConfig(params.workspace);
-  assertAccountMade(config.users);
-  const record = createUserRecord({
-    username: params.username,
-    roles: params.roles,
-    passwordHash: hashPassword(params.password, { username: params.username }),
-    fullName: checkNames(config.users, params.username, params.fullName), endsTs: params.endsTs
-  });
+  const record = nextUser(config.users, params);
   const next: UsersFile = {
     ...config,
     updatedTs: Date.now(),
@@ -411,8 +406,7 @@ export async function addUserAsync(input: Parameters<typeof addUser>[0], opts: U
   const params = { ...input, roles: [...input.roles] };
   const added = await mutateUsersConfigAsync(params.workspace, current => {
     const config = current!;
-    assertAccountMade(config.users);
-    const record = createUserRecord({ username: params.username, roles: params.roles, passwordHash: hashPassword(params.password, { username: params.username }), fullName: checkNames(config.users, params.username, params.fullName), endsTs: params.endsTs });
+    const record = nextUser(config.users, params);
     return { config: { ...config, updatedTs: Date.now(), users: [...config.users, record] }, result: record };
   }, opts);
   endThisComputerSessions(params.workspace);

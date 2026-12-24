@@ -26,7 +26,7 @@ export function certificatesIn(text: string): Certificates {
 }
 
 /** A certificate file, read by AMC itself: Node only warns about a damaged one and goes on without it. */
-export function readCertificates(file: string): Certificates {
+function readCertificates(file: string): Certificates {
   try {
     const stat = statSync(file);
     return stat.isFile() && stat.size <= MAX_FILE_BYTES ? certificatesIn(readFileSync(file, "utf8")) : without("This file holds no certificate.");
@@ -74,7 +74,7 @@ export function plainName(of: { readonly O?: unknown; readonly CN?: unknown } | 
  * Does this chain lead to one of the usual public certificates? A server often sends one step more than a program needs,
  * signed by an old certificate that no list holds any more. So every step counts, and the signature decides, not the name.
  */
-export function leadsToPublic(chain: readonly X509Certificate[], roots: readonly string[] = tls.rootCertificates): boolean {
+function leadsToPublic(chain: readonly X509Certificate[], roots: readonly string[] = tls.rootCertificates): boolean {
   const usual = roots.map((one) => new X509Certificate(one));
   return chain.some((one) => usual.some((root) => one.fingerprint256 === root.fingerprint256 || (one.checkIssued(root) && one.verify(root.publicKey))));
 }

@@ -21,7 +21,7 @@ const fileSchema = z.strictObject({ networkVersion: z.literal(1), proxy: z.strin
 export type NetworkSettings = Omit<z.infer<typeof fileSchema>, "networkVersion">;
 
 const EMPTY: NetworkSettings = { proxy: null, direct: [], certificate: null };
-export const NETWORK_FILE = ".amc/studio/network.yaml";
+const NETWORK_FILE = ".amc/studio/network.yaml";
 const pathOf = (workspace: string): string => join(workspace, NETWORK_FILE);
 const certificatePath = (workspace: string, digest: string): string => join(workspace, ".amc", "studio", `company-${digest}.pem`);
 

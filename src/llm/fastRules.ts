@@ -25,7 +25,7 @@ export function whyNotFast(provider: string, model: string, workspace: string | 
     ? "This workspace has a limit in dollars. AMC does not know the price of the faster way well enough, so it does not use it." : null;
 }
 
-export class FastRefused extends LlmCapabilityError {
+class FastRefused extends LlmCapabilityError {
   constructor(words: string) { super("fast-way", "unsupported"); this.message = `${words} No request was sent.`; this.name = "FastRefused"; }
 }
 

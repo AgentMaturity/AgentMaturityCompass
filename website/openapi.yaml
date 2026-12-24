@@ -2705,6 +2705,12 @@ components:
             description: A yes or no, a number, words, a list of words, or words by name.
           description: Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones
             the person keeps.
+        fast:
+          type: boolean
+          description: The faster way of this AI for this one chat, at a higher price. GET /settings/chat says whether
+            the AI has it and what it costs. Not with the web and not for detached work.
+          enum:
+            - true
       oneOf:
         - required:
             - prompt
@@ -3718,6 +3724,11 @@ components:
           additionalProperties:
             description: A yes or no, a number, words, a list of words, or words by name.
           description: The settings the chat started with. One that has its default is not here.
+        fast:
+          type: boolean
+          description: The chat asks for the faster way, at a higher price. The record of each answer says which speed ran.
+          enum:
+            - true
         state:
           type: string
           enum:
@@ -3823,10 +3834,54 @@ components:
                 - PICTURE_LIMIT
                 - DEVICE_LENGTH
                 - DEVICE_MARK
+                - SUMMARY_REFUSED
                 - THINKING_LIMIT
+                - PROXY_UNREADABLE
+                - PROXY_AWAY
+                - PROXY_SIGN_IN
+                - PROXY_REFUSES
+                - CERTIFICATE_UNKNOWN
+                - CERTIFICATE_ENDED
+                - CERTIFICATE_OTHER
             returnsAt:
               type: integer
               minimum: 0
+        waiting:
+          description: "Only while an answer is being written: since when AMC waits for the AI, or when it asks again."
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required:
+                - since
+              properties:
+                since:
+                  type: integer
+                  minimum: 0
+            - type: object
+              additionalProperties: false
+              required:
+                - again
+                - reason
+                - attempt
+                - of
+              properties:
+                again:
+                  type: integer
+                  minimum: 0
+                reason:
+                  type: string
+                  enum:
+                    - busy
+                    - away
+                    - silent
+                    - broken
+                    - minute
+                attempt:
+                  type: integer
+                  minimum: 0
+                of:
+                  type: integer
+                  nullable: true
         leftOut:
           type: integer
           minimum: 1
@@ -4719,6 +4774,12 @@ components:
               refused:
                 enum:
                   - rules
+              olderOnly:
+                type: array
+                items:
+                  type: string
+                description: The models whose signed price names only the older of OpenAI's two ways. A new chat with one of
+                  them takes openai and not openai-responses.
               web:
                 type: object
                 additionalProperties: false
@@ -8014,6 +8075,9 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+        endsTs:
+          type: integer
+          description: The account ends at this moment, within a year.
         username:
           type: string
           pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$

@@ -56,7 +56,7 @@ const say = <T>(sentence: (value: T) => string): Sentence => sentence;
 const whether = (yes: string, no: string): Sentence => say<boolean>((value) => value ? yes : no);
 
 /** One sentence for each setting of the floor. The value is the one that the row of the report holds. */
-export const MANAGED_WORDS: Readonly<Record<string, Sentence>> = {
+const MANAGED_WORDS: Readonly<Record<string, Sentence>> = {
   "message.text": say<string>((text) => text),
   "message.contact": say<string>((contact) => `Ask ${contact}`),
   "tools.deny": say<string[]>((names) => names.length === 0 ? "No tool is forbidden by name." : `Not allowed to an AI: ${tools(names)}.`),

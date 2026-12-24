@@ -4,7 +4,7 @@ import { isIP } from "node:net";
 export const overSsh = (env: NodeJS.ProcessEnv): boolean => Boolean(env.SSH_TTY || env.SSH_CONNECTION || env.SSH_CLIENT);
 
 /** The line for the computer in front of the person. A start link names its own port, so the port is the same on both sides. */
-export function sshCommand(port: number, env: NodeJS.ProcessEnv): string {
+function sshCommand(port: number, env: NodeJS.ProcessEnv): string {
   const server = env.SSH_CONNECTION?.trim().split(/\s+/)[2] ?? "";
   return `ssh -L ${port}:127.0.0.1:${port} ${/^\w[\w.-]{0,63}$/.test(env.USER ?? "") ? env.USER : "you"}@${isIP(server) === 0 ? "server" : server}`;
 }

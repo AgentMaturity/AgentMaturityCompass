@@ -35,7 +35,7 @@ async function changeAccount(workspace: string, username: string, action: UserCh
 
 export const endsSchema = z.strictObject({ username: z.string().min(1).max(256), endsTs: z.number().int().nullable() });
 /** `null` takes the end away. */
-export function setAccountEnd(workspace: string, { username, endsTs }: z.infer<typeof endsSchema>, opts: UsersMutationOptions): Promise<UserRecord> {
+function setAccountEnd(workspace: string, { username, endsTs }: z.infer<typeof endsSchema>, opts: UsersMutationOptions): Promise<UserRecord> {
   return changeAccount(workspace, username, endsTs === null ? "ends-never" : "ends", opts, ({ endsTs: _endsTs, ...user }) => {
     if (endsTs === null) return user;
     assertEndDay(endsTs);
@@ -48,7 +48,7 @@ export const lendSchema = z.union([
   z.strictObject({ username: z.string().min(1).max(256), end: z.literal(true) })
 ]);
 /** Gives `username` more rights until a day, or takes them back. The person uses them under their own name. */
-export function lendRights(workspace: string, input: z.infer<typeof lendSchema>, opts: UsersMutationOptions): Promise<UserRecord> {
+function lendRights(workspace: string, input: z.infer<typeof lendSchema>, opts: UsersMutationOptions): Promise<UserRecord> {
   if ("end" in input) {
     return changeAccount(workspace, input.username, "lent-end", opts, ({ lent, ...user }) => {
       if (!lent) throw no(409, "NOTHING_LENT", `${user.username} answers for nobody.`);

@@ -141,6 +141,57 @@ How fast an answer is read aloud. The usual speed is 1.
 - Without your choice: 1
 - Counts: at once
 
+## Your account
+
+How long you stay signed in, and when AMC locks.
+
+### Stay signed in
+
+After this time AMC asks for your password again. A change counts from your next sign-in.
+
+- Name: `account.sign-in-hours`
+- Can be: `1` (1 hour), `4` (4 hours), `8` (8 hours), `24` (1 day)
+- Without your choice: 8 (8 hours)
+- Counts: at once
+
+### Lock after
+
+AMC locks this browser when nobody types or moves the mouse for this long. Your password opens it again. Your AIs go on working.
+
+Somebody who can open the files of this computer can still read them. Use the lock of your computer too. Whoever types amc in a terminal here can still open the chats by a link.
+
+- Name: `privacy.lock-after`
+- Can be: `5` (5 minutes), `15` (15 minutes), `60` (1 hour), `never` (Never)
+- Without your choice: never (Never)
+- Counts: at once
+
+### Your shown name
+
+AMC greets you with this name. Only you see it. Other people and all records show your name for signing in.
+
+- Name: `account.shown-name`
+- Can be: up to 40 characters
+- Without your choice: nothing set
+- Counts: at once
+
+### Your letters
+
+One or two letters stand in your round sign at the top. Without them AMC takes the first letters of your name.
+
+- Name: `account.letters`
+- Can be: up to 2 characters
+- Without your choice: nothing set
+- Counts: at once
+
+### Your colour
+
+The colour of your round sign. Only you see it.
+
+- Name: `account.colour`
+- Can be: `name` (From your name), `green` (Green), `blue` (Blue), `violet` (Violet), `pink` (Pink), `orange` (Orange), `yellow` (Yellow)
+- Without your choice: name (From your name)
+- Counts: at once
+
 ## Chat
 
 How your chats work.
@@ -150,7 +201,7 @@ How your chats work.
 More thinking can help with hard questions. It takes longer and can cost more. An AI without the level you choose works as it does by itself.
 
 - Name: `chat.effort`
-- Can be: `auto` (The AI decides), `off` (No thinking), `low` (A little), `medium` (Medium), `high` (Hard), `max` (As hard as it can)
+- Can be: `auto` (The AI decides), `off` (No thinking), `low` (A little), `medium` (Medium), `high` (Hard), `xhigh` (Very hard), `max` (As hard as it can)
 - Without your choice: auto (The AI decides)
 - Counts: in new chats
 
@@ -302,6 +353,106 @@ It is an estimate and not a bill. It counts for your own chats. The limits of th
 - Without your choice: nothing set
 - Counts: at once
 
+### Ask for a summary of the thinking
+
+Claude and Gemini write a few lines about what they thought. GPT does it only when you choose Always.
+
+OpenAI gives summaries only to organisations that it has checked. Until then it refuses the question.
+
+- Name: `chat.summary`
+- Can be: `usual` (As usual), `always` (Always), `never` (Never)
+- Without your choice: usual (As usual)
+- Counts: in new chats
+
+### How long AMC waits when an AI is silent
+
+Some AIs say nothing for minutes. After this time AMC asks once more, so the longest wait is twice as long.
+
+The time limit for the whole answer still counts.
+
+- Name: `chat.patience`
+- Can be: `5` (5 minutes), `15` (15 minutes), `60` (60 minutes), `auto` (AMC decides)
+- Without your choice: auto (AMC decides)
+- Counts: in new chats
+
+### Try again when the service is busy
+
+How often AMC asks again before it gives up. 0 means never. A silent AI is asked again once at most.
+
+Each try can cost money.
+
+- Name: `chat.retries`
+- Can be: a number from 0 to 10 times
+- Without your choice: 5 times
+- Counts: in new chats
+
+### Longest pause before the next try
+
+A busy service can say how long to wait. AMC waits that long, but never longer than this.
+
+- Name: `chat.longest-pause`
+- Can be: a number from 10 to 60 seconds
+- Without your choice: 60 seconds
+- Counts: in new chats
+
+### Keep the beginning of a chat ready
+
+Every question sends the whole chat again. Claude keeps the beginning ready for 5 minutes, or for an hour when you choose Longer. Some older GPT models keep it for a day.
+
+Claude: keeping it for an hour costs twice the usual price once. Each further question then pays a tenth or less for these words.
+
+- Name: `chat.cache`
+- Can be: `usual` (As usual), `longer` (Longer)
+- Without your choice: usual (As usual)
+- Counts: in new chats
+
+### A level of thinking for each AI
+
+One line for each AI. In new chats with it, this level counts before your usual one. The last line for an AI wins.
+
+A line looks like this: openai/gpt-6.3-astra high.
+
+- Name: `ai.effort`
+- Can be: up to 64 entries
+- Without your choice: nothing set
+- Counts: in new chats
+
+### Temperature
+
+Low makes the answers more alike and exact. High makes them more varied. Empty means that the AI decides. Claude, Gemini and the newest GPT take none.
+
+- Name: `chat.temperature`
+- Can be: a number from 0 to 2
+- Without your choice: nothing set
+- Counts: in new chats
+
+### Top-p
+
+The AI chooses only among its likeliest words, up to this share. Change this or the temperature, not both.
+
+- Name: `chat.top-p`
+- Can be: a number from 0.05 to 1
+- Without your choice: nothing set
+- Counts: in new chats
+
+### Top-k
+
+The AI chooses only among this many of its likeliest words.
+
+- Name: `chat.top-k`
+- Can be: a number from 1 to 100 words
+- Without your choice: nothing set
+- Counts: in new chats
+
+### Seed
+
+The same seed can give the same answer again. The company does not promise it.
+
+- Name: `chat.seed`
+- Can be: a number from 0 to 2147483647
+- Without your choice: nothing set
+- Counts: in new chats
+
 ### When my AI does not answer, go on with
 
 The next AI in your order answers when its company is ticked here. This works while the chat is open. Without a tick AMC asks you.
@@ -323,6 +474,28 @@ The company gets a small question with your key each time. It costs nothing.
 - Can be: on or off
 - Without your choice: off
 - Counts: at once
+
+### Highest level of thinking
+
+Nobody here can ask an AI to think harder than this. When nobody chooses a level, AMC asks for this one where the AI would think harder by itself.
+
+AMC cannot limit how hard an AI thinks when it cannot set its level, for example with a ChatGPT plan. The list of allowed AIs decides whether such an AI may be used.
+
+- Name: `ai.highest-thinking`
+- Can be: `any` (Any level), `low` (A little), `medium` (Medium), `high` (Hard), `xhigh` (Very hard)
+- Without your choice: any (Any level)
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.ais.highestThinking`. Only an owner changes it.
+
+### Faster, for more money
+
+Some companies answer faster for two times the usual price or more. While this is on, a person can choose that for one chat.
+
+- Name: `ai.fast-way`
+- Can be: on or off
+- Without your choice: on
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.ais.fastWay`. Only an owner changes it.
 
 ## Keyboard
 

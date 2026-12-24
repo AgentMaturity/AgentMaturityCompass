@@ -1,4 +1,5 @@
-import { CAREFUL_STEPS, recordedLoopSteps } from "../agent/answerSteps.js";
+import { CAREFUL_STEPS } from "../agent/answerSteps.js";
+import { recordedLoopSteps } from "../agent/recordedSteps.js";
 import type { CommandLimitOptions } from "../agent/commandLimits.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { joinStops } from "../agent/runLimits.js";
