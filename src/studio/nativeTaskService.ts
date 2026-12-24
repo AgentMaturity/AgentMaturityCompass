@@ -37,7 +37,7 @@ import { asksHere, namesForNewChat, pinnable } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js";
-import { handedView } from "./handedOver.js";
+import { handedKind, handedView } from "./handedOver.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import { completionForTask, NOT_READ, readNativeTaskProjection, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
@@ -164,7 +164,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         "The tools have changed. Check them and start a new chat.");
     }
   }
-  function persist(entry: Entry, patch: Partial<Pick<NativeTaskDescriptor, "sessionId" | "pendingTurn" | "closed" | "leaseId" | "retiringLeaseIds" | "lastFailure" | "continuedBy">>): void {
+  function persist(entry: Entry, patch: Partial<Pick<NativeTaskDescriptor, "sessionId" | "pendingTurn" | "closed" | "leaseId" | "retiringLeaseIds" | "lastFailure" | "continuedBy" | "handed">>): void {
     descriptors.lock(() => {
       const current = descriptors.read(entry.descriptor.taskId);
       if (!current || current.revision !== entry.descriptor.revision || current.sessionId !== entry.descriptor.sessionId
@@ -231,7 +231,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
-      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(unread ? { error: entry.error } : { ...verificationNotice(entry, p?.storeHeadEventHash),
+      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(unread ? { error: entry.error, ...(d.handed ? { handed: { kind: d.handed } } : {}) } : { ...verificationNotice(entry, p?.storeHeadEventHash),
         completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage, ...handedView(d, p) }),
       validationSelection: d.validation ?? null, validation,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
@@ -417,7 +417,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const stopped = entry.state === "cancel-requested" && reason === "cancelled" ? entry.error : null;
         Object.assign(entry, endedTurnState({ workspace, ...entry.descriptor }, reason));
         if (stopped) entry.error = stopped;
-        persist(entry, { pendingTurn: false, ...(failure ? { lastFailure: { ...failure, ...entry.withdrawal } } : {}) });
+        const handed = handedKind(snapshot.handed);
+        persist(entry, { pendingTurn: false, ...(handed ? { handed } : {}), ...(failure ? { lastFailure: { ...failure, ...entry.withdrawal } } : {}) });
+        if (handed) options.onApproval?.("CHAT_WAITS", entry.descriptor.agentId);
         if (failure) entry.error = entry.silence ?? keptFailureWords(entry.descriptor, workspace);
       } catch (error) {
         entry.state = "failed";

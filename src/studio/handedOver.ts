@@ -5,6 +5,7 @@
  */
 import { readEventPayload } from "../session/eventPayload.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
+import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
 import { QUESTION_READY_AUDIT } from "../agent/handOver.js";
 import type { AskUserItem } from "../tools/builtin/askUserTool.js";
 import { PLAN_READY_AUDIT } from "../tools/builtin/planExitTool.js";
@@ -58,6 +59,16 @@ function handedIn(workspace: string, rows: readonly EvidenceEvent[], { turn, rea
   if (ready === undefined) return reason === "complete" ? { turn, kind: "plan" } : undefined;
   const sha256 = metaOf(ready).planSha256, text = signedField(workspace, ready, "plan", sha256);
   return { turn, kind: "plan", ...(typeof text !== "string" ? {} : { text, sha256: String(sha256) }) };
+}
+
+/** What still waits for the person, as one word for the record of the chat and for lists. */
+export const handedKind = (handed: HandedOver | undefined): HandedOver["kind"] | undefined => handed && !handed.answered ? handed.kind : undefined;
+
+/** The same for a recorded session: only when its last answer ended and nothing was written after it. */
+export function sessionWaits(workspace: string, rows: readonly EvidenceEvent[]): HandedOver["kind"] | undefined {
+  const last = rows.filter((row) => row.event_type === "turn/start" || row.event_type === "turn/end").at(-1);
+  const ending = last?.event_type === "turn/end" ? readTurnEndMeta(last.meta_json) : null;
+  return ending ? handedKind(handedOver(workspace, rows, [ending])) : undefined;
 }
 
 /** For the page: what waits for the person, and the way of the last message. */

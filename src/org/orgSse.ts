@@ -66,7 +66,8 @@ export interface OrgSseEvent {
     | "APPROVAL_DENIED"
     | "APPROVAL_CANCELLED"
     | "APPROVAL_EXPIRED"
-    | "APPROVAL_CONSUMED";
+    | "APPROVAL_CONSUMED"
+    | "CHAT_WAITS";
   nodeIds: string[];
   ts: number;
   summaryHash: string;

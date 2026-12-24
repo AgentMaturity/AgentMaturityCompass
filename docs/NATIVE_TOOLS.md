@@ -263,6 +263,14 @@ not work in the background, and the person's setting `chat.questions` was on
 when the chat started. The terminal and `amc acp --ask-user` keep the form that
 waits.
 
+**Finding the chat again.** While a plan or a question waits, the signed record
+of the chat holds one word, `handed: "plan"` or `"question"`, and the next
+message takes it away. The list of chats says "has a plan for you" or "asks you
+something", and Home shows these chats first. `/resume` in `amc chat` and
+`amc sessions list` read the same from the rows of the session. Open pages hear
+the event `CHAT_WAITS`, which names neither the chat nor what waits. The words
+of a plan or a question stand only in the chat itself.
+
 ## Published tool schemas
 
 `amc tools list --schemas [--json] [--tool <name>]` prints every native

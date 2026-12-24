@@ -37,6 +37,8 @@ export const taskDescriptorSchema = z.object({
   detached: z.literal(true).optional(),
   // How the AI works for the last message (src/studio/chatWay.ts); omitted for the usual way.
   way: chatWaySchema.optional(),
+  // What the last answer put in front of the person, for the list of chats; gone with the next message. Never its words.
+  handed: z.enum(["plan", "question"]).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
   maxSteps: z.number().int().min(1).max(8), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS),
   createdAt: z.number().int().nonnegative(), updatedAt: z.number().int().nonnegative(),

@@ -138,7 +138,8 @@ export const bindTaskWaitCheck = (options: AMCNativeClientOptions, task: () => T
     return true;
   });
 
-export type ApprovalNotice = (type: "APPROVAL_REQUEST_CREATED" | "APPROVAL_CANCELLED" | "APPROVAL_EXPIRED" | "APPROVAL_CONSUMED", agentId: string) => void;
+/** `CHAT_WAITS`: an answer ended with a plan or a question. Which of the two, and in which chat, stands only in the list of its person. */
+export type ApprovalNotice = (type: "CHAT_WAITS" | "APPROVAL_REQUEST_CREATED" | "APPROVAL_CANCELLED" | "APPROVAL_EXPIRED" | "APPROVAL_CONSUMED", agentId: string) => void;
 
 /** Heartbeats repeat. Announce each verified wait once, and check for withdrawals made inside the child at turn end. */
 export function approvalUpdates(workspace: string, notify?: ApprovalNotice): {

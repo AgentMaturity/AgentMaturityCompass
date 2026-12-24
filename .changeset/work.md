@@ -17,3 +17,5 @@ Under **Settings, Chat** you choose how a new chat begins: with your folder, and
 If you do not know how to describe a task, press **Ask me first, then plan** under the message box of a new chat with a folder. The AI asks you one question at a time and then makes a plan.
 
 With Pro you can give one chat fewer tools: **What may it use in this chat?**, **A folder**, **Choose the tools**. In the terminal: `amc chat --only-tools fs.read,ls,glob`, and the same for `amc agent-loop run`. The choice only takes tools away and holds for the whole chat.
+
+A chat that waits for you says so in the list: "asks you something" or "has a plan for you". Home shows these chats first, and `/resume` in `amc chat` says the same.

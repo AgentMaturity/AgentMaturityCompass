@@ -35,8 +35,9 @@ export function assertWay(workspace: string, way: ChatWay | undefined, chat: { r
 /** The way that the program of this chat has to have for the message that comes now, or for the last one after a restart. */
 export const wayNow = (entry: Entry): ChatWay | "usual" => entry.wayWanted ?? entry.descriptor.way ?? "usual";
 
-/** The signed record of the chat with the way of its newest message. The key is left out for the usual way. */
-export function withWay({ way: _last, ...task }: NativeTaskDescriptor, way: ChatWay | undefined): NativeTaskDescriptor {
+/** The signed record of the chat with the way of its newest message. The key is left out for the usual way. This message
+ * also answers what the last answer handed over. */
+export function withWay({ way: _last, handed: _answered, ...task }: NativeTaskDescriptor, way: ChatWay | undefined): NativeTaskDescriptor {
   return { ...task, ...(way === undefined ? {} : { way }) };
 }
 
