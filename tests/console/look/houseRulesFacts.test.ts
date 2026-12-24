@@ -25,6 +25,7 @@ test("the last rule set may differ from the rules now", () => {
   expect(lastSet({ name: "Example", at: 100, agentId: "default", changedSince: ["budgets.yaml"] })).toContain("Different now — budgets.yaml.");
   expect(destinations({ state: "signed", hosts: ["a.b"], limited: true })).toContain("a.b");
   expect(destinations({ state: "missing", limited: false })).toContain("no limit");
+  expect(destinations({ state: "signed", hosts: ["stub.invalid"], limited: true }, true)).toBe("Rules limit where data may go.");
   expect(traffic({ state: "signed", mode: "warn" })).toContain("warns");
 });
 const digest = "a".repeat(64);

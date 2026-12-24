@@ -403,10 +403,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("an owner reviews the real
       const choose = card.getByLabel("Where is this computer?");
       await check(card).toBeVisible({ timeout: 15_000 });
       const start = page.locator(".a4-start");
-      await check(start.getByRole("button", { name: "Finish with signed plan only" })).toBeVisible();
-      const review = start.getByRole("button", { name: "Review workspace rules" });
-      await check(review).toBeVisible();
-      await review.click();
+      await check(start).toContainText("Switch these rules on?");
+      await start.getByRole("button", { name: "Answer three questions" }).click();
+      await check(page.locator("#pop").getByRole("button", { name: "Not now" })).toBeVisible();
+      await page.locator("#pop").getByRole("button", { name: "Close" }).click();
       await check(card).toContainText("Signed only");
       expect(await card.innerText()).not.toContain("switched on");
       const outline = page.locator(".a4-outline");
@@ -659,8 +659,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a visible signed-only cho
       });
       await page.goto(server.url + "/console/a4Project?project=" + encodeURIComponent(j.p.projectId) + "&card=activation");
       const guide = page.locator(".a4-start");
-      const finish = guide.getByRole("button", { name: "Finish with signed plan only" });
-      await check(finish).toBeVisible({ timeout: 18_000 });
+      await guide.getByRole("button", { name: "Read and confirm" }).click({ timeout: 18_000 });
+      const finish = page.locator("#pop").getByRole("button", { name: "Not now" });
+      await check(finish).toBeVisible();
       await check.poll(() => poll, { timeout: 15_000 }).toBe(true);
       // A second tab opens the request, then two distinct workspace accounts approve it.
       await j.openEffect("adapt", "completion", gate);
@@ -670,7 +671,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a visible signed-only cho
       await check(finish).toBeVisible();
       await finish.click();
       resumeAccount();
-      await check(guide.getByRole("button", { name: "Apply rules to every agent" })).toBeVisible({ timeout: 15_000 });
+      await check(guide.getByRole("button", { name: "Switch the rules on for every agent" })).toBeVisible({ timeout: 15_000 });
       expect(attempts).toEqual([]);
       const voters = guide.locator("[data-a4-second]");
       const signedRequest = await voters.getAttribute("data-a4-second");
@@ -691,7 +692,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a visible signed-only cho
       if (snapshot.state !== "verified") throw new Error("missing signed storage");
       // An approved request must stop being offered even when a newer signed rule causes no project event.
       initDestinationRegistry(workspace, { ...snapshot.registry, rules: snapshot.registry.rules.map(rule => ({ ...rule, ruleId: "updated" })) });
-      await check(guide.getByRole("button", { name: "Re-open the plan review" })).toBeVisible({ timeout: 18_000 });
+      await check(guide).toContainText("The same people say yes once more", { timeout: 18_000 });
+      await check(guide.getByRole("button", { name: "Ask them once more" })).toBeVisible();
       await check(page.locator('[data-a4-action="complete"]:enabled')).toHaveCount(0);
       await check(voters).toHaveCount(0);
 
@@ -843,7 +845,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("applying a plan waits for
     await page.reload();
     const names = page.locator("[data-a4-second][data-plan-status]");
     const apply = page.locator('[data-a4-action="complete"]');
-    const guide = page.locator(".a4-start").getByRole("button", { name: "Apply rules to every agent" });
+    const guide = page.locator(".a4-start").getByRole("button", { name: "Switch the rules on for every agent" });
     await check.poll(() => reads, { timeout: 18_000 }).toBeGreaterThan(0);
     await check(names).toContainText("unavailable");
     await check(apply).toBeDisabled();
@@ -1098,8 +1100,8 @@ test("a change to an operating policy withdraws the plan and stops approval and 
   if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     const { studioProject } = await import("./studioProject.js");
     await studioProject(j, "activation", async (page, check) => {
-      const card = page.locator('[data-card="activation"]');
-      const offer = card.getByRole("button", { name: "Sign decision" });
+      const card = page.locator('section[data-card="activation"]');
+      const offer = page.locator("[data-m-approvals]").getByRole("button", { name: "Sign decision" });
       await offer.click();
       const form = page.getByRole("form", { name: "Sign this decision" });
       await form.locator('input[name="reason"]').fill("I checked the signed settings.");
@@ -1186,8 +1188,8 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test.each(["approve", "deny"] a
   const signers = verb === "deny" ? ["bob"] as const : ["bob", "a4-owner"] as const;
   for (const login of signers) {
     await studioProject(j, "activation", async (page, check) => {
-      const card = page.locator('[data-card="activation"]');
-      const button = card.getByRole("button", { name: "Sign decision" });
+      const card = page.locator('section[data-card="activation"]');
+      const button = page.locator("[data-m-approvals]").getByRole("button", { name: "Sign decision" });
       await check(button).toBeEnabled({ timeout: 15_000 });
       await button.click();
       const sign = page.getByRole("form", { name: "Sign this decision" });

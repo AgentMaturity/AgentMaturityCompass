@@ -25,7 +25,7 @@ export async function studioProject(journey: Journey, card: string | null, inspe
       page.on("pageerror", error => errors.push(error.message));
       const detail = card ? "&card=" + encodeURIComponent(card) + jump : "";
       await page.goto(server.url + "/console/a4Project?project=" + encodeURIComponent(journey.p.projectId) + detail);
-      await verify(page.locator(card ? `[data-card="${card}"]` : ".a4-tools")).toBeVisible({ timeout: 15_000 });
+      await verify(page.locator(card ? `[data-card="${card}"]:not([data-m-approvals])` : ".a4-tools")).toBeVisible({ timeout: 15_000 });
       await inspect(page, verify);
       verify(errors).toEqual([]);
     } finally { await browser.close(); }

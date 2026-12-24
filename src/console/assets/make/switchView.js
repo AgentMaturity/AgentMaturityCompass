@@ -4,6 +4,7 @@ import { placeName } from "./planWords.js";
 import { introduction, locationOf, reasons } from "./switchOn.js";
 
 const place = code => placeName(code).replace(/^the /, "The ");
+export const whereOf = ai => `${ai.name} · ${ai.onThisComputer ? "On this computer" : ai.place ? place(ai.place) : "Place not named"}`;
 const pill = (text, value, on) => html`<button class="pill" type="button" data-act="switch-pick" data-val="${value}"
   aria-pressed="${String(on)}">${text}</button>`;
 const field = (r, key, label, max) => html`<label class="m-field" for="sw-${r.provider}-${key}">${label}
@@ -30,14 +31,15 @@ export function aiPaper({ place: here, ais, practice, deviceModel, byHand }) {
   if (byHand) return html`<p>An operator wrote this list. Check the destinations under Plan activation.</p>`;
   return html`<article class="paper switch-paper"><p>The records stay on this computer, in ${placeName(here)}.</p>
     <p>${ais.length || practice || deviceModel ? "These AIs may be asked:" : "No AI may be asked."}</p>
-    <ul>${ais.map(a => html`<li>${a.name} · ${place(a.place)}${a.basisKind && html` · ${reasons[a.basisKind] ?? a.basisKind}${a.reference && html` · ${a.reference} · Checked by ${a.reviewedBy}`}`}</li>`)}
+    <ul>${ais.map(a => html`<li>${whereOf(a)}${a.basisKind && html` · ${reasons[a.basisKind] ?? a.basisKind}${a.reference && html` · ${a.reference} · Checked by ${a.reviewedBy}`}`}</li>`)}
       ${practice && html`<li>AMC’s practice AI · On this computer</li>`}${deviceModel && html`<li>Built-in model · Reviewed examples only</li>`}</ul>
     <p>Every other AI is refused, for every agent here. Tools and pages on the network stay closed.</p></article>`;
 }
 function paper(s) {
   if (s.stage) return html`<p>The places and AIs stay as they are.</p>${aiPaper({ ...s.stored, place: s.place })}`;
-  return aiPaper({ place: s.place, practice: s.practice, deviceModel: s.device || s.stored?.deviceModel,
-    ais: s.rows.filter(r => r.chosen).map(r => ({ ...r, place: locationOf(r, s.place), basisKind: locationOf(r, s.place) !== s.place && r.kind })) });
+  return html`${aiPaper({ place: s.place, practice: s.practice, deviceModel: s.device || s.stored?.deviceModel,
+    ais: s.rows.filter(r => r.chosen).map(r => ({ ...r, place: locationOf(r, s.place), basisKind: locationOf(r, s.place) !== s.place && r.kind })) })}
+    ${!s.editing && html`<p class="tiny">The list of AIs counts as soon as you save it. The other rules count after the others said yes.</p>`}`;
 }
 
 const questions = {

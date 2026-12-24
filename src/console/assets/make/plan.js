@@ -170,13 +170,13 @@ function step(ctx, { move, plain }) {
   const decision = here && ctx.stage === "adapt" && planDecision(ctx.readiness, ctx);
   const plan = here && ctx.stage === "adapt" && planStep(ctx);
   const storage = ctx.project.planStorage;
-  if (plan && gate?.status === "QUORUM_MET" && !plan.id && !plan.drifted && !plan.wrongLink && !decision?.deferred &&
+  if (plan && gate?.kind === "completion" && gate.status === "QUORUM_MET" && !plan.id && !plan.drifted && !plan.wrongLink && !decision?.deferred &&
     !ctx.project.residencyHeld && ctx.me?.roles?.includes("OWNER") && (ctx.project.destinationRegistry === "missing" ||
     (ctx.project.destinationRegistry === "verified" && ["CONFIGURED", "PROFILE_REQUIRED"].includes(storage?.status))) &&
     (decision?.optional || plan.held || codesOf(ctx.readiness, "plan_review_opened").includes("EFFECT_GATE_NOT_OPEN"))) {
     return question(decision?.optional ? "Switch these rules on?" : "Switch the rules on",
-      "The plan is signed. Check where the records stay and which AIs every agent may ask.", slot("people"),
-      html`${btn("Review workspace rules", { act: "m-switch", cls: "a4-primary", go: true })}<button type="button" hidden data-switch-refresh data-a4-action="reload"></button>`);
+      "The plan is signed. Say where the records stay and which AIs may be asked. Then other people say yes once more.", slot("people"),
+      html`${btn(ctx.project.destinationRegistry === "verified" ? "Read and confirm" : "Answer three questions", { act: "m-switch", cls: "a4-primary", go: true })}<button type="button" hidden data-switch-refresh data-a4-action="reload"></button>`);
   }
   if (decision?.approved && move.act?.press === "complete")
     return html`<h2 id="a4StartTitle" tabindex="-1">Everybody has said yes</h2>${slot("people")}${aiPaper({ ...storage, place: storage.jurisdiction })}

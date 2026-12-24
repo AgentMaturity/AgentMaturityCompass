@@ -143,7 +143,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the plan of an agent"
     await slip.getByRole("button", { name: "I wrote it down" }).click();
     await page.locator("#pop[open]").waitFor({ state: "detached" });
     expect(await page.locator("#a4Notice").innerText()).toBe("lena is added and can decide on this plan.");
-    expect(await page.content()).not.toContain("abcd-efgh");
+    await expect.poll(() => page.content()).not.toContain("abcd-efgh"); // the box empties itself right after it closed
     expect(trouble).toEqual([]);
   }, {}, (path, method) => method === "POST" && path.endsWith("/members/invite") && {
     status: 201, body: { ok: true, data: { memberAdded: true, firstPassword: "abcd-efgh", notes: [], user: { userId: "u9", username: "lena", created: true, workspaceRoles: ["APPROVER"] } } }

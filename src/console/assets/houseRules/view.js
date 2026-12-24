@@ -6,6 +6,7 @@ import { owner } from "../self/facts.js";
 import { approvals } from "../self/policy.js";
 import { lead, waiting } from "../self/parts.js";
 import { locked } from "../self/reads.js";
+import { whereOf } from "../make/switchView.js";
 import { aiStatus, common, destinations, integrity, lastSet, limitRows, priceWarning, rules, toolsText, traffic } from "./facts.js";
 
 const edit = s => owner(s.me) && !s.readOnly;
@@ -85,9 +86,9 @@ export function view(s) {
     ${s.message && html`<div class="y-said" data-result><p>${s.message}</p>
     ${s.undo && edit(s) && btn("Put it back", { act: "undo" })}</div>`}
     <p>${toolsText(s.house?.tools)} <a class="link" href="./toolhub">See tools</a></p>
-    <p>${destinations(s.house?.places)} ${traffic(s.house?.filter)} AMC hides the keys and passwords it recognises. It can miss a name. <a class="link" href="./firewall">Traffic filter</a></p>
+    <p>${destinations(s.house?.places, s.allowedAis?.state === "ready")} ${traffic(s.house?.filter)} AMC hides the keys and passwords it recognises. It can miss a name. <a class="link" href="./firewall">Traffic filter</a></p>
     <section class="block" id="allowed-ais"><h2>AIs that may be asked</h2>
-      ${s.allowedAis?.ais?.length > 0 && html`<ul>${s.allowedAis.ais.map(row => html`<li dir="auto">${row.name} · ${row.place || "Place not named"}</li>`)}</ul>`}
+      ${s.allowedAis?.ais?.length > 0 && html`<ul>${s.allowedAis.ais.map(row => html`<li dir="auto">${whereOf(row)}</li>`)}</ul>`}
       ${s.allowedAis?.practice && html`<p>AMC’s practice AI answers on this computer.</p>`}
       ${s.allowedAis?.deviceModel && html`<p>The built-in model may answer reviewed examples on this Mac.</p>`}
       <p>${aiStatus(s.allowedAis)}</p>

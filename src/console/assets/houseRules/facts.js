@@ -34,10 +34,11 @@ export function toolsText(tools) {
   return `An agent works only with tools on the signed list. It holds ${tools.count} tool${tools.count === 1 ? "" : "s"}.`;
 }
 
-export function destinations(places) {
+/** `named`: the page lists the AIs by name below, so their addresses say nothing more. */
+export function destinations(places, named = false) {
   if (!places || places.state === "not signed") return "AMC cannot check where data may go.";
   const limit = places.limited ? "Rules limit where data may go." : "There is no limit on destinations in these rules.";
-  return places.state === "signed" && places.hosts.length
+  return places.state === "signed" && places.hosts.length && !named
     ? `${limit} AMC lists ${places.hosts.join(", ")}. A listing alone does not give access.` : limit;
 }
 

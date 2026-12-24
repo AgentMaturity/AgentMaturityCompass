@@ -313,7 +313,10 @@ function gateMove(ctx, kind) {
       const requestId = String(prefixed(effect, "APPROVAL_REQUEST:")[0] ?? "").split(":")[0];
       if (requestId && decidedByMe(me?.username, requestId)) return { effect: true, decided: true, now: `You have decided the second request, which ${what}. `
         + `Waiting for the other approvers on the ${cardName} (now ${effectStatus}).`, why: WAITING_HOW, act: COPY_LINK };
-      if (!excludedHere && ctx.allowed?.requestChanges?.allowed === true) return { effect: true, now: `Your approval is needed on a second request, which ${what}: `
+      // The engine counts only these workspace roles for the second request, whatever a person may do on the project.
+      const counted = list(list(ctx.project?.gateRules).find((row) => row.stage === stage && row.gate === "completion")?.second?.rolesAllowed);
+      const counts = !counted.length || counted.some((role) => me?.roles?.includes(role));
+      if (!excludedHere && counts && ctx.allowed?.requestChanges?.allowed === true) return { effect: true, now: `Your approval is needed on a second request, which ${what}: `
         + `the approval of the completion above does not count for it. Write a reason on the ${cardName}, then press Approve there. If you have approved it already, nothing more is needed from you.`,
       act: { label: "Write your reason", focus: `${cardSel} [name="engine-reason"]` } };
       return { effect: true, now: `Waiting for the project's approvers to approve the second request, which ${what}, on the ${cardName} (now ${effectStatus}). The approvals of the completion above do not count for it.`,

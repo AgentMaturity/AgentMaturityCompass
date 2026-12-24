@@ -95,7 +95,7 @@ export async function installedExample(app: string, j: Journey, agent: string) {
       page.setDefaultTimeout(18_000);
       await page.context().addCookies([{ name: "amc_session", value: cookie.slice(cookie.indexOf("=") + 1), url: server.url }]);
       await page.goto(server.url + "/console/a4Project?project=" + j.p.projectId + "&stage=adapt&card=activation");
-      const card = page.locator('[data-card="activation"]');
+      const card = page.locator('section[data-card="activation"]');
       await check(card).toBeVisible({ timeout: 18_000 });
       if (login === "alice" && process.env.AMC_PREVIEW_SHOTS) await page.screenshot({ path: join(process.env.AMC_PREVIEW_SHOTS, "00-storage.png"), fullPage: true });
       return { page, card };
@@ -115,7 +115,7 @@ export async function installedExample(app: string, j: Journey, agent: string) {
       await card.getByRole("button", { name: "Review local storage" }).click();
       expect((await sent).postDataJSON()).toMatchObject({ action: "inspect", allowDeviceExample: true, jurisdiction: "US" });
       await check(card).toContainText(ON_DEVICE_MODEL);
-      await check(page.locator(".a4-start")).toContainText("Finish with signed plan only");
+      await check(page.locator(".a4-start")).toContainText("Switch these rules on?");
       expect(await card.innerText()).not.toMatch(/customer_financial|switched on/);
       await snap("01-declaration");
       await card.locator("[data-storage-confirm]").check();
@@ -127,16 +127,16 @@ export async function installedExample(app: string, j: Journey, agent: string) {
       for (const login of ["bob", "a4-owner"] as const) {
         const reviewer = await open(login);
         await check(reviewer.card.locator("[data-storage-declaration]")).toContainText(ON_DEVICE_MODEL);
-        await reviewer.card.locator('[name="engine-reason"]').fill("I reviewed the local model and storage for this example.");
+        await reviewer.page.locator('[data-m-approvals] [name="engine-reason"]').fill("I reviewed the local model and storage for this example.");
         const vote = reviewer.page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/approve"));
-        await reviewer.card.locator('[data-a4-action="decide-engine"][data-verb="approve"]').click();
+        await reviewer.page.locator('[data-m-approvals] [data-a4-action="decide-engine"][data-verb="approve"]').click();
         expect((await vote).status()).toBe(201);
         await reviewer.page.close();
       }
       await page.reload();
       const finish = page.locator('[data-a4-action="complete"]').first();
       await check(finish).toBeEnabled({ timeout: 20_000 });
-      await check(finish).toHaveText("Apply rules to every agent");
+      await check(finish).toHaveText("Switch the rules on for every agent");
       await snap("01b-apply");
       const completion = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/stages/adapt/complete"));
       await finish.click();

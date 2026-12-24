@@ -81,7 +81,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a person chooses Adapt fa
       const sector = form.locator('[data-choice-group="stations"]');
       const workflow = form.locator('details[data-a4-open="optional"] textarea[name="currentWorkflow"]');
       await check(workflow).toHaveValue("");
-      await check(workflow).toBeHidden();
+      await check(workflow).toBeVisible(); // "More answers (optional)" leads here, so a link that names this card opens them
       await check(form.locator('[data-choice-group="riskTier"] select')).toHaveValue("");
       await sector.locator("summary").click();
       await check(sector.getByRole("checkbox")).toHaveCount(7);
