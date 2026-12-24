@@ -122,3 +122,24 @@ export async function releaseWorlds(): Promise<Worlds> {
   worlds.live = await look(way, "alice");
   return worlds;
 }
+
+/** The same project while each part asks, before and after the rules depend on an unanswered fact. */
+export async function partWorlds(): Promise<Worlds> {
+  const t = team(), way = await start(t, "Reply Helper"), worlds: Worlds = {};
+  await way.throughAspire();
+  await way.p.ok(t.alice, "/stages/assemble/understand");
+  worlds.setup = await look(way, "alice");
+  await way.stage("assemble", { capabilities: ["draft refund replies"], autonomy: "advise", providers: "stub", path: "other" });
+  await way.p.ok(t.alice, "/stages/adapt/understand");
+  worlds.rules = await look(way, "alice");
+  const answers = { audiences: ["support staff"], languages: ["en"] };
+  await way.propose("adapt", answers, {}, []);
+  worlds.unresolved = await look(way, "alice");
+  worlds.reader = await look(way, "audrey");
+  await way.acknowledge("adapt", "plan_unresolved");
+  await way.complete("adapt", await way.approve("adapt", "direction"));
+  await way.build("adapt");
+  await way.complete("adapt", await way.approve("adapt", "completion"));
+  worlds.live = await look(way, "alice");
+  return worlds;
+}
