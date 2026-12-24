@@ -37,9 +37,11 @@ export interface LastWeek extends WeekCounts {
 
 function answer(workspace: string, list: ToolsConfig, name: string, args: Readonly<Record<string, unknown>>): Answer {
   const tool = byName(list).get(name);
-  if (tool === undefined || closedByCompany(tool) || lineRefuses(workspace, tool, args) !== null) return "never";
+  if (tool === undefined || closedByCompany(tool)) return "never";
+  // An AI wrote these arguments. A check that cannot read them refuses a real call too.
+  try { if (lineRefuses(workspace, tool, args) !== null) return "never"; } catch { return "never"; }
   if (name !== "bash" || tool.context?.kind === "mcp") return "open";
-  return questionFor(workspace, list, args).is === "free" ? "free" : "asks";
+  try { return questionFor(workspace, list, args).is === "free" ? "free" : "asks"; } catch { return "asks"; }
 }
 
 /** The arguments of a call, or why AMC cannot read them. */
