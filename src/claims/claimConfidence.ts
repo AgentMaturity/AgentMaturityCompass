@@ -147,6 +147,11 @@ export function defaultConfidenceThresholdPolicy(): ConfidenceThresholdPolicy {
   };
 }
 
+/** A claim has to reach the larger of two minimums: the one for its domain and the one for every claim. */
+function confidenceThreshold(policy: ConfidenceThresholdPolicy, domain: ConfidenceDomain): number {
+  return Math.max(policy.globalMinConfidence, policy.domainMinConfidence[domain] ?? policy.globalMinConfidence);
+}
+
 // ---------------------------------------------------------------------------
 // Confidence domain classification
 // ---------------------------------------------------------------------------
@@ -336,8 +341,7 @@ function assessUsingCitations(
   const adjustedConfidence = Math.max(0, Number((rawConfidence - totalPenalty).toFixed(4)));
 
   // Check threshold
-  const domainThreshold = cfg.domainMinConfidence[domain] ?? cfg.globalMinConfidence;
-  const threshold = Math.max(cfg.globalMinConfidence, domainThreshold);
+  const threshold = confidenceThreshold(cfg, domain);
   const measured = claim.lifecycleState === "PROMOTED" && claim.supersededByClaimId === null &&
     Number.isSafeInteger(claim.lastVerifiedTs) && claim.lastVerifiedTs >= 0 && claim.lastVerifiedTs <= now &&
     (claim.expiryTs === null || (Number.isSafeInteger(claim.expiryTs) && claim.expiryTs > now)) &&
@@ -511,7 +515,7 @@ export function buildConfidenceHistograms(
     const avg = statsMean(confidences);
     const median = statsMedian(confidences);
 
-    const threshold = cfg.domainMinConfidence[domain] ?? cfg.globalMinConfidence;
+    const threshold = confidenceThreshold(cfg, domain);
     const belowThreshold = domainAssessments.filter(
       (a) => a.adjustedConfidence < threshold,
     ).length;

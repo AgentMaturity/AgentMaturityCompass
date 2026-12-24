@@ -26,13 +26,8 @@ import {
 } from "./outcomeContractEngine.js";
 import { diffOutcomeReports, fleetOutcomeReport, loadOutcomeReport, runOutcomeReport, runOutcomeReportAsync } from "./outcomeReport.js";
 
-/** Reuse the registered manual-control signing owner gate; the outcome label is error context only. */
 export function assertOutcomesAttestOwnerMode(workspace: string): void {
-  try { assertOwnerMode(workspace, "control results sign"); }
-  catch (cause) {
-    if (!(cause instanceof Error) || cause.message !== "Command 'control results sign' is blocked in agent mode. Switch to owner mode with: amc mode owner") throw cause;
-    throw new Error("Command 'outcomes attest' is blocked in agent mode. Switch to owner mode with: amc mode owner", { cause });
-  }
+  assertOwnerMode(workspace, "outcomes attest");
 }
 
 function parseValue(value: string): number | string | boolean {

@@ -1,5 +1,5 @@
 import { manageSignIns } from "../auth/sessionRecords.js";
-import { writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
+import { requestUrl, writeControlJson, writeControlError } from "../utils/controlHttpResponses.js";
 import { bindAnswerWorkspace } from "../utils/answerJson.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -553,7 +553,8 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
     if (workspaceApis.closing) { writeControlError(res, 503, "workspace router is stopping"); return; }
     bindAnswerWorkspace(res, options.hostDir);
     try {
-      const url = new URL(req.url ?? "/", `http://${options.host}:${options.port}`);
+      const url = requestUrl(req, res);
+      if (!url) return;
       const pathname = url.pathname;
       // LIVE-RUNTIME-19/-20: the client and whether a trusted hop vouches for it; the host name; the allow list; headers.
       const { clientIp, trustForwarded, addressTrusted } = resolveClientAddress(req, { trustedProxyHops: options.trustedProxyHops ?? 0, trustedProxyCidrs: options.trustedProxyCidrs ?? [] });

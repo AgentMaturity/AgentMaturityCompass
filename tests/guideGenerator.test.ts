@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   generateGuide,
   guideToHumanMarkdown,
@@ -300,6 +300,26 @@ describe("guideGenerator", () => {
     expect(content).not.toContain("Old guardrails");
     expect(content).toContain("Other stuff");
     expect(content).toContain("My Agent Rules");
+  });
+
+  const START = "<!-- AMC-GUARDRAILS-START -->", END = "<!-- AMC-GUARDRAILS-END -->";
+  it.each([
+    ["one start mark", END, `Mine.\n${START}\n# Old\n\nNever on Sunday.\n`],
+    ["one end mark", START, `Mine.\n# Old\n${END}\n\nNever on Sunday.\n`],
+    ["a second start mark before the end mark", END, `${START}\n# Old\n\nNever on Sunday.\n\n${START}\n# Old\n${END}\n`],
+    ["a second end mark", START, `${START}\n# Old\n${END}\nNever on Sunday.\n${END}\n`],
+    ["the marks in the wrong order", START, `${END}\nNever on Sunday.\n${START}\n`],
+  ])("applyGuardrails leaves a file with %s as it is and names the missing mark", (_case, missing, text) => {
+    const write = vi.fn();
+    expect(() => applyGuardrails("team/AGENTS.md", "# New", () => text, write)).toThrow(
+      `AMC cannot tell where its part of team/AGENTS.md begins and ends, because the mark ${missing} is missing. AMC left the file as it is.`);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("applyGuardrails changes only the first of two complete parts and nothing between them", () => {
+    const write = vi.fn(), text = `${START}\n# Old\n${END}\nNever on Sunday.\n${START}\n# Copy\n${END}\n`;
+    applyGuardrails("AGENTS.md", "# New", () => text, write);
+    expect(write).toHaveBeenCalledWith("AGENTS.md", text.replace("# Old", "# New"));
   });
 
   it("KNOWN_AGENT_CONFIGS includes standard files", () => {
