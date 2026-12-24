@@ -71,7 +71,11 @@ const shown = (key: string, items: readonly string[]): string => [...new Set(ite
 const rest = ({ allow, deny, nativeSandbox, questions: _questions, ruleExamples: _examples, why: _why, source: _source, removeWhen: _until, reviewBy: _review, ...tool }: ToolDefinition, fenced = true): string => canonicalize({ ...tool,
   fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
 
-const CHANGES_FILES = "Commands can change files in this folder.";
+/** What a fence lets commands do that ran without files to change before. Whatever is not usual in it has its own words. */
+function fenceWords({ egress, writableDirectories, kind: _kind, hiddenNames: _hidden, ...others }: NonNullable<ToolDefinition["nativeSandbox"]>): string {
+  const wide = writableDirectories.filter((place) => place !== "."), more = Object.keys(others);
+  return `Commands can change files in this folder.${wide.length > 0 ? ` They can also change files in: ${wide.join(", ")}.` : ""}${egress ? ` They can reach: ${egress.allowHosts.join(", ")}.` : ""}${more.length > 0 ? ` The list also sets ${more.join(", ")} for them.` : ""}`;
+}
 function toolChange(before: ToolDefinition, after: ToolDefinition, files: readonly ToolDefinition[]): string[] {
   const name = toolName(after.name), fence = before.nativeSandbox === undefined && after.nativeSandbox !== undefined;
   const lines = LISTS.flatMap(([side, key, does]) => {
@@ -86,7 +90,7 @@ function toolChange(before: ToolDefinition, after: ToolDefinition, files: readon
     }
     return [...(more.length > 0 ? [`${name}: from now on it ${does} ${shown(key, more)}.`] : []), ...(less.length > 0 ? [key === "argvRegexDenylist" ? `${name}: Never no longer holds for ${shown(key, less)}.` : `${name}: this is taken out of what it ${does}: ${shown(key, less)}.`] : [])];
   });
-  return [...(fence ? [CHANGES_FILES] : []), ...lines, ...(rest(before, !fence) === rest(after, !fence) ? [] : [`${name}: its other limits change.`])];
+  return [...(fence ? [fenceWords(after.nativeSandbox!)] : []), ...lines, ...(rest(before, !fence) === rest(after, !fence) ? [] : [`${name}: its other limits change.`])];
 }
 
 export interface ListChange { readonly came: readonly string[]; readonly gone: readonly string[]; readonly words: readonly string[] }
@@ -119,7 +123,7 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   const old = byName(before).get(name), now = byName(after).get(name);
   if (now === undefined) return point;
   if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.${now.nativeSandbox?.egress ? ` It reaches: ${now.nativeSandbox.egress.allowHosts.join(", ")}.` : ""}${now.questions?.skip ? ` ${skipWords(now, now.questions.skip)}` : ""}`;
-  if (side === "nativeSandbox" && key === undefined && old.nativeSandbox === undefined) return CHANGES_FILES;
+  if (side === "nativeSandbox" && key === undefined && old.nativeSandbox === undefined && now.nativeSandbox !== undefined) return fenceWords(now.nativeSandbox);
   if (side === undefined || key === undefined) return point;
   const does = LISTS.find(([one, list]) => one === side && list === key)?.[2];
   if (does === undefined) return point;

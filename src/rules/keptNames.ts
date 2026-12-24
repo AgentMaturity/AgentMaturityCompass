@@ -3,12 +3,12 @@ import { FENCE_CLOSES_GIT, FENCE_HIDES_NAMES } from "../sandbox/fenceFields.js";
 import { PROTECTED_DENY_GLOBS, SECRET_PATHS } from "../toolhub/closedPaths.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 
-/** A tool that opens or changes single files, so that a closed name can hold for it. A search stands here once it has such a list. */
+/** A tool that opens or changes single files, so that a closed name can hold for it. The text search carries the names of its line along, but does not keep them yet. */
 export const closesFiles = (tool: ToolDefinition): boolean => ["fs.read", "fs.write", "fs.edit", "apply_patch"].includes(tool.name) || (tool.name === "grep" && tool.deny?.paths !== undefined);
 export const fileTools = (list: ToolsConfig): readonly ToolDefinition[] => list.tools.allowedTools.filter(closesFiles);
 
-/** Every pattern that closes files for one of the file tools, without the places that AMC closes in any case. */
-export const closedIn = (list: ToolsConfig): string[] => [...new Set(fileTools(list).flatMap((tool) => tool.deny?.paths ?? []))].filter((glob) => !PROTECTED_DENY_GLOBS.includes(glob));
+/** Every pattern that closes files for one of the file tools, without the places that AMC closes in any case. A name that only the line of the search has closes nothing. */
+export const closedIn = (list: ToolsConfig): string[] => [...new Set(fileTools(list).filter(({ name }) => name !== "grep").flatMap((tool) => tool.deny?.paths ?? []))].filter((glob) => !PROTECTED_DENY_GLOBS.includes(glob));
 
 /** Whether a command can open none of the files that are closed for the file tools. */
 export function commandsKeepNames(list: ToolsConfig): boolean {

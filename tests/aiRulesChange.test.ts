@@ -8,7 +8,7 @@ import { configWeakenings } from "../src/domains/operatingProfiles/operatingProf
 import { WHAT } from "../src/governor/workingRules.js";
 import { opsPolicyPath, privateChatsAllowed, readVerifiedOpsPolicy, replaceOpsPolicyAsync } from "../src/ops/policy.js";
 import * as changes from "../src/rules/listChange.js";
-import { patternWords, weakerWords } from "../src/rules/ruleWords.js";
+import { changeWords, patternWords, weakerWords } from "../src/rules/ruleWords.js";
 import { sinceThen } from "../src/rules/sinceThen.js";
 import { startingToolsConfig } from "../src/setup/startingRules.js";
 import { loadVerifiedToolsConfigSnapshot, signToolsConfig } from "../src/toolhub/toolhubValidators.js";
@@ -154,7 +154,7 @@ describe("what changed since a chat began", () => {
 describe("the page says what really happens", () => {
   it("in six rows and one line for each tool", async () => {
     const list = startingToolsConfig(), server = { kind: "mcp", server: { id: "notes", name: "Notes", version: "1", transport: "stdio", configSha256: "c".repeat(64) } } as const;
-    const dir = folder(toolsConfigSchema.parse({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools, { name: "grep", actionClass: "READ_ONLY" }, { name: "git.push", actionClass: "DEPLOY" },
+    const dir = folder(toolsConfigSchema.parse({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools, { name: "grep", actionClass: "READ_ONLY", deny: list.tools.allowedTools.find(({ name }) => name === "fs.read")!.deny }, { name: "git.push", actionClass: "DEPLOY" },
       { name: "notes_find", actionClass: "READ_ONLY", context: server }] } }));
     const seen = await view(dir);
     expect(seen.rows.map(({ title, sentence }) => `${title}. ${sentence}`)).toEqual([
@@ -210,6 +210,13 @@ describe("the words of a change", () => {
     expect(points.map((point) => weakerWords(point, before, after))).toEqual(["Run a command: no longer closed: git push."]);
     const more = withTool({ ...bash, requireExecTicket: false, allow: { binariesAllowlist: ["node"] } }), was = withTool({ ...bash, requireExecTicket: true, allow: { binariesAllowlist: ["git"] } });
     expect(changes.lessStrict(was, more).map((point) => weakerWords(point, was, more))).toEqual(["Run a command: it may start more: node.", "tools: allowedTools[bash].requireExecTicket true -> false"]);
+    const fence = { kind: "os-native" as const, writableDirectories: ["."] }, open = { ...fence, writableDirectories: [".", "out"], egress: { allowHosts: ["example.org"] }, maxProcesses: 512 };
+    const said = "Commands can change files in this folder.", all = `${said} They can also change files in: out. They can reach: example.org. The list also sets maxProcesses for them.`;
+    for (const [nativeSandbox, words] of [[fence, said], [open, all]] as const) {
+      const fenced = withTool({ ...bash, nativeSandbox: { ...nativeSandbox, writableDirectories: [...nativeSandbox.writableDirectories] } });
+      expect(changes.lessStrict(withTool(bash), fenced).map((point) => weakerWords(point, withTool(bash), fenced))).toEqual([words]);
+      expect(changeWords(withTool(bash), fenced).words).toEqual([words]);
+    }
     expect([patternWords("^npm\\s+run\\s+a\\.b(\\s|$)"), patternWords("(a|b)+")]).toEqual(["npm run a.b", "(a|b)+"]);
   });
 });

@@ -104,7 +104,7 @@ function groupRow(id: Group, list: ToolsConfig, now: (tool: ToolDefinition) => s
   if (sentence.startsWith("Yes") && (id === "read" || id === "change")) {
     const files = here.filter((tool) => tool.name.startsWith("fs.") || tool.name === "apply_patch");
     extra.push(files.every(secretsClosed) ? "Secret files stay closed." : "Files that usually hold secrets are not closed.");
-    if (had.has("grep") && id === "read" && !secretsClosed(had.get("grep")!)) extra.push("The text search also reads files that are closed.");
+    if (had.has("grep") && id === "read") extra.push("The text search also reads files that are closed.");
   }
   if (sentence.startsWith("Yes") && id === "helpers") extra.push("A helper only reads.");
   return { id, title, on: true, sentence: [sentence, ...extra].join(" "), action: change(here.map(({ name }) => name), false) };
