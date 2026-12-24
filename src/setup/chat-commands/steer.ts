@@ -6,5 +6,6 @@ export const steer: ChatCommand = {
   words: "<words>",
   pro: true,
   description: "Say something while the AI works",
-  run: async (_, chat) => { chat.error("Steering needs a running task. Type /steer followed by your message while the task is working."); }
+  // While the AI works, the chat hears this name itself (nativeInteractiveSession.ts). It does the same as Enter.
+  run: async (_, chat) => { chat.error("The AI is not working now. Write your message without /steer."); }
 };

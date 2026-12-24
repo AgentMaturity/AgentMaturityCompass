@@ -42,6 +42,51 @@ describe("chat display of a turn child's stderr", () => {
     }
   });
 
+  it("keeps new text back while the person types, starts it on a line of its own, and loses no word", () => {
+    const { view, out } = display();
+    view.child(`${HEADER}One two three`);
+    view.hold(true);
+    const shown = out();
+    expect(shown).toBe("One two\n");
+    view.child(" four five");
+    expect(out()).toBe(shown);
+    expect(view.held()).toBe(true);
+    view.flush();
+    expect(out()).toBe("One two\nthree four\n");
+    view.child(" six");
+    view.hold(false);
+    expect(view.held()).toBe(false);
+    view.child(` seven${END}`);
+    view.end();
+    expect(out()).toBe("One two\nthree four\nfive six seven\n");
+    expect(view.liveText()).toBe("One two three four five six seven");
+  });
+
+  it("shows what was kept back when the answer ends while the person types, and ends a half line before something else", () => {
+    const { view, out } = display();
+    view.child(`${HEADER}One two`);
+    view.clear();
+    view.child(" three four ");
+    view.hold(true);
+    view.child(`five${END}`);
+    view.end();
+    expect(out()).toBe("One\ntwo three four\nfive\n");
+    view.child("turn 2 started\n");
+    view.hold(false);
+  });
+
+  it("shows what it waits for again after the person has typed", () => {
+    const out: string[] = [];
+    const view = createChatDisplay({ write: text => out.push(text), writeError: () => {}, columns: () => 80, spinner: true });
+    view.busy("Working");
+    view.hold(true); out.length = 0;
+    view.busy("step 2.1");
+    expect(out).toEqual([]);
+    view.hold(false);
+    expect(out.join("")).toContain("step 2.1");
+    view.clear();
+  });
+
   it("passes through what it does not recognise and a turn that did not complete, colour kept and other controls shown", () => {
     const { view, err } = display();
     view.child("native error at turn 1, step 1: TRANSPORT\nturn 1 ended: cancelled\n\u001b[33mwarn\u001b[39m \u001b]0;title\u0007x\n");

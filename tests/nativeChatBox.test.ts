@@ -8,18 +8,20 @@ const open: { readonly terminal: Interface; readonly box: ChatBox }[] = [];
 beforeEach(() => { vi.stubEnv("TERM", "xterm-256color"); });
 afterEach(() => { vi.unstubAllEnvs(); for (const { terminal, box } of open.splice(0)) { box.close(); terminal.close(); } });
 
-function chat(more: { readonly earlier?: () => string[]; readonly writing?: () => boolean; readonly withoutKeys?: boolean; readonly search?: (questions: readonly string[], signal: AbortSignal) => Promise<string | null> } = {}) {
+function chat(more: { readonly earlier?: () => string[]; readonly writing?: () => "message" | "between" | null; readonly waiting?: string[]; readonly kept?: () => (() => void) | null; readonly withoutKeys?: boolean; readonly search?: (questions: readonly string[], signal: AbortSignal) => Promise<string | null> } = {}) {
   const input = new PassThrough(), output = new PassThrough(), said: string[] = [];
   let raw = 0;
   let shown = "";
   output.on("data", (part: Buffer) => { shown += part.toString("utf8"); });
   const terminal = createInterface({ input, output, terminal: true, escapeCodeTimeout: 20 });
   if (more.withoutKeys === true) Object.assign(terminal, { _ttyWrite: undefined });
-  const box = createChatBox({ terminal, output, writing: more.writing ?? (() => true), earlier: more.earlier ?? (() => []),
+  const box = createChatBox({ terminal, output, writing: more.writing ?? (() => "message"),
+    shown: on => { said.push(on ? "held" : "free"); }, kept: more.kept ?? (() => null), takeBack: () => more.waiting?.pop(), stop: () => { said.push("stop"); }, earlier: more.earlier ?? (() => []),
     search: (questions, signal) => { input.resume(); /* as the list does */ return more.search === undefined ? Promise.resolve(null) : more.search(questions, signal); }, setRaw: () => { raw += 1; }, say: line => { said.push(line); } });
   open.push({ terminal, box });
   const sent: string[] = [];
-  const ask = (): void => { terminal.question("you> ", line => { sent.push(line); ask(); }); };
+  if (more.writing?.() === "between") terminal.on("line", line => { sent.push(line); });
+  const ask = (): void => { if (more.writing?.() === "between") return; terminal.question("you> ", line => { sent.push(line); ask(); }); };
   ask();
   const type = async (...keys: string[]) => { for (const key of keys) { input.write(key); await new Promise(resolve => { setTimeout(resolve, 2); }); } };
   const whole = () => sent.map(line => { const { typed, whole: put } = box.read(line); return put(typed); });
@@ -125,7 +127,7 @@ test("earlier questions bring no control signs of the record to the screen", asy
 });
 
 test("while AMC asks something, the keys do what they did before the box", async () => {
-  const { type, sent } = chat({ writing: () => false });
+  const { type, sent } = chat({ writing: () => null });
   await type(paste("y"), "\n");
   expect(sent).toEqual(["y"]);
 });
@@ -153,4 +155,82 @@ test("a signal that ends the chat switches the codes for pasting off first", () 
     expect(shown().endsWith("\u001b[?2004l")).toBe(true);
     expect(kill).toHaveBeenCalledWith(process.pid, "SIGTERM");
   } finally { kill.mockRestore(); }
+});
+
+const between = (more: Parameters<typeof chat>[0] = {}) => chat({ ...more, writing: () => "between" });
+
+test("while the AI works, the box stands on the screen only as long as it holds words", async () => {
+  const { type, sent, said, shown } = between();
+  await type("\r", "\t", "a");
+  expect(said).toEqual(["held"]);
+  expect(shown()).toContain("you> a");
+  await type("b", "\u007f", "\u007f");
+  expect(said).toEqual(["held", "free"]);
+  expect(shown().endsWith("\r\u001b[J")).toBe(true);
+  await type(paste("one\rtwo"), "\r");
+  expect(sent).toEqual(["one\ntwo"]);
+  expect(said).toEqual(["held", "free", "held", "free"]);
+  await type("wrong", "\u0003", "\u0012", "right", "\r");
+  expect(sent).toEqual(["one\ntwo", "right"]);
+});
+
+test("Tab lets a message wait, and completes a command or a file name as always", async () => {
+  const { type, terminal, box, sent } = between();
+  const waits: boolean[] = [];
+  terminal.on("line", line => { waits.push(box.read(line).wait); });
+  await type("later", "\t", "now", "\r", "/x", "\t", "\r");
+  expect(sent.slice(0, 2)).toEqual(["later", "now"]);
+  expect(sent[2]!.startsWith("/x")).toBe(true);
+  expect(waits).toEqual([true, false, false]);
+});
+
+test("Up in an empty box takes the last waiting message back, and Esc stops the work", async () => {
+  const { type, sent, said } = between({ waiting: ["first", "second"] });
+  await type("\u001b[A", "!", "\r");
+  expect(sent).toEqual(["second!"]);
+  await type("ab", "\u001b");
+  await new Promise(resolve => { setTimeout(resolve, 60); });
+  expect(said.at(-1)).toBe("stop");
+  await type("c", "\r");
+  expect(sent.at(-1)).toBe("abc");
+});
+
+test("AMC speaks above the box, and a question of AMC gets an empty line and then gives the words back", async () => {
+  let state: "between" | null = "between";
+  const { type, box, shown, terminal, said } = chat({ writing: () => state });
+  await type("half a");
+  const before = shown().length;
+  box.above(() => { said.push("above"); });
+  expect(said.at(-1)).toBe("above");
+  expect(shown().slice(before)).toMatch(/^\r\u001b\[J.*you> half a/s);
+  const restore = box.stash();
+  expect(terminal.line).toBe("");
+  state = null; await type("y"); state = "between";
+  expect(terminal.line).toBe("y");
+  terminal.write(null, { ctrl: true, name: "u" });
+  restore();
+  expect(terminal.line).toBe("half a");
+  expect(box.open(["back 1", "back 2"])).toBe(true);
+  expect(terminal.line).toBe("half a\nback 1\nback 2");
+});
+
+test("what is pasted counts as pasted again when it comes back into the box", async () => {
+  const { type, sent, box } = between();
+  await type(paste("/exit"), "\r");
+  const read = box.read(sent[0]!);
+  expect(box.read("/exit").typed).toBe("/exit");
+  expect(box.read(read.back()).typed).not.toContain("/exit");
+});
+
+test("new text comes out above the box when no key was pressed for five seconds", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  try {
+    let written = 0;
+    const { type } = between({ kept: () => () => { written += 1; } });
+    await type("a");
+    vi.advanceTimersByTime(4000);
+    expect(written).toBe(0);
+    vi.advanceTimersByTime(2000);
+    expect(written).toBeGreaterThan(0);
+  } finally { vi.useRealTimers(); }
 });

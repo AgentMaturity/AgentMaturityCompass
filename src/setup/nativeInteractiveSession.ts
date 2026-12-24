@@ -17,7 +17,7 @@ import { renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerify
 import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent, type NativeChatProfileOptions } from "./nativeChatProfile.js";
 import { createNativeInteractiveApprovals } from "./nativeInteractiveApprovals.js";
 import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
-import { createNativeInteractiveSteering } from "./nativeInteractiveSteering.js";
+import { createNativeInteractiveSteering, type ChatSteering } from "./nativeInteractiveSteering.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
@@ -48,6 +48,7 @@ import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatBox } from "./nativeChatBox.js";
 import { createChatDisplay } from "./nativeChatDisplay.js";
+import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchQuestions } from "./nativeChatHistory.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, type ChatSettings } from "./nativeChatInput.js";
@@ -125,7 +126,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const chatDisplay = createChatDisplay({ write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
     columns: () => process.stdout.columns ?? null, spinner: process.env.TERM !== "dumb" });
   const plainIo = io;
-  io = { ...io, log: line => { chatDisplay.clear(); plainIo.log(line); }, error: line => { chatDisplay.clear(); plainIo.error(line); } };
+  // What AMC says stands above the message box, once there is one.
+  let above = (write: () => void) => { write(); };
+  io = { ...io, log: line => { above(() => { chatDisplay.clear(); plainIo.log(line); }); }, error: line => { above(() => { chatDisplay.clear(); plainIo.error(line); }); } };
   const trust = admitWorkspaceTrust(io, options, options.workspace);
   if (trust === undefined) return;
   // Only after trust: a resumed session's saved choices fill in what the person did not pass (nativeChatInput.ts). Address,
@@ -170,17 +173,24 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   } catch (error) {
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
-  const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500,
+  const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500, escapeCodeTimeout: 100,
     completer: (line: string) => {
       try { return nativeInteractiveCompleter(line, [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]); }
       catch { return nativeInteractiveCompleter(line); }
     } });
-  let writing = false;
-  const box = createChatBox({ terminal, output: process.stdout, setRaw: () => { process.stdin.setRawMode(true); }, writing: () => writing, search: searchQuestions, say: io.log,
+  let asksMessage = false;
+  let stopping = false;
+  let talk: ChatSteering | null = null;
+  const waiting = createChatWaiting();
+  const box = createChatBox({ terminal, output: process.stdout, setRaw: () => { process.stdin.setRawMode(true); }, search: searchQuestions, say: plainIo.log,
+    writing: () => pendingAnswer === null ? "between" : asksMessage ? "message" : null,
+    shown: chatDisplay.hold, kept: () => chatDisplay.held() ? chatDisplay.flush : null,
+    takeBack: () => waiting.takeBack()?.back(), stop: () => { cancelActiveCommand?.(); },
     earlier: () => {
       try { return earlierQuestions(cwd, selectedAgentId ?? "default", chatId()); }
-      catch { box.above(() => { io.log("AMC could not check the record of this folder, so only the questions of this chat come back."); }); return []; }
+      catch { io.log("AMC could not check the record of this folder, so only the questions of this chat come back."); return []; }
     } });
+  above = box.above;
   let chatId = (): string | null => null;
   let mcpView = createNativeInteractiveMcpView();
   let closed = false;
@@ -189,6 +199,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let pendingAnswer: ((answer: string | null) => void) | null = null;
   const question = (prompt: string, signal?: AbortSignal): Promise<string | null> => {
     if (closed || signal?.aborted || pendingAnswer !== null) return Promise.resolve(null);
+    // Words that the person had begun are no answer to this question.
+    const restore = asksMessage ? () => {} : box.stash();
     return new Promise(resolveAnswer => {
       const controller = new AbortController();
       let settled = false;
@@ -198,6 +210,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         signal?.removeEventListener("abort", aborted);
         if (pendingAnswer === finish) pendingAnswer = null;
         controller.abort();
+        if (!closed) restore();
         resolveAnswer(answer);
       };
       const aborted = () => finish(null);
@@ -211,8 +224,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // An approval's y or n, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
   const answer = (prompt: string, signal: AbortSignal): Promise<string | null> => {
     if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
+    const restore = box.stash();
     return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal)
-      .finally(box.listen); // the answer switched the codes for pasting off
+      .finally(() => { box.listen(); if (!closed) restore(); }); // the answer switched the codes for pasting off
   };
   const cancel = () => {
     if (cancelActiveCommand !== null) cancelActiveCommand();
@@ -225,6 +239,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     cancelActiveCommand?.();
   });
   process.on("SIGINT", cancel);
+
+  /** This message goes out when the answer is there. */
+  const wait = (message: WaitingMessage, why?: string): void => {
+    waiting.add(message);
+    if (!stopping) io.log(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`);
+  };
 
   // The child sees exactly the same installed/source CLI, environment and cwd.
   // No shell, alternate runner, approval bypass, or background session writer.
@@ -267,13 +287,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       unlockVault: () => { if (vaultPassphrase !== null && !vaultStatus(cwd).unlocked) unlockVault(cwd, vaultPassphrase); }
     }) : null;
     const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, log: io.log, error: io.error }) : null;
-    const closeSteering = stream ? createNativeInteractiveSteering({
-      child: running, terminal, workspace: cwd, answeringQuestion: () => pendingAnswer !== null, cancelling: () => cancelRequested, log: io.log, error: io.error
-    }) : null;
+    stopping = false;
+    const steering = stream ? createNativeInteractiveSteering({ child: running, workspace: cwd, log: io.log, error: io.error, missed: wait }) : null;
+    talk = steering;
     const requestCancel = () => {
       if (cancelRequested) return;
-      cancelRequested = true;
-      io.error("Cancelling the active command; waiting for its recorded outcome… Approval input is stopped; any already-recorded decision is not revoked.");
+      cancelRequested = true; stopping = true;
+      io.error("Stopping. A decision that is already recorded stays as it is.");
       // Abort the reviewer question synchronously, rather than waiting for close.
       // Do not force-kill the writer or automatically resubmit this task.
       pendingAnswer?.(null);
@@ -300,13 +320,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       void (async () => {
         let finalCode = code;
         running.removeListener("message", onMcpReceipt);
-        closeSteering?.();
+        steering?.close();
+        if (talk === steering) talk = null;
         if (display.stream) currentMcpView.settled();
         askUser?.close();
         try { await approvals?.close(); }
         catch { io.error("Native approval cleanup did not complete cleanly; inspect the recorded request before continuing."); finalCode = 1; }
         finally {
-          if (stream) chatDisplay.end();
+          if (stream) above(chatDisplay.end);
           if (child === running) child = null;
           if (cancelActiveCommand === requestCancel) cancelActiveCommand = null;
           resolveResult({ code: finalCode, stdout, truncated, cancelRequested, vaultLocked });
@@ -471,7 +492,6 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.session !== undefined) io.log("The first answer includes earlier answers from this chat.");
     say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
     let leaving = false;
-    const waiting: string[] = [];
     /** What counts from the next question on. What a recorded chat was begun with changes only in a copy of it. */
     const change = (next: ChatChange): void => {
       const goOnInCopy = () => { if (sessionId !== null && forkFrom === null) forkFrom = sessionId; };
@@ -505,7 +525,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     };
     const commandView: ChatCommandView = { workspace: cwd, agentId: guide.agentId, provider: provider!, tools,
       get model() { return model; }, get sessionId() { return sessionId ?? forkFrom; }, get copyWaits() { return forkFrom !== null; }, get summary() { return previousSummary; },
-      say, log: io.log, error: io.error, question, amc: execute, switches: routeArgs, change,
+      say, log: io.log, error: io.error, question, switches: routeArgs, change,
+      amc: async words => {
+        if (child !== null) throw new Error("This has to wait until the answer is there.");
+        return execute(words);
+      },
       pick: async (message, rows) => {
         rows.forEach((row, at) => { io.log(`${at + 1}. ${escapeTerminalControls(row.name)}`); });
         const taken = (await question(`${message} Type a number (Enter cancels): `))?.trim();
@@ -518,9 +542,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (closed || leaving) throw new Error("This chat has ended.");
         await ask(words, false, extra);
       },
-      later: words => { waiting.push(words); },
+      later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal }; },
-        scope: scopeLines, status: statusLines, servers: () => mcpView.render(), leave: () => { leaving = true; } } };
+        scope: scopeLines, status: statusLines, servers: () => mcpView.render(), waiting: waiting.show, leave: () => { leaving = true; } } };
     /**
      * One question to the AI and its answer. `named`: the words begin with the /name of a skill or of an add-on. `whole`
      * puts pasted text in place of its marks, after the files that the person named are attached.
@@ -570,7 +594,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         confinementShown = true;
         const notice = toolsetConfinementNotice(toolsetNow());
         // A notice, not an error: written to the terminal's error stream as the child's own notice used to be.
-        if (notice !== null) for (const part of wrapLine(notice, process.stdout.columns ?? null)) process.stderr.write(`${chalk.dim(part)}\n`);
+        if (notice !== null) above(() => { for (const part of wrapLine(notice, process.stdout.columns ?? null)) process.stderr.write(`${chalk.dim(part)}\n`); });
       }
       if (process.env.TERM === "dumb") io.log(`Working (${provider}/${model}); Ctrl-C cancels.`);
       else chatDisplay.busy(`Working · ${provider}/${model}`);
@@ -616,7 +640,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) io.log(chalk.yellow(describeTurnCheck(row)));
       say(`${provider === "stub" ? "Made-up answers" : model} · ` + renderTurnFooter({ recorded: shownLive || fresh.length > 0, turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
-      if (!(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
+      const stopped = outcome.cancelRequested && ending?.reason === "cancelled" && !outcome.truncated && summary.driverStatus !== "failed";
+      if (!stopped && !(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
       if (tools === "workspace") for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
       // Exit codes 3-6 (cancelled, bounded, blocked, side effects unsettled; src/cli/agentLoopOutputOptions.ts) are
       // recorded outcomes, not failed turns. 3-5 show in the recorded ending below; 6 is a `complete` ending whose
@@ -625,6 +650,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if ((outcome.code !== 0 && !(outcome.code !== null && outcome.code >= 3 && outcome.code <= 6)) || outcome.truncated || summary.driverStatus === "failed") {
         io.error("AMC could not finish. Type /inspect or /verify to check what AMC recorded.");
         io.fail();
+      } else if (stopped && !sideEffectsUnsettled) {
+        say("Stopped. What was done until here is recorded. /inspect shows it.");
       } else if (outcome.cancelRequested || ending?.reason !== "complete" || sideEffectsUnsettled) {
         const why = sideEffectsUnsettled && ending?.reason === "complete" ? "the session's side effects did not all settle (a refused, unknown or still-open receipt; exit code 6)" : ending?.reason ?? "no recorded turn ending";
         io.log(`Task completion is not established: ${why}${outcome.cancelRequested ? "; cancellation was requested" : ""}. Driver idle only means it can accept another explicit task; no retry was sent.`);
@@ -648,17 +675,41 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // The command wrote the question.
       if (!leaving && typeof written === "string" && written.trim() !== "") await ask(written, readLine(written, CHAT_COMMANDS).kind === "command");
     };
+    /** A line that the person sent while something was running. */
+    const between = (line: string): void => {
+      const sent = { line, ...box.read(line) };
+      if (closed || leaving || pendingAnswer !== null || sent.typed.trim() === "") return;
+      const read = readLine(sent.typed, CHAT_COMMANDS);
+      if (read.kind === "refused") { io.error(read.why); return; }
+      if (read.kind === "command" && read.command?.name !== "steer") {
+        const { name, command, words } = read;
+        if (command?.whileWorking !== true) { wait(sent, `/${escapeTerminalControls(name)} cannot run while the AI works.`); return; }
+        command.run(sent.whole(words), commandView).catch((error: unknown) => { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.")); });
+        return;
+      }
+      const said = (text: string) => read.kind === "command" ? text.replace(/^\/steer\s*/, "") : text;
+      if (said(sent.typed) === "") return;
+      const message: WaitingMessage = { line: said(line), typed: said(sent.typed), whole: sent.whole, back: () => said(sent.back()) };
+      if (sent.wait || stopping || talk === null) wait(message); else talk.say(message);
+    };
+    terminal.on("line", between);
+    let returned: readonly string[] = [];
     while (!closed && !leaving) {
-      const next = waiting.shift();
-      if (next !== undefined) io.log(`you> ${escapeTerminalControls(next)}`);
-      if (next !== undefined) { await hear(next); continue; }
-      writing = true;
-      const line = await question("you> ");
-      writing = false;
+      // After a stop nothing goes out by itself.
+      if (stopping) { stopping = false; returned = waiting.takeAll().map(message => message.back()); }
+      const next = waiting.next();
+      if (next !== undefined) { io.log(`you> ${escapeTerminalControls(next.line)}`); await hear(next.typed, next.whole); continue; }
+      asksMessage = true;
+      const asked = question("you> ");
+      if (!box.open(returned)) for (const line of notSent(returned.map(words => firstWords(plainMessage(words))))) io.log(line);
+      returned = [];
+      const line = await asked;
+      asksMessage = false;
       if (line === null) break;
       const { typed, whole } = box.read(line);
       await hear(typed, whole);
     }
+    for (const line of notSent(waiting.show())) io.log(line);
     if (forkFrom !== null) {
       if (unresolvedOutcome) io.error("The attempted fork has no admitted child result. Do not repeat it blindly; inspect the parent's recorded lineage before choosing a continuation.");
       else {

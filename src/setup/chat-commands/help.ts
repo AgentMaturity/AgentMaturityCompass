@@ -3,6 +3,8 @@ import type { ChatCommand } from "./command.js";
 
 const GROUPS = { chat: "Your chats", ai: "The AI", files: "Your files", see: "Look and check", tools: "Tools and add-ons" } as const;
 const KEYS = ["Enter sends. Ctrl+J starts a new line.", "Up brings back earlier questions, Ctrl+R searches them.", "Tab completes a command.",
+  "While the AI works: Enter tells the AI now, Tab waits,",
+  "Up takes a waiting message back, Esc stops the work.",
   "@name adds a file of this folder.", "Ctrl+C empties the box, stops the work or leaves the chat."];
 
 /** The lines of /help. Each fits a window of 60 letters. */
@@ -21,6 +23,7 @@ export const help: ChatCommand = {
   name: "help",
   group: "see",
   words: "[all]",
+  whileWorking: true,
   description: "Show the commands and the keys",
   async run(words, { say, log, own }) {
     for (const line of helpLines(own.commands, words === "all")) if (line.startsWith("  ")) log(line); else say(line);

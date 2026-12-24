@@ -133,7 +133,7 @@ test("/extensions, /load, /unload, /sessions, /mcp, /plan, /status and /steer an
   expect(said).toContain("Limits per question:");
   expect(problems).toHaveLength(3);
   expect(problems[1]).toContain("Plan mode narrows the workspace tools");
-  expect(problems[2]).toContain("while the task is working");
+  expect(problems[2]).toContain("The AI is not working now.");
 }, 60_000);
 
 test("a line is words, a command or refused", () => {

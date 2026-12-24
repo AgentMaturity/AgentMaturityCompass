@@ -68,6 +68,8 @@ export interface ChatCommand {
   readonly pro?: true;
   /** Refused before the first question of a chat. */
   readonly needsChat?: true;
+  /** It may run while the AI works, so it only shows something: it asks nothing and starts no other command. */
+  readonly whileWorking?: true;
   /** It changes something, so AMC notes in its history that it ran. */
   readonly changes?: true;
   /** A text that comes back is the person's next question to the AI. An error that is thrown is shown to the person. */

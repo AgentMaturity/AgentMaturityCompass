@@ -378,9 +378,38 @@ describe("P01 connected native chat behavior", () => {
     terminalSteering("/steer  focus on @notes.txt", { status: "consumed", turn: 1, requestEventId: "request-1" });
     await run({ tools: "none" });
     expect(seam.ipc).toEqual([true]);
-    expect(seam.steerFrames).toEqual([{ type: "amc/native-chat-steer", v: 1, clientRequestId: expect.any(String), text: " focus on @notes.txt" }]);
+    expect(seam.steerFrames).toEqual([{ type: "amc/native-chat-steer", v: 1, clientRequestId: expect.any(String), text: "focus on @notes.txt" }]);
     expect(seam.commands[0]).not.toContain("focus on @notes.txt");
-    expect(logs.join("\n")).toContain("Steering reached a model request in turn 1.");
+    expect(logs.join("\n")).toContain("The AI got this: focus on @notes.txt");
+  });
+
+  it("gives a plain line to the running program, and sends it as a question when the program does not take it", async () => {
+    terminalSteering("focus on the notes", { status: "consumed", turn: 1, requestEventId: "request-1" });
+    await run({ tools: "none" });
+    expect(seam.steerFrames).toEqual([expect.objectContaining({ text: "focus on the notes" })]);
+    expect(seam.commands).toHaveLength(1);
+    terminalSteering("focus on the notes", { status: "not-consumed", turn: 1, reason: "The turn ended first." });
+    seam.commands = []; seam.stdins = []; seam.results.push({ code: 0, body: summary() });
+    const send = seam.duringTurn!;
+    seam.duringTurn = child => { seam.duringTurn = undefined; send(child); };
+    await run({ tools: "none" });
+    await vi.waitFor(() => expect(seam.stdins).toEqual(["task", "focus on the notes"]));
+    expect(logs.join("\n")).toContain("It waits until the answer is there.");
+  });
+
+  it("shows /queue and keeps another command and a wrong one from the running program", async () => {
+    terminalSteering("/plan");
+    const send = seam.duringTurn!;
+    seam.duringTurn = child => { send(child); for (const line of ["/queue", "/cost", " /help"]) seam.terminal!.emit("line", line); };
+    await run({ tools: "none" });
+    expect(seam.steerFrames).toEqual([]);
+    const said = logs.join("\n");
+    expect(said).toContain("/plan cannot run while the AI works. It waits until the answer is there.");
+    expect(said).toContain("1. /plan");
+    expect(said).toContain("No task has run in this chat yet");
+    expect(errors).toContain("Write the / of a command as the first character. /help shows the commands.");
+    expect(said).toContain("you> /plan"); // it ran afterwards
+    expect(errors.join("\n")).toContain("Plan mode narrows the workspace tools");
   });
 
   it("does not submit a steering message from an agent-marked terminal", async () => {
@@ -389,7 +418,8 @@ describe("P01 connected native chat behavior", () => {
     seam.duringTurn = child => { vi.stubEnv("AMC_EVALUATED_AGENT", "1"); send(child); };
     await run();
     expect(seam.steerFrames).toEqual([]);
-    expect(errors.join("\n")).toContain("Steering is available only to the terminal operator.");
+    expect(errors.join("\n")).not.toContain("The AI got this");
+    expect(logs.join("\n")).toContain("Only the person at this terminal can say something while the AI works. It waits");
   });
 
   it("refuses steering if the workspace enters agent mode during a turn", async () => {
@@ -400,26 +430,28 @@ describe("P01 connected native chat behavior", () => {
       seam.duringTurn = child => { setMode(workspace, "agent"); send(child); };
       await run({ workspace, tools: "none" });
       expect(seam.steerFrames).toEqual([]);
-      expect(errors.join("\n")).toContain("Steering is available only to the terminal operator.");
+      expect(errors.join("\n")).not.toContain("The AI got this");
+    expect(logs.join("\n")).toContain("Only the person at this terminal can say something while the AI works. It waits");
     } finally { rmSync(workspace, { recursive: true, force: true }); }
   });
 
-  it.each([
-    ["not-consumed", "Steering was not consumed"],
-    ["refused", "Steering was refused"]
-  ])("displays the child's %s status and escapes its reason", async (status, label) => {
-    terminalSteering("/steer follow the notes", { status, turn: 1, reason: "reason\u001b[2J" });
+  it.each(["not-consumed", "refused"])("keeps a message that the engine answered with %s, says so in words of its own, and shows nothing of the reason", async status => {
+    terminalSteering("/steer follow the notes", { status, turn: 1, reason: "Enter steering text within 16 KiB.\u001b[2J" });
+    seam.results.push({ code: 0, body: summary() });
+    const send = seam.duringTurn!;
+    seam.duringTurn = child => { seam.duringTurn = undefined; send(child); };
     await run();
-    expect(errors.join("\n")).toContain(`${label}. reason\\u001b[2J`);
-    expect(errors.join("\n")).not.toContain("\u001b");
-    expect(seam.commands).toHaveLength(1);
+    expect(logs.join("\n")).toContain("This is too long to say in between. It waits until the answer is there.");
+    expect([...logs, ...errors].join("\n")).not.toContain("KiB");
+    expect(seam.commands).toHaveLength(2);
   });
 
   it("reports unconfirmed delivery when the child closes without a steering result", async () => {
     terminalSteering("/steer pending");
     await run();
     expect(seam.steerFrames).toHaveLength(1);
-    expect(errors.join("\n")).toContain("Steering outcome unavailable.");
+    expect(errors.join("\n")).toContain("AMC cannot tell whether the AI got this: pending /inspect shows what is recorded.");
+    expect(seam.commands).toHaveLength(1);
   });
 
   it("does not send before the active child is ready", async () => {
@@ -427,7 +459,8 @@ describe("P01 connected native chat behavior", () => {
     seam.duringTurn = () => { seam.terminal!.emit("line", "/steer too early"); };
     await run();
     expect(seam.steerFrames).toEqual([]);
-    expect(errors.join("\n")).toContain("The task is still starting.");
+    expect(logs.join("\n")).toContain("It waits until the answer is there.");
+    expect(seam.commands).toHaveLength(2);
   });
 
   it("cancels a turn with outstanding steering and displays the matching unused result", async () => {
@@ -445,8 +478,10 @@ describe("P01 connected native chat behavior", () => {
     await run();
     expect(seam.signals).toEqual(["SIGINT"]);
     expect(seam.steerFrames).toHaveLength(1);
-    expect(errors.join("\n")).toContain("The task is cancelling. Steering was not sent.");
-    expect(errors.join("\n")).toContain("Steering was not consumed. The turn was cancelled.");
+    // Nothing goes out by itself after a stop. A real terminal gets the words back into its box.
+    expect(seam.commands).toHaveLength(1);
+    expect(logs).toEqual(expect.arrayContaining(["2 messages were not sent:", "  after cancellation", "  pending"]));
+    expect(logs.join("\n")).toContain("Stopped. What was done until here is recorded. /inspect shows it.");
     expect(errors.join("\n")).not.toContain("unrelated");
   });
 
@@ -454,7 +489,7 @@ describe("P01 connected native chat behavior", () => {
     seam.answers = ["/steer a task", "/exit"];
     await run();
     expect(seam.commands).toEqual([]);
-    expect(errors.join("\n")).toContain("Steering needs a running task.");
+    expect(errors.join("\n")).toContain("The AI is not working now. Write your message without /steer.");
   });
 
   it("reads child exit code 6 as completion not established, named from the code, not as a successful turn", async () => {
@@ -478,7 +513,8 @@ describe("P01 connected native chat behavior", () => {
     expect(seam.closeApproval).toHaveBeenCalledTimes(1);
     expect(seam.abortedAtKill).toBe(true);
     expect(logs.join("\n")).toContain("turn 1 cancelled");
-    expect(logs.join("\n")).toContain("Task completion is not established: cancelled; cancellation was requested");
+    expect(logs.join("\n")).toContain("Stopped. What was done until here is recorded. /inspect shows it.");
+    expect(logs.join("\n")).not.toContain("Task completion is not established");
     expect(logs.find(line => line.startsWith("Continue in this folder:"))).toContain("--session known-session");
   });
 

@@ -20,8 +20,14 @@ export interface ChatDisplay {
   end(): void;
   /** Show the spinner (a terminal that can redraw) with this label until the next output. */
   busy(label: string): void;
-  /** Remove the spinner line, if shown. */
+  /** Remove the spinner line, if shown, and end a half line, so that something else can stand here. */
   clear(): void;
+  /** Keep new text back while the person types, or let it out again. */
+  hold(on: boolean): void;
+  /** Whether text is kept back. */
+  held(): boolean;
+  /** Show what is kept back so far, and go on keeping new text back. */
+  flush(): void;
   /** Start a new turn: forget the last turn's live text and context reading. */
   beginTurn(): void;
   /** The live reply text streamed in this turn, unrendered. */
@@ -51,6 +57,9 @@ class LiveMarkdown {
       if (at < parts.length - 1) this.newline(); else this.progress();
     });
   }
+
+  /** Something else stands behind the words now, so the next ones begin a line. */
+  broke(): void { this.col = 0; }
 
   flush(): void { if (this.pending !== "" || this.col > 0) this.newline(); }
 
@@ -112,14 +121,19 @@ export function createChatDisplay(options: {
   let label = "";
   let started = 0;
   let frame = 0;
-  const draw = () => { options.write(`\r\x1b[K${chalk.cyan(SPINNER[frame++ % SPINNER.length])} ${label} ${chalk.dim(`· ${Math.floor((Date.now() - started) / 1000)}s · Ctrl-C cancels`)}`); };
+  let mid = false; // the last line has words and no end yet
+  let kept: string | null = null;
+  let keptLabel: string | null = null;
+  const draw = () => { options.write(`\r\x1b[K${chalk.cyan(SPINNER[frame++ % SPINNER.length])} ${label} ${chalk.dim(`· ${Math.floor((Date.now() - started) / 1000)}s · Esc stops`)}`); };
   const clear = () => {
     if (timer === null) return;
     clearInterval(timer); timer = null;
     options.write("\r\x1b[K");
   };
-  const out = (text: string) => { clear(); options.write(text); };
+  const out = (text: string) => { clear(); options.write(text); mid = !text.endsWith("\n"); };
+  const endLine = () => { clear(); if (mid) { out("\n"); region?.markdown.broke(); } };
   const busy = (next: string) => {
+    if (kept !== null) { keptLabel = next; return; }
     if (!options.spinner) return;
     label = next;
     if (timer === null) { started = Date.now(); timer = setInterval(draw, 100); timer.unref(); }
@@ -172,14 +186,33 @@ export function createChatDisplay(options: {
     live += reply; current.markdown.feed(reply);
   };
 
+  const child = (text: string) => { if (kept !== null) kept += text; else if (region === null) outside(text); else inside(text); };
+  const hold = (on: boolean) => {
+    if (on) {
+      if (kept !== null) return;
+      if (timer !== null) keptLabel = label;
+      endLine(); kept = "";
+      return;
+    }
+    const text = kept, next = keptLabel;
+    kept = null; keptLabel = null;
+    if (next !== null) busy(next);
+    if (text) child(text);
+  };
   return {
-    child: text => { if (region === null) outside(text); else inside(text); },
+    child, hold,
+    held: () => kept !== null && kept !== "",
+    flush: () => { if (kept !== null) { hold(false); hold(true); } },
     end: () => {
+      const typing = kept !== null;
+      hold(false);
       if (region !== null) { const current = region; region = null; live += current.tail; current.markdown.feed(current.tail); current.markdown.flush(); }
       if (line !== "") { const rest = line; line = ""; onLine(rest); }
-      clear();
+      endLine();
+      keptLabel = null;
+      if (typing) kept = "";
     },
-    busy, clear,
+    busy, clear: endLine,
     beginTurn: () => { live = ""; reading = null; },
     liveText: () => live,
     context: () => reading

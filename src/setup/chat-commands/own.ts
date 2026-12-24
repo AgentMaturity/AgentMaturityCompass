@@ -12,5 +12,7 @@ export interface ChatOwn {
   readonly status: () => readonly string[];
   /** The tool servers of the last answer. */
   readonly servers: () => readonly string[];
+  /** The first words of the messages that wait until the answer is there. */
+  readonly waiting: () => readonly string[];
   readonly leave: () => void;
 }

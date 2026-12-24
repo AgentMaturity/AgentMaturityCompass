@@ -11,11 +11,12 @@ import { inspect, verify } from "./inspect.js";
 import { mcp } from "./mcp.js";
 import { model } from "./model.js";
 import { plan } from "./plan.js";
+import { queue } from "./queue.js";
 import { resume, sessions } from "./resume.js";
 import { status } from "./status.js";
 import { steer } from "./steer.js";
 import { withdraw } from "./withdraw.js";
 
 /** The commands of the terminal chat, in the order of /help. */
-export const CHAT_COMMANDS: readonly ChatCommand[] = [help, status, model, plan, steer, clear, inspect, verify, compact, fork, sessions, resume, mcp,
+export const CHAT_COMMANDS: readonly ChatCommand[] = [help, status, model, plan, steer, queue, clear, inspect, verify, compact, fork, sessions, resume, mcp,
   extensions, load, unload, cost, withdraw, bookmark, bookmarks, exit];

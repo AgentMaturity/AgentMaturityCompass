@@ -1,6 +1,7 @@
 /** Real CLI/PTY workflow contracts with scripted provider responses. These
  * timings and input counts measure automation, not human usability. */
 import { spawn, spawnSync } from "node:child_process";
+import { createServer, type Server } from "node:http";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -10,6 +11,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { readLoopInboxMeta } from "../src/session/loopEventMeta.js";
 import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -55,8 +57,9 @@ function seedSession(root: string): string {
   expect(summary.sessionId).toEqual(expect.any(String));
   return summary.sessionId;
 }
-async function terminal(root: string, args: string[], actions: Action[], options: { term?: string; nativeCommand?: "chat" | "run"; captureJson?: boolean; colour?: boolean } = {}): Promise<TerminalResult> {
+async function terminal(root: string, args: string[], actions: Action[], options: { term?: string; nativeCommand?: "chat" | "run"; captureJson?: boolean; colour?: boolean; person?: boolean } = {}): Promise<TerminalResult> {
   const env: NodeJS.ProcessEnv = { ...environment(root), TERM: options.term ?? "dumb" };
+  if (options.person === true) for (const marker of AGENT_ENV_MARKERS) delete env[marker];
   if (options.colour === true) { delete env.NO_COLOR; env.FORCE_COLOR = "1"; }
   const child = spawn("python3", [driver], { cwd: root, env, stdio: "pipe", shell: false });
   let stdout = "", stderr = "", failure: Error | undefined;
@@ -147,7 +150,6 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     expect(result.output.replace(/\s+/g, " ")).toContain("Approval mode: default. When a rule asks first, read the request here.");
     expect(result.output).not.toContain("requires an AMC parent with a dedicated IPC channel");
     expect(result.output).toContain("The agent wants to: Call the tool \"echo\"");
-    expect(result.output).toContain("cancelling the turn (cause: user)");
     expect(result.output).toContain("turn 1 ended: cancelled");
     expect(result.output).toMatch(/✗ echo · denied/);
     measured("gated-approval-mode-chat", result, 3);
@@ -305,4 +307,60 @@ test.skipIf(process.platform === "win32")("pasted lines are one recorded questio
   expect(next.code, next.output).toBe(0);
   expect(sentQuestions(root)).toHaveLength(5);
   expect(sentQuestions(root).filter(words => words.startsWith(first))).toHaveLength(2);
+}, 220_000);
+
+/** A slow AI on this computer: thirty words, then one call of the echo tool, then "All done.". It keeps what each request said. */
+async function slowAi(): Promise<{ readonly server: Server; readonly port: number; readonly asked: string[] }> {
+  const asked: string[] = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (part: Buffer) => { body += part.toString("utf8"); });
+    request.on("end", () => {
+      if (request.url !== "/api/chat") { response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ models: [{ name: "made-up:4b", model: "made-up:4b" }] })); return; }
+      const messages = (JSON.parse(body) as { messages: { role: string; content: string }[] }).messages;
+      asked.push(JSON.stringify(messages));
+      const row = (message: object, more: object = { done: false }) => `${JSON.stringify({ model: "made-up:4b", created_at: "2026-01-01T00:00:00Z", message: { role: "assistant", content: "", ...message }, ...more })}\n`;
+      const end = row({}, { done: true, done_reason: "stop", total_duration: 1, load_duration: 1, prompt_eval_count: 9, prompt_eval_duration: 1, eval_count: 9, eval_duration: 1 });
+      response.writeHead(200, { "content-type": "application/x-ndjson" });
+      if (messages.slice(Math.max(0, messages.map(one => one.role).lastIndexOf("assistant"))).some(one => one.role === "tool")) { response.end(row({ content: "All done." }) + end); return; }
+      let count = 0;
+      const timer = setInterval(() => {
+        if (response.destroyed) { clearInterval(timer); return; }
+        count += 1;
+        if (count <= 30) { response.write(row({ content: `w${count} ` })); return; }
+        clearInterval(timer);
+        response.end(row({ tool_calls: [{ function: { name: "echo", arguments: { text: "x" } } }] }) + end);
+      }, 100);
+    });
+  });
+  await new Promise<void>(ready => { server.listen(0, "127.0.0.1", ready); });
+  return { server, port: (server.address() as { port: number }).port, asked };
+}
+
+test.skipIf(process.platform === "win32")("while the AI works, Enter tells it something, Tab waits, and Esc stops it and gives the waiting words back", async () => {
+  const root = workspace(), { server, port, asked } = await slowAi();
+  try {
+    const result = await terminal(root, ["--credentials-file", join(root, "credentials", "refs.yaml"), "--provider", "ollama", "--base-url", `http://127.0.0.1:${port}`,
+      "--model", "made-up:4b", "--tools", "echo", "--max-steps", "4", "--max-tokens", "256"], [
+      { waitFor: "you> ", send: "begin\r" },
+      { waitFor: "w4", send: "also " },
+      { send: "the date\r" },
+      { waitFor: "The AI got this: also the date" },
+      { waitFor: "reply recorded" },
+      { waitFor: "you> ", send: "again\r" },
+      { waitFor: "w3", send: "for later\t" },
+      { waitFor: "It waits until the answer is there", send: "/queue\r" },
+      { waitFor: "1\\. for later", send: "\u001b" },
+      { waitFor: "Stopped\\. What was done until here is recorded" },
+      { waitFor: "you> for later", send: "\u0003" },
+      { waitFor: "you> ", send: "/exit\r" }
+    ], { term: "xterm-256color", person: true });
+    expect(result.code, result.output).toBe(0);
+    expect(asked.some(messages => messages.includes("also the date") && messages.includes('"tool"'))).toBe(true);
+    // The letters of the person never stand inside a line of the answer.
+    expect(result.output).not.toMatch(/w\d+ (?:also|for later)/);
+    expect(sentQuestions(root)).toEqual(["begin", "also the date", "again"]);
+    const causes = loadSessionEventHistory({ workspace: root }).events.filter(row => row.event_type === "turn/end").map(row => (JSON.parse(row.meta_json) as { cancelCause?: { kind?: string } }).cancelCause?.kind);
+    expect(causes).toContain("user");
+  } finally { server.closeAllConnections(); server.close(); }
 }, 220_000);
