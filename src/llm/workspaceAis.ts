@@ -95,7 +95,9 @@ function readLine(provider: string, line: string): AiPlace {
 const fileSchema = z.strictObject({ ais: z.strictObject({
   version: z.literal(1),
   /** For a company: the address, a space, and the name of its key. */
-  addresses: z.record(z.string(), z.string().max(400)).default({})
+  addresses: z.record(z.string(), z.string().max(400)).default({}),
+  /** Whether AMC may open pages that people paste into a chat (src/studio/openPage.ts). */
+  pages: z.boolean().default(false)
 }) });
 export type AisFile = z.output<typeof fileSchema>;
 

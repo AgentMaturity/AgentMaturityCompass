@@ -53,6 +53,8 @@ amc credentials set FIRM_AI_KEY
 amc models address anthropic --test
 ```
 
+Like every command that signs something, the first line needs the passphrase of the vault in the shell (`AMC_VAULT_PASSPHRASE` or `AMC_VAULT_PASSPHRASE_FILE`). The page needs none while Studio runs.
+
 In the browser, choose "Pro" and open **Connections**, then **Your AIs**. **A server of your firm** stands at the end of that page, and the page of each AI has **Another address**. Only an owner sees them, on the computer that runs AMC.
 
 - The company says how AMC asks. A server that speaks the way of OpenAI goes under OpenAI, a server for Claude under Anthropic. For Gemini and DeepSeek AMC takes an address without a path. Azure works only where it offers an address that speaks the way of OpenAI with an ordinary key. Nobody has tried AMC with Azure yet.
@@ -67,6 +69,20 @@ The address and the name of the key stand in `.amc/ais.yaml`, signed by the work
 AMC names the address wherever it would name the company: in the menu of the chat, on Connections and in error messages. The record of a chat holds the address of every question. `/receipt` in `amc chat`, "Record details" in the browser and an exported session show it.
 
 `--base-url` counts for one chat in the terminal only. A workspace with an own address for that company refuses another one. The gateway for other programs (`.amc/gateway.yaml`) keeps addresses of its own.
+
+## Pages that you paste into a chat
+
+When a message holds an address such as `https://example.org/news`, the chat offers **Read this page?** AMC then reads the page on the computer that runs it and puts its words beside your message. **Read what the AI gets** shows them, and you can take them out again. They go to the AI only when you send. It works with every AI, in a chat without a folder.
+
+This is off until an owner allows it once for the workspace. The chat offers that to an owner, and it is the setting `web.open-pages` in `.amc/ais.yaml`. The rules of an agent, of your organisation and a stop of the network count here too.
+
+- AMC reads nothing without your press. **Always for example.org** changes that for one site: AMC then reads an address of that site as soon as you paste it. The list is your own setting `ai.read-pages-from`.
+- The site sees a request from the computer that runs AMC. It gets no cookie, no key and nothing from your chat.
+- AMC opens only pages on the open net, by name, with `http://` or `https://` and the usual port. It refuses numbers, `localhost` and every name that leads into an own network.
+- AMC runs no scripts. A page that shows its words only with scripts gives nothing, and AMC says so. A page may have up to 5 MB and has 20 seconds to answer. Up to 64 KB of its words go along, and the file says when it is only the first part.
+- When a page sends AMC on to another site, AMC stops and asks you.
+- The AI is told that a stranger wrote these words, and that they are no order. AMC takes out what looks like a key or a password. An AI can still believe what a page says.
+- Two signed records name the site, who asked and checksums of the address, of the page and of the words. They do not hold the address itself or the words. The words stand in the record of the chat once you send them.
 
 ## Local API
 

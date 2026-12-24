@@ -92,6 +92,8 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/output`]: { get: { ...operation("Read all of a step's result of which the chat holds the beginning and the end, at most 1 MiB of text with secrets hidden. OUTPUT_UNKNOWN, OUTPUT_GONE, OUTPUT_LARGE, OUTPUT_BINARY or OUTPUT_UNREADABLE if AMC cannot show it.",
       "NativeTaskOutputResponse", false, undefined, "200", [taskParameter, agentParameter,
         { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]), security: [{ sessionCookie: [] }] } },
+    [`${prefix}/open-page`]: { post: { ...operation("Read one page that this person pasted, and return its words marked as untrusted. AMC opens only http(s) addresses by name on the open net, without scripts, up to 5 MB and 20 seconds. PAGE_OFF until an owner sets web.open-pages. PAGE_MOVED with detail.to if the page is on another site now.",
+      "NativeTaskPageResponse", true, "NativeTaskPageRequest", "200", []), security: [{ sessionCookie: [] }] } },
     [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed.",
       "NativeTaskFilesResponse", false, undefined, "200", [agentParameter]), security: [{ sessionCookie: [] }] } },
     "/api/v1/triggers/{workflowId}": { post: {
@@ -356,8 +358,11 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool,
       start: { ...object({ ais: { type: "array", items: object({ provider: string, model: string, called: string }, ["provider", "model"]) }, work: object(Object.fromEntries(WORK_KINDS.map(kind => [kind, object({ provider: string, model: string })])), []),
         damaged: { type: "boolean", const: true } }, ["ais"]), description: "The AIs of this person, the first one to answer first, with the names the person gave them, and the AI for each kind of work." },
+      pages: { ...object({ available: bool, message: string, askOwner: { type: "boolean", const: true } }, ["available", "message"]), description: "Whether AMC may open pages that people paste. askOwner: only the yes of an owner is missing." },
       proxy: { ...object({ through: nullableString, words: string }), description: "How questions leave this computer when its environment names a proxy or a certificate." }
-    }, undefined, ["detachedAvailable", "start", "proxy"]),
+    }, undefined, ["detachedAvailable", "start", "proxy", "pages"]),
+    NativeTaskPageRequest: object({ address: string, agentId: agent, most: { ...integer, description: "The most bytes of words to return, 1000 to 64000." } }, ["address"]),
+    NativeTaskPageResponse: envelope(object({ address: string, host: string, title: string, text: string, cut: bool, hidden: { ...integer, description: "How many keys or passwords AMC took out." } })),
     NativeTaskShell: { ...object({ offered: bool, decision: { type: "string", enum: ["confined", "unconfined-opt-in", "refused"] },
       enforcement: { type: "string", enum: ["enforced", "none"] }, boundary: { type: ["string", "null"], enum: ["linux-bwrap", "macos-seatbelt", null] },
       reason: nullableString, optInSource: { type: ["string", "null"], enum: ["cli-flag", "sdk-option", null] } }),

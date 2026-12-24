@@ -314,10 +314,14 @@ function showReading({ state }) {
 
 /** Reads the chosen files once, one choice after the other. What stands beside the words is what goes out. */
 export function takeFiles(api, files) {
+  return readFirst(api, (here) => readFiles(api, files, here));
+}
+/** Something that stands beside the words later. A message waits for it. `work` gives why it does not go along, or "". */
+export function readFirst(api, work) {
   const { open } = api.state, before = lastQuestion();
   // The first question of a new chat can get its number meanwhile, or another AI goes on in a copy. That is still the same chat.
   const here = () => api.state.open === open || (lastQuestion() !== before && lastQuestion().open === open && lastQuestion().taskId === api.state.open);
-  const run = Promise.resolve(reading).catch(() => "").then(async (why) => await readFiles(api, files, here) || why)
+  const run = Promise.resolve(reading).catch(() => "").then(async (why) => await work(here) || why)
     .finally(() => { if (reading === run) { reading = null; showReading(api); } });
   reading = run;
   setTimeout(showReading, SOON, api);

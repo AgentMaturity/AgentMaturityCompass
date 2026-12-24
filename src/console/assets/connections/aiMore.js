@@ -2,7 +2,7 @@
 import { apiNativeRequest } from "../api.js";
 import { chosen } from "../choices.js";
 import { readApi } from "../hpKit.js";
-import { keys, myAis, options } from "../chat/server.js";
+import { keys, myAis, options, signKept } from "../chat/server.js";
 import { html } from "../look/html.js";
 import { madeUp, modelOf, known, nameOf, onThisComputer } from "../chat/ais.js";
 import { address, btn } from "../look/kit.js";
@@ -71,12 +71,8 @@ export const firmServer = (s) => mayName(s) && html`<section class="pro block"><
 
 const typedThere = () => Object.fromEntries(["company", "address", "keyName", "key"].map((name) => [name, document.querySelector(FORM)?.elements.namedItem(name).value.trim() ?? ""]));
 /** The whole list of addresses, with one line changed. The page shows the state again, whatever happened. */
-async function changeAddress(api, provider, line) {
-  const kept = await readApi("/api/v1/policy/settings"), one = kept.settings.find(({ id }) => id === SETTING), { seen, problem } = kept.files.find(({ file }) => file === one.file);
-  if (seen === null) throw new Error(problem);
-  const { [provider]: _, ...others } = one.value;
-  await apiNativeRequest("/api/v1/policy/settings", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken,
-    body: { values: { [SETTING]: line === null ? others : { ...others, [provider]: line } }, seen, confirmed: true } });
+async function changeAddress(provider, line) {
+  await signKept(SETTING, ({ [provider]: _, ...others }) => (line === null ? others : { ...others, [provider]: line }));
 }
 const again = async () => ({ keys: await keys("status"), can: await options(), models: null });
 
@@ -93,7 +89,7 @@ function askAddress(_, __, api) {
 async function addressYes(_, __, api) {
   const { company: provider, address, keyName, key } = typedThere(), company = companyAt(api, provider);
   api.shut();
-  if (address !== company.address || (keyName || null) !== (company.keyName ?? null)) await changeAddress(api, provider, keyName ? `${address} ${keyName}` : address);
+  if (address !== company.address || (keyName || null) !== (company.keyName ?? null)) await changeAddress(provider, keyName ? `${address} ${keyName}` : address);
   let now = await again(), result = "";
   const at = now.keys.companies.find((one) => one.id === provider);
   // The key goes out only now: to the address that is signed, and that this page has read again.
@@ -114,7 +110,7 @@ function addressBack(id, _, api) {
 async function addressBackYes(provider, _, api) {
   const { name } = companyAt(api, provider);
   api.shut();
-  await changeAddress(api, provider, null);
+  await changeAddress(provider, null);
   const now = await again();
   if (api.me) api.draw({ ...now, result: `Questions go to ${name} itself again.${now.keys.companies.find((one) => one.id === provider).saved === true ? "" : ` AMC has no key from ${name}.`}` });
 }

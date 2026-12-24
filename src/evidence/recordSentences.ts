@@ -54,6 +54,8 @@ export const runSentences: Readonly<Record<string, string>> = {
   NATIVE_SKILL_PERSON_LOAD: "A skill was chosen for a chat.",
   NATIVE_STEERING_REFUSED: "AMC refused a message to a running answer.",
   NATIVE_UNTRUSTED_CONTENT: "Text from an outside source entered the chat.",
+  PAGE_ASKED: "AMC decided whether it may open a page that a person pasted.",
+  PAGE_OPENED: "AMC read a page that a person pasted into a chat.",
   PERSON_COMMAND: "A person ran a command of their own inside the fence, or tried the fence.",
   EDITOR_SERVERS_LEFT_OUT: "An editor sent servers with this chat. AMC did not start them.",
   CHANGE_REVIEW: "AMC recorded what an AI said about a part of a change.",

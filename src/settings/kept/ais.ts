@@ -1,4 +1,4 @@
-/** `.amc/ais.yaml`: where questions for the AI companies go (src/llm/workspaceAis.ts). */
+/** `.amc/ais.yaml`: where questions for the AI companies go (src/llm/workspaceAis.ts), and whether AMC opens pages that people paste. */
 import { join } from "node:path";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { AIS_FILE, AIS_SIGNATURE, AIS_START, AisRefused, aisPair, parseAis, readAis, type AisFile } from "../../llm/workspaceAis.js";
@@ -32,6 +32,7 @@ async function write(workspace: string, bytes: Buffer, stillSame: () => void, ch
 /** Every company whose questions would go somewhere else than now: also back to the company itself. The owner says yes to that. */
 const moved = (before: AisFile, after: AisFile): string[] => [...new Set([...Object.keys(before.ais.addresses), ...Object.keys(after.ais.addresses)])]
   .filter(company => before.ais.addresses[company] !== after.ais.addresses[company]);
+const weaker = (before: AisFile, after: AisFile): string[] => [...moved(before, after), ...(after.ais.pages && !before.ais.pages ? ["pages"] : [])];
 
 export const aisKeeper = keeper<AisFile>({
   file: AIS_FILE, make: "amc models address",
@@ -42,11 +43,18 @@ export const aisKeeper = keeper<AisFile>({
       careful: "Your firm gets the words of every chat with this company. AMC says so wherever the name of the AI stands.",
       find: "base url gateway proxy endpoint azure server own address firm", takesEffect: "now",
       control: { kind: "map", most: 20, longest: 400, default: {} }
+    },
+    "web.open-pages": {
+      at: "ais.pages", group: "workspace", title: "AMC opens pages that people paste",
+      help: "When a message in a chat holds an address, AMC offers to read the page. The person sees its words before the AI gets them.",
+      careful: "The site gets a request from this computer. The page is the text of a stranger, and AMC marks it so for the AI. AMC never opens an address in your own network.",
+      find: "web fetch url link site read browse internet paste", takesEffect: "now",
+      control: { kind: "switch", default: false }
     }
   },
   read: readAis,
   parse: parseAis,
-  weakenings: moved,
+  weakenings: weaker,
   sign: (workspace, bytes, seen, { checkOwner, note }) => write(workspace, bytes, () => { if (readAis(workspace).digest !== seen) throw changedMeanwhile(); }, checkOwner, note),
   refusal: error => error instanceof AisRefused ? error.message : null
 });
