@@ -19,5 +19,19 @@ export const MESSAGE_SETTINGS = {
     careful: "Your computer keeps notices in a list. Others can read them there.",
     find: "notification notice title private hide", page: true, takesEffect: "now",
     control: { kind: "switch", default: false }
+  },
+  "messages.sound": {
+    group: "messages", title: "A sound with each notice",
+    help: "Your computer makes the sound. So its volume counts, and its silent mode.",
+    find: "sound bell ring silent mute volume notification", page: true, takesEffect: "now",
+    control: { kind: "switch", default: false }
+  },
+  "messages.quiet": {
+    group: "messages", title: "Quiet hours",
+    help: "Notices wait until this time is over. Then one notice says how many there were. When somebody stops every agent, AMC still tells you.",
+    careful: "A request that nobody answers in time ends without a yes.",
+    find: "do not disturb night evening sleep pause mute notification", page: true, takesEffect: "now",
+    control: { kind: "text", longest: 11, default: "",
+      like: { pattern: "^(?!(.{5})-\\1$)(?:[01]\\d|2[0-3]):[0-5]\\d-(?:[01]\\d|2[0-3]):[0-5]\\d$", words: "Write two different times, such as 22:00-07:00." } }
   }
 } as const satisfies Record<string, Setting>;

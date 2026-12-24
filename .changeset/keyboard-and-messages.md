@@ -8,6 +8,8 @@ You can give each action other keys, or none, under **Settings**, **Keyboard**, 
 
 AMC can tell you when an answer is ready and when an agent needs you. The title of the tab says it always. Your browser shows a notice after you allow it under **Settings**, **Sounds and messages**. The settings are `messages.answer-ready`, `messages.needs-me` and `messages.show-names`. A notice never holds words of a chat, and it cannot say yes.
 
+You can leave the chat while the AI answers and still hear that the answer is ready, on every page of AMC. `messages.sound` gives each notice the sound of your computer. `messages.quiet` holds notices back in quiet hours, for example `22:00-07:00`, and one notice afterwards says how many there were. A stop of every agent still comes through.
+
 You choose what Enter does in a chat with the setting `keys.send`: it sends, it sends only a text of one line, or it always starts a new line. In the last two cases Command+Enter or Ctrl+Enter sends.
 
 Find opens more than pages. It knows your chats and agents by name, every setting, and things to do on the page, each with its shortcut. What you type stays in the page.

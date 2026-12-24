@@ -2,7 +2,7 @@
 // page only asks for it (notices.js). A press on a notice opens a page of AMC and nothing else. It never answers a request.
 
 /** The pages that a notice may open. */
-const NOTICE_PAGES = ["chat", "approvals", "settings"];
+const NOTICE_PAGES = ["chat", "approvals", "settings", "stop-all"];
 
 function noticePage(path) {
   const { scope } = self.registration, url = new URL(String(path), scope);
@@ -12,11 +12,11 @@ function noticePage(path) {
 
 const windowsOfAmc = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
 
-async function showNotice({ text, tag, path, always }, from) {
+async function showNotice({ text, tag, path, always, silent }, from) {
   // Away means that no page of AMC is in front, also none in another window.
   if (!always && (await windowsOfAmc()).some((one) => one.focused)) return;
   await self.registration.showNotification(String(text).slice(0, 200), {
-    tag: String(tag), renotify: true, icon: new URL("assets/icons/icon-192.png", self.registration.scope).href, data: { path: noticePage(path).href, from }
+    tag: String(tag), renotify: true, silent: Boolean(silent), icon: new URL("assets/icons/icon-192.png", self.registration.scope).href, data: { path: noticePage(path).href, from }
   });
 }
 

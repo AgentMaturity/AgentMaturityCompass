@@ -1,19 +1,24 @@
 // AMC calls a person who looks at something else: an answer is ready, an agent needs a yes. The title of the tab says it
 // always. A notice of the browser says it when the person allowed that. This computer makes the notice, so nothing leaves it.
 //
-// frame.js calls startNotices once. chat/flow.js sends the event amc-answer-ready. noticeWorker.js shows the notice and
+// frame.js calls startNotices once. chat/flow.js sends the event amc-answer-ready, and noted.js knows the chats that no page
+// follows any more. quiet.js knows the quiet hours. noticeWorker.js shows the notice and
 // opens the page after a press. A notice never holds words of a chat. A name stands in it only when a person gave it and
 // switched names on.
-import { installConsoleWorker, itemsForMe, withBase } from "../api.js";
+import { apiGet, installConsoleWorker, itemsForMe, withBase } from "../api.js";
 import { chosen } from "../choices.js";
 import { store } from "../shell.js";
 import { say, toast } from "./boxes.js";
+import { endedChats } from "./noted.js";
 import { macApp } from "./parts/account.js";
+import { quietNow, quietWords } from "./quiet.js";
 
-const TOLD = "amc-news-told", ASKED = "amc-news-asked";
+const TOLD = "amc-news-told", ASKED = "amc-news-asked", HELD = "amc-news-held";
 const EVERY = 30_000, LONG = 60_000;
 export const BLOCKED = "Your browser does not let AMC send notices. Allow them for this address in the settings of the browser.";
 
+const chatOf = (where) => new URLSearchParams(where.search).get("chat");
+const shows = (url) => url.pathname === location.pathname && chatOf(url) === chatOf(location);
 const inFront = () => !document.hidden && document.hasFocus();
 const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 
@@ -59,8 +64,10 @@ function readTold() {
     return Array.isArray(told) ? told : [];
   } catch { return []; }
 }
+/** Without https a browser has no locks. Then it shows no notices either, and a note on the page may come twice. */
+const alone = async (work) => navigator.locks ? navigator.locks.request(TOLD, work) : work();
 /** Two windows can see the same thing. The first one tells it. */
-const claim = (ids) => navigator.locks.request(TOLD, () => {
+const claim = (ids) => alone(() => {
   const told = readTold(), mine = ids.filter((id) => !told.includes(id));
   if (mine.length > 0) store(TOLD, JSON.stringify([...told, ...mine].slice(-50)));
   return mine;
@@ -68,34 +75,72 @@ const claim = (ids) => navigator.locks.request(TOLD, () => {
 
 async function send(notice) {
   const worker = (await navigator.serviceWorker.getRegistration("./"))?.active;
-  worker?.postMessage({ notice });
+  worker?.postMessage({ notice: { ...notice, silent: chosen("messages.sound") !== true } });
   return Boolean(worker);
 }
 
-async function answerReady({ id, revision, path, ...how }) {
+/** One notice about so many things, or a place for them in the count until the quiet hours are over. */
+async function tell(notice, count = 1) {
+  if (permission() !== "granted") return;
+  if (!quietNow(chosen("messages.quiet"))) await send(notice);
+  else if (notice.always || !inFront()) await alone(() => store(HELD, String((Number(kept(HELD)) || 0) + count)));
+}
+async function tellHeld() {
+  if (!kept(HELD) || permission() !== "granted" || quietNow(chosen("messages.quiet"))) return;
+  const count = await alone(() => { const held = Number(kept(HELD)) || 0; store(HELD, null); return held; });
+  if (count > 0) await send({ text: quietWords(count), tag: "amc-quiet", path: "./home" });
+}
+
+/** Who works on another page of AMC hears it there. The page that shows this chat says it already. */
+function sayHere({ text, path }) {
+  if (inFront() && !shows(new URL(path, location.href))) toast(`${text} It stands in Chat.`);
+}
+
+/** others: tells the other windows, for an answer that no chat page followed to its end. */
+async function answerReady({ id, revision, path, ...how }, others) {
   if (!inFront()) {
     unread = true;
     draw();
   }
   const wish = how.needs ? (chosen("messages.needs-me") === false ? "never" : "away") : chosen("messages.answer-ready") ?? "away";
-  if (wish === "never" || permission() !== "granted" || (await claim([`${id}:${revision}`])).length === 0) return;
-  await send({ text: answerWords(how, chosen("messages.show-names") === true), tag: id, path, always: wish === "always" });
+  if (wish === "never" || (await claim([`${id}:${revision}`])).length === 0) return;
+  const text = answerWords(how, chosen("messages.show-names") === true);
+  if (others && wish === "away") {
+    sayHere({ text, path });
+    others.postMessage({ ready: { text, path } });
+  }
+  await tell({ text, tag: id, path, always: wish === "always" });
 }
 
-/* ---- requests of agents ---- */
+/* ---- requests of agents, a stop, and answers that no page follows ---- */
+
+/** When a person stopped every agent, or 0. A record without a signature does not count (stops.js says so on the page). */
+const stoppedAt = ({ kills }) => Math.max(0, ...kills.filter(({ mode, scope, signature }) =>
+  mode === "stop_all" && scope?.kind === "workspace" && signature && signature !== "unsigned").map(({ issuedTs }) => issuedTs));
 
 /**
- * In front the frame counts them. In the back one window of AMC reads the list for all, as long as it lives, and tells the
- * others what it saw, so that the next one goes on from there.
+ * One window of AMC does this for all, as long as it lives. It reads how the noted chats go on. In the back it also reads the
+ * requests and the stop, which the frame does in front, and tells the others what it saw, so that the next one goes on from there.
  */
-function watchRequests(name) {
+function watchNews(name, account) {
   const channel = new BroadcastChannel(name), end = new AbortController(), { signal } = end;
-  let before = null;
+  let before = null, stop = null;
   channel.addEventListener("message", ({ data }) => {
+    if (data.ready) return sayHere(data.ready);
     before = data;
-    tabWaits(data.length);
+    return tabWaits(data.length);
   });
+  const lookAtStop = async (remember) => {
+    const now = await apiGet("/api/v1/runtime/kill-switch").then(({ data }) => stoppedAt(data)).catch(() => null);
+    if (now === null || signal.aborted) return;
+    const fresh = !remember && stop !== null && now > stop;
+    stop = now;
+    if (!fresh || chosen("messages.needs-me") === false || permission() !== "granted" || (await claim([`stop:${now}`])).length === 0) return;
+    await send({ text: "Every agent was stopped.", tag: "amc-stop", path: "./stop-all" }); // also in quiet hours
+  };
   const look = async (remember = false) => {
+    if (!account) return; // without one a chat has no tools, so no request can come
+    void lookAtStop(remember);
     const now = await itemsForMe().catch(() => null);
     if (!now || signal.aborted) return;
     const fresh = remember ? [] : news(before, now, readTold());
@@ -105,13 +150,20 @@ function watchRequests(name) {
     if (fresh.length === 0 || chosen("messages.needs-me") === false || permission() !== "granted") return;
     const mine = await claim(fresh.map(({ id }) => id));
     const items = fresh.filter(({ id }) => mine.includes(id));
-    if (items.length > 0) await send({ text: requestWords(items), tag: "amc-requests", path: "./approvals" });
+    if (items.length > 0) await tell({ text: requestWords(items), tag: "amc-requests", path: "./approvals" }, items.length);
+  };
+  const lookAtChats = async () => {
+    for (const chat of await endedChats()) if (!signal.aborted) await answerReady(chat, channel);
   };
   const run = () => {
     if (!inFront()) void look(true);
     addEventListener("blur", () => void look(true), { signal });
     addEventListener("amc-requests-changed", () => { if (!inFront()) void look(); }, { signal });
-    const clock = setInterval(() => { if (document.hidden) void look(); }, EVERY);
+    const clock = setInterval(() => {
+      if (document.hidden) void look();
+      void lookAtChats().catch(() => undefined); // the next reading comes
+      void tellHeld();
+    }, EVERY);
     signal.addEventListener("abort", () => clearInterval(clock));
   };
   if (navigator.locks) {
@@ -142,8 +194,7 @@ export function startNotices(me) {
   document.addEventListener("visibilitychange", seen);
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", ({ data }) => goTo(data?.notice?.path));
   if (permission() === "granted") void installConsoleWorker();
-  // Without an account a chat has no tools, so no request can come.
-  const watch = () => me.thisComputer ? () => undefined : watchRequests(`amc-news ${withBase("/")} ${me.userId}`);
+  const watch = () => watchNews(`amc-news ${withBase("/")} ${me.userId}`, !me.thisComputer);
   let leave = watch();
   addEventListener("pagehide", () => leave());
   addEventListener("pageshow", ({ persisted }) => { if (persisted) leave = watch(); });
@@ -157,8 +208,8 @@ export function startNotices(me) {
 /** After a press on a notice: this window showed that chat, and may show another one by now. */
 function goTo(path) {
   if (!path) return;
-  const url = new URL(path, location.href), chat = (where) => new URLSearchParams(where.search).get("chat");
-  if (url.origin === location.origin && url.pathname === location.pathname && chat(url) !== chat(location)) location.assign(url);
+  const url = new URL(path, location.href);
+  if (url.origin === location.origin && url.pathname === location.pathname && !shows(url)) location.assign(url);
 }
 
 /* ---- the question of the browser ---- */
