@@ -38,6 +38,10 @@
 .s-keynext { width: 100%; min-height: 60px; margin-top: 18px; padding: 10px 18px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); font-size: 20px; text-align: center; }
 #key-said { min-height: 1.5em; }
 
+.s-quiet { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.s-quiet label { display: inline-flex; gap: 10px; align-items: center; color: var(--ink-2); }
+.s-quiet input { width: auto; font-variant-numeric: tabular-nums; }
+
 .s-none, .s-hidden { margin-top: 26px; color: var(--ink-2); }
 .s-part .y-lines { margin-top: 22px; }
 .s-part .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }

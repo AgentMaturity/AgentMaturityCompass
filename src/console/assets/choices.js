@@ -27,6 +27,8 @@ function readCopy() {
 }
 
 let copy;
+// Another window of AMC changed a choice: read it again when somebody asks.
+globalThis.addEventListener?.("storage", ({ key }) => { if (key === THE_REST || key === null) copy = undefined; });
 export const chosenHere = () => copy ??= Object.freeze(readCopy());
 export const chosen = (id) => chosenHere()[id];
 

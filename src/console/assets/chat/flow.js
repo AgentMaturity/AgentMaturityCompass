@@ -1,6 +1,7 @@
 // What the page knows about its chat, and how an answer comes back. The frame holds the state of the page (api.state), and
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
+import { note, unnote } from "../look/noted.js";
 import { shallAsk } from "../look/notices.js";
 import { grow } from "../look/words.js";
 import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
@@ -184,6 +185,7 @@ export function followOpen(api) {
     poured.again();
     if (following?.waiting) showNote("c-complete", true);
   }
+  if (chat && !writing(chat.task)) unnote(open); // the person sees how it ended
   if (api.state.pending || api.state.stale || !chat || !writing(chat.task) || following?.id === open) return;
   leave();
   following = { id: open, began: Date.now(), ...follow(open, {
@@ -212,6 +214,7 @@ export function followOpen(api) {
       showNote("c-lost", true);
     }
   }, chat.task.revision) };
+  note(api.state.agent, open); // from now on every page of AMC tells how it ended
 }
 
 async function seen(api, chat) {
@@ -259,4 +262,4 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
 
 /** For look/notices.js. The name goes along only when a person gave it: any other one holds words of the chat. */
 const tell = (task, ok) => dispatchEvent(new CustomEvent("amc-answer-ready", { detail: { id: task.taskId, revision: task.revision, ok,
-  needs: Boolean(task.handed), path: `./chat${chatLocation(task.taskId)}`, name: task.named === true ? task.title : "" } }));
+  needs: Boolean(task.handed), path: `./chat${chatLocation(rawId(task.taskId))}`, name: task.named === true ? task.title : "" } }));
