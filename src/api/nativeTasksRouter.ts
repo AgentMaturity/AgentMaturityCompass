@@ -108,6 +108,19 @@ export async function handleNativeTasksRoute(
         shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined) });
       return true;
     }
+    if (pathname === `${prefix}/files` && method === "GET") {
+      assertQuery(params, ["agentId"]);
+      actorFor(context.workspace, native, params.get("agentId"));
+      const { directChatPerson } = await import("../studio/chatDraft.js");
+      if (context.revalidateAuthority?.() === false) return true;
+      if (!directChatPerson(req, native)) { apiError(res, 403, "Sign in on this computer to see the files of this folder.", "CHAT_PRIVATE"); return true; }
+      const { folderFiles } = await import("../studio/chatReads.js");
+      const found = await folderFiles(context.workspace);
+      if (context.revalidateAuthority?.() === false) return true;
+      if (found) apiSuccess(res, found);
+      else apiError(res, 503, "AMC could not read the names of the files. Try again.", "FILES_UNREADABLE");
+      return true;
+    }
     if (pathname === prefix && method === "GET") {
       assertQuery(params, ["agentId", "includeArchived"]);
       const selection = listQuerySchema.parse(Object.fromEntries(params));

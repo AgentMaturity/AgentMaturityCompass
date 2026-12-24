@@ -261,6 +261,7 @@ async function add(_, button, api) {
   menu(api, button, "Add to your message", html`
     ${line("file", "A file", { act: "pick", val: "file", text: "A text, a table or code, up to 16 KB" })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
+    ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message. The AI reads it there" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);
   return undefined;

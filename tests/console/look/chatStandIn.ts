@@ -88,6 +88,9 @@ export class ChatStandIn {
   small = false;
   /** Tools for a folder are ready. */
   folder = false;
+  /** The files of the folder, as `@` finds them. */
+  files: string[] = [];
+  moreFiles = false;
   web: Record<string, { available: boolean; message: string; cost?: string }> = {};
   /** Milliseconds until a chat has started. The real server needs 3 to 15 seconds. */
   startTakes = 20;
@@ -265,6 +268,7 @@ export class ChatStandIn {
       else if (method === "POST" && request.headers["x-amc-native-csrf"] !== "stand-in") refuse(403, "NATIVE_CSRF_REQUIRED");
       else if (path.includes("/connections/")) { const [status, value] = (path.endsWith("/keys") ? answerKeys : answerPlan)(this.keys, body as Json & { action: string }, this.role); give(status, value); }
       else if (path.endsWith("/options")) done(200, this.#options());
+      else if (path.endsWith("/native-tasks/files")) done(200, { files: this.files, more: this.moreFiles });
       else if (!task && method === "GET") done(200, { tasks: this.#list(url.searchParams.get("includeArchived") === "true") });
       else if (method === "POST" && this.role === "VIEWER") give(403, { error: "requires role: OPERATOR|OWNER" });
       else if (!task) await this.#start(body, done, refuse);

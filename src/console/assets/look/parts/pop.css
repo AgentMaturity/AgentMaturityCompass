@@ -54,6 +54,12 @@
   white-space: nowrap;
 }
 
+.c-pop .pop-in > p,
+#c-names > p {
+  padding: 4px 12px;
+  color: var(--ink-2);
+}
+
 .c-tongues {
   width: min(320px, 100vw - 28px);
 }

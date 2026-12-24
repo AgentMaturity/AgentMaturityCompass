@@ -9,6 +9,7 @@ import { clinicOwner } from "./example/facts.js";
 import { acts as answerActs } from "./chat/answers.js";
 import { retryBox } from "./chat/admission.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
+import { atActs, atSign, findFile } from "./chat/atFile.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
@@ -159,7 +160,7 @@ function mount(main, api) {
   grow(box);
   box?.addEventListener("keydown", sendOnEnter);
   box?.addEventListener("keydown", (event) => earlier(event, api));
-  box?.addEventListener("input", () => typed(box, api));
+  box?.addEventListener("input", (event) => typed(box, api, event));
   box?.addEventListener("paste", (event) => {
     const files = [...event.clipboardData.files];
     if (files.length === 0) return;
@@ -209,6 +210,7 @@ function mount(main, api) {
     if (!document.hidden) void checkVisit().then(() => refresh(api)).catch(() => undefined);
   }, { signal });
   document.addEventListener("input", ({ target }) => seek(target, api), { signal });
+  document.addEventListener("keydown", stepThrough, { signal });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
     event.preventDefault();
@@ -216,7 +218,7 @@ function mount(main, api) {
   }, { signal });
 }
 
-function typed(box, api) {
+function typed(box, api, event) {
   const { state, set } = api;
   set({ typed: box.value });
   grow(box);
@@ -225,13 +227,26 @@ function typed(box, api) {
   // What waits for a reload: a question that did not arrive, and what stands in the field.
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
   if (box.value === "/" && !state.ai?.helperId && state.skilled) document.querySelector('[data-act="add"]').click();
+  atSign(event, box, api);
 }
 
-const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('[data-act="take"], [data-act="skill"]')];
+const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('[data-act="take"], [data-act="skill"], [data-act="at-take"]')];
 
-/** The search fields: over the list of chats, over a long list of AIs, and over the skills after a slash. */
-function seek(target, { say }) {
-  if (target.matches("[data-find]")) {
+/** Up and Down go from the search field of a box through the lines below it, and back. */
+function stepThrough(event) {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key], box = step && event.target.closest?.(".pop-in")?.querySelector("[data-seek]");
+  if (!box || event.isComposing) return;
+  const all = [box, ...offeredLines(box).filter((line) => !line.hidden)], at = all.indexOf(event.target);
+  if (at < 0) return;
+  event.preventDefault();
+  all[at + step]?.focus();
+}
+
+/** The search fields: over the list of chats, over a long list of AIs, over the skills after a slash, and over the files after an @. */
+function seek(target, api) {
+  const { say } = api;
+  if (target.dataset.seek === "file") findFile(target, api);
+  else if (target.matches("[data-find]")) {
     const left = find(target.closest(".c-list, .c-listpop"));
     say(left === 1 ? "1 chat" : `${left} chats`);
   } else if (target.matches("[data-seek]")) {
@@ -262,6 +277,7 @@ const acts = {
   ...twoActs,
   ...wayActs,
   ...waitingActs,
+  ...atActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, form, api) {
     const other = form?.dataset?.other === "";
