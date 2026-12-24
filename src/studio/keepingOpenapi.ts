@@ -28,6 +28,8 @@ export function keepingOperations(): Paths {
     { method: "GET", path: "/keeping/times", sessionOnly: true, summary: "How long a law or the organisation wants records to stay here", data: full({ words: floor, checks: floor }), responses: refused },
     { method: "GET", path: "/keeping/locks", sessionOnly: true, summary: "Whether stored words are locked, how old the key is, what a power cut can take, and where the records are", data: locks, responses: refused },
     { method: "POST", path: "/keeping/locks/key", sessionOnly: true, nativeIntent: true, summary: "Make a new key for new words. Older words keep theirs", body: only({}), data: locks, responses: refused },
+    { method: "GET", path: "/keeping/requests", sessionOnly: true, summary: "Signed requests of people for their data, without a name or a fingerprint", responses: refused,
+      data: full({ requests: list(full({ id: text, openedTs: integer, kind: maybe(text), done: flag, next: maybe({ ...text, description: "The command that goes on with it." }) })), simple: { ...integer, description: "Requests without a signed record that still wait." } }) },
     { method: "GET", path: "/keeping/holds", sessionOnly: true, summary: "What must not be deleted here, why and since when", data: holds, responses: refused },
     { method: "POST", path: "/keeping/holds", sessionOnly: true, nativeIntent: true, summary: "Keep everything here, or one of the owner's own chats, from being deleted",
       body: { ...object({ reason: text, chat: { ...text, description: "The number of one chat. Without it the hold counts for everything here." } }, ["reason"]), additionalProperties: false }, data: holds, responses: refused },

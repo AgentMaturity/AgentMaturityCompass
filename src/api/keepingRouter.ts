@@ -6,6 +6,8 @@ import { assertMayEnd, endHold, holdsFor, placeHold } from "../ops/holds/holdDes
 import { locksOf, newWordsKey } from "../ops/locksDesk.js";
 import { RegimeRetentionRefused, retentionFloorOf } from "../ops/retention/regimeRetention.js";
 import { StepRefusal } from "../studio/localOwner.js";
+import { listDsarForCli, summarizeDsarRequests } from "../vault/dsarCli.js";
+import { listSubjectRequests } from "../vault/dsarRequestList.js";
 import { apiSuccess } from "./apiHelpers.js";
 import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
@@ -68,6 +70,11 @@ export async function handleKeepingRoute(pathname: string, method: string, req: 
       still(NOTHING);
       await newWordsKey(workspace);
       apiSuccess(res, locksOf(workspace));
+      return true;
+    }
+    if (at === "GET /api/v1/keeping/requests") {
+      const simple = summarizeDsarRequests(listDsarForCli({ workspace }).requests).pending;
+      apiSuccess(res, { requests: listSubjectRequests(workspace), simple });
       return true;
     }
     if (at === "GET /api/v1/keeping/holds") { apiSuccess(res, holdsFor(workspace, owner)); return true; }

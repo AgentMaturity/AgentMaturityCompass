@@ -16,6 +16,8 @@ AMC can make a copy by itself every day or every week while it runs. It reads ea
 
 The page says whether stored words are locked, how old their key is, what a power cut can take, and where the records are. A button makes a new key for new words.
 
+Requests of people for their data stand on a list with the day they are due and the next command. `amc vault dsar list` shows the signed ones as well.
+
 New routes under `/api/v1/keeping` for the owner who is signed in at this computer. `docs/BACKUPS.md` explains them.
 
 freeze-exception: SH-UI - `amc backup list` List the copies of this workspace on this computer.
