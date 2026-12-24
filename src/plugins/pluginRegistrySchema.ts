@@ -2,6 +2,9 @@ import { z } from "zod";
 import { pluginIdSchema, pluginVersionSchema } from "./pluginIdentifiers.js";
 import { pluginRegistryTypeSchema, pluginRiskCategorySchema } from "./pluginTypes.js";
 
+/** A place writes these and AMC shows them, so they hold nothing else. */
+const fingerprintSchema = z.string().regex(/^[a-f0-9]{64}$/, "must be a SHA-256 in small letters");
+
 export const pluginRegistryConfigSchema = z.object({
   pluginRegistries: z.object({
     version: z.literal(1),
@@ -37,9 +40,9 @@ export const pluginRegistryIndexSchema = z.object({
         .array(
           z.object({
             version: pluginVersionSchema,
-            sha256: z.string().length(64),
+            sha256: fingerprintSchema,
             url: z.string().min(1),
-            publisherFingerprint: z.string().length(64),
+            publisherFingerprint: fingerprintSchema,
             riskCategory: pluginRiskCategorySchema
           })
         )

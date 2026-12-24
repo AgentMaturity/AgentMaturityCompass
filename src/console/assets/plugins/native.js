@@ -14,7 +14,9 @@ import { day, many } from "./facts.js";
  */
 const newer = (a, b) => a.localeCompare(b, "en", { numeric: true }) > 0;
 const open = (s, id) => s.native.requests.find(one => one.addon === id && (one.state === "waiting" || one.state === "ready"));
-const offerOf = (s, { id, version }) => s.offers?.entries.find(one => one.addon === id && newer(one.version, version));
+/** Another place or another maker may use the same short name. That is another add-on, and never an upgrade. */
+const same = (one, have) => one.addon === have.id && one.place === have.place && one.key === have.key;
+const offerOf = (s, have) => s.offers?.entries.find(one => same(one, have) && newer(one.version, have.version));
 
 const DOES = { install: ["Add", "added"], upgrade: ["Upgrade", "upgraded"], remove: ["Remove", "removed"], off: ["Switch off", "switched off"], on: ["Switch on", "switched on"] };
 const stateOf = ({ state, said, needed }) => state === "ready" ? "Enough people said yes. Finish it now." : state === "waiting" ? `${said} of ${many(needed, "person").replace("persons", "people")} said yes.`
@@ -43,12 +45,14 @@ const offer = (one, s) => html`<li class="pane p-card"><h3><span>${one.name}</sp
 
 function offers(s) {
   if (!s.offers) return "";
-  const { entries, unreachable } = s.offers, fresh = entries.filter(one => !s.native.addons.some(have => have.id === one.addon));
+  const { entries, unreachable } = s.offers, fresh = entries.filter(one => !s.native.addons.some(have => have.id === one.addon)),
+    others = entries.filter(one => s.native.addons.some(have => have.id === one.addon && !same(one, have)));
   const better = s.native.addons.filter(one => offerOf(s, one)).length;
   return html`${unreachable.map(name => html`<p role="alert">AMC could not reach this place: ${name}.</p>`)}
     ${better > 0 && html`<p>There is a newer version for ${many(better, "add-on")}. The button is on its card above.</p>`}
+    ${others.map(one => html`<p>${one.place} has an add-on with the short name ${one.addon} too, from another place or another maker than yours. To use that one, remove yours first.</p>`)}
     ${fresh.length > 0 ? html`<h3>What you can add</h3><ul class="p-cards">${fresh.map(one => offer(one, s))}</ul>`
-      : (unreachable.length === 0 || entries.length > 0) && better === 0 && html`<p>There is nothing new.</p>`}`;
+      : (unreachable.length === 0 || entries.length > 0) && better === 0 && others.length === 0 && html`<p>There is nothing new.</p>`}`;
 }
 
 const places = s => group("n-places", `Places that add-ons may come from (${s.native.places.length})`, html`${s.native.places.length > 0 && html`<ul class="t-list">${s.native.places.map(one =>
@@ -93,7 +97,7 @@ const confirmAsk = (s, value) => {
 };
 
 /** These addresses answer with words for a terminal. The page says what a person can do. */
-const REFUSED = [[/not allowlisted/, "Your settings do not allow this maker for this place."], [/risk category not allowed/, "Your settings do not allow an add-on with this much risk from this place."],
+const REFUSED = [[/another place or another maker/, "The add-on that you have comes from another place or another maker. Remove it first, then add this one."], [/not allowlisted/, "Your settings do not allow this maker for this place."], [/risk category not allowed/, "Your settings do not allow an add-on with this much risk from this place."],
   [/not executable|already consumed/, "This cannot be finished now. Not enough people said yes, or the time ran out. Look at the request again."],
   [/signature|sha256|sha mismatch|fingerprint|not admitted|verification failed/, "The signature of this add-on does not fit, so AMC did not take it."],
   [/fetch failed|registry f|timeout|aborted/i, "AMC could not reach this place."], [/not installed/, "This add-on is not here any more."]];
@@ -121,7 +125,7 @@ export const nativeActs = {
       api.toast("One moment. AMC asks the places.", { stay: true });
       const { entries, unreachable } = await search("source=registry");
       quiet();
-      api.draw({ offers: { unreachable, entries: entries.map(one => ({ id: one.id, addon: one.id.slice(`registry:${one.registryId}:`.length), name: one.name, about: one.description, version: one.version, place: one.registryId, risk: one.riskCategory.toLowerCase(), key: one.publisher.fingerprint })) } });
+      api.draw({ offers: { unreachable, entries: entries.map(one => ({ id: one.id, addon: one.pluginId, name: one.name, about: one.description, version: one.version, place: one.registryId, risk: one.riskCategory.toLowerCase(), key: one.publisher.fingerprint })) } });
     },
     "n-packs": async (_, b, api) => {
       const first = await search("source=builtin"), rest = [];

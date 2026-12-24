@@ -259,6 +259,8 @@ In **Connections**, open **Add-ons** (`/console/plugins`) and switch to **Pro**.
 
 In a terminal, step 4 is `amc plugin execute --approval-request <id>`.
 
+AMC offers **Upgrade** only for a newer version from the same place and with the key of the same maker, and it refuses anything else that has the same short name. To use an add-on from another place or maker, remove yours first. When several places have the same short name, `amc marketplace install` asks for the whole id, such as `registry:<place>:<short name>`.
+
 The switch on a card stops an add-on and keeps it. AMC then loads nothing of it, and its code does not run. What runs already keeps the old state until it starts again.
 
 - Off counts at once, with an owner's password, when the add-on brings no rules and no tests. Otherwise it becomes a request like **Remove it**.

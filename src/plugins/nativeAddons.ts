@@ -3,6 +3,7 @@ import { basename, extname } from "node:path";
 import type { z } from "zod";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { makerWords } from "./pluginIdentifiers.js";
 import { listPluginRequests, loadSignedPluginRegistriesConfig, type PendingPluginAction, type PluginRequest } from "./pluginApi.js";
 import { loadInstalledPluginAssets } from "./pluginLoader.js";
 import type { pluginManifestSchema } from "./pluginManifestSchema.js";
@@ -77,10 +78,8 @@ function manifestOf(workspace: string, file: string, key: string, sha256: string
     return ok ? manifest : null;
   } catch { return null; } // a damaged package says nothing about itself
 }
-/** Words of the maker, without signs that nobody can see. */
-const plain = (text: string, most: number): string => text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").trim().slice(0, most);
 const words = (manifest: Manifest | null, id: string): { name: string; about: string } =>
-  manifest === null ? { name: id, about: "" } : { name: plain(manifest.plugin.name, 200) || id, about: plain(manifest.plugin.description, 600) };
+  manifest === null ? { name: id, about: "" } : { name: makerWords(manifest.plugin.name, 200) || id, about: makerWords(manifest.plugin.description, 600) };
 
 /** Requests that are over stay in view for a day, so that a person sees how they ended. */
 const DAY = 86_400_000;
@@ -90,7 +89,7 @@ export function readNativeAddons(workspace: string): NativeAddons {
     const { integrity, statuses } = loadInstalledPluginAssets(workspace), lock = loadInstalledPluginsLock(workspace), { registries } = loadSignedPluginRegistriesConfig(workspace).pluginRegistries;
     const addons = lock.installed.map((one): NativeAddon => {
       const manifest = manifestOf(workspace, pluginInstalledPackagePath(workspace, one.id, one.version), one.publisherFingerprint, one.sha256);
-      return { id: one.id, ...words(manifest, one.id), maker: manifest === null ? "" : plain(manifest.plugin.publisher.org, 200), version: one.version, addedAt: new Date(one.installedTs).toISOString(),
+      return { id: one.id, ...words(manifest, one.id), maker: manifest === null ? "" : makerWords(manifest.plugin.publisher.org, 200), version: one.version, addedAt: new Date(one.installedTs).toISOString(),
         place: registries.find(place => place.pinnedRegistryPubkeyFingerprint === one.registryFingerprint)?.id ?? null, key: one.publisherFingerprint,
         changes: manifest === null ? [] : whatItChanges(manifest.artifacts), off: one.off === true, offNeedsTwo: mayGuard(manifest), works: manifest !== null && statuses.some(status => status.id === one.id && status.loaded) };
     });

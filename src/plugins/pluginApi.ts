@@ -275,6 +275,19 @@ function latestInstalledVersionFor(lock: ReturnType<typeof loadInstalledPluginsL
   return versions.sort((a, b) => a.localeCompare(b)).at(-1) ?? null;
 }
 
+/** Whether an add-on that is here came from this place and this maker. A short name alone says neither. */
+export function comesFromThere(here: { registryFingerprint: string; publisherFingerprint: string }, from: { registryFingerprint: string | null; publisherFingerprint: string | null }): boolean {
+  return here.registryFingerprint === from.registryFingerprint && here.publisherFingerprint === from.publisherFingerprint;
+}
+/** Another version takes the place of the one that is here only when it comes from the same place and the same maker. */
+function refuseAnotherOrigin(lock: ReturnType<typeof loadInstalledPluginsLock>, action: PendingPluginAction["action"], pluginId: string, from: Parameters<typeof comesFromThere>[1]): void {
+  const here = lock.installed.find((row) => row.id === pluginId);
+  if (here === undefined && action === "upgrade") throw new Error(`plugin is not installed: ${pluginId}`);
+  if (here !== undefined && !comesFromThere(here, from)) {
+    throw new Error(`The add-on ${pluginId} that is here comes from another place or another maker. Remove it first, then add this one.`);
+  }
+}
+
 function loadPendingAction(workspace: string, requestId: string): PendingPluginAction {
   const file = pendingActionPath(workspace, requestId);
   if (!pathExists(file)) {
@@ -366,6 +379,7 @@ export async function requestPluginInstall(params: {
   }));
   const requestId = `plreq_${randomUUID().replace(/-/g, "")}`;
   try {
+    refuseAnotherOrigin(loadInstalledPluginsLock(workspace), action, resolved.pluginId, resolved);
     assertDistinctPath(pluginsInstalledDir(workspace), pluginInstalledPackagePath(workspace, resolved.pluginId, resolved.version));
     const intentId = `plugin-${action}-${requestId}`;
     const approval = createApprovalForIntent({
@@ -582,6 +596,7 @@ export function executePluginRequest(params: {
     if (!verified.ok) {
       throw new Error(`pending plugin package publisher not admitted: ${untrustedReasons(verified.report).join("; ")}`);
     }
+    refuseAnotherOrigin(lock, pending.action, pending.pluginId, pending); // the list may have changed since people were asked
     assertDistinctPath(pluginsInstalledDir(params.workspace), pluginInstalledPackagePath(params.workspace, pending.pluginId, pending.version!));
     consumeApproval();
     const installPath = writeInstalledPackage({

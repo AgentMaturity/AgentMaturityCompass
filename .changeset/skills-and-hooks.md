@@ -24,6 +24,8 @@ On the page Skills an owner gets skills from an address at an exact version, or 
 
 Under Pro, the page **Add-ons** also shows the add-ons for AMC itself as cards: maker, version, place, and what each one changes. **Look for new ones** asks your places and names one that does not answer. You press **Upgrade**, **Remove it** or **Ask to add it** instead of typing names, and **Finish it** appears when enough people said yes in Approvals. `GET /api/v1/addons` has them under `native`, and `GET /api/v1/marketplace/search` returns `unreachable`. `amc plugin registry publish --words` writes a name and a description into the list of a place; an older AMC refuses such a list.
 
+AMC upgrades an add-on only from the place and the maker that it came from. `amc marketplace install` and `amc marketplace uninstall` go by the whole id or the short name of an add-on, ask for the whole id when several places have the same short name, and take the version that you give. `GET /api/v1/marketplace/search` returns the short name as `pluginId`, and `GET /api/v1/marketplace/packs/{name}` answers 409 when a short name is not enough.
+
 Each add-on for AMC has a switch, on its card and as `amc plugin off` and `amc plugin on`. An owner stops one at once with the password when it brings no rules and no tests. Otherwise, and for on, it is a request in Approvals. AMC loads nothing of an add-on that is off and does not run its code, and another version of it stays off. New route: `POST /api/v1/addons/native/switch`. An older AMC does not know the switch and would use the add-on again.
 
 freeze-exception: SH-UI - `amc skills accept` Accept several skills at once, only where AMC read every file and found nothing.
