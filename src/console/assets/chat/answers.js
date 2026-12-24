@@ -10,6 +10,7 @@ import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
 import { isAway, isPinned, keep, nextOpen } from "./marks.js";
 import { menu } from "./menus.js";
+import { canUnread } from "./news.js";
 import { canAskBoth } from "./two.js";
 import { saveText } from "./save.js";
 import { archive } from "./send.js";
@@ -140,7 +141,7 @@ function chatMenu(_, button, api) {
   const { task } = api.state.chat, away = !task.trial && !task.archived && awayLine(api.state, task);
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
-    ${!task.trial && !task.archived && pinLine(api.state, task)}${line("save", "Save it as a file", { act: "save-chat" })}${
+    ${!task.trial && !task.archived && pinLine(api.state, task)}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       away}${task.trial || task.terminal ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
         : !task.helperId && html`${!task.archived && out("archive")}${canDelete(api.state) && out("forget")}`}`, "c-right");
 }
@@ -212,7 +213,7 @@ async function afterGone(api, { taskId }, words, closed, stay = false) {
   const { sorted } = api.state;
   api.shut();
   api.set({ archived: false, chats: api.state.chats.filter((one) => one.taskId !== taskId && !one.archived), sorted: { ...sorted, closed: sorted.closed + closed } });
-  if (sorted.marks[taskId]) await keep(api, { [taskId]: { away: null, pinned: null } });
+  if (sorted.marks[taskId]) await keep(api, { [taskId]: { away: null, pinned: null, seen: null } });
   // The person can have closed the box and opened another chat while AMC was at work.
   if (api.state.chat.task?.taskId === taskId) await openChat(api, nextOpen(api.state), "replaceState"); else api.draw({});
   api.toast(words, { stay });

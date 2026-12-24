@@ -18,6 +18,7 @@ import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, listBox, nameOfChat } from "./chat/list.js";
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
+import { newsActs, noteNews, watchOthers } from "./chat/news.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
@@ -176,6 +177,7 @@ function mount(main, api) {
   readRequests(api);
   void suggest(api);
   followOpen(api);
+  noteNews(api);
   twoAgain(state);
   if (!first) return;
   first = false;
@@ -189,6 +191,7 @@ function mount(main, api) {
   const visit = new AbortController();
   const { signal } = visit;
   observe(api, signal);
+  watchOthers(api, signal);
   addEventListener("amc-session-ended", () => {
     visit.abort();
     leave();
@@ -209,7 +212,7 @@ function mount(main, api) {
     else void openChat(api, id, "replaceState").catch(error => problem(api, error));
   }, { signal });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).catch(() => undefined);
+    if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined);
   }, { signal });
   document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); }, { signal });
   document.addEventListener("keydown", (event) => {
@@ -269,6 +272,7 @@ const acts = {
   ...wholeActs,
   ...tidyActs,
   ...saveActs,
+  ...newsActs,
   ...wayActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {
