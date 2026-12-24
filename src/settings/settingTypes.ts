@@ -4,7 +4,7 @@ import { z } from "zod";
 /** The parts of the settings page, in this order. */
 export const SETTING_GROUPS = {
   look: { title: "Look and reading", about: "How AMC looks to you." },
-  account: { title: "Your account", about: "How long you stay signed in, and when AMC locks." },
+  account: { title: "Your account", about: "How long you stay signed in, when AMC locks, and how you are shown." },
   chat: { title: "Chat", about: "How your chats work." },
   ai: { title: "AIs and thinking", about: "Which AI answers, and how hard it thinks." },
   told: { title: "What every AI is told", about: "What AMC tells each AI about you and the answers you like." },
@@ -30,7 +30,7 @@ export type SettingControl =
   | { readonly kind: "choice"; readonly values: Readonly<Record<string, string>>; readonly default: string }
   /** `null` as the default means that AMC or the AI chooses. */
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly default: number | null }
-  | { readonly kind: "text"; readonly longest: number; readonly lines?: true; readonly default: string }
+  | { readonly kind: "text"; readonly longest: number; readonly lines?: true; /** Shown as a name: nothing in it may turn the direction of the words around it. */ readonly name?: true; readonly default: string }
   | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly default: readonly string[] }
   /** One word for each name, for example the keys of an action. */
   | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly default: Readonly<Record<string, string>> };
@@ -86,6 +86,7 @@ export type ControlValue<C extends SettingControl> =
             : C extends { readonly kind: "list" } ? readonly string[] : Readonly<Record<string, string>>;
 
 const NO_CONTROLS = /^[^\p{Cc}\p{Zl}\p{Zp}]*$/u;
+const NO_CONTROLS_NOR_TURNS = /^[^\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]*$/u;
 const NO_CONTROLS_BUT_LINES = /^(?:[^\p{Cc}\p{Zl}\p{Zp}]|\n)*$/u;
 
 /** What the control accepts from a person. */
@@ -98,7 +99,7 @@ export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
       // Steps of 0.1 are not exact in binary, so the distance to the next step counts, not the remainder.
       return z.number().min(min).max(max).refine(value => Math.abs((value - min) / step - Math.round((value - min) / step)) < 1e-6);
     }
-    case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : NO_CONTROLS);
+    case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : control.name ? NO_CONTROLS_NOR_TURNS : NO_CONTROLS);
     case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS)).max(control.most)
       .refine(items => new Set(items).size === items.length);
     case "map": return z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS))

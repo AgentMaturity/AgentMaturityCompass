@@ -1,5 +1,5 @@
 import type { UserRole } from "../auth/roles.js";
-import { ACCOUNT_TIMES_PATHS, isOwnAccountPath, isOwnerPath, SECOND_STEP_PATH, SIGN_IN_RULES_PATH } from "../studio/nativeAdmission.js";
+import { isOwnAccountPath, isOwnerPath, OWNER_FOR_PEOPLE_PATHS, SECOND_STEP_PATH, SIGN_IN_RULES_PATH } from "../studio/nativeAdmission.js";
 
 export type ApiAccessClass = "read" | "analyze" | "verify" | "attest" | "approve" | "operate" | "owner";
 
@@ -176,7 +176,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
   }
 
   // Skills, and bringing things from another program: the answers name folders of this computer and hold the text of its files.
-  if (isOwnerPath(pathname) || pathname === SIGN_IN_RULES_PATH || pathname === `${SECOND_STEP_PATH}/off` || ACCOUNT_TIMES_PATHS.includes(pathname) || matchesPrefix(pathname, "/api/v1/a4/examples")) {
+  if (isOwnerPath(pathname) || pathname === SIGN_IN_RULES_PATH || pathname === `${SECOND_STEP_PATH}/off` || OWNER_FOR_PEOPLE_PATHS.includes(pathname) || matchesPrefix(pathname, "/api/v1/a4/examples")) {
     return { access: "owner", roles: [...OWNER_ROLES] };
   }
   if (/^\/api\/v1\/native-tasks\/[^/]+\/(draft|next)$/.test(pathname)) return { access: "operate", roles: [...OPERATOR_ROLES] };
