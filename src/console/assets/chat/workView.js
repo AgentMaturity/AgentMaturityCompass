@@ -2,7 +2,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { cmd } from "../look/kit.js";
 import { longResult } from "./longResult.js";
-import { byRule, changedFiles, checkWords, closedFile, fileOf, neverRule, outsideList, planLine, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
+import { byRule, changedFiles, checkWords, closedFile, fileOf, neverRule, outputWords, outsideList, planLine, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
 
 /** The way out after a step whose end AMC does not know. The second line files the question, and AMC then prints the last two. */
 const resolving = id => html`${cmd(`amc approvals login --username YOUR_NAME --token-file ~/amc-${id}.session`, null)}
@@ -31,7 +31,7 @@ export function steps(list, finished = false, id = "", task = null) {
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
       ${task?.tools === "workspace" && fileOf(step) && html`<a class="c-act" href="${filesLink(task)}&file=${encodeURIComponent(fileOf(step))}">${ico("file", 18)}Look at this file</a>`}
-      ${step.output && (longResult(step.output) ?? html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${coloured(step.output)}</pre>`)}</details></li>`)}</ol>`;
+      ${step.output && (longResult(step.output) ?? html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${coloured(outputWords(step.output))}</pre>`)}</details></li>`)}</ol>`;
   const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
     ${finished ? html`<details class="c-work"${id && html` id="${id}-all"`}><summary>${summary(list)}</summary>${lines}</details>` : lines}`;

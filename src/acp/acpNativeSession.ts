@@ -88,7 +88,7 @@ export async function prepareAcpNativeSession(options: {
       const toolset = context?.toolset;
       if (!context || !toolset || !options.approval || options.session.tools !== "workspace") throw new Error("Native MCP requires explicit workspace tools and signed approvals.");
       const disabled = disabledNativeMcpSampling(context.session);
-      const started = await mountChosenServers({ servers: reviewed, needs, signal: serverLifetime.signal, start: async ({ config, review }, signal, direct) => {
+      const started = await mountChosenServers({ servers: reviewed, needs, signal: serverLifetime.signal, chat: context.session.sessionId, amcHome: options.credentialsHome, start: async ({ config, review }, signal, direct) => {
         const server = await resolveNativeMcpServer(config.config, { workspace: options.session.workspace,
           ...(options.credentialsHome === undefined ? {} : { credentialsHome: options.credentialsHome }),
           ...(options.credentialsFile === undefined ? {} : { credentialsFile: options.credentialsFile }) });

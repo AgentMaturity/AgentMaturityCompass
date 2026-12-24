@@ -11,6 +11,7 @@ import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 import { compareNativeMcpCatalogPins } from "./nativeMcpCatalogPin.js";
 import { discoverNativeMcpCatalog, nativeMcpFailureDiagnostics } from "./nativeMcpClient.js";
 import { NativeMcpHttpRefused } from "./nativeMcpHttpTransport.js";
+import { forgetNotStarted } from "./mcpNotStarted.js";
 import { reviewedMcpCatalogPin } from "./nativeMcpReviewPin.js";
 
 export interface McpCheck {
@@ -51,6 +52,7 @@ export async function checkMcpServer(workspace: string, entry: ScopedMcpConfig, 
       const parts = (["added", "changed", "removed"] as const).flatMap(kind => difference?.[kind].length ? [`${kind} ${names(difference[kind])}`] : []);
       return { ...about, state: "changed", ms, says: `changed since your yes: ${parts.join(", ") || "what it says about itself"}. Look again: ${look}` };
     }
+    forgetNotStarted(entry.sha256, credentialsHome);
     const tools = catalog.tools.filter(tool => tool.resourceOperation === undefined).length;
     return { ...about, state: "works", tools, ms, says: `works · ${tools} tool${tools === 1 ? "" : "s"} · ${(ms / 1000).toFixed(1)} s` };
   } catch (error) {

@@ -4,6 +4,7 @@ import type { LoadedNativeMcpConfiguration, NativeMcpConfiguration } from "../se
 import { jsonForTerminal, shownServerText } from "./mcpAddReview.js";
 import { compareNativeMcpCatalogPins, createNativeMcpCatalogPin, type NativeMcpCatalogPin } from "./nativeMcpCatalogPin.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
+import { mcpNeedsFrom } from "./mcpNeeds.js";
 import { mcpExecutablePinSchema, type McpExecutablePin, type McpExecutableRefused } from "./mcpExecutablePin.js";
 import type { NativeMcpCatalog, NativeMcpGrant, NativeMcpServer } from "./nativeMcpClient.js";
 
@@ -180,7 +181,8 @@ export function reportMcpMountPin(server: NativeMcpServer): void {
   const review = reviews.get(server);
   if (!review?.configDigest) return;
   const state = pinState(review.pin);
-  if (state === "acknowledged-unpinned") return;
+  // A chat starts its programs with every question. What is pinned stands in amc mcp list, and only an old yes needs a word.
+  if (state === "acknowledged-unpinned" || (mcpNeedsFrom() !== null && state !== "reviewed-before-pinning")) return;
   const next = state === "reviewed-before-pinning" ? " Review again with amc mcp add --force to pin it." : "";
   process.stderr.write(`MCP ${server.id} ${nativeMcpPinLabel(state)}.${next}\n`);
 }

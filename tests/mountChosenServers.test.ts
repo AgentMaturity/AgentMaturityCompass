@@ -1,5 +1,7 @@
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { McpServerNeeded, mountChosenServers } from "../src/mcp/mountChosenServers.js";
 import { MCP_NEEDS_ENV, mcpNeedsFrom, type McpNeeds } from "../src/mcp/mcpNeeds.js";
@@ -16,7 +18,8 @@ const servers = ["notes", "db", "web"].map(server);
 function world(needs: McpNeeds | null, failing: Readonly<Record<string, Error>>) {
   const closed: string[] = [], started: string[] = [], mounts = new Map<string, MountedNativeMcpServer>();
   const outer = new AbortController();
-  const run = () => mountChosenServers({ servers, needs, signal: outer.signal, start: async ({ config }, signal) => {
+  const amcHome = mkdtempSync(join(tmpdir(), "amc-mount-"));
+  const run = () => mountChosenServers({ servers, needs, signal: outer.signal, chat: "chat-1", amcHome, start: async ({ config }, signal) => {
     const { id } = config.config.server; started.push(id);
     await wait(id === "notes" ? 30 : 5, undefined, { signal });
     if (failing[id]) throw failing[id];
@@ -77,11 +80,11 @@ it("tells the person of a run which one is missing, and writes one row for each,
   const servers = [entry(f.server), entry({ ...f.server, id: "broken", args: ["-e", "console.error('Error: no notes here'); process.exit(1)"] } as typeof f.server)];
   vi.spyOn(process, "cwd").mockReturnValue(f.workspace);
   const said: string[] = [], rows: Record<string, unknown>[] = [];
-  const run = () => mountRunServers({ servers, toolset: f.tools, agentId: "default", signal: new AbortController().signal, options: {}, sampling: undefined, progress: () => undefined, error: line => said.push(line) });
+  const run = () => mountRunServers({ servers, toolset: f.tools, agentId: "default", chat: "chat-1", signal: new AbortController().signal, options: { credentialsHome: f.workspace }, sampling: undefined, progress: () => undefined, error: line => said.push(line) });
   vi.stubEnv(MCP_NEEDS_ENV, JSON.stringify({ fixture: "may-fail", broken: "may-fail" }));
   const chosen = await run();
   expect(chosen?.mounted).toHaveLength(1);
-  expect(said).toEqual(["broken did not start. Last words of the program: Error: no notes here. Look closer: amc mcp test broken"]);
+  expect(said).toEqual(["broken did not start. Last words of the program: Error: no notes here. Look closer: /mcp test broken"]);
   chosen!.record(row => rows.push(row));
   expect(rows.filter(row => row.status === "left-out")).toEqual([expect.objectContaining({ serverId: "broken", reason: "did not start" })]);
   expect(JSON.stringify(rows)).not.toContain("no notes here");

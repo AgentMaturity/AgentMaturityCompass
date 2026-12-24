@@ -99,6 +99,18 @@ export function fileOf(step) {
   return /^[/~\\]|^[A-Za-z]:|(?:^|\/)\.\.(?:\/|$)/.test(path) ? "" : path;
 }
 
+/** What a tool program answered: its words without AMC's frame for the AI. Every other output as it is. The terminal has the same in src/mcp/mcpToolWords.ts. */
+export function outputWords(output) {
+  const body = /^\[amc: result of MCP tool (\S+ [0-9a-f]+); [^\n]*\]\n([\s\S]*)\n\[amc: end of result of MCP tool \1[^\n]*\]\s*$/.exec(output)?.[2];
+  if (!body) return output;
+  try {
+    const { content, structuredContent: more } = JSON.parse(body);
+    if (!Array.isArray(content) || content.length === 0 || !content.every(one => one?.type === "text" && typeof one.text === "string")) return output;
+    const words = content.map(one => one.text).join("\n"), twice = [words, JSON.stringify(words)].includes(JSON.stringify(more?.result ?? more));
+    return more === undefined || twice ? words : `${words}\n${JSON.stringify(more, null, 2)}`;
+  } catch { return output; }
+}
+
 export function stepLine(step, task) {
   const { status } = step, program = toolOfProgram(task, step.text.split(" ")[0]), text = program ?? step.text;
   const [name, target] = /^(\S+)\s+(.+)$/.exec(text)?.slice(1) ?? [text];

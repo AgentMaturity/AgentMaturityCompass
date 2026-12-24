@@ -104,6 +104,7 @@ amc chat --no-mcp         # one chat without any of them
 ```
 
 - The servers start side by side. When one fails, the chat goes on without it, and one line says which one, its last words, and `amc mcp test <name>`. With `--must` the chat does not start.
+- A server that did not start stays out of the rest of that chat, so your next question does not wait for it again. When `amc mcp test <name>`, `/mcp test <name>` or **Try it** on the page works, your next question has it. A new chat tries it again by itself.
 - A server whose tools or settings changed since your yes stays out until you look again with `amc mcp review <name>`.
 - A chat keeps the servers that it began with. When you switch one on or off, that counts from the next new chat. Inside the chat of the terminal, `/mcp` does it for this chat too. When a server of an older chat is gone or has a new yes, AMC goes on in a copy, and the first chat stays as it is.
 - The AI sees only the name of a tool at first. It searches for the tool, loads it and calls it. AMC asks you before a call, as the rules of this folder say.
@@ -192,7 +193,7 @@ The Connections page has a list of all saved servers under **Tool programs**, fo
 - Every step sends the fingerprint of the settings that you saw. When they changed meanwhile, nothing happens and AMC asks you to open the server again.
 - AMC writes a signed row with your name, the server and the step before it does one. Switching off works without that row when the vault is locked, because it only takes something away.
 
-`amc mcp remove <name>` does the same in the terminal.
+`amc mcp remove <name> --scope user` or `--scope project` does the same in the terminal. A server that was saved for you can still stand on the list of another folder. A new `amc chat` there says that it is gone, until you type `amc mcp off <name>` in that folder.
 
 The addresses behind the page are `POST /api/v1/mcp/servers/<scope>:<name>/try`, `/switch` and `/remove`.
 

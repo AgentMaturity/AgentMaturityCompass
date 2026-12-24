@@ -85,7 +85,7 @@ export const theirNames = ({ names, out = [] }) => {
 };
 /** What the line under the field says when one is missing. */
 export const missing = ({ out, why }) => why || (out.length > 0
-  ? `${inWords(out.map(nameOfServer))} did not start, so this chat works without ${out.length === 1 ? "it" : "them"}.` : "");
+  ? `${inWords(out.map(nameOfServer))} did not start, so this chat works without ${out.length === 1 ? "it" : "them"}. Try ${out.length === 1 ? "it" : "them"} under Connections, Tool programs.` : "");
 
 /** In "What may it use": the programs with a way to their switches. */
 export const programsLine = ({ mcp, served, task }) => (mcp.names.length > 0 || !task && served?.length > 0) && line("connections", "Tool programs", {

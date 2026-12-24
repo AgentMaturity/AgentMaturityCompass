@@ -46,6 +46,7 @@ export function registerMcpScopeCommands(mcp: Command): void {
         const scope = scopeOf(opts.scope), { path, tools, keys, signedOut, recorded } = await removeMcp(process.cwd(), scope, id, opts.credentialsHome);
         if (opts.json) { console.log(JSON.stringify({ ok: true, id, scope, path, tools, keys, signedOut, recorded }, null, 2)); return; }
         console.log(`Removed ${path}.${tools > 0 ? ` ${tools} tool${tools === 1 ? "" : "s"} left the signed list of this folder.` : ""}${signedOut ? " You are signed out of it on this computer." : ""}`);
+        if (scope === "user") console.log(`It is gone in your other folders too. A folder where it was on says so at its next chat, until you type there: amc mcp off ${id}`);
         if (keys.length > 0) console.log(`Its saved keys are still there, because something else may use them: ${keys.join(", ")}.`);
         if (!recorded) console.error("AMC could not write that into its record (is the vault unlocked? amc vault unlock).");
       } catch (error) { fail(error, opts.json === true); }

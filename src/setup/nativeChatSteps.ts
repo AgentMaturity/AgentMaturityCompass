@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import { mcpToolWords } from "../mcp/mcpToolWords.js";
+import { mcpResultWords, mcpToolWords } from "../mcp/mcpToolWords.js";
 import { readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
@@ -82,8 +82,9 @@ const meta = (event: EvidenceEvent): Record<string, unknown> => {
 
 /** The lines of a result for a person. A change shows only the change; of a new file, its words. */
 function linesOf(tool: string, text: string, call: Record<string, unknown>): string[] {
-  let body = text;
-  try { const parsed: unknown = JSON.parse(text); body = typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2); } catch { /* plain text */ }
+  const words = mcpResultWords(text);
+  let body = words ?? text;
+  if (words === null) try { const parsed: unknown = JSON.parse(text); body = typeof parsed === "string" ? parsed : JSON.stringify(parsed, null, 2); } catch { /* plain text */ }
   if (CHANGES.has(tool)) {
     const change = body.search(/^--- a\//m);
     if (change >= 0) body = tool === "apply_patch" ? body.slice(change) : body.slice(change).replace(/^--- a\/.*\n\+\+\+ b\/.*\n/, "");

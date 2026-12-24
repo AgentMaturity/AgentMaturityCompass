@@ -649,7 +649,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         if (shadow !== undefined) toolSeam = shadow.guardTools(toolMode, workspaceToolset, toolSeam, gate); // HP-42: before any dispatch
         if (mcpServers.length && workspaceToolset !== null) {
           const { mountRunServers } = await import("./mcp/mountRunServers.js");
-          chosenMcp = await mountRunServers({ servers: mcpServers, toolset: workspaceToolset, agentId, options: opts, signal: mcpAbort.signal, sampling: mcpSampling, progress, error: io.error });
+          chosenMcp = await mountRunServers({ servers: mcpServers, toolset: workspaceToolset, agentId, chat: turnSessionId, options: opts, signal: mcpAbort.signal, sampling: mcpSampling, progress, error: io.error });
           if (chosenMcp === null) { io.fail(); return; }
           mcpStatus.push(...chosenMcp.mounted.map(({ mount }) => bindNativeMcpResourceStatus(mount, workspaceToolset!.registry, agentId)));
         }
