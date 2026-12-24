@@ -3,6 +3,7 @@ import type { Browser } from "@playwright/test";
 import { pairsOf, rowsOf } from "../../../src/console/assets/changes/lines.js";
 import { behind, changesView, linesView } from "../../../src/console/assets/changes/view.js";
 import { changedFiles, summary } from "../../../src/console/assets/chat/workFacts.js";
+import { recordMenu } from "../../../src/console/assets/chat/record.js";
 import { steps, whatChanged } from "../../../src/console/assets/chat/workView.js";
 import { BUSY_MAC, pageIsThere, startBrowser, withLook } from "./standIn.js";
 
@@ -56,6 +57,10 @@ test("the chat links to the changes of an answer that changed a file, and to no 
   const task = { taskId: "b".repeat(64), agentId: "clinic", tools: "workspace" };
   expect(String(whatChanged({ n: 2, steps: [step("fs.write a.txt")] }, task))).toContain(`href="./changes?agent=clinic&amp;chat=${"b".repeat(64)}&amp;answer=2"`);
   expect(whatChanged({ n: 2, steps: [step("fs.write a.txt")] }, { ...task, tools: "none" })).toBe(false);
+  const inMenu = (steps: object[], over = {}) => String(recordMenu({ task: { ...task, state: "idle", history: {}, ...over }, turns: [{ n: 1, steps }], archived: false, can: { scope: {} } }));
+  expect(inMenu([step("fs.write a.txt")])).toContain(`href="./changes?agent=clinic&amp;chat=${"b".repeat(64)}"`);
+  expect(inMenu([step("fs.read a.txt")])).not.toContain("What changed");
+  expect(inMenu([step("fs.write a.txt")], { tools: "none" })).not.toContain("What changed");
   for (const nothing of [step("fs.read a.txt"), step("apply_patch", "failed", "[amc] approval denied: no"), step("fs.write a", "completed", "SIMULATE fs.write")]) expect(changedFiles([nothing])).toBe(false);
   expect(changedFiles([step("apply_patch", "failed", "apply_patch stopped at section 2 of 3: x")])).toBe(true);
   expect(summary([step("apply_patch"), step("fs.edit a.txt")])).toBe("2 steps · 2 changes");

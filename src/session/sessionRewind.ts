@@ -131,15 +131,18 @@ function assertNoLiveWriter(events: readonly EvidenceEvent[]): void {
   }
 }
 
-/** Whether the signed tools policy (verified now) would refuse this tool writing this path. */
-function deniedByPolicy(workspace: string, tool: string, full: string): boolean {
+/** Whether the signed tools policy (verified once, now) refuses this tool this path. */
+export function pathsDeniedByPolicy(workspace: string): (tool: string, full: string) => boolean {
+  let tools: NonNullable<ReturnType<typeof loadVerifiedToolsConfigSnapshot>["config"]>["tools"]["allowedTools"] = [];
   try {
     const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
-    if (!snapshot.signatureValid || !snapshot.config) return true;
-    const entry = snapshot.config.tools.allowedTools.find((candidate) => candidate.name === tool);
+    if (snapshot.signatureValid && snapshot.config) tools = snapshot.config.tools.allowedTools;
+  } catch { /* no list that verifies: every path is denied */ }
+  return (tool, full) => {
+    const entry = tools.find((candidate) => candidate.name === tool);
     if (entry === undefined) return true;
-    return !pathAllowedByPatterns(workspace, full, entry.allow?.paths ?? [], entry.deny?.paths ?? []).ok;
-  } catch { return true; }
+    try { return !pathAllowedByPatterns(workspace, full, entry.allow?.paths ?? [], entry.deny?.paths ?? []).ok; } catch { return true; }
+  };
 }
 
 /** Paths named in .amc/hooks.json commands, workspace-relative; empty when there is none or it does not parse. */
@@ -180,7 +183,7 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
   // Only another session's rows from after this session's first change matter; older ones are not read at all.
   const since = Math.min(...firstTs.values());
   const others = changesIn(workspace, events.filter((row) => row.session_id !== sessionId && row.ts >= since));
-  const hooks = hookScripts(workspace);
+  const hooks = hookScripts(workspace), denied = pathsDeniedByPolicy(workspace);
   const files: RewindFile[] = [], conflicts: RewindConflict[] = [];
   for (const [path, first] of firstTs) {
     const mine = changes.filter((change) => change.path === path);
@@ -203,7 +206,7 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
     }
     let full: string;
     try { full = insideWorkspaceNoLinks(workspace, path).full; } catch { conflict("symlink-or-protected"); continue; }
-    if (deniedByPolicy(workspace, last.tool, full)) { conflict("symlink-or-protected"); continue; }
+    if (denied(last.tool, full)) { conflict("symlink-or-protected"); continue; }
     if (others.some((change) => change.path === path && change.row.ts >= first)) { conflict("other-session"); continue; }
     const now = digestOrUnknown(full);
     const already = now === head.beforeSha256;

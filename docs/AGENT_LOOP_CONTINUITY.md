@@ -261,7 +261,7 @@ For each file AMC shows how many lines came and went, and the lines themselves w
 
 - The text before a change is the copy that AMC kept. The text after it is the kept copy of a later step, or the file as it is now if it still holds what the chat wrote. When neither is there, AMC shows the single changes of the AI one after the other and says so. When AMC kept no copy, it says why.
 - The list holds the changes of AMC's own file tools. What a command, a job, another agent or an outside tool changed is not in it. AMC counts those steps below the list. `/diff git` and `--git` show all open changes of a Git folder, whoever made them, and new files that Git does not ignore.
-- Keys are hidden in the text. Files that usually hold keys, such as `.env`, are shown by name only.
+- Keys are hidden in the text. Files that usually hold keys, such as `.env`, are shown by name only. In the Git list on the page this also counts for each file that the signed rules of the folder close to `fs.read`.
 - The terminal shows up to 400 lines for each file, the page up to 5,000. A longer file is shown by name only. Open the file to see it.
 - Git runs inside the fence: without network, without writing, without hooks and without its file monitor. On a computer without a fence AMC does not start Git, and the changes of the chat are shown all the same.
 - `amc session changes` is refused in agent mode, because it shows the earlier text of files.

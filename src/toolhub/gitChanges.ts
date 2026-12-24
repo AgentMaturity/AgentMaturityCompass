@@ -61,8 +61,8 @@ function newFile(workspace: string, path: string, lines: number): ChangedFile {
   } catch { return { ...base, ...without("AMC cannot open this one. It is a link, or no ordinary file.") }; }
 }
 
-/** `backend` is for tests. */
-export async function openGitChanges(folder: string, wanted: { readonly path?: string | undefined; readonly lines?: number | undefined; readonly backend?: SandboxBackend } = {}): Promise<GitChanges> {
+/** `closed` names further files whose text stays out of the list. `backend` is for tests. */
+export async function openGitChanges(folder: string, wanted: { readonly path?: string | undefined; readonly lines?: number | undefined; readonly closed?: (path: string) => boolean; readonly backend?: SandboxBackend } = {}): Promise<GitChanges> {
   const workspace = realpathSync(folder), lines = wanted.lines ?? 400;
   const git = (...args: readonly string[]) => runGit(workspace, args, wanted.backend === undefined ? {} : { backend: wanted.backend });
   const head = await git("rev-parse", "--is-inside-work-tree");
@@ -78,14 +78,15 @@ export async function openGitChanges(folder: string, wanted: { readonly path?: s
   const all = await git(...DIFF, base, ...only);
   const blocks = all.text.split("\ndiff --git "), whole = !all.cut && blocks.length === listed(list.text).length;
   const order = listed(list.text).map((file) => file.path);
-  const files: ChangedFile[] = [];
+  const files: ChangedFile[] = [], closed = wanted.closed ?? (() => false), CLOSED_HERE = without("The rules of this folder close this file.");
   for (const [at, file] of known.entries()) {
     const about = { path: file.path, kind: file.kind, answers: [] } as const;
     if (isClosedPath(file.path)) { files.push({ ...about, ...CLOSED_FILE }); continue; }
+    if (closed(file.path)) { files.push({ ...about, ...CLOSED_HERE }); continue; }
     if (!whole && at >= MAX_SINGLE) { files.push({ ...about, ...without("Too many files changed to show the lines of each."), added: file.added, removed: file.removed }); continue; }
     const one = whole ? { text: blocks[order.indexOf(file.path)]!, cut: false } : await git(...DIFF, base, "--", file.path);
     files.push({ ...about, ...linesOf(one.text, file, one.cut, lines) });
   }
   const fresh = added.text.split("\0").slice(0, -1).filter((path) => ours(path) && !names.has(path));
-  return { files: [...files, ...fresh.map((path) => newFile(workspace, path, lines))], more: list.cut || added.cut };
+  return { files: [...files, ...fresh.map((path): ChangedFile => closed(path) && !isClosedPath(path) ? { path, kind: "new", answers: [], ...CLOSED_HERE } : newFile(workspace, path, lines))], more: list.cut || added.cut };
 }

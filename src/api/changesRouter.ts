@@ -1,13 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { join } from "node:path";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
+import { pathsDeniedByPolicy } from "../session/sessionRewind.js";
 import { ChangesRefused } from "../session/sessionRewindChanges.js";
 import { directChatPerson, personalChat } from "../studio/chatDraft.js";
 import { chatChanges, forPage } from "../studio/chatChanges.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
 import type { NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
-import { GitRefused, NO_GIT } from "../toolhub/fencedGit.js";
+import { GitRefused, SHOWN_ANYWAY } from "../toolhub/fencedGit.js";
 import { openGitChanges } from "../toolhub/gitChanges.js";
 import { apiSuccess } from "./apiHelpers.js";
 import { answerRefusal, type OwnerRouteContext } from "./ownerRoute.js";
@@ -21,7 +23,6 @@ const asked = z.strictObject({
   answer: z.string().regex(/^[1-9][0-9]{0,5}$/).transform(Number).optional(),
   agentId: z.string().max(128).regex(/^[a-z0-9][a-z0-9_-]*$/).optional()
 });
-const NOT_GIT = "This folder is not a Git folder, or Git is not installed. Press Whole chat to see what this chat changed.";
 const STATUS = { UNKNOWN: 404, ANSWER_UNKNOWN: 404, UNREADABLE: 409, CHANGED: 409 } as const;
 
 function question(req: IncomingMessage): z.infer<typeof asked> {
@@ -49,7 +50,9 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/changes/git" && method === "GET") {
       const which = question(req), chat = chatOf(req, context, which);
       if (chat.tools !== "workspace" || which.answer !== undefined) throw new StepRefusal(409, "CHAT_NO_FOLDER", "This chat does not work in the folder.");
-      const open = await openGitChanges(context.workspace, { lines: 5_000 }).catch((error: unknown) => { throw new StepRefusal(409, "CHANGES_NO_GIT", error instanceof GitRefused ? (error.message === NO_GIT ? NOT_GIT : error.message) : "AMC could not read the Git folder."); });
+      // The Git folder holds more than this chat: a file that the signed rules close to the AI keeps its text here too.
+      const denied = pathsDeniedByPolicy(context.workspace), closed = (path: string): boolean => denied("fs.read", join(context.workspace, path));
+      const open = await openGitChanges(context.workspace, { lines: 5_000, closed }).catch((error: unknown) => { throw new StepRefusal(409, "CHANGES_NO_GIT", error instanceof GitRefused ? error.message.replace(SHOWN_ANYWAY, "Press Whole chat to see what this chat changed.") : "AMC could not read the Git folder."); });
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, { files: forPage(open.files), more: open.more });
       return true;
     }

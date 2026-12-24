@@ -10,8 +10,10 @@ import { SandboxRunner } from "../sandbox/sandboxRunner.js";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 import { seatbeltNativeShell } from "../sandbox/seatbeltNativeShell.js";
 
-export const NO_FENCE = "AMC looks at Git only inside its fence, and there is none on this computer. The changes of this chat are shown all the same.";
-export const NO_GIT = "This folder is not a Git folder, or Git is not installed. The changes of this chat are shown all the same.";
+/** The end of both sentences, for the terminal. The page Changes shows one list at a time and has its own end. */
+export const SHOWN_ANYWAY = "The changes of this chat are shown all the same.";
+export const NO_FENCE = `AMC looks at Git only inside its fence, and there is none on this computer. ${SHOWN_ANYWAY}`;
+export const NO_GIT = `This folder is not a Git folder, or Git is not installed. ${SHOWN_ANYWAY}`;
 const SAFE = ["--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 const GIT_TIMEOUT_MS = 30_000;
 

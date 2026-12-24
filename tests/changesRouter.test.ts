@@ -6,9 +6,13 @@ import { handleChangesRoute } from "../src/api/changesRouter.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { isNativeStudioPath, isOwnerPath } from "../src/studio/nativeAdmission.js";
 import { chatChanges, forPage, TOO_LONG } from "../src/studio/chatChanges.js";
+import { bwrapBackend } from "../src/sandbox/bwrapBackend.js";
+import { seatbeltNativeShell } from "../src/sandbox/seatbeltNativeShell.js";
+import { changesOperations } from "../src/studio/changesOpenapi.js";
 import { NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
 import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
+import { turnsOf } from "../src/console/assets/chat/turns.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { publicTaskHttpFixture, type PublicTaskFixture } from "./helpers/publicTaskHttpFixture.js";
 
@@ -16,7 +20,10 @@ import { publicTaskHttpFixture, type PublicTaskFixture } from "./helpers/publicT
  * What the page "Changes" gets, on a real Studio: a chat of an operator, who is no owner, in which the made-up AI writes two
  * files after a yes. Who may read it, what the answer holds, and which words a refusal has.
  */
+const FENCE = (process.platform === "darwin" ? seatbeltNativeShell() : bwrapBackend()).available().ok;
 let f: PublicTaskFixture, chat = "";
+/** What AMC said to each yes of the two owners. */
+const said: number[][] = [];
 const answers = new Set<string>();
 const read = (query: string, options: Parameters<PublicTaskFixture["request"]>[1] = {}) => f.request(`/api/v1/changes?${query}`, { identity: "other", ...options });
 
@@ -26,8 +33,11 @@ async function finished(id: string): Promise<{ revision: number }> {
     for (const { approvalRequestId } of task.approvals ?? []) {
       if (answers.has(approvalRequestId)) continue;
       answers.add(approvalRequestId);
+      const statuses: number[] = [];
+      said.push(statuses);
       for (const identity of ["ada", "grace"]) {
-        await f.request(`/approvals/${approvalRequestId}/approve?agentId=default`, { identity, body: { decision: "APPROVE_EXECUTE", reason: "fixture" } });
+        const { status } = await f.request(`/approvals/${approvalRequestId}/approve?agentId=default`, { identity, body: { decision: "APPROVE_EXECUTE", reason: "fixture" } });
+        statuses.push(status);
       }
     }
     if (["idle", "failed", "closed"].includes(task.state) && !task.pendingTurn) return task;
@@ -60,10 +70,19 @@ test("the person of the chat reads the files of one answer and of the whole chat
     files: [{ path: "workspace/output/a.txt", kind: "new", added: 2, removed: 0, text: "@@ -0,0 +1,2 @@\n+one\n+<script>x</script>", answers: [1] }],
     facts: [{ answer: 1, provider: "stub", checks: null, at: expect.any(Number) }] });
   expect(one.body.data.files[0].yes.map((yes: { name: string }) => yes.name)).toEqual(["fixture-ada"]);
+  expect(said[0], "one yes was enough, so AMC took no second one").toEqual([200, 409]);
   expect(JSON.stringify(one.body)).not.toContain("calls");
   const whole = await read(`chat=${chat}`);
   expect(whole.body.data.files.map((file: { path: string; answers: number[] }) => [file.path, file.answers])).toEqual([["workspace/output/a.txt", [1]], ["workspace/output/b.txt", [2]]]);
   expect(f.observations.at(-1)).toMatchObject({ cacheControl: "no-store" });
+}, 120_000);
+
+test("the number of an answer is the one that the page gives to its question", async () => {
+  const { task, events } = (await f.request(f.taskPath(chat) + "&cursor=0", { identity: "other" })).body.data;
+  const turns = turnsOf(events, task);
+  expect(turns.map(({ n }: { n: number }) => n)).toEqual([1, 2]);
+  expect(turns[1].you).toContain("b.txt");
+  expect((await read(`chat=${chat}&answer=${turns[1].n}`)).body.data.files.map(({ path }: { path: string }) => path)).toEqual(["workspace/output/b.txt"]);
 }, 120_000);
 
 test("nobody else reads it: another person, a program, or somebody at another computer", async () => {
@@ -94,11 +113,17 @@ test("all open changes of the Git folder, or a sentence why there are none", asy
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd: f.workspace });
   const none = await f.request(`/api/v1/changes/git?chat=${chat}`, { identity: "other" });
   expect(none).toMatchObject({ status: 409, body: { code: "CHANGES_NO_GIT", error: "This folder is not a Git folder, or Git is not installed. Press Whole chat to see what this chat changed." } });
-  git("init", "-q", "."); writeFileSync(join(f.workspace, ".gitignore"), "*\n!workspace\n!workspace/**\n");
+  git("init", "-q", "."); writeFileSync(join(f.workspace, ".gitignore"), "*\n!workspace\n!workspace/**\n!plan.txt\n");
   writeFileSync(join(f.workspace, "workspace", "mine.txt"), "by the person\n");
+  writeFileSync(join(f.workspace, "plan.txt"), "not for this chat\n"); // the signed rules let an AI read in workspace/ alone
   const open = await f.request(`/api/v1/changes/git?chat=${chat}`, { identity: "other" });
-  if (open.status === 409) { expect(open.body.error).toContain("AMC looks at Git only inside its fence"); return; }
-  expect(open.body.data.files.map((file: { path: string }) => file.path)).toEqual(expect.arrayContaining(["workspace/mine.txt", "workspace/output/a.txt"]));
+  if (!FENCE) { expect(open).toMatchObject({ status: 409, body: { error: "AMC looks at Git only inside its fence, and there is none on this computer. Press Whole chat to see what this chat changed." } }); return; }
+  expect(open.status, JSON.stringify(open.body)).toBe(200);
+  const file = (path: string) => open.body.data.files.find((one: { path: string }) => one.path === path);
+  expect(file("workspace/mine.txt")).toMatchObject({ kind: "new", text: "@@ -0,0 +1 @@\n+by the person" });
+  expect(file("workspace/output/a.txt")).toMatchObject({ kind: "new", added: 2 });
+  expect(file("plan.txt")).toMatchObject({ kind: "new", text: null, why: "The rules of this folder close this file." });
+  expect(JSON.stringify(open.body)).not.toContain("not for this chat");
 }, 120_000);
 
 // The server above is the built program. These run the source, for what a big or a broken chat gives.
@@ -115,12 +140,31 @@ test("the same answers from the source, and the checked record behind them", asy
   expect(chatChanges(f.workspace, task, 2)).toMatchObject({ answer: 2, files: [{ path: "workspace/output/b.txt", answers: [2] }], facts: [{ answer: 2, provider: "stub" }] });
   expect(chatChanges(f.workspace, { ...task, sessionId: null, pendingTurn: true })).toEqual({ answer: null, files: [], otherSteps: 0, facts: [], working: true, head: null });
   expect(() => chatChanges(f.workspace, { ...task, sessionId: "gone" })).toThrow("AMC has no chat with this number in this folder.");
-  const said: { status?: number; body?: string } = {};
-  const res = { setHeader: () => undefined, end: (body: string) => { said.body = body; }, writeHead: (status: number) => { said.status = status; }, set statusCode(status: number) { said.status = status; } };
-  const ask = (url: string) => handleChangesRoute(url.split("?")[0]!, "GET", { url, headers: {}, socket: {} } as never, res as never, { workspace: f.workspace });
-  expect(await ask(`/api/v1/changes?chat=${chat}`)).toBe(true);
-  expect(said).toMatchObject({ status: 403, body: expect.stringContaining("Open AMC on the computer where it runs.") });
-  expect(await ask(`/api/v1/changes/git?chat=${chat}`)).toBe(true);
-  expect(await ask("/api/v1/changes/other")).toBe(false);
+  expect(changesOperations()).toHaveProperty(["/api/v1/changes/git", "get"]);
   expect(readFileSync(join(f.workspace, "workspace", "output", "a.txt"), "utf8")).toBe("one\n<script>x</script>\n");
+}, 120_000);
+
+test("the route itself, for the person of the chat and for others", async () => {
+  const task = new NativeTaskDescriptors(f.workspace).read(chat)!, userId = task.principalId.replace("session:LOCAL_USER:", "");
+  const auth = { userId, username: "x", nativeCsrfToken: "x", sessionAuthSource: "LOCAL_USER", roles: new Set(["OPERATOR"]) };
+  const native = (over = {}) => ({ principalId: task.principalId, demo: false, admissionActor: {}, currentAuth: () => ({ ...auth, ...over }) });
+  const ask = async (url: string, nativeTasks: unknown = native(), path = "/api/v1/changes") => {
+    const got = { status: 200, body: "" };
+    const res = { setHeader: () => undefined, writeHead: (status: number) => { got.status = status; return res; }, end: (body: string) => { got.body = body; }, set statusCode(status: number) { got.status = status; } };
+    const req = { url: `${path}?${url}`, method: "GET", headers: { host: "127.0.0.1:1" }, socket: { remoteAddress: "127.0.0.1", localAddress: "127.0.0.1", localPort: 1 } };
+    const mine = await handleChangesRoute(path, "GET", req as never, res as never, { workspace: f.workspace, nativeTasks: nativeTasks as never });
+    return { mine, status: got.status, body: got.body === "" ? null : JSON.parse(got.body) as { code?: string; error?: string; data?: { files: { path: string }[] } } };
+  };
+  expect((await ask(`chat=${chat}&answer=2`)).body?.data?.files.map(({ path }) => path)).toEqual(["workspace/output/b.txt"]);
+  expect(await ask(`chat=${chat}&answer=7`)).toMatchObject({ status: 404, body: { code: "CHANGES_ANSWER_UNKNOWN" } });
+  expect(await ask(`chat=${"0".repeat(64)}`)).toMatchObject({ status: 404, body: { code: "CHAT_UNKNOWN" } });
+  expect(await ask("chat=x")).toMatchObject({ status: 400 });
+  expect(await ask(`chat=${chat}`, undefined)).toMatchObject({ status: 200 });
+  expect(await ask(`chat=${chat}`, null)).toMatchObject({ status: 403, body: { error: "Open AMC on the computer where it runs." } });
+  expect(await ask(`chat=${chat}`, native({ sessionAuthSource: "WORKSPACE_ROUTER" }))).toMatchObject({ status: 403 });
+  expect(await ask(`chat=${chat}&answer=1`, native(), "/api/v1/changes/git")).toMatchObject({ status: 409, body: { code: "CHAT_NO_FOLDER" } });
+  const git = await ask(`chat=${chat}`, native(), "/api/v1/changes/git");
+  expect(git.status).toBe(FENCE ? 200 : 409);
+  if (FENCE) expect(git.body?.data?.files.find(({ path }) => path === "plan.txt")).toMatchObject({ text: null, why: "The rules of this folder close this file." });
+  expect((await ask(`chat=${chat}`, native(), "/api/v1/changes/other")).mine).toBe(false);
 }, 120_000);

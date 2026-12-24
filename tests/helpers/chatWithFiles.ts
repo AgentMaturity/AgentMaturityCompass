@@ -21,10 +21,11 @@ export interface FilesFolder {
   readonly workspace: string;
   /** The folder in which the file tools may write, as a path and as the tools name it. */
   readonly out: (name: string) => string;
-  /** One chat; each step is one question whose answer is this one call. Gives back the number of the chat. */
-  readonly chat: (steps: readonly (readonly [tool: string, args: Record<string, unknown>])[]) => Promise<string>;
+  /** One chat; each step is one question whose answer is this one call. Gives back the number of the chat. `from`: it begins with the words of this chat. */
+  readonly chat: (steps: readonly (readonly [tool: string, args: Record<string, unknown>])[], from?: string) => Promise<string>;
   readonly close: () => void;
 }
+const claimant = () => ({ pid: process.pid, hostId: "files-host", bootId: "files-boot", startedAt: Date.now() });
 export const inOut = (name: string): string => `workspace/output/${name}`;
 
 export function filesFolder(): FilesFolder {
@@ -48,7 +49,7 @@ export function filesFolder(): FilesFolder {
     }, 50);
   };
   return { workspace, out: (name) => join(workspace, "workspace", "output", name),
-    async chat(steps) {
+    async chat(steps, from) {
       let writer: ComposedToolSession | undefined;
       const sessionId = `files-${Date.now()}-${Math.random().toString(16).slice(2)}`;
       const toolset = agentToolset({ workspace, agentId: "default", get sessionId() { return writer?.sessionId ?? sessionId; },
@@ -60,9 +61,9 @@ export function filesFolder(): FilesFolder {
             route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } }, routes: [stubProviderRoute()], transport: stubProviderTransport(),
             tools: toolset.seam, bindToolSession: (selected) => { writer = selected; }, credentials: { homeDir: credentials, env: {}, watch: false, projectDir: null },
             approvalMode: "default", approvalGate: { actionClass: "WRITE_HIGH", riskTier: "high", gatesClasses: approvalModeGatedClasses("default")!, onRaised: sayYes as never },
-            ...(index > 0 ? { resume: { claimant: { pid: process.pid, hostId: "files-host", bootId: "files-boot", startedAt: Date.now() } } } : {}), keepOpen: index < steps.length - 1 });
+            ...(index > 0 ? { resume: { claimant: claimant() } } : from === undefined ? {} : { forkFrom: { parentSessionId: from, claimant: claimant() } }), keepOpen: index < steps.length - 1 });
         }
-        return sessionId;
+        return writer?.sessionId ?? sessionId; // a copy has a number of its own
       } finally { toolset.close(); }
     },
     close() {
