@@ -66,10 +66,12 @@ function box(s, q, qs) {
 }
 
 const summary = (s, qs) => html`<dl class="m-rows">${qs.map(q => html`<dt>${q.short}</dt><dd dir="auto">${s.answers[q.id] || "Not known yet"}</dd>`)}</dl>`;
+/** The papers show every answer. The whole text of a long one is one press away, so the next step stays in sight. */
 function finish(s, qs) {
-  return html`<div class="pane m-ask">${summary(s, qs)}
+  return html`<div class="pane m-ask">${s.filling && s.mayChange ? html`<p>Nothing runs yet. AMC writes the plan from these answers.</p>` : summary(s, qs)}
     <div class="actions">${s.filling ? html`${s.back && btn("Back", { act: "turn", val: "back", quiet: true })}${btn("Save these answers", { act: "write", go: true })}`
       : btn("Back to the plan", { to: s.plan, go: true })}</div>
+    ${s.filling && s.mayChange && html`<details class="m-fold" id="part-all"><summary>Read the answers in full</summary><div>${summary(s, qs)}</div></details>`}
     ${s.mayChange && btn("More answers (optional)", { to: s.plan + "&card=conversation", quiet: true })}</div>`;
 }
 

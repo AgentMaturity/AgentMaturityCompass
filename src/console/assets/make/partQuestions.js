@@ -83,7 +83,7 @@ const uses = {
   payment_proposal: "Proposes payments", reconciliation: "Compares accounts or lists"
 };
 const roles = { provider: "We build it", deployer: "We use it", distributor: "We pass it on", vendor: "We sell it" };
-export const factQuestion = id => Object.hasOwn(facts, id) ? facts[id][1] : "";
+const factQuestion = id => Object.hasOwn(facts, id) ? facts[id][1] : "";
 export function neededFacts(readiness) {
   const codes = readiness?.items?.find(i => i.id === "plan_no_missing_facts")?.reasonCodes ?? [];
   return Object.keys(facts).filter(id => codes.includes("ANSWER_NEEDED:" + id));
@@ -146,7 +146,7 @@ export function partValues(rows) {
   return Object.fromEntries(rows.filter(r => r.value != null).map(({ questionId: id, value }) =>
     [id, single.includes(id) ? String(value).trim() : list(value)]));
 }
-export const filled = value => list(value).length > 0 && !list(value).includes("unknown");
+const filled = value => list(value).length > 0 && !list(value).includes("unknown");
 export function complete(q, values) {
   if (q.id === "autonomy") return filled(values.autonomy) && (!acting(values) || values.path === "native");
   return q.keys.every(id => filled(values[id]));
@@ -155,7 +155,7 @@ export function papers(state) {
   const v = state.values;
   return Object.fromEntries(partQuestions(state).map(q => {
     const name = value => q.choices.find(c => c.value === value)?.label ?? value;
-    const text = q.id === budgets[0] ? `${v[budgets[0]]} requests, ${v[budgets[1]]} tokens`
+    const text = q.id === budgets[0] ? budgets.map((key, i) => Number(v[key]).toLocaleString("en") + (i ? " tokens" : " requests")).join(", ")
       : q.id === "autonomy" && acting(v) ? name(v.autonomy) + " · AMC, on this computer"
       : q.id === "leaseScopes" ? name(list(v[q.id]).join(","))
         : q.id === "modelAllowlist" ? [list(v.modelAllowlist).join(", "), "Test: " + list(v.stagingRoutes).join(", "), "Live: " + list(v.productionRoutes).join(", ")].join(" · ")

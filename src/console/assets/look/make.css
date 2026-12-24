@@ -517,7 +517,8 @@ button.m-strip:hover b {
   text-align: left;
   overflow-wrap: anywhere;
 }
-.m-part .pill small { display: block; margin-top: 4px; font-weight: 400; }
+.m-part .pill small { display: block; margin-top: 2px; font-weight: 400; }
+.m-part .m-ask .pill:has(small) { padding-block: 10px; border-radius: var(--r-ctl); }
 .m-part .m-row { flex-wrap: wrap; }
 .m-part dd { overflow-wrap: anywhere; }
 .m-part .m-rows { display: grid; gap: 4px; margin: 0; }
