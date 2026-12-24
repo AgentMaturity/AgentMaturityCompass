@@ -97,7 +97,8 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
       }
     } },
     [`${prefix}/{taskId}/timeline`]: { get: operation("Read the latest 256 authenticated task milestones and check for interrupted effects",
-      "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter]) },
+      "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter,
+        { name: "answer", in: "query", required: false, schema: digest, description: "The eventHash of a turn/end with thinking. The answer then has thoughts." }]) },
     [`${prefix}/{taskId}/live`]: { get: liveWords() },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
@@ -323,7 +324,9 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       cost: { ...object({ usd: { type: ["number", "null"], minimum: 0 }, estimate: bool, unpriced: integer }),
         description: "The cost of all requests of this chat with a known price. estimate: at least one price comes from a price list. unpriced: requests without a known price, which are not in usd." },
       events: { type: "array", maxItems: 256, items: object({ index: integer, type: string, ts: integer, eventHash: digest,
-        cost: { ...object({ usd: { type: "number", minimum: 0 }, estimate: bool }), description: "At a turn/end when each request of that answer has a known price." } }, undefined, ["cost"]) } }, undefined, ["cost"])),
+        cost: { ...object({ usd: { type: "number", minimum: 0 }, estimate: bool }), description: "At a turn/end when each request of that answer has a known price." },
+        thinking: { ...bool, const: true, description: "At a turn/end when the record holds what the AI was thinking before that answer." } }, undefined, ["cost", "thinking"]) },
+      thoughts: { ...object({ text: string, cut: bool, gone: bool }), description: "Only with answer. Secrets are hidden. cut: longer than 256 KB. gone: a part is not kept any more." } }, undefined, ["cost", "thoughts"])),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
     NativeTaskListResponse: envelope(object({ tasks: { type: "array", items: ref("NativeTask") } })),
     NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") }, truncated: bool,

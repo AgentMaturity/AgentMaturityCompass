@@ -1,6 +1,12 @@
 import { join } from "node:path";
+import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
+import { UNSIGNED } from "../agent/runReport.js";
 import { projectNativeCost } from "../budgets/nativeCostProjection.js";
+import { redactSdkText } from "../sdk/amcEvidence.js";
+import { readEventPayload } from "../session/eventPayload.js";
+import { failedRequestBlocks } from "../session/historyRule.js";
 import type { EvidenceEvent } from "../types.js";
+import { sha256Hex } from "../utils/hash.js";
 import { canonicalImportRefusal } from "../prompt/context/instructionImports.js";
 import type { SearchResult, SearchWorkerInput } from "../tools/builtin/grepWorker.js";
 import { searchInWorker } from "../tools/builtin/searchTools.js";
@@ -68,4 +74,38 @@ export function costsOf(rows: readonly EvidenceEvent[], sessionId: string): { an
   }
   return { answers, chat: { usd: cost.attributedSubtotalUsd, estimate: cost.requests.some(({ costBasis }) => estimated(costBasis)),
     unpriced: cost.requests.filter(({ attributedCostUsd }) => attributedCostUsd === null).length } };
+}
+
+const MOST_THOUGHTS = 256 * 1024, NOTHING = sha256Hex("");
+/** cut: the text was longer than this address gives. gone: AMC does not keep a part of it any more. */
+export interface ReadThoughts { readonly text: string; readonly cut: boolean; readonly gone: boolean }
+
+/**
+ * The rows with what the AI was thinking, by the hash of the turn/end of their answer. The same rows count as in the words of a
+ * chat: signed ones, without a summary that AMC asked for itself, and without a try that was asked again. A row without words
+ * (the company kept them back) does not count.
+ */
+export function thinkingRows(rows: readonly EvidenceEvent[]): ReadonlyMap<string, readonly EvidenceEvent[]> {
+  const answers = new Map<string, readonly EvidenceEvent[]>(), inSummary = compactionSummaryRows(rows), failed = failedRequestBlocks(rows);
+  let open: EvidenceEvent[] = [];
+  for (const row of rows) {
+    if (row.event_type === "turn/start") open = [];
+    else if (row.event_type === "turn/end") { answers.set(row.event_hash, open); open = []; }
+    else if (row.event_type === "assistant/block" && row.payload_sha256 !== NOTHING && row.writer_sig !== UNSIGNED && failed.get(row.id) !== true
+      && !inSummary(row) && (JSON.parse(row.meta_json) as { blockKind?: unknown }).blockKind === "thinking") open.push(row);
+  }
+  return answers;
+}
+
+/** The words of these rows, with their secrets hidden before the text is cut. */
+export function thoughtsOf(workspace: string, rows: readonly EvidenceEvent[]): ReadThoughts {
+  const read = rows.map(row => {
+    const payload = readEventPayload(workspace, row);
+    if (payload.status === "ok" && sha256Hex(payload.bytes) !== row.payload_sha256) throw new Error("The thinking does not match its signed row.");
+    return payload.status === "ok" ? payload.bytes.toString("utf8") : null;
+  });
+  const text = redactSdkText(read.filter(one => one !== null).join("\n\n")), bytes = Buffer.from(text), cut = bytes.length > MOST_THOUGHTS;
+  let end = MOST_THOUGHTS;
+  while (cut && (bytes[end]! & 0xc0) === 0x80) end -= 1; // not in the middle of a letter
+  return { text: cut ? bytes.subarray(0, end).toString("utf8") : text, cut, gone: read.includes(null) };
 }

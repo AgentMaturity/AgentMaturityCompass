@@ -2,7 +2,8 @@ import { agentBrief } from "./taskAddress.js";
 import { webAnswer } from "./sources.js";
 import { keepFromChat } from "../skillForm.js";
 import { requests, waitingLine } from "./requests.js";
-import { checks, steps } from "./workView.js";
+import { thinking, work } from "./workSeen.js";
+import { checks } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
 import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
@@ -105,8 +106,10 @@ const everyTime = (ask) => ask && html`<div class="c-every"><span>${ico("memory"
 
 const madeUpNote = (ai) => madeUp(ai) && html`<span class="c-made-up">Made-up data. No AI ran.</span>`;
 
+const restOf = ({ task }, index) => `c-unseen-${task?.taskId ?? "new"}-${index}`;
+
 /** The answer that is being written. Its words come into #c-live piece by piece (live.js), without drawing the page. */
-function writingNow(turn, view) {
+function writingNow(turn, index, view) {
   const { writer: ai, task, stopping } = view;
   const step = turn.steps.at(-1);
   const searching = task?.tools === "web" && step?.status === "in_progress" && step.text === "web_search";
@@ -114,7 +117,7 @@ function writingNow(turn, view) {
     (searching ? "Searching the web" : task ? "is writing" : "is getting ready");
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
-    state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
+    state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index))}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
     ${note("chat", "AMC shows the answer when it is complete.", "c-complete")}
     ${note("lock", "AMC shows the rest when the answer is complete. This part may hold a password.", "c-held")}
     ${note("retry", "AMC does not answer right now. This page asks again by itself.", "c-lost")}
@@ -126,7 +129,7 @@ function answer(turn, index, now, last) {
   const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${steps(turn.steps, true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
@@ -166,7 +169,7 @@ function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
   const said = turn.say || turn.steps.length > 0 || (last && now.task && cut(now.task, turn.say));
   return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${
-    waits ? writingNow(turn, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
+    waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${
     last && now.task?.helperId && now.task.state === "stopped" && html`<p class="c-cut">This chat stopped. ${

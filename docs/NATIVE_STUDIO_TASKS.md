@@ -247,6 +247,12 @@ both: the times of the rows, `cost` with `{usd, estimate}` at each `turn/end`, a
 whole chat. `estimate` says that a price comes from a price list and not from the provider. An answer with a request whose price
 AMC does not know has no `cost`. `unpriced` counts such requests, and then `usd` is only the part that is known.
 
+**What it was thinking** above an answer opens the words that the AI wrote for itself before it answered, when its company gives
+them. They stand there with Pro, or when **How much of the work you see** in the settings says every step. A `turn/end` with
+`thinking: true` has such words. `GET /api/v1/native-tasks/{taskId}/timeline?agentId=…&answer=…` takes the `eventHash` of that row
+and returns `thoughts` with `{text, cut, gone}`. AMC hides keys and passwords that it recognises. `cut` says that the text was longer
+than 256 KB, and `gone` that a part is not kept any more. The words of the chat, a copy of it and a saved file stay without them.
+
 After a recorded AI connection, key or allowance failure, read `GET /api/v1/native-tasks/{taskId}/next?agentId=…`.
 It returns one choice from your order in About you, or null. This checks local settings
 and rules. It cannot tell whether a server will answer. No message goes out on this read.

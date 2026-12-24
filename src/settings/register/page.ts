@@ -28,6 +28,12 @@ export const PAGE_SETTINGS = {
     group: "look", title: "Cost of an answer", help: "The line under an answer says what it cost, when AMC knows the price.", find: "price money dollars", pro: true, page: true, takesEffect: "now",
     control: { kind: "switch", default: true }
   },
+  "look.steps": {
+    group: "look", title: "How much of the work you see",
+    help: "What stands above an answer. A step that failed or was not allowed always stands there. The record always keeps every step.",
+    find: "tool calls verbose thinking reasoning details compact", pro: true, page: true, takesEffect: "now",
+    control: { kind: "choice", values: { answer: "Only the answer", short: "Short steps", every: "Every step, and what the AI was thinking" }, default: "short" }
+  },
   "keys.while-busy": {
     group: "keys", title: "What Enter does while the AI works",
     help: "Your message can wait for the answer, or go into the running work of a chat with a folder. Cmd or Ctrl with Enter does the other one once.",

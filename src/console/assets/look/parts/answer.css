@@ -258,6 +258,33 @@
   font-size: 15px;
 }
 
+/* What the AI was thinking, and the steps that a person does not want to see. */
+.c-thinking {
+  max-height: 50vh;
+  overflow: auto;
+  margin-bottom: 14px;
+  padding: 2px 14px;
+  border-left: 2px solid var(--line-2);
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+
+.c-unseen > summary {
+  color: var(--ink-2);
+}
+
+.c-unseen > summary b {
+  margin-left: 6px;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .22em;
+}
+
+.c-unseen[open] > summary b {
+  display: none;
+}
+
 /* An answer as a page: white paper in a dark room. */
 .c-sheet {
   width: min(720px, 100vw - 28px);

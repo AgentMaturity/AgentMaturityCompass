@@ -25,6 +25,7 @@ import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, 
 import { decide, readRequests } from "./chat/requests.js";
 import { followMade, madeActs, shutMade } from "./chat/made.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
+import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { plans } from "./chat/workView.js";
 import { keepChoices } from "./chat/kept.js";
 import { talk } from "./chat/talk.js";
@@ -202,6 +203,7 @@ function mount(main, api) {
     stopSecond();
     emptyLists();
     forgetPictures();
+    forgetThoughts();
     shutMade();
     person = null;
   }, { once: true });
@@ -223,6 +225,7 @@ function mount(main, api) {
   }, { signal });
   document.addEventListener("input", ({ target }) => seek(target, api), { signal });
   document.addEventListener("keydown", stepThrough, { signal });
+  document.addEventListener("toggle", (event) => { void readThoughts(event, api); }, { signal, capture: true }); // it does not bubble
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
     event.preventDefault();

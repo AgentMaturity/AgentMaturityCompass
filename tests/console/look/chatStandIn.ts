@@ -45,7 +45,8 @@ export type ChatView = NativeTaskView & { title?: string; continuedBy?: string }
 export interface Chat {
   view: ChatView;
   events: ChatEvent[];
-  ends: { turn: number; at: number; from?: number; costUsd?: number | null }[];
+  /** thinking: what the AI was thinking before this answer. hash: the row that ends it. */
+  ends: { turn: number; at: number; from?: number; costUsd?: number | null; thinking?: string; hash?: string }[];
   /** The words of the answer that is being written. */
   words: string;
   held: boolean;
@@ -372,9 +373,10 @@ export class ChatStandIn {
     if (action === "timeline") {
       const paid = chat.ends.flatMap(({ costUsd }) => (typeof costUsd === "number" ? [costUsd] : []));
       const cost = { usd: paid.length > 0 ? paid.reduce((sum, usd) => sum + usd, 0) : null, estimate: paid.length > 0, unpriced: chat.ends.length - paid.length };
-      const events = chat.ends.flatMap(({ turn, at, from = at, costUsd }) => [{ index: turn * 6 - 1, type: "turn/start", ts: from, eventHash: id() },
-        { index: turn * 6, type: "turn/end", ts: at, eventHash: id(), ...(typeof costUsd === "number" && { cost: { usd: costUsd, estimate: true } }) }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
-      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "none-flagged", cost });
+      const asked = url.searchParams.get("answer"), end = asked ? chat.ends.find(({ hash }) => hash === asked) : undefined;
+      const events = chat.ends.flatMap(({ turn, at, from = at, costUsd, thinking, hash = id() }) => [{ index: turn * 6 - 1, type: "turn/start", ts: from, eventHash: id() },
+        { index: turn * 6, type: "turn/end", ts: at, eventHash: hash, ...(typeof costUsd === "number" && { cost: { usd: costUsd, estimate: true } }), ...(thinking && { thinking: true }) }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
+      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "none-flagged", cost, ...(end && { thoughts: { text: end.thinking, cut: false, gone: false } }) });
     }
     const cursor = Number(url.searchParams.get("cursor") ?? 0);
     return done(200, { task: this.#shown(chat), events: chat.events.slice(cursor), truncated: false });
