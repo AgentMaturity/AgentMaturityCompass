@@ -31,8 +31,8 @@ async function read(change, api) {
 
 export const acts = {
   switch: write((value, _button, api) => read(JSON.parse(value), api)),
-  commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands), { label: "Let agents run commands", look: "ask" }); }),
-  askCommands: write((_value, form, api) => read({ commands: true, ownYes: new FormData(form).has("ownYes") }, api)),
+  commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands, api.state.rules.sites?.ownYes), { label: "Let agents run commands", look: "ask" }); }),
+  askCommands: write((_value, form, api) => { const fields = new FormData(form); return read({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb") }, api); }),
   addRule: write((_value, form, api) => {
     const fields = new FormData(form), list = fields.get("list") || "never";
     api.set({ list }); // after a refusal the choice still stands beside the words
@@ -56,7 +56,14 @@ export const acts = {
   sign: write(async (_value, form, api) => {
     const { change, seen } = api.state.asked, ticked = new FormData(form).getAll("weaker");
     if (!seen.weaker.every((_, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");
-    await ask(api, { change, approve: seen.digest, confirmed: seen.weaker });
+    const field = seen.password && form.elements.password;
+    try { await ask(api, { change, approve: seen.digest, confirmed: seen.weaker, ...(field && { password: field.value }) }); }
+    catch (error) {
+      if (!field || error.code !== "PASSWORD_WRONG") throw error;
+      field.value = "";
+      field.focus();
+      return api.toast(error.message);
+    }
     api.shut();
     api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking ? "commands" : change.closed ? "closed" : change.site ? "sites" : "" });
   })

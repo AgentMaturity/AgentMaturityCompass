@@ -111,6 +111,12 @@ agent builds, ToolHub and hooks still need two people, and so does an AMC of an 
 name. A signed plan or an organisation that asks for two people wins. After a command whose end AMC cannot state, the same
 one yes is enough for `amc action resolve`.
 
+AMC asks for the password of the owner before it signs that one yes is enough. "Two people again" needs none.
+
+The form has a second tick, **My own yes is enough to open web pages**, and the row "Open web pages" has the same button. It
+writes `web_fetch` and `web_search` into the rule for `NETWORK_EXTERNAL`. A tool of a connected server keeps the number of its
+kind. The question about a page always shows the whole address, because an address can carry words out of the folder.
+
 When a second person who may say yes joins, House rules and Home ask an owner: "Should it be two again?" The question stays
 until somebody chooses **Two again** or **Keep it**, and the answer is a signed record. A new number for this kind in House
 rules ends the rule too.

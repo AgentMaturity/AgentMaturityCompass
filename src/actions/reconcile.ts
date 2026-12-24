@@ -9,7 +9,7 @@ import { consumeApprovedExecution, createApprovalForIntent, verifyApprovalForExe
 import { listApprovalDecisions } from "../approvals/approvalChainStore.js";
 import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import { loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
-import { approvalRuleForCall, RESOLVE_TOOL } from "../rules/callRule.js";
+import { approvalRuleForCall, OWN_YES_TOOLS, RESOLVE_TOOL } from "../rules/callRule.js";
 import { authorizationRecordV1Schema } from "../contracts/v1/authorizationRecord.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -207,8 +207,8 @@ export async function reconcile(executionId: string, opts: { readonly workspace:
 /** The approvals engine's tool name for an operator's resolution; its quorum is the execution's own action class. */
 export { RESOLVE_TOOL };
 
-/** A command of a chat is settled by as many people as its own question needs, and every other action by the rule of its kind. */
-const settles = (intent: ActionIntentV1 | null): string | undefined => intent?.toolName === "bash" && intent.sessionId !== null ? intent.toolName : undefined;
+/** A command or a web page of a chat is settled by as many people as its own question needs, and every other action by the rule of its kind. */
+const settles = (intent: ActionIntentV1 | null): string | undefined => intent !== null && OWN_YES_TOOLS.has(intent.toolName) && intent.sessionId !== null ? intent.toolName : undefined;
 
 /** What an operator states about an execution's effect. Self-reported: AMC did not observe it. */
 export interface ManualResolutionInput {

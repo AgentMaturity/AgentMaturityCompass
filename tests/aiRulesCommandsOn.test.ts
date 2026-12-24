@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import { fence } from "./helpers/mockFence.js";
-import { everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
+import { PASSWORD, everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { loadVerifiedApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import * as policyFile from "../src/approvals/approvalPolicyEngine.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
@@ -13,7 +13,7 @@ import type { ToolsConfig, ToolDefinition } from "../src/toolhub/toolsSchema.js"
 const NEVER = ["(^|\\s)rm\\s+-rf(\\s|$)", "(^|\\s)sudo(\\s|$)", "(^|\\s)curl(\\s|$)", "(^|\\s)wget(\\s|$)"];
 const bashOf = (dir: string): ToolDefinition | undefined => (YAML.parse(listText(dir)) as ToolsConfig).tools.allowedTools.find(({ name }) => name === "bash");
 const ownYesFor = (dir: string) => loadVerifiedApprovalPolicy(dir).policy?.approvalPolicy.actionClasses.WRITE_HIGH?.ownYesFor;
-const owner = (dir: string): string => initUsersConfig({ workspace: dir, username: "ana", password: "a long password for ana" }).owner.userId;
+const owner = (dir: string): string => initUsersConfig({ workspace: dir, username: "ana", password: PASSWORD }).owner.userId;
 const second = (dir: string) => addUser({ workspace: dir, username: "ben", roles: ["OWNER"], password: "a long password for ben" });
 
 beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "commands-on"); Object.assign(fence, { there: true, commands: [], end: {} }); });
@@ -79,7 +79,7 @@ test("when the second step stops, commands are on and two people are still asked
   owner(dir);
   const change = { commands: true, ownYes: true }, seen = (await press(dir, change)).data!;
   vi.spyOn(policyFile, "captureApprovalPolicyPublication").mockImplementation(() => { throw new Error("the disk is full"); });
-  const stopped = await press(dir, change, { approve: seen.digest, confirmed: seen.weaker });
+  const stopped = await press(dir, change, { approve: seen.digest, confirmed: seen.weaker, password: PASSWORD });
   expect(refused(stopped)).toEqual([409, "CHANGE_STOPPED", expect.stringMatching(/^Commands are on now, but your own yes is not enough yet/)]);
   expect([bashOf(dir)?.name, ownYesFor(dir)]).toEqual(["bash", undefined]);
 }, 60_000);

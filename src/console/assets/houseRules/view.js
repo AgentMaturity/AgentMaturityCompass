@@ -96,7 +96,7 @@ export function view(s) {
   const editList = canEdit && s.allowedAis?.canChange;
   return html`${lead("House rules.", "AMC checks actions that pass through it.", "An agent can have its own numbers. AMC cannot stop an agent it only watches.")}
     ${s.readOnly && html`<p role="alert">${s.problem || locked}</p>`}
-    ${canEdit && policy?.askTwoAgain && ownYesQuestion()}
+    ${canEdit && policy?.askTwoAgain?.length > 0 && ownYesQuestion(policy.askTwoAgain)}
     <div class="y-text" data-lamp>${numbers(s)}
     ${s.open !== "sets" && drawer(s)}
     ${s.message && html`<div class="y-said" data-result><p>${s.message}</p>

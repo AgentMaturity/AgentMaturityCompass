@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fence } from "./helpers/mockFence.js";
 import { agentCall, OWNER_ONE, OWNER_TWO, STARTED_IT, switchOn, type Voter } from "./helpers/agentCall.js";
-import { folder, press, removeFolders, sign, view } from "./helpers/aiRules.js";
+import { everything, folder, PASSWORD as password, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { callRoute } from "./helpers/routeCall.js";
 import { openActionJournal } from "../src/actions/actionJournal.js";
 import { requestManualResolution, resolveManually } from "../src/actions/reconcile.js";
@@ -21,7 +21,7 @@ import { fencedCommandTool } from "../src/setup/starterProfiles.js";
 import { compiledPolicyDenial } from "../src/tools/guards/compiledPolicyGuard.js";
 import type { ActionClass } from "../src/types.js";
 
-const password = "a long password for a test", COMMAND = { tool: "bash", args: { command: "echo hello" } };
+const COMMAND = { tool: "bash", args: { command: "echo hello" } };
 /** One owner, whose account is the one that starts the agent, with commands on and the own yes ticked. */
 async function ownYesFolder(): Promise<string> {
   const list = startingToolsConfig(), dir = folder({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools, { name: "apply_patch", actionClass: "WRITE_LOW" }] } });
@@ -47,6 +47,24 @@ test("the one who asked says yes once, the command runs, and the record says tha
   ledger.close();
   const { json } = await callRoute((path, _method, req, res, workspace) => Promise.resolve(handleRecordRead(path, req, res, workspace, new Set(["OWNER"]))), dir, "GET", `/api/v1/evidence/records/${id}`);
   expect(json!.data.facts).toContainEqual({ name: "Asked by", value: "The same person asked and said yes." });
+}, 60_000);
+
+test("the own yes is signed only with the password of the owner, and an open page alone changes nothing", async () => {
+  const dir = folder();
+  initUsersConfig({ workspace: dir, username: STARTED_IT.userId, password });
+  await sign(dir, { commands: true, ownYes: false });
+  for (const change of [{ ownYes: "on" }, { ownYes: "on", for: "web" }]) {
+    const seen = (await press(dir, change)).data!, yes = { approve: seen.digest, confirmed: seen.weaker };
+    expect(seen.password).toBe(true);
+    const before = everything(dir).filter((line) => line.includes("approval-policy"));
+    expect(refused(await press(dir, change, yes))).toEqual([403, "PASSWORD_WRONG", "Type your password to sign this. Nothing was signed."]);
+    expect(refused(await press(dir, change, { ...yes, password: "not my password" }))).toEqual([403, "PASSWORD_WRONG", "That is not your password. Nothing was signed."]);
+    expect(everything(dir).filter((line) => line.includes("approval-policy"))).toEqual(before);
+    expect((await press(dir, change, { ...yes, password })).status).toBe(201);
+  }
+  // Two people again is stricter, so it asks for no password.
+  const less = await press(dir, { ownYes: "two" });
+  expect([less.data!.password, less.data!.words]).toEqual([undefined, ["To run a command, an agent needs a yes from two different people again."]]);
 }, 60_000);
 
 test("without the tick the same yes does not run it", async () => {
@@ -123,7 +141,7 @@ test("the number in the file stays, so an AMC that does not know the names asks 
 }, 60_000);
 
 test("a second person joins, and AMC asks until an owner answers", async () => {
-  const dir = await ownYesFolder(), asks = async () => [(await view(dir)).commands!.ownYes.ask, (houseRules(dir).approvals as { askTwoAgain: boolean }).askTwoAgain];
+  const dir = await ownYesFolder(), asks = async () => [(await view(dir)).commands!.ownYes.ask, (houseRules(dir).approvals as { askTwoAgain: string[] }).askTwoAgain.includes("commands")];
   expect(await asks()).toEqual([false, false]);
   expect((await press(dir, { ownYes: "keep" })).code).toBe("NOTHING_TO_CHANGE");
   addUser({ workspace: dir, username: "ben", roles: ["VIEWER"], password });

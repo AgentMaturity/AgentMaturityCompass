@@ -49,10 +49,10 @@ function approvals(workspace: string) {
         return [kind, { votes: rule.requiredApprovals, minutes: rule.ttlMinutes, roles: rule.rolesAllowed,
           twoPeople: rule.requireDistinctUsers, ownYesFor: rule.ownYesFor ?? [], outcomes: "/api/v1/governor/outcomes" }];
       }));
-      return { state: "signed" as const, digest, kinds, askTwoAgain: Object.values(kinds).some((kind) => kind.ownYesFor.length > 0) && asksForTwoAgain(rulesNow(workspace)) };
+      return { state: "signed" as const, digest, kinds, askTwoAgain: Object.values(kinds).some((kind) => kind.ownYesFor.length > 0) ? asksForTwoAgain(rulesNow(workspace)) : [] };
     }
   } catch { /* No unverified numbers. */ }
-  return { state: unavailable(approvalPolicyPath(workspace)), digest: null, kinds: {}, askTwoAgain: false };
+  return { state: unavailable(approvalPolicyPath(workspace)), digest: null, kinds: {}, askTwoAgain: [] };
 }
 
 function places(workspace: string) {

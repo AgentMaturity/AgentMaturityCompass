@@ -4,7 +4,7 @@
  * commands still need as many people as before.
  */
 import { budgetForAgent, loadVerifiedBudgetsConfig } from "../budgets/budgets.js";
-import { rulesInForce, type RulesInForce } from "../governor/yesOutcomes.js";
+import { kindOutcomes, rulesInForce, type RulesInForce } from "../governor/yesOutcomes.js";
 import { FENCE_HIDES_NAMES } from "../sandbox/fenceFields.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { fencedCommandTool } from "../setup/starterProfiles.js";
@@ -14,7 +14,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { commandsFenced } from "./callRule.js";
 import { commandRulesView, type CommandRulesView } from "./commandRules.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
-import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes } from "./ownYes.js";
+import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes, type OwnYesKind } from "./ownYes.js";
 import { namesOfToday } from "./closedNames.js";
 import { byName, patternWords, readsOutside } from "./ruleWords.js";
 import { closedByCompany, earlierLists, type Earlier } from "./toolSwitch.js";
@@ -63,16 +63,17 @@ export interface CommandsView {
   /** What never runs, and what may run at all. Null: commands are off. */
   readonly rules: CommandRulesView | null;
   /** The rule that the own yes is enough. `refusal` says why it cannot be chosen, `ask` whether AMC asks if it should be two people again. */
-  readonly ownYes: { readonly on: boolean; readonly refusal: string | null; readonly ask: boolean };
+  readonly ownYes: OwnYesView;
 }
+export interface OwnYesView { readonly on: boolean; readonly refusal: string | null; readonly ask: boolean }
+export const ownYesView = (rules: RulesInForce, kind: OwnYesKind, fenced = true): OwnYesView => ({ on: ownYesOn(rules.approvals, kind), ask: asksForTwoAgain(rules).includes(kind),
+  refusal: oneIsEnough(rules.approvals, kind) ? kind === "commands" ? "One yes is enough here, also for deleting and moving files." : "One yes is enough here, also for the tools of other programs." : ownYesRefusal(rules, kind, fenced) });
 
 export function commandsView(rules: RulesInForce & { readonly tools: ToolsConfig }, earlier: Earlier): CommandsView {
-  const { workspace, tools, approvals } = rules, here = byName(tools).get("bash");
+  const { workspace, tools } = rules, here = byName(tools).get("bash");
   const state = here === undefined ? "off" : here.nativeSandbox === undefined ? "folder" : "on", refusal = commandsRefusal(workspace);
-  const alone = oneIsEnough(approvals);
   return { state, refusal, about: state === "on" || refusal !== null ? [] : aboutCommands(rules, commandLine(tools, earlier).tool), rules: here === undefined ? null : commandRulesView(workspace, tools),
-    ownYes: { on: ownYesOn(approvals), ask: asksForTwoAgain(rules),
-      refusal: alone ? "One yes is enough here, also for deleting and moving files." : ownYesRefusal(rules, state === "on" ? commandsFenced(workspace) : refusal === null) } };
+    ownYes: ownYesView(rules, "commands", state === "on" ? commandsFenced(workspace) : refusal === null) };
 }
 
 const CLOSED_FOR_COMMANDS = "A command cannot open secret files such as .env. Programs that read .env when they start, for example tests, then fail.";
@@ -92,42 +93,49 @@ function aboutCommands({ workspace }: RulesInForce, tool: ToolDefinition): strin
 }
 
 export const rulesNow = (workspace: string): RulesInForce => ({ ...rulesInForce(workspace), own: { state: "none", digest: null } });
-type Change = Omit<ListChangeInput, "edit">;
+/** `confirmOwner` asks for the password of the owner once more, and throws without the right one. Only a change that makes an own yes enough asks. */
+type Change = Omit<ListChangeInput, "edit"> & { readonly confirmOwner: () => Promise<void> };
+
+/** A yes that opens no page is said before the owner signs that one is enough. */
+const triedOnly = (workspace: string, kinds: readonly OwnYesKind[]): string[] => kinds.includes("web") && kindOutcomes(rulesNow(workspace), ["NETWORK_EXTERNAL"], "web_fetch")[0]!.afterYes === "simulated"
+  ? ["AMC only simulates opening a web page here for now, also after your yes."] : [];
 
 /** Without `approve` it says what would change. The digest covers both files, so the owner signs what stood on the page. */
-export async function letCommandsRun(input: Change, ownYes: boolean): Promise<ListPreview | ListSigned> {
+export async function letCommandsRun(input: Change, kinds: readonly OwnYesKind[]): Promise<ListPreview | ListSigned> {
   const { workspace, approve } = input, refusal = commandsRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
-  const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: edit(workspace), outcomeOf: ownYes ? () => "It runs inside the fence." : undefined, ...more });
-  const again = () => ({ rules: rulesNow(workspace), on: true, fenced: true });
+  const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: edit(workspace), outcomeOf: kinds.includes("commands") ? () => "It runs inside the fence." : undefined, ...more });
+  const again = () => ({ rules: rulesNow(workspace), kinds, on: true, fenced: true });
   let seen: ListPreview;
-  const own = ownYes ? previewOwnYes(again()) : null;
+  const own = kinds.length > 0 ? previewOwnYes(again()) : null;
   try { seen = await list() as ListPreview; }
   catch (error) {
     // Somebody was faster, or the owner signs an old page.
     if (approve !== undefined && error instanceof ListRefusal && error.code === "NOTHING_TO_CHANGE") throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.", error);
     throw error;
   }
-  const both: ListPreview = own === null ? seen : { ...seen, words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) };
+  const both: ListPreview = own === null ? seen : { ...seen, password: true, also: [...seen.also, ...triedOnly(workspace, kinds)], words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) };
   if (approve === undefined) return both;
   if (approve !== both.digest) throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.");
   const open = both.weaker.filter((point) => input.confirmed?.includes(point) !== true);
   if (open.length > 0) throw new ListRefusal("CONFIRM_WEAKER", `This makes AMC less strict. Confirm each point first: ${open.join(" ")}`);
+  if (own !== null) await input.confirmOwner();
   const signed = await list({ approve: seen.digest }) as ListSigned;
   if (own !== null) {
-    try { await signOwnYes(input, true, own, again); }
+    try { await signOwnYes(input, own, again); }
     catch (error) { throw new ListRefusal("CHANGE_STOPPED", "Commands are on now, but your own yes is not enough yet: that step stopped. Open the page again to see which rules count now.", error); }
   }
   return { ...signed, ...both, signed: true };
 }
 
 /** The own yes alone: on, or two people again. */
-export async function changeOwnYes(input: Change, on: boolean): Promise<ListPreview | { readonly signed: true; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly also: readonly string[]; readonly eventId: string }> {
-  const { workspace, approve } = input, again = () => ({ rules: rulesNow(workspace), on, fenced: commandsFenced(workspace) });
+export async function changeOwnYes(input: Change, kind: OwnYesKind, on: boolean): Promise<ListPreview | { readonly signed: true; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly also: readonly string[]; readonly eventId: string }> {
+  const { workspace, approve } = input, again = () => ({ rules: rulesNow(workspace), kinds: [kind], on, fenced: commandsFenced(workspace) });
   input.checkOwner();
-  const seen = previewOwnYes(again()), also = ["A question that is open now keeps the number it was asked with."];
-  if (approve === undefined) return { signed: false, ...seen, also };
+  const seen = previewOwnYes(again()), also = [...(on ? triedOnly(workspace, [kind]) : []), "A question that is open now keeps the number it was asked with."];
+  if (approve === undefined) return { signed: false, ...seen, also, ...(on ? { password: true as const } : {}) };
   if (approve !== seen.digest) throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.");
   if (seen.weaker.some((point) => input.confirmed?.includes(point) !== true)) throw new ListRefusal("CONFIRM_WEAKER", "This makes AMC less strict. Confirm each point first.");
-  return { signed: true, ...seen, also, eventId: await signOwnYes(input, on, seen, again) };
+  if (on) await input.confirmOwner();
+  return { signed: true, ...seen, also, eventId: await signOwnYes(input, seen, again) };
 }

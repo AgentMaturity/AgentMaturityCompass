@@ -17,12 +17,13 @@ function action(s, { action: does }, name) {
   return html`<button type="button" class="btn" data-act="switch" data-val="${JSON.stringify(does)}" aria-label="${words}: ${name}">${words}</button>`;
 }
 
-/** Whether the own yes of an owner who works alone is enough for a command. It stands with the row about commands. */
+/** Whether the own yes of an owner who works alone is enough. It stands with the row about commands, and with the one about web pages. */
 function ownYes(s, one) {
-  const { state, ownYes: rule } = s.rules.commands ?? {};
-  if (one.id !== "commands" || state !== "on" || !mayChange(s)) return "";
-  if (rule.on) return btn("Ask two people again", { act: "switch", val: '{"ownYes":"two"}' });
-  return rule.refusal === null ? btn("Make my own yes enough", { act: "switch", val: '{"ownYes":"on"}' }) : "";
+  const { commands, sites: web } = s.rules, rule = one.id === "commands" ? commands?.state === "on" && commands.ownYes : one.id === "web" && one.on && web?.ownYes;
+  if (!rule || !mayChange(s)) return "";
+  const act = value => ({ act: "switch", val: JSON.stringify({ ownYes: value, for: one.id }) });
+  if (rule.on) return btn("Ask two people again", act("two"));
+  return rule.refusal === null ? btn("Make my own yes enough", act("on")) : "";
 }
 
 export const mayReadEarlier = me => account(me) && me.roles?.some(role => ["OWNER", "AUDITOR"].includes(role));
@@ -144,17 +145,21 @@ export function view(s) {
       ${earlierLists(s)}</div>`}`;
 }
 
-/** What a command can reach, before the owner decides. The tick is off at first. */
-export const commandsForm = ({ about, ownYes: { on, refusal } }) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
+const tick = (name, words) => html`<label class="y-pick"><input type="checkbox" id="${name}" name="${name}" value="1">${words}</label>`;
+/** What a command can reach, before the owner decides. The ticks are off at first. */
+export const commandsForm = ({ about, ownYes: { on, refusal } }, web) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
   ${about.map(text => html`<p>${text}</p>`)}
-  ${!on && (refusal === null ? html`<fieldset><label class="y-pick"><input type="checkbox" id="ownYes" name="ownYes" value="1">My own yes is enough to run a command</label></fieldset>` : html`<p>${refusal}</p>`)}
+  ${!on && (refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command")}</fieldset>` : html`<p>${refusal}</p>`)}
+  ${web && !web.on && web.refusal === null && html`<fieldset>${tick("ownYesWeb", "My own yes is enough to open web pages")}</fieldset>`}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 
 const question = ({ on, commands, rule, looking, back, closed: files, site, ownYes: own }) => site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
-/** What the owner reads before signing. Every point that is less strict has its own tick. */
-export const review = ({ words, weaker, also }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
+/** What the owner reads before signing. Every point that is less strict has its own tick, and one yes that is enough needs the password.
+ * @param {{ words: readonly string[], weaker: readonly string[], also: readonly string[], password?: boolean }} seen @param {any} change */
+export const review = ({ words, weaker, also, password }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}
   ${also.length > 0 && html`<h3>What else happens</h3><ul>${also.map(text => html`<li>${text}</li>`)}</ul>`}
   ${weaker.map((text, i) => html`<label class="y-warning"><bdi>${text}</bdi>
     <span><input required type="checkbox" id="weaker-${i}" name="weaker" value="${i}"> Yes, allow this</span></label>`)}
+  ${password && html`<label class="field-in" for="rules-word">Your password</label><input id="rules-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">`}
   <div class="actions"><button class="btn go" type="submit">Sign this change</button>${close("Cancel")}</div></form>`;

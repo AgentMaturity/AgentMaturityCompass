@@ -1,8 +1,12 @@
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect } from "vitest";
 import { handleComplianceRoute } from "../../src/api/complianceRouter.js";
+import { createSession, listVerifiedUsers, usersConfigPath } from "../../src/auth/authApi.js";
+import { createSigningThrottle } from "../../src/studio/loginThrottle.js";
+import type { SigningRequest } from "../../src/studio/studioPassword.js";
 import type { ListPreview, ListSigned } from "../../src/rules/listChange.js";
 import type { RulesView } from "../../src/rules/listView.js";
 import { writeRuntimeFirewallPolicy } from "../../src/runtime/firewall.js";
@@ -29,8 +33,21 @@ export function folder(list: ToolsConfig = startingToolsConfig()): string {
 }
 
 export interface Answer<T> { readonly status: number; readonly code?: string; readonly error?: string; readonly data?: T }
-export const route = async <T>(dir: string, method: string, body?: unknown, ownerId: string | undefined = "owner-1", stillOwner = () => true): Promise<Answer<T>> => {
-  const { status, json } = await callRoute((path, verb, req, res, workspace) => handleComplianceRoute(path, verb, req, res, workspace, stillOwner, ownerId), dir, method, ROUTE, body);
+/** Every owner of these folders has this one. */
+export const PASSWORD = "a long password for a test";
+const throttle = createSigningThrottle();
+/** The first owner with an account, signed in on this computer, as Studio hands the request on. */
+function signedIn(dir: string, req: IncomingMessage): SigningRequest | undefined {
+  const user = existsSync(usersConfigPath(dir)) ? listVerifiedUsers(dir).users.find(({ status, roles }) => status === "ACTIVE" && roles.includes("OWNER")) : undefined;
+  if (user === undefined) return undefined;
+  Object.assign(req, { headers: { cookie: `amc_session=${createSession({ workspace: dir, user }).token}` }, socket: { localAddress: "127.0.0.1" } });
+  return { req, workspace: dir, clientIp: "127.0.0.1", trustForwarded: false, signingThrottle: throttle, auth: { isAdmin: false, agentId: null, userId: user.userId, sessionAuthSource: "LOCAL_USER" } };
+}
+export const route = async <T>(dir: string, method: string, body?: unknown, ownerId?: string, stillOwner = () => true): Promise<Answer<T>> => {
+  const { status, json } = await callRoute((path, verb, req, res, workspace) => {
+    const signing = signedIn(dir, req);
+    return handleComplianceRoute(path, verb, req, res, workspace, stillOwner, ownerId ?? signing?.auth.userId ?? "owner-1", signing);
+  }, dir, method, ROUTE, body);
   return { status, ...(json as object) } as Answer<T>;
 };
 export const view = async (dir: string): Promise<RulesView> => (await route<RulesView>(dir, "GET")).data!;
@@ -39,7 +56,7 @@ export const press = (dir: string, change: unknown, more: Record<string, unknown
 export async function sign(dir: string, change: unknown): Promise<ListSigned> {
   const seen = await press(dir, change);
   expect(seen, JSON.stringify(seen)).toMatchObject({ status: 200, data: { signed: false } });
-  const signed = await press(dir, change, { approve: seen.data!.digest, confirmed: seen.data!.weaker });
+  const signed = await press(dir, change, { approve: seen.data!.digest, confirmed: seen.data!.weaker, ...(seen.data!.password ? { password: PASSWORD } : {}) });
   expect(signed, JSON.stringify(signed)).toMatchObject({ status: 201, data: { signed: true, digest: seen.data!.digest } });
   return signed.data as ListSigned;
 }

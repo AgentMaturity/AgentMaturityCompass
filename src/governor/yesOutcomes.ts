@@ -20,7 +20,7 @@ import { missingWorkingRules } from "../setup/startingRules.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { actionPolicyOutcomes, actionPolicyState, type ActionPolicyState, type AfterYes, type PolicyOutcome } from "../tools/guards/actionPolicyGuard.js";
-import { approvalRuleForCall, commandsFenced } from "../rules/callRule.js";
+import { approvalRuleForCall, commandsFenced, OWN_YES_TOOLS } from "../rules/callRule.js";
 import type { ActionClass } from "../types.js";
 import { hostDbPath } from "../workspaces/workspacePaths.js";
 import { ACTION_CLASSES } from "./actionCatalog.js";
@@ -162,7 +162,9 @@ export function workingRulesMissing(rules: RulesInForce): ReturnType<typeof miss
 /** What happens to each kind. With `only` it is about calls of this one tool in a chat, for which the own yes may be enough. */
 export function kindOutcomes(rules: RulesInForce, classes: readonly ActionClass[] = ACTION_CLASSES, only?: string): KindOutcome[] {
   const switched = new Set(workingRulesMissing(rules)?.kinds ?? []), left = agentNumbers(rules.workspace, rules.agentId, rules.own);
-  const ownYes = rules.approvals?.approvalPolicy.actionClasses.WRITE_HIGH?.ownYesFor?.includes("bash") === true && commandsFenced(rules.workspace, rules.tools);
+  const ownYesFor = (tool: string): boolean => { const kind = OWN_YES_TOOLS.get(tool); return kind !== undefined && rules.approvals?.approvalPolicy.actionClasses[kind]?.ownYesFor?.includes(tool) === true
+    && rules.tools?.tools.allowedTools.find(({ name }) => name === tool)?.context?.kind !== "mcp" && (tool !== "bash" || commandsFenced(rules.workspace, rules.tools)); };
+  const alone = only !== undefined && ownYesFor(only);
   const outOfReach = (tool: string): string | null => toolRefusal(rules.own, rules.workspace, tool);
   return actionPolicyOutcomes(rules.workspace, rules.agentId, classes, { state: rules.policyState, inputs: rules.governor }).map((row) => {
     const { actionClass } = row;
@@ -173,10 +175,11 @@ export function kindOutcomes(rules: RulesInForce, classes: readonly ActionClass[
     const spent = row.afterYes === "runs" ? noneLeft(rules, actionClass, left) : null, beyond = tools.length === 0 && offered[0] !== undefined ? outOfReach(offered[0]) : null;
     const never = organisationRefuses(rules, actionClass) || refusalOf(rules.own, actionClass) !== null || beyond !== null || spent !== null;
     const outcome = never ? "blocked" : asks ? "asks a person" : row.outcome;
-    const rule = questionRule(rules, actionClass, tools[0] ?? "", only !== undefined && ownYes);
+    const rule = questionRule(rules, actionClass, tools[0] ?? "", alone);
     const here = rule === null ? null : peopleWho(rules, rule);
     const { afterYes, sentence } = verdict(rules, { ...row, outcome }, rule, here, switched.has(actionClass), { beyond, spent });
-    const note = rules.tools !== null && offered.length === 0 ? " No tool of this kind is switched on here." : afterYes === "refused" ? "" : `${folderNote(rules.own, tools)}${only === undefined && ownYes && actionClass === "WRITE_HIGH" ? " To run a command in a chat, one yes is enough, also from the person who asked." : ""}`;
+    const note = rules.tools !== null && offered.length === 0 ? " No tool of this kind is switched on here." : afterYes === "refused" ? "" : `${folderNote(rules.own, tools)}${only !== undefined ? "" : actionClass === "WRITE_HIGH" && ownYesFor("bash") ? " To run a command in a chat, one yes is enough, also from the person who asked."
+      : actionClass === "NETWORK_EXTERNAL" && ownYesFor("web_fetch") ? " To open a web page in a chat, one yes is enough, also from the person who asked." : ""}`;
     return { actionClass, outcome, reasons: never ? [sentence] : row.reasons, afterYes, peopleNeeded: rule?.requiredApprovals ?? null, peopleHere: here, tools,
       sentence: `${sentence}${note}` };
   });

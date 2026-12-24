@@ -21,6 +21,7 @@ import { toolsConfigSchema, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { OWN_YES_TOOLS } from "./callRule.js";
 import { LIST_CHANGED, LIST_STARTED, parseList } from "./listRows.js";
 import { changeWords, shortOutcome, weakerWords } from "./ruleWords.js";
 
@@ -47,6 +48,8 @@ export interface ListPreview {
   readonly weaker: readonly string[];
   /** What the change does to questions, chats and other places. The numbers may move while the owner reads. */
   readonly also: readonly string[];
+  /** The owner types the password once more to sign this. */
+  readonly password?: true;
 }
 export interface ListSigned extends Omit<ListPreview, "signed"> { readonly signed: true; readonly eventId: string; readonly listDigest: string }
 export interface ListChangeInput {
@@ -99,7 +102,7 @@ function plan({ workspace, edit, outcomeOf }: ListChangeInput): Planned {
   // The rules of the workspace. The stricter rules of one agent stay out of the answer.
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const, tools: then, toolsDigest: sha256Hex(next) };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind]));
-  const { words } = changeWords(config, then, outcomeOf ?? ((tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(tool.name === "bash" ? kindOutcomes(rules, ["WRITE_HIGH"], "bash")[0]! : kinds.get(tool.actionClass)!)));
+  const { words } = changeWords(config, then, outcomeOf ?? ((tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(OWN_YES_TOOLS.has(tool.name) ? kindOutcomes(rules, [tool.actionClass], tool.name)[0]! : kinds.get(tool.actionClass)!)));
   const weaker = [...new Set(lessStrict(config, then).map((point) => weakerWords(point, config, then)))];
   const seen = { words: words.length > 0 ? words : ["Only a note or an example changes."], weaker };
   return { held, before, next, ...seen, lists: [config, then], digest: sha256Hex(canonicalize({ ...seen, before: digestSha256, next: sha256Hex(next) })) };

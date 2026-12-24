@@ -2,7 +2,8 @@
 import { kindOutcomes, rulesInForce } from "../governor/yesOutcomes.js";
 import { WHAT } from "../governor/workingRules.js";
 import { closedNames, type ClosedNames } from "./closedNames.js";
-import { commandsView, KEPT_IN_GIT, type CommandsView } from "./commandsOn.js";
+import { OWN_YES_TOOLS } from "./callRule.js";
+import { commandsView, KEPT_IN_GIT, ownYesView, type CommandsView, type OwnYesView } from "./commandsOn.js";
 import { privateChatsAllowed } from "../ops/policy.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -32,7 +33,7 @@ export interface RulesView {
   /** The files that stay closed by their name. Null: no tool for files is on. */
   readonly closed: ClosedNames & { readonly notes: readonly string[] } | null;
   /** The web sites that may be opened or searched. */
-  readonly sites: SitesView | null;
+  readonly sites: SitesView & { readonly ownYes: OwnYesView } | null;
   readonly privateChats: boolean;
 }
 
@@ -66,10 +67,10 @@ export function rulesView(workspace: string): RulesView {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const }, { tools: list } = rules, privateChats = privateChatsAllowed(workspace);
   if (list === null) return { problem: LIST_NOT_TRUSTED, digest: null, rows: [], tools: [], commands: null, closed: null, sites: null, privateChats };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind])), mode = actionPolicyMode(workspace);
-  const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier), commandKind = kindOutcomes(rules, ["WRITE_HIGH"], "bash")[0]!;
+  const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier);
   /** What happens to a call of this tool. */
   const now = (tool: ToolDefinition): string => {
-    const kind = tool.name === "bash" ? commandKind : kinds.get(tool.actionClass)!;
+    const kind = OWN_YES_TOOLS.has(tool.name) && !isServerTool(tool) ? kindOutcomes(rules, [tool.actionClass], tool.name)[0]! : kinds.get(tool.actionClass)!;
     if (closedByCompany(tool)) return `No. ${COMPANY_CLOSED}`;
     if (tool.name === "bash" && commands.refusal !== null) return `No. ${commands.refusal}`;
     // A reading tool of a server is no reading tool of AMC: the signed rule decides whether it really asks the server.
@@ -80,7 +81,7 @@ export function rulesView(workspace: string): RulesView {
   const had = byName(list), problem = planFixesList(workspace) ? PLAN_FIXES_LIST : null;
   const change = (names: readonly string[], on: boolean): RowAction => problem === null && names.length > 0 ? { names, on } : null;
   const letRun = (label: string): RowAction => problem === null && commands.refusal === null ? { commands: true, label } : null;
-  return { problem, digest: rules.toolsDigest, privateChats, commands, closed: closedView(list), sites: sitesView(list),
+  return { problem, digest: rules.toolsDigest, privateChats, commands, closed: closedView(list), sites: { ...sitesView(list), ownYes: ownYesView(rules, "web") },
     rows: [...(Object.keys(GROUPS) as Group[]).map((id) => groupRow(id, list, now, change, earlier)).map((row): RuleRow => row.id !== "commands" || commands.state === "on" ? row
       : commands.state === "off" ? { ...row, sentence: commands.refusal === null ? row.sentence : `${row.sentence} ${commands.refusal}`, action: letRun("Let agents run commands") }
         : { ...row, sentence: `${row.sentence} A command can change no file here.`, action: letRun("Let commands change files here") }), programRow(list, now)],

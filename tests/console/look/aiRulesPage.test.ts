@@ -105,12 +105,13 @@ test("earlier rules: owners and auditors read them under Pro, and only an owner 
 });
 
 test("House rules and Home ask an owner whether it should be two people again", () => {
-  const house = { approvals: { state: "signed", kinds: {}, askTwoAgain: true } }, words = "Your own yes is enough to run a command here. Should it be two again?";
-  expect(String(ownYesQuestion())).toContain(words);
-  const pages = (role: string, askTwoAgain: boolean) => [houseView, home].map((draws) => String(draws({ me: me(role), id: "default", page: "home", now: 1, house: { approvals: { ...house.approvals, askTwoAgain } }, kill: { active: false, kills: [], unverifiable: 0 } })).includes(words));
-  expect(pages("OWNER", true)).toEqual([true, true]);
-  expect(pages("OWNER", false)).toEqual([false, false]);
-  expect(pages("VIEWER", true)).toEqual([false, false]);
+  const house = { approvals: { state: "signed", kinds: {}, askTwoAgain: ["commands"] } }, words = "Your own yes is enough to run a command here. Should it be two again?";
+  expect(String(ownYesQuestion(["commands"]))).toContain(words);
+  expect(String(ownYesQuestion(["commands", "web"]))).toContain("Your own yes is enough to run a command and to open web pages here.");
+  const pages = (role: string, askTwoAgain: string[]) => [houseView, home].map((draws) => String(draws({ me: me(role), id: "default", page: "home", now: 1, house: { approvals: { ...house.approvals, askTwoAgain } }, kill: { active: false, kills: [], unverifiable: 0 } })).includes(words));
+  expect(pages("OWNER", ["commands"])).toEqual([true, true]);
+  expect(pages("OWNER", [])).toEqual([false, false]);
+  expect(pages("VIEWER", ["commands"])).toEqual([false, false]);
 });
 
 test("a chat without commands shows the way to switch them on", () => {
