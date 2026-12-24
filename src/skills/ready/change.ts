@@ -74,7 +74,7 @@ export async function withItsChange(turn: PreparedSkillTurn, at: Chat): Promise<
   let change: Change | string;
   try { change = await changeOf(at, which); } catch (error) {
     if (!(error instanceof Unread) && !(error instanceof Error && ["ChangesRefused", "GitRefused"].includes(error.name))) throw error;
-    return { ok: false, reason: error.message.replace(/ The changes of this chat are shown all the same\.$/, ""), unread: true };
+    return { ok: false, reason: error.message.replace(/ The changes of this chat are shown all the same\.$/, ""), ...(!("code" in error && error.code === "ANSWER_UNKNOWN") && { unread: true as const }) };
   }
   if (typeof change === "string") return { ok: false, reason: change };
   const { text, left } = changeText(change.files);
