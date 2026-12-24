@@ -47,8 +47,8 @@ const OLLAMA_LEVELS = ["low", "medium", "high", "max"] as const;
 
 /** HP-10: the one effort scale `--effort` takes. */
 export const EFFORT_LEVELS = ["off", "low", "medium", "high", "max"] as const;
-type Effort = (typeof EFFORT_LEVELS)[number];
-type Translation = Pick<ReasoningOptions, "thinking" | "reasoningEffort">;
+export type Effort = (typeof EFFORT_LEVELS)[number];
+export interface Translation { readonly thinking?: "disabled"; readonly reasoningEffort?: string }
 
 /**
  * HP-10: each level as the provider's own flags, then mapped by the per-provider rules below. Exact only, so the rule
@@ -71,16 +71,21 @@ function effortOptions(providerId: string, options: ReasoningOptions): Reasoning
   if (options.thinking !== undefined || options.reasoningEffort !== undefined || options.thinkingBudget !== undefined) {
     throw new Error("--effort replaces --thinking, --reasoning-effort and --thinking-budget; give one or the other, not both.");
   }
-  if (!(EFFORT_LEVELS as readonly string[]).includes(options.effort)) throw new Error(`--effort must be one of ${EFFORT_LEVELS.join(", ")}.`);
+  return effortFlags(providerId, options.effort);
+}
+
+/** One level as the provider's own flags, or a refusal in words. */
+export function effortFlags(providerId: string, effort: string): Translation {
+  if (!(EFFORT_LEVELS as readonly string[]).includes(effort)) throw new Error(`--effort must be one of ${EFFORT_LEVELS.join(", ")}.`);
   const levels = Object.hasOwn(EFFORT_TABLE, providerId) ? EFFORT_TABLE[providerId]! : null;
   if (levels === null) {
     throw new Error(`--effort is not admitted for provider ${JSON.stringify(providerId)}: AMC does not decode this route's reasoning output yet, `
       + "so it sends no reasoning setting rather than one it cannot record (OpenAI and compatible routes: D-05).");
   }
-  const translated = levels[options.effort as Effort];
+  const translated = levels[effort as Effort];
   if (translated === undefined) {
     const offered = EFFORT_LEVELS.filter(level => levels[level] !== undefined);
-    throw new Error(`--effort ${options.effort} has no matching setting on ${providerId}, and AMC does not move it to a nearby level. `
+    throw new Error(`--effort ${effort} has no matching setting on ${providerId}, and AMC does not move it to a nearby level. `
       + `Choose one of ${offered.join(", ")}.`);
   }
   return translated;

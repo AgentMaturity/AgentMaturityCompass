@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { backup, checks, locations } from "../../../src/console/assets/preferences/facts.js";
-import { view, acts } from "../../../src/console/assets/preferences/view.js";
+import { view, acts, placeAt } from "../../../src/console/assets/preferences/view.js";
+import { settingsView } from "../../../src/settings/settingsView.js";
 import { checkView, person, states } from "./selfChecks.js";
 
 test("a missing backup only describes the last 500 seals", () => {
@@ -16,10 +17,18 @@ test("a check distinguishes warnings and failed checks from an unreadable result
   expect(checks([{ status: "WARN" }, { status: "FAIL" }, { status: "INFO" }])).toBe("2 of 3 checks need a look.");
   expect(locations({ workspace: "clinic", vault: { unlocked: false } }, "address").flat()).toContain("locked");
 });
-test("the preferences controls and links work without one of the reads", () => {
-  for (const state of states) checkView(view({ me: person, ...state }), "settings", acts);
-  const page = checkView(view({ me: person, version: "<b>", result: [{ status: "WARN", message: "<b>" }], copy: null }), "settings", acts);
+test("the controls and links of every part work without one of the reads", () => {
+  const at = (part: string, state: object = {}) => ({ me: person, view: settingsView(null), here: {}, at: { part, one: "" }, ...state });
+  for (const part of ["look", "chat", "records", "computer", "workspace"]) {
+    for (const state of states) checkView(view(at(part, state)), "settings", acts, part === "computer" ? 1 : 0);
+  }
+  for (const state of [{ typed: "thinks" }, { typed: "<b>nothing" }, { mine: true }, { mine: true, here: { "chat.effort": "high" } }]) {
+    checkView(view(at("look", state)), "settings", acts, 0);
+  }
+  const page = checkView(view(at("computer", { version: "<b>", result: [{ status: "WARN", message: "<b>" }], copy: null })), "settings", acts);
   expect(page).toContain("&lt;b&gt;");
   expect(page).toContain("The check");
-  expect(String(view({ me: { roles: ["VIEWER"] } }))).not.toContain("Measure space");
+  expect([...page.matchAll(/<a href="(#[^"]+)"/g)].map(([, link]) => placeAt(at("look"), link!).part)).toEqual(["look", "chat", "records", "computer", "workspace"]);
+  expect(String(view(at("records")))).toContain("Measure space");
+  expect(String(view(at("records", { me: { roles: ["VIEWER"] } })))).not.toContain("Measure space");
 });

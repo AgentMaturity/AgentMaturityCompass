@@ -57,7 +57,7 @@ const views: [string, string, ...string[]][] = [
   ["house-rules", "House rules", "See rule sets", "See who decides what"],
   ["toolbox", "All tools", "First match", "All parts"],
   ["users", "People and roles", "Invite someone", "Add", "Change role", "Take out"],
-  ["settings", "Preferences", "Check this AMC", "People and roles", "Trust", "Connections", "Maintenance", "Budgets", "Leases"],
+  ["settings#computer", "Settings", "What I changed", "Check this AMC", "Copies and space"],
   ["leases", "Passes", "Review access", "End this pass"],
   ["budgets", "Budgets", "Edit as JSON", "Apply budgets"],
   ["drift", "Drift", "Check for drift now", "Review local rules", "Sign and save local rules"],

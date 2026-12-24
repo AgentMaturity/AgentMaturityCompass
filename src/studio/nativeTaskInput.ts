@@ -15,6 +15,7 @@ import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
 
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
+import { chosenForChat } from "../settings/settingTypes.js";
 import { forkWordsSchema } from "../session/forkWords.js";
 import { NATIVE_TASK_MAX_TEXT_BYTES, nativeTaskText as text } from "../utils/nativeTaskText.js";
 export { NATIVE_TASK_MAX_TEXT_BYTES };
@@ -50,7 +51,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   toolNames: toolNamesSchema.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
   detached: z.literal(true).optional(), ...payload,
-  maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: answerTokens.optional()
+  maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
   if (value.tools === "web" && value.detached) context.addIssue({ code: "custom", message: "Only a chat can use the web." });
@@ -66,7 +67,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
 export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
 /** Without `words` the new chat only names the old one. The other fields say what to copy, and who goes on. */
 export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(), expectedRevision: messageNumber, words: z.literal(true).optional(),
-  upTo: forkWordsSchema.shape.upTo, provider: providerName.optional(), model: modelName.optional(), maxTokens: answerTokens.optional(),
+  upTo: forkWordsSchema.shape.upTo, provider: providerName.optional(), model: modelName.optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(),
   replaces: z.literal(true).optional() })
   .strict().refine(value => value.words || Object.keys(value).length === 2, "The other fields need words: true.");
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),

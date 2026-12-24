@@ -205,8 +205,8 @@ function writeError(res: ServerResponse, status: number, message: string, detail
 }
 
 /** `code`, when given, is a stable machine-readable reason a client can match instead of the message text. */
-export function apiError(res: ServerResponse, status: number, message: string, code?: string): void {
-  writeError(res, status, message, message, code);
+export function apiError(res: ServerResponse, status: number, message: string, code?: string, detail: unknown = message): void {
+  writeError(res, status, message, detail, code);
 }
 
 /** The dispatcher's last resort: a generic 500, or, once headers are out, a log line and a destroyed socket. */

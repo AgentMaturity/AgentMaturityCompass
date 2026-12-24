@@ -19,7 +19,7 @@ AMC supports signed, encrypted, offline-verifiable workspace backups.
 
 ## Find the backup instructions
 
-Sign in with a named account. Open **Preferences** (`/console/settings`) and find **Copies**. Owners and operators can see when AMC last found a copy among the last 500 seals. **How to make a copy** shows commands to run in a terminal on the computer running AMC. The page cannot create, check or restore the file. A local chat without a named sign-in has no **Copies** section.
+Sign in with a named account. Open **Settings** (`/console/settings`) and choose **Records and copies**. Owners and operators can see when AMC last found a copy among the last 500 seals. **How to make a copy** shows commands to run in a terminal on the computer running AMC. The page cannot create, check or restore the file. A local chat without a named sign-in has no **Copies** section.
 
 Keep the password file private and outside the workspace. Store the copy separately. To check who signed it, pass `--pubkey` with the auditor key you recorded independently.
 

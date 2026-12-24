@@ -1,0 +1,124 @@
+// The settings of one chat (docs/SETTINGS.md). The server knows what each AI takes, so the box shows only what works with
+// the AI that answers. A choice here counts for this chat. A chat that runs already goes on in a new one with the same words.
+import { apiNativeRequest, getCurrentUser, keepChoices } from "../api.js";
+import { chosenHere } from "../choices.js";
+import { fill, html } from "../look/html.js";
+import { btn } from "../look/kit.js";
+import { controlOf, row, typedValue, valueWords } from "../preferences/rows.js";
+import { nameOf, same } from "./ais.js";
+import { now } from "./flow.js";
+import { menu } from "./menus.js";
+import { canMove } from "./server.js";
+import { withWork } from "./setup.js";
+import { wordsOnly } from "./turns.js";
+
+const toolsOf = ({ web, folder }) => (web ? "web" : folder ? "workspace" : "none");
+const withoutAccount = () => getCurrentUser()?.settings === undefined;
+const keptHere = () => Object.keys(chosenHere()).some((id) => id.startsWith("chat."));
+
+/** What the AI takes, and what a new chat with it starts with. Without an account this browser keeps the usual choices. */
+let last = { of: "", rows: [] };
+async function rowsFor(ai, tools) {
+  const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools })), of = query + JSON.stringify(chosenHere());
+  if (last.of !== of) last = { of, rows: (await apiNativeRequest(`/api/v1/settings/chat?${query}`)).settings };
+  return !withoutAccount() ? last.rows : last.rows.map((one) => {
+    const value = chosenHere()[one.id];
+    return value === undefined || one.from !== "default" || (one.known && !one.known.includes(value)) ? one : { ...one, value, from: "you" };
+  });
+}
+
+/** What goes out with a new chat: the choices for this chat, over the usual ones that only this browser keeps. */
+export async function chosenFor({ tune = {}, web, folder }, ai) {
+  if (!withoutAccount() || !keptHere()) return tune;
+  const usual = (await rowsFor(ai, toolsOf({ web, folder }))).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
+  return { ...Object.fromEntries(usual), ...tune };
+}
+
+/** Another AI takes over. A choice that it does not have goes, and the person hears it. */
+export async function fitTo(api, ai) {
+  const { tune } = api.state;
+  if (!Object.keys(tune ?? {}).length) return;
+  const rows = await rowsFor(ai, toolsOf(now(api.state)));
+  const lost = rows.filter(({ id, offered, control }) => id in tune && offered && tune[id] !== control.default && !offered.includes(tune[id]));
+  if (!lost.length || api.state.tune !== tune) return;
+  api.draw({ tune: Object.fromEntries(Object.entries(tune).filter(([id]) => !lost.some((one) => one.id === id))) });
+  api.toast(`${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
+}
+
+const isFixed = ({ from }) => from === "organisation" || from === "ai";
+/**
+ * The choices of a chat that this AI goes on with: the ones that AMC knows it to have. A value that only the AI before
+ * needed stays behind. The server does the same when it copies a chat (src/studio/nativeTaskSettings.ts).
+ */
+export async function carried(task, ai) {
+  const chosen = Object.entries(task.settings ?? {});
+  if (!chosen.length || same(ai, task)) return Object.fromEntries(chosen);
+  const before = await rowsFor(task, task.tools), after = await rowsFor(ai, task.tools), at = (rows, id) => rows.find((one) => one.id === id);
+  return Object.fromEntries(chosen.filter(([id, value]) => {
+    const to = at(after, id);
+    return to && at(before, id)?.from !== "ai" && (!to.known || to.known.includes(value) || value === to.control.default);
+  }));
+}
+
+/** What the open chat has. The note tells why a usual choice does not count, so it goes where the chat has a choice of its own. */
+const recorded = (one, has) => isFixed(one) ? one : { ...one, value: has[one.id] ?? one.control.default, from: "default", note: one.id in has ? "" : one.note };
+/** The choice that waits for the next message stands over what the chat has. */
+const shown = ({ tune = {} }, rows) => rows.map((one) => one.id in tune && !isFixed(one) ? { ...one, value: tune[one.id], from: "chat", note: "" } : one);
+
+/** Why this chat keeps the settings that it started with, or "". */
+function fixed(view) {
+  if (view.busy) return "The AI is writing. You can change this after the answer.";
+  if (!view.task && !view.pending) return ""; // a new chat, or a first question that did not arrive
+  return view.canCopyChat === false || !view.task || withWork(view.task) || !canMove(view.task) || !wordsOnly(view.turns)
+    ? "This chat keeps the settings it started with." : "";
+}
+
+function content(view, rows) {
+  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(view.tune ?? {}).length > 0;
+  if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
+    ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
+  return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
+    <div class="c-tuned"><p>${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
+    ${tuned && btn("Use for all new chats", { act: "tune-keep" })}<a href="./settings#chat">All settings</a></div>`;
+}
+
+let open = []; // the rows of the open box
+async function tune(_, button, api) {
+  if (!api.state.ai) return api.toast("Choose an AI first.");
+  const { ai, task, ...view } = now(api.state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
+  open = has ? rows.map((one) => recorded(one, has)) : rows;
+  menu(api, button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
+  document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {
+    const one = open.find(({ id }) => id === target.dataset?.setting);
+    if (!one || ["text", "list", "map"].includes(one.control.kind)) return;
+    if (!target.checkValidity()) return void target.reportValidity();
+    use(api, one.id, one.control.kind === "number" ? typedValue(one, target.value) : target.value);
+  });
+  return undefined;
+}
+
+/** `value` undefined: as usual again. The box stays open, so a person can change several things. */
+function use(api, id, value) {
+  const { [id]: _, ...others } = api.state.tune ?? {}, one = open.find((row) => row.id === id);
+  // null is an empty field: what AMC came with, also when the person usually has something else.
+  api.draw({ tune: value === undefined ? others : { ...others, [id]: value ?? one.control.default } });
+  const box = document.getElementById("c-tune");
+  if (box) fill(box, content(now(api.state), open));
+  controlOf(id)?.focus();
+  const changed = shown(now(api.state), open).find((row) => row.id === id);
+  api.say(`${one.title}: ${valueWords(changed)}.`);
+}
+
+export const tuneActs = {
+  tune,
+  "tune-choice": (named, _, api) => use(api, named.split("=", 1)[0], named.slice(named.indexOf("=") + 1)),
+  "tune-switch": (id, _, api) => use(api, id, !shown(now(api.state), open).find((one) => one.id === id).value),
+  "tune-words": (id, form, api) => use(api, id, typedValue(open.find((one) => one.id === id), form.elements.words.value)),
+  "tune-back": (id, _, api) => use(api, id, undefined),
+  async "tune-keep"(_, __, api) {
+    await keepChoices(api.state.tune);
+    last = { of: "", rows: [] };
+    api.shut();
+    api.toast("New chats start with these settings now.");
+  }
+};

@@ -8,6 +8,7 @@ import * as policyPacks from "../policyPacks/packCli.js";
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fleetSelection, reportComparison, reportSelection } from '../compliance/reportSelection.js';
 import { readReportText, validReportPath } from './complianceFiles.js';
+import { handleKeptSettingsRoute, KEPT_SETTINGS_PATH } from './keptSettingsRouter.js';
 import { handleRulesRoute } from './rulesRouter.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
 import { z } from 'zod';
@@ -254,6 +255,7 @@ export async function handleComplianceRoute(
 
   // ── Policy routes (/api/v1/policy/*) ───────────────────────────
   if (pathname.startsWith('/api/v1/policy')) {
+    if (pathname === KEPT_SETTINGS_PATH) return handleKeptSettingsRoute(method, req, res, workspace, revalidateAuthority, browserOwnerId);
     if (pathname === '/api/v1/policy/working-rules' || pathname === '/api/v1/policy/agent-rules') return handleRulesRoute(pathname, method, req, res, workspace, revalidateAuthority, browserOwnerId);
     if (pathname === '/api/v1/policy/action/evidence-logic' && method === 'GET') {
       try {

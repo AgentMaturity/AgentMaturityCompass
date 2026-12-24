@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v58";
+const CACHE_NAME = "amc-console-v59";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -150,6 +150,7 @@ function staticAssets() {
     assetPath("northstar"),
     assetPath("assets/app.js"),
     assetPath("assets/api.js"),
+    assetPath("assets/choices.js"),
     assetPath("assets/plainError.js"),
     assetPath("assets/consoleRefresh.js"),
     assetPath("assets/actionFeedback.js"),
@@ -375,6 +376,7 @@ function staticAssets() {
     assetPath("assets/chat/send.js"),
     assetPath("assets/chat/server.js"),
     assetPath("assets/chat/talk.js"),
+    assetPath("assets/chat/tune.js"),
     assetPath("assets/chat/turns.js"),
     assetPath("assets/chat/two.js"),
     assetPath("about-you"),
@@ -403,6 +405,8 @@ function staticAssets() {
     assetPath("house-rules"),
     assetPath("toolbox"),
     assetPath("assets/look/self.css"),
+    assetPath("assets/look/settings.css"),
+    assetPath("assets/look/parts/rows.css"),
     assetPath("assets/look/parts/table.js"),
     assetPath("assets/look/parts/table.css"),
     assetPath("assets/hpKit.js"),
@@ -412,6 +416,8 @@ function staticAssets() {
     assetPath("assets/profile/view.js"),
     assetPath("assets/preferences.js"),
     assetPath("assets/preferences/facts.js"),
+    assetPath("assets/preferences/more.js"),
+    assetPath("assets/preferences/rows.js"),
     assetPath("assets/preferences/view.js"),
     assetPath("assets/toolbox.js"),
     assetPath("assets/toolbox/facts.js"),

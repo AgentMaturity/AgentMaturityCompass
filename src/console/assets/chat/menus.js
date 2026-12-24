@@ -13,6 +13,7 @@ import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
+import { fitTo } from "./tune.js";
 import { wordsOnly } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
@@ -171,7 +172,7 @@ async function goOnWith(api, ai, next) {
   if (api.state.fail) return again(api, ai);
   api.draw({ ai, next, fresh: false });
   field()?.focus();
-  return undefined;
+  return fitTo(api, ai);
 }
 
 async function takeNew(index, _, api) {
@@ -229,14 +230,15 @@ async function newAccess(_, __, api) {
 function use(what, _, api) {
   const view = now(api.state), web = what === "web", folder = what === "folder" ? view.can.scope.digest : null;
   api.shut();
-  if (view.chat || view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return;
-  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return;
+  if (view.chat || view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
+  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return undefined;
   api.draw({ web, folder, settings: {}, work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
   else url.searchParams.delete("folder");
   history.replaceState(history.state, "", url);
   field().focus();
+  return view.ai && fitTo(api, view.ai); // some AIs think only with a folder
 }
 
 /* ---- what goes along with the words ---- */

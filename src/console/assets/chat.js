@@ -25,6 +25,7 @@ import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, sug
 import { decide, readRequests } from "./chat/requests.js";
 import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
+import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { start } from "./look/frame.js";
@@ -253,6 +254,7 @@ const acts = {
   ...answerActs,
   ...programActs,
   ...menuActs,
+  ...tuneActs,
   ...helpActs,
   ...twoActs,
   ...wayActs,

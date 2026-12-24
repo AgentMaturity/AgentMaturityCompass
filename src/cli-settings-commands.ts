@@ -1,0 +1,132 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { Command } from "commander";
+import { changeKept, keptSetting, keptView, type KeptSettingView } from "./settings/keptSettings.js";
+import { isSettingId, settingAt } from "./settings/register.js";
+import { changeSettings, resetSettings, SettingsError } from "./settings/settingsStore.js";
+import { settingsView, type SettingView } from "./settings/settingsView.js";
+import { inWords, SETTING_GROUPS, type Setting, type SettingValue } from "./settings/settingTypes.js";
+import { toErrorMessage } from "./utils/errors.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { VAULT_LOCKED_MESSAGE } from "./vault/vaultLockedError.js";
+import { terminalPerson } from "./you/aboutYouPerson.js";
+import { THIS_COMPUTER } from "./you/personalFile.js";
+
+/** `amc settings`: the settings of the person at this terminal and of the workspace in this folder (docs/SETTINGS.md), with the files and the rules of the settings page. */
+const NOBODY_HERE = "AMC cannot check the accounts of this folder, so it does not know which settings are yours. Look at them with: amc user verify";
+
+function whose(workspace: string): string {
+  const person = terminalPerson(workspace);
+  if (person === null) throw new Error(NOBODY_HERE);
+  return person;
+}
+
+/** A value as a person types it. */
+export function shown({ control }: Pick<Setting, "control">, value: SettingValue | null): string {
+  return control.kind === "choice" && value !== null ? `${String(value)} (${inWords(control, value)})` : inWords(control, value);
+}
+
+const ON_OFF: Readonly<Record<string, boolean>> = { on: true, yes: true, true: true, off: false, no: false, false: false };
+
+/** The typed words as a value of this setting. A word that does not fit goes on as it is, and the store says what fits. */
+export function typed({ control }: Pick<Setting, "control">, words: readonly string[]): SettingValue {
+  const text = words.join(" ");
+  switch (control.kind) {
+    case "switch": return ON_OFF[text.toLowerCase()] ?? text;
+    case "number": return text.trim() !== "" && Number.isFinite(Number(text)) ? Number(text) : text;
+    case "list": return [...words];
+    case "map": return Object.fromEntries(words.map(word => [word.split("=", 1)[0]!, word.slice(word.indexOf("=") + 1)]));
+    default: return text;
+  }
+}
+
+/** A person's own setting, or one that counts for everybody in the workspace of this folder. */
+type Row = SettingView | KeptSettingView;
+const FROM = { default: "", you: " · your choice", organisation: " · set by your organisation", workspace: " · set for this workspace" } as const;
+const short = (row: Row): string => `${row.id}  ${shown(row, row.value)}${FROM[row.from]}\n   ${row.title}. ${row.help}`;
+
+/** Every word must be found somewhere in the setting. */
+function found(row: Row, words: readonly string[]): boolean {
+  const text = [row.id, row.title, row.help, row.find ?? "", ...(row.control.kind === "choice" ? Object.values(row.control.values) : [])].join(" ").toLowerCase();
+  return words.every(word => text.includes(word.toLowerCase()));
+}
+
+function whole(row: Row): string {
+  const { control } = row;
+  return [short(row),
+    ...(control.kind === "choice" ? [`   Choices: ${Object.entries(control.values).map(([value, label]) => `${value} (${label})`).join(", ")}`] : []),
+    ...(control.kind === "number" ? [`   From ${control.min} to ${control.max}`] : []),
+    `   Without your choice: ${shown(row, control.default)}`, `   Counts: ${row.takesEffect.toLowerCase()}`,
+    ...("file" in row ? [`   For everybody in this workspace. It stands in ${row.file} under ${row.at}, and only an owner changes it.`] : []),
+    ...(row.careful === undefined ? [] : [`   Before you change it: ${row.careful}`])].join("\n");
+}
+
+/** Changes one signed setting of the workspace here, with the checks of the settings page. The key store says who may sign. */
+async function changeHere(workspace: string, id: string, value: SettingValue | null, confirmed: boolean): Promise<void> {
+  const { files, settings } = keptView(workspace), { file } = settings.find(row => row.id === id)!;
+  try {
+    await changeKept({ workspace, ownerId: null, checkOwner: () => undefined, values: { [id]: value }, seen: files.find(one => one.file === file)!.seen, confirmed });
+  } catch (error) {
+    if (error instanceof SettingsError && error.code === "WEAKER_NEEDS_YES") throw new Error(`${error.message} To do it anyway, add --yes.`, { cause: error });
+    if (error instanceof SettingsError && error.code === "VAULT_LOCKED") throw new Error(VAULT_LOCKED_MESSAGE, { cause: error });
+    throw error;
+  }
+}
+
+export function registerSettingsCommands(program: Command): void {
+  /** Runs one command for the person here and prints its answer, or what went wrong. */
+  const answer = async (work: (person: string, options: { readonly workspace: string }) => string | Promise<string>): Promise<void> => {
+    const workspace = process.cwd();
+    try { console.log(escapeTerminalControls(await work(whose(workspace), { workspace }))); } catch (error) {
+      console.error(escapeTerminalControls(toErrorMessage(error)));
+      process.exitCode = 1;
+    }
+  };
+  const rows = (person: string, workspace: string): readonly Row[] => [...settingsView(person).settings, ...(existsSync(join(workspace, ".amc")) ? keptView(workspace).settings : [])];
+  const one = (person: string, workspace: string, id: string): Row => {
+    const row = rows(person, workspace).find(setting => setting.id === id);
+    if (row === undefined) throw new SettingsError("SETTING_UNKNOWN", 404, keptSetting(id) === undefined ? `AMC has no setting ${id}.` : `${id} belongs to a workspace. Go to the folder of the workspace first.`);
+    return row;
+  };
+  const change = (id: string, value: SettingValue | null, yes = false): Promise<void> => answer(async (person, { workspace }) => {
+    if ("file" in one(person, workspace, id)) await changeHere(workspace, id, value, yes);
+    else changeSettings(person, { [id]: value }, { workspace });
+    return short(one(person, workspace, id));
+  });
+  const YES = ["--yes", "change it also when that makes AMC less strict"] as const;
+
+  const settings = program.command("settings").description("Show and change how AMC looks and works for you").option("--json", "JSON output")
+    .action(({ json }: { json?: boolean }) => answer((person, { workspace }) => {
+      const view = settingsView(person), all = rows(person, workspace), chosen = all.filter(row => row.from !== "default");
+      if (json) return JSON.stringify({ ...view, settings: all }, null, 2);
+      return [person === THIS_COMPUTER ? "Your settings, for the terminal of this computer. An account in the browser has its own." : "Your settings, for your account in this folder.",
+        ...(view.problem === null ? [] : [view.problem]), ...chosen.map(short), ...(chosen.length === 0 ? ["You changed nothing yet."] : []),
+        `AMC has ${all.length} settings. See them all: amc settings list`, "Look for one: amc settings list thinking"].join("\n");
+    }));
+  settings.command("list [words...]").description("Show all settings, or the ones with these words").option("--json", "JSON output")
+    .action((words: string[], _options: unknown, command: Command) => answer((person, { workspace }) => {
+      const hits = rows(person, workspace).filter(row => found(row, words));
+      if (command.optsWithGlobals<{ json?: boolean }>().json) return JSON.stringify(hits, null, 2);
+      if (hits.length === 0) return `No setting has the words ${words.join(" ")}.`;
+      return Object.entries(SETTING_GROUPS).flatMap(([id, { title }]) => { const own = hits.filter(row => row.group === id); return own.length === 0 ? [] : [`${title}\n`, ...own.map(short), ""]; }).join("\n");
+    }));
+  settings.command("get <name>").description("Show one setting with everything it can be").option("--json", "JSON output")
+    .action((name: string, _options: unknown, command: Command) => answer((person, { workspace }) => {
+      const row = one(person, workspace, name);
+      return command.optsWithGlobals<{ json?: boolean }>().json ? JSON.stringify(row, null, 2) : whole(row);
+    }));
+  settings.command("set <name> <value...>").description("Change one setting").option(...YES)
+    .action((name: string, words: string[], { yes }: { yes?: boolean }) => {
+      const setting = isSettingId(name) ? settingAt(name) : keptSetting(name);
+      return change(name, setting === undefined ? null : typed(setting, words), yes);
+    });
+  settings.command("reset [name]").description("Put one setting back, or all of your own").option("--all", "put every setting of yours back").option(...YES)
+    .action((name: string | undefined, { all, yes }: { all?: boolean; yes?: boolean }) => {
+      if (name !== undefined && !all) return change(name, null, yes);
+      return answer((person, options) => {
+        if (name !== undefined || !all) throw new SettingsError("INPUT_INVALID", 400, "Say which setting to put back: amc settings reset look.theme. To put everything back: amc settings reset --all");
+        resetSettings(person, options);
+        return "All your settings are back to what AMC came with.";
+      });
+    });
+}

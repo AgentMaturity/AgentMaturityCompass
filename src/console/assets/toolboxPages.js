@@ -56,7 +56,7 @@ export const toolboxPages = [
   ["transparency", "The signed list of seals", "Show your records", "AMC's own list. It is kept on this computer.", "merkle verify chain", "Transparency log"],
   ["standard", "The open file format", "Show your records", "How AMC's files are built, and if a file follows it.", "json export", "Open Standard"],
   ["compliance", "Records for one law", "Show your records", "Which records fit it. AMC cannot say that you follow it.", "regulation standard framework eu act gdpr hipaa iso nist soc", "Compliance"],
-  ["settings", "Preferences", "Look after AMC", "Look, copies, version, and where things are.", "theme dark light glass update motion transparency", "Workspace settings"],
+  ["settings", "Settings", "Look after AMC", "How AMC looks and works for you, copies, and where things are.", "preferences options theme dark light glass update motion transparency thinking", "Workspace settings"],
   ["users", "People and roles", "Look after AMC", "Who may decide what. Invite someone, or take someone out.", "team member password approver auditor owner", "Users"],
   ["connect", "Connect something", "Look after AMC", "Connect an AI, a program, a tool or messages.", "chatgpt key ollama teams watch", "Connect something"],
   ["integrations", "Connections", "Look after AMC", "Your AIs, agents, tools and messages.", "hook api teams jira slack notify", "Connections"],

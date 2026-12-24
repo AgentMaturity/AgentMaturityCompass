@@ -1,0 +1,73 @@
+/** /api/v1/settings and /api/v1/policy/settings in Studio's API description. src/api/settingsRouter.ts and keptSettingsRouter.ts answer them, and docs/SETTINGS.md explains them. */
+import { SETTING_IDS } from "../settings/register.js";
+import { flag, object, protectedEndpoints, text, type Paths } from "./protectedOpenapi.js";
+
+const full = (properties: Record<string, object>) => object(properties, Object.keys(properties));
+const list = (items: object) => ({ type: "array", items });
+const value = { description: "A yes or no, a number, words, a list of words, or words by name. The control says which." };
+const words = {
+  id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, find: text, value, takesEffect: text,
+  pro: { const: true }, page: { const: true }, chat: { const: true, description: "One chat can have its own value." },
+  control: object({ kind: { ...text, enum: ["switch", "choice", "number", "text", "list", "map"] }, default: value }, ["kind", "default"])
+};
+const always = ["id", "group", "title", "help", "value", "from", "takesEffect", "control"];
+const setting = object({ ...words,
+  from: { ...text, enum: ["default", "you", "organisation"], description: "organisation: the administrator of this computer set it, so it cannot be changed here." }
+}, always);
+const chatSetting = object({ ...words,
+  from: { ...text, enum: ["default", "you", "organisation", "ai"], description: "ai: this AI works no other way in this chat." },
+  offered: { ...list(value), description: "The values this AI takes, for a setting that depends on the AI." },
+  known: { ...list(value), description: "The ones among them that the person's usual choice may use. Another one counts only when it is chosen for the chat." },
+  note: { ...text, description: "Why a value is missing, or why the usual choice does not count here." }
+}, always);
+const view = full({ groups: list(full({ id: text, title: text, about: text })), settings: list(setting),
+  keeps: { ...flag, description: "Whether AMC keeps changes for this person. Without an account the browser can keep them." }, problem: { type: ["string", "null"] } });
+const write = { sessionOnly: true, nativeIntent: true, data: view, responses: {
+  "400": { description: "A value does not fit its setting. The error says what it can be. Nothing changed." },
+  "403": { description: "Nobody with an account is signed in, or the organisation set this value." },
+  "404": { description: "AMC has no setting with this name." },
+  "409": { description: "AMC cannot use the file with the settings. The error says why." },
+  "503": { description: "Another window is saving the settings. Try again." }
+} };
+
+const digest = { ...text, pattern: "^[a-f0-9]{64}$" };
+const keptView = full({
+  settings: list(object({ ...words, id: text, from: { ...text, enum: ["default", "workspace"] }, file: { ...text, description: "The signed file it stands in." },
+    at: { ...text, description: "Where it stands in that file." } }, [...always, "file", "at"])),
+  files: list(full({ file: text, seen: { type: ["string", "null"], description: "Send it back with a change. Null while nothing in this file can be changed." },
+    problem: { type: ["string", "null"], description: "Why nothing in this file can be changed." } }))
+});
+
+/** The settings that count for everybody in the workspace. */
+export function keptSettingsOperations(): Paths {
+  return protectedEndpoints("Workspace policy", [
+    { method: "GET", path: "/policy/settings", summary: "Read the settings of the workspace", data: keptView,
+      description: "Every setting that stands in a signed file of the workspace and that one owner may change alone." },
+    { method: "POST", path: "/policy/settings", summary: "Change and sign settings of the workspace", sessionOnly: true, nativeIntent: true, data: keptView,
+      description: "values names settings of one file. null puts one back to what AMC came with. seen is the digest of the file that the owner looked at. A signed note in the evidence says who changed what.",
+      body: { ...object({ values: { type: "object", minProperties: 1, additionalProperties: value }, seen: digest,
+        confirmed: { const: true, description: "The owner has read what makes AMC less strict." } }, ["values", "seen"]), additionalProperties: false },
+      responses: {
+        "400": { description: "VALUE_REFUSED: a value does not fit its setting. The error says what it can be. Nothing changed." },
+        "403": { description: "Only an owner who signed in may change these settings." },
+        "404": { description: "SETTING_UNKNOWN: the workspace has no setting with this name." },
+        "409": { description: "Nothing changed. WEAKER_NEEDS_YES: the error says what gets weaker; send confirmed to do it. SETTINGS_CHANGED: read them again. Other codes come with their reason." },
+        "423": { description: "VAULT_LOCKED: AMC cannot sign now. Unlock its key store, then try again." }
+      } }
+  ]);
+}
+
+export function settingsOperations(): Paths {
+  return protectedEndpoints("Settings", [
+    { method: "GET", path: "/settings", summary: "Read the signed-in person's settings", data: view,
+      description: "Every personal setting with its words, its value and where the value comes from. Without an account the answer holds the defaults." },
+    { method: "GET", path: "/settings/chat", summary: "Read what a new chat with one AI can choose", data: full({ settings: list(chatSetting) }),
+      query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] } }, requiredQuery: ["provider", "tools"],
+      description: "Every chat setting with the values this AI takes, and the value that a new chat starts with. Send another one in settings when you start the chat." },
+    { method: "PATCH", path: "/settings", ...write, summary: "Change some of the signed-in person's settings",
+      description: "values names the settings to change. null puts one back to its default. Either all of them change or none.",
+      body: { ...full({ values: { type: "object", minProperties: 1, additionalProperties: value } }), additionalProperties: false } },
+    { method: "DELETE", path: "/settings", ...write, summary: "Put all settings of the signed-in person back",
+      body: { ...full({ confirmed: { const: true } }), additionalProperties: false } }
+  ]);
+}

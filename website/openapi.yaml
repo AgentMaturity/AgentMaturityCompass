@@ -2640,6 +2640,13 @@ components:
           minimum: 1
           maximum: 16384
           description: The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model.
+        settings:
+          type: object
+          maxProperties: 64
+          additionalProperties:
+            description: A yes or no, a number, words, a list of words, or words by name.
+          description: Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones
+            the person keeps.
       oneOf:
         - required:
             - prompt
@@ -2974,6 +2981,12 @@ components:
           type: integer
           minimum: 1
           maximum: 16384
+        settings:
+          type: object
+          maxProperties: 64
+          additionalProperties:
+            description: A yes or no, a number, words, a list of words, or words by name.
+          description: Choices that change with the new chat. The others stay as they are in the old one.
         replaces:
           type: boolean
           description: The new chat takes the place of the old one, which ends, names the new one in continuedBy and
@@ -2993,6 +3006,8 @@ components:
                   - model
               - required:
                   - maxTokens
+              - required:
+                  - settings
               - required:
                   - replaces
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other
@@ -3417,6 +3432,12 @@ components:
         maxTokens:
           type: integer
           minimum: 0
+        settings:
+          type: object
+          maxProperties: 64
+          additionalProperties:
+            description: A yes or no, a number, words, a list of words, or words by name.
+          description: The settings the chat started with. One that has its default is not here.
         state:
           type: string
           enum:

@@ -42,13 +42,17 @@ export function pageIsThere(page: string, script = page): void {
   });
 }
 
+/** Whether AMC keeps settings for this person, as browserPerson in src/you/aboutYouPerson.ts decides it. */
+const hasAccount = ({ me }: Answers): boolean => me !== null && !["this-computer", "local-demo", "bootstrap-admin"].includes(me.userId);
+
 function answer(path: string, url: URL, answers: Answers): { status: number; body: unknown } | undefined {
   if (path === "/api/v1/runtime/kill-switch") return { status: 200, body: { ok: true, data: { active: false, kills: [], unverifiable: 0 } } };
   if (path === "/api/v1/fleet/freeze/status") return { status: 200, body: { ok: true, data: { active: false, incidentIds: [], incidents: [] } } };
   if (path === "/healthz") return { status: 200, body: { ok: true } };
   if (path === "/auth/me") {
     return answers.me
-      ? { status: 200, body: { ...answers.me, nativeCsrfToken: "stand-in", issuedTs: 0, expiresTs: Number.MAX_SAFE_INTEGER } }
+      ? { status: 200, body: { ...answers.me, ...(hasAccount(answers) && { settings: answers.chat.settings.forPages() }),
+        nativeCsrfToken: "stand-in", issuedTs: 0, expiresTs: Number.MAX_SAFE_INTEGER } }
       : { status: 401, body: { error: "missing or invalid token" } };
   }
   if (path === "/auth/logout") return { status: 200, body: { ok: true } };
@@ -78,6 +82,7 @@ async function reply(request: IncomingMessage, response: ServerResponse, answers
   if (file) { response.writeHead(200, { "content-type": file.type }).end(file.text); return; }
   const instead = answers.instead?.(path, request.method ?? "GET") ?? false;
   if (instead === "gone") { request.socket.destroy(); return; }
+  if (!instead && answers.me && /^\/api\/v1\/settings(?:\/|$)/.test(path)) { await answers.chat.settings.answer(request, response, path, url, hasAccount(answers)); return; }
   if (!instead && await answers.chat.answers(request, response, path, url)) return;
   const given = instead || answer(path, url, answers);
   if (given) {

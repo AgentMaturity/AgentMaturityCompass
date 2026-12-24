@@ -71,7 +71,7 @@ export function view(state) {
     ${person.may.map(([text, path]) => html`<li>${ico("check")}<a class="link" href="${path}">${text}</a></li>`)}
     <li>${ico("check")}<a class="link" href="./evidence">read the records</a></li></ul></div>
     <div><h2>Nobody may</h2><ul><li class="no">${ico("close")}<span>approve their own plan in a regulated job</span></li></ul></div></div>
-    <div class="actions">${personal ? btn("Preferences", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}${canName(me) && btn("Set my name for signatures", { act: "name" })}</div></div>
+    <div class="actions">${personal ? btn("Settings", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}${canName(me) && btn("Set my name for signatures", { act: "name" })}</div></div>
     ${badge({ ...person, name: me.fullName || person.name }, me.createdTs ? `${workspace}, since ${time(me.createdTs).split(",")[0]}` : workspace, personal)}</div>
     ${personal && html`<div class="y-two">${ways(isOwner)}
     <section class="paper y-last"><h2>Your AIs</h2><div class="y-plates">${plates(ais)}</div>

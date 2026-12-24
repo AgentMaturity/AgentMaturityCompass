@@ -25,7 +25,7 @@ import { actionPolicySchema, DEFAULT_RUN_INTEGRITY_AT_LEAST, type ActionPolicy }
 import { controlNoteFields } from "../../governor/controlNote.js";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../../mode/mode.js";
-import { loadOpsPolicy, opsPolicyPath, opsPolicySchema, signOpsPolicy, verifyOpsPolicySignature } from "../../ops/policy.js";
+import { loadOpsPolicy, opsPolicyPath, opsPolicySchema, signOpsPolicy, verifyOpsPolicySignature, type OpsPolicy } from "../../ops/policy.js";
 import {
   defaultRuntimeFirewallPolicy,
   loadRuntimeFirewallPolicy,
@@ -149,7 +149,9 @@ const OPS_RULES: Rules = [
   [/^(encryption\.(blobEncryptionEnabled|reencryptOnRotate)|backups\.requireEncryptedBackups)$/, FALSE_WEAKER],
   [/^(encryption\.keyRotationDays|backups\.maxBackupAgeDaysWarning)$/, CEILING],
   [/^backups\.excludePaths$/, ADDED_WEAKER],
-  [/^backups\.includePaths$/, REMOVED_WEAKER]
+  [/^backups\.includePaths$/, REMOVED_WEAKER],
+  // Tidying up deletes what is older or bigger.
+  [/^maintenance\.(rotateLogsDays|maxLogFileMb|pruneConsoleSnapshotsDays|pruneTransformSnapshotsDays)$/, FLOOR]
 ];
 const FIREWALL_RULES: Rules = [
   [/^(updatedAt|schemaVersion)$/, { kind: "ignore" }],
@@ -251,6 +253,14 @@ function approvalWeakenings(current: ApprovalPolicy, next: ApprovalPolicy): stri
   return [...removed, ...weakenings("approvalPolicy", APPROVAL_RULES, effective(current), effective(next))];
 }
 
+/** What one signed config loses from one version to the next, by the rules that activation applies. */
+export const configWeakenings = {
+  approvalPolicy: approvalWeakenings,
+  tools: (before: ToolsConfig, after: ToolsConfig): string[] => weakenings("tools", TOOLS_RULES, keyedTools(before), keyedTools(after)),
+  actionPolicy: (before: ActionPolicy, after: ActionPolicy): string[] => weakenings("actionPolicy", ACTION_RULES, keyedActions(before), keyedActions(after)),
+  opsPolicy: (before: OpsPolicy, after: OpsPolicy): string[] => weakenings("opsPolicy", OPS_RULES, before.opsPolicy, after.opsPolicy)
+} as const;
+
 /**
  * Every weakening from one set of proposed signed-config fragments to another, by the rules activation applies to the
  * live configs (P1-10 compares a new control plan's fragments with the previous plan's). Agents compared by id.
@@ -259,19 +269,19 @@ export function fragmentWeakenings(before: OperatingProfile["proposedSignedConfi
   const parse = (f: OperatingProfile["proposedSignedConfigs"]) => ({
     approval: approvalPolicySchema.parse(f.approvalPolicy),
     budgets: budgetsSchema.parse(f.budgets).budgets.perAgent,
-    tools: keyedTools(toolsConfigSchema.parse(f.tools)),
-    action: keyedActions(actionPolicySchema.parse(f.actionPolicy)),
-    ops: opsPolicySchema.parse(f.opsPolicy).opsPolicy,
+    tools: toolsConfigSchema.parse(f.tools),
+    action: actionPolicySchema.parse(f.actionPolicy),
+    ops: opsPolicySchema.parse(f.opsPolicy),
     firewall: firewallFragmentSchema.parse(f.firewall)
   });
   const [a, b] = [parse(before), parse(after)];
   const agents = [...new Set([...Object.keys(a.budgets), ...Object.keys(b.budgets)])].sort();
   return [
-    ...approvalWeakenings(a.approval, b.approval),
+    ...configWeakenings.approvalPolicy(a.approval, b.approval),
     ...agents.flatMap((id) => weakenings(`budgets[${id}]`, BUDGET_RULES, a.budgets[id], b.budgets[id])),
-    ...weakenings("tools", TOOLS_RULES, a.tools, b.tools),
-    ...weakenings("actionPolicy", ACTION_RULES, a.action, b.action),
-    ...weakenings("opsPolicy", OPS_RULES, a.ops, b.ops),
+    ...configWeakenings.tools(a.tools, b.tools),
+    ...configWeakenings.actionPolicy(a.action, b.action),
+    ...configWeakenings.opsPolicy(a.ops, b.ops),
     ...weakenings("firewall", FIREWALL_RULES, a.firewall, b.firewall)
   ];
 }
@@ -340,11 +350,11 @@ function planActivation(workspace: string, profile: OperatingProfile, agentId: s
   // An agent with no entry in a signed budgets file has no limits, so any entry narrows it.
   const currentAgentBudget = currentBudgets?.budgets.perAgent[agentId];
   const widenings = [
-    ...approvalWeakenings(currentApproval, approval),
+    ...configWeakenings.approvalPolicy(currentApproval, approval),
     ...(currentBudgets ? (currentAgentBudget ? weakenings("budgets", BUDGET_RULES, currentAgentBudget, agentBudget) : []) : [failsClosed("budgets")]),
-    ...(currentTools ? weakenings("tools", TOOLS_RULES, keyedTools(currentTools), keyedTools(tools)) : [failsClosed("tools")]),
-    ...(currentAction ? weakenings("actionPolicy", ACTION_RULES, keyedActions(currentAction), keyedActions(action)) : [failsClosed("actionPolicy")]),
-    ...weakenings("opsPolicy", OPS_RULES, currentOps.opsPolicy, ops.opsPolicy),
+    ...(currentTools ? configWeakenings.tools(currentTools, tools) : [failsClosed("tools")]),
+    ...(currentAction ? configWeakenings.actionPolicy(currentAction, action) : [failsClosed("actionPolicy")]),
+    ...configWeakenings.opsPolicy(currentOps, ops),
     ...(currentFirewallPolicy ? weakenings("firewall", FIREWALL_RULES, currentFirewallPolicy, firewall) : [failsClosed("firewall")])
   ];
 

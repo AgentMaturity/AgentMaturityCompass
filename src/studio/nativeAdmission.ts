@@ -66,6 +66,7 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/mcp/servers" || pathname === "/api/v1/native-tasks" || pathname.startsWith("/api/v1/native-tasks/")
     || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
+    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/")
     || isOwnerPath(pathname);
 }
 
@@ -94,7 +95,7 @@ export function isSignedObservation(pathname: string, method: string) {
 }
 
 export function isOwnerSetupWrite(pathname: string, method: string): boolean {
-  return method.toUpperCase() === "POST" && (pathname === "/api/v1/fleet/quiet" || pathname === "/api/v1/memory/review" || pathname === "/api/v1/agents/proposals" || pathname === "/api/v1/policy/approval/init" || pathname === "/api/v1/policy/approval/edit" || pathname === "/api/v1/policy/drift/init" || pathname === "/api/v1/policy/allowed-ais" || pathname === "/api/v1/policy/working-rules" || pathname === "/api/v1/policy/agent-rules");
+  return method.toUpperCase() === "POST" && (pathname === "/api/v1/fleet/quiet" || pathname === "/api/v1/memory/review" || pathname === "/api/v1/agents/proposals" || pathname === "/api/v1/policy/approval/init" || pathname === "/api/v1/policy/approval/edit" || pathname === "/api/v1/policy/drift/init" || pathname === "/api/v1/policy/allowed-ais" || pathname === "/api/v1/policy/working-rules" || pathname === "/api/v1/policy/agent-rules" || pathname === "/api/v1/policy/settings");
 }
 
 export function isNativeProtectedPath(pathname: string, method: string): boolean {
@@ -186,6 +187,8 @@ const THIS_COMPUTER_ROUTES = [
   /^POST \/auth\/(?:start|login|logout|first-owner|owner-check)$/,
   // Home reads in app.js and the project picker.
   /^GET \/(?:agents|status|benchmarks\/stats|industry-packs\/list|onboarding\/status|api\/v1\/a4\/(?:projects|options))$/,
+  // The settings with what AMC came with, and what an AI takes of them. This browser keeps the changes until there is an account.
+  /^GET \/api\/v1\/settings(?:\/chat)?$/,
   // The chat list, choices, words and recorded history.
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live))?))?$/,
   // Chat actions only. The body and stored task get their own execution checks.

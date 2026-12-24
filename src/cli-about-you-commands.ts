@@ -3,8 +3,9 @@ import { aiName } from "./you/aboutYouCompanies.js";
 import { addLines, changeLine, forgetLine, keptText } from "./you/aboutYouLines.js";
 import { assertAboutYouAllowed, terminalPerson } from "./you/aboutYouPerson.js";
 import { workLine } from "./you/aboutYouSignals.js";
-import { ABOUT_YOU_KINDS, changeAboutYou, DAMAGED, removeAboutYou, THIS_COMPUTER, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type WorkKind } from "./you/aboutYouStore.js";
+import { ABOUT_YOU_KINDS, changeAboutYou, DAMAGED, removeAboutYou, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type WorkKind } from "./you/aboutYouStore.js";
 import { aboutYouView, type LineView } from "./you/aboutYouView.js";
+import { THIS_COMPUTER } from "./you/personalFile.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 

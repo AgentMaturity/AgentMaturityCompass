@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { expect } from "vitest";
 
-export function checkView(markup: object, entry: string, actions: object): string {
+/** `green`: how many green buttons the page has. A page with a headline has one, unless its parts ask for nothing. */
+export function checkView(markup: object, entry: string, actions: object, green = 1): string {
   const text = String(markup);
   expect(text.match(/<h1\b/g)).toHaveLength(1);
-  expect(text.match(/class="btn go\b/g) ?? []).toHaveLength(text.includes('<h1 class="sr"') ? 0 : 1);
+  expect(text.match(/class="btn go\b/g) ?? []).toHaveLength(text.includes('<h1 class="sr"') ? 0 : green);
   expect(text).not.toMatch(/undefined|null|NaN|\[object|<h\d[^>]*>\s*<\/h|<script|<img onerror/);
   const frame = readFileSync("src/console/assets/look/frame.js", "utf8");
   for (const [, key] of text.matchAll(/data-act="([^"]+)"/g))
@@ -14,7 +15,7 @@ export function checkView(markup: object, entry: string, actions: object): strin
     expect(field).toMatch(/\bname="[^"]+"/);
   }
   for (const [, path] of text.matchAll(/href="([^"]+)"/g)) {
-    if (path!.startsWith("https://")) continue;
+    if (/^(?:https:\/\/|#[a-z]+$)/.test(path!)) continue; // #chat is a part of the same page
     expect(path).toMatch(/^\.\//);
     expect(existsSync(`src/console/pages/${path!.slice(2).split(/[?#]/)[0]!.replace(/\.html$/, "")}.html`), path).toBe(true);
   }

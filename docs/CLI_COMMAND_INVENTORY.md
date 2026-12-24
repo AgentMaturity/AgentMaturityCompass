@@ -1261,6 +1261,11 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint | `--expect-auditor-key <sha256>`<br>`--json`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored` | - |
 | `amc sessions` | Find chats and see how to continue one. | - | - |
 | `amc sessions list` | List chats and activity reported by other programs. | `--agent <agentId>`<br>`--limit <n>`<br>`--sort <by>`<br>`--json` | - |
+| `amc settings` | Show and change how AMC looks and works for you | `--json` | - |
+| `amc settings get` | Show one setting with everything it can be | `--json` | - |
+| `amc settings list` | Show all settings, or the ones with these words | `--json` | - |
+| `amc settings reset` | Put one setting back, or all of them | `--all` | - |
+| `amc settings set` | Change one setting | - | - |
 | `amc setup` | Setup wizard for the full-score path and Studio gateway | `--provider <name>`<br>`--auto`<br>`--non-interactive`<br>`--demo` | - |
 | `amc shell` | Interactive AMC session — natural language + commands | `--agent <id>`<br>`--no-color` | - |
 | `amc shield` | Threat detection and security scanning | - | - |

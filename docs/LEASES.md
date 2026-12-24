@@ -6,7 +6,7 @@ A lease is a signed, temporary permission. It lets another program use your AMC 
 
 You can run an A4 example without issuing a lease yourself. Use this page when a program outside AMC needs to send messages.
 
-1. As an owner, select the agent. Open your picture menu and choose **Preferences**, then **Leases**. On **Passes**, review the agent name. Check the revocation list signature. Stop if AMC cannot verify it.
+1. As an owner, select the agent. Open your picture menu and choose **Settings**, then **The workspace** and **Leases**. On **Passes**, review the agent name. Check the revocation list signature. Stop if AMC cannot verify it.
 2. Choose the message format your program uses. Check the server address that appears, including the port. A service using the OpenAI format can run on another company's server. Enter the exact model ID. A local server must be reachable from the gateway. The Mac preview's private model is separate.
 3. Start with five minutes. **Request limits** starts at six calls and 8,192 tokens per minute. Choose **Review access**. Changing a field cancels the review. No model call has happened yet.
 4. Check the agent, server, model, time and limits. Choose **Grant access to** followed by the agent name. Save the pass ID so you can end access. Use **Copy token** once and give it to the authorized program through a private secret store. **Clear token** removes it from this page. A copied value may remain on your clipboard.

@@ -8,24 +8,14 @@
  * Only a person writes it: a process with an agent marker, or a workspace in agent mode, is refused, as a skill review
  * is (src/skills/skillTrustStore.ts). A file that is damaged is never used and never written over.
  */
-import { mkdirSync } from "node:fs";
 import { z } from "zod";
-import { resolveAmcHome } from "../credentials/credentialsPaths.js";
-import { acquireControlFileLock, ControlFileLockError } from "../lifecycle/controlFileLock.js";
-import { getMode } from "../mode/mode.js";
-import { ensureContainedDir, readContainedOrNull, removeContained, writeContained } from "../utils/containedFs.js";
-import { canonicalize, parseCanonicalJson } from "../utils/json.js";
-import { agentMarker } from "../vault/operatorContext.js";
+import { removeContained } from "../utils/containedFs.js";
+import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from "./personalFile.js";
 
 export const ABOUT_YOU_KINDS = ["name", "answers", "language", "work", "tools"] as const;
 export const WORK_KINDS = ["write", "research", "code", "data", "plan"] as const;
 export const ABOUT_YOU_LIMITS = Object.freeze({ lines: 24, lineCharacters: 160, onCharacters: 1500 });
-/** The terminal of this computer, when the person has no account in the workspace. */
-export const THIS_COMPUTER = "this-computer";
-
-const PERSON = /^(?:this-computer|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 const DIR = "state/about-you";
-const MAX_BYTES = 256 * 1024;
 const randomNumber = z.string().regex(/^[0-9a-f]{32}$/);
 /** Kept open in the file: a company, an assistant or a button a later version drops must not make the file unreadable. */
 export const providerId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/);
@@ -65,8 +55,7 @@ export type AboutYouLine = z.infer<typeof lineSchema>;
 export type AboutYouKind = typeof ABOUT_YOU_KINDS[number];
 export type WorkKind = typeof WORK_KINDS[number];
 export type AiChoice = z.infer<typeof choiceSchema>;
-/** `workspace` is given by the terminal, where a workspace in agent mode marks an AI's work. */
-export interface AboutYouOptions { readonly amcHome?: string; readonly workspace?: string }
+export type AboutYouOptions = PersonalFileOptions;
 
 /** A refusal with a sentence for the person. The words of a line are never part of it. */
 export class AboutYouError extends Error {
@@ -90,74 +79,25 @@ export function charactersForAi(lines: readonly Pick<AboutYouLine, "on" | "kind"
   return lines.reduce((sum, line) => sum + (goesToAi(line) ? line.text.length : 0), 0);
 }
 
-const homeOf = (options: AboutYouOptions): string => options.amcHome ?? resolveAmcHome();
-function pathOf(person: string): string {
-  if (!PERSON.test(person)) throw new Error("not an account number");
-  return `${DIR}/${person}.json`;
-}
+const REFUSED: Readonly<Record<Exclude<PersonalFileRefusal, "DAMAGED">, readonly [403 | 409 | 503, string]>> = {
+  AGENT_PROCESS: [403, "An AI started this AMC, so AMC does not change what it keeps about you. Start AMC yourself and try again."],
+  BUSY: [503, "Another AMC window is saving your lines. Try again."],
+  NO_ACCESS: [409, `AMC could not change the file with your lines. ${LOOK}`],
+  TOO_MUCH_KEPT: [409, "AMC cannot keep more about you here. Delete everything to start over."]
+};
+const file = new PersonalFile<AboutYou>({ folder: "about-you", maxBytes: 256 * 1024, schema: fileSchema, nothing: NOTHING_KEPT,
+  refused: (why, person, options) => why === "DAMAGED" ? new AboutYouError(why, 409, whyDamaged(person!, options)) : new AboutYouError(why, ...REFUSED[why]) });
 
 /** The person's file, {@link NOTHING_KEPT} itself when there is none, or "damaged": then nothing in it is used. */
-export function readAboutYou(person: string, options: AboutYouOptions = {}): AboutYou | "damaged" {
-  const path = pathOf(person);
-  try {
-    const bytes = readContainedOrNull(homeOf(options), path, MAX_BYTES);
-    return bytes === null ? NOTHING_KEPT : fileSchema.parse(parseCanonicalJson(bytes));
-  } catch { return "damaged"; }
-}
+export const readAboutYou = (person: string, options: AboutYouOptions = {}): AboutYou | "damaged" => file.read(person, options);
 
 /** What stands in the way when {@link readAboutYou} says "damaged", and what helps. */
 export function whyDamaged(person: string, options: AboutYouOptions = {}): string {
-  let bytes: Buffer | null;
-  try { bytes = readContainedOrNull(homeOf(options), pathOf(person), MAX_BYTES); } catch { return `AMC cannot open the file with your lines, so no AI gets them. ${LOOK}`; }
-  return partOf(() => bytes, z.object({ version: z.number().min(2) })) === null ? DAMAGED : NEWER;
-}
-
-/** One part of a file that AMC cannot use as a whole, or null. */
-function partOf<T>(read: () => Buffer | null, part: z.ZodType<T>): T | null {
-  try { return part.parse(JSON.parse(String(read()))); } catch { return null; }
-}
-
-function assertPerson(options: AboutYouOptions): void {
-  if (agentMarker() !== null || (options.workspace !== undefined && getMode(options.workspace) === "agent")) {
-    throw new AboutYouError("AGENT_PROCESS", 403,
-      "An AI started this AMC, so AMC does not change what it keeps about you. Start AMC yourself and try again.");
-  }
-}
-
-/** A folder or a file that does not let AMC in ends in a sentence for the person. */
-function onDisk<T>(operation: () => T): T {
-  try { return operation(); } catch (error) {
-    throw error instanceof ControlFileLockError ? new AboutYouError("BUSY", 503, "Another AMC window is saving your lines. Try again.")
-      : new AboutYouError("NO_ACCESS", 409, `AMC could not change the file with your lines. ${LOOK}`);
-  }
-}
-
-function locked<T>(options: AboutYouOptions, operation: (home: string) => T): T {
-  assertPerson(options);
-  const home = homeOf(options);
-  const release = onDisk(() => {
-    mkdirSync(home, { recursive: true, mode: 0o700 });
-    ensureContainedDir(home, DIR);
-    return acquireControlFileLock({ root: `${home}/state`, name: "about-you" });
-  });
-  try { return operation(home); } finally { release(); }
+  return { closed: `AMC cannot open the file with your lines, so no AI gets them. ${LOOK}`, damaged: DAMAGED, newer: NEWER }[file.trouble(person, options)];
 }
 
 /** Change the person's file and return what it holds now. A change that returns its own argument writes nothing. */
-export function changeAboutYou(person: string, change: (value: AboutYou) => AboutYou, options: AboutYouOptions = {}): AboutYou {
-  const path = pathOf(person);
-  return locked(options, home => {
-    const current = readAboutYou(person, options);
-    if (current === "damaged") throw new AboutYouError("DAMAGED", 409, whyDamaged(person, options));
-    const changed = change(current);
-    if (changed === current) return current;
-    const next = fileSchema.parse(changed), text = canonicalize(next);
-    // A longer file could not be read again, and then every line in it would be lost.
-    if (Buffer.byteLength(text) > MAX_BYTES) throw new AboutYouError("TOO_MUCH_KEPT", 409, "AMC cannot keep more about you here. Delete everything to start over.");
-    onDisk(() => writeContained(home, path, text, 0o600));
-    return next;
-  });
-}
+export const changeAboutYou = (person: string, change: (value: AboutYou) => AboutYou, options: AboutYouOptions = {}): AboutYou => file.change(person, change, options);
 
 /**
  * Delete everything AMC keeps about the person here, and return what is left: the companies that are switched off. None of
@@ -165,12 +105,12 @@ export function changeAboutYou(person: string, change: (value: AboutYou) => Abou
  * chats keep the words they were given.
  */
 export function removeAboutYou(person: string, options: AboutYouOptions = {}): AboutYou {
-  const path = pathOf(person);
-  return locked(options, home => onDisk(() => {
-    const closed = partOf(() => readContainedOrNull(home, path, MAX_BYTES), z.object({ hiddenFrom: fileSchema.shape.hiddenFrom }));
-    if (closed === null) { removeContained(home, path); return NOTHING_KEPT; }
+  const path = file.path(person);
+  return file.locked(options, home => {
+    const closed = file.part(person, z.object({ hiddenFrom: fileSchema.shape.hiddenFrom }), options);
+    if (closed === null) { file.onDisk(() => removeContained(home, path)); return NOTHING_KEPT; }
     const left = { ...NOTHING_KEPT, ...closed };
-    writeContained(home, path, canonicalize(left), 0o600);
+    file.write(home, person, left);
     return left;
-  }));
+  });
 }

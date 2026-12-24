@@ -1,0 +1,73 @@
+/**
+ * The settings of one chat. A new chat takes what its person chose for it, then what the person keeps, then AMC's
+ * defaults. The signed record of the chat holds every choice from its first message on, so the chat works the same way
+ * until it ends.
+ *
+ * Not every AI takes every value. A kept choice that an AI lacks steps aside, with a sentence for the person. A choice
+ * for this one chat is refused then, never replaced by another value.
+ */
+import type { ChatAi, ChatOptions, ProgramOptions } from "./chat/option.js";
+import { THINKING } from "./chat/thinking.js";
+import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
+import { assertValue, knownSetting, settingsFrom, SettingsError, type Settings, type SettingSource } from "./settingsStore.js";
+import { inWords, type SettingValue } from "./settingTypes.js";
+
+export type { ChatAi } from "./chat/option.js";
+export type Choices = Readonly<Record<string, SettingValue>>;
+
+/** What each setting of a chat does. Every subject has its file in src/settings/chat. */
+const OPTIONS: ChatOptions = { ...THINKING };
+
+/** One setting of one chat. */
+export interface ChatChoice {
+  readonly id: SettingId;
+  readonly value: SettingValue | null;
+  /** `chat`: chosen for this chat. `ai`: this AI works no other way here. */
+  readonly from: SettingSource | "chat" | "ai";
+  /** The values this AI takes, for a setting that depends on the AI. */
+  readonly offered?: readonly SettingValue[];
+  /** The ones among them that a usual choice may use without asking. */
+  readonly known?: readonly SettingValue[];
+  /** Why a value is missing, or why the usual choice does not count here. */
+  readonly note?: string;
+}
+
+const CHAT_IDS = SETTING_IDS.filter(id => settingAt(id).chat === true);
+
+function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: SettingValue | undefined, tried: boolean): ChatChoice {
+  const { control, title } = settingAt(id), takes = OPTIONS[id]?.takes?.(ai);
+  const has = (value: SettingValue | null, among: readonly SettingValue[] | undefined): boolean => among === undefined || value === control.default || value !== null && among.includes(value);
+  if (asked !== undefined) {
+    assertValue(id, asked);
+    if (!has(asked, takes?.values)) throw new SettingsError("AI_LACKS_VALUE", 409, `This AI cannot use "${inWords(control, asked)}" for "${title}". ${takes!.why}`);
+  }
+  const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known };
+  if (takes?.needs !== undefined) return { id, value: takes.needs, from: "ai", ...limits, note: takes.why };
+  if (asked !== undefined) return { id, value: asked, from: "chat", ...limits };
+  const mine: SettingValue | null = kept.get(id), from = kept.source(id);
+  if (!has(mine, tried ? takes?.values : takes?.known)) {
+    return { id, value: control.default, from: "default", ...limits, note: `${from === "organisation" ? "Your organisation's" : "Your usual"} choice "${inWords(control, mine)}" does not count here. ${takes!.why}` };
+  }
+  return { id, value: mine, from, ...limits, ...(takes !== undefined && (control.kind !== "choice" || takes.known.length < Object.keys(control.values).length - 1) ? { note: takes.why } : {}) };
+}
+
+/**
+ * Every chat setting for this AI. `kept` is what the person keeps, or what the chat before a follow-up chat holds.
+ * `tried`: this very model has already answered with those.
+ */
+export function chatChoices(ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: Choices = {}, tried = false): readonly ChatChoice[] {
+  for (const name of Object.keys(asked)) if (settingAt(knownSetting(name)).chat !== true) throw new SettingsError("SETTING_UNKNOWN", 404, `AMC has no chat setting ${name}.`);
+  return CHAT_IDS.map(id => choiceFor(id, ai, kept, asked[id], tried));
+}
+
+/** What goes into the signed record: each choice that somebody or the AI made, and nothing for a plain default. */
+export function recordedChoices(choices: readonly ChatChoice[]): Choices {
+  return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || from === "default" ? [] : [[id, value]]));
+}
+
+/** The recorded choices as options of the program that runs the chat. The organisation's values are in the record already. */
+export function programOptions(provider: string, recorded: Choices): ProgramOptions {
+  const chosen = settingsFrom(recorded, {});
+  const optionsOf = <K extends SettingId>(id: K): ProgramOptions => OPTIONS[id]?.program(provider, chosen.get(id)) ?? {};
+  return Object.assign({}, ...CHAT_IDS.map(id => optionsOf(id))) as ProgramOptions;
+}

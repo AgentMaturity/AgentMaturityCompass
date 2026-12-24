@@ -13,6 +13,7 @@ import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
 import { archive, deliver } from "./send.js";
 import { act, modelsOf } from "./server.js";
+import { carried, chosenFor, fitTo } from "./tune.js";
 import { turnsOf } from "./turns.js";
 
 /** A number for one question. crypto.randomUUID is missing where a page came over http from another computer. */
@@ -79,7 +80,7 @@ export async function ask(api, words, files = [], upTo, wish = false) {
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
   const typed = field()?.value ?? "", sending = clean(typed) === text;
@@ -108,10 +109,11 @@ async function go(api, sent) {
     }
     const before = api.state.chat?.task;
     const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before));
-    const chosen = { ...sent, ai };
+    const chosen = { ...sent, ai, tune: before ? sent.tune : await chosenFor(sent, ai) };
+    if (!stillHere(api, sent)) return;
     if (exact) api.set({ sent: { ...api.state.sent, ai } });
     const task = exact ? await admit(api, chosen, capture(chosen, ai, before))
-      : await deliver({ ...sent, words: sent.body, ai }, before ?? null);
+      : await deliver({ ...chosen, words: sent.body }, before ?? null);
     if (task && !api.state.signedOut) await arrived(api, chosen, task);
   } catch (error) {
     await failed(api, sent, kindOf(error, sent.ai), { why: error?.message && sentence(error) });
@@ -133,7 +135,7 @@ async function arrived(api, sent, task) {
   if (!here) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
   api.draw({
-    pending: null, checking: false, settings: {}, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
+    pending: null, checking: false, settings: {}, tune: {}, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
     sent: { ...sent, open: task.taskId, there: true, stop },
     names: { ...names, [task.taskId]: names[task.taskId] ?? names[sent.open] ?? firstWords(sent.text) }
   });
@@ -214,11 +216,15 @@ export async function again(api, ai = api.state.ai) {
   return ask(api, turn.you, files, other && turn.n ? turn.n - 1 : undefined);
 }
 
-/** A question that never arrived. Another AI gets a number of its own: AMC would take a known one with other facts for a mistake. */
+/** A question that never arrived. With another AI or other settings it gets a number of its own: AMC would take a known one
+ *  with other facts for a mistake. */
 async function onceMore(api, sent, ai) {
   const { body, no } = same(ai, sent.ai) ? sent : pack(api.state, sent.text, sent.files, ai);
   if (no) return refuse(api, no);
-  const next = { ...sent, stop: false, ai, body, ...(!same(ai, sent.ai) && { id: newNumber(), copy: newNumber() }) };
+  if (!same(ai, sent.ai)) await fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
+  if (!stillHere(api, sent)) return false;
+  const { tune } = api.state, known = same(ai, sent.ai) && tune === sent.tune;
+  const next = { ...sent, stop: false, ai, body, tune, ...(!known && { id: newNumber(), copy: newNumber() }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;
@@ -226,9 +232,10 @@ async function onceMore(api, sent, ai) {
 
 /** Nothing was said in this chat yet. So another AI begins a new one with the question, and the empty chat goes. */
 async function afresh(api, ai, { you }, files) {
-  const { state } = api, { task } = state.chat;
+  const { task } = api.state.chat, has = await carried(task, ai).catch(() => ({})), { state } = api;
+  if (state.open !== task.taskId) return false;
   leave();
-  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
+  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
   if (went) void archive(task).catch(() => undefined);

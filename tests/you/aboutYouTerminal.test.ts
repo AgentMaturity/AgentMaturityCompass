@@ -15,7 +15,8 @@ import { initToolsConfig, loadToolsConfig } from "../../src/toolhub/toolhubValid
 import { terminalAboutYou } from "../../src/you/aboutYouChat.js";
 import { nativeRouteDefaults } from "../../src/llm/nativeRouteDefaults.js";
 import { savePresets } from "../../src/presets/agentPresets.js";
-import { changeAboutYou, removeAboutYou, THIS_COMPUTER, type AboutYou } from "../../src/you/aboutYouStore.js";
+import { changeAboutYou, removeAboutYou, type AboutYou } from "../../src/you/aboutYouStore.js";
+import { THIS_COMPUTER } from "../../src/you/personalFile.js";
 import { chatProject, givenMessages, rowText, tellAmc } from "../helpers/aboutYouChat.js";
 import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
 

@@ -1,0 +1,42 @@
+/** `.amc/ops-policy.yaml`: copies of the workspace, how long things stay, and tidying up. */
+import YAML from "yaml";
+import { configWeakenings } from "../../domains/operatingProfiles/operatingProfileActivation.js";
+import { opsPolicyPath, opsPolicySchema, readVerifiedOpsPolicy, replaceOpsPolicyAsync, type OpsPolicy } from "../../ops/policy.js";
+import { RegimeRetentionRefused } from "../../ops/retention/regimeRetention.js";
+import { pathExists } from "../../utils/fs.js";
+import { keeper } from "./keeper.js";
+
+export const opsKeeper = keeper<OpsPolicy>({
+  file: ".amc/ops-policy.yaml", make: "amc ops init",
+  settings: {
+    "records.copy-warning": {
+      at: "opsPolicy.backups.maxBackupAgeDaysWarning", group: "records", title: "When a copy is too old",
+      help: "AMC says so when the last copy of this workspace is older than this.", find: "backup copy old warning remind age", takesEffect: "now",
+      control: { kind: "number", min: 1, max: 365, unit: "days", default: 7 }
+    },
+    "records.copy-locked": {
+      at: "opsPolicy.backups.requireEncryptedBackups", group: "records", title: "Copies need a password",
+      help: "AMC makes no copy that anybody could open.", careful: "Without the password nobody can open a copy, also not you.",
+      find: "backup encrypted password lock passphrase", takesEffect: "now", control: { kind: "switch", default: true }
+    },
+    "records.log-days": {
+      at: "opsPolicy.maintenance.rotateLogsDays", group: "records", title: "Keep AMC's own logs",
+      help: "When you tidy up, AMC removes older logs about itself. The records of your agents stay.", find: "log rotate days old files maintenance", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: 3650, unit: "days", default: 14 }
+    },
+    "records.log-size": {
+      at: "opsPolicy.maintenance.maxLogFileMb", group: "records", title: "Largest log",
+      help: "When you tidy up, AMC also removes logs about itself that are bigger.", find: "log rotate size megabyte maintenance", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: 1024, unit: "MB", default: 50 }
+    }
+  },
+  read: workspace => {
+    if (!pathExists(opsPolicyPath(workspace))) return null;
+    const { bytes, sha256 } = readVerifiedOpsPolicy(workspace);
+    return { bytes, digest: sha256 };
+  },
+  parse: bytes => opsPolicySchema.parse(YAML.parse(bytes.toString("utf8"))),
+  weakenings: configWeakenings.opsPolicy,
+  sign: (workspace, bytes, seen, { checkOwner, note }) => replaceOpsPolicyAsync(workspace, bytes, seen, { beforePublish: checkOwner, signed: note }),
+  refusal: error => error instanceof RegimeRetentionRefused ? `These settings do not meet a rule about how long records stay: ${error.violations.join("; ")}.` : null
+});

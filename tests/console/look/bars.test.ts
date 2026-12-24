@@ -36,7 +36,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
       await press(look, "You and your settings");
       const menu = look.page.getByRole("dialog", { name: "You" });
       expect((await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean)).toEqual(["O", "owner", "Owner, Local workspace", "Look", "Light", "Dark", "Auto",
-        "Detail", "Simple", "Pro", "Your profile", "About you", "Skills", "Bring your things", "People and roles", "House rules", "Preferences", "All tools", "Stop every agent", "Sign out"]);
+        "Detail", "Simple", "Pro", "Your profile", "About you", "Skills", "Bring your things", "People and roles", "House rules", "Settings", "All tools", "Stop every agent", "Sign out"]);
       await still(look);
       await picture(look.page, `person-1440-${colorScheme}`);
       const [box, face] = [(await menu.boundingBox())!, (await look.page.locator(".me").boundingBox())!];
@@ -75,7 +75,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     await press(look, "Auto");
     expect(await root(look)).toMatchObject({ theme: "dark", themeAuto: "" });
     expect(await land()).not.toBe(lightLand);
-    expect(await look.page.evaluate(() => localStorage.getItem("amc-theme"))).toBeNull();
+    expect(await look.page.evaluate(() => localStorage.getItem("amc-theme"))).not.toBe("light");
     // The system changes while the page is open.
     const darkLand = await land();
     await look.page.emulateMedia({ colorScheme: "light" });

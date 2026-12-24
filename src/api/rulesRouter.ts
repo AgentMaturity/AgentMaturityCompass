@@ -49,7 +49,7 @@ function show(res: ServerResponse, workspace: string, agentId: string, status: n
 }
 
 /** The owner behind the request, or null once the refusal is sent. `checkOwner` throws when they are no longer signed in. */
-function signedInOwner(res: ServerResponse, revalidateAuthority?: () => boolean, ownerId?: string): { readonly ownerId: string; readonly checkOwner: () => void } | null {
+export function signedInOwner(res: ServerResponse, revalidateAuthority?: () => boolean, ownerId?: string): { readonly ownerId: string; readonly checkOwner: () => void } | null {
   if (!ownerId || !revalidateAuthority) {
     apiError(res, 403, NOT_AN_OWNER);
     return null;

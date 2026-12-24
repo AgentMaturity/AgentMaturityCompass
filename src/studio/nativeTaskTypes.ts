@@ -12,6 +12,7 @@ import type { TrialBinding } from "./nativeTrialBinding.js";
 import type { SteeringResult } from "../agent/steering.js";
 import type { LiveReader, LiveStream } from "./nativeTaskLive.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import type { SettingValue } from "../settings/settingTypes.js";
 
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
 /** Studio never takes an endpoint or a credential name from the browser. */
@@ -45,6 +46,8 @@ export interface NativeTaskStart {
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
+  /** Choices for this chat by the name of the setting (docs/SETTINGS.md). They win over the ones the person keeps. */
+  readonly settings?: Readonly<Record<string, SettingValue>>;
 }
 /** Original bytes only. Filenames, URLs, paths and caller-supplied commitments are not authority. */
 export type NativeTaskInputPart =
@@ -169,6 +172,8 @@ export interface NativeTaskView {
   readonly plans?: readonly NativeTaskPlan[];
   readonly usage?: NativeTaskUsage;
   readonly maxSteps: number; readonly maxTokens: number;
+  /** The settings the chat started with, except for plain defaults. */
+  readonly settings?: Readonly<Record<string, SettingValue>>;
   readonly state: NativeTaskState; readonly createdAt: number; readonly updatedAt: number;
   readonly archived: boolean;
   /** The chat that this one comes from, and the chat that goes on in place of this one. */

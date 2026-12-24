@@ -5,6 +5,7 @@ import "./shell.js";
 import { renderNavSession, renderTopbar, reportNoAnswer, setNavBadge, showShellNotice } from "./shell.js";
 import "./focusableScroll.js";
 import { reloadWhenRestored } from "./consoleRefresh.js";
+import { adoptChoices, chosenHere, useChoices } from "./choices.js";
 import { trackRequest } from "./actionFeedback.js";
 import { plainCode, plainErrorText } from "./plainError.js";
 import { showOwnerNotices } from "./ownerNotices.js";
@@ -404,6 +405,7 @@ export async function whoami() {
   });
   const body = typeof document === "undefined" ? null : document.body;
   state.me = result.ok ? result.data.user ?? result.data : null; // a host puts the person into "user"
+  if (body && state.me?.settings) adoptChoices(state.me.settings);
   if (body && state.me?.userId === "local-demo" && state.me.a4Preview !== true) document.getElementById?.("a4NavLink")?.setAttribute("hidden", "");
   if (body && !result.ok && !getAdminToken()) body.dataset.session = "none";
   if (body && result.ok) delete body.dataset.session;
@@ -477,10 +479,10 @@ export async function apiNativeRequest(path, options = {}) {
     return apiPost(path, options.body, { signal: options.signal, expectStatus: 200 });
   }
   const memoryRemoval = options.method === "DELETE" && /^\/api\/v1\/memory\?agentId=[a-z0-9_-]+$/.test(path);
-  const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/approval/edit" || path === "/api/v1/policy/drift/init" || path === "/api/v1/policy/agent-rules" || path === "/api/v1/policy/allowed-ais" || path === "/api/v1/policy/working-rules");
+  const ownerSetup = options.method === "POST" && (path === "/api/v1/memory/review" || path === "/api/v1/agents/proposals" || path === "/api/v1/policy/approval/init" || path === "/api/v1/policy/approval/edit" || path === "/api/v1/policy/drift/init" || path === "/api/v1/policy/agent-rules" || path === "/api/v1/policy/allowed-ais" || path === "/api/v1/policy/working-rules" || path === "/api/v1/policy/settings");
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
-  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !/^\/api\/v1\/(?:native-tasks|program-chats|a4|about-you|skills|bring)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !/^\/api\/v1\/(?:native-tasks|program-chats|a4|about-you|settings|skills|bring)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};
@@ -503,6 +505,25 @@ export async function apiNativeRequest(path, options = {}) {
     throw new ConsoleApiError("Studio returned an unsupported task response. Refresh status before another action.", result.status, "INVALID_RESPONSE");
   }
   return result.data.data;
+}
+
+/**
+ * Keeps what the person chose in AMC's settings: on this page and in this browser at once, and in the account when there
+ * is one. An account that never kept a setting also gets what this browser holds. Returns what the account keeps now, or
+ * null without an account.
+ */
+export async function keepChoices(values) {
+  const before = chosenHere(), { settings, nativeCsrfToken } = state.me ?? {};
+  useChoices(values);
+  if (settings === undefined) return null;
+  try {
+    const view = await apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: { ...(settings === null && before), ...values } } });
+    state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && one.from !== "default").map(one => [one.id, one.value])) };
+    return view;
+  } catch (error) {
+    adoptChoices(before);
+    throw error;
+  }
 }
 
 /** A file a read route returns as a download (Content-Disposition), saved by the browser under the name it gives. */

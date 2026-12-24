@@ -19,6 +19,7 @@ const provider = { type: "string", enum: [...STUDIO_NATIVE_PROVIDERS, "chatgpt",
 const tools = { type: "string", enum: ["none", "workspace", "web"] };
 const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9_.-]{0,127}$" },
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
+const chatSettings = { type: "object", maxProperties: 64, additionalProperties: { description: "A yes or no, a number, words, a list of words, or words by name." } };
 const agent = { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$" };
 const prompt = { type: "string", minLength: 1, maxLength: 16384,
   description: "Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are rejected." };
@@ -144,7 +145,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
-      maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." }
+      maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." },
+      settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." }
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       anyOf: [{ properties: { tools: { enum: ["none", "workspace"] } } }, {
         properties: { tools: { const: "web" }, provider: { enum: ["anthropic", "openai-responses"] } }, required: ["model"],
@@ -180,9 +182,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       provider: { ...provider, description: "The AI company that goes on. Without it, it is the one of the old chat." },
       model: { ...string, minLength: 1, maxLength: 200, description: "Needed with another provider, except stub." },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS },
+      settings: { ...chatSettings, description: "Choices that change with the new chat. The others stay as they are in the old one." },
       replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." }
     }, ["clientRequestId", "expectedRevision"]),
-      anyOf: [{ required: ["words"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "replaces"].map(key => ({ required: [key] })) } }],
+      anyOf: [{ required: ["words"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "replaces"].map(key => ({ required: [key] })) } }],
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true. The child keeps the parent's pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model, and starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>
@@ -213,7 +216,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       validationOutputs: { type: "array", maxItems: 8, items: ref("NativeTaskValidationOutput") },
       plans: { type: "array", maxItems: 2, items: ref("NativeTaskPlan") },
       usage: { type: "object", description: "Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is never filled from configured limits." },
-      maxSteps: integer, maxTokens: integer,
+      maxSteps: integer, maxTokens: integer, settings: { ...chatSettings, description: "The settings the chat started with. One that has its default is not here." },
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
       pendingLeaseRetirement: { type: "boolean", const: true, description: "Release can end a provisional permission after an interrupted start without sending the prompt." },
       pendingExampleStart: { type: "boolean", const: true, description: "This approved example is pending with no model session attached." },
@@ -231,7 +234,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

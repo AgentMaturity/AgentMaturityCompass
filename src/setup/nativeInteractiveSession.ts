@@ -42,7 +42,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { chatApprovalMode, chatDefaults } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -330,6 +330,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.plan === true && planRefusal !== null) { io.error(planRefusal); io.fail(); return; }
     let maxTokens = options.maxTokens ?? defaults.maxTokens;
     let model = guide.model!;
+    const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
+    options = { ...options, ...usual.flags };
     const defaultedMode = chatApprovalMode(options, defaults);
     if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
     const maxSteps = options.maxSteps ?? (provider === "stub" ? "2" : "8");
@@ -453,6 +455,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
       : "Type /help for commands. Tab completes them. Arrow keys recall your words here. Ctrl-C asks AMC to cancel or leaves an idle chat.");
     say("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it.");
+    if (usual.note !== undefined) say(usual.note);
     if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
     if (options.session !== undefined) io.log("The first answer includes earlier answers from this chat.");
     say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
@@ -491,6 +494,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         try { nativeRouteFor(provider!, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }) }, next); }
         catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "That model cannot be used with this provider.")); return false; }
         model = next;
+        options = { ...options, effort: typed.effort, ...usualThinking(cwd, typed, { provider: provider!, model: next, tools }).flags };
         if (options.maxTokens === undefined) maxTokens = chatDefaults(cwd, provider!, next).maxTokens;
         // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
         if (sessionId !== null && forkFrom === null) forkFrom = sessionId;

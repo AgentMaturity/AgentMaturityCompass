@@ -9,6 +9,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { acquireControlFileLock, ControlFileLockError, withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
+import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
 import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { trialBinding } from "./nativeTrialBinding.js";
@@ -26,6 +27,8 @@ export const taskDescriptorSchema = z.object({
   toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   // Optional without a default: parsing old signed v1 descriptors must preserve their exact body.
   toolNames: recordedToolNamesSchema.optional(),
+  // The settings the chat started with (src/settings/chatSettings.ts); omitted likewise.
+  settings: chosenForChat.optional(),
   approvalMode: z.literal("default").optional(),
   trial: trialBinding.optional(),
   dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),

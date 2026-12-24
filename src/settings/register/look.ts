@@ -1,0 +1,20 @@
+import type { Setting } from "../settingTypes.js";
+
+export const LOOK_SETTINGS = {
+  "look.theme": {
+    group: "look", title: "Dark or light", help: "Choose the colours of AMC.", find: "theme color colour night day appearance", page: true, takesEffect: "now",
+    control: { kind: "choice", values: { dark: "Dark", light: "Light", auto: "Like your computer" }, default: "auto" }
+  },
+  "look.depth": {
+    group: "look", title: "How much you see", help: "Simple shows what you need now. Pro adds tables, files, commands and more settings.", find: "detail expert advanced depth", page: true, takesEffect: "now",
+    control: { kind: "choice", values: { simple: "Simple", pro: "Pro" }, default: "simple" }
+  },
+  "look.glass": {
+    group: "look", title: "See-through panels", help: "Off makes the panels solid. Some people read that more easily.", find: "glass blur transparency transparent", page: true, takesEffect: "now",
+    control: { kind: "switch", default: true }
+  },
+  "look.motion": {
+    group: "look", title: "Pictures may move", help: "Off stops movement in AMC. Your computer can also turn movement off.", find: "motion animation reduce movement", page: true, takesEffect: "now",
+    control: { kind: "switch", default: true }
+  }
+} as const satisfies Record<string, Setting>;

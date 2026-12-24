@@ -1,0 +1,54 @@
+/**
+ * AMC's personal settings (docs/SETTINGS.md): always the signed-in person's own. The person comes from the sign-in and
+ * never from the request. Nothing here writes a file of the workspace: rules for agents have their own routes and roles.
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
+import { settingIdShape, storedValue } from "../settings/settingTypes.js";
+import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
+import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
+import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
+
+const PREFIX = "/api/v1/settings";
+const changes = z.strictObject({ values: z.record(settingIdShape, storedValue.nullable()).refine(values => Object.keys(values).length > 0) });
+const yes = z.strictObject({ confirmed: z.literal(true) });
+const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]) });
+const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 400, "AMC did not understand this request. Nothing changed. Open the page again.");
+
+export async function handleSettingsRoute(
+  pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
+  context: { readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
+): Promise<boolean> {
+  if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return false;
+  res.setHeader("cache-control", "no-store");
+  if (!context.nativeTasks) { apiError(res, 503, "Open AMC in the browser and sign in."); return true; }
+  const person = browserPerson(context.nativeTasks.principalId);
+
+  /** Reads the words of a change and applies it, unless the sign-in ended while they were on their way: then the check has answered. */
+  const change = async <T>(schema: z.ZodType<T>, apply: (own: string, input: T) => void): Promise<void> => {
+    if (person === null) throw new SettingsError("NO_PERSON", 403, NOBODY);
+    const input = await bodyJsonSchema(req, schema);
+    if (context.revalidateAuthority?.() === false) return;
+    apply(person, input);
+    apiSuccess(res, settingsView(person));
+  };
+
+  try {
+    if (pathname === PREFIX && method === "GET") apiSuccess(res, settingsView(person));
+    else if (pathname === `${PREFIX}/chat` && method === "GET") {
+      const ai = oneAi.safeParse(Object.fromEntries(new URL(req.url ?? "/", "http://amc.invalid").searchParams));
+      if (!ai.success) throw notUnderstood();
+      apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
+    }
+    else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
+    else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));
+    else apiError(res, 404, "AMC does not know this address.", "NOT_FOUND");
+  } catch (error) {
+    const known = isRequestBodyError(error) ? notUnderstood() : error;
+    if (!(known instanceof SettingsError)) throw error;
+    apiError(res, known.statusCode, known.message, known.code);
+  }
+  return true;
+}

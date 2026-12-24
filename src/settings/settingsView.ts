@@ -1,0 +1,45 @@
+/** What the settings page, `amc settings` and the API show: every setting with its words, its value and where the value comes from. */
+import type { PersonalFileOptions } from "../you/personalFile.js";
+import { chatChoices, type ChatAi, type ChatChoice } from "./chatSettings.js";
+import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
+import { settingsOf, type SettingSource } from "./settingsStore.js";
+import { SETTING_GROUPS, TAKES_EFFECT, type Setting, type SettingGroup, type SettingValue } from "./settingTypes.js";
+
+export interface SettingView extends Omit<Setting, "takesEffect"> {
+  readonly id: SettingId;
+  readonly value: SettingValue | null;
+  readonly from: SettingSource;
+  readonly takesEffect: string;
+}
+export interface SettingsView {
+  readonly groups: readonly { readonly id: SettingGroup; readonly title: string; readonly about: string }[];
+  readonly settings: readonly SettingView[];
+  /** Whether AMC keeps changes for this person. Without an account the browser keeps them. */
+  readonly keeps: boolean;
+  /** What is wrong with the person's file. */
+  readonly problem: string | null;
+}
+
+export const NOBODY = "Without an account AMC keeps no settings here. This browser can keep them.";
+
+export function settingsView(person: string | null, options: PersonalFileOptions = {}): SettingsView {
+  const mine = settingsOf(person, options);
+  const settings = SETTING_IDS.map(id => {
+    const setting = settingAt(id);
+    return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect] };
+  });
+  const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).filter(id => settings.some(setting => setting.group === id)).map(id => ({ id, ...SETTING_GROUPS[id] }));
+  return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem };
+}
+
+/** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
+export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Setting & ChatChoice)[] } {
+  return { settings: chatChoices(ai, settingsOf(person)).map(choice => ({ ...settingAt(choice.id), ...choice })) };
+}
+
+/** The settings that pages need before they draw, without the ones that have their default. Null: the person never changed one, so the browser's own choices stay. */
+export function pageSettings(person: string, options: PersonalFileOptions = {}): Readonly<Record<string, SettingValue | null>> | null {
+  const mine = settingsOf(person, options);
+  const values = Object.fromEntries(SETTING_IDS.filter(id => settingAt(id).page === true && mine.source(id) !== "default").map(id => [id, mine.get(id)]));
+  return mine.kept || Object.keys(values).length > 0 ? values : null;
+}

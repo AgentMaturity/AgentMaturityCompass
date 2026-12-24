@@ -1,6 +1,9 @@
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
+import { settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
 /**
@@ -18,6 +21,19 @@ export function chatDefaults(workspace: string, provider: string, model: string 
     maxTokens: String(chatMaxTokens(provider, model)),
     asksBeforeEffects: executeOnApprovalClasses(workspace).size > 0
   };
+}
+
+/**
+ * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
+ * about thinking leaves all of it to the person, and a chat that goes on keeps what it started with.
+ */
+export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
+  { readonly flags: Pick<NativeChatOptions, "effort">; readonly note?: string } {
+  if ([typed.session, typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: {} };
+  const mine = settingsOf(terminalPerson(workspace), { workspace });
+  const { value, from, note } = chatChoices(ai, mine).find(choice => choice.id === "chat.effort")!;
+  // The note matters where the AI decides, or where the person's own choice does not count.
+  return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
 }
 
 /**

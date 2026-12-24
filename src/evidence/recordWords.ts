@@ -19,7 +19,7 @@ export function accountEvent(type: string): boolean {
 const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE"]);
 const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
-  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED"]);
+  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
 export function recordType(event: string, meta: Fields): string {
@@ -124,6 +124,8 @@ export const sentences: Readonly<Record<string, string>> = {
   WORKSPACE_RULES_SWITCHED: "An owner switched on a set of rules.",
   ALLOWED_AIS_REQUESTED: "An owner asked to change which AIs may be asked here.",
   AGENT_RULES_SAVED: "An owner saved the rules of an agent.",
+  SETTINGS_CHANGED: "An owner changed the settings of the workspace.",
+  SETTINGS_NOT_CHANGED: "AMC could not finish a change of the settings of the workspace.",
   AGENT_RULES_REFUSED: "AMC refused a request because of the rules of an agent.",
   AGENT_ACTION_COUNTED: "AMC counted an action toward a daily limit.",
   EVIDENCE_STORE_ARCHIVED: "AMC put an old store of records aside and began a new one.",

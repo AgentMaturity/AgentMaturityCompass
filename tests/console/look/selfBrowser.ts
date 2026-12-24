@@ -43,7 +43,7 @@ export function screen(path: string, ready: string, setup: () => Partial<Answers
       page.on("request", request => asked.push(new URL(request.url()).pathname));
       await page.goto(`${look.console}/${path}`);
       const selectors: Record<string, string> = {
-        users: ".y-foot", "house-rules": ".y-text", settings: ".y-lines", profile: ".y-badge", toolbox: "#yFind"
+        users: ".y-foot", "house-rules": ".y-text", settings: ".s-rows", profile: ".y-badge", toolbox: "#yFind"
       };
       await page.locator(selectors[path]!).first().waitFor();
       expect(asked.filter(route => ["/users", "/budgets", "/ops/backup/status"].includes(route))).toEqual([]);

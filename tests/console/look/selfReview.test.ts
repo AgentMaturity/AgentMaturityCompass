@@ -1,10 +1,11 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { view as profile } from "../../../src/console/assets/profile/view.js";
-import { view as preferences } from "../../../src/console/assets/preferences/view.js";
+import { view as settings } from "../../../src/console/assets/preferences/view.js";
 import { checks } from "../../../src/console/assets/preferences/facts.js";
 import { refresh, acts } from "../../../src/console/assets/people/acts.js";
 import { load, acts as rules } from "../../../src/console/assets/houseRules/acts.js";
 import { lastSet } from "../../../src/console/assets/houseRules/facts.js";
+import { settingsView } from "../../../src/settings/settingsView.js";
 import { person } from "./selfChecks.js";
 
 const me = { ...person, username: "ada", issuedTs: 1 };
@@ -21,12 +22,14 @@ test("a chat link has no account controls and a name cannot supply a command opt
   expect(String(profile({ me: { ...me, username: "--help" } }))).not.toContain("password --help");
 });
 
-test("without an account Preferences offers the look of this browser and nothing that the server refuses", () => {
-  const own = String(preferences({ me: { ...me, username: "this-computer", roles: ["OPERATOR"], thisComputer: true, account: false } }));
+test("without an account Settings offers what this browser can keep and nothing that the server refuses", () => {
+  const all = (person: object) => ["look", "chat", "records", "computer", "workspace"].filter((part) => !("thisComputer" in person) || ["look", "chat"].includes(part))
+    .map((part) => String(settings({ me: person, view: settingsView(null), here: {}, at: { part, one: "" } }))).join("");
+  const own = all({ ...me, username: "this-computer", roles: ["OPERATOR"], thisComputer: true, account: false });
   for (const text of ["How much you see", "See-through panels", "Pictures may move", "Keep my work"]) expect(own).toContain(text);
-  expect(own).not.toMatch(/Check this AMC|Measure space|Copies|Workspace settings|amc doctor|>TC</);
-  const named = String(preferences({ me: { ...me, roles: ["OWNER"] } }));
-  for (const text of ["Check this AMC", "Measure space", "Copies", "Workspace settings"]) expect(named).toContain(text);
+  expect(own).not.toMatch(/Check this AMC|Measure space|Copies|The workspace<|amc doctor|>TC</);
+  const named = all({ ...me, roles: ["OWNER"] });
+  for (const text of ["Check this AMC", "Measure space", "Copies", "The workspace<"]) expect(named).toContain(text);
 });
 test("an incomplete check or comparison cannot give an all-clear", () => {
   for (const data of [[{}], [null], [{ status: "PASS" }, { status: "unknown" }]]) {

@@ -1,0 +1,42 @@
+/* The settings page: its parts at the left, its rows at the right (parts/rows.css). Every class here starts with s-. */
+
+.s-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.page > .s-tools { margin-top: 32px; }
+.s-find { display: flex; flex: 1 1 320px; align-items: center; gap: 12px; padding: 0 20px; border: 1px solid var(--edge); border-radius: var(--r-pill); background: var(--sunk); }
+.s-find:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
+.s-find input { flex: 1; min-width: 0; min-height: 52px; padding: 0; border: 0; outline: 0; background: none; font-size: 18px; text-overflow: ellipsis; }
+.s-find input::-webkit-search-cancel-button { filter: grayscale(1); }
+.s-tools .pill { min-height: 52px; gap: 8px; }
+.s-tools .pill b { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.s-tools .pill[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: var(--ground); }
+.s-tools .pill[aria-pressed=true] b { color: inherit; }
+
+.s-cols { display: grid; grid-template-columns: 218px minmax(0, 1fr); gap: 20px 48px; align-items: start; }
+.page > .s-cols { margin-top: 32px; }
+.s-parts { position: sticky; top: 92px; display: grid; gap: 2px; max-height: calc(100dvh / var(--z) - 120px); overflow-y: auto; overscroll-behavior: contain; }
+.s-parts a { display: flex; align-items: center; min-height: 44px; padding: 6px 16px; border-radius: 14px; color: var(--ink-2); font-size: 16px; font-weight: 600; text-decoration: none; }
+.s-parts a:hover { background: var(--hover); color: var(--ink); }
+.s-parts a[aria-current] { background: var(--ink); color: var(--ground); }
+.s-part { min-width: 0; }
+.s-part > h2:not(:first-of-type) { margin-top: 44px; }
+.s-part h2 { scroll-margin-top: 110px; }
+.s-part h2:focus { outline: 0; }
+.s-about { margin-top: 6px; color: var(--ink-2); }
+.s-part .y-win { height: clamp(320px, 44vh, 440px); margin-top: 26px; }
+/* The picture stands beside the parts, so the words of its bar need a wider window here than in self.css. */
+@media (max-width: 1120px) { .s-part .y-bartop > span:not(.word) { visibility: hidden; } }
+
+.s-none, .s-hidden { margin-top: 26px; color: var(--ink-2); }
+.s-part .y-lines { margin-top: 22px; }
+.s-part .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.s-part [data-result] { margin-top: 18px; }
+.s-where { color: var(--ink-2); }
+
+@media (max-width: 900px) {
+  .s-cols { grid-template-columns: minmax(0, 1fr); }
+  .s-parts { position: static; display: flex; gap: 6px; max-height: none; margin-inline: -16px; padding: 4px 16px; overflow-x: auto; scrollbar-width: none; }
+  .s-parts a { flex: none; border: 1px solid var(--btn-edge); border-radius: var(--r-pill); }
+}
+@media (forced-colors: active) {
+  .s-parts a[aria-current] { outline: 2px solid Highlight; }
+}

@@ -1,0 +1,83 @@
+/**
+ * Settings that count for everybody in a workspace stand in its signed files. A keeper knows one such file: its settings and
+ * where they stand, which change makes AMC weaker, and the function that signs this file, with all its own checks.
+ *
+ * Only a file that one owner may change alone gets a keeper, and only single values of it. The list of AIs and the number of
+ * people who approve need a second person: their own pages stay the only way to change them.
+ */
+import YAML from "yaml";
+import type { Setting, SettingValue } from "../settingTypes.js";
+
+export interface KeptSetting extends Omit<Setting, "page" | "chat"> {
+  /** Where the value stands in the file, for example `opsPolicy.backups.maxBackupAgeDaysWarning`. */
+  readonly at: string;
+}
+export type KeptValues = Readonly<Record<string, SettingValue | null>>;
+
+export interface Signing {
+  /** Throws once the owner is no longer signed in. */
+  readonly checkOwner: () => void;
+  /** Writes the signed note of the change. It runs once everything is checked and signed, right before the file changes. */
+  readonly note: () => void;
+}
+
+/** A signed file at one moment. What it says about a change, and what it signs, starts from these very bytes. */
+export interface KeptFile {
+  readonly digest: string;
+  readonly values: KeptValues;
+  /** The names of the changes that make AMC weaker than it is now. */
+  readonly weaker: (changes: KeptValues) => readonly string[];
+  readonly sign: (changes: KeptValues, signing: Signing) => Promise<void>;
+}
+
+export interface Keeper {
+  /** As a person finds it in the workspace. */
+  readonly file: string;
+  /** The command that makes the file. */
+  readonly make: string;
+  readonly settings: Readonly<Record<string, KeptSetting>>;
+  /** Null where there is no such file. Throws when its signature does not verify. */
+  readonly open: (workspace: string) => KeptFile | null;
+  /** A refusal of this file in words for the owner, or null when it is not one of its own. */
+  readonly refusal: (error: unknown) => string | null;
+}
+
+interface Definition<C> extends Omit<Keeper, "open" | "refusal"> {
+  /** The bytes whose signature AMC checked, or null where there is no file. */
+  readonly read: (workspace: string) => { readonly bytes: Buffer; readonly digest: string } | null;
+  readonly parse: (bytes: Buffer) => C;
+  readonly weakenings: (before: C, after: C) => readonly string[];
+  readonly sign: (workspace: string, bytes: Buffer, seen: string, signing: Signing) => Promise<unknown>;
+  readonly refusal?: Keeper["refusal"];
+}
+
+function valueAt(config: unknown, [step, ...rest]: readonly string[]): SettingValue | null {
+  if (step === undefined) return (config ?? null) as SettingValue | null;
+  return typeof config === "object" && config !== null ? valueAt((config as Readonly<Record<string, unknown>>)[step], rest) : null;
+}
+
+export function keeper<C>({ read, parse, weakenings, sign, refusal = () => null, ...file }: Definition<C>): Keeper {
+  const steps = (id: string): string[] => file.settings[id]!.at.split(".");
+  /** The same text with other values. The owner's comments, the order and everything else in the file stay. */
+  const changed = (bytes: Buffer, changes: KeptValues): Buffer => {
+    const text = YAML.parseDocument(bytes.toString("utf8"));
+    for (const [id, value] of Object.entries(changes)) {
+      if (value === null) text.deleteIn(steps(id)); else text.setIn(steps(id), value);
+    }
+    return Buffer.from(text.toString({ lineWidth: 0 }));
+  };
+  return {
+    ...file, refusal,
+    open: workspace => {
+      const now = read(workspace);
+      if (now === null) return null;
+      const before = parse(now.bytes);
+      return {
+        digest: now.digest,
+        values: Object.fromEntries(Object.keys(file.settings).map(id => [id, valueAt(before, steps(id))])),
+        weaker: changes => Object.keys(changes).filter(id => weakenings(before, parse(changed(now.bytes, { [id]: changes[id]! }))).length > 0),
+        sign: async (changes, signing) => { await sign(workspace, changed(now.bytes, changes), now.digest, signing); }
+      };
+    }
+  };
+}

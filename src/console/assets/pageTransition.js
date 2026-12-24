@@ -7,6 +7,10 @@
     if (localStorage.getItem("amc-glass") === "off") root.dataset.solid = "";
     if (localStorage.getItem("amc-motion") === "off") root.dataset.calm = "";
     if (localStorage.getItem("amc-rail") === "collapsed") root.dataset.rail = "collapsed";
+    // The other choices of the look (choices.js): look.text becomes data-look-text.
+    for (const [id, value] of Object.entries(JSON.parse(localStorage.getItem("amc-settings") ?? "{}"))) {
+      if (id.startsWith("look.")) root.setAttribute(`data-${id.replaceAll(".", "-")}`, String(value));
+    }
   } catch { /* no storage, or no document yet: the open rail */ }
   // The window's title bar takes the page colour of the theme in use (manifest.json can name only one colour).
   const themeBar = () => {

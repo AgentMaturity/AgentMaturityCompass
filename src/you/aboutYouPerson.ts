@@ -7,7 +7,8 @@ import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { pathExists } from "../utils/fs.js";
-import { AboutYouError, THIS_COMPUTER } from "./aboutYouStore.js";
+import { AboutYouError } from "./aboutYouStore.js";
+import { THIS_COMPUTER } from "./personalFile.js";
 
 const BROWSER_PERSON = /^(?:session:)?(?:LOCAL_USER|WORKSPACE_ROUTER):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 

@@ -27,9 +27,10 @@ import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
 import { accountNeeded, accountView, macApp, practiceView, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
-import { apiGet, withBase, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
+import { apiGet, withBase, keepChoices, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
+import { chosen } from "../choices.js";
 import { plainErrorText } from "../plainError.js";
-import { chooseTheme, showShellNotice, store } from "../shell.js";
+import { showShellNotice } from "../shell.js";
 import { BOXES, ask, bookmark, clearBoxes, copy, quiet, say, show, shut, startBoxes, toast } from "./boxes.js";
 import { openFind } from "./find.js";
 import { fill, html } from "./html.js";
@@ -154,7 +155,7 @@ const phoneBar = (now) => html`<nav class="tabs" aria-label="Places">${PLACES.fi
 
 /** Puts the bars, the light and the boxes around <main>. The page itself is drawn into .page, beside shared notices. */
 function drawFrame(now, keep) {
-  document.documentElement.dataset.depth = readDetail();
+  document.documentElement.dataset.depth = chosen("look.depth") === "pro" ? "pro" : "simple";
   const main = document.querySelector("main");
   const world = document.createElement("div");
   world.className = "world";
@@ -168,13 +169,13 @@ function drawFrame(now, keep) {
   document.body.insertAdjacentHTML("beforeend", String(BOXES));
   startBoxes();
   const { redraw: redrawLand } = lightUp(world);
-  matchMedia("(prefers-color-scheme: light)").addEventListener("change", redrawLand);
+  new MutationObserver(redrawLand).observe(document.documentElement, { attributeFilter: ["data-theme"] });
   addEventListener("scroll", () => world.classList.toggle("scrolled", scrollY > 12), { passive: true });
   window.addEventListener("amc-requests-changed", () => {
     forgetPendingCount();
     showApprovals(world);
   });
-  return { main, page: main.querySelector(".page"), redrawLand, showPerson: (me) => showPerson(world, me) };
+  return { main, page: main.querySelector(".page"), showPerson: (me) => showPerson(world, me) };
 }
 
 function showPerson(world, me) {
@@ -320,12 +321,8 @@ const frameActs = (api, frame, begin) => ({
   "amc-shut": shut,
   "amc-quiet": quiet,
   "amc-again": begin,
-  "amc-look": (look) => { chooseTheme(look); choose("amc-look", look); frame.redrawLand(); },
-  "amc-detail": (detail) => {
-    store("amc-depth", detail);
-    choose("amc-detail", detail);
-    document.documentElement.dataset.depth = detail;
-  },
+  "amc-look": async (look) => { choose("amc-look", look); await keepChoices({ "look.theme": look }); },
+  "amc-detail": async (detail) => { choose("amc-detail", detail); await keepChoices({ "look.depth": detail }); },
   "amc-copy": (text, button) => copy(text, { button }),
   "amc-out": async () => {
     // Also when AMC did not answer: the page for signing in then says what is wrong.
@@ -339,11 +336,3 @@ const choose = (act, value) => {
     button.setAttribute("aria-pressed", String(button.dataset.val === value));
   }
 };
-
-function readDetail() {
-  try {
-    return localStorage.getItem("amc-depth") === "pro" ? "pro" : "simple";
-  } catch {
-    return "simple"; // no storage in this window
-  }
-}

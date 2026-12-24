@@ -3,9 +3,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AiCode } from "../../../src/llm/aiFailures.js";
 import type { LiveEvent } from "../../../src/studio/nativeTaskLive.js";
 import type { NativeTaskEvent, NativeTaskView } from "../../../src/studio/nativeTaskTypes.js";
+import type { ChatAi, Choices } from "../../../src/settings/chatSettings.js";
+import { SettingsError } from "../../../src/settings/settingsStore.js";
 import { answerKeys, answerPlan, keyStore } from "./keyStandIn.js";
 import { ProgramStandIn } from "./programStandIn.js";
 import { FIRST_MODEL, MODELS } from "./models.js";
+import { SettingsStandIn } from "./settingsStandIn.js";
 
 /**
  * The part of Studio that a chat talks to, with made-up answers. The forms are the ones of the real routes, seen with
@@ -60,10 +63,10 @@ const COMPANIES = ["openai", "openai-responses", "anthropic", "deepseek", "gemin
 const PICTURES = ["openai", "openai-responses", "anthropic", "gemini", "ollama"];
 const BUSY = ["starting", "running", "cancel-requested"];
 const FIELDS: Record<string, readonly string[]> = {
-  start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens"],
+  start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
   resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"], forget: ["expectedRevision", "confirmed"],
-  fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces"]
+  fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
 };
 const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -72,6 +75,8 @@ const firstWords = (text: string) => (text.length <= 60 ? text : text.slice(0, 6
 
 export class ChatStandIn {
   readonly programs = new ProgramStandIn();
+  /** What the person set in AMC, and what the organisation set. */
+  settings = new SettingsStandIn();
   readonly chats = new Map<string, Chat>();
   /** Every request that changes something, in order: what the page really asked for. */
   readonly sent: { path: string; body: Body }[] = [];
@@ -312,14 +317,29 @@ export class ChatStandIn {
     return text;
   }
 
-  async #start(body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string) => void): Promise<void> {
+  /** The choices that the record of a new chat holds, or null after a refusal. `before`: those of the chat it goes on from. */
+  #chosen(ai: ChatAi, body: Body, refuse: (status: number, code: string, error: string) => void, before?: Choices): { settings?: Choices } | null {
+    try {
+      const settings = this.settings.recorded(ai, body.settings as Choices | undefined, before);
+      return Object.keys(settings).length > 0 ? { settings } : {};
+    } catch (error) {
+      if (!(error instanceof SettingsError)) throw error;
+      refuse(error.statusCode, error.code, error.message);
+      return null;
+    }
+  }
+
+  async #start(body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error?: string) => void): Promise<void> {
     const again = [...this.chats.values()].find(({ view }) => view.clientRequestId === body.clientRequestId);
     if (again) return done(202, this.#shown(again));
     if (Object.keys(body).some((field) => !FIELDS.start!.includes(field)) || !/^[0-9a-f-]{36}$/.test(body.clientRequestId ?? "")) return refuse(400, "NATIVE_INVALID_REQUEST");
     if (body.provider !== "stub" && !body.model) return refuse(400, "NATIVE_MODEL_REQUIRED");
     if (this.#active().length >= 4) return refuse(429, "NATIVE_CAPACITY");
     if (body.tools === "workspace" && !this.folder) return refuse(409, "NATIVE_TOOLS_NOT_READY");
-    const view = this.#view({ provider: body.provider as ChatView["provider"], model: (body.model as string | undefined) ?? null, tools: body.tools as ChatView["tools"], toolsDigest: body.toolsDigest as string ?? null, state: "starting",
+    const ai = { provider: body.provider as ChatView["provider"], model: (body.model as string | undefined) ?? null, tools: body.tools as ChatView["tools"] };
+    const chosen = this.#chosen(ai, body, refuse);
+    if (!chosen) return;
+    const view = this.#view({ ...ai, ...chosen, toolsDigest: body.toolsDigest as string ?? null, state: "starting",
       clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId! });
     const chat: Chat = { view, events: [], ends: [], words: "", held: false, readers: new Set() };
     this.chats.set(view.taskId, chat);
@@ -402,7 +422,9 @@ export class ChatStandIn {
     if (events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
       return refuse(409, "NATIVE_FORK_UNSUPPORTED_FORMAT", "This chat holds more than words. AMC copies only words.");
     }
-    const view = this.#view({ provider, model, tools: chat.view.tools, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
+    const ai = { provider, model, tools: chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
+    if (!chosen) return;
+    const view = this.#view({ ...ai, ...chosen, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
     const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };
     this.#set(next, {});
     this.chats.set(view.taskId, next);
