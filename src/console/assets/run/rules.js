@@ -4,7 +4,7 @@ import { read } from "../home/read.js";
 import { planUrl, stamp } from "../home/facts.js";
 import { stillHere } from "../self/reads.js";
 import { tab, update } from "./agent.js";
-import { action, after, boardRows, onlyReads, version } from "./facts.js";
+import { action, after, boardRows, inShort, version } from "./facts.js";
 import { get, projectPath, enc, role, send, problem, submit } from "./common.js";
 
 export const title = "Rules";
@@ -111,10 +111,10 @@ export function view(s) {
     const pending = a.project && s.gates?.gates?.some(g => g.status === "PENDING");
     const offerSwitch = !pending && !a.stopped && canSwitch(s);
     const rows = Array.isArray(s.rules?.outcomes) ? boardRows(s.rules) : [];
-    const reads = s.rules?.agentId === s.id && s.rules.policy === "signed" && openWork(s) && !a.stopped &&
-      (a.registered || a.project) && onlyReads(rows);
-    return html`<div class="r-lead"><header class="lede"><h1>${reads ? "This agent may read. Everything else is only tried out." : version(s,a.project)}</h1>
-      ${reads && a.project && html`<p>${version(s,a.project)}</p>`}
+    const short = s.rules?.agentId === s.id && s.rules.policy === "signed" && openWork(s) && !a.stopped &&
+      (a.registered || a.project) && inShort(rows);
+    return html`<div class="r-lead"><header class="lede"><h1>${short || version(s,a.project)}</h1>
+      ${short && a.project && html`<p>${version(s,a.project)}</p>`}
       <p>What the agent may do here. Stops and limits can change the answer.</p></header>
       ${pending ? btn("Read the request and decide", { to: planUrl(a.project), go:true }) :
         offerSwitch ? btn("Review working rules",{act:"previewWorking",go:true}) :

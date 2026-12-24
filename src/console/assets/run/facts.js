@@ -2,11 +2,15 @@ const titles = { READ_ONLY: "Read files", WRITE_LOW: "Write a small change", WRI
   DEPLOY: "Release a version", SECURITY: "Change security or keys", FINANCIAL: "Spend money",
   NETWORK_EXTERNAL: "Use the network", DATA_EXPORT: "Export data", IDENTITY: "Change accounts" };
 export const action = kind => Object.hasOwn(titles, kind) ? titles[kind] : kind;
-export function onlyReads(rows) {
-  return rows.length === Object.keys(titles).length && Object.keys(titles).every(kind =>
-    rows.some(r => r.actionClass === kind && (kind === "READ_ONLY"
-      ? r.lane === "own" && (r.afterYes == null || r.afterYes === "runs")
-      : r.lane === "dry" && (r.afterYes == null || r.afterYes === "simulated"))));
+/** What the lanes say together, in one sentence: "" when a lane is missing or unknown, or when this agent may do more than read. */
+export function inShort(rows) {
+  const happens = { own: "runs", dry: "simulated" }, words = { never: "blocked", dry: "only tried out" };
+  const [read, ...rest] = Object.keys(titles).map(kind => rows.find(r => r.actionClass === kind))
+    .map(r => r?.afterYes == null || !happens[r.lane] || happens[r.lane] === r.afterYes ? r?.lane : "unknown");
+  if (rows.length !== rest.length + 1 || read !== "own" || rest.some(lane => lane !== "ask" && !words[lane])) return "";
+  const others = Object.keys(words).filter(lane => rest.includes(lane)).map(lane => words[lane]).join(" or ");
+  if (!rest.includes("ask")) return `This agent may read. Everything else is ${others}.`;
+  return others ? `This agent may read. Some steps need a yes. The rest is ${others}.` : "This agent may read. It asks before anything else.";
 }
 export function after(row) {
   if (!row?.sentence) return "AMC cannot say yet what happens after a yes.";

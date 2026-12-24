@@ -50,7 +50,6 @@ ol.c-work { padding-inline-start: 0; }
 .c-dock:has(.c-work, #nativeTaskNotice) .c-tools { flex-wrap: wrap; }
 .c-example { min-height: 60vh; }
 .c-example .c-scroll { container-type: normal; }
-.c-example .c-you { margin-block: 20px; }
 .c-example .c-turns { width: 100%; }
 #nativeTaskRecord, #nativeTaskNotice { overflow-wrap: anywhere; }
 #nativeTaskRecord a { display: inline-block; margin-inline-end: 12px; }

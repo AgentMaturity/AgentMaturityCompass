@@ -15,7 +15,11 @@ export function progress(project, inbox) {
 function nextStep(p, inbox, me) {
   if (!p) return "";
   const blockers = inbox?.blockers ?? [];
-  if (blockers.some(b => b.id === "resources.current" && b.reasonCodes?.includes("RESOURCE_DRIFTED"))) return "Make a new version";
+  const moved = blockers.find(b => b.id === "resources.current" && b.reasonCodes?.includes("RESOURCE_DRIFTED"))?.reasonCodes;
+  // Switching any rules on in the workspace moves the journal's head. An agent that works here goes on under the rules that count now,
+  // and the first answers of a part write that head down again.
+  const onlyRules = moved?.every(c => c === "RESOURCE_DRIFTED" || c === "plan.journalEntrySha256");
+  if (moved && !(onlyRules && (worksHere(inbox) || p.step === "asked"))) return "Make a new version";
   if (worksHere(inbox)) return "Give it a job";
   const mine = nextFor(inbox, p, me);
   if (mine) return mine;
@@ -87,7 +91,7 @@ export function describe(s, row, project, inbox, requests = []) {
     stop: freeze?.incidents?.find(i => ids.includes(i.incidentId)), name: project?.name || row?.agentName || agentId,
     job: jobOf(row),
     making, field: watched ? "Only watched" : live ? "Live" : QUARTERS[stages.indexOf(project?.stage)] ?? (making ? "On its way" : "At work"),
-    done: progress(project, inbox), next: nextStep(project, inbox, s.me), pending: pending && request(pending),
+    done: progress(project, inbox), next: project && s.inbox === undefined ? "Reading its next step…" : nextStep(project, inbox, s.me), pending: pending && request(pending),
     price: s.usage?.known && Array.isArray(s.usage.agent) && !price ? "No calls counted" : cost(price) };
   return { ...a, say: state(a, s) };
 }

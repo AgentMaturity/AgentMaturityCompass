@@ -1,4 +1,5 @@
 import { html } from "../look/html.js";
+import { btn } from "../look/kit.js";
 
 export function agentBrief(taskId, agent = "default") {
   return "./a4?new=1#" + new URLSearchParams({ chat: taskId, agent });
@@ -33,19 +34,26 @@ export function chatLocation(id, folder = false) {
   return "?" + q;
 }
 
-// This example has no server identity. It cannot dispatch a tool or supply a real vote.
-export function sample(id, agreed, owner = false) {
+// This example has no server identity. It cannot dispatch a tool or supply a real vote. Its parts are those of a real chat.
+export function sample(id, answer, owner = false) {
+  const yes = answer === "yes";
   return html`<section class="c-talk c-example"><header class="c-head"><h1>${agentLabel(id)}See an agent at work</h1></header>
-    <div class="c-scroll"><div class="c-turns"><p>Made-up data. No AI ran. This example needs no key.</p>
+    <div class="c-scroll"><div class="c-turns"><div class="c-turn">
       <div class="c-you"><p>Read report.md and save a short summary.</p></div>
-      <div class="c-work"><p>Read report.md</p>
-        <p>Wants to create summary.md with these words</p><blockquote>All three orders arrived on time.</blockquote>
-        ${agreed ? html`<article class="paper" data-result role="status"><h2>Example record</h2>
-          <p>You said yes once. The example shows one file created, summary.md.</p>
-          <p>Nothing changed on this computer. This record lasts only until you leave this page.</p></article>`
-        : html`<p>One yes finishes this example. No file will be written.</p>
-          <button class="btn go" data-act="practice">Yes, once</button>`}
-        ${agreed && owner && html`<a class="btn quiet" href="./example">See a stop and a sealed file</a>`}
-        <a class="btn quiet" href="./chat?agent=${encodeURIComponent(id)}&amp;chat=new">New chat</a>
-      </div></div></div></section>`;
+      <div class="c-say"><p class="c-who"><strong>Example agent</strong><span class="c-made-up">Made-up data. No AI ran.</span></p>
+        <ol class="c-work" aria-label="What it did"><li>Read report.md</li>${yes && html`<li>Created summary.md</li>`}</ol>
+        ${answer ? html`<div class="words c-text"><p>${yes ? "The short summary is in summary.md." : "I did not save the summary."}</p></div>
+        <article class="paper" data-result role="status"><h2>Example record</h2>
+          <p>${yes ? "You said yes once. The example shows one file created, summary.md." : "You said no. The example shows that no file was created."}</p>
+          <p>Nothing changed on this computer. This record lasts only until you leave this page.</p></article>
+        <div class="actions">${btn("Start again", { act: "practice", val: "", icon: "retry" })}
+          ${owner && btn("See a stop and a sealed file", { to: "./example" })}
+          ${btn("New chat", { to: `./chat?agent=${encodeURIComponent(id)}&chat=new`, quiet: true })}</div>`
+    : html`<article class="c-work c-request" aria-label="Request for permission"><strong>The agent wants to save a file</strong>
+          <p>A small change. It needs one yes.</p>
+          <article class="paper"><header class="d-to d-text"><span>New file</span><strong>summary.md</strong></header>
+            <div class="d-text">All three orders arrived on time.</div></article>
+          <p>Answer as you like. This example writes no file.</p>
+          <div class="actions c-vote glass">${btn("Yes, once", { act: "practice", val: "yes", go: true })}${btn("No", { act: "practice", val: "no" })}</div>
+        </article>`}</div></div></div></div></section>`;
 }

@@ -22,6 +22,15 @@ test("an agent whose rules are signed off works on a computer that is no server"
   expect(server).toMatchObject({ here: false, say: "Answer 1 question" });
   expect(fleetSummary([server])).toBe("1 on their way");
   expect(held.here).toBe(false);
+  // Until the next steps have arrived, the list names none.
+  expect(agents({ ...s({}), inbox: undefined })[0]).toMatchObject({ say: "Reading its next step…" });
+  // Its own rules were switched on, or another agent's: it goes on. Anything else that moved asks for a new version.
+  const moved = (...codes: string[]) => ({ blockers: [...item.blockers, { id: "resources.current", reasonCodes: ["RESOURCE_DRIFTED", ...codes] }] });
+  const next = (more: object, step = "asked") => { p.step = step; return agents(s({ ...more, step }))[0]!.next; };
+  expect(next({ worksHere: true, ...moved("plan.journalEntrySha256") })).toBe("Give it a job");
+  expect(next({ worksHere: false, ...moved("plan.journalEntrySha256") })).toBe("Answer 1 question");
+  expect(next({ worksHere: true, ...moved("plan.journalEntrySha256", "context.contextPluginSha256") })).toBe("Make a new version");
+  expect(next({ worksHere: false, ...moved("plan.journalEntrySha256") }, "proposed")).toBe("Make a new version");
 });
 test("join by agent id and keep live work separate from the next plan", () => {
   const p = { agentId: "a", projectId: "p", name: "<b>", stage: "adapt", step: "proposed", deployedReleaseId: "one" };

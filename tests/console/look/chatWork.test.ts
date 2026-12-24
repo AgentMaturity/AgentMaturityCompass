@@ -322,7 +322,10 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
     await page.goto(base + "/native-tasks?agent=clinic&sample=1");
     await page.getByText(/Made-up data. No AI ran/).waitFor();
     await page.getByRole("button", { name: "Yes, once" }).click();
-    await page.getByText("Example record").waitFor();
+    await page.getByRole("status").filter({ hasText: "You said yes once." }).waitFor();
+    await page.getByRole("button", { name: "Start again" }).click();
+    await page.getByRole("button", { name: "No", exact: true }).click();
+    await page.getByRole("status").filter({ hasText: "You said no. The example shows that no file was created." }).waitFor();
     expect(writes).toEqual([]);
   }));
 });

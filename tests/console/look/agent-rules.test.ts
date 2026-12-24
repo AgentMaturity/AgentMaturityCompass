@@ -20,6 +20,15 @@ test("one summary and a compact table for simulated actions", () => {
   for (const other of [states()[4],states()[7],{...s,me:{userId:"bootstrap-admin",roles:["OWNER"]}}])
     expect(String(view({...other,rules:{...rules,canSwitchOn:true}}))).not.toContain("Review working rules");
   expect(String(view({...s,rules:{...rules,outcomes:outcomes.slice(1)}}))).not.toContain("This agent may read.");
+  const lanes = (last: string, rest: string) => String(view({...s,rules:{...rules,outcomes:kinds.map((actionClass,i) =>
+    ({actionClass,outcome:i === 0 ? "runs" : i === kinds.length - 1 ? last : rest}))}}));
+  expect(lanes("asks a person","asks a person")).toContain("This agent may read. It asks before anything else.");
+  expect(lanes("blocked","asks a person")).toContain("This agent may read. Some steps need a yes. The rest is blocked.");
+  expect(lanes("asks a person","dry run")).toContain("This agent may read. Some steps need a yes. The rest is only tried out.");
+  expect(lanes("blocked","dry run")).toContain("This agent may read. Everything else is blocked or only tried out.");
+  const unsaid = kinds.map((actionClass,i) => ({actionClass,outcome:i ? "dry run" : "runs",afterYes:"runs"}));
+  expect(String(view({...s,rules:{...rules,outcomes:unsaid}}))).not.toContain("This agent may read.");
+  for (const last of ["runs","unheard of"]) expect(lanes(last,"asks a person")).not.toContain("This agent may read.");
   const answered = outcomes.map(o => ({...o,afterYes:o.outcome === "runs" ? "runs" : "simulated",sentence:"Known"}));
   expect(String(view({...s,rules:{...rules,outcomes:answered}}))).not.toContain("AMC cannot say yet");
   const demo = {...s,me:{userId:"local-demo",roles:["VIEWER"]},projects:null};

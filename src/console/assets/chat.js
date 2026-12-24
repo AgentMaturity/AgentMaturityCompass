@@ -246,7 +246,7 @@ const acts = {
     await decide(step, button, api);
     await look();
   },
-  practice(_, __, api) { if (api.state.example && !api.state.agreed) api.draw({ agreed: true }); },
+  practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,
   ...admissionActs,
   ...setupActs,
