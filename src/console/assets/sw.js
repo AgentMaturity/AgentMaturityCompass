@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v71";
+const CACHE_NAME = "amc-console-v72";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -433,12 +433,18 @@ function staticAssets() {
     assetPath("assets/schedules/facts.js"),
     assetPath("assets/schedules/view.js"),
     assetPath("assets/look/schedules.css"),
+    assetPath("old-chats"),
     assetPath("assets/aboutYou.js"),
     assetPath("assets/bring.js"),
+    assetPath("assets/old-chats.js"),
+    assetPath("assets/oldChats/actions.js"),
+    assetPath("assets/oldChats/read.js"),
+    assetPath("assets/oldChats/view.js"),
     assetPath("assets/bring/actions.js"),
     assetPath("assets/bring/facts.js"),
     assetPath("assets/bring/view.js"),
     assetPath("assets/look/bring.css"),
+    assetPath("assets/look/oldChats.css"),
     assetPath("assets/look/skills.css"),
     assetPath("assets/look/changes.css"),
     assetPath("assets/look/folders.css"),
@@ -508,6 +514,9 @@ function staticAssets() {
     assetPath("assets/preferences/parts/here.js"),
     assetPath("assets/preferences/parts/mac.js"),
     assetPath("assets/preferences/parts/models.js"),
+    assetPath("assets/preferences/first.js"),
+    assetPath("assets/preferences/over.js"),
+    assetPath("assets/preferences/parts/moving.js"),
     assetPath("assets/preferences/parts/note.js"),
     assetPath("assets/preferences/parts/month.js"),
     assetPath("assets/preferences/parts/places.js"),
@@ -530,6 +539,9 @@ function staticAssets() {
     assetPath("assets/aiRules/patternWords.js"),
     assetPath("assets/aiRules/view.js"),
     assetPath("assets/preferences/parts/rules.js"),
+    assetPath("assets/preferences/parts/sets.js"),
+    assetPath("assets/preferences/several.js"),
+    assetPath("assets/preferences/suggest.js"),
     assetPath("assets/houseRules.js"),
     assetPath("assets/houseRules/acts.js"),
     assetPath("assets/houseRules/facts.js"),

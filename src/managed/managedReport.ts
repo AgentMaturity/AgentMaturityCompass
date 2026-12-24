@@ -67,6 +67,7 @@ function settingRows(floor: ManagedFloor, view: WorkspaceView | null): ManagedSe
     row("sessions.startAuthentication", floor.sessions?.startAuthentication, undefined, false),
     row("person.aboutYou", floor.person?.aboutYou, undefined, false),
     row("person.settings", floor.person?.settings, undefined, false),
+    row("person.startSettings", floor.person?.startSettings, undefined, false),
     row("requiredHooks", floor.requiredHooks === undefined ? undefined : Object.entries(floor.requiredHooks).flatMap(([event, hooks]) => (hooks ?? []).map(hook => `${event}: ${hook.command}`)), undefined, false),
     honest(row("actionPolicy", floor.actionPolicy, undefined, false)),
     honest(row("approvalQuorum", floor.approvalQuorum, undefined, false)),

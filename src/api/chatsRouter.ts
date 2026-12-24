@@ -18,6 +18,7 @@ import { browserPerson } from "../you/aboutYouPerson.js";
 import { listChats, type ChatList, type ChatRow } from "../session/chatRows.js";
 import { assertNativeExecutionIdentity } from "../studio/nativeAdmission.js";
 import { readNativeTaskProjection } from "../studio/nativeTaskProjection.js";
+import { bringOldChats, deleteOldChats, MOST_OLD_CHATS, oldChat, oldChatId, oldChats, oldChatShape, searchOldChats } from "../studio/oldChats.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import { bodyJsonSchema, sendFailure, type NativeTaskApiContext } from "./nativeTasksRouter.js";
 
@@ -29,6 +30,9 @@ const search = z.strictObject({ words: z.string().max(LONGEST_SEARCH * 2), after
 const yes = z.strictObject({ confirmed: z.literal(true) });
 const TERMINAL = /^\/api\/v1\/chats\/terminal\/([a-zA-Z0-9_-]{8,128})$/, GO_ON = /^\/api\/v1\/chats\/terminal\/([a-zA-Z0-9_-]{8,128})\/go-on$/;
 const goOn = z.strictObject({ clientRequestId: z.uuid() });
+const BROUGHT = `${PREFIX}/brought`, ONE_BROUGHT = /^\/api\/v1\/chats\/brought\/([a-f0-9]{32})$/;
+const brought = z.strictObject({ chats: z.array(oldChatShape).min(1).max(MOST_AT_ONCE) }), broughtWords = z.strictObject({ words: z.string().max(LONGEST_SEARCH * 2) });
+const broughtGone = z.strictObject({ confirmed: z.literal(true), chats: z.array(oldChatId).min(1).max(MOST_OLD_CHATS) });
 const DELETE = /^\/api\/v1\/chats\/([a-f0-9]{64})\/delete-words$/;
 const PAGE = /^\/api\/v1\/chats\/([a-zA-Z0-9_-]{8,128})\/page$/;
 const fileQuery = z.strictObject({ agentId: z.string(), as: z.enum(["html", "json"]) });
@@ -100,6 +104,19 @@ export async function handleChatsRoute(
         admit: ({ provider, tools }) => assertNativeExecutionIdentity({ actor: native.admissionActor, provider, tools }) });
       const { name } = chatMarks(person).marks[session] ?? {};
       apiSuccess(res, name ? native.service.title(me, task.taskId, { title: name }) : task, 202);
+    } else if (pathname === BROUGHT && method === "GET") {
+      apiSuccess(res, oldChats(person));
+    } else if (ONE_BROUGHT.test(pathname) && method === "GET") {
+      apiSuccess(res, oldChat(person, ONE_BROUGHT.exec(pathname)![1]!));
+    } else if (pathname === BROUGHT && method === "POST") {
+      const input = await bodyJsonSchema(req, brought);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { brought: bringOldChats(person, input.chats).length });
+    } else if (pathname === `${BROUGHT}/search` && method === "POST") {
+      const { words } = await bodyJsonSchema(req, broughtWords);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { hits: searchOldChats(person, words) });
+    } else if (pathname === `${BROUGHT}/delete` && method === "POST") {
+      const input = await bodyJsonSchema(req, broughtGone);
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, { deleted: deleteOldChats(person, input.chats) });
     } else if (PAGE.test(pathname) && method === "GET") {
       const { agentId, as } = fileQuery.parse(Object.fromEntries(query)), me = actor({ agentId }), number = PAGE.exec(pathname)![1]!;
       const own = new NativeTaskDescriptors(workspace).list(true).find(chat => chat.taskId === number && visible(me, chat));
