@@ -212,6 +212,8 @@
       "firewall export",
       "firewall migrate-signature",
       "firewall status",
+      "folders",
+      "folders open",
       "gateway",
       "gateway bind-agent",
       "gateway init",
