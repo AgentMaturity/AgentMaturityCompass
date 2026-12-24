@@ -5,7 +5,7 @@ import { plainCode } from "../plainError.js";
 import { themeChoice } from "../shell.js";
 import { show } from "./boxes.js";
 import { html } from "./html.js";
-import { face, line, seg } from "./kit.js";
+import { face, line, seg, shownAs } from "./kit.js";
 import { PLACES, workspaceName } from "./places.js";
 
 const LOOKS = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]];
@@ -22,9 +22,9 @@ export function choicesNow() {
 }
 
 export function openPersonMenu(me) {
-  const now = choicesNow();
-  show(html`<div class="menu-who">${face(me?.thisComputer ? "" : me?.username)}<span><strong>${me ? accountName(me) : "You are not signed in"}</strong>${
-    me && html`<small>${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
+  const now = choicesNow(), own = shownAs(me);
+  show(html`<div class="menu-who">${face(me?.thisComputer ? "" : me?.username, 40, own)}<span><strong dir="auto">${own.name ?? (me ? accountName(me) : "You are not signed in")}</strong>${
+    me && html`<small>${own.name && `${me.username}, `}${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
     ${choice("Look", "amc-look", now["amc-look"], LOOKS)}
     ${choice("Detail", "amc-detail", now["amc-detail"], DETAILS)}
     ${line("person", "Your profile", { to: "./profile" })}

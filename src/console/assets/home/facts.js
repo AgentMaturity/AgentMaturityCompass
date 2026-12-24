@@ -1,8 +1,11 @@
 import { callTitle } from "../chat/workFacts.js";
 import { canCreate, isOwner } from "../a4Who.js";
+import { shownAs } from "../look/kit.js";
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function greetingName(me, note) {
+  const shown = shownAs(me).name;
+  if (shown) return shown;
   const line = note?.on && note.allowed !== false && !note.damaged && Array.isArray(note.lines)
     && note.lines.findLast(l => l?.kind === "name" && l.on && typeof l.text === "string" && l.text.trim());
   if (line) {

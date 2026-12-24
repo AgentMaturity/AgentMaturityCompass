@@ -10,8 +10,8 @@ export const nameOf = (id) => `set-${id.replaceAll(".", "-")}`;
 export const controlOf = (id) => document.querySelector(`#${nameOf(id)}, #${nameOf(id)}-row [aria-pressed=true]`);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Without an account this browser holds the changes, so they stand over what the server says. */
-export const settingsNow = ({ view, here }) => view.settings.map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
+/** Without an account this browser holds the changes, so they stand over what the server says. The settings of an account are not offered then. */
+export const settingsNow = ({ me, view, here }) => view.settings.filter(({ id }) => !me.thisComputer || !id.startsWith("account.")).map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
   ? one : { ...one, value: here[one.id], from: "you" });
 
 /** The settings that count for everybody here (src/settings/keptSettings.ts), each with what AMC says about its file. */

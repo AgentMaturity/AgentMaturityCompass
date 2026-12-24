@@ -563,6 +563,7 @@ export async function keepChoices(values) {
   try {
     const view = await apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: { ...(settings === null && before), ...values } } });
     state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && one.from !== "default").map(one => [one.id, one.value])) };
+    window.dispatchEvent(new CustomEvent("amc-person-changed")); // the frame draws the sign of the person again
     return view;
   } catch (error) {
     adoptChoices(before);

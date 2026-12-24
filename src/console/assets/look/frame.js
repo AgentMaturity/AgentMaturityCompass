@@ -27,7 +27,7 @@ import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
 import { accountNeeded, accountView, macApp, practiceView, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
-import { apiGet, withBase, keepChoices, lockAmc, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
+import { apiGet, getCurrentUser, withBase, keepChoices, lockAmc, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
 import { chosen } from "../choices.js";
 import { plainErrorText } from "../plainError.js";
 import { showShellNotice } from "../shell.js";
@@ -35,7 +35,7 @@ import { BOXES, ask, bookmark, clearBoxes, copy, quiet, say, show, shut, startBo
 import { openFind } from "./find.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
-import { btn, face } from "./kit.js";
+import { btn, face, shownAs } from "./kit.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
 import { PLACES, workspaceName } from "./places.js";
@@ -82,6 +82,11 @@ export async function start({ page, title, place = page, load = async () => ({})
     showShellNotice("signedOut");
   }
   if (protectedPage) window.addEventListener("amc-session-ended", endVisit);
+  window.addEventListener("amc-person-changed", () => {
+    if (!me || state.signedOut) return;
+    me = getCurrentUser();
+    frame.showPerson(me);
+  });
   const accountPage = (view = accountView) => {
     startSheet(document);
     fill(frame.page, view(page, title, macApp()));
@@ -185,7 +190,7 @@ function showPerson(world, me) {
       <span>You are looking at an example. Made-up data. No AI ran.</span>
       ${btn("Use AMC for real", { act: "amc-real" })}</aside>`));
   }
-  fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username));
+  fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username, 40, shownAs(me)));
   showApprovals(world);
 }
 
