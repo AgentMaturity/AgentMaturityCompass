@@ -1,0 +1,62 @@
+// A whole chat goes on in a new one, with its steps: a chat with a folder, also after the rules of the folder changed.
+import { html } from "../look/html.js";
+import { btn } from "../look/kit.js";
+import { newNumber } from "./ask.js";
+import { field, keepDraft } from "./bar.js";
+import { now, openChat, put } from "./flow.js";
+import { pinAlong } from "./marks.js";
+import { act, canMove } from "./server.js";
+import { over } from "./turns.js";
+
+const tries = new Map(); // the number of a request whose answer got lost, by the number of the chat: a second press makes no second copy
+
+/** Copies the open chat and opens the copy. `replaces`: the copy takes the place of the chat in the list. */
+async function copyWhole(api, send, { replaces = false, next: words }) {
+  const { chat, changing } = api.state, id = chat.task.taskId;
+  if (changing) return;
+  if (!tries.has(id)) tries.set(id, newNumber());
+  api.shut();
+  api.draw({ changing: true });
+  api.toast("AMC copies the chat with all its steps. This takes some seconds.");
+  let copy;
+  try {
+    copy = await send(tries.get(id));
+  } catch (error) {
+    api.draw({ changing: false });
+    if (!error?.code?.startsWith("NATIVE_")) throw error;
+    tries.delete(id);
+    api.ask("AMC did not copy this chat", error.message);
+    return;
+  }
+  tries.delete(id);
+  api.draw({ changing: false });
+  if (api.state.signedOut || api.state.chat !== chat) return;
+  if (copy.state === "failed") { api.ask("AMC did not copy this chat", copy.error); return; }
+  if (replaces) {
+    keepDraft(copy.taskId, field()?.value ?? ""); // what was typed before the press
+    keepDraft(id, "");
+    await pinAlong(api, id, copy.taskId);
+  }
+  api.set({ chats: put(api.state.chats, copy, replaces && id) });
+  await openChat(api, copy.taskId, replaces ? "replaceState" : "pushState");
+  api.draw({ next: words });
+  api.toast(words);
+}
+
+/** "New chat from here" in the menu of a chat with a folder. */
+export const forkWhole = (api) => copyWhole(api, (clientRequestId) => act(api.state.chat.task, "fork", { clientRequestId, whole: true }),
+  { next: "A new chat from here. The old one stays as it is." });
+
+/** The signed list of tools is another one than when this chat began. It cannot go on, but its copy takes the list of today. */
+const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && turns.length > 0 && task?.tools === "workspace"
+  && canMove(task) && Boolean(task.sessionId) && !over(task) && !can.demo && can.scope.ready && task.toolsDigest !== can.scope.digest;
+
+/** Stands in the message bar in place of the reason why nothing can be sent. */
+export const newRules = (view) => rulesChanged(view) && html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
+  It can go on in a copy with all its steps. The copy takes its place in the list and can use the tools that the rules allow today.</p>
+  <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`;
+
+export const wholeActs = {
+  "new-rules": (_, __, api) => rulesChanged(now(api.state)) && copyWhole(api, (clientRequestId) =>
+    act(api.state.chat.task, "fork", { clientRequestId, whole: true, newTools: true, replaces: true }), { replaces: true, next: "From here the new rules count." })
+};

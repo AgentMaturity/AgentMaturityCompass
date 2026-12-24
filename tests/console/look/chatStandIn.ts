@@ -67,7 +67,7 @@ const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
   resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"],
-  fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
+  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
 };
 const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -448,20 +448,23 @@ export class ChatStandIn {
     done(202, this.#shown(chat));
   }
 
-  /** The copy takes words only. `upTo` counts the messages of the person: 1 is the first question with its answer, 0 is none. */
+  /** The copy takes words only, or all of the chat with `whole`. `upTo` counts the messages of the person: 1 is the first question with its answer, 0 is none. */
   #fork(chat: Chat, body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error: string) => void): void {
     const { provider = chat.view.provider, model = chat.view.model, replaces } = body as { provider?: ChatView["provider"]; model?: string; replaces?: boolean };
     const asked = chat.events.flatMap(({ kind }, index) => (kind === "user" ? [index] : []));
     const events = chat.events.slice(0, asked[(body.upTo as number | undefined) ?? asked.length]);
-    if (events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
+    const tools = "f".repeat(64); // the list of today, as the options give it
+    if (chat.view.tools === "workspace" && !body.newTools && chat.view.toolsDigest !== tools) return refuse(409, "NATIVE_SCOPE_CHANGED", "The tools have changed. Check them and start a new chat.");
+    if (!body.whole && events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
       return refuse(409, "NATIVE_FORK_UNSUPPORTED_FORMAT", "This chat holds more than words. AMC copies only words.");
     }
     const ai = { provider, model, tools: chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
     if (!chosen) return;
-    const view = this.#view({ ...ai, ...chosen, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
+    const view = this.#view({ ...ai, ...chosen, ...(chat.view.tools === "workspace" && { toolsDigest: tools }), state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
     const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };
     this.#set(next, {});
     this.chats.set(view.taskId, next);
+    if (body.whole) next.view = { ...next.view, turnEndReason: "complete" };
     if (replaces) this.#set(chat, { state: "closed", continuedBy: view.taskId });
     done(202, this.#shown(next));
   }

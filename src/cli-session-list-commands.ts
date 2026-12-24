@@ -16,6 +16,7 @@ import { loadChatSettings } from "./setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
 import type { ChatToDelete } from "./studio/nativeTaskDelete.js";
 import { NativeTaskDescriptors } from "./studio/nativeTaskDescriptors.js";
+import { noCopyWords } from "./studio/nativeTaskFork.js";
 import { searchChats, searchWords } from "./studio/nativeTaskSearch.js";
 import { markChats } from "./studio/nativeTaskLocalData.js";
 import { isPersonOnlyProvider, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
@@ -76,9 +77,7 @@ function noCopy(workspace: string, list: ChatList, row: ChatRow): string | null 
   if (row.sessionId === null || row.messages === 0) return "Nothing was said in this chat yet.";
   try { prepareForkConversation(workspace, list.history.events.filter(event => event.session_id === row.sessionId)); return null; }
   catch (error) {
-    const code = (error as { code?: unknown }).code;
-    return code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet: it holds a picture, sound, a very long result or an answer of an AI whose chats AMC cannot copy."
-      : code === "UNSEALED" ? "AMC cannot copy this chat now: its last answer did not end." : "AMC cannot read all words of this chat, so it does not copy it.";
+    return noCopyWords((error as { code?: unknown }).code);
   }
 }
 

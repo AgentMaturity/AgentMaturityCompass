@@ -23,6 +23,18 @@ With **Pro** a button above the list says what it shows. Press it to choose:
 
 AMC keeps the order as the setting `list.order` (`amc settings set list.order name`). Which chats you see counts until you load the page again.
 
+## Copy a whole chat
+
+A chat that worked with a folder can go on in a copy that has everything: your words, the answers, and each step with its result. The old chat stays as it is.
+
+- On the page: open the menu of the chat and choose **New chat from here**.
+- When an owner changed which tools an AI may use in this folder, a chat that began before cannot go on. **Go on under the new rules** stands in its message bar then. The copy can use the tools that the rules allow today, and takes the place of the old chat in the list. The signed record of the copy names both lists of tools.
+- In the terminal: `/fork` in a chat, `amc chat --fork-from <number>`, or `amc session open <number>` for a chat of the browser.
+
+When a step had a very long result, the AI saw its beginning and its end. The copy holds the same. The whole text stays in the old chat. When the AI of the copy asks for it, AMC says so. When you delete the words of the old chat, the whole text goes too.
+
+AMC cannot copy a chat with sound, a chat with pictures that you sent on the page, a chat in which Gemini or Ollama used tools, and a chat whose last answer did not end. A chat that holds only words goes on as words with every AI.
+
 ## Delete a chat
 
 Open the menu of a chat and choose **Delete this chat**. AMC looks first whether it can, and asks. After your yes it closes the chat for good and deletes its words, the files with them, and its name. The chat leaves your list. In the terminal, type `amc session delete` with the number or the name. No option answers the question for you.
@@ -67,7 +79,7 @@ A search looks for about three seconds. When there are more chats, press **Go on
 
 In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
 
-A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. A closed chat goes on as a copy too. AMC cannot copy a chat with sound, with a very long result of a tool, or with some answers of Gemini and Ollama. It says so and starts nothing.
+A chat that you began in the browser goes on in the terminal as a copy, because its settings belong to the browser. The chat in the browser stays as it is. A closed chat goes on as a copy too. What does not fit into a copy stands under [Copy a whole chat](#copy-a-whole-chat). AMC says so and starts nothing.
 
 `amc chat --continue` takes your newest chat of the terminal. When a chat of the browser is newer, AMC names the command that copies it.
 

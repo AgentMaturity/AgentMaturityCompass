@@ -81,10 +81,12 @@ it("says why it cannot go on with a chat, and starts nothing", async () => {
   session.open(identity); session.startTurn({ trigger: "user" }); session.recordUserMessage("Read the long file"); session.startStep();
   session.recordToolCall({ toolCallId: "read-1", toolName: "read", dispatch: "native", parentToken: null, args: "{}" });
   session.recordToolResult({ toolCallId: "read-1", outcome: "OK", exitCode: 0, timedOut: false, denied: false, content: "x".repeat(40_000) });
+  // Of a very long result the copy has the short form, so it is no reason to refuse. An answer of Gemini is one.
+  session.recordAssistantBlock({ blockIndex: 0, blockKind: "text", content: "Read.", stopReason: "end_turn", gemini: { version: 1, responseId: "one", partIndex: 0, partJson: '{"text":"Read."}', headerEventId: "header" } });
   session.endStep({ stopReason: "end_turn", usage: null }); session.endTurn({ reason: "complete" }); session.sealTurn(); session.releaseWithoutClosing();
   browserChat(me, ["Another"], { more: { sessionId: session.sessionId! } });
   const refused = await amc("session", "open", "long file");
-  expect(refused).toMatchObject({ failed: true, starts: [], out: expect.stringMatching(/a very long result.* Go on with it in the browser\.$/) });
+  expect(refused).toMatchObject({ failed: true, starts: [], out: expect.stringMatching(/an answer of an AI whose chats AMC cannot copy.* Go on with it in the browser\.$/) });
   const live = new SessionService(at.folder, openSessionEventStore(at.folder)); live.open(identity); live.startTurn({ trigger: "user" }); live.recordUserMessage("Being written"); live.endTurn({ reason: "complete" }); live.sealTurn();
   try { expect(await amc("session", "open", "being written")).toMatchObject({ failed: true, starts: [], out: "This chat is open in another window. Close it there first." }); }
   finally { live.releaseWithoutClosing(); }
