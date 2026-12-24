@@ -37,7 +37,7 @@ function lines(data, { me }) {
 }
 
 const field = (id, label, help, control) => html`<label for="${id}">${label}</label><small id="${id}-help">${help}</small>${control}`;
-const stays = (leftOut) => leftOut?.length > 0 && html`<h3>Stays behind</h3><ul>${leftOut.map(({ what, why }) => html`<li><strong>${what}</strong> ${why}</li>`)}</ul>`;
+const stays = (leftOut) => leftOut?.length > 0 && html`<h3>Stays behind</h3><ul>${leftOut.map(({ what, why }) => html`<li><strong>${what}:</strong> ${why}</li>`)}</ul>`;
 /** Simple asks for three things. The limits stand in Pro, and Simple keeps them as they are. */
 function form(kind, isNew, data) {
   const all = [...new Set([...Object.keys(TOOLS), ...(kind.tools ?? [])])], has = kind.tools ?? all;
@@ -92,7 +92,7 @@ export const helpers = {
       note(api, "helpers", { found });
       if (found.length === 0) return api.ask("From Claude Code", "AMC found no helpers in .claude/agents, in this folder or in yours.");
       api.ask("From Claude Code", "AMC copies one at a time, and you see it first. The file in Claude Code stays as it is.",
-        html`${found.map(({ from, kind, problem }, at) => html`<section><h3>${kind?.name ?? from}</h3>${kind ? html`<p>${kind.description}</p><small>${from}</small>${btn(html`Look at it<span class="sr"> ${kind.name}</span>`, { act: "helpers-copy", val: at })}` : html`<p>${problem}</p>`}</section>`)}`);
+        html`${found.map(({ from, kind, problem }, at) => html`<section><h3>${kind?.name ?? from}</h3>${kind ? html`<p>${kind.description}</p><p><small>${from}</small></p>${btn(html`Look at it<span class="sr"> ${kind.name}</span>`, { act: "helpers-copy", val: at })}` : html`<p>${problem}</p>`}</section>`)}`);
     },
     "helpers-copy"(at, _, api) {
       const { kind, sha256, leftOut } = api.state.data.helpers.found[at];
