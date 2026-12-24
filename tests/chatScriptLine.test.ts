@@ -40,7 +40,7 @@ describe("the command", () => {
     expect(commands(view("What?", { agentId: "helper" })).first).toBe("amc --agent helper ask --ai anthropic/claude-opus-5-6 'What?'");
   });
 
-  it.skipIf(process.platform === "win32").each(["It's Ana's", "say \"hi\"", "$(touch owned) $HOME ${HOME}", "`touch owned`", "one\ntwo\n", "a \\ b ! * ? ; & | > out #", "'", "''\\''", "Größe 🌍"])("comes out of a shell unchanged: %j", question => {
+  it.skipIf(process.platform === "win32").each(["It's Ana's", "say \"hi\"", "$(touch owned) $HOME ${HOME}", "`touch owned`", "one\ntwo\n", "a b ! * ? ; & | > out #", "'", "'''", "Größe 🌍"])("comes out of a shell unchanged: %j", question => {
     const { first, again } = commands(view(question));
     expect(asShellReads(first)).toEqual(["ask", "--ai", "anthropic/claude-opus-5-6", question]);
     expect(asShellReads(again!).at(-1)).toBe(question);
@@ -51,7 +51,7 @@ describe("the command", () => {
   });
 
   it("sends a long question through a file", () => {
-    for (const question of ["x".repeat(2001), "red \u001b[31m"]) {
+    for (const question of ["x".repeat(2001), "red \u001b[31m", "a \\ b", "''\\''"]) {
       expect(commands(view(question))).toMatchObject({ file: true, question, first: "amc ask --ai anthropic/claude-opus-5-6 - < question.txt" });
     }
   });
