@@ -3,7 +3,9 @@ import type { AMCNativeClientOptions } from "../../sdk/nativeAgentClient.js";
 import type { SettingId, ValueOf } from "../register.js";
 import type { SettingValue } from "../settingTypes.js";
 
-export interface ChatAi { readonly provider: string; readonly model: string | null; readonly tools: string }
+export interface ChatAi { readonly provider: string; readonly model: string | null; readonly tools: string;
+  /** The agent of the chat works with its own instruction alone (src/prompt/ownInstruction.ts). */
+  readonly ownInstruction?: boolean }
 
 /** What one AI takes of a setting. */
 interface Takes {

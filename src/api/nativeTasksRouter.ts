@@ -25,7 +25,7 @@ export interface NativeTaskApiContext {
   readonly executionAllowed: () => boolean;
 }
 
-const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, "Choose a valid agent ID.");
+export const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, "Choose a valid agent ID.");
 const controlSchema = z.object({ expectedRevision: messageNumber }).strict();
 const releaseSchema = controlSchema.extend({ intent: z.literal("end-permission").optional() });
 const steerSchema = controlSchema.extend({ text: z.string() });

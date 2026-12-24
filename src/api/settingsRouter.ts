@@ -4,22 +4,23 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
 import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
-import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
+import { agentIdSchema, type NativeTaskApiContext } from "./nativeTasksRouter.js";
 
 const PREFIX = "/api/v1/settings";
 const changes = z.strictObject({ values: z.record(settingIdShape, storedValue.nullable()).refine(values => Object.keys(values).length > 0) });
 const yes = z.strictObject({ confirmed: z.literal(true) });
-const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]) });
+const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]), agentId: agentIdSchema.optional() });
 const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 400, "AMC did not understand this request. Nothing changed. Open the page again.");
 
 export async function handleSettingsRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
+  context: { readonly workspace: string; readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
 ): Promise<boolean> {
   if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return false;
   res.setHeader("cache-control", "no-store");
@@ -46,7 +47,8 @@ export async function handleSettingsRoute(
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
-      apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
+      const { provider, model = null, tools, agentId } = ai.data;
+      apiSuccess(res, chatView(person, { provider, model, tools, ownInstruction: agentId !== undefined && keepsOwnInstruction(context.workspace, { agentId }) }));
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));

@@ -7,6 +7,7 @@
  * for this one chat is refused then, never replaced by another value.
  */
 import type { ChatAi, ChatOptions, ProgramOptions } from "./chat/option.js";
+import { STYLE } from "./chat/style.js";
 import { THINKING } from "./chat/thinking.js";
 import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { assertValue, knownSetting, settingsFrom, SettingsError, type Settings, type SettingSource } from "./settingsStore.js";
@@ -16,7 +17,7 @@ export type { ChatAi } from "./chat/option.js";
 export type Choices = Readonly<Record<string, SettingValue>>;
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING };
+const OPTIONS: ChatOptions = { ...THINKING, ...STYLE };
 
 /** One setting of one chat. */
 export interface ChatChoice {
@@ -60,9 +61,9 @@ export function chatChoices(ai: ChatAi, kept: Pick<Settings, "get" | "source">, 
   return CHAT_IDS.map(id => choiceFor(id, ai, kept, asked[id], tried));
 }
 
-/** What goes into the signed record: each choice that somebody or the AI made, and nothing for a plain default. */
+/** What goes into the signed record: each choice that somebody made or the AI needs, and nothing for a plain default. */
 export function recordedChoices(choices: readonly ChatChoice[]): Choices {
-  return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || from === "default" ? [] : [[id, value]]));
+  return Object.fromEntries(choices.flatMap(({ id, value, from }) => value === null || from === "default" || from === "ai" && value === settingAt(id).control.default ? [] : [[id, value]]));
 }
 
 /** The recorded choices as options of the program that runs the chat. The organisation's values are in the record already. */
