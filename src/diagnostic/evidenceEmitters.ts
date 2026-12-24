@@ -69,6 +69,8 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/a4/reviewedChange.ts", why: "A reviewed connection change records the operator’s configuration decision." },
   { module: "src/api/skillsRouter.ts", why: "An owner decided about a skill. The decision does not measure the agent." },
   { module: "src/extensions/hookSteps.ts", why: "An owner decided about the hooks of a folder, or tried one. That does not measure the agent." },
+  { module: "src/cli-native-hook-commands.ts", why: "An owner decided about the hooks of a folder in a terminal. That does not measure the agent." },
+  { module: "src/sandbox/commandDownloads.ts", why: "A person emptied the folder with the downloads of commands. That does not measure the agent." },
   { module: "src/extensions/hookForm.ts", why: "An owner added a hook by the form, or took one over from another program. That does not measure the agent." },
   { module: "src/extensions/hookWrite.ts", why: "An owner took hooks back that came from another program. That does not measure the agent." },
   { module: "src/extensions/hooksRouter.ts", why: "A decision about hooks could not be carried out. That does not measure the agent." },
