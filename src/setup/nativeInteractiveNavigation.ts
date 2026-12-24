@@ -5,9 +5,9 @@ import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js"
 /** Derived navigation only: selection never claims a writer or grants execution. */
 export type NativeInteractiveSessionSummary = NativeSessionSummary;
 
-/** The 20 most recent sessions for the chat picker. The selector itself lives in src/session/latestSession.ts. */
+/** The 20 most recent sessions for the chat picker, without the one-line records that say yes to a tool program or switch it (src/mcp/nativeMcpAudit.ts). The selector itself lives in src/session/latestSession.ts. */
 export function listNativeInteractiveSessions(workspace: string, agentId: string): NativeInteractiveSessionSummary[] {
-  return summarizeNativeSessions(workspace, agentId).slice(0, 20);
+  return summarizeNativeSessions(workspace, agentId).filter(row => row.agentId !== "mcp-pin").slice(0, 20);
 }
 
 export function renderNativeInteractiveSession(row: NativeInteractiveSessionSummary): string {

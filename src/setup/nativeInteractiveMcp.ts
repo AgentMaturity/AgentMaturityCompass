@@ -17,10 +17,11 @@ type ReceiptMessage = z.infer<typeof receiptMessage>;
 
 /**
  * HP-20: the mounts' description findings as a context plugin for the session evidence, or none when nothing was
- * flagged, so a run without findings composes (and resumes) exactly as before.
+ * flagged, so a run without findings composes (and resumes) exactly as before. A chat whose servers may fail always has
+ * it (`always`): what it composes may not depend on which of them started.
  */
-export function mcpScanPlugins(mounts: readonly Pick<MountedNativeMcpServer, "untrustedFindings">[]): ContextPlugin[] {
-  return mounts.some(mount => mount.untrustedFindings.length > 0)
+export function mcpScanPlugins(mounts: readonly Pick<MountedNativeMcpServer, "untrustedFindings">[], always = false): ContextPlugin[] {
+  return always || mounts.some(mount => mount.untrustedFindings.length > 0)
     ? [{ name: "context:mcp-scan", order: 0, collect: async () => "", findings: () => mounts.flatMap(mount => mount.untrustedFindings) }] : [];
 }
 
