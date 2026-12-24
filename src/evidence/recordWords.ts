@@ -19,7 +19,7 @@ export function accountEvent(type: string): boolean {
 const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE"]);
 const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
-  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
+  "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
 
 export function recordType(event: string, meta: Fields): string {
@@ -123,6 +123,8 @@ export const sentences: Readonly<Record<string, string>> = {
   WORKSPACE_RULES_SWITCH_STARTED: "An owner began to switch on a set of rules.",
   WORKSPACE_RULES_SWITCHED: "An owner switched on a set of rules.",
   ALLOWED_AIS_REQUESTED: "An owner asked to change which AIs may be asked here.",
+  WORKSPACE_TOOL_LIST_STARTED: "An owner began to change what an AI may do here.",
+  WORKSPACE_TOOL_LIST_CHANGED: "An owner changed what an AI may do here.",
   AGENT_RULES_SAVED: "An owner saved the rules of an agent.",
   SETTINGS_CHANGED: "An owner changed the settings of the workspace.",
   SETTINGS_NOT_CHANGED: "AMC could not finish a change of the settings of the workspace.",
