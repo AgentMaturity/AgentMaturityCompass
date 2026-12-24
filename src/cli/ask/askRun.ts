@@ -96,7 +96,9 @@ export async function openKey(folder: string, person: boolean, nobody: () => voi
   if (!vaultExists(folder) || (process.env.AMC_VAULT_PASSPHRASE ?? "") !== "" || vaultStatus(folder).unlocked) return;
   if ((process.env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim() !== "") {
     unlockWithPassphraseFile(folder);
-    if (!vaultStatus(folder).unlocked) throw new AskRefusal(WRONG_FILE);
+    if (vaultStatus(folder).unlocked) return;
+    // One file can be named for every folder of a program, and this folder may open without it.
+    try { if (person) throw new AskRefusal(WRONG_FILE); nobody(); } catch { throw new AskRefusal(WRONG_FILE); }
     return;
   }
   if (!person) { nobody(); return; }
