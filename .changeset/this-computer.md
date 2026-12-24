@@ -18,6 +18,8 @@ The check also says when the disk gets full, before AMC cannot save any more.
 
 **Leave AMC** and `amc uninstall` list the steps for taking AMC off a computer, and each folder that stays behind with its size. AMC removes nothing itself. New route: `/api/v1/computer/leaving`.
 
+In the chat in a terminal, `/doctor` checks this AMC, `/bug` makes the report and `/changelog` says what is new. None of them goes to the AI. `amc … | head` no longer leaves a file about a crash.
+
 freeze-exception: SH-UI - `amc update` Ask whether there is a newer AMC, and say how to get it.
 freeze-exception: SH-UI - `amc changelog` What is new in this AMC, in plain words.
 freeze-exception: SH-UI - `amc uninstall` Say how to take AMC off this computer, and what stays behind.

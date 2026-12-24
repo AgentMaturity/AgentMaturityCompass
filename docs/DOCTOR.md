@@ -85,6 +85,8 @@ In the browser, open **Settings**, choose **This computer** and press **Check th
 
 An owner presses **Make a report** on the same page, reads the text, and saves or copies it. In a terminal, `amc doctor --report` prints the same text. It holds the version of AMC and Node.js, the system, the rows that need a look and at most 200 lines from the end of the log. AMC takes out what looks like a key, a password, a sign-in link or a mail address, and writes `~` for your home folder. Read it before you pass it on. AMC sends it nowhere. `amc logs` still prints the log as it is.
 
+In the chat in a terminal, `/doctor` shows what needs a look, `/bug` prints the report and `/changelog` says what is new. None of them goes to the AI.
+
 ## Repairs
 
 Some things AMC can put right by itself. An owner who is signed in on the computer sees them under **AMC can put this right** and presses **Repair this AMC**. In a terminal, `amc doctor-fix` does the same, and `amc doctor-fix --dry-run` lists them first.
