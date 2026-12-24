@@ -20,7 +20,7 @@ import { registerAgentCommands } from "../../cli-agent-commands.js";
 import type { AgentLoopCliIo } from "../../cli-agent-options.js";
 import { fencedText, readHeadlessPrompt, readProcessStdin, RUN_EXIT_CODES } from "../agentLoopOutputOptions.js";
 import { AskAnswer, askJson, plainLine, recordLines, type AskOutput, type AskResult } from "./askAnswer.js";
-import { earlierRecord, findAi, splitAi, type AskAi } from "./askAi.js";
+import { assertWayOut, earlierRecord, findAi, splitAi, type AskAi } from "./askAi.js";
 import { askForShape } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
 import { SessionResumeRefused } from "../../session/sessionResume.js";
@@ -179,6 +179,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       : { provider: earlier?.ai?.provider, model: earlier?.ai?.model ?? undefined };
     const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
     ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
+    assertWayOut(folder, ai);
     const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model);
     assertForOneStart(opts.set, { thinking: false }, { ...ai, tools });
     const { flags } = usualThinking(folder, { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }) }, { ...ai, tools });
