@@ -97,7 +97,7 @@ AMC can:
 - close files with secrets, and the folder with your keys, to other people on the computer
 - make a new short-lived pass for starting AMC when the old one does not check out
 
-None of these removes a file, signs a rule or opens anything. On the page AMC writes a signed record (`WORKSPACE_REPAIRED`) before it repairs, and repairs nothing when it cannot write it. `amc doctor-fix` also removes broken links and old cache files, as it did before. An AI agent cannot start a repair of these secrets.
+None of these removes a file, signs a rule or opens anything. On the page AMC writes a signed record (`WORKSPACE_REPAIRED`) before it repairs, and repairs nothing when it cannot write it. `amc doctor-fix` also adds missing folders and removes broken links and old cache files, as it did before. The preview names the folders and the links, says how many cache files there are, and changes nothing. An AI agent cannot start a repair of these secrets.
 
 ## Diagnostic output boundaries
 
