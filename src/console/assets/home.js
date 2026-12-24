@@ -30,20 +30,7 @@ void start({
       void mountHomePacks(home, sample, api.state.pack);
       home.onchange = event => { if (event.target.id === "homePack") api.set({ pack: event.target.value }); };
     }
-    const findPack = event => {
-      if (sample && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" &&
-          !event.isComposing && !event.repeat && !document.querySelector("dialog[open]") && finder?.isConnected) {
-        event.preventDefault();
-        event.stopPropagation();
-        const restore = document.activeElement;
-        finder.querySelector("button")?.click();
-        document.getElementById("a4Finder")?.addEventListener("close", () => {
-          if (restore?.isConnected && !document.hidden) restore.focus({ preventScroll: true });
-        }, { once: true });
-      }
-    };
-    window.addEventListener("keydown", findPack, true);
     const leave = watch(api, sample ? [] : more, sample ? ["kill"] : ["kill", "waiting"]);
-    return () => { leave?.(); window.removeEventListener("keydown", findPack, true); };
+    return () => leave?.();
   }
 });

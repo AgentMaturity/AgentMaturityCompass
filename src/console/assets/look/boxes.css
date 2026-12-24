@@ -233,7 +233,7 @@ dialog::backdrop {
   font-weight: 600;
 }
 
-.found a {
+.found :is(a, button) {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -243,12 +243,19 @@ dialog::backdrop {
   text-decoration: none;
 }
 
-.found a:hover,
+.found button {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.found :is(a, button):hover,
 .found [aria-selected=true] {
   background: var(--hover);
 }
 
-.found span {
+.found :is(a, button) > span:not(.k-caps) {
   display: grid;
   flex: 1;
 }
