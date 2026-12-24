@@ -22,7 +22,7 @@ export interface CompanyNetwork {
 
 /** A model server or AMC itself. With `::1` alone Node still sends `[::1]` to the proxy, so both stand here. */
 const HERE = ["localhost", "127.0.0.1", "::1", "[::1]"];
-const loopback = (host: string): boolean => /^(?:localhost|.+\.localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/i.test(host);
+export const isThisComputer = (host: string): boolean => /^(?:localhost|.+\.localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/i.test(host);
 
 const PROXY_NAMES = ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"];
 
@@ -57,7 +57,7 @@ export function shownProxy(address: string): string {
 
 /** AMC tells other programs to use AMC as their proxy. In such a shell AMC would ask itself. */
 function ownDoor(url: URL, env: NodeJS.ProcessEnv): boolean {
-  return loopback(url.hostname) && (env.AMC_GATEWAY_URL !== undefined || [env.AMC_PROXY_PORT, "3211"].includes(url.port));
+  return isThisComputer(url.hostname) && (env.AMC_GATEWAY_URL !== undefined || [env.AMC_PROXY_PORT, "3211"].includes(url.port));
 }
 
 export function readCompanyNetwork(env: NodeJS.ProcessEnv, version = process.versions.node): CompanyNetwork {
@@ -78,7 +78,7 @@ export function readCompanyNetwork(env: NodeJS.ProcessEnv, version = process.ver
 /** Is this address asked without the proxy? The same reading of the exceptions as in Node. */
 export function goesDirect(host: string, port: string, direct: string): boolean {
   const asked = host.toLowerCase();
-  if (loopback(asked)) return true;
+  if (isThisComputer(asked)) return true;
   return direct.split(",").some((entry) => {
     const [, name = entry, only] = /^(.+?):(\d+)$/.exec(isIP(entry) ? "" : entry) ?? [];
     if (only !== undefined && only !== port) return false;

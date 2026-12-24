@@ -19,6 +19,18 @@ amc up
 
 The proxy wants a name and a password? Put them into the address: `http://name:password@proxy.example.org:8080`. AMC does not show or store them, and commands of an AI do not get them.
 
+## The certificate of your company
+
+Some companies open encrypted traffic to look at it. Requests then show a certificate of the company.
+
+- AMC trusts what this computer trusts, as a browser does. Where your company set up the computer, there is nothing to do.
+- Otherwise ask for the certificate file and name it: `export NODE_EXTRA_CA_CERTS=/path/to/company.pem`.
+- With Node older than 22.19, only the named file counts.
+
+Whoever runs such a certificate may be able to read what goes out.
+
+When a certificate is unknown, has ended or belongs to another address, AMC does not connect. Nothing is sent. You cannot accept it with a click.
+
 ## What AMC refuses
 
 Nothing goes around a proxy that is named. When AMC cannot use it, it sends nothing and says why:

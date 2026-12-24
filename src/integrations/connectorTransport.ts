@@ -1,3 +1,4 @@
+import { namedCertificates } from "../net/certificates.js";
 import { request as httpsRequest } from "node:https";
 import * as tls from "node:tls";
 import { z } from "zod";
@@ -156,7 +157,8 @@ function pinnedSend(input: WireRequest): Promise<WebhookHttpResponse> {
 
 function connectorCas(organizationCa?: string): string[] {
   const system = tls.getCACertificates?.("system") ?? [];
-  return [...(system.length > 0 ? system : tls.rootCertificates), ...(organizationCa ? [organizationCa] : [])];
+  // The store of a computer may hold only what somebody added there, so it counts beside the usual public list.
+  return [...tls.rootCertificates, ...system, ...namedCertificates(), ...(organizationCa ? [organizationCa] : [])];
 }
 
 function transportError(error: unknown): Error {

@@ -5,6 +5,7 @@
  */
 import { LlmError } from "../llm/llmFailure.js";
 import { connectFailureCode } from "../utils/connectFailure.js";
+import { certificateWords } from "./certificates.js";
 import { goesDirect, readCompanyNetwork, shownProxy } from "./companyNetwork.js";
 
 const ASK = "Ask whoever looks after your network.";
@@ -31,6 +32,8 @@ export function assertWayOut(address: string, env: NodeJS.ProcessEnv = process.e
 export function wayOutFailure(address: string, env: NodeJS.ProcessEnv = process.env): (error: unknown) => never {
   return (error) => {
     const { hostname, port } = new URL(address), { proxy, direct } = readCompanyNetwork(env);
+    const certificate = through(error, ({ code }) => certificateWords(code, hostname) ?? undefined);
+    if (certificate !== undefined) throw new LlmError(certificate.words, certificate.kind);
     if (proxy === null || goesDirect(hostname, port || "443", direct)) throw error;
     const shown = shownProxy(proxy);
     const answer = Number(through(error, ({ message }) => /^Proxy response \((\d{3})\)/.exec(String(message))?.[1]));
@@ -44,7 +47,7 @@ export function wayOutFailure(address: string, env: NodeJS.ProcessEnv = process.
   };
 }
 
-const KINDS = ["PROXY_UNREADABLE", "PROXY_AWAY", "PROXY_SIGN_IN", "PROXY_REFUSES"];
+const KINDS = ["PROXY_UNREADABLE", "PROXY_AWAY", "PROXY_SIGN_IN", "PROXY_REFUSES", "CERTIFICATE_UNKNOWN", "CERTIFICATE_ENDED", "CERTIFICATE_OTHER"];
 
 /** AMC's own words about the way out, for a page or a terminal. Null: the error is another one, and its text stays hidden. */
 export const noWayOut = (error: unknown): string | null => error instanceof LlmError && KINDS.includes(error.code) ? error.message : null;

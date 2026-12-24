@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy,
   type ActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { emitGuardEvent, getWorkspaceScope } from "../enforce/evidenceEmitter.js";
+import { trustFor } from "../net/certificates.js";
 import { assertEgressNotKilled, KillSwitchDenied } from "../runtime/killSwitch.js";
 import { managedResidencyRules } from "../managed/managedFloorMerge.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -177,7 +178,9 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
 export function checkEgress(input: CheckEgressInput, transport?: HttpTransport): Accepted {
   if (typeof input.workspace !== "string" || !input.workspace.trim()) return block(input, "registry_unverifiable", "workspace_scope_required");
   const call = { ...input, workspace: resolve(input.workspace) };
-  return evaluate(call, context(call, false), transport);
+  const accepted = evaluate(call, context(call, false), transport);
+  trustFor(call.url);
+  return accepted;
 }
 /** Read-only comparison for the AI list. No transport runs and no guard event is created. */
 export function compareProvider(workspace: string, providerId: string, chatUrl?: string): boolean {
@@ -210,7 +213,9 @@ export function checkScopedEgress(workspace: string | undefined, channel: Egress
   if (workspace !== undefined && (typeof workspace !== "string" || !workspace.trim())) return block({ workspace, channel, url }, "registry_unverifiable", "workspace_scope_required");
   const scoped = workspace ?? getWorkspaceScope();
   const input: CheckEgressInput = { ...details, workspace: resolve(scoped ?? process.cwd()), channel, url };
-  return evaluate(input, context(input, scoped === undefined));
+  const accepted = evaluate(input, context(input, scoped === undefined));
+  trustFor(url);
+  return accepted;
 }
 /** Preflight only. A 3xx response is returned without following, never reported as an undispatched residency denial. */
 export async function residencyFetch(workspace: string | undefined, channel: EgressChannel, url: string, init: RequestInit = {},
