@@ -50,12 +50,12 @@ function raised(value: unknown, agentId: string): value is Raised {
  * arguments match the signed request and no argument was cut short or left out), the request's own rule and the signed policy's rule now both allow one local approver, and this
  * process is an interactive operator. The engine checks the rules and the operator again when it records the decision.
  */
-function terminalMayDecide(workspace: string, item: ApprovalInboxItem, shown: boolean): boolean {
+export function terminalMayDecide(workspace: string, item: ApprovalInboxItem, shown: boolean): boolean {
   if (!shown || !interactiveOperator({ workspace }).ok || !terminalApproverAllowed(item.request)) return false;
   try { return terminalApproverAllowed(approvalRuleForAction(loadApprovalPolicy(workspace), item.request.actionClass)); }
   catch { return false; }
 }
-const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most.";
+export const CHAT_YES_MEANS = "this same command in this folder runs without a question until this chat ends, 8 hours at most.";
 const SMALL_MEANS = "the agent changes files in this folder without asking you, in this chat. Commands, sending, deleting and moving still ask. It ends with the chat, after 8 hours, or with /allowed end.";
 const ROLE_WORDS: Record<string, string> = { OWNER: "an owner", APPROVER: "an approver", AUDITOR: "an auditor", OPERATOR: "an operator", VIEWER: "a viewer", AGENT: "an agent" };
 type CallView = ReturnType<typeof describeReportedCall>;
@@ -63,7 +63,7 @@ type CallView = ReturnType<typeof describeReportedCall>;
 const harnessCheckTitleOf = (event: Raised, what: CallView | null): string | null =>
   what !== null && typeof event.harnessCheck === "string" && event.harnessCheck.length > 0 ? event.harnessCheck.slice(0, 160) : null;
 /** The request in a few plain lines: what the call would do (or why it cannot be shown), and what the approval needs. */
-function describeAsk(workspace: string, item: ApprovalInboxItem, call: ReportedCall | null, what: CallView | null, check: string | null = null): string[] {
+export function describeAsk(workspace: string, item: ApprovalInboxItem, call: ReportedCall | null, what: CallView | null, check: string | null = null): string[] {
   const request = item.request;
   const needs = request.requiredApprovals <= 1 ? "one approval" : `${request.requiredApprovals} approvals`;
   const server = request.toolName === "mcp_sampling" && what !== null && call?.rawArguments === undefined ? call?.arguments?.server : undefined;
