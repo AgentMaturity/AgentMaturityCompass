@@ -56,6 +56,7 @@ test("the try of the fence has a button for people who may start it, and shows w
   for (const data of [undefined, { busy: true, sentence: "This takes a few seconds…", tries: [] }, { sentence: "<b>The fence holds.", tries: [{ id: "look", title: "<b>List", result: "worked", sentence: "This worked." }] }, { sentence: "There is no fence.", tries: [] }])
     checkView(view(at(data)), "settings", acts, 0);
   expect(String(view(at()))).toContain("Try the fence");
+  expect(String(view(at()))).toContain("Closed for commands: Git's hooks and settings");
   expect(String(view(at({ sentence: "The fence holds.", tries: [{ id: "look", title: "List the files", result: "worked", sentence: "This worked, as it should." }] })))).toMatch(/The fence holds\.[\s\S]*List the files[\s\S]*This worked, as it should\./);
   expect(String(view(at({ busy: true })))).toMatch(/data-act="fence-try"[^>]*disabled|disabled[^>]*data-act="fence-try"/);
   expect(String(view(at(undefined, { ...person, roles: ["VIEWER"] })))).not.toContain("Try the fence");

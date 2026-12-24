@@ -270,6 +270,48 @@ where AMC finds none.
 AMC keeps the answer for one minute, for the same folders and the same signed list.
 What a program outside the fence makes in that minute is not seen.
 
+## What a command cannot change, because your programs start it
+
+Git runs its hooks and what its settings name. An editor and other assistants run what
+their own folder names. A command that writes there would run later with all your
+rights. So these places are closed for changes, whatever the signed list says. There is
+no switch for it:
+
+- in `.git`: `hooks`, `config`, `config.worktree` and `commondir`, also in the Git
+  folders of modules and linked copies; a `.git` that is a file;
+- what the settings of Git in this folder name: the folder of `core.hooksPath`, each
+  file of `include.path` and `includeIf`, and scripts that a hook links to;
+- `.vscode`, `.idea`, `.cursor`, `.claude`, `.codex`, `.gemini`, `.pi`, `.mcp.json` and
+  `.husky` at the top of the folder.
+
+A command can still add, commit, branch, stash, merge, rebase and tag. The file tools of
+an AI can still change the places in the last line, after your yes, where you see the
+text. A command that failed for this reason gets one line below its output that says so.
+
+**Your name in a commit.** Git does not see your own settings inside the fence. When this
+folder holds no name, a commit stops, and AMC says what to type in your own terminal:
+`git config user.name "Your name"` and `git config user.email "you@example.org"`.
+
+**An unfinished rebase** can hold lines that start a program, and Git runs them when you
+go on with it. AMC names a rebase that a command left behind or changed. Read it with
+`git rebase --edit-todo`, or end it with `git rebase --abort`.
+
+**On Linux** a place that does not exist yet cannot be closed. When a command makes one,
+AMC gives it the ending `.stopped-by-amc` right after the command and says so. While the
+command runs, it counts. This part has not run on a Linux computer yet.
+
+**What stays open.** A command can change `package.json`, a `Makefile` and every other
+file that you start yourself. Look at such a change before you run it. A Git folder that
+a command makes itself, Git folders deeper inside, and places that only your own Git
+settings outside this folder name are not closed. A command in a container and a terminal
+that an agent opens close the fixed places, and not what the settings of Git name.
+
+A rule against `git push` also stops `git -C . push`, `git -c a=b push` and
+`git --no-pager push`.
+
+The signed row about a command says that Git's places were closed, how many places there
+were, and how many got another name. It does not say which.
+
 ## A command of your own, and a try of the fence
 
 In the chat of the terminal, a line that begins with `!` is a command of your own:

@@ -10,7 +10,8 @@ export const fence = {
   id: "fence", group: "rules",
   lines: (data, { me }) => canMeasure(me) ? [{ title: "The fence around commands", result: data?.sentence, control: btn("Try the fence", { act: "fence-try", off: data?.busy }),
     text: "AMC runs three harmless commands inside the fence and shows what it stopped.", find: "sandbox bash shell terminal safe isolation network test" }] : [],
-  more: (data) => html`${data?.tries?.length > 0 && html`<div class="card">${table(["What AMC tried", "What happened"], data.tries.map((one) => [one.title, one.sentence]))}</div>`}
+  more: (data) => html`<p>Closed for commands: Git's hooks and settings, and the folders from which an editor or another assistant starts programs. A command can still commit, when this folder knows your name. It can change <code>package.json</code>. Look at such a change before you run it yourself.</p>
+    ${data?.tries?.length > 0 && html`<div class="card">${table(["What AMC tried", "What happened"], data.tries.map((one) => [one.title, one.sentence]))}</div>`}
     ${cmd("amc sandbox try -- npm test", "Runs a command of your own inside the same fence. Write it after the two lines.")}`,
   acts: {
     async "fence-try"(_, __, api) {

@@ -205,9 +205,12 @@ export function closedForRecord(grant: WriteGrant, workspace: string): { closed?
   return { closed: { files, folders: grant.folders.slice(0, 20).map(path => relative(workspace, path)), folderCount: grant.folders.length } };
 }
 
+/** The words that a program has when the fence refuses it a file. */
+export const refusedByFence = (stderr: string): boolean => /EPERM|EROFS|EACCES|EBUSY|Operation not permitted|Read-only file system|Permission denied|resource busy/i.test(stderr);
+
 /** One line under a command that failed, when what AMC closed may be the reason. */
 export function closedNote(grant: WriteGrant, workspace: string, failed: boolean, stderr: string): string {
-  if (!failed || !/EPERM|EROFS|EACCES|EBUSY|Operation not permitted|Read-only file system|Permission denied|resource busy/i.test(stderr)) return stderr;
+  if (!failed || !refusedByFence(stderr)) return stderr;
   const names = (paths: readonly string[]): boolean => paths.some(path => stderr.includes(basename(path)));
   const folder = grant.folders.find(path => names([path])), hidden = names(grant.hidden);
   if (folder === undefined && !hidden && !names(grant.files)) return stderr;

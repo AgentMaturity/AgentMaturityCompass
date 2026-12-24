@@ -398,3 +398,9 @@ describe("the agent cannot write into the text a person reads (approval, refusal
   });
 });
 
+describe("a rule against git push counts whatever options of Git stand before the word", () => {
+  const never = bash({ deny: { argvRegexDenylist: ["^git push\\b"] } });
+  it.each(["git push", "git -C . push", "git -c a=b push origin", "git --no-pager push", "git --git-dir=.git --work-tree . push", "/usr/bin/git -P -C x push", "sudo git -C . push",
+    "bash -c 'git -C . push'", "git -C ~/x push"])("%j is refused", (command) => { expect(judge(never, command).ok).toBe(false); });
+  it.each(["git -C . status", "git -C push status", "git -c push log", "git log push", "git -C push"])("%j is not", (command) => { expect(judge(never, command).ok).toBe(true); });
+});

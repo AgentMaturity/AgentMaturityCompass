@@ -6,6 +6,7 @@ import { runProcess } from "../exec/runProcess.js";
 import { resolveHookProgram } from "../extensions/nativeCommandHookArgv.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
 import type { RemoteContainmentReceipt, RemoteExecutionBackend, RemoteExecutionRequest, RemoteExecutionResult } from "./remoteExecution.js";
+import { afterCommand, closedMounts, closedPlacesAtOnce, placesNote } from "./closedPlaces.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
 import { refuseWhatLeadsOutside, writeGrant } from "./writeGrant.js";
 
@@ -222,7 +223,11 @@ async function runContainer(settings: { readonly cli: string; readonly image: st
     if (inspect.exitCode !== 0) {
       throw new Refusal(`the image ${settings.image} is not on this machine or the container service did not answer (${firstLine(inspect.stderr) || "no output"}). AMC never pulls images; a person can fetch it with: ${cli} pull ${settings.image}`);
     }
-    const mounts = await mountPlan(local.workspace, request, local.readDeny, scratch);
+    // What the settings of Git name is not looked up here: that needs AMC's own fence (closedPlaces.ts).
+    const grants = request.writableDirectories.map(rel => mountSource(local.workspace, rel).full), closed = closedPlacesAtOnce({ workspace: local.workspace, writable: grants });
+    const mounts = [...await mountPlan(local.workspace, request, local.readDeny, scratch), ...closedMounts(closed.places, grants).map(({ path, writable }): Mount =>
+      ({ source: path, destination: destinationFor(relative(local.workspace, path).split(sep).join("/")), writable }))];
+    for (const { source } of mounts) if (!MOUNT_SAFE.test(source)) throw new Refusal(`the path ${source} holds a character the container program's mount syntax would read; rename it or use the local sandbox`);
     const script = join(scratch, "script.sh");
     writeFileSync(script, request.script, { mode: 0o444 });
     chmodSync(script, 0o444);
@@ -236,7 +241,8 @@ async function runContainer(settings: { readonly cli: string; readonly image: st
       ...forwarded.map(variable => `--env=${variable}`), "--", settings.image, SCRIPT_TARGET];
     if (request.signal?.aborted) throw new Refusal("the call was cancelled before the container started");
     const launch = { cli, cliVersion: firstLine(version.stdout), image: settings.image, containerName: name, argv: Object.freeze(argv) };
-    return await execute({ cli, env, name, argv, scratch, launch, user, limits }, request);
+    const result = await execute({ cli, env, name, argv, scratch, launch, user, limits }, request);
+    return result.kind !== "ran" ? result : { ...result, stderr: placesNote(closed, local.workspace, result.exitCode !== 0, result.stderr, afterCommand(closed, local.workspace, true)) };
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     return { kind: "refused", reason: error.message, receipt: { backend: "container", provenByAmc: false,

@@ -192,6 +192,17 @@ describe("container backend: mounts", () => {
     expect(readOnly.receipt.launch!.argv.find(arg => arg.includes("destination=/workspace/src/deny.txt"))).toMatch(/source=.*\/mask-file,destination=\/workspace\/src\/deny\.txt,readonly$/);
   });
 
+  it("closes Git's hooks and settings and the folders of an editor for changes, with the folder around them held in place", async () => {
+    const f = fixture("docker", { run: { stderr: "sh: .git/config: Read-only file system\n", code: 1 } });
+    mkdirSync(join(f.ws, ".git", "hooks"), { recursive: true }); mkdirSync(join(f.ws, ".vscode")); writeFileSync(join(f.ws, ".git", "config"), "");
+    const result = ran(await run("linux", f, { workdir: "", writableDirectories: [""] })), argv = [...result.receipt.launch!.argv];
+    const mount = (rel: string, end = ""): number => argv.indexOf(`--mount=type=bind,source=${f.ws}/${rel},destination=/workspace/${rel}${end}`);
+    for (const rel of [".git/hooks", ".git/config", ".vscode"]) expect(mount(rel, ",readonly"), rel).toBeGreaterThan(-1);
+    expect(mount(".git")).toBeGreaterThan(-1);
+    expect(mount(".git")).toBeLessThan(mount(".git/config", ",readonly"));
+    expect(result.stderr).toContain("amc: commands cannot change Git's hooks and settings here. Do it in your own terminal.");
+  });
+
   it("on a case-insensitive host refuses any denied path inside any mount, .amc included", async () => {
     const f = fixture();
     writeFileSync(join(f.ws, "src", "deny.txt"), "secret");

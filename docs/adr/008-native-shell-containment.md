@@ -125,6 +125,11 @@ does.
   semaphores and IOKit registry reads stay open. Tools that need another
   system service fail closed: keychain lookups and Security.framework trust
   evaluation through trustd.
+- Inside the write grants, places that programs of the person start stay closed
+  (`src/sandbox/closedPlaces.ts`, 2026-12-24): Git's hooks and settings, what
+  these name, and the folders of editors and assistants. On Linux a place that
+  does not exist yet gets another name after the command instead, and the
+  container and the terminal do not ask Git which places its settings name.
 - `sandbox-exec` is deprecated. The profile was checked by hand on macOS 26.6.2
   (25G83, arm64). [ADR 033](033-macos-sandbox-contingency.md) covers refusal
   if the tool becomes unavailable before or during a session.

@@ -45,6 +45,10 @@ export interface SandboxPolicy {
   readonly sourcePolicySha256?: string;
   /** Exact paths the command may neither read nor write; real paths where they exist. */
   readonly readDeny?: readonly string[];
+  /** Folders that the command may only read, although they lie in a writable one (closedPlaces.ts). Real paths. */
+  readonly readOnly?: readonly string[];
+  /** Names of files and folders in the workspace that the command may neither read nor write (hiddenNames.ts). */
+  readonly hiddenNames?: readonly string[];
   /** Present only with a signed egress allowlist: hosts reachable through AMC's per-call proxy. */
   readonly allowHosts?: readonly string[];
   /** Processes the command may add to the user's kernel-charged count at launch (RLIMIT_NPROC); absent applies no cap. */
@@ -108,6 +112,8 @@ export interface SandboxOutcome {
     readonly processLimit: { readonly mechanism: "rlimit-nproc"; readonly max: number } | null;
     /** Files and folders of the write grants that AMC closed, because they share content with a file outside (writeGrant.ts). */
     readonly closed?: { readonly files: number; readonly folders: readonly string[]; readonly folderCount: number };
+    /** Places where programs of the person start what stands there: Git's hooks and settings, folders of editors (closedPlaces.ts). */
+    readonly closedPlaces?: { readonly git: boolean; readonly places: number; readonly names: number; readonly renamed: number };
     readonly readonlyRoots: readonly string[];
     readonly privateWritableRoots: readonly string[];
     readonly launcherStatus: "command-exited";

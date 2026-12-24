@@ -10,6 +10,8 @@ import { shellSecretPaths } from "./shellSecretPaths.js";
 import { NON_INTERACTIVE_ENV } from "../utils/providerKeys.js";
 import { EGRESS_MOUNT, RELAY_NODE, SOCKET_CALLS, encodeBpf, linuxSocketEgressFilter, prepareRelayDirectory, relayCommand, socketDenyList, socketFilterHead } from "./bwrapEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
+import { afterCommand, closedMounts, closedPlaces, placesForRecord, placesNote } from "./closedPlaces.js";
+import { pathsWithNames } from "./hiddenNames.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
 import { FenceStop, WRITE_GRANT_LIMITATION, closedForRecord, closedNote, outermost, within, writeGrant } from "./writeGrant.js";
 
@@ -252,13 +254,19 @@ export function bwrapBackend(): SandboxBackend {
         const grant = await writeGrant({ writable: writableRoots, policySha256: policy.sourcePolicySha256, signal: policy.signal,
           places: proxy ? [{ at: whole, as: workspace }] : outermost(writableRoots).map(root => ({ at: pinned.get(root)!, as: root })),
           denied: [join(workspace, ".amc"), ...[...shellSecretPaths(), ...(policy.readDeny ?? [])].map(realOrLiteral)] });
+        // Git answers inside the same fence, with nothing that it may change, so this does not ask again.
+        const closed = await closedPlaces({ workspace, writable: writableRoots, readOnly: policy.readOnly, hiddenNames: policy.hiddenNames }, ask => this.run(ask, workspace,
+          { writableRoots: [], timeoutMs: 10_000, ...(policy.readDeny ? { readDeny: policy.readDeny } : {}), ...(policy.signal ? { signal: policy.signal } : {}) }));
         if (policy.signal?.aborted) return { ...declined("The shell was cancelled before launch."), cancelled: true };
         // Something that went away in the last minute gets no mount: Bubblewrap would leave an empty file in its place.
         const there = (paths: readonly string[]): string[] => paths.filter(path => existsSync(path));
-        for (const path of there([...grant.folders, ...grant.files])) {
+        const pin = (path: string, writable: boolean): void => {
           if (realpathSync(path) !== path) throw new Error("A closed path changed during admission.");
-          bind(path, path, false, false);
-        }
+          bind(path, path, writable, false);
+        };
+        for (const mount of closedMounts(closed.places, writableRoots)) pin(mount.path, mount.writable);
+        for (const path of there([...grant.folders, ...grant.files])) pin(path, false);
+        const named = pathsWithNames(workspace, closed.names).flatMap(path => statSync(path).isDirectory() ? ["--tmpfs", path, "--remount-ro", path] : ["--ro-bind", "/dev/null", path]);
         const covered = there([...grant.hidden, ...grant.pipes, ...(proxy ? grant.sockets : [])]).flatMap(path => ["--ro-bind", "/dev/null", path]);
         if (proxy) {
           bind(egressDirectory, EGRESS_MOUNT, false);
@@ -269,7 +277,7 @@ export function bwrapBackend(): SandboxBackend {
         if (!masks.ok) return declined(masks.reason);
         const limit = policy.maxProcesses === undefined ? null : processLimit(policy.maxProcesses);
         const capped = limit !== null && process.geteuid?.() !== 0 ? limit : null; // the kernel exempts root from RLIMIT_NPROC
-        const args = bwrapArgv({ binds, masks: [...masks.args, ...covered], workspace, command: proxy ? relayCommand(command) : command });
+        const args = bwrapArgv({ binds, masks: [...masks.args, ...covered, ...named], workspace, command: proxy ? relayCommand(command) : command });
         if (unconsumedFds(args, descriptors.length).length) throw new Error("A launcher fd would reach the command.");
         launched = true;
         // The limit goes on the launcher, before it creates the user namespace: the kernel then holds this user's
@@ -282,19 +290,19 @@ export function bwrapBackend(): SandboxBackend {
           ...(policy.signal ? { signal: policy.signal } : {}), extraFds: descriptors }).done;
         leftoverCleanup = outcome.leftoverCleanup;
         const status = statSync(statusPath).size <= 64_000 ? bwrapCommandExit(readFileSync(statusPath, "utf8")) : null;
-        const applied = status !== null && status === outcome.exitCode;
+        const applied = status !== null && status === outcome.exitCode, failed = status !== 0, after = afterCommand(closed, workspace, true);
         return {
           confined: applied, backend: "bwrap",
           failure: !applied ? { kind: "runner-failure", reason: "Bubblewrap did not provide a complete command-exit receipt; execution and confinement are unconfirmed." }
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? status : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
-          stdout: outcome.stdout.text, stderr: closedNote(grant, workspace, status !== 0, refusals(outcome.stderr.text, proxy)), writableRoots: applied ? writableRoots : [],
+          stdout: outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, refusals(outcome.stderr.text, proxy)), after), writableRoots: applied ? writableRoots : [],
           treeExitProven: outcome.treeExitProven, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {
             boundary: "linux-bwrap" as const, hostWrites: "declared-roots-only" as const, reads: "workspace-ro-and-runtime" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: proxy ? [...(policy.allowHosts ?? [])] : [],
             processLimit: capped === null ? null : { mechanism: "rlimit-nproc" as const, max: capped },
-            ...closedForRecord(grant, workspace), readonlyRoots, privateWritableRoots: ["/tmp", "/dev"], launcherStatus: "command-exited" as const,
+            ...closedForRecord(grant, workspace), ...placesForRecord(closed, after), readonlyRoots, privateWritableRoots: ["/tmp", "/dev"], launcherStatus: "command-exited" as const,
             sourcePolicySha256: policy.sourcePolicySha256 ?? null,
             limitations: ["No procfs or host environment is exposed; process-introspection tools may fail.",
               "This confines a shell subprocess, not AMC or worker-thread Code Mode.",

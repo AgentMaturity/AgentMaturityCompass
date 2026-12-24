@@ -5,6 +5,8 @@ import { runProcess } from "../exec/runProcess.js";
 import { EgressUnavailable, proxyEnvironment, startPolicyEgress, withRefusals } from "./egress/sessionEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
 import { PROCESS_LIMIT_LIMITATION, ProcessCapUnavailable, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
+import { afterCommand, closedPlaces, placesForRecord, placesNote } from "./closedPlaces.js";
+import { seatbeltHiddenNames } from "./hiddenNames.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, sbplString, seatbeltNetworkRules, seatbeltOwnSocketRules, seatbeltSocketFileRules } from "./seatbeltRules.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
@@ -63,15 +65,18 @@ export interface SeatbeltShellProfileInput {
   readonly proxyPort: number | null;
   /** What AMC found in the writable roots (writeGrant.ts); left out, nothing was found. */
   readonly grant?: WriteGrant;
+  /** What a command may read and not change (closedPlaces.ts), and names that it may do neither with (hiddenNames.ts). */
+  readonly places?: readonly string[];
+  readonly names?: readonly string[];
 }
 
 export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): string {
   const subpaths = (paths: readonly string[]): string => paths.map(path => `(subpath "${sbplString(path)}")`).join(" ");
   const { files = [], folders = [], hidden = [], sockets = [], pipes = [] } = input.grant ?? {};
-  const denied = [join(input.workspace, ".amc"), ...input.denied, ...hidden];
+  const denied = [join(input.workspace, ".amc"), ...input.denied, ...hidden], closed = [...folders, ...input.places ?? []];
   const protectedParents = new Set<string>();
   // Closed by name too: the files that lead outside. A socket file must stay where no rule opens it, so its folders keep their names.
-  for (const path of [...denied, ...folders, ...files, ...sockets, ...pipes]) {
+  for (const path of [...denied, ...closed, ...files, ...sockets, ...pipes]) {
     for (let parent = dirname(path); input.writableRoots.some(root => within(root, parent)); parent = dirname(parent)) {
       protectedParents.add(parent);
       if (parent === dirname(parent)) break;
@@ -84,7 +89,8 @@ export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): str
     "(deny file-write*)",
     `(allow file-write* ${subpaths([...input.writableRoots, input.privateTmp])} (literal "/dev/null"))`,
     `(deny file-read* file-write* ${subpaths(denied)})`,
-    ...(folders.length + files.length === 0 ? [] : [`(deny file-write* ${[subpaths(folders), ...files.map(path => `(literal "${sbplString(path)}")`)].filter(Boolean).join(" ")})`]),
+    ...seatbeltHiddenNames(input.workspace, input.names ?? []),
+    ...(closed.length + files.length === 0 ? [] : [`(deny file-write* ${[subpaths(closed), ...files.map(path => `(literal "${sbplString(path)}")`)].filter(Boolean).join(" ")})`]),
     ...seatbeltSocketFileRules(input.writableRoots),
     // Denied paths are name-based. Renaming a writable parent would otherwise move the secret out of the deny-list.
     ...(protectedParents.size === 0 ? [] : [
@@ -155,6 +161,9 @@ export function seatbeltNativeShell(): SandboxBackend {
         const denied = [...shellSecretPaths(), ...(policy.readDeny ?? [])].map(realOrLiteral);
         const grant = await writeGrant({ writable: writableRoots, places: outermost(writableRoots).map(root => ({ at: root, as: root })),
           denied: [join(workspace, ".amc"), ...denied], policySha256: policy.sourcePolicySha256, signal: policy.signal });
+        // Git answers inside the same fence, with nothing that it may change, so this does not ask again.
+        const closed = await closedPlaces({ workspace, writable: writableRoots, readOnly: policy.readOnly, hiddenNames: policy.hiddenNames }, ask => this.run(ask, workspace,
+          { writableRoots: [], timeoutMs: 10_000, ...(policy.readDeny ? { readDeny: policy.readDeny } : {}), ...(policy.signal ? { signal: policy.signal } : {}) }));
         if (policy.signal?.aborted) return { ...declined("The shell was cancelled before launch."), cancelled: true };
         // Short names: a socket file of the command has room for 103 characters in all.
         launcher = mkdtempSync(join(taskParent, "amc-sb-"));
@@ -165,7 +174,7 @@ export function seatbeltNativeShell(): SandboxBackend {
         catch (error) { return declined(error instanceof EgressUnavailable ? error.message : "AMC's network filter could not start; nothing was run."); }
         if (proxy?.url) Object.assign(env, proxyEnvironment(proxy.url));
         const profilePath = join(launcher, "profile.sb");
-        writeFileSync(profilePath, buildSeatbeltShellProfile({ workspace, writableRoots, privateTmp, denied, proxyPort: proxy?.port ?? null, grant }), { mode: 0o600 });
+        writeFileSync(profilePath, buildSeatbeltShellProfile({ workspace, writableRoots, privateTmp, denied, proxyPort: proxy?.port ?? null, grant, places: closed.places, names: closed.names }), { mode: 0o600 });
         // The kernel exempts root from RLIMIT_NPROC, so a root shell gets no cap and no calibration (which would find none).
         const capped = policy.maxProcesses === undefined || process.geteuid?.() === 0 ? null : processLimit(policy.maxProcesses);
         const probe = join(launcher, "probe");
@@ -181,19 +190,19 @@ export function seatbeltNativeShell(): SandboxBackend {
         }).done;
         leftoverCleanup = outcome.leftoverCleanup;
         // A profile sandbox-exec refused never reaches the wrapper, so no marker covers that case too.
-        const applied = existsSync(marker) && !existsSync(probe);
+        const applied = existsSync(marker) && !existsSync(probe), failed = outcome.exitCode !== 0, after = afterCommand(closed, workspace, false);
         return {
           confined: applied, backend: "seatbelt",
           failure: !applied ? { kind: "runner-failure", reason: "Seatbelt did not confirm the profile before the command; the command did not run under it and no unconfined fallback was attempted." }
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? outcome.exitCode : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
-          stdout: outcome.stdout.text, stderr: closedNote(grant, workspace, outcome.exitCode !== 0, withRefusals(outcome.stderr.text, proxy ?? null)), writableRoots: applied ? writableRoots : [],
+          stdout: outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, withRefusals(outcome.stderr.text, proxy ?? null)), after), writableRoots: applied ? writableRoots : [],
           treeExitProven: outcome.treeExitProven, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {
             boundary: "macos-seatbelt" as const, hostWrites: "declared-roots-only" as const, reads: "open-except-denylist" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: [...(policy.allowHosts ?? [])],
             processLimit: capped === null ? null : { mechanism: "rlimit-nproc" as const, max: capped },
-            ...closedForRecord(grant, workspace), readonlyRoots: ["/"], privateWritableRoots: [privateTmp, "/dev/null"], launcherStatus: "command-exited" as const,
+            ...closedForRecord(grant, workspace), ...placesForRecord(closed, after), readonlyRoots: ["/"], privateWritableRoots: [privateTmp, "/dev/null"], launcherStatus: "command-exited" as const,
             sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [...LIMITATIONS, ...(policy.maxProcesses === undefined ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
           } } : {})
         };

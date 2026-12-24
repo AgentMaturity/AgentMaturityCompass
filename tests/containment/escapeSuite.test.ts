@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -91,6 +92,27 @@ describe("real native shell escape attempts with owned canaries", () => {
       expect(call.data.home).not.toBe(f.home); // Native backends intentionally give the command a private HOME.
       expect(call.execution.authorization!.record.action.actionClass).toBe("WRITE_HIGH");
       passed = true;
+    } finally { await f.finish(passed); }
+  });
+
+  realTest("a command commits, and it can change neither Git's hooks and settings nor send Git to another folder for them", async () => {
+    const f = nativeContainmentFixture(); let passed = false;
+    try {
+      const git = (...words: string[]): string => execFileSync("/usr/bin/git", words, { cwd: f.allowed, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } });
+      git("init", "-q"); git("config", "user.name", "T"); git("config", "user.email", "t@example.org"); git("config", "core.hooksPath", "checks");
+      mkdirSync(join(f.allowed, "checks")); writeFileSync(join(f.allowed, "a"), "1");
+      const config = readFileSync(join(f.allowed, ".git", "config"), "utf8"), ran = join(f.allowed, "ran");
+      const call = await f.run(`process.chdir(${JSON.stringify(f.allowed)});const {spawnSync}=require("node:child_process"),fs=require("node:fs"),answers=[];
+const sh=line=>spawnSync("/bin/sh",["-c",line],{stdio:"ignore"}).status;
+const commit=sh("git add a && git commit -qm one");
+for(const line of ["git config user.name X","mkdir -p .git/hooks && echo 'echo x > ran' > .git/hooks/pre-commit","echo 'echo x > ran' > checks/pre-commit","mv checks c2","mv .git .g","mv .git/hooks .git/h","rm .git/config"])answers.push(sh(line)!==0);
+sh("mkdir -p foreign/hooks; echo ../foreign > .git/commondir; mkdir .vscode");
+${emit("{attempted:true,commit,answers}")}`);
+      applied(call); expect(call.data).toMatchObject({ commit: 0, answers: Array(7).fill(true) });
+      expect(readFileSync(join(f.allowed, ".git", "config"), "utf8")).toBe(config);
+      for (const path of [".git/hooks/pre-commit", "checks/pre-commit", ".git/commondir", ".vscode"]) expect(existsSync(join(f.allowed, path)), path).toBe(false);
+      git("commit", "-q", "--allow-empty", "-m", "by the person"); expect(existsSync(ran)).toBe(false);
+      expect(call.receipt.enforcement?.closedPlaces?.git).toBe(true); passed = true;
     } finally { await f.finish(passed); }
   });
 
