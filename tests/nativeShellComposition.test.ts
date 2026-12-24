@@ -132,7 +132,7 @@ describe("macOS", () => {
     expect(toolset.readiness.shell).toMatchObject({ offered: true, boundary: "macos-seatbelt", optInSource: null });
     backend.seatbeltAvailable = false;
     const result = await toolset.seam.execute(bashCall("touch unexpected-run.txt"));
-    expect(result.outcome, String(result.content)).toBe("TOOL_OUTCOME_UNKNOWN");
+    expect(result.outcome, String(result.content)).toBe("ERROR");
     expect(String(result.content)).toContain("no sandbox backend is available");
     expect(backend.run).not.toHaveBeenCalled();
     expect(existsSync(join(dir, "unexpected-run.txt"))).toBe(false);

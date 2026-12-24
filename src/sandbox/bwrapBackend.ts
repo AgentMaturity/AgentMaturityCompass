@@ -192,7 +192,7 @@ export function bwrapBackend(): SandboxBackend {
     async run(command: readonly string[], cwd: string, policy: SandboxPolicy): Promise<SandboxOutcome> {
       const declined = (reason: string, kind: "unavailable" | "runner-failure" = "runner-failure"): SandboxOutcome => ({
         confined: false, backend: "bwrap", failure: { kind, reason }, exitCode: null,
-        timedOut: false, stdout: "", stderr: "", writableRoots: [], treeExitProven: true
+        timedOut: false, stdout: "", stderr: "", writableRoots: [], treeExitProven: true, notStarted: true
       });
       const available = prerequisites();
       if (!available.ok) return declined(available.reason, "unavailable");
@@ -305,7 +305,7 @@ export function bwrapBackend(): SandboxBackend {
         };
       } catch {
         // Do not put arbitrary host paths, command text or launcher exceptions into an audit reason.
-        return { ...declined("Linux shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched, leftoverCleanup };
+        return { ...declined("Linux shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched, notStarted: launched ? undefined : true, leftoverCleanup };
       } finally {
         proxy?.close();
         for (const fd of descriptors) { try { closeSync(fd); } catch { /* close every owned descriptor */ } }

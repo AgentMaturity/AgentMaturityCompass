@@ -94,6 +94,8 @@ export interface SandboxOutcome {
   /** The writable roots that were in force, as the backend saw them. */
   readonly writableRoots: readonly string[];
   readonly treeExitProven?: boolean;
+  /** AMC refused before it launched anything, so nothing of the command ran. Absent when that is not certain. */
+  readonly notStarted?: true;
   readonly leftoverCleanup?: import("../exec/processTypes.js").ShellProcessCleanup;
   readonly cancelled?: boolean;
   readonly droppedBytes?: number;

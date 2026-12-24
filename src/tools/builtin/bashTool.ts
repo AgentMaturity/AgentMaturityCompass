@@ -121,13 +121,15 @@ async function runConfinedBash(run: NonNullable<BashToolDeps["runConfined"]>, ex
   if (outcome.exitCode !== 0) sections.push(`[amc: exit ${outcome.exitCode ?? "unknown"}]`);
   appendCleanupNotice(sections, outcome);
   withLocatorEdges(sections, kept);
-  // No trustworthy command exit exists on refusal, cancellation or
-  // incomplete cleanup. Proven command exits retain their orthogonal
-  // exit/timeout facts; ok:false keeps nonzero exits on the failure path.
-  if (!outcome.confined || outcome.failure || outcome.treeExitProven !== true || outcome.cancelled) {
-    throw new Error([outcome.failure?.reason ?? `Confined shell did not complete successfully (exit ${outcome.exitCode ?? "unknown"}).`, ...sections].join("\n"));
+  // No trustworthy command exit exists when the fence did not hold, lost its
+  // receipt or left a process behind. A command that never started did nothing.
+  // Proven exits retain their orthogonal exit/timeout facts; ok:false keeps
+  // nonzero, timed-out and stopped commands on the failure path.
+  if (!outcome.confined || outcome.failure || outcome.treeExitProven !== true) {
+    const words = [outcome.failure?.reason ?? `Confined shell did not complete successfully (exit ${outcome.exitCode ?? "unknown"}).`, ...sections].join("\n");
+    throw outcome.notStarted === true ? new DefiniteFailureError(words) : new Error(words);
   }
-  return { ok: outcome.exitCode === 0 && !outcome.timedOut, output: sections.join("\n"), exitCode: outcome.exitCode, timedOut: outcome.timedOut };
+  return { ok: outcome.exitCode === 0 && !outcome.timedOut && !outcome.cancelled, output: sections.join("\n"), exitCode: outcome.exitCode, timedOut: outcome.timedOut };
 }
 
 async function runHostBash(deps: BashToolDeps, execution: ToolExecution,
