@@ -68,6 +68,30 @@ export function sourcesIn(you) {
     .map(([, n, url, file]) => ({ n: Number(n), ...(url ? { url } : { file }) }));
 }
 
+/** The report as a file: its words, and the list that its numbers mean. Every other answer as it is. */
+export function reportFile({ you, say }) {
+  const list = sourcesIn(you).map(({ n, url, file }) => `${n}. ${url ? `<${url}>` : file}`);
+  return `${say}\n${list.length ? `\n## Sources\n\n${list.join("\n")}\n` : ""}`;
+}
+
+const NUMBERS = String.raw`(?:\[\d{1,3}(?:[ \t]{0,3}[,;][ \t]{0,3}\d{1,3}){0,9}\][ \t]{0,3})+`;
+const BEHIND = new RegExp(`([.!?…]["”’)]{0,3})[ \\t]{0,3}(${NUMBERS})`, "gu"); // "It opens at nine.[2]"
+const FEW = 4; // words: less is a label and no statement
+/** Which sentences of a report name a source of its list: { all, without }. Headings and code are no statements.
+ *  @param {Set<number>} known */
+export function checkSources(say, known) {
+  const lines = say.replace(/^ {0,3}(`{3,}|~{3,})[^]*?(?:^ {0,3}\1|$(?![^]))/gm, "").split("\n"), found = [];
+  const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+  for (const [at, line] of lines.entries()) {
+    const text = line.trim(), row = text.startsWith("|");
+    if (!text || /^#{1,6}\s/.test(text) || /^[-|: \t]+$/.test(text) || row && /^\s*\|?[-|: \t]+$/.test(lines[at + 1] ?? "")) continue;
+    if (row) found.push(text.replace(/^\||\|$/g, "").replaceAll("|", " · "));
+    else for (const { segment } of sentences.segment(text.replace(/^(?:[-*+>]|\d{1,2}[.)])\s+/, "").replace(BEHIND, " $2$1 "))) found.push(segment);
+  }
+  const all = found.map((one) => oneLine(one.replace(/[*_`]{1,3}/g, ""))).filter((one) => one.replace(/\[[\d ,;]+\]/g, "").split(/\s+/).filter((word) => /\p{L}|\p{N}/u.test(word)).length >= FEW);
+  return { all: all.length, without: all.filter((one) => ![...one.matchAll(/\[([\d ,;]+)\]/g)].some(([, numbers]) => numbers.split(/[,;]/).some((n) => known.has(Number(n))))) };
+}
+
 /* ---- how far it is ---- */
 
 /** The newest search of a chat, or null. next: the part that comes now, or parts.length for the report.

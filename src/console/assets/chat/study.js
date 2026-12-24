@@ -9,9 +9,11 @@ import { field, keepDraft, write } from "./bar.js";
 import { connect } from "./connect.js";
 import { now, openChat } from "./flow.js";
 import { acts as menuActs, take } from "./menus.js";
+import { nameOfChat } from "./list.js";
+import { saveText } from "./save.js";
 import { webAccess } from "./setup.js";
 import { pageOf } from "./sources.js";
-import { MOST_PARTS, cleanParts, isReport, partAsk, planAsk, reportAsk, shownAs, sourcesIn, studyIn } from "./studyWords.js";
+import { MOST_PARTS, checkSources, cleanParts, isReport, partAsk, planAsk, reportAsk, reportFile, shownAs, sourcesIn, studyIn } from "./studyWords.js";
 import { over } from "./turns.js";
 import { waitsIn } from "./waiting.js";
 
@@ -156,13 +158,24 @@ const leads = ({ n, url, file }) => (url ? html`<a href="${url}" target="_blank"
   : html`<span title="${file}">${n}<span class="sr">, ${file}</span></span>`);
 
 const TIGHT = /(?<=[\p{L}\p{N})”%])[ \t]+(?=\[\d{1,3}[\],;])/gu; // the space before a number
+const drawn = new Map(); // the page is drawn often, and a report does not change
 /** The report with its numbers as links, and the list. A number that is not on the list stays as it is. */
 export function reportText({ you, say }) {
+  const key = `${you}\n${say}`;
+  if (drawn.size > 20) drawn.clear();
+  if (!drawn.has(key)) drawn.set(key, drawReport(you, say));
+  return drawn.get(key);
+}
+function drawReport(you, say) {
   const list = new Map(sourcesIn(you).map((one) => [one.n, one.url ? pageOf(one) : one]).filter(([, one]) => one));
   const cites = (numbers) => html`${numbers.map((n) => (list.has(n) ? html`<sup class="c-src">${leads(list.get(n))}</sup>` : `[${n}]`))}`;
-  return html`${words(say.replace(TIGHT, ""), { cites })}${list.size > 0 && html`<section class="c-sources" aria-label="Sources of this report">
-    <p><strong>Sources</strong></p><ol>${[...list.values()].map((one) => html`<li value="${one.n}">${one.url
-    ? html`<a href="${one.url}" target="_blank" rel="noreferrer noopener"><bdi>${label(one)}</bdi></a>` : html`<bdi>${label(one)}</bdi>`}</li>`)}</ol></section>`}`;
+  const { all, without } = checkSources(say, new Set(list.keys())), bare = without.length;
+  return html`${words(say.replace(TIGHT, ""), { cites })}<section class="c-sources" aria-label="Sources of this report"><p><strong>${list.size ? "Sources" : "This report has no source"}</strong></p>
+    ${list.size > 0 && html`<ol>${[...list.values()].map((one) => html`<li value="${one.n}">${one.url
+    ? html`<a href="${one.url}" target="_blank" rel="noreferrer noopener"><bdi>${label(one)}</bdi></a>` : html`<bdi>${label(one)}</bdi>`}</li>`)}</ol>
+    ${all > 0 && html`<p>${bare ? `${all - bare} of ${all} sentences name` : "Every sentence names"} a source. AMC checked only that the number is on this list. Read the source before you rely on it.</p>`}
+    ${bare > 0 && html`<details><summary>Show ${bare === 1 ? "the sentence" : `the ${bare} sentences`} without a source</summary><ul>${without.map((one) => html`<li>${one}</li>`)}</ul></details>`}`}
+    ${btn("Save the report", { act: "study-save", icon: "save" })}</section>`;
 }
 
 /** A question of a search as a person reads it. What AMC wrote for the AI stands one press away. */
@@ -170,7 +183,7 @@ export function studyQuestion(you, id) {
   const shown = shownAs(you);
   return shown && html`<p><span class="sr">You wrote: </span>${shown.text}</p><details class="c-long c-for-ai" id="${id}"><summary><b class="c-open-it">What the AI was asked</b><b class="c-fold-it">Show less</b></summary><p>${shown.rest}</p></details>`;
 }
-export { isReport };
+export { isReport, reportFile };
 
 export const studyActs = {
   study: open, "study-plan": plan,
@@ -184,6 +197,10 @@ export const studyActs = {
     if (!study?.offer || quiet(view)) return undefined;
     if (!parts.length) return refuse(api, "Write at least one part first.");
     return next(api, { ...study, parts, answers: [], next: 0 });
+  },
+  "study-save"(_, button, api) {
+    const { task, turns } = now(api.state), turn = turns[[...document.querySelectorAll(".c-turn")].indexOf(button.closest(".c-turn"))];
+    if (turn) saveText(nameOfChat(task, api.state.names), reportFile(turn));
   },
   "study-go"(_, __, api) {
     const view = now(api.state), study = view.task && studyOf(view);

@@ -99,11 +99,21 @@
 }
 
 .c-sources ol {
-  margin: 0;
+  margin: 4px 0 12px;
   padding-left: 28px;
 }
 
 .c-sources ol a {
   min-height: 0;
   padding: 4px 0;
+}
+
+.c-sources ul {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+
+/* The page to print has buttons of its own. */
+.c-page .c-sources .btn {
+  display: none;
 }
