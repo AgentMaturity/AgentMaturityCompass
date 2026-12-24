@@ -114,7 +114,8 @@ function refusalText(decision: ApprovalDecision, toolName: string): string {
 /** One question: about the authorization intent when the call has one, else about the raw call as before. */
 async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions, call: {
   readonly callId: string; readonly toolName: string; readonly where: string; readonly signal?: AbortSignal;
-  readonly actionClass: ActionClass | null;
+  /** Only `everyStep` asks about this call, and it only reads: then the rule for reading counts. */
+  readonly onlyReads: boolean;
   readonly intent: AuthorizationIntentResult | null; readonly legacyPayload: Record<string, unknown>;
   readonly display: ApprovalAskDisplay; readonly argumentCoercions?: ToolCallRequest["argumentCoercions"];
 }): Promise<ApprovalDecision> {
@@ -125,7 +126,7 @@ async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions,
     toolCallId: call.callId,
     toolName: call.toolName,
     // An authorized class is approved under its own signed rule; a grant under another class never matches it.
-    actionClass: intent?.payload.actionClass ?? reviewedClass ?? (options.everyStep && call.actionClass === "READ_ONLY" ? call.actionClass : options.actionClass),
+    actionClass: intent?.payload.actionClass ?? reviewedClass ?? (call.onlyReads ? "READ_ONLY" : options.actionClass),
     ...(options.detached ? { classFloor: options.actionClass, humanRequired: true as const } : options.everyStep ? { humanRequired: true as const } : {}),
     riskTier: options.riskTier,
     question: intent === null ? `The agent wants to call "${call.toolName}" ${call.where}.` : `${intent.question} ${call.where}.`,
@@ -160,11 +161,15 @@ export function gateToolCallsOnApproval(
     return reviewed && Object.hasOwn(reviewed, toolName) ? reviewed[toolName]! : inner.actionClassOf?.(toolName, rawArguments) ?? null;
   };
   const asks = (toolName: string, actionClass: ActionClass | null): boolean => isGated(options, toolName, actionClass) || (inner.needsPerson?.(toolName) ?? null) !== null;
+  // A read that somebody else wants a person for (the organisation, the rules of the agent, a hook) keeps the stricter rule.
+  const onlyReads = (toolName: string, actionClass: ActionClass | null): boolean => options.everyStep === true && actionClass === "READ_ONLY"
+    && (inner.needsPerson?.(toolName) ?? null) === null && managedApprovalRequirement(loadManagedState(), toolName, null, actionClass) === null
+    && inner.extensionHooks?.handles?.("PermissionRequest", toolName) !== true;
   inner.bindApprovalGate?.({
     gates: (call) => asks(call.name, call.actionClass),
     ...(options.forcedQuestions === true ? { forcedQuestions: true } : {}),
     ask: async (execution, intent) => {
-      const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, actionClass: execution.actionClass, intent,
+      const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, onlyReads: onlyReads(execution.name, execution.actionClass), intent,
         where: `from inside the program of call ${execution.rootCallId}`, signal: execution.signal,
         legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments } });
       return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } : null;
@@ -211,7 +216,7 @@ export function gateToolCallsOnApproval(
         return inner.execute({ ...request, refusedBeforeApproval: early,
           beforeEffect: () => `not run: the automatic checks refused it before anyone was asked (${early.reason})` });
       }
-      const decision = await ask(approval, options, { callId: request.callId, toolName: request.toolName, actionClass: classOf(request.toolName, request.rawArguments), intent,
+      const decision = await ask(approval, options, { callId: request.callId, toolName: request.toolName, onlyReads: onlyReads(request.toolName, classOf(request.toolName, request.rawArguments)), intent,
         where: `during turn ${request.turn}, step ${request.step}`, signal: request.signal,
         // Without an intent, the model's own arguments, verbatim.
         legacyPayload: { toolName: request.toolName, rawArguments: request.rawArguments }, display: { rawArguments: request.rawArguments },

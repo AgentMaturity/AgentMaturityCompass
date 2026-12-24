@@ -11,7 +11,7 @@ import { take } from "./menus.js";
 async function inNewChat(api, folder) {
   const { text, files } = question(api), { ai } = api.state;
   await openChat(api, "new");
-  api.draw({ ai, folder });
+  api.draw({ ai, folder, ...(!folder && { work: false, way: undefined, without: false, notice: "" }) });
   return ask(api, text, files);
 }
 

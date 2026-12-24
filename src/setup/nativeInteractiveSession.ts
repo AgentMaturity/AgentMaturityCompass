@@ -719,7 +719,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const ending = freshEndings.at(-1), plan = planMode ? planReady(cwd, sessionId, ending) : null;
       // HP-04: an unchecked or failed-check turn's status sits right under the reply, in plain words.
       for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) io.log(chalk.yellow(describeTurnCheck(row)));
-      say(`${provider === "stub" ? "Made-up answers" : model} · ` + renderTurnFooter({ recorded: plan !== null || shownLive || fresh.length > 0, turn: ending?.turn, ending: plan ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
+      say(`${provider === "stub" ? "Made-up answers" : model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || fresh.length > 0, turn: ending?.turn, ending: plan ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       if (!((plan !== null || (outcome.code === 0 && ending?.reason === "complete")) && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
       if (tools === "workspace") for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
