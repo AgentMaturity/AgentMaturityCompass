@@ -86,6 +86,7 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "policy action init",
     "policy approval init",
     "tools init",
+    "tools sign",
     "workorder create",
     "workorder expire",
     "ticket issue",
