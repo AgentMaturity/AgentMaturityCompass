@@ -13,7 +13,9 @@ import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { staying } from "./kept.js";
 import { fitPictures, readMedia } from "./pictures.js";
+import { ownQuestions, questionLines } from "./keptQuestions.js";
 import { helperGroup, scope } from "./programView.js";
+import { everything } from "./slash.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
 import { fitTo } from "./tune.js";
 import { wordsOnly } from "./turns.js";
@@ -101,7 +103,7 @@ async function models(provider, _, api) {
 
 /** Filters the lines below it (`seek` in chat.js). `skill`: the letters after a slash. */
 const seekField = (skill) => html`<input type="search" data-seek="${skill === undefined ? "name" : "skill"}" value="${skill ?? ""}"
-  placeholder="Find a name" aria-label="Find a name" autocomplete="off" spellcheck="false" autofocus>`;
+  placeholder="${skill === undefined ? "Find a name" : "Find it by name"}" aria-label="Find a name" autocomplete="off" spellcheck="false" autofocus>`;
 
 const nameField = (provider) => html`<form class="c-name" data-act="named" data-val="${provider}">
   <label for="c-model">Type the name of the AI, as ${companyOf({ provider })} writes it.</label>
@@ -249,14 +251,16 @@ const TEXTS = ".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.h
 const pictures = ({ can, ai }) => sees(can, ai);
 
 async function add(_, button, api) {
-  if (api.state.settings?.detached) return api.toast("Background work takes text only.");
+  const typed = () => /^\/(\S*)$/.exec(field()?.value ?? ""), sign = typed();
+  if (!sign && api.state.settings?.detached) return api.toast("Background work takes text only.");
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
-  const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0;
+  const { ai } = api.state, [list, questions] = await Promise.all([skills(), ownQuestions()]), takes = pictures(api.state).length > 0;
   const why = takes ? "From this computer" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
   const cards = list.map(({ name, about }) => line("memory", name, { act: "skill", val: name, text: about }));
-  const slash = cards.length > 0 ? /^\/(\S*)$/.exec(field()?.value ?? "") : null;
-  if (slash) {
-    menu(api, button, "Use a skill", html`${seekField(slash[1])}${cards}`);
+  if (sign) {
+    const slash = typed();
+    if (!slash) return undefined; // the person wrote on, so this is a message that begins with the sign
+    menu(api, button, "What do you want to do?", html`${seekField(slash[1])}${everything(api.state, questions, cards)}`);
     document.querySelector("dialog [data-seek]")?.dispatchEvent(new Event("input", { bubbles: true }));
     return undefined;
   }
@@ -265,6 +269,7 @@ async function add(_, button, api) {
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
     ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
+    ${questions.length > 0 && html`<h2 class="menu-head">Your questions</h2>${questionLines(questions)}`}
     ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);
   return undefined;
 }

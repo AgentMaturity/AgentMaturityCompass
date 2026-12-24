@@ -14,11 +14,13 @@ import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/b
 import { connect, firstSend } from "./chat/connect.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
+import { blankLeft, forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
 import { acts as menuActs, filesRead, hold, takeFiles } from "./chat/menus.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
-import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
+import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
+import { leaveSlash, wordsOf } from "./chat/slash.js";
 import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
@@ -166,6 +168,7 @@ function mount(main, api) {
   paintPictures(main);
   grow(box);
   box?.addEventListener("keydown", sendOnEnter);
+  box?.addEventListener("keydown", (event) => nextBlank(event, api));
   box?.addEventListener("keydown", (event) => earlier(event, api));
   box?.addEventListener("input", (event) => typed(box, api, event));
   box?.addEventListener("paste", (event) => {
@@ -190,8 +193,6 @@ function mount(main, api) {
   if (matchMedia("(hover: hover)").matches) box?.focus({ preventScroll: true });
   void learnMore(api);
   void learnNames(api);
-  // Skills belong to an account.
-  if (!api.me?.thisComputer) void skills().then((ready) => { if (ready.length > 0) api.draw({ skilled: true }); });
   const visit = new AbortController();
   const { signal } = visit;
   observe(api, signal);
@@ -204,6 +205,7 @@ function mount(main, api) {
     emptyLists();
     forgetPictures();
     forgetThoughts();
+    forgetQuestions();
     shutMade();
     person = null;
   }, { once: true });
@@ -229,7 +231,15 @@ function mount(main, api) {
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
     event.preventDefault();
-    offeredLines(event.target).find((line) => !line.hidden)?.click();
+    const { dataset: { seek: kind }, value } = event.target, left = offeredLines(event.target).filter((line) => !line.hidden), wanted = value.trim().toLowerCase();
+    const best = (wanted && left.find(({ dataset: { act, val } }) => act === "skill" && val.startsWith(wanted))) || left[0];
+    if (best) return best.click();
+    if (kind !== "skill") return;
+    api.shut();
+    write(`/${value}`);
+    keepDraft(api.state.open, `/${value}`);
+    api.set({ typed: `/${value}` });
+    field().focus();
   }, { signal });
 }
 
@@ -241,11 +251,11 @@ function typed(box, api, event) {
   if (preview && state.files.length) fill(preview, fileReview(api.state));
   // What waits for a reload: a question that did not arrive, and what stands in the field.
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
-  if (box.value === "/" && !state.ai?.helperId && state.skilled) document.querySelector('[data-act="add"]').click();
+  if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) document.querySelector('[data-act="add"]').click();
   atSign(event, box, api);
 }
 
-const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('[data-act="take"], [data-act="skill"], [data-act="at-take"]')];
+const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="at-take"]')];
 
 /** Up and Down go from the search field of a box through the lines below it, and back. */
 function stepThrough(event) {
@@ -257,7 +267,7 @@ function stepThrough(event) {
   all[at + step]?.focus();
 }
 
-/** The search fields: over the list of chats, over a long list of AIs, over the skills after a slash, and over the files after an @. */
+/** The search fields: over the list of chats, over a long list of AIs, over everything after a slash, and over the files after an @. */
 function seek(target, api) {
   const { say } = api;
   if (target.dataset.seek === "file") findFile(target, api);
@@ -267,9 +277,15 @@ function seek(target, api) {
   } else if (target.matches("[data-seek]")) {
     const wanted = target.value.trim().toLowerCase();
     const lines = offeredLines(target);
-    for (const line of lines) line.hidden = !line.textContent.toLowerCase().includes(wanted);
+    for (const line of lines) {
+      line.hidden = !wordsOf(line).includes(wanted);
+      const row = line.closest(".c-mine"); // with the button beside it
+      if (row) row.hidden = line.hidden;
+    }
+    const none = document.getElementById("c-none");
+    if (none) none.hidden = lines.some((line) => !line.hidden);
     // The whole name and a space, as the page of a new skill says it: the person goes on writing the message.
-    if (target.dataset.seek === "skill" && target.value.endsWith(" ")) lines.find((line) => line.dataset.val === wanted)?.click();
+    if (target.dataset.seek === "skill" && target.value.endsWith(" ")) lines.find(({ dataset: { act, val } }) => act === "skill" && val === wanted)?.click();
   }
 }
 
@@ -298,10 +314,13 @@ const acts = {
   ...waitingActs,
   ...atActs,
   ...madeActs,
+  ...questionActs,
+  slash: (act, _, api) => acts[act](undefined, leaveSlash(act, api), api),
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   async send(_, form, api) {
     const other = form?.dataset?.other === "";
     delete form?.dataset?.other;
+    if (blankLeft(api)) return;
     // Reading large pictures takes a while. The person decided about these words, this chat and this AI. If one of them is another
     // one afterwards, nothing goes out. A second press for the same message waits for the first one.
     if (filesRead()) {

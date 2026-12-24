@@ -258,6 +258,7 @@
 /* It takes no height of its own: it goes away while an answer is written, and nothing below may jump then. */
 .c-change {
   position: relative;
+  display: flex;
   z-index: 1;
   justify-self: end;
   margin: 2px 0 -46px;

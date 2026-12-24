@@ -180,6 +180,10 @@ export const used = (id, turn) => maybe("about", async () => {
   return turns.find((one) => one.turn === turn)?.lines ?? [];
 }, []);
 /** Tells AMC which button was pressed. It can answer with one question. A press is never worth an error message. */
+/** The questions that this person keeps. They can hold private words, so they never go into the storage of this browser. */
+const QUESTIONS = "start.questions";
+export const keptQuestions = async () => (await apiNativeRequest("/api/v1/settings")).settings.find(({ id }) => id === QUESTIONS)?.value ?? [];
+export const keepQuestions = (list) => change("/api/v1/settings", { values: { [QUESTIONS]: list.length > 0 ? list : null } }, "PATCH");
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");

@@ -67,15 +67,15 @@ const round = (busy, stopping, blocked) => (busy
 const line = (ai, folder, web) => (!ai ? "Write first. Then you choose which AI answers."
   : `${web ? "It may search the web. " : folder ? "It may use the folder of this workspace, and asks before it changes something. " : ""}${goesTo(ai)}`);
 
-/** What the empty field says. A skill is offered where an owner has allowed one. */
-const hint = (ai, skilled) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${skilled ? ", or type / for a skill" : ""}`;
+/** What the empty field says. */
+const hint = (ai) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${ai?.helperId ? "" : ", or type / for more"}`;
 
 /**
- * @param {object} now { typed, ai, busy, stopping, folder, files, skilled }
+ * @param {object} now { typed, ai, busy, stopping, folder, files }
  * @param {boolean} big the main thing on the page: a new chat
  */
 export const bar = (view, big) => {
-  const { typed, ai, task, busy, stopping, folder, files, skilled, programs, submitting, settings } = view;
+  const { typed, ai, task, busy, stopping, folder, files, programs, submitting, settings } = view;
   const problem = !ai?.helperId && setupProblem(view);
   const badFiles = files.some(file => file.type && !view.can?.providers?.find(p => p.id === ai?.provider)
     ?.input?.[file.type === "image" ? "imageMimeTypes" : "audioMimeTypes"]?.includes(file.mimeType));
@@ -83,7 +83,7 @@ export const bar = (view, big) => {
   return html`<form class="c-bar pane" data-act="send"${
   big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}
   <label class="sr" for="c-in">Your message</label>
-  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled && !ai?.helperId)}">${typed}</textarea>
+  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai)}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   ${queues && busyButtons(view)}

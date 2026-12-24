@@ -242,6 +242,11 @@ your message. The AI reads the file with its own tool, and the record shows that
 `{files, more}` with at most 5,000 names, the newest first. It leaves out what the signed rules close for the AI,
 what `.gitignore` names, links, build folders, and files that can hold keys or passwords.
 
+Type `/` in an empty message to find what the chat can do, your own questions and your skills. **Keep** under a question of
+yours puts it into that list. Up to 50 questions of up to 500 characters stand in your account as the setting `start.questions`.
+They are personal words, so AMC does not sign them before you send one. A word in square brackets, such as `[customer]`, is a blank.
+AMC marks the first one, and Tab goes to the next. When a blank is still open, AMC says so once before it sends your message.
+
 The line under an answer says how long it took and what it cost. `GET /api/v1/native-tasks/{taskId}/timeline?agentId=…` gives
 both: the times of the rows, `cost` with `{usd, estimate}` at each `turn/end`, and `cost` with `{usd, estimate, unpriced}` for the
 whole chat. `estimate` says that a price comes from a price list and not from the provider. An answer with a request whose price

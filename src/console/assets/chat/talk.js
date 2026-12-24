@@ -1,6 +1,7 @@
 import { agentBrief } from "./taskAddress.js";
 import { webAnswer } from "./sources.js";
 import { keepFromChat } from "../skillForm.js";
+import { canKeep } from "./keptQuestions.js";
 import { requests, waitingLine } from "./requests.js";
 import { thinking, work } from "./workSeen.js";
 import { checks } from "./workView.js";
@@ -52,7 +53,14 @@ const question = ({ you, files, pictures, helperId }, index, now) => html`<div c
     pictures.map(({ byteLength, type, mimeType, sha256, own = sha256 }) => html`<li>${ownPicture(own)}${type === "audio" ? "Audio" : "A picture"}, ${size(byteLength)}
       ${sha256 && html`<details class="pro"><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
         <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>${
-  canChange(now, index) && html`<button type="button" class="c-act c-change" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}`;
+  under(you, index, now)}`;
+
+/** The quiet buttons under an own question. */
+function under(you, index, now) {
+  const change = canChange(now, index), keep = you && !now.readOnly && !now.task?.helperId && canKeep();
+  return (change || keep) && html`<div class="c-change">${change && html`<button type="button" class="c-act" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}${
+    keep && html`<button type="button" class="c-act" data-act="keep-question" data-val="${index}" aria-label="Keep question ${index + 1}">${ico("save", 18)}<span>Keep</span></button>`}</div>`;
+}
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
 export function buildLink({ canBuild, task, fail }, turn, last) {

@@ -34,6 +34,12 @@ export const PAGE_SETTINGS = {
     find: "tool calls verbose thinking reasoning details compact", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { answer: "Only the answer", short: "Short steps", every: "Every step, and what the AI was thinking" }, default: "short" }
   },
+  "start.questions": {
+    group: "chat", title: "Your questions",
+    help: "Questions that you keep in the chat, one on each line. Type / in an empty message to use one. A word in square brackets is a blank.",
+    find: "prompt template snippet saved slash command placeholder", pro: true, takesEffect: "now",
+    control: { kind: "list", most: 50, longest: 500, default: [] }
+  },
   "keys.while-busy": {
     group: "keys", title: "What Enter does while the AI works",
     help: "Your message can wait for the answer, or go into the running work of a chat with a folder. Cmd or Ctrl with Enter does the other one once.",
