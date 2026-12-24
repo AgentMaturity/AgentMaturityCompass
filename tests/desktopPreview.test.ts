@@ -9,6 +9,8 @@ import { authenticatorCode } from "../src/auth/totp.js";
 import { expect, test, vi } from "vitest";
 
 const testHome = () => mkdtempSync(join(tmpdir(), "AMC preview "));
+/** What the packager links, so that a test fails when the app needs one more. */
+const MAC_FRAMEWORKS = [...readFileSync("scripts/package-desktop-installers.mjs", "utf8").matchAll(/"-framework", "(\w+)",$/gm)].flatMap(([, name]) => ["-framework", name!]);
 const envFor = (home: string) => ({ HOME: home, PATH: home + ":/usr/bin:/bin:/usr/sbin:/sbin" });
 
 test("both desktop builds open the same checker that travels with an exported record", async () => {
@@ -32,7 +34,8 @@ test("both desktop builds open the same checker that travels with an exported re
     return text;
   }
   const page = get("desktop-check.html");
-  expect(page).toContain('href="../a4?try=1"');
+  // A file from the Finder, the Evidence page and Build an agent lead here, so the way back names none of them.
+  expect(page).toContain('<a href="../">Back to AMC</a>');
   expect(page).toContain("default-src 'none'");
   expect(page).not.toContain("<script>");
   const code = get("desktop-check.js");
@@ -132,10 +135,9 @@ test("Windows qualification refuses an unsupported host before any packaging or 
   expect(run.stderr).toContain("requires native Windows");
 });
 
-function compileMacFixture(home: string, name: "FilePicker" | "PreviewJourney") {
+function compileMacFixture(home: string, name: "CaseFile" | "Choices" | "FilePicker" | "Links" | "MainMenu" | "Notices" | "PageDialogs" | "QuickAsk" | "PreviewJourney" | "Report" | "Windows") {
   const program = join(home, name);
-  execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=13.3", "-framework", "Cocoa",
-    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", program, "tests/fixtures/desktop/" + name + ".m"]);
+  execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=13.3", ...MAC_FRAMEWORKS, "-o", program, "tests/fixtures/desktop/" + name + ".m"]);
   return program;
 }
 
@@ -161,8 +163,7 @@ int main(void) { @autoreleasepool {
   [NSApplication sharedApplication];
   [[StartCheck new] applicationDidFinishLaunching:[NSNotification notificationWithName:@"start" object:nil]];
 } return 9; }`;
-  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-framework", "Cocoa",
-    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", executable], { input: source });
+  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", ...MAC_FRAMEWORKS, "-o", executable], { input: source });
   // The number is the one in Info.plist, so a number above every macOS stands in for an older Mac.
   const start = (needed: string) => {
     writeFileSync(join(contents, "Info.plist"), `<plist version="1.0"><dict>
@@ -175,19 +176,60 @@ int main(void) { @autoreleasepool {
   expect(start(minimum!)).toBe("window\n");
 }, 45_000);
 
-test.skipIf(process.platform !== "darwin")("the Mac file chooser serves the local checker and task attachments only", () => {
+test.skipIf(process.platform !== "darwin")("every page of the Mac app may ask for files, and nothing else may", () => {
   execFileSync(compileMacFixture(testHome(), "FilePicker"));
 }, 45_000);
 
-test.skipIf(process.platform !== "darwin")("native Save preserves CSV, TXT and JSON and rejects unsafe names", () => {
+test.skipIf(process.platform !== "darwin")("the menu of the Mac app opens a new chat and the settings, goes back, and makes the page bigger", () => {
+  expect(execFileSync(compileMacFixture(testHome(), "MainMenu"), { encoding: "utf8" })).toBe("The menu is right\n");
+}, 45_000);
+
+test.skipIf(process.platform !== "darwin")("a notice of the Mac app comes only after a tick and opens the chat it is about", () => {
+  expect(execFileSync(compileMacFixture(testHome(), "Notices"), { encoding: "utf8" })).toBe("The notices are right\n");
+}, 45_000);
+
+test.skipIf(process.platform !== "darwin")("the Mac app keeps five choices for this Mac, and only its own settings page may change them", () => {
+  expect(execFileSync(compileMacFixture(testHome(), "Choices"), { encoding: "utf8" })).toBe("The choices are right\n");
+}, 45_000);
+
+test.skipIf(process.platform !== "darwin")("a quick question of the Mac app goes into a new chat, and nothing sends it", () => {
+  expect(execFileSync(compileMacFixture(testHome(), "QuickAsk"), { encoding: "utf8" })).toBe("The quick question is right\n");
+}, 45_000);
+
+test.skipIf(process.platform !== "darwin")("a link opens one of five places of the Mac app, and its words go in only after a yes", () => {
+  expect(execFileSync(compileMacFixture(testHome(), "Links"), { encoding: "utf8" })).toBe("The links are right\n");
+}, 45_000);
+
+test.skipIf(process.platform !== "darwin")("the Mac app has up to eight more windows, and they close before AMC stops or changes the workspace", () => {
+  expect(execFileSync(compileMacFixture(testHome(), "Windows"), { encoding: "utf8" })).toBe("The windows are right\n");
+}, 60_000);
+
+test.skipIf(process.platform !== "darwin")("the Mac app saves a report without keys after a problem, and shows the lines for amc in the Terminal", () => {
+  const home = testHome();
+  const output = execFileSync(compileMacFixture(home, "Report"), { encoding: "utf8", env: { ...process.env, TEST_ROOT: home } });
+  expect(output).toBe("The report is right\n");
+}, 60_000);
+
+test.skipIf(process.platform !== "darwin")("a case file from the Finder goes into the checker once, and the person only types the code", () => {
+  const home = testHome();
+  // The page that travels with an export has the same script as the one in the app (the first test here).
+  expect(execFileSync(compileMacFixture(home, "CaseFile"), ["dist/console/assets/check-evidence.html", home], { encoding: "utf8" })).toBe("The case file is right\n");
+}, 60_000);
+
+test.skipIf(process.platform !== "darwin")("a page of the Mac app can ask, warn and print, and nobody else can", () => {
+  expect(execFileSync(compileMacFixture(testHome(), "PageDialogs"), { encoding: "utf8" })).toBe("The dialogs are right\n");
+}, 60_000);
+
+test.skipIf(process.platform !== "darwin")("the Mac app saves names in every language and rejects unsafe ones", () => {
   const home = testHome(), program = join(home, "check");
   const source = `#import "scripts/desktop/StudioDownloads.h"
 int main(void) { @autoreleasepool {
   for (NSString *name in @[@"AMC-run-123456789abc.json", @"fleet.csv", @"candidate-123.txt", @"amc-review-digital-health-record-linked.txt", @"report.pdf",
-      @"plan.md", @"history.zip", @"stream.jsonl", @"pack.yml", @"policy.yaml"]) {
+      @"plan.md", @"history.zip", @"stream.jsonl", @"pack.yml", @"policy.yaml",
+      @"Größe.md", @"résumé.txt", @"re\u0301sume\u0301.txt", @"見積もり.csv", @"- fix this list.md", @"_plan.md", @"case-0123456789abcdef.amcaudit", @"north-clinic.amcaudit"]) {
     if (![AMCBlobFilename(name) isEqualToString:name]) return 1;
   }
-  for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"amc-review-digital-health-record-linked.html", @"name\\n.csv", @"x.svg", @".hidden.txt"]) {
+  for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"amc-review-digital-health-record-linked.html", @"name\\n.csv", @"x.svg", @".hidden.txt", @"-/x.md", @"../x.md", @"x.command", @"a/b.md", @"good\u202Etxt.md"]) {
     if (AMCBlobFilename(bad) != nil) return 2;
   }
   return 0;
@@ -239,8 +281,7 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
   } done:^(int status) { exit(status); }];
   dispatch_main();
 } }`;
-  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-DAMC_PREVIEW=1", "-framework", "Cocoa",
-    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-framework", "Security", "-o", executable], { input: source });
+  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-DAMC_PREVIEW=1", ...MAC_FRAMEWORKS, "-framework", "Security", "-o", executable], { input: source });
   writeFileSync(script, 'printf "AMC_STATUS=called-%s\\n" "$1"\n');
   execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", bundle], { stdio: "pipe" });
   for (const mode of ["info", "stop"]) {

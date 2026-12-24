@@ -38,6 +38,8 @@ export interface UnifiedSurfaceModuleResult {
   summary: string;
   issues: string[];
   upgradePath: string;
+  /** The one command that comes next for this area, as a person can run it here. The fix plan and the list of next steps print it. */
+  nextCommand?: string;
   evidenceRefs: string[];
 }
 
@@ -182,6 +184,7 @@ function inspectWatch(workspace: string, agentId: string): UnifiedSurfaceModuleR
       summary: "Watch withheld state because runtime evidence integrity failed.",
       issues: activation.integrity.reasonCodes.map((code) => `activation integrity: ${code}`),
       upgradePath: activation.nextAction?.command ?? "Run `amc doctor --strict --json`.",
+      nextCommand: "amc doctor --strict --json",
       evidenceRefs: [],
     });
   }
@@ -223,20 +226,25 @@ function inspectWatch(workspace: string, agentId: string): UnifiedSurfaceModuleR
         ? ["records contain derived state but no observed runtime signal or decision"]
         : [],
     upgradePath: activation.nextAction?.command ?? "Run a real agent action through AMC, then rerun `amc run`.",
+    nextCommand: activation.nextAction?.command ?? `amc --agent ${agentId} run`,
     evidenceRefs: records.map((record) => record.observabilityId),
   });
 }
 
 function inspectComply(workspace: string, agentId: string): UnifiedSurfaceModuleResult {
-  const signature = verifyComplianceMapsSignature(workspace);
+  const signature = verifyComplianceMapsSignature(workspace), report = `amc comply report --framework EU_AI_ACT --agent ${agentId}`;
   if (!signature.valid) {
+    const changed = pathExists(signature.path);
     return result({
       name: "Comply",
       status: "failed",
       score: 0,
       summary: "Compliance maps are missing or fail signature verification.",
       issues: [`compliance maps: ${signature.reason ?? "invalid"}`],
-      upgradePath: "Run `amc compliance init`, verify the signed maps, then capture qualifying evidence.",
+      upgradePath: changed
+        ? "Read `.amc/compliance-maps.yaml`, then sign it as it stands with `amc fix-signatures`. Then capture qualifying evidence."
+        : "Run `amc comply init --merge`. It writes the maps where there are none. Then capture qualifying evidence.",
+      nextCommand: changed ? "amc fix-signatures" : "amc comply init --merge",
       evidenceRefs: [signature.path, signature.sigPath],
     });
   }
@@ -259,6 +267,7 @@ function inspectComply(workspace: string, agentId: string): UnifiedSurfaceModule
       summary: "No evidence-backed compliance report could be generated.",
       issues,
       upgradePath: "Run `amc compliance report --framework SOC2 --window 30d` and repair the reported error.",
+      nextCommand: report,
       evidenceRefs: [signature.path, signature.sigPath],
     });
   }
@@ -286,6 +295,7 @@ function inspectComply(workspace: string, agentId: string): UnifiedSurfaceModule
       ...(satisfied === 0 ? [`framework mappings exist, but no mapped control passed. ${NO_PASS_YET}`] : []),
     ],
     upgradePath: "Use `amc comply report --framework <framework>` and collect the report's needed evidence; AMC does not infer legal compliance.",
+    nextCommand: report,
     evidenceRefs: [signature.path, signature.sigPath, ...reports.map((report) => report.reportId)],
   });
 }
@@ -293,19 +303,24 @@ function inspectComply(workspace: string, agentId: string): UnifiedSurfaceModule
 function inspectFleet(workspace: string): UnifiedSurfaceModuleResult {
   const signature = verifyFleetConfigSignature(workspace);
   if (!signature.valid) {
+    const there = pathExists(signature.path);
     return result({
       name: "Fleet",
       status: "failed",
       score: 0,
       summary: "Fleet registry is missing or fails signature verification.",
       issues: [`fleet config: ${signature.reason ?? "invalid"}`],
-      upgradePath: "Run `amc fleet init`, repair unsigned agent configs, then rerun the fleet lifecycle.",
+      upgradePath: there
+        ? "Read .amc/fleet.yaml. When it says what you want, sign it as it is with `amc fix-signatures`, then rerun the fleet lifecycle."
+        : "Run `amc fleet init`, repair unsigned agent configs, then rerun the fleet lifecycle.",
+      nextCommand: there ? "amc fix-signatures" : "amc fleet init",
       evidenceRefs: [signature.path, signature.sigPath],
     });
   }
 
   const agents = listAgents(workspace);
   const signedAgents = agents.filter((agent) => agent.hasConfig && agent.configSigned);
+  const unsigned = agents.find((agent) => agent.hasConfig && !agent.configSigned);
   let lifecycleRuns: ReturnType<typeof listFleetLifecycleRunArtifacts> = [];
   const issues: string[] = [];
   try {
@@ -327,6 +342,7 @@ function inspectFleet(workspace: string): UnifiedSurfaceModuleResult {
     summary: `${signedAgents.length}/${agents.length} agent config(s) signed; ${lifecycleRuns.length} fleet lifecycle artifact(s).`,
     issues,
     upgradePath: "Add a second real agent with `amc agent add`, then run the fleet lifecycle and verify its child evidence.",
+    nextCommand: unsigned ? `amc fix-signatures --agent ${unsigned.id}` : agents.length < 2 ? "amc agent add" : "amc fleet score --all",
     evidenceRefs: [signature.path, signature.sigPath, ...agents.map((agent) => agent.id), ...lifecycleRuns.map((run) => run.fleetLifecycleRunId)],
   });
 }
@@ -369,7 +385,7 @@ function inspectPassport(workspace: string, agentId: string): UnifiedSurfaceModu
     score,
     summary: `${validExports}/${exports.length} portable passport export(s) verified${cache ? "; signed agent cache present" : ""}.`,
     issues,
-    upgradePath: "Run `amc passport create --scope agent --id <agent> --out <file.amcpass>` and verify the resulting .amcpass artifact before sharing it.",
+    upgradePath: `Run \`amc passport create --scope agent --id ${agentId} --out .amc/passport/exports/${agentId}.amcpass\` and verify the resulting .amcpass artifact before sharing it.`,
     evidenceRefs: [policy.path, policy.sigPath, ...exports, ...(cache ? [cache.passportId] : [])],
   });
 }

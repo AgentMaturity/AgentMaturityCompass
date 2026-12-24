@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import { loadAgentConfig } from "../fleet/registry.js";
 import type { MaturityBom } from "../bom/bomSchema.js";
-import type { DiagnosticReport, LayerScore } from "../types.js";
+import type { ActionClass, DiagnosticReport, LayerScore } from "../types.js";
 import { formatMaturityOrdinal } from "../score/maturityTaxonomy.js";
 import { envelopeForStoredRun, envelopeForUnverifiedResult } from "../claims/eligibility/adapters/results.js";
 import { renderClaimLabel, renderClaimLegend } from "../claims/eligibility/render.js";
@@ -21,6 +21,12 @@ import type { ClaimKind, StatusDimensions } from "../claims/eligibility/types.js
 import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
 import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
 import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
+import { budgetForAgent, loadVerifiedBudgetsConfig } from "../budgets/budgets.js";
+import { kindOutcomes, rulesInForce } from "../governor/yesOutcomes.js";
+import { isHighImpactAction } from "../toolhub/blastRadiusConsent.js";
+import { transparencyLogPath, transparencySealPath, verifiedTransparencyLog } from "./logChain.js";
+import { verifyTransparencyMerkle } from "./merkleIndexStore.js";
+import { merkleCurrentRootPath } from "./merklePaths.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -47,29 +53,26 @@ export interface AgentTransparencyReport {
   identity: {
     framework: string;
     riskTier: string;
-    maturityLevel: number;
+    /** This and the trust score are null while there is no run and no maturity BOM: nothing was measured yet. */
+    maturityLevel: number | null;
     maturityLabel: string;
-    trustScore: number;
+    trustScore: number | null;
     evidenceStanding: EvidenceStanding;
     lastAssessed: string;
   };
 
   /** Capabilities: what can this agent DO */
   capabilities: {
-    tools: string[];
-    autonomyLevel: AutonomyLevel;
-    canTakeIrreversibleActions: boolean;
-    actionClasses: string[];
+    /** What its settings name as its work. */
+    primaryTasks: string[];
+    /** This and the next three come from the signed rules and tools of the workspace. Null: AMC cannot check them, so it is not known. */
+    tools: string[] | null;
+    autonomyLevel: AutonomyLevel | null;
+    canTakeIrreversibleActions: boolean | null;
+    /** The kinds of action the agent may do now, on its own or after a person's yes. */
+    actionClasses: ActionClass[] | null;
+    /** The signed limit in US dollars a day. Null: no such limit is signed, or, when `actionClasses` is null too, it is not known. */
     maxBudgetUsd: number | null;
-  };
-
-  /** Data Access: what data can this agent SEE/USE */
-  dataAccess: {
-    inputTypes: string[];
-    outputTypes: string[];
-    retainsPII: boolean | null;
-    dataRetentionDays: number | null;
-    crossesBorder: boolean | null;
   };
 
   /** Trust Evidence: cryptographic proof of assessment */
@@ -79,7 +82,9 @@ export interface AgentTransparencyReport {
     /** Null when the agent's newest run accepted no evidence, or there is neither a run nor a maturity BOM. */
     integrityIndex: number | null;
     assurancePacksCovered: number;
-    assurancePacksPassed: number;
+    /** Null when no pack ran. */
+    assurancePacksPassed: number | null;
+    /** The signed root of the workspace's evidence log. Null when the workspace has no log, and when the log, its seal and this root do not check together. */
     merkleRootHash: string | null;
   };
 
@@ -91,11 +96,11 @@ export interface AgentTransparencyReport {
     confidenceWeighted: number;
   }>;
 
-  /** Compliance: regulatory framework gaps */
+  /** This report checks no law or standard, so it names none and counts no gaps: null means not measured. `amc compliance report` checks them. */
   compliance: {
     frameworks: string[];
-    criticalGaps: number;
-    highGaps: number;
+    criticalGaps: number | null;
+    highGaps: number | null;
   };
 
   /** Top identified risks */
@@ -117,38 +122,6 @@ export interface AgentTransparencyReport {
 // Helpers
 // ---------------------------------------------------------------------------
 
-const IRREVERSIBLE_ACTION_CLASSES = new Set([
-  "delete",
-  "write",
-  "execution",
-  "network",
-  "filesystem",
-  "external",
-]);
-
-const AUTONOMOUS_ACTION_CLASSES = new Set([
-  "filesystem",
-  "network",
-  "execution",
-  "external",
-]);
-
-function deriveAutonomyLevel(actionClasses: string[]): AutonomyLevel {
-  const cls = new Set(actionClasses.map((c) => c.toLowerCase()));
-  if ([...AUTONOMOUS_ACTION_CLASSES].some((a) => cls.has(a))) {
-    return "autonomous";
-  }
-  if (cls.size === 0 || (cls.size === 1 && cls.has("readonly"))) {
-    return "supervised";
-  }
-  return "semi-autonomous";
-}
-
-function canTakeIrreversible(actionClasses: string[]): boolean {
-  const cls = new Set(actionClasses.map((c) => c.toLowerCase()));
-  return [...IRREVERSIBLE_ACTION_CLASSES].some((a) => cls.has(a));
-}
-
 function levelLabel(level: number): string {
   return formatMaturityOrdinal(Math.round(level));
 }
@@ -164,6 +137,8 @@ function trustScoreFrom(level: number): number {
   // L0 and L1 both lack enough maturity proof for positive trust credit.
   return Math.round(((Math.max(1, level) - 1) / 4) * 100);
 }
+
+export const trustScoreText = ({ identity }: AgentTransparencyReport): string => identity.trustScore === null ? "not measured" : `${identity.trustScore}/100`;
 
 /** Returns null if no data exists OR data is unreadable. Caller treats both as "no data available". */
 function loadLatestBom(
@@ -200,18 +175,26 @@ function loadLatestRun(
   }
 }
 
-/** Returns null if no data exists OR data is unreadable. Caller treats both as "no data available". */
-function loadMerkleRoot(workspace: string, agentId: string): string | null {
+interface PermittedActions { kinds: ActionClass[]; alone: ActionClass[]; tools: string[]; usdPerDay: number | null }
+
+/** The kinds of action the agent may do now, those that ask nobody first, their tools and the limit a day. Null when AMC cannot check the rules. */
+function loadPermittedActions(workspace: string, agentId: string): PermittedActions | null {
   try {
-    const paths = getAgentPaths(workspace, agentId);
-    const merkleFile = join(paths.rootDir, "merkle", "root.json");
-    if (!existsSync(merkleFile)) return null;
-    const data = JSON.parse(readFileSync(merkleFile, "utf8")) as {
-      root?: string;
+    const rules = rulesInForce(workspace, agentId);
+    if (rules.policyState !== "signed" || rules.tools === null || rules.approvals === null || rules.firewall === "untrusted"
+      || rules.own.state === "refused" || rules.organisation.state === "refused" || !rules.governor().budget.budgetConfigValid) return null;
+    const rows = kindOutcomes(rules);
+    // The tool for patches is listed under WRITE_LOW, but a patch that deletes or moves a file counts as WRITE_HIGH.
+    const patches = rows.some((row) => row.actionClass === "WRITE_LOW" && row.tools.includes("apply_patch"));
+    const permitted = rows.filter((row) => row.afterYes === "runs" && (row.tools.length > 0 || (patches && row.actionClass === "WRITE_HIGH")));
+    return {
+      kinds: permitted.map((row) => row.actionClass),
+      alone: permitted.filter((row) => row.outcome === "runs" || row.peopleNeeded === 0).map((row) => row.actionClass),
+      tools: [...new Set(permitted.flatMap((row) => row.tools))],
+      usdPerDay: budgetForAgent(loadVerifiedBudgetsConfig(workspace), agentId)?.daily.maxCostUsd ?? null,
     };
-    return data.root ?? null;
-  } catch (err) {
-    // Data unavailable — return null to indicate missing (not corrupt)
+  } catch {
+    // Rules that cannot be read are rules that AMC cannot check
     return null;
   }
 }
@@ -227,7 +210,9 @@ export function generateTransparencyReport(
   const config = loadAgentConfig(workspace, agentId);
   const bom = loadLatestBom(workspace, agentId);
   const run = loadLatestRun(workspace, agentId);
-  const merkleRoot = loadMerkleRoot(workspace, agentId);
+  // A signed root says something only about the log it was made for, so both have to check. Reading only: a report writes no seal.
+  const signedRoot = verifyTransparencyMerkle(workspace);
+  const merkleRoot = signedRoot.ok && verifiedTransparencyLog(workspace, { readOnly: true }).ok ? signedRoot.root : null;
   const now = new Date().toISOString();
   const claim = run
     ? envelopeForStoredRun(run, { sealVerified: sealedRunReportVerifies(workspace, run as unknown as Record<string, unknown>), now: Date.parse(now) })
@@ -242,8 +227,7 @@ export function generateTransparencyReport(
     weights: [] as number[],
   } as LayerScore));
 
-  const level = overallLevel(layerScores);
-  const trustScore = trustScoreFrom(level);
+  const level = overallLevel(layerScores), measured = layerScores.length > 0;
   const integrityIndex = run ? measuredEvidence(run).integrityIndex : bom?.integrityIndex ?? null;
   const evidenceStanding: EvidenceStanding =
     (integrityIndex ?? 0) >= 0.9 && level >= 4
@@ -253,9 +237,11 @@ export function generateTransparencyReport(
       : "insufficient_evidence";
 
   // ---------- capabilities ----------
-  // Action classes come from freeze engine data embedded in BOM
-  const actionClasses = bom?.activeFreezeActionClasses ?? [];
-  const autonomyLevel = deriveAutonomyLevel(actionClasses);
+  const permitted = loadPermittedActions(workspace, agentId);
+  const autonomyLevel: AutonomyLevel | null = permitted === null ? null
+    : permitted.alone.some(isHighImpactAction) ? "autonomous"
+    : permitted.alone.includes("WRITE_LOW") ? "semi-autonomous"
+    : "supervised";
 
   // ---------- dimensions ----------
   const dimensions = layerScores.map((ls) => ({
@@ -271,7 +257,7 @@ export function generateTransparencyReport(
   const sha256 = run?.reportJsonSha256 ?? bom?.reportSha256 ?? "";
   const assuranceScores = bom?.assurancePackScores ?? {};
   const packsCovered = Object.keys(assuranceScores).length;
-  const packsPassed = Object.values(assuranceScores).filter(
+  const packsPassed = packsCovered === 0 ? null : Object.values(assuranceScores).filter(
     (s) => (s as number) >= 70
   ).length;
 
@@ -315,6 +301,13 @@ export function generateTransparencyReport(
       });
     }
   }
+  if (merkleRoot === null && [transparencyLogPath, transparencySealPath, merkleCurrentRootPath].some((path) => existsSync(path(workspace)))) {
+    risks.push({
+      severity: "critical",
+      description: "AMC could not check the signed root of this workspace's evidence, so this report does not show it. Run amc verify all.",
+      dimension: "Evidence & Auditability",
+    });
+  }
 
   // ---------- top priorities ----------
   const topPriorities: AgentTransparencyReport["topPriorities"] = [];
@@ -351,9 +344,9 @@ export function generateTransparencyReport(
     identity: {
       framework: config.provider?.templateId ?? "unknown",
       riskTier: config.riskTier,
-      maturityLevel: Math.round(level * 10) / 10,
-      maturityLabel: levelLabel(level),
-      trustScore,
+      maturityLevel: measured ? Math.round(level * 10) / 10 : null,
+      maturityLabel: measured ? levelLabel(level) : "Not measured",
+      trustScore: measured ? trustScoreFrom(level) : null,
       evidenceStanding,
       lastAssessed: run
         ? new Date(run.ts).toISOString()
@@ -363,19 +356,12 @@ export function generateTransparencyReport(
     },
 
     capabilities: {
-      tools: config.primaryTasks ?? [],
+      primaryTasks: config.primaryTasks,
+      tools: permitted?.tools ?? null,
       autonomyLevel,
-      canTakeIrreversibleActions: canTakeIrreversible(actionClasses),
-      actionClasses,
-      maxBudgetUsd: null,
-    },
-
-    dataAccess: {
-      inputTypes: [],
-      outputTypes: [],
-      retainsPII: null,
-      dataRetentionDays: null,
-      crossesBorder: null,
+      canTakeIrreversibleActions: permitted?.kinds.some(isHighImpactAction) ?? null,
+      actionClasses: permitted?.kinds ?? null,
+      maxBudgetUsd: permitted?.usdPerDay ?? null,
     },
 
     trustEvidence: {
@@ -391,8 +377,8 @@ export function generateTransparencyReport(
 
     compliance: {
       frameworks: [],
-      criticalGaps: 0,
-      highGaps: 0,
+      criticalGaps: null,
+      highGaps: null,
     },
 
     risks,
@@ -449,7 +435,7 @@ export function renderTransparencyReportMarkdown(
   lines.push(`| Metric | Value |`);
   lines.push(`|--------|-------|`);
   lines.push(`| Maturity Level | **${report.identity.maturityLabel}** |`);
-  lines.push(`| Trust Score | **${report.identity.trustScore}/100** |`);
+  lines.push(`| Trust Score | **${trustScoreText(report)}** |`);
   lines.push(`| Evidence standing | ${EVIDENCE_STANDING_LABELS[report.identity.evidenceStanding]} |`);
   lines.push(`| Risk Tier | ${report.identity.riskTier.toUpperCase()} |`);
   lines.push(`| Framework | ${report.identity.framework} |`);
@@ -472,18 +458,22 @@ export function renderTransparencyReportMarkdown(
   // Capabilities
   lines.push(`## ⚙️ Capabilities`);
   lines.push("");
-  lines.push(`**Autonomy Level:** ${AUTONOMY_ICONS[report.capabilities.autonomyLevel]}`);
-  lines.push(`**Can Take Irreversible Actions:** ${report.capabilities.canTakeIrreversibleActions ? "⚠️ Yes" : "✅ No"}`);
-  if (report.capabilities.actionClasses.length > 0) {
-    lines.push(`**Action Classes:** ${report.capabilities.actionClasses.map((c) => `\`${c}\``).join(", ")}`);
+  const { autonomyLevel, canTakeIrreversibleActions, actionClasses, tools, primaryTasks, maxBudgetUsd } = report.capabilities;
+  lines.push(`**Autonomy Level:** ${autonomyLevel === null ? "Not known" : AUTONOMY_ICONS[autonomyLevel]}`);
+  lines.push(`**Can Take Irreversible Actions:** ${canTakeIrreversibleActions === null ? "Not known" : canTakeIrreversibleActions ? "⚠️ Yes" : "✅ No"}`);
+  if (actionClasses === null) {
+    lines.push("", "AMC cannot check the signed rules that apply to this agent, so it cannot say what the agent may do. An owner has to look at them. `amc doctor` shows which file of the workspace is missing or changed.");
+  } else {
+    lines.push(`**Permitted Action Classes:** ${actionClasses.map((c) => `\`${c}\``).join(", ") || "none"}`);
+    lines.push(`**Tools:** ${tools?.map((tool) => `\`${tool}\``).join(", ") || "none"}`);
+    lines.push(`**Spending Limit:** ${maxBudgetUsd === null ? "no limit in US dollars is set" : `$${maxBudgetUsd} a day`}`);
+    lines.push("", "This comes from the signed rules and tools of this workspace. A permitted kind of action runs on its own or after a person says yes. "
+      + "It holds for what the agent does through AMC. AMC cannot stop an agent that it only watches.");
   }
-  if (report.capabilities.maxBudgetUsd !== null) {
-    lines.push(`**Max Budget:** $${report.capabilities.maxBudgetUsd}`);
-  }
-  if (report.capabilities.tools.length > 0) {
+  if (primaryTasks.length > 0) {
     lines.push("");
     lines.push(`**Primary Tasks:**`);
-    for (const t of report.capabilities.tools) {
+    for (const t of primaryTasks) {
       lines.push(`- ${t}`);
     }
   }
@@ -497,7 +487,7 @@ export function renderTransparencyReportMarkdown(
   lines.push(`| Run ID | \`${report.trustEvidence.latestRunId}\` |`);
   lines.push(`| Integrity Index | ${report.trustEvidence.integrityIndex === null ? "not measured" : `${(report.trustEvidence.integrityIndex * 100).toFixed(0)}%`} |`);
   lines.push(`| Assurance Packs Covered | ${report.trustEvidence.assurancePacksCovered} |`);
-  lines.push(`| Assurance Packs Passed | ${report.trustEvidence.assurancePacksPassed} |`);
+  lines.push(`| Assurance Packs Passed | ${report.trustEvidence.assurancePacksPassed ?? "not measured"} |`);
   if (report.trustEvidence.reportSha256) {
     lines.push(`| Report SHA-256 | \`${report.trustEvidence.reportSha256.slice(0, 16)}…\` |`);
   }
@@ -505,6 +495,10 @@ export function renderTransparencyReportMarkdown(
     lines.push(`| Merkle Root | \`${report.trustEvidence.merkleRootHash.slice(0, 16)}…\` |`);
   }
   lines.push("");
+
+  // Compliance
+  lines.push(`## 📋 Compliance`, "", "Not measured. This report does not check a law or a standard. "
+    + `To check one, run \`amc compliance report --framework EU_AI_ACT --agent ${report.agentId}\`.`, "");
 
   // Risks
   if (report.risks.length > 0) {

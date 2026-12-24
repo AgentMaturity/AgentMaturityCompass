@@ -107,8 +107,15 @@ export function withSetupWords(workspace: string, task: Pick<NativeTaskDescripto
   return words === null ? systemPrompt : `${systemPrompt ?? NATIVE_DEFAULT_SYSTEM_PROMPT}\n\n${words}`;
 }
 
-/** A chat with a set-up goes on as it is: with another AI or other settings the name would no longer be true. */
-export function assertSetupKept(parent: NativeTaskDescriptor, ai: Pick<NativeTaskDescriptor, "provider" | "model">, changed: { readonly settings?: Choices | undefined; readonly maxTokens?: number | undefined }): void {
-  if (parent.setup === undefined || ai.provider === parent.provider && ai.model === parent.model && changed.settings === undefined && changed.maxTokens === undefined) return;
-  throw refuse("SETUP_FIXED", `This chat works with the set-up "${parent.setup.name}", so its AI and its settings stay. Start a new chat for others.`);
+/**
+ * A chat with a set-up goes on as it is: with another AI or other settings the name would no longer be true. "Go on under the
+ * new rules" works only where the set-up leaves the tools to the folder. A list of its own is signed for the older rules.
+ */
+export function assertSetupKept(workspace: string, parent: NativeTaskDescriptor, ai: Pick<NativeTaskDescriptor, "provider" | "model">,
+  changed: { readonly settings?: Choices | undefined; readonly maxTokens?: number | undefined; readonly newTools?: boolean | undefined }): void {
+  if (parent.setup === undefined) return;
+  if (ai.provider !== parent.provider || ai.model !== parent.model || changed.settings !== undefined || changed.maxTokens !== undefined)
+    throw refuse("SETUP_FIXED", `This chat works with the set-up "${parent.setup.name}", so its AI and its settings stay. Start a new chat for others.`);
+  if (changed.newTools && signedSetup(workspace, parent.setup, "This chat cannot go on without it. Start a new chat.").toolNames !== null)
+    throw refuse("SETUP_TOOLS_CHANGED", `The tools of this folder changed since "${parent.setup.name}" was signed. An owner opens it on the page Agents and signs it again. Then start a new chat with it.`);
 }

@@ -72,8 +72,9 @@ const FAILS = {
   closed: () => ["This chat cannot go on.", `${KEPT} A new chat can take them. What was said here stays.`, NEW],
   setup: ({ why }) => ["This set-up does not fit any more.", `${KEPT} ${why}`, NEW],
   nocopy: ({ why }) => ["AMC could not copy this chat for the other AI.", `${KEPT} ${why}`, NEW],
+  private: ({ why }) => ["AMC did not send this in a private chat.", `${KEPT} ${why}`, NEW],
   many: () => ["AMC has no room for another chat.",
-    `${KEPT} Take a chat that you do not need out of the list. Then try again.`, AGAIN],
+    `${KEPT} Close a chat for good that you do not need. Then try again.`, AGAIN],
   long: () => ["That is too much for one message.", `${KEPT} Make them shorter, or send a part of them.`, CHANGE],
   four: () => ["Four chats are being answered right now.", `${KEPT} They can go when one of the four is done.`, AGAIN],
   restarted: ({ closed }) => ["AMC stopped before the answer was complete.", `${KEPT} ${closed
@@ -142,6 +143,7 @@ export function kindOf(error, ai) {
   if (error.status === 401) return "out";
   if (NO_LIST.includes(error.code) && !onThisComputer(ai)) return "nameless";
   if (NO_COPY.test(error.code)) return "nocopy";
+  if (error.code?.startsWith("NATIVE_PRIVATE_")) return "private";
   return KINDS[error.code] ?? (error.status === 403 ? "reader" : error.status >= 500 ? "amc" : "unknown");
 }
 
@@ -173,5 +175,5 @@ export function failCard(fail) {
     <div class="actions">${btn("Ask " + next.name + " instead" + (next.online ? ", online" : ""), { act: "ask-next", go: true })}
       ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p></div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}</div></div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}</div></div></div>`;
 }

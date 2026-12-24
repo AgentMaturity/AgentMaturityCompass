@@ -438,6 +438,17 @@ describe("buildConfidenceHistograms", () => {
     expect(factsHist!.avgConfidence).toBeCloseTo(0.5, 1);
   });
 
+  test("counts a claim as below the threshold exactly when its assessment does, whichever minimum is larger", () => {
+    const events = ["a", "b", "c", "d", "e"].map(id => makeEvidenceEvent({ id, session_id: id }));
+    const claim = makeClaim({ questionId: "AMC-1.1", confidence: 0.6, lifecycleState: "PROMOTED", evidenceRefs: events.map(event => event.id) });
+    for (const [globalMinConfidence, threshold, below] of [[0.3, 0.5, 0], [0.8, 0.8, 1]] as const) {
+      const assessment = assessClaimConfidence(claim, events, { globalMinConfidence });
+      expect(assessment).toMatchObject({ outcome: "measured", adjustedConfidence: 0.6, threshold, passesThreshold: below === 0 });
+      expect(buildConfidenceHistograms([assessment], 10, { globalMinConfidence })[0])
+        .toMatchObject({ domain: "EXECUTION", totalClaims: 1, belowThresholdCount: below });
+    }
+  });
+
   test("returns empty for no assessments", () => {
     const histograms = buildConfidenceHistograms([]);
     expect(histograms.length).toBe(0);

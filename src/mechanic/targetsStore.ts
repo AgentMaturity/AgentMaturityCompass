@@ -8,6 +8,8 @@ import { captureOrgPairs, orgPairBytes, publishOrgPairs, prepareOrgPairsAsync, t
 import { canonicalize } from "../utils/json.js";
 import { captureMechanicPair, requireMechanicPair, verifyMechanicPair } from "./mechanicPairs.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
+import { readWholeFile } from "../utils/readWholeFile.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { mechanicTargetsSchema, type MechanicScope, type MechanicTargets } from "./targetSchema.js";
 
 export function mechanicRoot(workspace: string): string {
@@ -185,13 +187,25 @@ export async function prepareInitialMechanicTargets(params: Parameters<typeof in
   }, previous);
   return { bytes: Buffer.from(prepared.bytes), assertCurrent: prepared.assertCurrent, publish() { return { ...prepared.publish(), targets }; } };
 }
-export async function initMechanicTargetsAsync(params: Parameters<typeof initMechanicTargets>[0]) { return (await prepareInitialMechanicTargets(params)).publish(); }
+export async function initMechanicTargetsAsync(params: Parameters<typeof initMechanicTargets>[0]) {
+  assertTargetsStart(params.workspace);
+  return (await prepareInitialMechanicTargets(params)).publish();
+}
+/** AMC starts the levels from the last run, or from 3 before there is one. Any other level in the file was set by someone. */
+export function assertTargetsStart(workspace: string): void {
+  const path = mechanicTargetsPath(workspace), there = readWholeFile(workspace, path, mechanicTargetsSchema)?.mechanicTargets;
+  if (there === undefined) return;
+  const { scope, createdTs, updatedTs } = there, own = [measuredTargetMapping(workspace, scope), null].flatMap((measured) => (["DESIRED", "EXCELLENCE"] as const)
+    .map((mode) => YAML.stringify({ mechanicTargets: { ...defaultTargets(scope, mode, measured).mechanicTargets, createdTs, updatedTs } })));
+  assertStartingFile(workspace, path, "", undefined, own);
+}
 
 export function initMechanicTargets(params: {
   workspace: string;
   scope: MechanicScope;
   mode: "DESIRED" | "EXCELLENCE";
 }): { path: string; sigPath: string; targets: MechanicTargets } {
+  assertTargetsStart(params.workspace);
   const measured = measuredTargetMapping(params.workspace, params.scope);
   const targets = defaultTargets(params.scope, params.mode, measured);
   const saved = saveMechanicTargets({

@@ -47,6 +47,7 @@ import { verifyAuditMapActiveSignature } from "../audit/auditMapStore.js";
 import { auditBindersExportsDir, verifyAuditPolicySignature } from "../audit/auditPolicyStore.js";
 import { assertPlainRequestPath, containedPath, isWithin } from "../utils/pathSafety.js";
 import { answerJson } from "../utils/answerJson.js";
+import { requestUrl } from "../utils/controlHttpResponses.js";
 import { auditSchedulerTick } from "../audit/auditScheduler.js";
 import { emitAuditSse } from "../audit/auditSse.js";
 import {
@@ -61,12 +62,12 @@ import {
   valueReportForApi,
   valueSchedulerRunNowForApi,
   valueSchedulerSetEnabledForApiAsync as valueSchedulerSetEnabledForApi,
-  valueSchedulerStatusForApi,
-  valueSnapshotStoredForApi,
-  verifyValueWebhookToken, assertValueWebhookTokenCurrent
+  valueSchedulerStatusForApi, valueSnapshotStoredForApi,
+  valueWebhookProblem, verifyValueWebhookToken, assertValueWebhookTokenCurrent
 } from "../value/valueApi.js";
 import { loadValuePolicyReadOnly as loadValuePolicy, verifyValuePolicySignature } from "../value/valueStore.js";
 import { valueSchedulerTick } from "../value/valueScheduler.js";
+import { StartingFileKeptError } from "../utils/readWholeFile.js";
 import { timeCheckpointTick } from "../time/checkpoint.js";
 import { endNightTests, nightTestsTick } from "../loop/nightRun.js";
 import { emitValueSse } from "../value/valueSse.js";
@@ -1295,15 +1296,15 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       return;
     }
 
-    inFlightRequests += 1;
-
-
     const requestStartedAt = Date.now();
     let metricRoute = "/unknown";
     const metricMethod = (req.method ?? "GET").toUpperCase();
     res.once("finish", () => {
       recordHttpRequestMetric(metricRoute, metricMethod, res.statusCode || 0, Date.now() - requestStartedAt);
     });
+    const url = requestUrl(req, res);
+    if (!url) return;
+    inFlightRequests += 1;
     try {
       // Follow-up 11: a workspace API the host router started answers the router only.
       if (options.sessionAuthority) bindSessionAuthority(req, options.sessionAuthority);
@@ -1325,7 +1326,6 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         return;
       }
 
-      const url = new URL(req.url ?? "/", `http://${options.host}:${options.port}`);
       const pathname = url.pathname;
       const method = (req.method ?? "GET").toUpperCase();
       applySecurityHeaders(res, { trustedHttps: requestUsesHttps(req, trustForwarded), noStore: !isConsoleStaticAsset(pathname) }); // LIVE-RUNTIME-07
@@ -1865,13 +1865,13 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         const sessionAuth = authenticate(req, options.workspace, options.token);
         const canIngestAsOperator =
           sessionAuth && (sessionAuth.isAdmin || hasAnyRole([...sessionAuth.roles], ["OWNER", "OPERATOR"]));
-        const webhookToken = req.headers["x-amc-webhook-token"];
-        const providedToken = Array.isArray(webhookToken) ? webhookToken[0] : webhookToken;
+        const webhookToken = req.headers["x-amc-webhook-token"], providedToken = Array.isArray(webhookToken) ? webhookToken[0] : webhookToken;
         const tokenValid = verifyValueWebhookToken(options.workspace, typeof providedToken === "string" ? providedToken : null);
         if (!canIngestAsOperator && !tokenValid) {
           json(res, 401, { error: "value ingest requires OWNER/OPERATOR session or vault-backed webhook token" });
           return;
         }
+        const problem = valueWebhookProblem(parsed); if (problem !== null) { json(res, 400, { error: problem, code: "BAD_INPUT" }); return; }
         // Choose the original session or token basis once; a revoked session never falls back to the token after Sign.
         const expected = sessionAuth ? { isAdmin: sessionAuth.isAdmin, userId: sessionAuth.userId, agentId: sessionAuth.agentId } : null;
         const originalToken = typeof providedToken === "string" ? providedToken : "";
@@ -4514,7 +4514,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
             scopeId: typeof parsed.scopeId === "string" ? parsed.scopeId : "workspace",
             type: parsed.type as "code-agent" | "support-agent" | "ops-agent" | "research-agent" | "sales-agent" | "other",
             deployment: typeof parsed.deployment === "string" ? (parsed.deployment as "single" | "host" | "k8s" | "compose") : undefined
-          }, { beforePublish: () => { signingAuthority(["OWNER", "OPERATOR"])(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } } }).catch(error => { if (res.headersSent) return null; throw error; }); if (out === null) return;
+          }, { beforePublish: () => { signingAuthority(["OWNER", "OPERATOR"])(); if (requiresReadOnlyMode(options.workspace)) { if (!res.headersSent) json(res, 403, { error: "users signature invalid; write operations blocked" }); throw new Error("users signature invalid; write operations blocked"); } } }).catch(error => { if (error instanceof StartingFileKeptError) json(res, 409, { error: error.message }); if (res.headersSent) return null; throw error; }); if (out === null) return;
           emitValueSse({
             hub: orgSse,
             type: "VALUE_UPDATED"
@@ -8432,7 +8432,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
 
       json(res, 404, { error: "not found" });
     } catch (error) {
-      if (res.headersSent) return;
+      if (res.headersSent) { if (!res.writableEnded) { console.error("[studio] %s %s ended early:", req.method, (req.url ?? "").split("?")[0], error); res.destroy(); } return; }
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes("PAYLOAD_TOO_LARGE")) {
         json(res, 413, { error: "payload too large" });
@@ -8446,7 +8446,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       if (intentRefusal instanceof StudioToolhubIntentAuthorityError) { json(res, intentRefusal.status, { error: intentRefusal.message }); return; }
       if (respondUsersMutationError(req, error, (status, body) => json(res, status, body))) return;
       if (error instanceof TransformPublicationError) { if (!res.headersSent) json(res, 409, { error: error.message, code: error.code, publishedPaths: error.publishedPaths, attemptedPhase: error.attemptedPhase, knownTransparencyHash: error.knownTransparencyHash }); return; }
-      const refusal = studioInputError(new URL(req.url ?? "/", "http://studio").pathname, error) ?? studioSetupError(error);
+      const refusal = studioInputError(url.pathname, error) ?? studioSetupError(error);
       if (refusal) { json(res, refusal.status, refusal.body); return; }
       console.error("[studio] %s %s failed:", req.method, (req.url ?? "").split("?")[0], error); json(res, 500, { error: "internal server error" });
     } finally {

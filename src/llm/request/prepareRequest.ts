@@ -133,6 +133,8 @@ export function prepareRequest(session: SessionService, spec: PrepareRequestSpec
     events,
     historyRule,
     model: spec.model,
+    providerId: spec.providerId,
+    encoderId: encoder.id,
     params: spec.params,
     systemPromptEventId: spec.systemPromptEventId,
     toolSchemaEventId: toolSchema?.eventId ?? null,

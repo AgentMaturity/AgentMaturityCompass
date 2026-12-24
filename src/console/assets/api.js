@@ -483,7 +483,7 @@ export async function apiNativeRequest(path, options = {}) {
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
   const details = /^\/api\/v1\/agents\/[a-z0-9_-]+\/(?:details|tests-plan|score-limits)$/.test(path);
-  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|program-chats|a4|about-you|settings|skills|bring|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|skills|bring|program-passes|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};
@@ -520,6 +520,7 @@ export async function keepChoices(values) {
   try {
     const view = await apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: { ...(settings === null && before), ...values } } });
     state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && one.from !== "default").map(one => [one.id, one.value])) };
+    adoptChoices(state.me.settings); // no copy of what only the account keeps, such as the person's own questions
     return view;
   } catch (error) {
     adoptChoices(before);

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import chalk from "chalk";
 import { resolve } from "node:path";
 import { approvalRequestBindingDigest } from "../approvals/approvalChainStore.js";
 import { getApprovalInboxItem, type ApprovalInboxItem } from "../approvals/approvalInbox.js";
@@ -9,7 +10,9 @@ import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngi
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { readNativeApprovalActor } from "./nativeApprovalIdentity.js";
 import { callMatchesRequest, describeReportedCall, parseReportedCall, type ReportedCall } from "./nativeApprovalPreview.js";
+import { CHANGES, colourChange } from "./nativeChatSteps.js";
 import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
+import { ownSentence } from "../utils/terminalMarkdown.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 
 export interface NativeApprovalPromptOptions {
@@ -20,6 +23,8 @@ export interface NativeApprovalPromptOptions {
   readonly question: (prompt: string, signal?: AbortSignal) => Promise<string | null>;
   /** An approval's y or n typed after the prompt, then Enter; null for anything else (Esc, Ctrl-C, a paste, a closed terminal). Falls back to `question`. */
   readonly answer?: (prompt: string, signal: AbortSignal) => Promise<string | null>;
+  /** Comes back when the person does not type anything else, so that the request and its question stand together. */
+  readonly ready?: (signal: AbortSignal) => Promise<void>;
   /** Opens the vault in this process before a terminal decision is signed, when chat holds its passphrase. */
   readonly unlockVault?: () => void;
   readonly log: (line: string) => void; readonly error: (line: string) => void;
@@ -56,21 +61,21 @@ type CallView = ReturnType<typeof describeReportedCall>;
 /** HP-04: the check's title, only when the run marked this request as raised by its own validation path. */
 const harnessCheckTitleOf = (event: Raised, what: CallView | null): string | null =>
   what !== null && typeof event.harnessCheck === "string" && event.harnessCheck.length > 0 ? event.harnessCheck.slice(0, 160) : null;
-/** The request in a few plain lines: what the call would do (or why it cannot be shown), and what the approval needs. */
+/** The request in a few plain lines: what the call would do (or why it cannot be shown), and what the approval needs. Lines of the call stay as they are. */
 function describeAsk(workspace: string, item: ApprovalInboxItem, call: ReportedCall | null, what: CallView | null, check: string | null = null, helper?: unknown): string[] {
   const request = item.request, who = typeof helper === "string" ? `The helper "${oneLineText(helper, 80)}"` : "The agent";
   const needs = request.requiredApprovals <= 1 ? "one approval" : `${request.requiredApprovals} approvals`;
   const server = request.toolName === "mcp_sampling" && what !== null && call?.rawArguments === undefined ? call?.arguments?.server : undefined;
   const requester = typeof server === "string" ? `MCP server "${oneLineText(server, 32)}"` : "An MCP server";
   return [
-    request.toolName === "mcp_sampling" ? `${requester} asks AMC to send ${what === null ? "its text" : "the text below"} to the model and return the answer to that server.`
+    ownSentence(chalk.bold(request.toolName === "mcp_sampling" ? `${requester} asks AMC to send ${what === null ? "its text" : "the text below"} to the model and return the answer to that server.`
       : check !== null ? `AMC wants to run its configured check "${escapeTerminalControls(check)}" (set by a person, not by the agent), because the agent changed files:`
-      : what === null ? `${who} wants to use the tool "${request.toolName}".` : `${who} wants to: ${what.title}`,
+      : what === null ? `${who} wants to use the tool "${request.toolName}".` : `${who} wants to: ${what.title}`)),
     ...(what === null
-      ? [call === null ? "  AMC cannot show this call here: the run did not send its arguments." : "  AMC cannot show this call here: the arguments sent do not match the signed request."]
-      : [...what.lines.map(line => `  ${line}`), ...(what.complete ? [] : ["  Part of this call is not shown here, so it cannot be allowed from this terminal alone."])]),
-    `Needs ${needs} from ${request.rolesAllowed.map(role => ROLE_WORDS[role] ?? role.toLowerCase()).join(" or ")}${request.requireDistinctUsers ? ", each a different person who did not start this chat" : ""}. ` +
-      `Kind: ${request.actionClass}, risk ${request.riskTier}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`
+      ? [ownSentence(call === null ? "  AMC cannot show this call here: the run did not send its arguments." : "  AMC cannot show this call here: the arguments sent do not match the signed request.")]
+      : [...what.lines.map(line => `  ${CHANGES.has(request.toolName) ? colourChange(line) : line}`), ...(what.complete ? [] : [ownSentence("  Part of this call is not shown here, so it cannot be allowed from this terminal alone.")])]),
+    ownSentence(`Needs ${needs} from ${request.rolesAllowed.map(role => ROLE_WORDS[role] ?? role.toLowerCase()).join(" or ")}${request.requireDistinctUsers ? ", each a different person who did not start this chat" : ""}. ` +
+      `Kind: ${request.actionClass}, risk ${request.riskTier}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`)
   ];
 }
 function loadPending(workspace: string, event: Raised): ApprovalInboxItem {
@@ -87,6 +92,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
   let decisionChild: ChildProcess | null = null, decisionDone: Promise<void> | null = null;
   let pending = 0, queue = Promise.resolve(), closing: Promise<void> | null = null;
   const seen = new Set<string>();
+  const say = (text: string): void => options.log(ownSentence(text)), warn = (text: string): void => options.error(ownSentence(text));
   const queuedRequests = new Map<string, Raised>();
   const cancelTurn = () => {
     if (cancelled) return;
@@ -145,12 +151,12 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
   };
   /** y then Enter at this terminal allows this one call, n refuses it, anything else stops the turn. Signed in this process. */
   const decideHere = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal): Promise<void> => {
-    const prompt = "Allow this once? Type y (yes) or n (no), then Enter; anything else stops this turn: ";
+    const prompt = "Allow this once? y (yes) or n (no), then Enter. Anything else stops the AI: ";
     const answer = options.answer === undefined ? await ask(prompt, signal) : closed || cancelled || signal.aborted ? null : await options.answer(prompt, signal).catch(() => null);
     if (closed || cancelled || channelLost) return;
     const word = (answer ?? "").trim().toLowerCase();
     const decision = word === "y" || word === "yes" ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
-    if (decision === null || signal.aborted) { options.log("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
+    if (decision === null || signal.aborted) { say("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
     const current = loadPending(workspace, event);
     if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision recorded");
     options.unlockVault?.();
@@ -159,44 +165,50 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       decision, mode: item.request.effectiveMode, reviewerAuthentication: "terminal", username: account, userId: account, userRoles: ["OWNER"],
       expectedRequestDigestSha256: approvalRequestBindingDigest(item.request),
       reason: `${decision === "APPROVED" ? "Allowed" : "Refused"} by typing at the interactive chat terminal of OS account ${account}; nobody signed in.` });
-    options.log(decision === "APPROVED"
+    say(decision === "APPROVED"
       ? `Allowed once. Recorded as approved at this terminal by ${account} (no sign-in); it covers only this call. ${approvalOutcomeFields(workspace, item.request.agentId, item.request.approvalRequestId).sentence ?? ""}`
       : "Refused. Recorded at this terminal; the agent is told no and the turn goes on.");
   };
   const handle = async (event: Raised): Promise<void> => {
     if (closed || cancelled || channelLost) return;
-    const item = loadPending(workspace, event);
-    if (item.status !== "PENDING") { options.log(`Approval ${event.approvalRequestId} is already ${item.status}; no decision requested.`); return; }
+    let item = loadPending(workspace, event);
+    if (item.status !== "PENDING") { say(`Approval ${event.approvalRequestId} is already ${item.status}; no decision requested.`); return; }
     const controller = new AbortController(); promptAbort = controller;
     const expiry = setTimeout(() => controller.abort(), Math.max(0, Math.min(2_147_483_647, item.request.expiresTs - Date.now())));
     try {
+      if (options.ready !== undefined) {
+        await options.ready(controller.signal);
+        if (closed || cancelled || channelLost) return;
+        item = loadPending(workspace, event);
+        if (item.status !== "PENDING") { say(`Approval ${event.approvalRequestId} is already ${item.status}; no decision requested.`); return; }
+      }
       const request = item.request;
       const call = event.call === undefined ? null : parseReportedCall(event.call);
       const what = call !== null && callMatchesRequest(workspace, request, call) ? describeReportedCall(workspace, call) : null;
       const shown = what !== null && what.complete;
       options.log(describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what), event.helper).join("\n"));
-      if (request.toolName === "mcp_sampling" && !shown) { options.error("The sampling text could not be shown in full. Sampling was refused."); cancelTurn(); return; }
+      if (request.toolName === "mcp_sampling" && !shown) { warn("The sampling text could not be shown in full. Sampling was refused."); cancelTurn(); return; }
       if (terminalMayDecide(workspace, item, shown)) { await decideHere(event, item, controller.signal); return; }
-      options.log(shown
+      say(shown
         ? "This approval needs a signed-in reviewer: type approve, deny or cancel, then give a sign-in file from `amc approvals login`."
         : "Only a signed-in reviewer can allow a call this terminal cannot show in full: type approve (then give a sign-in file from `amc approvals login`), deny, or cancel.");
       const choice = await ask("Approval: approve, deny, or cancel this turn (no default): ", controller.signal);
       if (closed || cancelled || channelLost) return;
       if (choice === null || choice.trim().toLowerCase() === "cancel") { cancelTurn(); return; }
       const decision = choice.trim().toLowerCase();
-      if (decision !== "approve" && decision !== "deny") { options.error("No explicit approve/deny decision received; cancelling this turn."); cancelTurn(); return; }
+      if (decision !== "approve" && decision !== "deny") { warn("No explicit approve/deny decision received; cancelling this turn."); cancelTurn(); return; }
       if (tokenFile === null) {
         const path = await ask("Path to an existing private tracked workspace session token file (not the token; blank cancels): ", controller.signal);
         if (closed || cancelled || channelLost) return;
-        if (!path?.trim()) { options.error("An authenticated reviewer session is required. Configure workspace login before approving; no identity was invented."); cancelTurn(); return; }
+        if (!path?.trim()) { warn("An authenticated reviewer session is required. Configure workspace login before approving; no identity was invented."); cancelTurn(); return; }
         tokenFile = resolve(workspace, path.trim());
       }
       const actor = readNativeApprovalActor(workspace, tokenFile);
       if (!actor.roles.some(role => request.rolesAllowed.includes(role))) throw new Error("Your authenticated roles are not allowed to decide this request");
-      options.log(`Reviewer ${JSON.stringify(actor.username)}; authenticated roles ${actor.roles.join(", ")}. Required distinct-user quorum remains in force.`);
+      say(`Reviewer ${JSON.stringify(actor.username)}; authenticated roles ${actor.roles.join(", ")}. Required distinct-user quorum remains in force.`);
       const reason = await ask(`Reason to ${decision} this exact request (required, up to 1000 characters): `, controller.signal);
       if (closed || cancelled || channelLost) return;
-      if (reason === null || !reason.trim() || reason.trim().length > 1000) { options.error("No valid decision reason received; cancelling this turn."); cancelTurn(); return; }
+      if (reason === null || !reason.trim() || reason.trim().length > 1000) { warn("No valid decision reason received; cancelling this turn."); cancelTurn(); return; }
       if (closed || cancelled || controller.signal.aborted) { cancelTurn(); return; }
       const current = loadPending(workspace, event);
       if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision sent");
@@ -213,11 +225,11 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         // The CLI binds a decision to the engine's binding digest (initiator left out), so either digest names this request.
         && (row.requestDigestSha256 === item.requestDigestSha256 || row.requestDigestSha256 === approvalRequestBindingDigest(item.request)));
       if (!completed || !signed) {
-        options.error(signed ? "The decision is recorded, but its command did not complete cleanly. No retry was sent; inspect approval delivery." : "No matching signed decision was confirmed. No approval or successful execution is claimed.");
+        warn(signed ? "The decision is recorded, but its command did not complete cleanly. No retry was sent; inspect approval delivery." : "No matching signed decision was confirmed. No approval or successful execution is claimed.");
         cancelTurn(); return;
       }
-      options.log(`Signed ${decision} decision ${signed.approvalDecisionId}; request status ${after.status}, quorum ${after.quorum.received}/${after.quorum.required}.`);
-      if (after.status === "PENDING") options.log("More approval is required. Another eligible reviewer can use the existing approvals CLI; this terminal does not manufacture additional identities. Ctrl-C cancels the turn.");
+      say(`Signed ${decision} decision ${signed.approvalDecisionId}; request status ${after.status}, quorum ${after.quorum.received}/${after.quorum.required}.`);
+      if (after.status === "PENDING") say("More approval is required. Another eligible reviewer can use the existing approvals CLI; this terminal does not manufacture additional identities. Ctrl-C cancels the turn.");
     } finally {
       clearTimeout(expiry); controller.abort(); if (promptAbort === controller) promptAbort = null;
     }
@@ -226,15 +238,15 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     if (closed || cancelled || channelLost) return;
     if (!raised(value, options.agentId ?? "default")) {
       if (value !== null && typeof value === "object" && (value as { type?: unknown }).type === "amc/native-approval-raised") {
-        options.error("Native approval IPC had an invalid request identity; cancelling the turn."); cancelTurn();
+        warn("Native approval IPC had an invalid request identity; cancelling the turn."); cancelTurn();
       }
       return;
     }
     if (seen.has(value.approvalRequestId)) return;
-    if (seen.size >= 128 || pending >= 8) { options.error("Native approval prompt queue exceeded its bound; cancelling the turn."); cancelTurn(); return; }
+    if (seen.size >= 128 || pending >= 8) { warn("Native approval prompt queue exceeded its bound; cancelling the turn."); cancelTurn(); return; }
     seen.add(value.approvalRequestId); queuedRequests.set(value.approvalRequestId, value); pending++;
     queue = queue.then(() => handle(value)).catch(error => {
-      if (!closed) { options.error(`Native approval review refused: ${JSON.stringify(error instanceof Error ? error.message.slice(0, 600) : "request or identity unavailable")}. No decision was invented.`); cancelTurn(); }
+      if (!closed) { warn(`Native approval review refused: ${JSON.stringify(error instanceof Error ? error.message.slice(0, 600) : "request or identity unavailable")}. No decision was invented.`); cancelTurn(); }
     }).finally(() => { pending--; });
   };
   const onClose = () => { void close(); };
@@ -250,7 +262,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       catch { unfinished = true; }
     }
     if (unfinished) {
-      options.error("Native approval IPC closed with an undecided or unverified request; cancelling the turn.");
+      warn("Native approval IPC closed with an undecided or unverified request; cancelling the turn.");
       promptAbort?.abort(); cancelTurn();
     } else if (decisionChild === null) promptAbort?.abort();
     // Do not kill a completed decision's delivery child merely because its

@@ -26,7 +26,7 @@ import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import type { ActionClass } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { finalAssistantText } from "./evaluatorChecks.js";
-import { runJudgeSession } from "./judgeGrader.js";
+import { MAX_JUDGED_CHARS, runJudgeSession } from "./judgeGrader.js";
 import { parseReviewReply, REVIEW_PROMPT_SHA256, reviewSystemPrompt, reviewUserPrompt, reviewVerdict, storedFinding, type ReviewFinding, type ReviewReply,
   type ReviewVerdict } from "./reviewFindings.js";
 
@@ -114,6 +114,8 @@ export interface CrossVendorReviewResult {
   readonly authorRoutes: readonly ReviewRoute[];
   readonly reviewerRoute: ReviewRoute | null;
   readonly reviewerSessionId: string | null;
+  /** How much of the text the reviewer read; absent when it was refused. */
+  readonly characters?: { readonly read: number; readonly total: number };
 }
 
 function subjectText(workspace: string, subject: ReviewSubject): { text: string; authors: ReviewRoute[]; ref: Record<string, unknown> } {
@@ -181,6 +183,7 @@ async function reviewInto(log: AuditLog, input: { readonly workspace: string; re
     reviewerRoute = { providerId: `acp:${id}`, model: null, family: delegate?.vendor ?? null, source: "declared" };
   }
   // Advisory evidence only: `canApprove: false` on every row says so to anyone reading it.
+  const characters = { read: Math.min(text.length, MAX_JUDGED_CHARS), total: text.length };
   const base = { subject: ref, step: input.subject.kind, required, hostsDigest: hosts.ok ? hosts.digest : null, authorRoutes: authors, reviewerRoute,
     advisory: true, canApprove: false };
   const refuse = (reason: string, reviewerSessionId: string | null = null): CrossVendorReviewResult => {
@@ -199,7 +202,7 @@ async function reviewInto(log: AuditLog, input: { readonly workspace: string; re
     }
     const { verdict, findings, findingsDropped } = review;
     log.append({ auditType: "CROSS_VENDOR_REVIEW", ...base, reviewerRoute: actual, verdict, findings, findingsDropped, reviewerSessionId: review.sessionId });
-    return { recorded: "review", verdict, findings, findingsDropped, reason: review.detail, authorRoutes: authors, reviewerRoute: actual, reviewerSessionId: review.sessionId };
+    return { recorded: "review", verdict, findings, findingsDropped, reason: review.detail, authorRoutes: authors, reviewerRoute: actual, reviewerSessionId: review.sessionId, characters };
   }
   let review: Awaited<ReturnType<typeof acpReview>>;
   try { review = await acpReview(workspace, input.reviewer.delegateId, text, log); }
@@ -210,5 +213,5 @@ async function reviewInto(log: AuditLog, input: { readonly workspace: string; re
   return { recorded: "review", verdict, findings, findingsDropped,
     reason: review.stopReason !== "end_turn" ? `the delegate stopped (${review.stopReason}) before it gave a verdict`
       : review.verdict === "no-verdict" ? "the delegate's reply had no verdict line with this review's code" : `the delegate's reply said ${review.verdict}`,
-    authorRoutes: authors, reviewerRoute, reviewerSessionId: null };
+    authorRoutes: authors, reviewerRoute, reviewerSessionId: null, characters };
 }

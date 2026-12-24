@@ -86,7 +86,7 @@ function slackWebhookPayload(body: IntegrationDispatchPayload, channel?: string)
         type: "header",
         text: {
           type: "plain_text",
-          text: `AMC Incident: ${body.eventName}`
+          text: body.eventName === "ANSWER_READY" ? "A question to an AI has ended" : `AMC Incident: ${body.eventName}`
         }
       },
       {

@@ -31,6 +31,10 @@ static NSInteger AMCTicks(NSString *step) {
 
 // Keep the detailed diagnostics in the launcher log. Only offer actions that can help here.
 static NSArray<NSString *> *AMCProblem(NSString *message) {
+  // A folder that a person chose. Its name can hold every word below, so these come first.
+  if ([message hasPrefix:@"The app does not have the passphrase of this folder"]) return @[message, @"Retry"];
+  if ([message hasPrefix:@"This folder "] || [message hasPrefix:@"AMC needs a folder of its own"] ||
+      [message hasPrefix:@"AMC cannot write to this folder"]) return @[message, @"Open My Workspace"];
   if ([message hasPrefix:@"AMC needs Node.js"] || [message hasPrefix:@"AMC needs npm"])
     return @[[[message componentsSeparatedByString:@","] firstObject], @"Get Node.js"];
   if ([message containsString:@"incomplete"] || [message containsString:@"intact copy"] ||

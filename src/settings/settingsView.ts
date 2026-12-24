@@ -27,7 +27,7 @@ export const NOBODY = "Without an account AMC keeps no settings here. This brows
 
 export function settingsView(person: string | null, options: PersonalFileOptions = {}): SettingsView {
   const mine = settingsOf(person, options);
-  const settings = SETTING_IDS.map(id => {
+  const settings = SETTING_IDS.filter(id => !settingAt(id).once).map(id => {
     const setting = settingAt(id);
     return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect] };
   });
@@ -39,7 +39,7 @@ export function settingsView(person: string | null, options: PersonalFileOptions
 export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[] } {
   // Where no chat ever has a folder, a switch for helpers would only stand in the way.
   const never = person === null || ai.tools === "web" || isPersonOnlyProvider(ai.provider);
-  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !never || settingAt(id).group !== "helpers").map(choice => {
+  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once && (!never || settingAt(id).group !== "helpers")).map(choice => {
     const setting = settingAt(choice.id);
     return { ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] };
   }) };

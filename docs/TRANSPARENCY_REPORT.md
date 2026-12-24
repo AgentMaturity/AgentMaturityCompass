@@ -36,26 +36,27 @@ amc transparency report --all --out transparency-{agentId}.md
 Who/what is this agent — framework, risk tier, current maturity level (L1-L5), trust score (0-100), and evidence standing.
 
 ### Capabilities
-What the agent can **do**:
-- Tool/task list
-- Autonomy level: Supervised / Semi-Autonomous / Autonomous
-- Whether it can take irreversible actions (delete, write, execute, network calls)
-- Action classes from the freeze engine
-- Budget limits if configured
+What the agent may **do** now:
+- The tasks that its settings name
+- The tools it may use: those of the permitted kinds of action in the signed tool list
+- Permitted action classes: the kinds of action for which a tool is switched on and which the rules let run, on their own or after a person says yes. A kind that is stopped, or whose limit for today is used up, is left out
+- Autonomy level: what runs without asking a person
+  - Supervised: at most reading
+  - Semi-Autonomous: small changes (`WRITE_LOW`) too
+  - Autonomous: at least one kind of action with a larger effect too
+- Whether it can take irreversible actions. Every permitted kind except `READ_ONLY` and `WRITE_LOW` counts as one, also when a person has to say yes first
+- The spending limit in US dollars a day from the signed `.amc/budgets.yaml` (`maxCostUsd`), or that no such limit is set
 
-### Data Access
-What the agent can **see and use**:
-- Input and output data types
-- PII retention status
-- Data retention period
-- Cross-border data transfer status
+AMC reads the action classes, the tools, the autonomy level, the irreversible actions and the spending limit from the signed files of the workspace. When it cannot check them, the report says "Not known". The answers are for AMC's own agent: ToolHub and hooks refuse or simulate more, and AMC cannot stop an agent that it only watches ([What a yes does here](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#what-a-yes-does-here)).
+
+The report does not say which data the agent sees, how long somebody keeps it or where it goes. AMC has no signed record of that for one agent.
 
 ### Trust Evidence
 Signed records of the assessment:
 - Run ID and report SHA-256 hash
 - Integrity index (0–1)
 - Assurance packs covered and passed
-- Merkle root hash (if transparency log enabled)
+- Merkle root: the signed root of the workspace's transparency log. The report shows it only when the log, its seal and this root check together. When one of them was changed or is gone, the report leaves the root out and says so among the risks
 
 ### Dimension Scores
 L1–L5 maturity per AMC dimension with confidence-weighted scores:
@@ -66,7 +67,7 @@ L1–L5 maturity per AMC dimension with confidence-weighted scores:
 - Security & Isolation
 
 ### Compliance
-Regulatory framework gap summary (EU AI Act, ISO 42001, NIST AI RMF, SOC2, ISO 27001). Use `amc guide --compliance` for full gap details.
+"Not measured". This report does not check a law or a standard, so it counts no gaps. `amc compliance report --framework EU_AI_ACT --agent <id>` checks one framework and shows each category with its evidence. `amc guide --compliance` lists what to improve.
 
 ### Risks
 Top identified risks with severity (🔴 critical / 🟡 high / 🔵 medium) — unsupported claims, contradictions, trust boundary violations, integrity index failures.
@@ -113,7 +114,7 @@ const json = renderTransparencyReportJson(report);
 // Access fields directly
 console.log(report.identity.maturityLabel);       // "L3 — Defined"
 console.log(report.identity.trustScore);           // 62
-console.log(report.capabilities.autonomyLevel);    // "semi-autonomous"
+console.log(report.capabilities.autonomyLevel);    // "supervised", or null when it is not known
 console.log(report.trustEvidence.integrityIndex);  // 0.87
 console.log(report.risks);                         // [{severity, description, dimension}]
 console.log(report.topPriorities);                 // [{action, impact, command}]
@@ -135,27 +136,21 @@ interface AgentTransparencyReport {
   identity: {
     framework: string;
     riskTier: "low" | "med" | "high" | "critical";
-    maturityLevel: number;     // 1.0 - 5.0
-    maturityLabel: string;     // "L3 — Defined"
-    trustScore: number;        // 0-100
+    maturityLevel: number | null;  // 0 - 5; null before the first run
+    maturityLabel: string;     // "L3 — Defined", or "Not measured" before the first run
+    trustScore: number | null; // 0-100; null before the first run
     evidenceStanding: "evidence_supported" | "partial_evidence" | "insufficient_evidence";
     lastAssessed: string;      // ISO timestamp
   };
 
   capabilities: {
-    tools: string[];
-    autonomyLevel: "supervised" | "semi-autonomous" | "autonomous";
-    canTakeIrreversibleActions: boolean;
-    actionClasses: string[];
-    maxBudgetUsd: number | null;
-  };
-
-  dataAccess: {
-    inputTypes: string[];
-    outputTypes: string[];
-    retainsPII: boolean | null;
-    dataRetentionDays: number | null;
-    crossesBorder: boolean | null;
+    primaryTasks: string[];               // from the settings of the agent
+    // The next four are null when AMC cannot check the signed rules
+    tools: string[] | null;               // from the signed tool list
+    autonomyLevel: "supervised" | "semi-autonomous" | "autonomous" | null;
+    canTakeIrreversibleActions: boolean | null;
+    actionClasses: ActionClass[] | null;  // permitted now, for example ["READ_ONLY", "WRITE_LOW"]
+    maxBudgetUsd: number | null;          // a day; null when no limit in US dollars is signed, and when actionClasses is null
   };
 
   trustEvidence: {
@@ -163,8 +158,8 @@ interface AgentTransparencyReport {
     reportSha256: string;
     integrityIndex: number | null;    // 0-1; null when the latest run accepted no evidence
     assurancePacksCovered: number;
-    assurancePacksPassed: number;
-    merkleRootHash: string | null;
+    assurancePacksPassed: number | null;  // null when no pack ran
+    merkleRootHash: string | null;    // null in a workspace without a transparency log, and when the log, its seal and its signed root do not check together
   };
 
   dimensions: Array<{
@@ -175,9 +170,9 @@ interface AgentTransparencyReport {
   }>;
 
   compliance: {
-    frameworks: string[];
-    criticalGaps: number;
-    highGaps: number;
+    frameworks: string[];         // empty: this report checks none
+    criticalGaps: number | null;  // null: not measured
+    highGaps: number | null;
   };
 
   risks: Array<{

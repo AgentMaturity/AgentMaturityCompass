@@ -6,13 +6,16 @@ import inquirer from "inquirer";
 import YAML from "yaml";
 import { z } from "zod";
 import { captureRawConfigPair, captureRawConfigPairForAsync, verifyRawConfigSignature, type ConfigSignaturePairOptions } from "../config/configSignaturePair.js";
-import { assertOrgPairsCurrent, captureOrgFiles, captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
+import { assertOrgPairsCurrent, captureOrgFiles, captureOrgPairs, orgPairBytes, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { createSignedTargetProfile, defaultTargetMapping, saveTargetProfile } from "../targets/targetProfile.js";
 import type { RiskTier, TrustTier } from "../types.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { assertStartingFile } from "../utils/startingFile.js";
+import { readWholeFile } from "../utils/readWholeFile.js";
+import { changeSettings, openSettings, settingsText } from "../utils/yamlSettings.js";
 import { getProviderTemplateById, providerTemplateChoices } from "../providers/providerTemplates.js";
 import {
   agentRoot,
@@ -51,7 +54,7 @@ const fleetSchema = z.object({
 
 export type FleetConfig = z.infer<typeof fleetSchema>;
 
-const fleetEnvironmentSchema = z.enum(["development", "staging", "production"]);
+export const fleetEnvironmentSchema = z.enum(["development", "staging", "production"]);
 export type FleetEnvironment = z.infer<typeof fleetEnvironmentSchema>;
 
 export const agentConfigSchema = z.object({
@@ -88,10 +91,6 @@ const signatureSchema = z.object({
   signedTs: z.number(),
   signer: z.literal("auditor")
 });
-
-function writeSignedFile(workspace: string, filePath: string, content: string): string {
-  return captureRawConfigPair(workspace, filePath, Buffer.from(content, "utf8")).publishSync().sigPath;
-}
 
 function verifySignedFile(workspace: string, filePath: string): {
   valid: boolean;
@@ -141,6 +140,13 @@ export function defaultFleetConfig(orgName = "AMC Fleet"): FleetConfig {
   };
 }
 
+/** The fleet file as it is now. AMC writes one itself when it makes a workspace; with other words in it, it is the owner's and stays. */
+function fleetFileToReplace(workspace: string, next: string): OrgPairsSnapshot {
+  const file = fleetConfigPath(workspace), previous = captureOrgPairs([file]);
+  assertStartingFile(workspace, file, next, "amc fix-signatures", [YAML.stringify(defaultFleetConfig())]);
+  return previous;
+}
+
 export function initFleet(workspace: string, config?: Partial<FleetConfig>): {
   fleetPath: string;
   signaturePath: string;
@@ -156,9 +162,9 @@ export function initFleet(workspace: string, config?: Partial<FleetConfig>): {
       ...(config?.globalPolicies ?? {})
     }
   });
-  const fleetPath = fleetConfigPath(workspace);
-  const prepared = captureRawConfigPair(workspace, fleetPath, Buffer.from(YAML.stringify(merged)),
-    { beforePublish() { assertOwnerMode(workspace, "fleet init"); } });
+  const fleetPath = fleetConfigPath(workspace), next = YAML.stringify(merged);
+  const prepared = captureRawConfigPair(workspace, fleetPath, Buffer.from(next),
+    { previous: fleetFileToReplace(workspace, next), beforePublish() { assertOwnerMode(workspace, "fleet init"); } });
   const signed = prepared.prepareSync(); signed.assertCurrent();
   ensureDir(fleetAgentsDir(workspace));
   const signaturePath = signed.publish().sigPath;
@@ -168,9 +174,9 @@ export function initFleet(workspace: string, config?: Partial<FleetConfig>): {
 export async function initFleetAsync(workspace: string, config?: Partial<FleetConfig>): Promise<{ fleetPath: string; signaturePath: string; fleet: FleetConfig }> {
   assertOwnerMode(workspace, "fleet init");
   const base = defaultFleetConfig(), copied = structuredClone(config ?? {});
-  const fleet = fleetSchema.parse({ ...base, ...copied, globalPolicies: { ...base.globalPolicies, ...copied.globalPolicies } });
-  const prepared = await prepareFleetConfigPair(workspace, Buffer.from(YAML.stringify(fleet)),
-    { beforePublish() { assertOwnerMode(workspace, "fleet init"); } });
+  const fleet = fleetSchema.parse({ ...base, ...copied, globalPolicies: { ...base.globalPolicies, ...copied.globalPolicies } }), next = YAML.stringify(fleet);
+  const prepared = await prepareFleetConfigPair(workspace, Buffer.from(next),
+    { previous: fleetFileToReplace(workspace, next), beforePublish() { assertOwnerMode(workspace, "fleet init"); } });
   prepared.assertCurrent(); ensureDir(fleetAgentsDir(workspace));
   const result = prepared.publish();
   return { fleetPath: result.path, signaturePath: result.sigPath, fleet };
@@ -265,14 +271,24 @@ export function buildAgentConfig(params: {
   });
 }
 
+/** The settings of an agent as they go into its file. Comments, and fields that AMC does not know, stay as their owner wrote them. */
+export function agentConfigText(workspace: string, path: string, config: AgentConfig): string {
+  const before = readWholeFile(workspace, path, agentConfigSchema);
+  if (before === null) return YAML.stringify(config);
+  const document = openSettings(workspace, path, agentConfigSchema);
+  changeSettings(document, agentConfigSchema.parse(before), config);
+  return settingsText(document);
+}
+
 export function saveAgentConfig(workspace: string, config: AgentConfig): {
   configPath: string;
   sigPath: string;
 } {
   const paths = getAgentPaths(workspace, config.id);
   ensureDir(paths.rootDir);
-  const payload = YAML.stringify(config);
-  const sigPath = writeSignedFile(workspace, paths.agentConfig, payload);
+  const previous = captureOrgPairs([paths.agentConfig]);
+  const payload = Buffer.from(agentConfigText(workspace, paths.agentConfig, config), "utf8");
+  const { sigPath } = captureRawConfigPair(workspace, paths.agentConfig, payload, { previous }).publishSync();
   return {
     configPath: paths.agentConfig,
     sigPath
@@ -395,22 +411,19 @@ export function scaffoldAgent(workspace: string, config: AgentConfig): {
   };
 }
 
+const holdsAgentName = (folder: string): boolean => /[a-z0-9_]/i.test(folder);
+const agentFolders = (root: string): string[] => !pathExists(root) ? [] : readdirSync(root, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort((a, b) => a.localeCompare(b));
+
+/** Folders beside those of the agents whose name cannot be the name of an agent. No list of agents holds them. */
+export const foldersWithoutAgentName = (workspace: string): string[] => agentFolders(fleetAgentsDir(workspace)).filter((name) => !holdsAgentName(name));
+
 export function listAgents(workspace: string): Array<{
   id: string;
   hasConfig: boolean;
   configSigned: boolean;
 }> {
-  const root = fleetAgentsDir(workspace);
-  if (!pathExists(root)) {
-    return [];
-  }
-
-  const ids = readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort((a, b) => a.localeCompare(b));
-
-  return ids.map((id) => {
+  return agentFolders(fleetAgentsDir(workspace)).filter(holdsAgentName).map((id) => {
     try {
       const paths = getAgentPaths(workspace, id);
       const hasConfig = pathExists(paths.agentConfig);

@@ -9,7 +9,7 @@
 import { HELPERS } from "./chat/helpers.js";
 import type { ChatAi, ChatOptions, Choices, ProgramOptions } from "./chat/option.js";
 import { THINKING } from "./chat/thinking.js";
-import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
+import { isSettingId, settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { assertValue, knownSetting, settingsFrom, SettingsError, type Settings, type SettingSource } from "./settingsStore.js";
 import { inWords, type SettingValue } from "./settingTypes.js";
 
@@ -56,7 +56,7 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
  * `tried`: this very model has already answered with those.
  */
 export function chatChoices(ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: Choices = {}, tried = false): readonly ChatChoice[] {
-  for (const name of Object.keys(asked)) if (settingAt(knownSetting(name)).chat !== true) throw new SettingsError("SETTING_UNKNOWN", 404, `AMC has no chat setting ${name}.`);
+  for (const name of Object.keys(asked)) if (settingAt(isSettingId(name) ? name : knownSetting(name)).chat !== true) throw new SettingsError("SETTING_UNKNOWN", 404, `AMC has no chat setting ${name}.`);
   return CHAT_IDS.map(id => choiceFor(id, ai, kept, asked[id], tried));
 }
 

@@ -27,7 +27,7 @@ async function bootstrapHost(params: {
   notaryBaseUrl: string;
   notaryRequiredAttestation: "SOFTWARE" | "HARDWARE";
   notaryAuthSecret: string | null;
-}): Promise<{ workspaceId: string; workspaceDir: string; reportPath: string }> {
+}): Promise<{ workspaceId: string; workspaceDir: string; reportPath: string | null }> {
   initHostDb(params.hostDir);
   const workspaceId = normalizeWorkspaceId(params.workspaceId ?? DEFAULT_WORKSPACE_ID);
   const workspaceDir = hostWorkspaceDir(params.hostDir, workspaceId);
@@ -71,7 +71,7 @@ async function bootstrapHost(params: {
   return {
     workspaceId,
     workspaceDir,
-    reportPath: boot.reportPath
+    reportPath: boot?.reportPath ?? null
   };
 }
 
@@ -91,7 +91,7 @@ export function bootstrapHostFromEnv(params: {
   notaryBaseUrl: string;
   notaryRequiredAttestation: "SOFTWARE" | "HARDWARE";
   notaryAuthSecretFile?: string;
-}): Promise<{ workspaceId: string; workspaceDir: string; reportPath: string }> {
+}): Promise<{ workspaceId: string; workspaceDir: string; reportPath: string | null }> {
   const adminUsername = readSecretFile(params.adminUsernameFile);
   const adminPassword = readSecretFile(params.adminPasswordFile);
   const notaryAuthSecret = params.notaryAuthSecretFile ? readSecretFile(params.notaryAuthSecretFile) : null;

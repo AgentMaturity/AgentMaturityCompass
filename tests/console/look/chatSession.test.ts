@@ -128,3 +128,40 @@ test("an operator does not request the owner's skills", async () => {
   expect(await skills()).toEqual([]);
   expect(calls).toEqual(["/auth/me"]);
 });
+
+import { aiFor, stateFor } from "../../../src/console/assets/chat/flow.js";
+import { dropChoices, keepChoices, keptChoices, staying } from "../../../src/console/assets/chat/kept.js";
+
+test("a reload keeps what the person chose for a new chat, and never work after leaving", async () => {
+  tab();
+  await whoami();
+  const digest = "f".repeat(64), web = { available: true, message: "" };
+  const can = { providers: [{ id: "ollama", local: true, web }, { id: "openai", web, credential: { configured: true } }, { id: "anthropic", credential: { configured: true } }],
+    scope: { ready: true, digest }, limits: { maxPromptBytes: 16384 } };
+  const usual = aiFor(can, null), gpt = { provider: "openai", model: "m" }, state = { can, chats: [] };
+  const keep = (more: object) => keepChoices({ ...stateFor(state, null), can, ...more }, usual);
+  expect(usual).not.toMatchObject(gpt);
+  keep({ ai: gpt, folder: digest, settings: { maxSteps: 5, maxTokens: 900, detached: true, validation: { checkIds: ["a"] } }, tune: { thinking: "high" } });
+  expect(stateFor(state, null)).toMatchObject({ ai: gpt, folder: digest, work: true, web: false, settings: { maxSteps: 5, maxTokens: 900 }, tune: { thinking: "high" }, notice: "" });
+  expect(stateFor(state, null).settings).toEqual({ maxSteps: 5, maxTokens: 900 });
+  // The rules of the folder changed meanwhile: the person chooses it again.
+  const changed = stateFor({ ...state, can: { ...can, scope: { ready: true, digest: "e".repeat(64) } } }, null);
+  expect(changed).toMatchObject({ folder: null, notice: "The rules of the folder changed. Choose the folder again." });
+  // The AI is gone, and with it the choices that were made for it.
+  expect(stateFor({ ...state, can: { ...can, providers: [can.providers[0]] } }, null)).toMatchObject({ tune: {}, settings: { maxSteps: 5 } });
+  keep({ ai: gpt, web: true, folder: null });
+  expect(stateFor(state, null)).toMatchObject({ web: true, folder: null });
+  expect(stateFor({ ...state, can: { ...can, providers: [can.providers[2]] } }, null).web).toBe(false);
+  keep({ ai: usual }); // nothing chosen: a later usual AI counts
+  expect(keptChoices()).toEqual({});
+  keep({ ai: gpt });
+  dropChoices();
+  expect(stateFor(state, null).ai).toEqual(usual);
+});
+
+test("the limits stay with another AI and another access. Checks and work after leaving go with the folder", () => {
+  const all = { maxSteps: 5, maxTokens: 900, detached: true, validation: { checkIds: ["a"] } };
+  expect(staying(all, "digest")).toEqual(all);
+  expect(staying(all, null)).toEqual({ maxSteps: 5, maxTokens: 900 });
+  expect(staying({}, "digest")).toEqual({});
+});

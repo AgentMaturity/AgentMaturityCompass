@@ -130,7 +130,7 @@ describe("actual tools config publication under config-purpose provider authorit
     expect(calls.every(row => Buffer.from(row.input.Message as Uint8Array).length === 32)).toBe(true);
     expect(calls[1]!.input.Message).toEqual(Buffer.from(sha256Hex(reviewed), "hex"));
     const before = f.pair();
-    expect(() => tools.initToolsConfig(f.workspace)).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" })); expect(f.pair()).toEqual(before);
+    expect(() => tools.initToolsConfig(f.workspace, defaultToolsConfig())).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" })); expect(f.pair()).toEqual(before);
     expect(() => tools.signToolsConfig(f.workspace)).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" })); expect(f.pair()).toEqual(before);
   });
 

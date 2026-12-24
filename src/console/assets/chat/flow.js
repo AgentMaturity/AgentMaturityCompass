@@ -5,24 +5,27 @@ import { grow } from "../look/words.js";
 import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
+import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
-import { withWork, workingRules } from "./setup.js";
+import { webAccess, withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
-import { alive, timesOf, turnsOf } from "./turns.js";
+import { along } from "./reading.js";
+import { unreadBack } from "./steer.js";
+import { alive, endsAt, turnsOf } from "./turns.js";
 
 /* ---- the state, and what is drawn of it ---- */
 
 const asked = ({ text, files, ai: { provider, model, helperId } }) => ({
   you: text, files: files.filter(({ type }) => !type).map(({ name }) => name),
-  pictures: files.filter(({ type }) => type).map(({ bytes }) => ({ byteLength: bytes })), say: "", steps: [], provider, model, helperId
+  pictures: files.filter(({ type }) => type).map(({ bytes, type, own }) => ({ byteLength: bytes, type, own })), say: "", steps: [], provider, model, helperId
 });
 
 /** The state of the page as the parts draw it: the turns of the open chat, and whether somebody writes in it. */
 export function now(state) {
-  const { open, chat, sent, times, fail } = state, task = chat?.task ?? null, mine = sent?.open === open;
-  const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, at: turn.at ?? times[index] ?? null }));
+  const { open, chat, sent, times, ends = [], fail } = state, task = chat?.task ?? null, mine = sent?.open === open;
+  const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, ...ends[index], at: turn.at ?? times[index] ?? null }));
   // Another AI answers the last question once more: until AMC has the copy of the chat, the old try does not count.
   const told = mine && !sent.there ? all.slice(0, sent.before) : all;
   const waits = Boolean(mine && told.length <= sent.before), busy = (waits && !fail && !state.pending) || writing(task);
@@ -85,15 +88,27 @@ function badEnd(state, { task, events }, ai) {
   });
 }
 
+const RULES_CHANGED = "The rules of the folder changed. Choose the folder again.";
+/** What this window kept for a new chat, as far as it still counts. Work after leaving is never brought back. */
+function begun({ can, chats }) {
+  const usual = aiFor(can, chats?.[0]), kept = can.demo ? {} : keptChoices();
+  const ai = kept.ai && available(can, kept.ai) ? kept.ai : usual, own = !kept.ai || ai === kept.ai;
+  const folder = kept.folder && kept.folder === can.scope?.digest && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null;
+  return {
+    ai, folder, work: Boolean(folder), web: !folder && Boolean(kept.web) && webAccess(can, ai).available, settings: staying(kept.settings),
+    tune: own ? kept.tune ?? {} : {}, notice: kept.folder && kept.folder !== can.scope?.digest ? RULES_CHANGED : ""
+  };
+}
+
 /** The state for one chat, or for a new one. */
 export function stateFor(state, chat) {
-  const ai = chat ? known(chat.task) : aiFor(state.can, state.chats?.[0]), open = chat?.task.taskId ?? "new";
+  const start = chat ? null : begun(state), ai = chat ? known(chat.task) : start.ai, open = chat?.task.taskId ?? "new";
   return {
-    open, chat, ai, offered: null, wishId: null, steering: false, changing: false, stale: false, pending: null, reviews: null,
+    open, chat, ai, offered: null, wishId: null, steering: false, steered: [], changing: false, stale: false, pending: null, reviews: null,
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
-    submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
+    submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, setup: null, two: null, halted: null
+    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, setup: null, two: null, halted: null, ...start
   };
 }
 
@@ -106,9 +121,11 @@ let following = null; // { id, stop, look, broke }: the answer that this page fo
 const poured = pour((text, more) => {
   const place = document.getElementById("c-live");
   if (!place) return;
-  if (following?.id.startsWith("program:")) place.textContent = text;
-  else grow(place, text, true);
-  tail(place, more);
+  along(() => {
+    if (following?.id.startsWith("program:")) place.textContent = text;
+    else grow(place, text, true);
+    tail(place, more);
+  });
 });
 
 export function leave() {
@@ -119,10 +136,10 @@ export function leave() {
 /** Reads the open chat now, and not only after the usual pause. */
 export const look = () => following?.look();
 
-/** The times of older answers, and what went along with the last one. They come after the words, so nobody waits. */
+/** The times of older answers, how long each took and what it cost, and what went along with the last one. They come after the words, so nobody waits. */
 export async function learnMore(api) {
   const { chat } = api.state;
-  if (!chat || writing(chat.task)) return;
+  if (!chat || chat.task.terminal || writing(chat.task)) return;
   const id = chat.task.taskId, turns = turnsOf(chat.events, chat.task);
   if (chat.task.helperId) {
     const times = api.state.times.slice();
@@ -134,11 +151,13 @@ export async function learnMore(api) {
     if (api.state.chat === chat && times.some((time, i) => time && time !== api.state.times[i])) api.draw({ times, fresh: false });
     return;
   }
-  const [times, lines] = await Promise.all([
-    turns.every(({ at }) => at) ? [] : rows(id).then((all) => timesOf(all, turns.length)).catch(() => []),
+  const [{ events, cost: sum }, lines] = await Promise.all([
+    rows(id).catch(() => ({ events: [] })),
     api.me?.thisComputer ? [] : used(id, chat.task.revision) // notes about a person belong to an account
   ]);
-  if (api.state.chat === chat && api.state.open === id) api.draw({ times, used: lines, fresh: false });
+  const ends = endsAt(events, turns);
+  // A waiting message can have gone out meanwhile. What AMC knew then does not belong under the next question.
+  if (api.state.chat === chat && api.state.open === id) api.draw({ times: ends.map((end) => end?.at ?? null), ends, sum: sum ?? null, ...(!api.state.sent && { used: lines }), fresh: false });
 }
 
 /** @param {string} id of the chat, or "new" */
@@ -151,7 +170,7 @@ export async function openChat(api, id, how = "pushState") {
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const next = stateFor(api.state, chat);
-  if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId) next.work = true;
+  if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
   leave();
   write(""); // else the frame would carry the words into the next chat
   api.draw(next);
@@ -249,6 +268,6 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   leave();
   const wish = api.state.wishId && api.state.wishId === task.lastClientRequestId && !fail && task.turnEndReason === "complete";
   const offered = api.state.offered ?? (wish ? turnsOf(chat.events, task).at(-1)?.n : null);
-  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail, stopping: false });
+  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail, stopping: false, ...unreadBack(api.state, chat) });
   await learnMore(api);
 }

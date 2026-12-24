@@ -63,7 +63,7 @@ function fakeService() {
     resume: vi.fn<NativeTaskService["resume"]>(async () => view),
     archive: vi.fn<NativeTaskService["archive"]>(() => ({ ...view, state: "closed", archived: true, canResume: false })), title: vi.fn<NativeTaskService["title"]>(() => view),
     verify: vi.fn<NativeTaskService["verify"]>(async () => view), fork: vi.fn<NativeTaskService["fork"]>(async () => view),
-    close: vi.fn<NativeTaskService["close"]>(async () => {})
+    fromTerminal: vi.fn<NativeTaskService["fromTerminal"]>(async () => view), stopHelper: vi.fn<NativeTaskService["stopHelper"]>(), close: vi.fn<NativeTaskService["close"]>(async () => {})
   } satisfies NativeTaskService;
 }
 

@@ -38,11 +38,12 @@ function sign(command: string | null, helpers = true, commands = true): void {
     ...(command === null ? {} : { afterEdits: { checks: [{ id: "tests", title: "All tests", command, timeoutMs: 20_000 }] } }) } });
 }
 
+const planning = (on: boolean) => ({ plan: { on, refusal: null } }) as ChatCommandView["own"];
 interface Typed { readonly said: string; readonly asked: string[]; readonly runs: { readonly flags: readonly string[]; readonly prompt: string }[] }
 async function type(words: string, answers: (string | null)[] = [], view: Partial<ChatCommandView> = {}, during?: () => void): Promise<Typed> {
   const said: string[] = [], asked: string[] = [], runs: Typed["runs"][number][] = [];
   const hear = (line: string) => { said.push(line); };
-  await goal.run(words, { workspace, agentId: "default", provider: "stub", model: null, tools: "workspace", sessionId: null, copyWaits: false, summary: null, planMode: false,
+  await goal.run(words, { workspace, agentId: "default", provider: "stub", model: null, tools: "workspace", sessionId: null, copyWaits: false, summary: null, own: planning(false),
     say: hear, log: hear, error: hear, checks: () => goalCheckPlan({ workspace }), amc: () => Promise.reject(new Error("not used")),
     question: prompt => { asked.push(prompt); return Promise.resolve(answers.shift() ?? null); },
     run: async (flags, prompt) => {
@@ -53,7 +54,7 @@ async function type(words: string, answers: (string | null)[] = [], view: Partia
       registerAgentCommands(program, io);
       try { await program.parseAsync(["agent-loop", "run", prompt, "--provider", "stub", "--credentials-home", home, "--tools", "workspace", "--json", ...flags], { from: "user" }); } finally { process.chdir(cwd); }
       return { stdout: out.at(-1) ?? "" };
-    }, ...view });
+    }, ...view } as ChatCommandView);
   return { said: said.join("\n"), asked, runs };
 }
 
@@ -102,7 +103,7 @@ test("nothing starts without a check, a signed list, the tools or good answers",
     await expect(type(words, answers, { run, ...view })).rejects.toThrow(says);
     expect(run).not.toHaveBeenCalled();
   };
-  await refused("it works", "Leave plan mode first with /plan.", [], { planMode: true });
+  await refused("it works", "Leave plan mode first with /plan.", [], { own: planning(true) });
   await refused("it works", "Start the chat with --tools workspace.", [], { tools: "none" });
   await refused("again", "There is no goal to start again.");
   for (const many of ["0", "51", "2.5", "many"]) await refused("it works", "Type a number from 1 to 50.", [many]);

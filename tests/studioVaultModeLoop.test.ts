@@ -12,7 +12,7 @@ import { runStudioForeground, studioStatus } from "../src/studio/studioSuperviso
 import { readStudioState } from "../src/studio/studioState.js";
 import { defaultGatewayConfig, initGatewayConfig } from "../src/gateway/config.js";
 import { buildConnectInstructions } from "../src/studio/connectWizard.js";
-import { assertOwnerMode, setMode } from "../src/mode/mode.js";
+import { assertCommandAllowed, setMode } from "../src/mode/mode.js";
 import { loopSchedule } from "../src/loop/loop.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { createUnifiedClaritySnapshot } from "../src/snapshot/snapshot.js";
@@ -213,7 +213,7 @@ describe("studio + vault + mode + loop", () => {
   test("agent mode blocks owner-only commands", () => {
     const workspace = newWorkspace();
     setMode(workspace, "agent");
-    expect(() => assertOwnerMode(workspace, "target set")).toThrow("blocked in agent mode");
+    expect(() => assertCommandAllowed(workspace, "target set")).toThrow("blocked in agent mode");
     for (const command of [
       "firewall enable",
       "firewall disable",
@@ -225,9 +225,9 @@ describe("studio + vault + mode + loop", () => {
       "domain apply --activate-profile",
       "catalog compile"
     ]) {
-      expect(() => assertOwnerMode(workspace, command), command).toThrow("blocked in agent mode");
+      expect(() => assertCommandAllowed(workspace, command), command).toThrow("blocked in agent mode");
     }
-    expect(() => assertOwnerMode(workspace, "run")).not.toThrow();
+    expect(() => assertCommandAllowed(workspace, "run")).not.toThrow();
   });
 
   test("loop schedule prints deterministic cron output", () => {

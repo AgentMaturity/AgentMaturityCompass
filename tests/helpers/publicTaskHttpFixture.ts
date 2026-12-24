@@ -21,7 +21,8 @@ type Identity = { ownerCode?: () => string | undefined; username: string; passwo
 export type PublicTaskFixture = Awaited<ReturnType<typeof publicTaskHttpFixture>>;
 
 /** Real built Studio/auth/router/service/ACP processes, with disposable operator inputs. */
-export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; /** The usual workspace: a fence around commands and no switch for background work. */ fenced?: boolean; fileCheck?: boolean; protectedLedger?: boolean; splitCredentials?: boolean; otherAsOperator?: boolean } = {}) {
+export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backend: "sqlite" | "jsonl" = "sqlite", options: { pinNewMonitor?: boolean; localInference?: boolean; detached?: boolean; /** The usual workspace: a fence around commands and no switch for background work. */ fenced?: boolean; fileCheck?: boolean; protectedLedger?: boolean; splitCredentials?: boolean; otherAsOperator?: boolean;
+  /** Only the owner has an account. */ alone?: boolean } = {}) {
   const parent = process.env.AMC_PUBLIC_TRANSPORT_RECEIPTS ?? tmpdir();
   mkdirSync(parent, { recursive: true, mode: 0o700 });
   const root = realpathSync(mkdtempSync(join(parent, `public-task-${backend}-${mode}-`)));
@@ -49,7 +50,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
   environment(chosen);
   let server: Awaited<ReturnType<typeof import("../../src/studio/studioServer.js").startStudioApiServer>> | undefined;
   const observations: Record<string, unknown>[] = [], closures: Record<string, unknown>[] = [];
-  const identities = Object.fromEntries(["owner", "other", "viewer", "ada", "grace"].map(name => [name,
+  const identities = Object.fromEntries((options.alone ? ["owner"] : ["owner", "other", "viewer", "ada", "grace"]).map(name => [name,
     { username: `fixture-${name}`, password: `fixture-${randomUUID()}`, cookie: "", csrf: "" }])) as Record<string, Identity>;
   let closed = false;
   const save = () => writeFileSync(join(root, "http-receipt.json"), JSON.stringify({
@@ -71,7 +72,8 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
     openSessionEventStore(workspace, backend).close();
     initUsersConfig({ workspace, username: identities.owner!.username, password: identities.owner!.password });
     for (const name of ["other", "viewer", "ada", "grace"] as const) {
-      const user = identities[name]!;
+      const user = identities[name];
+      if (!user) continue;
       addUser({ workspace, username: user.username, password: user.password,
         roles: name === "other" ? [options.otherAsOperator ? "OPERATOR" : "OWNER"] : name === "viewer" ? ["VIEWER"] : ["APPROVER"] });
     }

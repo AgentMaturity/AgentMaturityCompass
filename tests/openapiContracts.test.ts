@@ -142,8 +142,8 @@ describe("full OpenAPI contract", () => {
     expect(spec.openapi).toBe("3.0.3");
     const endpoints = Object.entries(spec.paths).filter(([path]) => path.includes("native-tasks"));
     expect(endpoints.map(([path]) => path).sort()).toEqual([
-      "/v1/native-tasks", "/v1/native-tasks/options", "/v1/native-tasks/{taskId}",
-      ...["archive", "cancel", "draft", "fork", "live", "next", "release", "resume", "steer", "timeline", "title", "turn", "verify"].map(action => `/v1/native-tasks/{taskId}/${action}`)
+      "/v1/native-tasks", "/v1/native-tasks/files", "/v1/native-tasks/options", "/v1/native-tasks/{taskId}",
+      ...["archive", "cancel", "draft", "fork", "live", "next", "output", "release", "resume", "steer", "timeline", "title", "turn", "verify"].map(action => `/v1/native-tasks/{taskId}/${action}`)
     ].sort());
     expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/timeline"])).toEqual(["get"]);
     expect(Object.keys(spec.paths["/v1/native-tasks/{taskId}/live"])).toEqual(["get"]);
@@ -165,7 +165,7 @@ describe("full OpenAPI contract", () => {
         expect(new URL(base + concretePath).pathname).toBe("/api" + concretePath);
       }
       for (const operation of Object.values(methods as Record<string, any>)) {
-        expect(operation.security).toEqual(/\/(draft|next)$/.test(path) ? [{ amcSessionCookie: [] }] : [{ amcAdminToken: [] }, { amcSessionCookie: [] }]);
+        expect(operation.security).toEqual(/\/(draft|files|next)$/.test(path) ? [{ amcSessionCookie: [] }] : [{ amcAdminToken: [] }, { amcSessionCookie: [] }]);
         for (const scheme of operation.security.flatMap((requirement: object) => Object.keys(requirement))) {
           expect(spec.components.securitySchemes).toHaveProperty(scheme);
         }
@@ -211,7 +211,7 @@ describe("full OpenAPI contract", () => {
   });
   test("limits chat drafts, AI suggestions and the clinic to personal sessions", () => {
     const spec = generateFullOpenApiSpec(), base = "/api/v1/a4/examples";
-    for (const path of ["/api/v1/native-tasks/{taskId}/draft", "/api/v1/native-tasks/{taskId}/next", base, base + "/{id}",
+    for (const path of ["/api/v1/native-tasks/files", "/api/v1/native-tasks/{taskId}/draft", "/api/v1/native-tasks/{taskId}/next", "/api/v1/native-tasks/{taskId}/output", base, base + "/{id}",
       base + "/{id}/continue", base + "/{id}/approvals/requests/{requestId}/view", base + "/{id}/approvals/requests/{requestId}/decide", base + "/{id}/file"]) {
       expect(spec.paths[path], path).toBeDefined();
       for (const op of Object.values(spec.paths[path]!)) expect(op).toMatchObject({ security: [{ sessionCookie: [] }] });

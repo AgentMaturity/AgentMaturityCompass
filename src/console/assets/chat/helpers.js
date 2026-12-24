@@ -45,7 +45,7 @@ const content = canStop => last.list?.length ? html`<details class="c-work"${las
   <ul>${last.list.map(helper => one(helper, last.steps.get(helper.id), canStop))}</ul></details>` : html``;
 
 /** Stands under the last answer, also while it is written. */
-export const helpers = ({ task, readOnly }, turn) => task && !task.helperId && sentHelpers(turn) && html`<div id="c-helpers">${
+export const helpers = ({ task, readOnly }, turn) => task && !task.helperId && !task.terminal && sentHelpers(turn) && html`<div id="c-helpers">${
   last.of === keyOf(task) && content(!readOnly)}</div>`;
 
 /** Draws only this part, and only when something changed. Opened steps, their place and what the person holds stay as they are. */

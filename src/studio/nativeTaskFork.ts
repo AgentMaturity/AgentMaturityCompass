@@ -1,21 +1,30 @@
 /**
  * A new chat that comes from an old one. By itself it only names the old chat (P2-13). With `words` it begins with the
  * conversation so far, as text that every AI can read (src/session/forkWords.ts): that is how a person changes the AI in
- * the middle, asks again, or changes an earlier message.
+ * the middle, asks again, or changes an earlier message. With `whole` it begins with all of it, the steps too
+ * (src/session/forkConversation.ts): a chat with a folder goes on that way, and so does a chat of the terminal.
  */
 import { assertSetupKept } from "./chatSetup.js";
+import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { parseToolSchemas } from "../llm/request/requestSources.js";
+import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
 import { AMCNativeRefusedError } from "../sdk/nativeAgentErrors.js";
+import { readEventPayload } from "../session/eventPayload.js";
+import { prepareForkConversation, selectForkPrefix } from "../session/forkConversation.js";
 import { prepareForkWords, type ForkWords, type PreparedForkWords } from "../session/forkWords.js";
+import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
 import type { EvidenceEvent } from "../types.js";
+import { folderChatMode } from "./folderChatApproval.js";
 import { assertChosenAi } from "./nativeTaskConnections.js";
 import { nativeTaskId, taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { assertNativeTaskData, nativeTaskForkSchema } from "./nativeTaskInput.js";
 import type { ChatAi } from "../settings/chatSettings.js";
-import { settingsForNext } from "./nativeTaskSettings.js";
+import { checkedPrivate } from "./nativeTaskPrivate.js";
+import { settingsForChat, settingsForNext } from "./nativeTaskSettings.js";
 import { authenticatedHistory } from "./nativeTaskProjection.js";
 import { SETTLE_MS } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission } from "./nativeResidency.js";
@@ -24,8 +33,36 @@ import { assertContinuable } from "./nativeTrial.js";
 import { goesOnElsewhere, startProgram, whyNot } from "./nativeTaskWake.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
 
+/** What a new chat takes along from the session it comes from. Nothing, its words, or the whole conversation. */
+export interface CopyMode { readonly forkFrom: string; readonly words?: ForkWords; readonly whole?: true; readonly replaces?: Entry }
+
+/** Why AMC cannot copy all of a chat, by the code of `prepareForkConversation`. */
+export const noCopyWords = (code: unknown): string =>
+  code === "UNSUPPORTED_FORMAT" ? "AMC cannot copy this chat yet: it holds a picture, sound or an answer of an AI whose chats AMC cannot copy."
+    : code === "UNSEALED" ? "AMC cannot copy this chat now: its last answer did not end." : "AMC cannot read all words of this chat, so it does not copy it.";
+
+/** All of a chat, read before a new one exists: with its steps, or as words when it has no steps and the AI's own answers cannot be copied. */
+function wholeCopy(workspace: string, rows: readonly EvidenceEvent[]): Pick<CopyMode, "whole" | "words"> {
+  try { prepareForkConversation(workspace, selectForkPrefix(rows).rows); return { whole: true }; }
+  catch (error) {
+    if (!(error instanceof SessionHistoryRefused)) throw error;
+    if (error.code === "UNSUPPORTED_FORMAT") try { if (!prepareForkWords(workspace, rows, {}).openTurn) return { words: {} }; }
+    catch (again) { if (!(again instanceof SessionHistoryRefused)) throw again; }
+    throw new NativeTaskServiceError(`FORK_${error.code}`, 409, noCopyWords(error.code));
+  }
+}
+
+/** The tools that the AI was offered with the last question that had any. A chat's record says no more about a list that somebody chose for it. */
+function offeredTools(workspace: string, rows: readonly EvidenceEvent[]): readonly string[] {
+  const cited = rows.flatMap(row => row.event_type === "request/header" ? parseRequestHeaderMeta(row.meta_json)?.toolSchemaEventId ?? [] : []).at(-1);
+  const row = rows.find(({ id }) => id === cited), read = row && readEventPayload(workspace, row);
+  return (read?.status === "ok" ? parseToolSchemas(read.bytes) ?? [] : []).map(tool => tool.name);
+}
+
 export interface ForkHooks {
   readonly workspace: string;
+  /** The steps that an answer of a new chat may take. */
+  readonly maxSteps: number;
   readonly descriptors: NativeTaskDescriptors;
   control(actor: NativeTaskActor, taskId: string, expectedRevision: number): Entry;
   assertOwner(actor: NativeTaskActor, d: NativeTaskDescriptor): void;
@@ -33,9 +70,11 @@ export interface ForkHooks {
   /** Refuses an AI that has no key, and tools that are not ready. */
   assertOffered(actor: NativeTaskActor, ai: Pick<NativeTaskDescriptor, "provider" | "model" | "tools">): Promise<unknown>;
   assertToolPin(d: NativeTaskDescriptor): void;
+  /** The signed list of tools of today, for a new chat with a folder. */
+  toolsNow(): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames">;
   capacity(needed: number, allowIdle: boolean): void;
   remember(d: NativeTaskDescriptor): Entry;
-  prepare(actor: NativeTaskActor, entry: Entry, mode: { readonly forkFrom: string; readonly words?: ForkWords; readonly replaces?: Entry }): Promise<void>;
+  prepare(actor: NativeTaskActor, entry: Entry, mode: CopyMode): Promise<void>;
   stop(entry: Entry): Promise<void>;
   /** Ends the old chat, and names the new one in it. */
   endFor(old: Entry, continuedBy: string): Promise<void>;
@@ -49,8 +88,19 @@ const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 
 /** An answer of this chat is being written, or its message is about to be sent. */
 const answering = (entry: Entry): boolean => !!entry.turn || !!entry.work || ["starting", "running", "cancel-requested"].includes(entry.state);
 
-export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
+export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork" | "fromTerminal"> {
   const { workspace, descriptors } = hooks;
+
+  /**
+   * Today's signed list for a copy, with only the tools that the old chat had. A plan or a signed set-up can have given it
+   * fewer than the folder allows, and the record cannot tell that from a full list. So a copy never gets more.
+   */
+  function toolsToday(had: readonly string[]): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
+    const { toolsDigest, toolNames = [] } = hooks.toolsNow();
+    // A tool that needs another one goes with it. The shell was looked at already in `toolsNow`.
+    const kept = eligibleStudioTools(toolNames.filter(name => had.includes(name)).map(name => ({ name })), "confined").map(({ name }) => name);
+    return kept.length > 0 ? { toolsDigest, toolNames: kept } : null;
+  }
 
   /** The checked record of the old chat. While other work is written to the same store, a read waits for a quiet moment. */
   async function recordOf(sessionId: string, agentId: string): Promise<readonly EvidenceEvent[]> {
@@ -106,26 +156,53 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
     try { hooks.carryName(old, entry); } catch { /* Then the first words are its name. */ }
   }
 
-  return async (actor, taskId, input) => {
+  /** Starts the program of an admitted copy. A copy that the record refuses fails with the reason. */
+  async function begin(actor: NativeTaskActor, entry: Entry, mode: CopyMode): Promise<void> {
+    try { await startProgram(entry, () => hooks.prepare(actor, entry, mode)); }
+    catch (error) {
+      if (entry.startupCancelled) { await entry.finishing; return; }
+      const reason = error instanceof AMCNativeRefusedError ? (error.data as { reason?: unknown } | undefined)?.reason : undefined;
+      const refusal = typeof reason === "string" && /^[A-Z_]{1,64}$/.test(reason) ? reason : undefined;
+      entry.error = (mode.words || mode.whole) && refusal === "UNSUPPORTED_FORMAT" // all else that has this reason was refused before
+        ? "The old chat holds a text that AMC now hides as a secret, so its words cannot be copied. Start a new chat."
+        : `AMC could not go on from the old chat. ${whyNot(error)}`;
+      entry.admissionRefused = error instanceof NativeTaskServiceError || refusal !== undefined;
+      await hooks.stop(entry); entry.state = "failed";
+      if (refusal) throw new NativeTaskServiceError(`FORK_${refusal}`, 409, entry.error);
+    }
+  }
+
+  const fork: NativeTaskService["fork"] = async (actor, taskId, input) => {
     assertNativeTaskData(input);
     const parsed = nativeTaskForkSchema.safeParse(input);
     if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC could not tell what to copy. Open the chat again.");
-    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces } = parsed.data;
+    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, whole, newTools } = parsed.data;
     const old = hooks.control(actor, taskId, expectedRevision), parent = old.descriptor, sessionId = parent.sessionId;
     assertContinuable(parent); assertPersonal(actor, parent);
     if (!sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "This chat never started, so there is nothing to go on with. Start a new chat.");
     const sameCompany = provider === undefined || provider === parent.provider;
     const ai = { provider: provider ?? parent.provider, model: model ?? (sameCompany ? parent.model : null), tools: parent.tools };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai);
-    assertSetupKept(parent, ai, parsed.data);
+    assertSetupKept(workspace, parent, ai, parsed.data);
     const words: ForkWords | undefined = parsed.data.words && (upTo === undefined ? {} : { upTo });
+    let copy: Pick<CopyMode, "whole" | "words"> = words ? { words } : {}, tools: ReturnType<typeof toolsToday> = null;
     const childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...parsed.data });
     if (!descriptors.read(childId)) { // An exact retry of an admitted request starts nothing.
       if (replaces && parent.continuedBy !== undefined) throw goesOnElsewhere();
       if (replaces && answering(old)) unfinished();
-      hooks.assertToolPin(parent);
+      if (!newTools) hooks.assertToolPin(parent);
       await hooks.assertOffered(actor, ai);
+      if (whole && answering(old)) unfinished();
       if (words) await assertCopyable(old, sessionId, words, ai);
+      else if (whole) {
+        const rows = await recordOf(sessionId, parent.agentId);
+        copy = wholeCopy(workspace, rows);
+        // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
+        if (newTools && parent.tools === "workspace") {
+          tools = toolsToday(parent.toolNames ?? offeredTools(workspace, rows));
+          if (tools === null) throw new NativeTaskServiceError("TOOLS_GONE", 409, "The rules of this folder allow none of the tools that this chat had, so it cannot go on. Start a new chat.");
+        }
+      }
       else await recordOf(sessionId, parent.agentId);
     }
     let admitted = false;
@@ -141,30 +218,57 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
-        sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}),
-        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...settingsForNext(parent, hooks.chatAi(ai, parent), parsed.data.settings),
+        sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...tools,
+        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}),
+        ...checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, hooks.chatAi(ai, { ...parent, ...tools }), parsed.data.settings)),
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: parent.maxSteps,
         maxTokens: maxTokens ?? (sameAi ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model)),
-        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId },
+        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }) },
         submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); admitted = true; return descriptor;
     });
     const entry = hooks.remember(d);
-    if (!admitted) { if (replaces) await takePlace(old, entry, expectedRevision); return hooks.view(entry); }
-    let refusal: string | undefined;
-    try { await startProgram(entry, () => hooks.prepare(actor, entry, { forkFrom: sessionId, ...(replaces ? { replaces: old } : {}), ...(words ? { words } : {}) })); }
-    catch (error) {
-      if (entry.startupCancelled) { await entry.finishing; return hooks.view(entry); }
-      const reason = error instanceof AMCNativeRefusedError ? (error.data as { reason?: unknown } | undefined)?.reason : undefined;
-      refusal = typeof reason === "string" && /^[A-Z_]{1,64}$/.test(reason) ? reason : undefined;
-      entry.error = words && refusal === "UNSUPPORTED_FORMAT" // all else that has this reason was refused before
-        ? "The old chat holds a text that AMC now hides as a secret, so its words cannot be copied. Start a new chat."
-        : `AMC could not go on from the old chat. ${whyNot(error)}`;
-      entry.admissionRefused = error instanceof NativeTaskServiceError || refusal !== undefined;
-      await hooks.stop(entry); entry.state = "failed";
-    }
-    if (refusal) throw new NativeTaskServiceError(`FORK_${refusal}`, 409, entry.error!);
-    if (replaces) await takePlace(old, entry, expectedRevision);
+    if (admitted) await begin(actor, entry, { forkFrom: sessionId, ...(replaces ? { replaces: old } : {}), ...copy });
+    if (replaces && !entry.startupCancelled) await takePlace(old, entry, expectedRevision);
     return hooks.view(entry);
   };
+
+  /** A chat of the terminal goes on in the browser: a new chat of this person with the same AI and all of the conversation. */
+  const fromTerminal: NativeTaskService["fromTerminal"] = async (actor, sessionId, clientRequestId, { chat, admit }) => {
+    const taskId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ terminal: sessionId, clientRequestId });
+    const known = descriptors.read(taskId);
+    if (known) { // The same press once more: no second copy.
+      hooks.assertOwner(actor, known);
+      if (known.submissions[0]!.bodyHash !== bodyHash) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already used this request for another chat. Load the page again.");
+      return hooks.view(hooks.remember(known));
+    }
+    const { ai: used, state } = chat();
+    if (state === "busy") throw new NativeTaskServiceError("CHAT_IN_TERMINAL", 409, "This chat is open in a terminal. End it there, then go on here.");
+    if (state === "stopped") throw new NativeTaskServiceError("CHAT_CUT_OFF", 409, `Its last answer was cut off. Repair it first in the terminal: amc session recover ${sessionId}`);
+    const provider = STUDIO_TRIAL_PROVIDERS.find(id => id === used?.provider);
+    if (!provider) throw new NativeTaskServiceError("AI_NOT_HERE", 409, "The AI of this chat works only in the terminal.");
+    const rows = await recordOf(sessionId, actor.agentId), copy = wholeCopy(workspace, rows);
+    const asked = parseRequestHeaderMeta(rows.filter(row => row.event_type === "request/header").at(-1)?.meta_json ?? "{}");
+    const worked = rows.some(row => row.event_type === "tool/call");
+    const today = asked?.toolSchemaEventId != null || worked ? toolsToday(offeredTools(workspace, rows)) : null, folder = today !== null;
+    if (worked && !folder) throw new NativeTaskServiceError("TOOLS_GONE", 409, "This chat used tools, and the page can use none of them in this folder now. Go on with it in the terminal.");
+    const ai = { provider, model: provider === "stub" ? null : used!.model, tools: folder ? "workspace" as const : "none" as const };
+    assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai); admit(ai);
+    await hooks.assertOffered(actor, ai);
+    const d = descriptors.lock(() => {
+      hooks.assertUniqueSubmission(actor, taskId, clientRequestId);
+      hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
+      if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
+      const now = Date.now();
+      const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
+        sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
+        ...settingsForChat(actor.principalId, hooks.chatAi(ai, { ...today }), undefined), maxSteps: hooks.maxSteps, maxTokens: chatMaxTokens(provider, ai.model),
+        createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
+      descriptors.write(descriptor); return descriptor;
+    });
+    const entry = hooks.remember(d);
+    await begin(actor, entry, { forkFrom: sessionId, ...copy });
+    return hooks.view(entry);
+  };
+  return { fork, fromTerminal };
 }

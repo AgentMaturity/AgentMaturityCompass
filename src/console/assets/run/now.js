@@ -36,7 +36,7 @@ const line = (name, words, button) => html`<li><p><strong>${name}</strong><span>
 
 function entry(s, may, { task, chat, works, commands, command }) {
   if (command) return line("A command in the background", nameOf(s, command.agentId) + since(command.startedTs, s.now) + (command.alive === true ? "" : ". " + UNKNOWN));
-  const title = chat?.title || (task.mine ? "Your chat" : task.chat ? "A chat of another person" : "A run from a terminal or another program");
+  const title = (chat?.settings?.["chat.private"] ? "Your private chat" : chat?.title) || (task.mine ? "Your chat" : task.chat ? "A chat of another person" : "A run from a terminal or another program");
   const words = nameOf(s, task.agentId) + since(task.sinceTs ?? task.startedTs, s.now) + (task.detached ? " · works without its page" : "")
     + (works === "unknown" ? ". " + UNKNOWN : chat?.state === "cancel-requested" ? ". It stops now." : works ? "" : ". The answer is there.");
   return html`${line(chat ? html`<a href="./chat?agent=${enc(task.agentId)}&amp;chat=${enc(task.taskId)}"><bdi>${title}</bdi></a>` : title, words,

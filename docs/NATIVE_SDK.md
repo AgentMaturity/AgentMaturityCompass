@@ -87,3 +87,74 @@ When a successful resume isolated unrelated sessions with incomplete records, th
 Native continuation checks the recorded ledger prefix and the selected native session while other workspace services may still be running. It validates row hashes, signatures, payloads, receipts and any existing seals, then applies native identity and writer-ownership rules. Missing final seals on unrelated legacy sessions are incomplete evidence for continuation, not a complete archive verdict. The normal cold verifier still requires those final seals; stop and release the relevant writers before requesting a complete archive result.
 
 The packaged TypeScript and Python lifecycle paths have separate local installed-consumer receipts. Python acceptance used a clean wheel with tools disabled; it does not imply Python tool/MCP coverage from the TypeScript result. These exercises cover macOS ARM64 with Node 22 and scripted local providers. Other platforms, real-provider quality and performance are separate qualification scopes.
+
+## One question, one answer
+
+`ask()` asks one question through [`amc ask`](ASK.md) of the same installation. It has the same rules and writes the same signed record.
+
+```ts
+import { ask } from "agent-maturity-compass";
+
+const { answer, record } = await ask("Why did this fail?", { ai: "ollama/llama3.2", files: ["error.log"] });
+
+const invoice = await ask("Take out the number and the total.", {
+  ai: "ollama/llama3.2",
+  files: ["invoice.txt"],
+  shape: { type: "object", properties: { number: { type: "string" }, total: { type: "number" } }, required: ["number", "total"] },
+});
+console.log(invoice.value);
+```
+
+```python
+from amc_sdk import ask
+
+print(ask("Why did this fail?", ai="ollama/llama3.2", files=["error.log"]).answer)
+```
+
+| Option | What it does |
+|---|---|
+| `workspace` | The folder where AMC works and keeps the record. Usually the folder of your program |
+| `ai` | Company and model |
+| `shape` | A JSON schema that describes an object, or the name of a file with one. `value` holds the answer |
+| `files`, `images` | Go along with the question |
+| `tools` | `none` or `read`. A program cannot say yes, so the AI changes nothing |
+| `stop` | Limits, for example `max-cost-usd:0.50`. When one ends the answer, `problem` says so |
+| `from` (Python: `continue_from`) | Go on with this record, in a copy |
+| `baseUrl`, `credential` (Python: `base_url`) | The address of your own AI server, and the name of a key. Never the key itself |
+| `timeoutMs` (Python: `timeout`, in seconds) | After this time AMC is stopped at once. Usually ten minutes |
+
+When there is no answer, `ask()` throws `AMCNativeRefusedError` (Python: `AmcRefusedError`) with one sentence that says why and what you can do.
+The TypeScript kit does not hand on keys that stand in the environment of your program. Save them with `amc credentials set`, or pass
+`inheritEnv: true`.
+
+## When a step waits for a person
+
+`watchApprovals()` starts a client like `AMCNativeClient.start` and calls your function once for each step that waits for a yes.
+
+```ts
+import { watchApprovals, denyApproval } from "agent-maturity-compass";
+
+const agent = await watchApprovals({ workspace: process.cwd(), provider: "anthropic", model, tools: "workspace", approveTools: "WRITE_LOW" },
+  question => showToAPerson(question)); // what it shows: see below
+
+// Later, with what the person entered:
+await agent.approve({ approvalRequestId, reason, username, roles: ["APPROVER"] });
+await denyApproval(agent, { approvalRequestId, reason, username, roles: ["APPROVER"] });
+```
+
+```python
+from amc_sdk import watch_approvals
+
+with watch_approvals(show_to_a_person, provider="anthropic", model=model, tools="workspace", approve_tools="WRITE_LOW", timeout=900) as agent:
+    agent.new_session().prompt("Tidy up the notes")  # agent.approve(...) or agent.deny(...) from another thread
+```
+
+Your program shows the question. A person answers it. What your function returns counts for nothing, and no option says yes by itself:
+a yes and a no each need the name of the person, a role and a reason, and AMC signs them under that name. `question.step` names the kind of
+the step and its risk, not the tool or its files. So let your program say where the person sees those before a yes: on the page Approvals, or
+with `amc approvals show <id> --agent <agent>`. `question.step` is empty when AMC
+could not read its list of open questions; the question waits all the same. In Python the function runs in a thread of its own, and `timeout`
+also counts the time that a person needs.
+
+A question waits only when a passphrase opened the folder. A folder that AMC set up by itself opens without one, and there AMC refuses the step
+at once and your function is not called. So start your program with `AMC_VAULT_PASSPHRASE_FILE`, the full path of a private file with the passphrase.

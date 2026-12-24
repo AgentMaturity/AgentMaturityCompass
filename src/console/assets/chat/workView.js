@@ -1,17 +1,18 @@
 import { html } from "../look/html.js";
+import { longResult } from "./longResult.js";
 import { checkWords, planLine, stepLine, stopped, summary } from "./workFacts.js";
 
-/** `of`: the steps get ids that begin with it, so an opened step and the focus survive a new drawing. */
-export function steps(list, finished = false, of = "") {
+/** @param {string} id of this answer. With it an open step and the focus survive the next drawing of the page. */
+export function steps(list, finished = false, id = "") {
   if (!list.length) return "";
-  const lines = html`<ol class="c-work" aria-label="What it did">${list.map((step, at) => html`<li>
-    <details${of && html` id="${of}-${at}"`}><summary${of && html` id="${of}-${at}-line"`}><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
+  const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
+    <details${id && step.id && html` id="${id}-${step.id}"`}><summary${id && step.id && html` id="${id}-${step.id}-line"`}><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
-      ${step.output && html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${step.output}</pre>`}</details></li>`)}</ol>`;
+      ${step.output && (longResult(step.output) ?? html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${step.output}</pre>`)}</details></li>`)}</ol>`;
   const stale = list.some(step => step.status === "failed" && (step.output || step.text)?.includes("The file changed. Ask again."));
   return html`${stale && html`<p role="status">The file changed. Ask again.</p>`}
-    ${finished ? html`<details class="c-work"><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
+    ${finished ? html`<details class="c-work"${id && html` id="${id}-all"`}><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }
 
 export function plans(task) {

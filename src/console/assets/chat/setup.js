@@ -6,10 +6,12 @@ import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { refused } from "../look/parts/aiRules.js";
 import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
+import { keepChoices, staying } from "./kept.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
+import { fitTo } from "./tune.js";
 import { over } from "./turns.js";
 
-export const withWork = task => Boolean(task && !task.helperId && (task.tools === "workspace" || task.queue || task.trial
+export const withWork = task => Boolean(task && !task.helperId && !task.terminal && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
 
 // Older Studio versions report the same missing rule through the terminal command.
@@ -100,7 +102,7 @@ function permissions({ scope, limits, shell }, folder, task, settings, tune, set
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
 }
 
-export function folderOptions({ can, task, setup, settings = {}, tune = {}, ai, files, web = false, folder = !web }) {
+export function folderOptions({ can, task, setup = null, settings = {}, tune = {}, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
   const number = (key, label) => html`<label>${label}<input type="number" id="c-${key}" name="${key}"
@@ -127,7 +129,7 @@ export function folderOptions({ can, task, setup, settings = {}, tune = {}, ai, 
       <pre>${JSON.stringify(limits, null, 2)}</pre></details></div></form>`;
 }
 
-export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false, settings = {}, setup }) {
+export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false, settings = {}, setup = null }) {
   const offer = offerOf(can, ai);
   return html`<details id="nativeTaskSettingsMore" class="c-work"><summary>Task settings</summary>
     ${agents.length > 1 && html`<form class="simple-only" data-act="agent"><label>Agent<select name="agent" id="c-agent" required>
@@ -219,11 +221,16 @@ export function bindSetup(api) {
     const provider = select.value, choice = api.state.can.providers.find(p => p.id === provider);
     const ai = choice ? { provider, model: choice.model === "fixed" ? null : choice.models?.[0]?.id || null } : null;
     checkWeb(api, ai);
-    api.draw({ ai, setup: null, settings: {}, ...(choice?.tools === false && { folder: null }) });
+    const folder = choice?.tools === false ? null : api.state.folder;
+    api.draw({ ai, folder, setup: null, settings: staying(api.state.settings, folder) });
+    if (ai) void fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
     document.getElementById("nativeTaskSettingsMore").open = true;
     document.getElementById("nativeTaskModel")?.focus();
   };
-  model.oninput = () => api.set({ setup: null, ai: { ...api.state.ai, model: model.value.trim() } });
+  model.oninput = () => {
+    api.set({ setup: null, ai: { ...api.state.ai, model: model.value.trim() } });
+    keepChoices(api.state);
+  };
 }
 
 export const setupActs = {

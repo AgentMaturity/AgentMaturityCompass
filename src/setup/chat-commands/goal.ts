@@ -132,7 +132,10 @@ async function work(chat: ChatCommandView, text: string, before: Readonly<Record
 
 export const goal: ChatCommand = {
   name: "goal",
-  description: "Work in rounds until the checks of this folder pass: /goal <what should be true>. Alone it shows the last goal. /goal again starts that one once more.",
+  group: "ai",
+  pro: true,
+  words: "[words]",
+  description: "Work in rounds until the checks pass",
   changes: true,
   async run(words, chat) {
     const text = words.trim(), { workspace, agentId } = chat;
@@ -141,7 +144,7 @@ export const goal: ChatCommand = {
       return last === null ? chat.say("No goal yet. Type /goal and what should be true at the end.") : show(chat, last);
     }
     if (chat.tools !== "workspace") throw new Error("A goal needs the tools of the folder. Start the chat with --tools workspace.");
-    if (chat.planMode) throw new Error("Leave plan mode first with /plan.");
+    if (chat.own.plan.on) throw new Error("Leave plan mode first with /plan.");
     if (chat.checks() === null) throw new Error(NO_CHECK);
     // Without this a goal would pay for a round first and then hear that no check can run.
     if (!loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.some(({ name }) => name === "bash")) throw new Error(NO_COMMANDS);

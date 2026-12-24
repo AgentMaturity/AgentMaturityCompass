@@ -6,6 +6,7 @@ import { line } from "../look/kit.js";
 import { field, keepDraft, write } from "./bar.js";
 import { known, modelOf, offerOf } from "./ais.js";
 import { openChat } from "./flow.js";
+import { isPrivate } from "./private.js";
 import { setups } from "./server.js";
 
 const LEVELS = ["off", "low", "medium", "high", "max"];
@@ -19,17 +20,18 @@ export function looser(id, signed, asked) {
 }
 
 /** Why a chat cannot start with this one now, or "". */
-function hinders({ can }, { provider, tools, toolNames, toolsDigest }) {
+function hinders({ can, tune }, { provider, tools, toolNames, toolsDigest }) {
   const offer = offerOf(can, { provider });
   if (!offer || offer.refused || !offer.local && offer.credential?.configured === false) return "Its AI is not connected here.";
   if (tools !== "workspace") return "";
+  if (isPrivate({ tune })) return "It works in a folder, and a private chat cannot.";
   if (!can.scope.ready || offer.tools === false) return "The folder is not ready to be used right now.";
   return toolNames && toolsDigest !== can.scope.digest ? "The tools of this folder changed. An owner signs it again on the page Agents." : "";
 }
 
-/** What stands in the chat from now on. */
-const chosen = ({ can }, setup) => ({ setup, ai: known(setup), web: false, folder: setup.tools === "workspace" ? can.scope.digest : null,
-  work: setup.tools === "workspace", settings: {}, tune: {} });
+/** What stands in the chat from now on. A chat that begins as a private one stays private. */
+const chosen = ({ can, tune }, setup) => ({ setup, ai: known(setup), web: false, folder: setup.tools === "workspace" ? can.scope.digest : null,
+  work: setup.tools === "workspace", settings: {}, tune: isPrivate({ tune }) ? { "chat.private": true } : {} });
 
 export const setupLines = (all, view) => all.length > 0 && html`<h3 class="c-group">Set-ups</h3>${all.map((one) => {
   const why = hinders(view, one), about = one.about === one.name ? "" : `${one.about} `;

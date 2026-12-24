@@ -8,6 +8,7 @@ import { controlOf, row, typedValue, valueWords } from "../preferences/rows.js";
 import { nameOf, same } from "./ais.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
+import { withoutPrivate } from "./private.js";
 import { canMove } from "./server.js";
 import { looser } from "./setups.js";
 import { withWork } from "./setup.js";
@@ -56,6 +57,7 @@ export async function carried(task, ai) {
   if (!chosen.length || same(ai, task)) return Object.fromEntries(chosen);
   const before = await rowsFor(task, task.tools), after = await rowsFor(ai, task.tools), at = (rows, id) => rows.find((one) => one.id === id);
   return Object.fromEntries(chosen.filter(([id, value]) => {
+    if (id === "chat.private") return true; // the copy of a private chat is private too
     const to = at(after, id);
     return to && at(before, id)?.from !== "ai" && (!to.known || to.known.includes(value) || value === to.control.default);
   }));
@@ -75,7 +77,7 @@ function fixed(view) {
 }
 
 function content(view, rows) {
-  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(view.tune ?? {}).length > 0;
+  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(withoutPrivate(view.tune)).length > 0;
   if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
   return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
@@ -125,7 +127,7 @@ export const tuneActs = {
   "tune-words": (id, form, api) => use(api, id, typedValue(open.find((one) => one.id === id), form.elements.words.value)),
   "tune-back": (id, _, api) => use(api, id, undefined),
   async "tune-keep"(_, __, api) {
-    await keepChoices(api.state.tune);
+    await keepChoices(withoutPrivate(api.state.tune));
     last = { of: "", rows: [] };
     api.shut();
     api.toast("New chats start with these settings now.");

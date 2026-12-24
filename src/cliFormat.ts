@@ -1,11 +1,12 @@
 import { wrapLine } from "./utils/terminalMarkdown.js";
 import chalk from "chalk";
 import { stripVTControlCharacters } from "node:util";
+import { coloursOff } from "./setup/terminalChoices.js";
 import { AMC_VISUAL_IDENTITY } from "./brand/visualIdentity.js";
 
 function inColour(): boolean {
   return !!process.stdout.isTTY && !process.env.NO_COLOR && process.env.TERM !== "dumb"
-    && !process.argv.includes("--no-color") && chalk.level > 0;
+    && !process.argv.includes("--no-color") && chalk.level > 0 && !coloursOff();
 }
 
 // Use the terminal's own colours on light and unknown backgrounds.

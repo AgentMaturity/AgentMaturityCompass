@@ -31,7 +31,7 @@ export function agentLabel(id, agents, chat = "") {
 
 export function chatLocation(id, folder = false) {
   const q = new URLSearchParams(globalThis.location?.search);
-  for (const key of ["ai", "task", "sample", "folder"]) q.delete(key);
+  for (const key of ["ai", "task", "sample", "folder", "setup"]) q.delete(key);
   q.set("chat", id);
   if (id === "new" && folder) q.set("folder", "1");
   return "?" + q;

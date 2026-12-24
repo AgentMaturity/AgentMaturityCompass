@@ -1,0 +1,231 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Command } from "commander";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerAgentCommands, type AgentLoopCliIo } from "../src/cli-agent-commands.js";
+import { withShortForm } from "../src/cli-automation-commands.js";
+import { exportSessionBundle } from "../src/evidence/sessionExport.js";
+import { getPublicKeyHistory } from "../src/crypto/keys.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { sha256Hex } from "../src/utils/hash.js";
+import { localVaultPassphrasePath } from "../src/vault/localPassphrase.js";
+import { askFolder } from "./helpers/askFolder.js";
+
+/** The run behind the question, replaced only where a test needs an end code that a small run cannot reach. */
+const run = vi.hoisted(() => ({ ends: null as ((io: AgentLoopCliIo) => void) | null }));
+vi.mock("../src/cli-agent-commands.js", async original => {
+  const real = await original<typeof import("../src/cli-agent-commands.js")>();
+  return { ...real, registerAgentCommands: (program: Command, io: AgentLoopCliIo): void => {
+    const ends = run.ends;
+    if (ends === null) { real.registerAgentCommands(program, io); return; }
+    program.command("agent-loop").command("run").allowUnknownOption().allowExcessArguments().action(() => { ends(io); });
+  } };
+});
+afterEach(() => { run.ends = null; });
+
+const records = (folder: string): readonly string[] => {
+  const ledger = openLedger(folder);
+  try { return [...new Set(ledger.getAllEvents().filter(row => row.event_type === "request/header").map(row => row.session_id))]; } finally { ledger.close(); }
+};
+
+describe("amc ask", () => {
+  const here = askFolder();
+
+  it("prints only the answer, and says on the other output where it is recorded and how to check it", async () => {
+    here.ai.replies = ["The disk is full."];
+    const { out, errors, code, record } = await here.ask("What went wrong?");
+    expect(out).toBe("The disk is full.\n");
+    expect(code).toBe(0);
+    expect(errors).toContain(`Record ${record.slice(0, 8)}, Ollama (small). Check it: amc agent-loop verify ${record}`);
+
+    const key = getPublicKeyHistory(here.folder, "monitor").at(-1)!;
+    vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", sha256Hex(Buffer.from(key, "utf8")));
+    const said: string[] = [], failed: number[] = [], program = new Command().exitOverride();
+    registerAgentCommands(program, { log: line => { said.push(line); }, error: line => { said.push(line); }, fail: () => { failed.push(1); }, exit: end => { failed.push(end); } });
+    await program.parseAsync(["agent-loop", "verify", record], { from: "user" });
+    expect(failed, said.join("\n")).toEqual([]);
+    expect(exportSessionBundle({ workspace: here.folder, sessionId: record }).sessionId).toBe(record);
+  }, 60_000);
+
+  it("--quiet leaves the line with the record out", async () => {
+    expect((await here.ask("Hello", { quiet: true })).errors).toBe("");
+  }, 60_000);
+
+  it("hands on the length of a chat answer, so a long one is not cut after 1,024 tokens", async () => {
+    await here.ask("Hello");
+    expect(here.ai.sent[0]!.options?.num_predict).toBeGreaterThan(1024);
+  }, 60_000);
+
+  it("leaves out what the AI says before a step, and says when a change was only played through", async () => {
+    here.ai.replies = [{ tool: "fs.write", input: { path: "notes.md", content: "Hi" } }, "I saved it."];
+    const { out, errors } = await here.ask("Save a note");
+    expect(out).toBe("I saved it.\n");
+    expect(errors).toContain("Here it may only read, so nothing was changed.");
+    expect(existsSync(join(here.folder, "notes.md"))).toBe(false);
+    // A program reads the same sentence, because the answer itself says that it saved something.
+    here.ai.replies = [{ tool: "fs.write", input: { path: "notes.md", content: "Hi" } }, "I saved it."];
+    expect(JSON.parse((await here.ask("Save a note", { json: true })).out)).toMatchObject({ answer: "I saved it.", note: expect.stringContaining("nothing was changed") });
+    await here.ask("Hello", { tools: "none" });
+    expect(here.ai.sent.at(-1)!.tools ?? []).toEqual([]);
+  }, 60_000);
+
+  it("goes on with an earlier question in a copy, and prints only the new answer", async () => {
+    here.ai.replies = ["The disk is full."];
+    const first = await here.ask("What went wrong?");
+    here.ai.replies = ["Delete the old logs."];
+    const second = await here.ask("How do I repair it?", { continue: true });
+    expect(second.out).toBe("Delete the old logs.\n");
+    expect(second.record).not.toBe(first.record);
+    expect(JSON.stringify(here.ai.sent.at(-1))).toContain("What went wrong?");
+    expect(here.ai.sent.at(-1)!.model).toBe("small");
+    await here.ask("Say it again", { from: first.record.slice(0, 8), ai: "ollama/large" });
+    expect(here.ai.sent.at(-1)!.model).toBe("large");
+    expect(JSON.stringify(here.ai.sent.at(-1))).not.toContain("How do I repair it?");
+  }, 90_000);
+
+  it("goes on with a record that is still open", async () => {
+    const program = new Command().exitOverride();
+    registerAgentCommands(program, { log: () => undefined, error: () => undefined, fail: () => undefined });
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", readFileSync(localVaultPassphrasePath(here.folder), "utf8").trim());
+    await program.parseAsync(["agent-loop", "run", "--provider", "ollama", "--model", "small", "--base-url", here.ai.url, "--tools", "none", "--keep-open", "The word is plum."], { from: "user" });
+    await here.ask("Which word?", { continue: true });
+    expect(JSON.stringify(here.ai.sent.at(-1))).toContain("The word is plum.");
+  }, 60_000);
+
+  it("--json prints one object, also for a refusal", async () => {
+    here.ai.replies = ["The total is 12."];
+    const good = await here.ask("What is the total?", { json: true });
+    const answer = JSON.parse(good.out) as Record<string, unknown>;
+    expect(Object.keys(answer)).toEqual(["answer", "ended", "exitCode", "record", "check", "ai", "usage", "note"]);
+    expect(answer).toMatchObject({ answer: "The total is 12.", ended: "complete", exitCode: 0, ai: "ollama/small", note: null });
+    expect(answer.check).toContain(`amc agent-loop verify ${String(answer.record)}`);
+    const refused = await here.ask("", { json: true });
+    expect(JSON.parse(refused.out)).toMatchObject({ answer: null, exitCode: 1, record: null, refusal: "Type a question after amc ask, or send one through a pipe." });
+    expect(refused.code).toBe(1);
+  }, 60_000);
+
+  it("--events passes the lines of the run on", async () => {
+    const lines = (await here.ask("Hello", { events: true })).out.trim().split("\n").map(line => JSON.parse(line) as { type: string });
+    expect(lines[0]!.type).toBe("system");
+    expect(lines.at(-1)!.type).toBe("result");
+  }, 60_000);
+
+  it("refuses at once when it knows no AI, and records nothing", async () => {
+    const { errors, code } = await here.ask("Hello", { ai: "" });
+    expect(errors).toBe("AMC does not know which AI to ask. Name one, for example: amc ask --ai ollama/llama3.2 \"Your question\". Or open AMC, go to Connections and put the AI that you use most in first place.");
+    expect(code).toBe(1);
+    expect((await here.ask("Hello", { ai: "nobody/x" })).errors).toContain("AMC does not know the AI company \"nobody\".");
+    expect((await here.ask("Hello", { provider: "ollama" })).errors).toContain("amc ask --ai ollama/<model>");
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.stubEnv("AMC_CREDENTIALS_HOME", join(here.folder, "no-keys"));
+    expect((await here.ask("Hello", { ai: "anthropic/claude-x", credential: "NO_SUCH_KEY_HERE" })).errors).toContain("amc credentials set NO_SUCH_KEY_HERE");
+    expect(records(here.folder)).toEqual([]);
+    expect(here.ai.sent).toEqual([]);
+  }, 60_000);
+
+  it("the stand-in answers only by its name, and the last line says so", async () => {
+    const { errors } = await here.ask("Hello", { provider: "stub" });
+    expect(errors.trim().split("\n").at(-1)).toMatch(/^No AI wrote this answer\./);
+  }, 60_000);
+
+  it("says in plain words why no answer came, never the words of the other program", async () => {
+    here.ai.replies = [{ status: 401 }];
+    const { out, errors, code } = await here.ask("Hello");
+    expect([out, code]).toEqual(["", 1]);
+    expect(errors).toContain("The AI did not finish this answer. The AI company did not accept your key.");
+    expect(errors).not.toContain("words of another program");
+  }, 60_000);
+
+  it("a limit ends the answer with its own code and the way to go on", async () => {
+    here.ai.replies = [{ tool: "ls", input: { path: "." } }, "Never read."];
+    const { errors, code } = await here.ask("Look", { stop: ["max-cost-usd:0.01"] });
+    expect(code).toBe(4);
+    expect(errors).toContain("Go on with: amc ask --continue");
+  }, 60_000);
+
+  it.each([3, 5, 6])("hands on the end code %i of the run, with its sentence", async end => {
+    run.ends = io => {
+      for (const line of [{ type: "system", sessionId: "1" }, { type: "result", exitCode: end, endings: [{ reason: "x" }] }]) io.log(JSON.stringify(line));
+      io.exit!(end);
+    };
+    const { code, errors } = await here.ask("Hello");
+    expect(code).toBe(end);
+    expect(errors.split("\n")[0]).toMatch({ 3: /was stopped/, 5: /rule of this folder/, 6: /one of its steps/ }[end]!);
+  }, 60_000);
+
+  it("a name with an @ takes a file along only where a person typed it", async () => {
+    writeFileSync(join(here.folder, "notes.md"), "The meeting is on Friday.");
+    await here.ask("Read this", { pipe: "mail to @notes.md today" });
+    expect(JSON.stringify(here.ai.sent[0])).not.toContain("The meeting is on Friday.");
+    await here.ask("Read @notes.md", { quiet: true });
+    expect(JSON.stringify(here.ai.sent[1])).toContain("The meeting is on Friday.");
+  }, 60_000);
+
+  it("--file takes a file with blanks in its name along, and ends when a file cannot go along", async () => {
+    writeFileSync(join(here.folder, "my notes.md"), "The meeting is on Friday.");
+    writeFileSync(join(here.folder, ".env"), "KEY=plum-secret");
+    await here.ask("Read this", { file: ["my notes.md"] });
+    expect(JSON.stringify(here.ai.sent[0])).toContain("The meeting is on Friday.");
+    for (const file of [".env", "missing", "../outside.txt"]) {
+      const { errors, code } = await here.ask("Read this", { file: [file] });
+      expect(errors).toContain(`Not attached: ${file}`);
+      expect(code).toBe(1);
+      expect(errors).not.toContain("plum-secret");
+    }
+    expect(here.ai.sent).toHaveLength(1);
+  }, 60_000);
+
+  it("no output holds the passphrase of the folder", async () => {
+    const passphrase = readFileSync(localVaultPassphrasePath(here.folder), "utf8").trim();
+    const { out, errors } = await here.ask("Hello", { json: true });
+    expect(out + errors).not.toContain(passphrase);
+    expect(process.env.AMC_VAULT_PASSPHRASE).toBe("");
+  }, 60_000);
+
+  it("names the switches that do not go together", async () => {
+    expect((await here.ask("Hello", { json: true, events: true })).errors).toBe("Choose one of --json and --events.");
+    expect((await here.ask("Hello", { continue: true, from: "1234" })).errors).toBe("Choose one of --continue and --from.");
+    expect((await here.ask("Hello", { ai: "ollama/small", model: "x" })).errors).toContain("Name the AI once");
+    expect((await here.ask("Hello", { tools: "ask" })).errors).toBe("Nobody is here to say yes. Leave out --tools ask, or type the command at a terminal.");
+    expect((await here.ask("Hello", { continue: true })).errors).toBe("There is no earlier question in this folder. Ask without --continue first.");
+    expect(here.ai.sent).toEqual([]);
+  }, 60_000);
+
+  it("amc -p is amc ask", () => {
+    expect(withShortForm(["node", "amc", "-p", "Hello", "--json"])).toEqual(["node", "amc", "ask", "Hello", "--json"]);
+    expect(withShortForm(["node", "amc", "chat", "-p"])).toEqual(["node", "amc", "chat", "-p"]);
+  });
+});
+
+describe("amc ask in a new folder", () => {
+  const here = askFolder({ setUp: false });
+  const homes: string[] = [];
+  afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
+
+  it("sets nothing up while nobody is at a terminal", async () => {
+    const { errors, code } = await here.ask("Hello");
+    expect(errors).toBe("AMC does not work in this folder yet. Type amc --yes here once. It makes the folder .amc with the settings, the keys and the records.");
+    expect(code).toBe(1);
+    expect(readdirSync(here.folder)).toEqual([]);
+  });
+
+  it("sets the folder up for a person", async () => {
+    here.person(true);
+    here.ai.replies = ["Hello."];
+    const { out, errors } = await here.ask("Hello");
+    expect(errors).toContain("AMC set up this folder.");
+    expect(out).toBe("Hello.\n");
+    expect(existsSync(join(here.folder, ".amc"))).toBe(true);
+  }, 60_000);
+
+  it("goes from the home folder to AMC's own folder there", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-ask-home-")));
+    homes.push(home); mkdirSync(join(home, "Documents"));
+    vi.stubEnv("HOME", home); vi.stubEnv("AMC_HOME", undefined); vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
+    process.chdir(home); here.person(true);
+    expect((await here.ask("Hello")).code).toBe(0);
+    expect(realpathSync(process.cwd())).toBe(join(home, "AMC"));
+    expect(existsSync(join(home, ".amc", "amc.config.yaml"))).toBe(false);
+  }, 60_000);
+});

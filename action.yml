@@ -13,7 +13,7 @@ inputs:
     required: false
     default: ""
   fix:
-    description: "Request the full assessment and signed fix plan. This can contact the configured model."
+    description: "Request the full assessment and a fix plan. This can contact the configured model."
     required: false
     default: "false"
 runs:

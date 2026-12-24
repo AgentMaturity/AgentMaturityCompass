@@ -312,15 +312,7 @@ class OversightPublicationError extends Error {
     super("Oversight publication did not complete", { cause }); this.name = "OversightPublicationError";
   }
 }
-/** Fixed registered policy for this existing owner-only operation; no caller-selected mode key. */
-function assertOversightOwner(workspace: string): void {
-  try { assertOwnerMode(workspace, "control results sign"); }
-  catch (cause) {
-    if (cause instanceof Error && cause.message === "Command 'control results sign' is blocked in agent mode. Switch to owner mode with: amc mode owner")
-      throw new Error("Command 'incident oversight' is blocked in agent mode. Switch to owner mode with: amc mode owner", { cause });
-    throw cause;
-  }
-}
+const assertOversightOwner = (workspace: string): void => assertOwnerMode(workspace, "incident oversight");
 function oversightDatabaseIdentity(path: string): string {
   const file = lstatSync(path);
   if (!file.isFile() || file.nlink !== 1) throw new IncidentInputError("oversight requires the original regular incident database");

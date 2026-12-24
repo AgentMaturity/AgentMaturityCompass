@@ -52,6 +52,9 @@ owner can also sign a lower `requireRunIntegrityAtLeast` for a class once a seal
 it names the waiver. `npm run check:packed-install` runs this quickstart against the
 installed package and bin and records its wall time.
 
+For one question and its answer, without a client of your own, use `ask()` from the package root:
+[One question, one answer](../NATIVE_SDK.md#one-question-one-answer). To be called when a step waits for a person, use `watchApprovals()`.
+
 ## Local request preview (experimental)
 
 `previewNativePrompt` snapshots text/image ACP request data without starting a client, creating a session, recording
@@ -127,7 +130,8 @@ its fixed, secret-free message.
 Everything else that entry exports is experimental: the in-process `openAgentSession` and `resumeAgentSession`, the
 `llm` namespace, the image and audio input helpers, `AMC_NATIVE_EVENT_LIMITS`, the session-history readers, and the
 `promptParts` and `promptAudioParts` members of `AMCNativeSession`. Members marked `@internal` are not API. The package
-root (`agent-maturity-compass`) and its other subpaths are outside this contract; `createA4Client` there is an A4 Forge
+root (`agent-maturity-compass`) and its other subpaths are outside this contract, among them `ask`, `watchApprovals` and
+`denyApproval` ([one question, one answer](../NATIVE_SDK.md#one-question-one-answer)); `createA4Client` there is an A4 Forge
 preview, experimental, whose routes answer 404 when the server runs with `AMC_A4_PREVIEW=0`. The fields inside
 `AMCNativeReceipt.report` follow the verifier's report and are experimental.
 
