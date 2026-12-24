@@ -13,6 +13,7 @@ const words = {
 const always = ["id", "group", "title", "help", "value", "from", "takesEffect", "control"];
 const setting = object({ ...words,
   from: { ...text, enum: ["default", "you", "organisation"], description: "organisation: the administrator of this computer set it, so it cannot be changed here." },
+  start: { ...value, description: "What the administrator of this computer chose to begin with. It stands in the place of control.default, and the person may change it. Absent: control.default counts." },
   offered: { ...list(value), description: "The entries that make sense for this person now." },
   note: { ...text, description: "Why there is nothing to choose yet." }
 }, always);

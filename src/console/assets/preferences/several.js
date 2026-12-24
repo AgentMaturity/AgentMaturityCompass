@@ -7,7 +7,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
-import { rowsOf, valueWords } from "./rows.js";
+import { beganWith, rowsOf, valueWords } from "./rows.js";
 
 export const settingAt = (api, id) => rowsOf(api.state).find((one) => one.id === id);
 export const here = () => getCurrentUser()?.settings ? {} : chosenHere();
@@ -46,7 +46,7 @@ export const words = (one, value) => valueWords({ ...one, value }) || short(Arra
 /** The changes that these values would make: only the ones that differ from now, and none that the organisation decides. */
 export function planOf(api, values) {
   return Object.entries(values).flatMap(([id, value]) => {
-    const one = settingAt(api, id), next = value ?? one?.control.default;
+    const one = settingAt(api, id), next = value ?? (one && beganWith(one));
     return !one || one.file || one.from === "organisation" || same(one.value, next) ? [] : [{ one, value, next }];
   });
 }

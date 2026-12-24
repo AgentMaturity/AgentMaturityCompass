@@ -520,7 +520,7 @@ export async function keepChoices(values) {
   try {
     if (settings === null && Object.keys(before).length > 0) await save(before); // on its own, so that taking the change back leaves these
     const view = await save(values);
-    state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && one.from !== "default").map(one => [one.id, one.value])) };
+    state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && (one.from !== "default" || one.start !== undefined)).map(one => [one.id, one.value])) };
     adoptChoices(state.me.settings); // no copy of what only the account keeps, such as the person's own questions
     return view;
   } catch (error) {

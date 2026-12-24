@@ -12,6 +12,7 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from "../you/personalFile.js";
 import { beforeLastChange, noteChange, type Before } from "./lastChanges.js";
 import { isSettingId, settingAt, SETTINGS, type SettingId, type ValueOf } from "./register.js";
+import { startValues, type StartValues } from "./startValues.js";
 import { settingIdShape, storedValue, valueSchema, type Setting, type SettingControl, type SettingValue } from "./settingTypes.js";
 
 const fileSchema = z.strictObject({ type: z.literal("amc.settings"), version: z.literal(1), values: z.record(settingIdShape, storedValue) });
@@ -55,27 +56,33 @@ export interface Settings {
 
 export const fits = (control: SettingControl, value: SettingValue | undefined): value is SettingValue => value !== undefined && valueSchema(control).safeParse(value).success;
 
-/** The values an organisation sets for everybody on this computer (src/managed/managedPolicy.ts). */
-function fixedValues(): Readonly<Record<string, SettingValue>> {
+/** What an organisation decides for everybody on this computer, and what it gives them to begin with (src/managed/managedPolicy.ts). */
+function fromOrganisation(): { readonly fixed: Readonly<Record<string, SettingValue>>; readonly start: StartValues } {
   const managed = loadManagedState();
-  return managed.state === "active" ? managed.policy.floor.person?.settings ?? {} : {};
+  return { fixed: managed.state === "active" ? managed.policy.floor.person?.settings ?? {} : {}, start: startValues(managed) };
 }
 
-/** Default, then these values, then the organisation's. A value that does not fit its setting counts as not there. */
-export function settingsFrom(values: Readonly<Record<string, SettingValue>>, fixed: Readonly<Record<string, SettingValue>> = fixedValues()): Pick<Settings, "get" | "source"> {
+/** The organisation's start values that count for this person. Without an account there are none, because the browser keeps the choices then. */
+export const startsWith = (person: string | null): StartValues => person === null ? {} : fromOrganisation().start;
+
+/**
+ * Default, then these values, then the organisation's. A value that does not fit its setting counts as not there. `start`
+ * takes the place of a default. Only a person has it: what a chat recorded, and what nobody chose, is read without it.
+ */
+export function settingsFrom(values: Readonly<Record<string, SettingValue>>, fixed: Readonly<Record<string, SettingValue>> = fromOrganisation().fixed, start: StartValues = {}): Pick<Settings, "get" | "source"> {
   const find = (id: SettingId): readonly [SettingSource, SettingValue | null] => {
     const { control, once }: Setting = SETTINGS[id];
     if (!once && fits(control, fixed[id])) return ["organisation", fixed[id]];
-    return fits(control, values[id]) ? ["you", values[id]] : ["default", control.default];
+    return fits(control, values[id]) ? ["you", values[id]] : ["default", start[id] ?? control.default];
   };
   return { get: <K extends SettingId>(id: K) => find(id)[1] as ValueOf<K>, source: id => find(id)[0] };
 }
 
 /** What a person keeps, as {@link settingsFrom} reads it. */
 export function settingsOf(person: string | null, options: PersonalFileOptions = {}): Settings {
-  const kept = person === null ? NOTHING_CHANGED : file.read(person, options);
+  const kept = person === null ? NOTHING_CHANGED : file.read(person, options), { fixed, start } = fromOrganisation();
   return {
-    ...settingsFrom(kept === "damaged" ? {} : Object.fromEntries(Object.entries(kept.values).filter(([id]) => !isSettingId(id) || !settingAt(id).once))),
+    ...settingsFrom(kept === "damaged" ? {} : Object.fromEntries(Object.entries(kept.values).filter(([id]) => !isSettingId(id) || !settingAt(id).once)), fixed, person === null ? {} : start),
     kept: kept !== NOTHING_CHANGED,
     problem: kept !== "damaged" ? null
       : person !== null && file.trouble(person, options) === "newer" ? "A newer AMC wrote the file with your settings. Use the newer AMC, or put everything back." : REFUSED.DAMAGED[1]
@@ -114,12 +121,13 @@ export function assertValue(id: SettingId, value: SettingValue | null): void {
   if (settingsFrom({}).source(id) === "organisation") throw new SettingsError("SET_BY_ORGANISATION", 403, `Your organisation set "${setting.title}" for this computer.`);
 }
 
-/** Keep the person's changes. `null` puts a setting back to its default, as the default itself does. */
+/** Keep the person's changes. `null` puts a setting back to what it began with, as that value itself does. */
 export function changeSettings(person: string, changes: SettingChanges, options: PersonalFileOptions = {}): void {
+  const start = startsWith(person);
   const checked = Object.entries(changes).map(([name, value]) => {
     const id = knownSetting(name);
     assertValue(id, value);
-    return [id, value !== null && JSON.stringify(value) === JSON.stringify(settingAt(id).control.default) ? null : value] as const;
+    return [id, value !== null && JSON.stringify(value) === JSON.stringify(start[id] ?? settingAt(id).control.default) ? null : value] as const;
   });
   let before: Before = {};
   file.change(person, kept => {

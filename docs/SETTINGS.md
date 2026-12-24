@@ -80,12 +80,12 @@ AMC does not change these files for a program that an AI agent started. When AMC
 
 A later line wins over the lines before it:
 
-1. what AMC came with
+1. what AMC came with, or what your organisation chose to begin with
 2. what you changed
 3. what you chose for one chat
 4. what your organisation set for this computer
 
-An organisation sets values in its [managed policy](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/MANAGED_POLICY.md) with `person.settings`. The page says so beside the setting, and nobody can change it there.
+An organisation sets values in its [managed policy](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/MANAGED_POLICY.md) with `person.settings`. The page says so beside the setting, and nobody can change it there. With `person.startSettings` it only chooses what a setting begins with. The page and `amc settings` say so, and you can change it. In a browser without an account these start values do not count.
 
 ## Settings of the workspace
 

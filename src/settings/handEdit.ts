@@ -1,6 +1,6 @@
 /**
  * All own settings of a person as text for an editor: one line for each, with what it does above it, and back again.
- * Lines that begin with // are for the reader. A line that is not there means what AMC came with.
+ * Lines that begin with // are for the reader. A line that is not there means what the setting began with.
  */
 import { assertFits, SettingsError, settingsOf } from "./settingsStore.js";
 import { isSettingId, settingAt, SETTINGS, type SettingId } from "./register.js";
@@ -28,7 +28,7 @@ export function settingsText(person: string): string {
       return [`  // ${name}: ${takes(control)}.${careful === undefined ? "" : ` ${careful}`}`, `  ${JSON.stringify(id)}: ${JSON.stringify(now.get(id))},`];
     }), ""];
   });
-  return ["// Your AMC settings. Change the values, save, and close the editor. AMC shows what changes before it counts.", "// A line that you take out goes back to what AMC came with.", "{", ...lines, "}"].join("\n");
+  return ["// Your AMC settings. Change the values, save, and close the editor. AMC shows what changes before it counts.", "// A line that you take out goes back to what the setting began with.", "{", ...lines, "}"].join("\n");
 }
 
 /** The values in the text, null for what is not there. A refusal names the line. */

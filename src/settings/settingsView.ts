@@ -7,13 +7,15 @@ import { chatChoices, type ChatAi, type ChatChoice } from "./chatSettings.js";
 import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { settingsSets, type SettingsSet } from "./profiles.js";
 import type { Before } from "./lastChanges.js";
-import { lastChange, settingsOf, type SettingSource } from "./settingsStore.js";
+import { lastChange, settingsOf, startsWith, type SettingSource } from "./settingsStore.js";
 import { SETTING_GROUPS, TAKES_EFFECT, type Setting, type SettingGroup, type SettingValue } from "./settingTypes.js";
 
 export interface SettingView extends Omit<Setting, "takesEffect"> {
   readonly id: SettingId;
   readonly value: SettingValue | null;
   readonly from: SettingSource;
+  /** What the organisation chose to begin with. It stands in the place of the default, and the person may change it. */
+  readonly start?: SettingValue;
   readonly takesEffect: string;
   /** The values that make sense for this person now. */
   readonly offered?: readonly SettingValue[];
@@ -45,10 +47,11 @@ function mayTakeOver(person: string | null, options: PersonalFileOptions): Pick<
 }
 
 export function settingsView(person: string | null, options: PersonalFileOptions = {}): SettingsView {
-  const mine = settingsOf(person, options);
+  const mine = settingsOf(person, options), start = startsWith(person);
   const settings = SETTING_IDS.filter(id => !settingAt(id).once).map(id => {
     const setting = settingAt(id);
-    return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect], ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}) };
+    return { id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect],
+      ...(id in start && mine.source(id) !== "organisation" ? { start: start[id] } : {}), ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}) };
   });
   const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(id => ({ id, ...SETTING_GROUPS[id] }));
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem, before: person === null || mine.problem !== null ? null : lastChange(person, options), sets: settingsSets(person, options) };
@@ -62,10 +65,10 @@ export function chatView(person: string | null, ai: ChatAi): { readonly settings
   }) };
 }
 
-/** The settings that pages need before they draw, without the ones that have their default. Null: the person never changed one, so the browser's own choices stay. */
+/** The settings that pages need before they draw, without the ones that AMC came with. Null: the person never changed one, so the browser's own choices stay. */
 export function pageSettings(person: string, options: PersonalFileOptions = {}): Readonly<Record<string, SettingValue | null>> | null {
-  const mine = settingsOf(person, options);
-  const values = Object.fromEntries(SETTING_IDS.filter(id => settingAt(id).page === true && mine.source(id) !== "default").map(id => [id, mine.get(id)]));
+  const mine = settingsOf(person, options), start = startsWith(person);
+  const values = Object.fromEntries(SETTING_IDS.filter(id => settingAt(id).page === true && (mine.source(id) !== "default" || id in start)).map(id => [id, mine.get(id)]));
   return mine.kept || Object.keys(values).length > 0 ? values : null;
 }
 

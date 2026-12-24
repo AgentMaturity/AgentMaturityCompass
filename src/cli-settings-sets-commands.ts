@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { keptView } from "./settings/keptSettings.js";
 import { forgetSet, keepSet, settingsSets, type SettingsSet } from "./settings/profiles.js";
 import { isSettingId, settingAt, type SettingId } from "./settings/register.js";
-import { changeSettings, lastChange, SettingsError, settingsOf, settingsPath } from "./settings/settingsStore.js";
+import { changeSettings, lastChange, SettingsError, settingsOf, settingsPath, startsWith } from "./settings/settingsStore.js";
 import { settingsFromText, settingsText } from "./settings/handEdit.js";
 import { USUAL_HERE } from "./settings/startSettings.js";
 import { inWords, type SettingValue } from "./settings/settingTypes.js";
@@ -31,10 +31,10 @@ function setsHere(person: string, workspace: string): readonly SettingsSet[] {
 
 /** Shows what these values would change, asks, and changes it. Without a terminal it changes nothing unless `yes` says so. */
 async function useValues(person: string, workspace: string, values: Values, { yes, done, again, lines = [], also }: { readonly yes: boolean; readonly done: string; readonly again: string; readonly lines?: readonly string[]; readonly also?: () => void }): Promise<string> {
-  const now = settingsOf(person);
+  const now = settingsOf(person), start = startsWith(person);
   const rows = Object.entries(values).flatMap(([id, value]) => {
     if (!isSettingId(id)) return [];
-    const { control, title, careful } = settingAt(id), next = value ?? control.default, held = now.get(id) as SettingValue | null;
+    const { control, title, careful } = settingAt(id), next = value ?? start[id] ?? control.default, held = now.get(id) as SettingValue | null;
     return JSON.stringify(held) === JSON.stringify(next) ? [] : [{ id, value, line: `${id}  ${inWords(control, held)} -> ${inWords(control, next)}\n   ${title}.${careful === undefined || value === null ? "" : ` ${careful}`}` }];
   });
   if (rows.length === 0 && lines.length === 0) return "Nothing would change. You have all of this already.";

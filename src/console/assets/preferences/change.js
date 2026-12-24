@@ -7,7 +7,7 @@ import { fill, html } from "../look/html.js";
 import { quiet } from "../look/boxes.js";
 import { btn } from "../look/kit.js";
 import { PARTS } from "./parts.js";
-import { controlOf, rowsOf, typedValue, valueWords } from "./rows.js";
+import { beganWith, controlOf, rowsOf, typedValue, valueWords } from "./rows.js";
 import { asKept, beforeOf, changeSome, here, namesOf, planActs, saving, settingAt, UNDO } from "./several.js";
 import { suggested, SUGGEST } from "./suggest.js";
 import { partView } from "./view.js";
@@ -52,13 +52,14 @@ async function change(api, id, value) {
   saved(api, id, { ...(view && { view }), here: here() }, beforeOf(one));
 }
 
+const givenAStart = ({ view }) => view.settings.some(({ start }) => start !== undefined);
 const LOOK = ["look.theme", "look.depth"];
 /** The menu of the person changes these two without this page, so the page takes over what they chose. */
 export function followLook(api) {
   const settings = api.state.view.settings.map((one) => {
     if (one.from === "organisation" || !LOOK.includes(one.id)) return one;
-    const value = chosen(one.id) ?? one.control.default;
-    return { ...one, value, from: value === one.control.default ? "default" : "you" };
+    const value = chosen(one.id) ?? beganWith(one);
+    return { ...one, value, from: value === beganWith(one) ? "default" : "you" };
   });
   api.draw({ view: { ...api.state.view, settings }, here: here() });
 }
@@ -121,7 +122,7 @@ export const acts = {
   },
   "set-undo-last": (_, __, api) => takeBack(api, api.state.view.before),
   "set-mine": (_, __, api) => open(api, { mine: !api.state.mine }),
-  "set-all-back": (_, __, api) => api.ask("Put everything back?", "All your settings go back to what AMC came with. Your chats, your agents and the rules of the workspace stay as they are.",
+  "set-all-back": (_, __, api) => api.ask("Put everything back?", `All your settings go back to ${givenAStart(api.state) ? "what your organisation or AMC began with" : "what AMC came with"}. Your chats, your agents and the rules of the workspace stay as they are.`,
     html`${btn("Put everything back", { act: "set-all-back-yes", go: true })}${btn("Keep my settings", { act: "amc-shut", quiet: true })}`),
   async "set-all-back-yes"(_, __, api) {
     const view = getCurrentUser()?.settings === undefined ? null
