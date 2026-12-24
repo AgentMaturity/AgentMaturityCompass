@@ -47,11 +47,11 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     const owner = signedInOwner(res, revalidateAuthority, browserOwnerId);
     if (owner === null) return true;
     try {
-      const { change: asked, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer }, about = (text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, text, before, after) });
+      const { change: asked, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer }, about = (kind: "command" | "file", text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, kind, text, before, after) });
       const result = "names" in asked ? await changeList({ ...input, edit: switchTools(workspace, asked.names, asked.on) })
-        : "rule" in asked ? await changeList({ ...input, ...(asked.rule.on ? about(asked.rule.text.trim()) : {}), edit: editCommandRule(workspace, asked.rule) })
+        : "rule" in asked ? await changeList({ ...input, ...(asked.rule.on ? about("command", asked.rule.text.trim()) : {}), edit: editCommandRule(workspace, asked.rule) })
         : "looking" in asked ? await changeList({ ...input, edit: letLookAround(workspace) })
-        : "closed" in asked ? await changeList({ ...input, ...("name" in asked.closed ? about(asked.closed.name.trim()) : {}), edit: editClosedNames(workspace, asked.closed) })
+        : "closed" in asked ? await changeList({ ...input, ...("name" in asked.closed ? about("file", asked.closed.name.trim()) : {}), edit: editClosedNames(workspace, asked.closed) })
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })
         : "commands" in asked ? await letCommandsRun(input, asked.ownYes)
           : asked.ownYes !== "keep" ? await changeOwnYes(input, asked.ownYes === "on")

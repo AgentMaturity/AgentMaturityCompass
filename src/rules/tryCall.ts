@@ -97,11 +97,11 @@ function kindOf(workspace: string, text: string, tools: ToolsConfig | null): Tri
 }
 
 const LONGEST = 8192;
-export function tryCall(workspace: string, input: { readonly text: string; readonly agentId?: string | undefined; readonly tools?: ToolsConfig }): Tried {
+export function tryCall(workspace: string, input: { readonly text: string; readonly agentId?: string | undefined; readonly tools?: ToolsConfig; readonly kind?: Tried["kind"] }): Tried {
   const text = input.text.trim();
   if (text === "") throw new ListRefusal("NOT_POSSIBLE", "Write a command, a file or a web address first.");
   if (text.length > LONGEST) throw new ListRefusal("NOT_POSSIBLE", "Shorten this. AMC reads up to 8,192 letters.");
-  const now = rulesInForce(workspace, input.agentId), rules = input.tools === undefined ? now : { ...now, tools: input.tools }, kind = kindOf(workspace, text, rules.tools);
+  const now = rulesInForce(workspace, input.agentId), rules = input.tools === undefined ? now : { ...now, tools: input.tools }, kind = input.kind ?? kindOf(workspace, text, rules.tools);
   const on = rules.tools === null ? new Map<string, ToolDefinition>() : byName(rules.tools), first = (...names: readonly string[]): string => names.find((name) => on.has(name)) ?? names[0]!;
   const calls: (readonly [what: string, tool: string, args: Readonly<Record<string, unknown>>])[] = kind === "command" ? [["Run this command", "bash", { command: text }]]
     : kind === "tool" ? [["Use this tool", text, {}]]
@@ -122,7 +122,7 @@ function address(text: string): string {
 
 const SAID = { command: { yes: "runs without a question", asks: "asks", never: "never runs" }, file: { yes: "opens without a question", asks: "asks", never: "stays closed" } } as const;
 /** What one change does to one text that its owner wrote: "git push: asks today, and never runs after this change." */
-export function changeTried(workspace: string, text: string, before: ToolsConfig, after: ToolsConfig): string {
-  const [now, then] = [before, after].map((tools) => { const { kind, rows } = tryCall(workspace, { text, tools }); return SAID[kind === "file" ? kind : "command"][rows[0]!.is]; });
+export function changeTried(workspace: string, kind: "command" | "file", text: string, before: ToolsConfig, after: ToolsConfig): string {
+  const [now, then] = [before, after].map((tools) => { return SAID[kind][tryCall(workspace, { kind, text, tools }).rows[0]!.is]; });
   return `${text}: ${now} today, and ${now === then ? "also" : then} after this change.`;
 }
