@@ -51,6 +51,9 @@ export const neverRule = (step) => step.status !== "completed" && /^\[amc\] guar
 /** Whether a command stopped because it is none of the only commands that may run here. */
 export const outsideList = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?a command in this line is not one of the allowed commands/.test(step.output || "");
 
+/** Whether a step wanted a file that the rules keep closed. */
+export const closedFile = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?path '[^\n]*' blocked by denylist/.test(step.output || "");
+
 /** The signed rule in whose place nobody was asked before a command, or "". The engine writes it first and lets no output begin that way. */
 export const byRule = (step) => /^\[amc\] Ran without a question\. Rule: ([^\n]{1,1024})\.(?:\n|$)/.exec(step.output || "")?.[1] ?? "";
 
@@ -65,6 +68,7 @@ export function stopped(step) {
   // A pattern that somebody wrote by hand has no words. The page of the rules shows it.
   if (rule) return `A rule of this workspace does not allow it.${words === rule ? "" : ` Never: ${words}.`}`;
   if (outsideList(step)) return "Only some commands may run in this folder, and this one is not on the list.";
+  if (closedFile(step)) return "This file is closed. An AI cannot open it with any tool for files.";
   const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
   return { approval: said, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
     authorization: "The rules of this workspace do not allow it." }[stage] ?? "";

@@ -1,5 +1,5 @@
 import { html } from "../look/html.js";
-import { byRule, checkWords, neverRule, outsideList, planLine, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
+import { byRule, checkWords, closedFile, neverRule, outsideList, planLine, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
 import { cmd } from "../look/kit.js";
 
 /** The way out after a step whose end AMC does not know. The second line files the question, and AMC then prints the last two. */
@@ -10,7 +10,7 @@ const resolving = id => html`${cmd(`amc approvals login --username YOUR_NAME --t
 export function steps(list, finished = false) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
-    <details><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${(neverRule(step) || outsideList(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}</p>`}
+    <details><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${(neverRule(step) || outsideList(step) || closedFile(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}</p>`}
       ${byRule(step) && html`<p>Ran without a question. Rule: <bdi>${byRule(step)}</bdi>. <a class="link" href="./ai-rules">See the rules</a></p>`}
       ${waitsFor(step) && resolving(waitsFor(step))}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
