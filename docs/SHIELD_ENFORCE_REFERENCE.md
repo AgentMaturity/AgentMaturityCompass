@@ -277,7 +277,7 @@ amc notary verify-attest /tmp/current.amcattest --pubkey <recorded-notary.pub>
 ```
 
 ### `amc trust enable-notary`
-Enable notary-backed trust mode.
+Enable notary-backed trust mode. AMC takes the secret of the notary from `AMC_NOTARY_AUTH_SECRET_FILE` or `AMC_NOTARY_AUTH_SECRET`, unless its key store has it already.
 ```bash
 amc trust enable-notary \
   --base-url http://127.0.0.1:4343 \

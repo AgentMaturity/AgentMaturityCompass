@@ -35,11 +35,11 @@ ${section("Can you rely on this page?", `${line(check)}${line("This page itself 
 ${section("In numbers", table(["What", "How many"], [["Records", String(counts.records)], ["Chats that began", String(counts.chats)], ["Questions to an AI", String(counts.questions)], ["Tools that agents used or asked for", String(counts.tools)],
     ["Requests and decisions", String(decided.lines.length + decided.more)], ["Refused", String(refused.lines.length + refused.more)]]))}
 ${part("Requests and decisions", decided, "Nobody asked for a decision or made one on these days.")}
-${part("What AMC refused", refused, "AMC refused nothing on these days.")}
+${part("What AMC refused", refused, "No record of these days says that AMC refused something.")}
 ${settings.length === 0 ? "" : section("Settings that count for everybody", table(["When", "Setting", "From", "To", "Who"], settings.map(one => [time(one.at), one.title, one.from, `${one.to}${one.weaker ? " (less strict)" : ""}`, one.who ?? (one.through === "terminal" ? "In a terminal" : "")])))}
 ${settingsUnread > 0 ? section("Notes that AMC left out", line(`${settingsUnread} ${settingsUnread === 1 ? "note about a changed setting does" : "notes about changed settings do"} not pass the check, so AMC shows nothing of ${settingsUnread === 1 ? "it" : "them"}.`)) : ""}
 ${part("What else changed", changed, "Nothing else changed on these days.")}
-${section("What went out", !went.known ? line("AMC could not check its records, so it does not say what went out.") : went.places.length === 0 ? line("Nothing went out through AMC on these days.")
+${section("What went out", !went.known ? line("AMC could not check its records, so it does not say what went out.") : went.places.length === 0 ? line("No record of these days says that something went out.")
     : `${table(["Where to", "Sent", "Refused", "Last"], went.places.map(one => [one.place, String(one.times), String(one.refused), time(one.last)]))}${went.more > 0 ? line(`And ${went.more} more places.`) : ""}`)}
 ${section("What this page does not show", `${line("It holds no words of chats, no files and no keys.")}${line("It does not say if the work of an agent was right.")}${line("Programs beside AMC can do things that AMC does not see.")}`)}
 </main></body></html>

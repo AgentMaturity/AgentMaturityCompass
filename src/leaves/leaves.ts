@@ -39,7 +39,7 @@ const open = (text: string, places: readonly string[] = []): Answer => ({ state:
 const several = (count: number, one: string, more = `${one}s`): string => `${count} ${count === 1 ? one : more}`;
 
 const REFUSED = "AMC refuses this. An owner lets it reach only the AIs.";
-const UNSIGNED = "AMC refuses this now. Somebody changed .amc/ops-policy.yaml, and its signature does not fit. An owner looks at the file and then types: amc ops sign";
+const UNSIGNED = "AMC refuses this now. The file .amc/ops-policy.yaml is not signed, or somebody changed it after it was signed. An owner looks at the file and then types: amc ops sign";
 /** Why AMC refuses this way (residency/onlyAis.ts), or null. */
 function shut(workspace: string): string | null {
   try { return reachesOnlyAis(workspace) ? REFUSED : null; } catch { return UNSIGNED; }

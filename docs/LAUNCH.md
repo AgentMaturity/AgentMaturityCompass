@@ -70,6 +70,7 @@ Post-deploy checks:
 ```bash
 amc notary init
 amc notary start
+export AMC_NOTARY_AUTH_SECRET_FILE=/path/to/secret  # the secret that the notary has
 amc trust enable-notary --base-url http://127.0.0.1:4343 --pin /path/to/notary.pub --require SOFTWARE
 amc trust status
 ```

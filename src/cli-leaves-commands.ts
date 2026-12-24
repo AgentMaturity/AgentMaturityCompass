@@ -21,7 +21,7 @@ export function registerLeavesCommands(program: Command): void {
       console.log(escapeTerminalControls(json ? JSON.stringify({ ways, went }, null, 2) : [MAKER, "",
         ...ways.flatMap(({ title, state, text, places }) => [`${title}: ${STATE[state].toLowerCase()}`, `   ${text}`, ...(places.length === 0 ? [] : [`   ${places.join(", ")}`])]), "",
         "What went out in the last 30 days, as the signed records say:",
-        ...(!went.known ? ["   AMC cannot check its records now. Type: amc doctor"] : went.places.length === 0 ? ["   Nothing."]
+        ...(!went.known ? ["   AMC cannot check its records now. Type: amc doctor"] : went.places.length === 0 ? ["   No record says that something went out."]
           : went.places.map(({ place, times: sent, refused, last }) => `   ${place}: ${sent === 0 ? "never" : times(sent)}${refused === 0 ? "" : `, refused ${times(refused)}`}, last on ${new Date(last).toLocaleDateString("en-GB", { dateStyle: "long" })}`)),
         ...(went.more === 0 ? [] : [`   And ${went.more} more places.`]), "", BESIDE].join("\n")));
     } catch (error) {

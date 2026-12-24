@@ -41,7 +41,7 @@ The value stands in the signed file `.amc/ops-policy.yaml` (`opsPolicy.onlyAis`)
 
 ## What went out
 
-Below stands what went out in the last 30 days: the place, how often, how often AMC refused it, and when it was last. AMC counts this from its signed records and checks each signature first. A record names the place and not what was sent there. An AI on this computer is not in the list.
+Below stands what went out in the last 30 days: the place, how often, how often AMC refused it, and when it was last. AMC counts this from its signed records and checks each signature first. A record names the place and not what was sent there. An AI on this computer is not in the list. An add-on that you took from an address and a look for a newer version are not counted there either.
 
 ## Who sees what
 
