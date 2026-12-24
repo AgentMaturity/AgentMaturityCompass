@@ -14,6 +14,7 @@ export function problemOf(error) {
     case "EXAMPLE_CHANGED": return "The example changed. Open it again.";
     case "NOT_SEALED": return "This example has no sealed file. Open it again.";
     case "EXAMPLE_UNAVAILABLE": return "AMC could not finish the example. Check the example folder.";
+    case "NAMES_COVERED": return "Names are covered now. Uncover them first.";
     default: return "AMC could not confirm the last step. Try again.";
   }
 }
