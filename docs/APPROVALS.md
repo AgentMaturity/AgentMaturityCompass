@@ -102,6 +102,18 @@ Type `amc approvals` in the folder of the workspace. AMC asks for your name and 
 - Requests for a signature, plans, notes for memory and questions that the terminal cannot show whole are answered on the page. AMC shows the address.
 - A script or an AI cannot use this command. It needs a person at a terminal.
 
+### See everything that runs without a question
+
+**Approvals** shows **Runs without a question** under **For you**, as soon as there is something to show. In a terminal, type `amc approvals allowed`. Both read the same list:
+
+- each step, and all small changes, that a person let run for one chat;
+- for owners, each signed exception from a rule, with its last day, who asked for it and why;
+- for owners, each note that work in a terminal was started with (`--approval-exception`), while that work runs and has used it. It says what kinds of action the note covers and until when.
+
+**End it.** On the page, choose **End it now** or **End the exception**. In the terminal, type the number of the line, or `amc approvals allowed end 2` when you know it. AMC says what it ended and asks again from then on. A note has no button: it ends with the work that it was given to, or on its day.
+
+You see the yeses that you gave and those in your own chats. Owners see all of them. A script or an AI cannot use the command. Programs with a sign-in use `GET /api/v1/approvals/standing`.
+
 ### Choose who can decide
 
 An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. What you do not change stays as it is: a new time leaves the number and the people alone.

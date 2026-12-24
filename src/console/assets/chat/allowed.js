@@ -9,8 +9,8 @@ const PATH = "/api/v1/approvals/standing";
 /** Never an error for the page: a list that AMC cannot give only leaves its line out. */
 export async function readAllowed(sessionId) {
   try {
-    const { steps } = await apiNativeRequest(PATH + (sessionId ? "?sessionId=" + encodeURIComponent(sessionId) : ""));
-    return Array.isArray(steps) ? steps : [];
+    const { steps, others } = await apiNativeRequest(PATH + (sessionId ? "?sessionId=" + encodeURIComponent(sessionId) : ""));
+    return [steps, others].flatMap(rows => Array.isArray(rows) ? rows : []);
   } catch { return []; }
 }
 
@@ -18,14 +18,16 @@ export async function readAllowed(sessionId) {
 export function allowedSteps(steps, here = false) {
   const now = Date.now(), left = steps?.filter(step => Date.parse(step.until) > now) ?? [];
   // A copy of the page from before an update knows no kinds, so everything but this one kind is a step.
-  const small = left.filter(({ covers }) => covers === "small-changes"), rest = left.filter(step => !small.includes(step)), many = rest.length > 1;
-  return html`${small.map(({ id, agentName, givenBy, mine, from, until }) => html`<div class="c-work c-small"><p>${!here && agentName + ". "}Small changes run without a question${!here && " in a chat"}.
+  const small = left.filter(({ covers }) => covers === "small-changes"), others = left.filter(({ covers }) => covers === "exception" || covers === "note");
+  const rest = left.filter(step => !small.includes(step) && !others.includes(step)), many = rest.length > 1;
+  return html`${!here && left.length > 0 && html`<h2>Runs without a question</h2>`}${small.map(({ id, agentName, givenBy, mine, from, until }) => html`<div class="c-work c-small"><p>${!here && agentName + ". "}Small changes run without a question${!here && " in a chat"}.
       ${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
       <button type="button" class="btn" data-act="allowed-end" data-val="${id}">Ask me again</button></div>`)}${rest.length > 0 && html`<details class="c-work c-allowed" id="c-allowed"><summary>${rest.length} ${many ? "steps run" : "step runs"} without a question${here && " in this chat"}.</summary>
     <ul>${rest.map(({ id, command, folder, agentName, givenBy, mine, from, until }) => html`<li>
       ${command ? html`<code>${command}</code>` : "A command that AMC cannot show"}
       <p>${!here && agentName + ". "}In ${folder && folder !== "." ? folder : "the main folder"}. ${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
-      <button type="button" class="btn" data-act="allowed-end" data-val="${id}" aria-label="End it now: ${command || "this step"}">End it now</button></li>`)}</ul></details>`}`;
+      <button type="button" class="btn" data-act="allowed-end" data-val="${id}" aria-label="End it now: ${command || "this step"}">End it now</button></li>`)}</ul></details>`}${others.map(({ id, words }) => html`<div class="c-work c-small"><p dir="auto">${words}</p>
+      ${id && html`<button type="button" class="btn" data-act="allowed-end" data-val="${id}">End the exception</button>`}</div>`)}`;
 }
 
 /** Above the message bar. Read again when another chat is open or the work of this one began or stopped. */
@@ -53,7 +55,7 @@ async function end(id, button, api, read) {
   try {
     const { signed } = await apiNativeRequest(`${PATH}/${encodeURIComponent(id)}/end`, { method: "POST", body: {}, nativeCsrfToken: getCurrentUser()?.nativeCsrfToken });
     await read();
-    api.toast(signed ? "AMC asks again." : "AMC asks again. It could not sign the end, so the record holds it without a signature.");
+    api.toast((id.startsWith("sex_") ? "The exception is over, and the rule counts again." : "AMC asks again.") + (signed ? "" : " It could not sign the end, so the record holds it without a signature."));
   } catch (error) {
     button.disabled = false;
     if (error.status === 404) await read();

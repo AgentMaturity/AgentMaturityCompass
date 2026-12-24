@@ -109,6 +109,11 @@ export function registerApprovalCliCommands(program: Command): void {
   registerNativeApprovalLoginCommands(approvals);
   registerEsignCommands(program); // HP-40: `amc esign`, a sibling group registered here so src/cli.ts gains no line
 
+  const allowed = approvals.command("allowed").description("See what runs without a question in this folder, and end it.")
+    .action(async () => { await (await import("./allowedCommand.js")).showAllowed(process.cwd()); });
+  allowed.command("end").description("Ask again before one line of that list.").argument("<number>", "the number in front of the line")
+    .action(async (number: string) => { await (await import("./allowedCommand.js")).showAllowed(process.cwd(), number); });
+
   approvals
     .command("list").description("See requests for one agent.")
     .requiredOption("--agent <agentId>", "agent ID")

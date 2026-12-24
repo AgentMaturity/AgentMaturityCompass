@@ -20,4 +20,10 @@ In House rules, an owner who changes how long a question waits changes nothing e
 
 **Answer several at once** in Approvals: open and read each question, tick it, and one press answers up to 10. Each question gets its own signed answer, and each line says how it ended. Questions about money, accounts, security, data that leaves and going live are answered one by one.
 
+**Runs without a question** in Approvals, and `amc approvals allowed` in a terminal, show in one list what no longer asks in this folder: the yeses for a chat, signed exceptions from a rule and notes that work was started with. Each line says until when and can be ended there; a note ends with its work.
+
 freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one question after the other.
+
+freeze-exception: SH-UI - `amc approvals allowed` See what runs without a question in this folder, and end it.
+
+freeze-exception: SH-UI - `amc approvals allowed end` Ask again before one line of that list.

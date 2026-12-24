@@ -16,7 +16,7 @@ import { canonicalMetadataForHash } from "../eventHash.js";
 import { dataKeySync } from "./dataKeys.js";
 
 const LEDGER_CIPHER_PREFIX = "amcenc:v1:";
-const PROTECTED_META_FIELD = "__amcProtectedMetaV1";
+export const PROTECTED_META_FIELD = "__amcProtectedMetaV1";
 const QUERY_META_FIELDS = new Set([
   "acceptedEventId", "agentId", "agent_id", "auditType", "breakGlassId", "decision", "planId", "questionId",
   "ranArm", "receipt_id", "severity", "source", "subjectId", "trustTier", "versionDigest"
