@@ -74,7 +74,7 @@ function actorFor(workspace: string, context: NativeTaskApiContext, rawAgent?: s
     agentId: resolveAgentId(workspace, explicit) };
 }
 
-function sendFailure(res: ServerResponse, error: unknown): void {
+export function sendFailure(res: ServerResponse, error: unknown): void {
   if (isRequestBodyError(error)) { apiError(res, error.statusCode, error.message); return; }
   if (error instanceof z.ZodError) { apiError(res, 400, "AMC did not understand this request. Load the page again."); return; }
   // Native service errors are explicitly public, unlike provider/process/credential exceptions.
@@ -119,6 +119,11 @@ export async function handleNativeTasksRoute(
       const input = await bodyJsonSchema(req, startSchema);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Ask the owner to check its signatures before starting a chat.");
+      if (input.settings?.["chat.private"]) {
+        const { directChatSession } = await import("../studio/chatDraft.js");
+        if (context.revalidateAuthority?.() === false) return true;
+        if (!directChatSession(req, native)) { apiError(res, 403, "Sign in on this computer to start a private chat. Only there AMC can end it.", "CHAT_PRIVATE"); return true; }
+      }
       const actor = actorFor(context.workspace, native, input.agentId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools, detached: input.detached });
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
@@ -224,7 +229,7 @@ export async function handleNativeTasksRoute(
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC copied nothing. Ask the owner to check its signatures.");
       const current = await native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider ?? current.task.provider, tools: current.task.tools });
-      if (input.words && (input.replaces || (input.provider && input.provider !== current.task.provider))) {
+      if (input.replaces || input.newTools || (input.words && input.provider && input.provider !== current.task.provider)) {
         const { directChatSession } = await import("../studio/chatDraft.js");
         if (context.revalidateAuthority?.() === false) return true;
         if (!directChatSession(req, native)) { apiError(res, 403, "Sign in on this computer to copy this chat.", "CHAT_PRIVATE"); return true; }

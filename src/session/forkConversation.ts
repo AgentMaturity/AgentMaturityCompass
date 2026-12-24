@@ -7,6 +7,7 @@ import { historyRefuse } from "./sessionHistoryReader.js";
 import type { SessionService, SessionEventRef } from "./sessionService.js";
 import { extractEnvelope } from "./sessionTypes.js";
 import { foldSurfaceEntries } from "./surfaceProjection.js";
+import { inspectSpillObject } from "./spill/spillStore.js";
 import { DEFAULT_SPILL_POLICY, extractSpillRef } from "./spill/spillTypes.js";
 import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
 import { assertNativeImageBytes } from "../attachments/nativeImageInput.js";
@@ -53,6 +54,12 @@ export function selectForkPrefix(rows: readonly EvidenceEvent[], forkTurn?: numb
   return { rows: prefix, forkTurn: turn! };
 }
 
+/** The size and digest of the whole text of a very long result. It stays in the old chat, and the note of the copy names it. */
+function wholeResult(source: EvidenceEvent): { readonly whole?: { readonly bytes: number; readonly sha256: string } } {
+  const ref = source.event_type === "tool/result" ? extractSpillRef(source.meta_json) : null;
+  return ref === null ? {} : { whole: { bytes: ref.bytes, sha256: ref.contentSha256 } };
+}
+
 export interface ForkPart {
   readonly source: EvidenceEvent;
   readonly copy: (session: SessionService) => SessionEventRef;
@@ -61,8 +68,9 @@ export interface ForkPart {
 }
 
 /** Preflight every byte and supported dependency BEFORE a child or writer exists.
- * Inbox/media groups, provider-specific replay and retained-output migration need
- * their own provenance contracts. Refuse them rather than copy dangling refs.
+ * Inbox/media groups and provider-specific replay need their own provenance contracts.
+ * Refuse them rather than copy dangling refs. Of a very long result the AI saw a short form:
+ * the copy holds the same bytes, without the reference to the whole text (`wholeResult`).
  * `./forkWords.ts` copies the words alone, which need none of these.
  */
 export function prepareForkConversation(workspace: string, rows: readonly EvidenceEvent[]): readonly ForkPart[] {
@@ -75,15 +83,19 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     }
     const meta = JSON.parse(source.meta_json) as Record<string, unknown>;
     const providerName = meta.providerName as { encoderId?: unknown } | undefined;
-    if (extractSpillRef(source.meta_json) !== null || meta.spilled != null || meta.gemini !== undefined
+    const longResult = source.event_type === "tool/result" ? extractSpillRef(source.meta_json) : null;
+    if ((meta.spilled != null && longResult === null) || meta.gemini !== undefined
         || meta.sourceInputEventId !== undefined || meta.sourceInputFormat !== undefined || entry.part.kind === "audio"
         || providerName?.encoderId === "ollama-chat" || providerName?.encoderId === "gemini-generate-content"
         || (typeof meta.toolCallId === "string" && meta.toolCallId.startsWith(OLLAMA_CALL_KEY_PREFIX))) {
-      return historyRefuse("UNSUPPORTED_FORMAT", "Fork cannot yet copy retained, ordered media or provider-specific replay provenance; no child was created.");
+      return historyRefuse("UNSUPPORTED_FORMAT", "Fork cannot yet copy retained attachments, ordered media or provider-specific replay provenance; no child was created.");
     }
     const payload = readEventPayload(workspace, source);
     if (payload.status !== "ok" || sha256Hex(payload.bytes) !== source.payload_sha256) {
       return historyRefuse("TAMPERED", "Fork conversation payload is unavailable or does not match its signed digest.");
+    }
+    if (longResult?.locator != null && ["tampered", "invalid-locator"].includes(inspectSpillObject(workspace, longResult).status)) {
+      return historyRefuse("TAMPERED", "The kept text of a long result does not match its signed digest.");
     }
     const content = Buffer.from(payload.bytes);
     let copy: ForkPart["copy"];
@@ -119,7 +131,7 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     } else if (entry.role === "tool" && entry.part.kind === "tool_result" && source.event_type === "tool/result") {
       const { toolCallId, outcome, exitCode, timedOut, denied } = meta;
       if (content.length > DEFAULT_SPILL_POLICY.maxInlineBytes || outcome === "TOOL_OUTCOME_UNKNOWN") {
-        return historyRefuse("UNSUPPORTED_FORMAT", "Fork requires inline settled tool results; retained output and unknown side effects need explicit reconciliation.");
+        return historyRefuse("UNSUPPORTED_FORMAT", "Fork requires settled tool results within the inline limit; unknown side effects need explicit reconciliation.");
       }
       if (typeof toolCallId !== "string" || !pending.delete(toolCallId) || typeof outcome !== "string"
           || !["OK", "ERROR", "DENIED", "CANCELLED", "TOOL_OUTCOME_UNKNOWN"].includes(outcome)
@@ -145,7 +157,7 @@ export function copyForkConversation(session: SessionService, parts: readonly Fo
     if (copied.payloadSha256 !== part.source.payload_sha256) {
       historyRefuse("UNSUPPORTED_FORMAT", "Current input or redaction policy changed inherited bytes; the partial child was not admitted.");
     }
-    const forkSource = { sessionId: part.source.session_id, eventId: part.source.id, eventHash: part.source.event_hash,
+    const forkSource = { ...wholeResult(part.source), sessionId: part.source.session_id, eventId: part.source.id, eventHash: part.source.event_hash,
       turn: extractEnvelope(part.source.meta_json)!.turn };
     // A copied thought belongs to an earlier answer. Request assembly asks this mark who gets it back (historyRuleTwo.ts).
     const writer = writers.get(part.source.id);

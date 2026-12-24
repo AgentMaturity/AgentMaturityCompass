@@ -22,7 +22,8 @@ import { canonicalize } from "../src/utils/json.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
-import { renderNativeSessionList } from "../src/setup/nativeInteractiveNavigation.js";
+import { chatLines } from "../src/cli-session-list-commands.js";
+import { listChats } from "../src/session/chatRows.js";
 import { callRoute } from "./helpers/routeCall.js";
 
 /** UX-04/UX-05: a CLI session's actions are listed for the console, exported for an auditor, and shown to an approver. */
@@ -371,7 +372,7 @@ describe("session audit for the console", () => {
     expect(sessionAuditExport(workspace, orphan, "json")).toEqual({ status: 409, error: reason });
     // HP-52 scopes an intact export after checking the entire signed event chain.
     expect(sessionAuditExport(workspace, id, "json")).toMatchObject({ status: 200, contentType: "application/json; charset=utf-8" });
-    expect(renderNativeSessionList(workspace, "default", 20)).toEqual([expect.stringContaining(`${orphan} · cannot be read (MISSING)`), expect.stringContaining(id)]);
+    expect(chatLines(listChats(workspace, "default"), { full: true })).toEqual([expect.stringContaining(`${orphan} · cannot be read (MISSING)`), expect.stringContaining(id)]);
   });
 
   it("the export route: a readable page as an attachment, and refusals in words for a bad format, a bad id and an unknown session", async () => {

@@ -3,6 +3,7 @@
 import { assertNativeTaskRequestSize } from "../nativeTaskSubmission.js";
 import { same } from "./ais.js";
 import { writing } from "./live.js";
+import { waitingLine } from "./requests.js";
 import { act, begin, chats, read } from "./server.js";
 
 /** Another window asked something in the same chat, so this page shows an old state of it. */
@@ -88,9 +89,10 @@ export async function deliver({ id, copy, upTo, beside, words, ai, folder, setti
 
 const wait = (time) => new Promise((done) => setTimeout(done, time));
 /** A chat leaves the list only when it is closed, and AMC closes a chat only while it stands open. So one that was let go
- *  is opened once more, which takes some seconds. */
-export async function archive({ taskId }) {
+ *  is opened once more, which takes some seconds. `seen`: the chat as the person saw it. When it went on after that, it stays. */
+export async function archive({ taskId }, seen = null) {
   let { task } = await read(taskId);
+  if (seen && (task.revision !== seen.revision || writing(task) || waitingLine(task))) throw movedOn();
   const still = async () => {
     for (let tries = 0; writing(task) && tries < 100; tries += 1) {
       await wait(200);

@@ -1991,7 +1991,7 @@
     {
       "siteId": "src/ops/retention/retentionRun.ts:ledger.pruneEventPayloadColumns:982c4b1d49f6eb08:1",
       "path": "src/ops/retention/retentionRun.ts",
-      "line": 209,
+      "line": 222,
       "call": "ledger.pruneEventPayloadColumns",
       "source": "run.progress.attemptedStages.push(\"payload-prune\"); ledger.pruneEventPayloadColumns(group.map(row => row.id), Date.now());",
       "status": "gated",
@@ -2001,7 +2001,7 @@
     {
       "siteId": "src/ops/retention/retentionRun.ts:unlinkSync:2163524431e4d4c0:1",
       "path": "src/ops/retention/retentionRun.ts",
-      "line": 273,
+      "line": 287,
       "call": "unlinkSync",
       "source": "unlinkSync(file.path); run.progress.removedBlobIds.push(plan.row.blobId); run.result.prunedBlobCount += 1;",
       "status": "gated",

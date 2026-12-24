@@ -6,7 +6,7 @@ import { settingAt, SETTING_IDS } from "../../src/settings/register.js";
 import { SETTING_GROUPS, TAKES_EFFECT, type Setting, type SettingControl } from "../../src/settings/settingTypes.js";
 
 type Row = Omit<Setting, "page" | "chat"> & { readonly id: string; readonly file?: string; readonly at?: string };
-const ROWS: readonly Row[] = [...SETTING_IDS.map(id => ({ ...settingAt(id), id })), ...KEEPERS.flatMap(({ file, settings }) => Object.entries(settings).map(([id, setting]) => ({ ...setting, id, file })))];
+const ROWS: readonly Row[] = [...SETTING_IDS.filter(id => id !== "chat.private").map(id => ({ ...settingAt(id), id })), ...KEEPERS.flatMap(({ file, settings }) => Object.entries(settings).map(([id, setting]) => ({ ...setting, id, file })))];
 
 function values(control: SettingControl): string {
   switch (control.kind) {

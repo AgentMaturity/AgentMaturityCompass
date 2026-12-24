@@ -21,6 +21,7 @@ import { loadScopedSessionEventHistory, loadSessionEventHistory, type SessionEve
 import { readSessionWriter } from "./sessionOwnership.js";
 import { assertSessionContinuationControls, SessionContinuationControlRefused } from "./sessionContinuationControls.js";
 import { extractEnvelope } from "./sessionTypes.js";
+import { NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
 
 type NativeSessionState = "released" | "active" | "sealed" | "interrupted" | "unknown";
 
@@ -72,9 +73,10 @@ export function summarizeNativeSessions(workspace: string, agentId: string, hist
 }
 
 export type LatestSessionResult =
-  | { readonly ok: true; readonly session: NativeSessionSummary; readonly orphanCount?: number }
+  | { readonly ok: true; readonly session: NativeSessionSummary; readonly orphanCount?: number; readonly newerInBrowser?: string }
   | {
       readonly ok: false;
+      readonly newerInBrowser?: string;
       readonly code: "NO_SESSION_TO_CONTINUE";
       readonly reason: string;
       /** Newest first: why each recent session was passed over, so an operator can pick one by id. */
@@ -91,17 +93,35 @@ function continuationBlocker(history: SessionEventHistory, row: NativeSessionSum
   return null;
 }
 
-/** The newest session this agent can continue in this workspace, or a refusal that names what was skipped. */
+/**
+ * The sessions of chats that somebody began in the browser. The terminal cannot go on in them: their settings differ, so a
+ * resume would refuse. A list that does not verify names none, and then that refusal still stands.
+ */
+function browserSessions(workspace: string): ReadonlySet<string | null> {
+  try { return new Set([...new NativeTaskDescriptors(workspace).scan()].map(chat => chat.sessionId)); } catch { return new Set(); }
+}
+
+/** What to say when the newest chat of all is one from the browser. */
+export const newerInBrowserText = (sessionId: string): string =>
+  `Your newest chat was begun in the browser. To go on with a copy of it here, type: amc session open ${sessionId}`;
+
+/**
+ * The newest session this agent can continue in this workspace, or a refusal that names what was skipped. `newerInBrowser`
+ * is a chat of the browser that is newer than the chosen one.
+ */
 export function resolveLatestSession(params: { readonly workspace: string; readonly agentId: string }): LatestSessionResult {
   const { history, findings } = loadScopedSessionEventHistory({ workspace: params.workspace }, "continuation");
   const orphanCount = findings.length;
-  const skipped: { sessionId: string; reason: string }[] = [];
+  const skipped: { sessionId: string; reason: string }[] = [], ofBrowser = browserSessions(params.workspace);
+  let newer: { readonly newerInBrowser?: string } = {};
   for (const row of summarizeNativeSessions(params.workspace, params.agentId, history)) {
-    const blocker = continuationBlocker(history, row, params.agentId);
-    if (blocker === null) return { ok: true, session: row, ...(orphanCount ? { orphanCount } : {}) };
+    const inBrowser = ofBrowser.has(row.sessionId) && row.agentId === params.agentId;
+    if (inBrowser && newer.newerInBrowser === undefined) newer = { newerInBrowser: row.sessionId };
+    const blocker = inBrowser ? "begun in the browser" : continuationBlocker(history, row, params.agentId);
+    if (blocker === null) return { ok: true, session: row, ...(orphanCount ? { orphanCount } : {}), ...newer };
     if (skipped.length < 10) skipped.push({ sessionId: row.sessionId, reason: blocker });
   }
-  return { ok: false, code: "NO_SESSION_TO_CONTINUE",
+  return { ok: false, code: "NO_SESSION_TO_CONTINUE", ...newer,
     reason: `no released native session recorded for agent ${params.agentId} in this workspace; start one with amc agent-loop run --keep-open, or name a session with --session <id>`,
     skipped };
 }

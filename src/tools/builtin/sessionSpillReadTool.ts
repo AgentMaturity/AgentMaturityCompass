@@ -2,7 +2,7 @@ import { z } from "zod";
 import { fenceUntrusted } from "../../utils/untrustedFence.js";
 import { readNativeSessionEvents } from "../../session/readNativeSessionEvents.js";
 import { MAX_SPILL_READ_BYTES, readSessionSpillRange } from "../../session/spill/spillRead.js";
-import { DEFAULT_SPILL_POLICY, extractSpillRef } from "../../session/spill/spillTypes.js";
+import { DEFAULT_SPILL_POLICY, extractSpillRef, parseSpillLocator } from "../../session/spill/spillTypes.js";
 import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition, ToolExecution } from "../toolTypes.js";
 import type { EvidenceEvent } from "../../types.js";
@@ -35,6 +35,10 @@ export function currentSessionSpillHistory(options: Omit<SpillToolOptions, "sess
   // HP-06: a file checkpoint is a person's restore point, not retained tool output; the model never reads it here.
   if (!events.some(row => row.event_type === "tool/spill-commitment" && row.session_id === sessionId
     && extractSpillRef(row.meta_json)?.locator === locator && (JSON.parse(row.meta_json) as { subject?: unknown }).subject !== "file/checkpoint")) {
+    // A copied chat has the short form of a long result, never the whole text (src/session/forkConversation.ts).
+    if (parseSpillLocator(locator) !== null && events.some(row => row.event_type === "audit" && (JSON.parse(row.meta_json) as { forkSource?: unknown }).forkSource !== undefined)) {
+      throw new Error("The whole text stands in the old chat. This chat is a copy and holds only the beginning and the end of it.");
+    }
     throw new Error("No tool/spill-commitment in the current session names this locator.");
   }
   return events;

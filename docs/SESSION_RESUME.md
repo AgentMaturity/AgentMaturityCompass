@@ -113,7 +113,8 @@ or unsettled preparation/cleanup is never replaced on a timeout assumption.
 An orphan session has signed events or lifecycle records that are incomplete. For example, a start record may have no
 signed opening, or a signed close may have no closing seal. The text output of `amc sessions list` shows damaged
 sessions. Use `amc session verify --orphans --json` for each finding's reason and quarantine status in JSON.
-`amc sessions list --json` returns the observability session summaries.
+`amc sessions list --json` returns the observability session summaries, and `amc sessions list --chats --json` your chats.
+`docs/CHATS.md` explains the names in the list and the commands that open, name and sort a chat.
 
 AMC can export an HTML viewer or continue a different, intact session if the event chain and the selected session pass
 their checks. The command reports how many sessions failed and tells you how to list them. Unsafe history, including a

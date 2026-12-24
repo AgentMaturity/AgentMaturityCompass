@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type * as RouterModule from "../../src/api/aboutYouRouter.js";
 import type { NativeTaskApiContext } from "../../src/api/nativeTasksRouter.js";
 import { holdsAboutYou } from "../../src/prompt/context/aboutYouContext.js";
+import type * as VaultModule from "../../src/vault/vault.js";
 import type * as ServiceModule from "../../src/studio/nativeTaskService.js";
 import type { NativeTaskActor, NativeTaskService, NativeTaskView } from "../../src/studio/nativeTaskTypes.js";
 import { trialContext, trialReview } from "../../src/studio/nativeTrial.js";
@@ -20,13 +21,14 @@ import { callRoute } from "../helpers/routeCall.js";
 
 const pass = "about-you-process-fixture";
 const me: NativeTaskActor = { principalId: `session:LOCAL_USER:${PERSON}`, agentId: "default", demo: false };
-let createService: typeof ServiceModule.createNativeTaskService, route: typeof RouterModule.handleAboutYouRoute;
+let createService: typeof ServiceModule.createNativeTaskService, route: typeof RouterModule.handleAboutYouRoute, unlock: typeof VaultModule.unlockVault, lock: typeof VaultModule.lockVault;
 beforeAll(async () => {
   const built = async <T>(file: string): Promise<T> => {
     if (!existsSync(resolve(file))) throw new Error("Build AMC before this test.");
     return await import(pathToFileURL(resolve(file)).href) as T;
   };
   ({ createNativeTaskService: createService } = await built<typeof ServiceModule>("dist/studio/nativeTaskService.js"));
+  ({ unlockVault: unlock, lockVault: lock } = await built<typeof VaultModule>("dist/vault/vault.js"));
   ({ handleAboutYouRoute: route } = await built<typeof RouterModule>("dist/api/aboutYouRouter.js"));
 }, 120_000);
 
@@ -46,7 +48,7 @@ beforeEach(() => {
 }, 120_000);
 afterEach(async () => {
   await service?.close();
-  lockVault(project); vi.unstubAllEnvs();
+  lockVault(project); lock(project); vi.unstubAllEnvs();
   for (const dir of [project, home]) rmSync(dir, { recursive: true, force: true });
 }, 120_000);
 
@@ -86,6 +88,17 @@ test("an example that the person reviews while they build an agent gets no lines
   const { taskId } = await service!.start(me, request, { binding, assertCurrent: () => undefined });
   await vi.waitFor(() => expect(service!.poll(me, taskId).task.state).toBe("closed"), { timeout: 100_000, interval: 50 });
   const given = givenMessages(project, service!.poll(me, taskId).task.sessionId!);
+  expect(given).toContain("hello");
+  expect(given.some(holdsAboutYou)).toBe(false);
+}, 240_000);
+
+test("a private chat gets no lines, and its record says that it is private", async () => {
+  unlock(project, pass); // as Studio does it when it starts
+  await page("POST", "/lines", { kind: "answers", text: "Short answers first." });
+  const { taskId } = await service!.start({ ...me, pageChat: true }, { agentId: "default", clientRequestId: randomUUID(), provider: "stub", tools: "none", prompt: "hello", maxSteps: 1, maxTokens: 64,
+    settings: { "chat.private": true } });
+  const task = await answered(taskId), given = givenMessages(project, task.sessionId!);
+  expect(task.settings).toEqual({ "chat.private": true });
   expect(given).toContain("hello");
   expect(given.some(holdsAboutYou)).toBe(false);
 }, 240_000);
