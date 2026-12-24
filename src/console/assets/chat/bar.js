@@ -68,6 +68,12 @@ const line = (ai, folder, web) => (!ai ? "Write first. Then you choose which AI 
 /** What the empty field says. A skill is offered where an owner has allowed one. */
 const hint = (ai, skilled) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${skilled ? ", or type / for a skill" : ""}`;
 
+/** Whether the browser marks spelling mistakes (keys.spelling). Without a choice the browser does what it always does. */
+function spelling() {
+  const how = chosen("keys.spelling");
+  return how === "on" ? html` spellcheck="true"` : how === "off" && html` spellcheck="false"`;
+}
+
 /**
  * @param {object} now { typed, ai, busy, stopping, folder, files, skilled }
  * @param {boolean} big the main thing on the page: a new chat
@@ -80,7 +86,7 @@ export const bar = (view, big) => {
   return html`<form class="c-bar pane" data-act="send"${
   big && html` data-lamp="1.15"`}>
   <label class="sr" for="c-in">Your message</label>
-  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled && !ai?.helperId)}">${typed}</textarea>
+  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled && !ai?.helperId)}"${spelling()}>${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
