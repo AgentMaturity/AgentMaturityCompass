@@ -38,10 +38,10 @@ const status = (session: SessionService, value: string) => session.recordProject
 test("it names the files once, counts commands, refusals and answers of a person, and says that no check ran", () => {
   const line = work((session, ran) => {
     ran("fs.write", "ALLOWED", ["src/app.ts"]); ran("apply_patch", "ALLOWED", ["src/app.ts", "READ\u001b[2JME.md"]); ran("fs.read");
-    answer(session, "a", "allow"); ran("bash"); answer(session, "b", "allow"); ran("bash", "FAILED"); answer(session, "c", "deny"); ran("bash", "DENIED");
+    answer(session, "a", "allow"); ran("bash"); answer(session, "b", "allow"); ran("bash", "FAILED"); answer(session, "c", "deny");
     answer(session, "d", "allow", "answerer:standing-rule"); ran("fs.write", "DENIED"); ran("delegate"); status(session, "changed-unchecked");
   }, { reason: "max_steps" })!;
-  expect(line).toBe("2 files changed: src/app.ts, READ\\u001b[2JME.md · 2 commands ran, and commands can change files too · a helper worked once, with a record of its own · a person said yes 2 times and no once"
+  expect(line).toBe("2 files changed: src/app.ts, READ\\u001b[2JME.md · 2 commands ran, and commands can change files too · a helper worked once, with a record of its own · 1 other step · a person said yes 2 times and no once"
     + " · AMC refused 1 step · 1 step failed · 1 answer broke off · no check ran after the last change · /export makes a page that anybody with AMC can check");
   expect(Math.max(...wrapLine(line, 60).map(part => part.length))).toBeLessThanOrEqual(60);
 });

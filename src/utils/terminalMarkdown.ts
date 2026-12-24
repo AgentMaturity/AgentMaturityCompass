@@ -120,7 +120,10 @@ function lineOutsideTable(line: string, state: MarkdownState, width: number | nu
     state.label = label;
     return state.inCode && label ? [chalk.dim(`  ${label}`)] : [];
   }
-  if (state.inCode) return [`  ${colourCode(line, state.label ?? "")}`];
+  // A line that begins like a step of AMC gets a bar, so that nobody takes the words of an AI for a step.
+  const bar = /^\s*[✓✗○▸?]/.test(line) ? "│ " : "";
+  if (state.inCode) return [`  ${bar}${colourCode(line, state.label ?? "")}`];
+  if (bar !== "" && /^\s/.test(line)) return lineOutsideTable(line.trimStart(), state, width);
   const heading = /^(#{1,6})\s+(.*)$/.exec(line);
   if (heading) return wrapLine(chalk.bold(heading[1]!.length <= 2 ? chalk.underline(heading[2]!) : heading[2]!), width);
   const bullet = /^(\s*)[-*+]\s+(.*)$/.exec(line);

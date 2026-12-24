@@ -158,7 +158,7 @@ export function createChatDisplay(options: {
   const onStep = (step: StepFrame) => {
     if (step.kind === "chat") { record = step.sessionId; return; }
     if (step.kind === "lost") record = null;
-    if (step.kind === "begun") { open.set(step.id, stepNow(step)); busy(stepNow(step)); return; }
+    if (step.kind === "begun") { open.set(step.id, stepNow(step)); started = Date.now(); busy(stepNow(step)); return; }
     const lines = stepLines(step, options.columns());
     let before = timer === null ? null : label;
     if (step.kind === "ended") { if (before === open.get(step.id)) before = "Working"; ended.add(step.id); open.delete(step.id); }

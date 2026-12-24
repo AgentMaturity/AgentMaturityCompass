@@ -11,7 +11,17 @@ import type { EvidenceEvent } from "../types.js";
 const OUTCOMES = new Set(["OK", "ERROR", "DENIED", "CANCELLED", "TOOL_OUTCOME_UNKNOWN"]);
 const MAX_RESULTS = 12;
 const TARGET_KEYS = ["path", "file_path", "command", "cmd", "url", "pattern", "query", "name"];
-export const SIMULATED = "\nsimulated, not executed: ";
+const SIMULATED = "\nsimulated, not executed: ";
+
+/** The call that AMC only simulated, by its signed row, or null. A tool that only reads does its work all the same. What an output says about it never counts. */
+export function simulatedCall(meta: Readonly<Record<string, unknown>>): string | null {
+  return meta.auditType === "TOOL_CALL_ALLOWED" && meta.effectiveMode === "SIMULATE" && meta.actionClass !== "READ_ONLY" && typeof meta.callId === "string" ? meta.callId : null;
+}
+/** Why a call was only simulated: what AMC wrote behind its output. */
+export function simulatedReason(text: string): string {
+  const at = text.lastIndexOf(SIMULATED);
+  return at < 0 ? "" : redactSecrets(text.slice(at + SIMULATED.length), type => `[REDACTED:${type}]`).redacted.trim();
+}
 
 function short(text: string, max: number): string {
   const flat = escapeTerminalControls(text.replace(/\s+/g, " ").trim());
@@ -42,10 +52,10 @@ export function callArguments(workspace: string, event: EvidenceEvent | undefine
 }
 
 /** The one argument a person recognises a call by (its path, command or URL), from the recorded call. Of a search, the words. */
-export function callTarget(workspace: string, event: EvidenceEvent | undefined): string {
+export function callTarget(workspace: string, event: EvidenceEvent | undefined, max = 60): string {
   const args = callArguments(workspace, event);
   const key = typeof args.pattern === "string" ? "pattern" : TARGET_KEYS.find(name => typeof args[name] === "string");
-  return key === undefined ? "" : short(redactSecrets(String(args[key]), type => `[REDACTED:${type}]`).redacted, 60);
+  return key === undefined ? "" : short(redactSecrets(String(args[key]), type => `[REDACTED:${type}]`).redacted, max);
 }
 
 /** First non-empty line of a result, and how many more lines it had. */
@@ -69,8 +79,9 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
     for (const event of events) if (event.event_type === "turn/start") turn = extractEnvelope(event.meta_json)?.turn ?? null;
     if (turn === null) return [];
     const current = events.filter(event => extractEnvelope(event.meta_json)?.turn === turn);
-    const calls = new Map<string, { name: string; event: EvidenceEvent }>();
+    const calls = new Map<string, { name: string; event: EvidenceEvent }>(), simulated = new Set<string>();
     for (const event of current) {
+      if (event.event_type === "audit") { const id = simulatedCall(JSON.parse(event.meta_json) as Record<string, unknown>); if (id !== null) simulated.add(id); }
       if (event.event_type !== "tool/call") continue;
       const meta = JSON.parse(event.meta_json) as { toolCallId?: unknown; toolName?: unknown };
       if (typeof meta.toolCallId === "string" && typeof meta.toolName === "string") calls.set(meta.toolCallId, { name: meta.toolName, event });
@@ -89,8 +100,7 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
         : ` (preview only; full output: session.spill_read ${escapeTerminalControls(spillRef.locator)})`);
       if ("problem" in read) return `  ${chalk.yellow("?")} ${head} · ${outcome === "OK" ? "ok" : outcome} · ${read.problem}`;
       const text = read.text;
-      const simulated = text.indexOf(SIMULATED);
-      if (outcome === "OK" && simulated >= 0) return `  ${chalk.yellow("○")} ${head} · simulated, not run: ${short(text.slice(simulated + SIMULATED.length), 240)}`;
+      if (outcome === "OK" && simulated.has(String(meta.toolCallId))) return `  ${chalk.yellow("○")} ${head} · simulated, not run: ${short(simulatedReason(text), 240)}`;
       if (outcome === "OK") return `  ${chalk.green("✓")} ${head} · ${exit}${firstLine(text)}${spill}`;
       // A refusal is shown whole (UX-03): its reason, a hook's own words included, is what a person acts on.
       if (outcome === "DENIED") return `  ${chalk.red("✗")} ${head} · denied: ${short(redactSecrets(text.replace(/^\[amc\] /, ""), (type) => `[REDACTED:${type}]`).redacted, 2000)}`;
