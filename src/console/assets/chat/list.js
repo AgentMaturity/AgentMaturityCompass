@@ -6,6 +6,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { known, nameOf } from "./ais.js";
+import { questionIn } from "./forThisChat.js";
 import { writing } from "./live.js";
 import { clock, dayOf } from "./turns.js";
 
@@ -14,7 +15,7 @@ const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric
 
 /** The name of a chat that nobody named: the first words that a person wrote in it. */
 export function firstWords(text) {
-  const line = text.replace(/\s+/g, " ").trim();
+  const line = questionIn(text).replace(/\s+/g, " ").trim();
   return line.length <= LONGEST ? line : `${line.slice(0, LONGEST).replace(/\s+\S*$/, "")}…`;
 }
 

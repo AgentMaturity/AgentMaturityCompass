@@ -11,6 +11,7 @@ import { readFolderNote } from "./chat/folderNote.js";
 import { retryBox } from "./chat/admission.js";
 import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
+import { bindWhole, wholeChat } from "./chat/forThisChat.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
@@ -113,7 +114,7 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
 
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${keepMyWork(me)}
+  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${keepMyWork(me)}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
@@ -171,6 +172,7 @@ function mount(main, api) {
   main.querySelector("#c-file")?.addEventListener("change", ({ target }) => { void takeFiles(api, [...target.files]); });
   void loadReviews(api);
   bindSetup(api);
+  bindWhole(() => typed(box, api));
   readRequests(api);
   void suggest(api);
   followOpen(api);

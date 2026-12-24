@@ -3,6 +3,7 @@
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { ico } from "../look/icons.js";
+import { questionIn } from "./forThisChat.js";
 import { rememberHere, rememberThis } from "./server.js";
 
 /** What stands before the words. "Merk dir, dass ..." stays as it is, because its words make no sentence without it. */
@@ -22,7 +23,7 @@ export function notice(api, typed) {
   api.set({ remember: words && !api.me?.thisComputer && !api.state.ai?.helperId ? { asked: typed.trim(), words } : null });
 }
 
-export const rememberCard = ({ remember, folder, can }, { you }) => remember && remember.asked === you.trim() && html`<form class="c-remember" data-act="keep-every">
+export const rememberCard = ({ remember, folder, can }, { you }) => remember && remember.asked === questionIn(you).trim() && html`<form class="c-remember" data-act="keep-every">
   <label for="c-remember">${ico("memory", 20)}<strong>Remember this?</strong></label>
   <textarea id="c-remember" rows="2" maxlength="4000">${"\n" + remember.words}</textarea>
   <div class="actions">${btn("Keep it for every chat", { act: "keep-every" })}${folder && can.owner && btn("Only in this folder", { act: "keep-here" })}${

@@ -39,6 +39,9 @@ function validTitle(title: string): boolean {
 
 const nativeTaskTitleSchema = z.object({ title: z.string().refine(validTitle).transform(title => title.trim()) }).strict();
 
+/** What a person says for the whole chat stands behind the first question (src/console/assets/chat/forThisChat.js). It is no name. */
+const questionIn = (text: string): string => text.split("\n\nFor this whole chat:\n", 1)[0] || text;
+
 /** What the recorded messages say about the name. `eventId` is the message it comes from, or null when there is none to read. */
 export interface FirstWords { readonly eventId: string | null; readonly title: string }
 
@@ -68,7 +71,7 @@ export function nativeTaskNames(workspace: string, descriptors: NativeTaskDescri
       const read = readEventPayload(workspace, row);
       if (read.status === "pruned") { removed = true; continue; }
       if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
-      const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(redactSdkText(text));
+      const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(questionIn(redactSdkText(text)));
       if (title) return { eventId: row.id, title };
     }
     return { eventId: null, title: removed ? REMOVED : NEW };

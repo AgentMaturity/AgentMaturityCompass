@@ -6,6 +6,7 @@ import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { refused } from "../look/parts/aiRules.js";
 import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
+import { withWhole } from "./forThisChat.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
 import { over } from "./turns.js";
 
@@ -153,7 +154,7 @@ export function fileReview({ can, ai, typed, files }) {
   if (!files.length) return "";
   let preview, count = 0;
   try {
-    const { input, prompt } = composeNativeTaskInput(typed.trim(), files, offerOf(can, ai)?.input, can.limits.maxPromptBytes);
+    const { input, prompt } = composeNativeTaskInput(withWhole(typed.trim()), files, offerOf(can, ai)?.input, can.limits.maxPromptBytes);
     const text = prompt ?? input.parts[0].text;
     const size = s => new TextEncoder().encode(s).length;
     preview = html`<p class="pro" id="nativeTaskDraftBytes">${size(text)} text bytes${input &&
