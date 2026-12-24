@@ -351,7 +351,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "PASSPORT_CREATED": "An agent passport was created.",
   "PASSPORT_EXPORTED": "An agent passport was exported.",
   "PASSPORT_POLICY_APPLIED": "Passport rules were applied.",
-  "PLUGIN_INSTALL_REQUESTED": "Someone asked to install a plugin.",
+  "PLUGIN_INSTALL_REQUESTED": "Someone asked to add, change, switch or remove an add-on for AMC.",
   "PLUGIN_REGISTRIES_UPDATED": "The list of plugin sources changed.",
   "POLICY_SCOPE_TEMPLATE_APPLIED": "A template for rules was applied.",
   "POLICY_VIOLATION": "AMC recorded a rule violation.",
