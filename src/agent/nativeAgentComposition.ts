@@ -36,7 +36,7 @@ import { renderPrompt } from "../prompt/assembly/interpolate.js";
 import { ContextPluginHost } from "../prompt/context/contextHost.js";
 import { createContextPreStep } from "../prompt/context/contextPreStep.js";
 import { compositionSource, type CompositionSource } from "../prompt/context/compositionProvenance.js";
-import { createSessionTouchedPaths, lastRecordedContextSnapshot, prepareCompositionEvidence, recordCompositionSources, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
+import { createSessionTouches, lastRecordedContextSnapshot, prepareCompositionEvidence, recordCompositionSources, recordNativeComposition } from "../prompt/context/nativeCompositionContext.js";
 import { withoutRepeats, type AskedAi } from "../prompt/context/unchangedParts.js";
 import { createUntrustedContentRecorder } from "../prompt/context/untrustedContentEvidence.js";
 import { projectNativeResourceStatus, type NativeResourceStatus } from "../prompt/context/nativeResourceStatus.js";
@@ -68,7 +68,7 @@ export interface NativePromptOptions {
 export function composeNativePrompt(profile: AgentPromptProfile, options: NativePromptOptions = {}): NativePrompt {
   const registry = buildAgentPromptRegistry(profile);
   const host = new ContextPluginHost(profile.contextPlugins);
-  const touchedPaths = createSessionTouchedPaths();
+  const touches = createSessionTouches();
   const recordUntrusted = createUntrustedContentRecorder();
   let disposed = false;
   const seam = createContextPreStep({ registry, host,
@@ -76,7 +76,11 @@ export function composeNativePrompt(profile: AgentPromptProfile, options: Native
     ...(options.newMessageId === undefined ? {} : { newMessageId: options.newMessageId }),
     touchedPaths: input => {
       const session = input.contextSession ?? options.session;
-      return session === undefined ? [] : touchedPaths(session);
+      return session === undefined ? [] : touches(session).paths;
+    },
+    touchedFiles: input => {
+      const session = input.contextSession ?? options.session;
+      return session === undefined ? [] : touches(session).files;
     },
     previousSnapshot: input => {
       const session = input.contextSession ?? options.session;
