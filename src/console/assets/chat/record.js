@@ -1,5 +1,7 @@
 import { stamp } from "../home/facts.js";
 import { html } from "../look/html.js";
+import { ico } from "../look/icons.js";
+import { line } from "../look/kit.js";
 import { completionWords, queueActive, queueWords, taskRouteSteps, taskStateLabel, waitingForPin, usageFacts } from "../nativeTasksView.js";
 import { evidence } from "../run/trials.js";
 import { setupProblem, withWork } from "./setup.js";
@@ -127,16 +129,17 @@ export function controls(view) {
   if (checked && t.state === "closed" && !t.archived) list.push(["archive", "Close for good"]);
   if (t.canResume && !setupProblem({ ...view, changing: false, resuming: true })) list.push(["resume", t.recovery?.state === "interrupted" ? "Recover interrupted chat" : "Go on after a break"]);
   if (t.pendingLeaseRetirement && !t.sessionId) list.push(["retire", "End temporary permission"]);
-  else if (!t.queue && t.sessionId && ["idle", "failed"].includes(t.state)) list.push(["release", "Put aside for later"]);
+  else if (!t.queue && t.sessionId && ["idle", "failed"].includes(t.state)) list.push(["release", "Pause this chat"]);
   if (!t.queue && checked && !t.archived && !t.continuedBy && !setupProblem({ ...view, chat: null,
     folder: t.tools === "workspace" ? t.toolsDigest : null, settings: { validation: t.validationSelection } }))
     list.push(["fork", "New chat from here"]);
   return list;
 }
 
+const ICONS = { verify: "evidence", archive: "close", resume: "retry", retire: "key", release: "stopped", fork: "copy" };
 export const recordMenu = view => html`${controls(view).map(([name, label]) =>
-  html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${label}</button>`)}
-  <button data-act="history-list" type="button">${view.archived ? "Back to your chats" : "Open “Put away”"}</button>
+  html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${ico(ICONS[name])}<span><strong>${label}</strong></span></button>`)}
+  ${view.archived ? line("back", "Back to your chats", { act: "history-list" }) : line("folder", "Open “Put away”", { act: "history-list" })}
   ${view.task.resumeBlockedReason && html`<p>${view.task.resumeBlockedReason}</p>`}`;
 
 const warning = {

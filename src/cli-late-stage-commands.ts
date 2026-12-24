@@ -1319,6 +1319,7 @@ export function registerLateStageCliCommands({
     .option("--json", "Output as JSON")
     .action(async (typed: string[], opts: { agent?: string; limit: string; sort: string; json?: boolean; away?: boolean; full?: boolean; chats?: boolean }) => {
       const agentId = chosenAgentId(process.cwd(), opts.agent), words = typed.join(" ").trim(), limit = parseInt(opts.limit, 10);
+      if (!(limit > 0)) throw new Error("--limit needs a number above 0, for example --limit 50.");
       const chatsOnly = opts.chats === true || opts.away === true || words !== "", chosen = { ...opts, words, limit };
       const { createSessionCorrelator } = await import("./observability/sessionCorrelator.js");
       const sessions = chatsOnly ? [] : createSessionCorrelator({ workspace: process.cwd(), agentId }).listSessions(limit, opts.sort as "recent" | "quality" | "cost");

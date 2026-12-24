@@ -61,7 +61,7 @@ Open **Check output** to read the available result. AMC checks its complete byte
 | Send | Records one admission, then executes one bounded native turn. Wait for the previous answer to finish before sending another message. |
 | Stop | Requests cancellation of the currently displayed revision. Inspect the ending reason; a canceled task is not a successful result. |
 | End temporary permission | Checks and ends a permission left by an interrupted start. It does not send a prompt. |
-| Put aside for later | Releases an idle native writer while retaining an eligible session for later continuation. |
+| Pause this chat | Releases an idle native writer while retaining an eligible session for later continuation. |
 | Go on after a break | Reopens your signed, unsealed session under the same agent and scope. It never replays an uncertain prompt automatically. |
 | Close and verify | Seals an idle session and checks native evidence. A sealed session cannot resume. |
 | Verify evidence | Checks released/closed evidence without creating a new model turn. Other open ledger writers can prevent complete verification. |
