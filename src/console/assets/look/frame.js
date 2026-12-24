@@ -33,6 +33,7 @@ import { plainErrorText } from "../plainError.js";
 import { showShellNotice } from "../shell.js";
 import { BOXES, ask, bookmark, clearBoxes, copy, quiet, say, show, shut, startBoxes, toast } from "./boxes.js";
 import { openFind } from "./find.js";
+import { helpActs } from "./help.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
 import { btn, face } from "./kit.js";
@@ -318,6 +319,7 @@ const frameActs = (api, frame, begin) => ({
   "amc-tools": () => openFind({ typing: false }),
   "amc-person": () => openPersonMenu(api.me),
   "amc-more": () => openMoreMenu(api.me),
+  ...helpActs,
   "amc-shut": shut,
   "amc-quiet": quiet,
   "amc-again": begin,
