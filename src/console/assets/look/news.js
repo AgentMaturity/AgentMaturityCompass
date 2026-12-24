@@ -14,6 +14,7 @@ export const NEWS = [
       { title: "Write on while an AI works", text: "Your next message waits, or goes into the running work. Type / to see what a chat can do, and @ for a file of its folder.", page: "./chat" },
       { title: "The same chat in a terminal", text: "Type amc chat and talk to an AI there, with the files of the folder you are in. /help shows the commands." },
       { title: "One question from a script", text: "amc ask prints only the answer, also behind a pipe. amc review lets an AI look for mistakes in your changes." },
+      { title: "See and undo changes", text: "Press What changed under an answer to read every line an AI changed, and put your files back. In a terminal, type /diff and /rewind.", page: "./chat" },
       { title: "Settings", text: "One page for how AMC looks and works for you, with a search and a way back for each change.", page: "./settings" },
       { title: "About you", text: "Tell AMC how to answer you, and choose which AIs may see it.", page: "./about-you" },
       { title: "Skills", text: "Keep a way of working and use it again. AMC can turn a finished answer into one.", page: "./skills" },
