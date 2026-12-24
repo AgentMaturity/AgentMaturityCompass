@@ -12,6 +12,7 @@ import type { TrialBinding } from "./nativeTrialBinding.js";
 import type { SteeringResult } from "../agent/steering.js";
 import type { LiveReader, LiveStream } from "./nativeTaskLive.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import type { ChatAi } from "../settings/chatSettings.js";
 import type { SettingValue } from "../settings/settingTypes.js";
 
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
@@ -227,6 +228,8 @@ export interface NativeTaskService {
   /** Studio's opt-in from its operator environment at start, as the child records it (--unsafe-unconfined-shell); absent means none (P0-06). */
   readonly shellOptIn?: "cli-flag" | null;
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;
+  /** The AI of a new chat in the browser, with what this workspace adds to its settings. */
+  chatAi?(ai: ChatAi, demo: boolean): ChatAi;
   /** The key store Studio's own chats read. Throws while it is locked; the caller closes it. */
   openKeyStore(): LocalCredentialsService;
   removeChatKey?(name: string, check: (current: string | null) => void): Promise<void>;

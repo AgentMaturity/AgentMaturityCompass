@@ -29,6 +29,8 @@ import { verificationNotice } from "./nativeTaskVerdict.js";
 import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
+import type { ChatAi } from "../settings/chatSettings.js";
+import { helpersRefusal } from "./helpersOfChat.js";
 import { settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
@@ -150,6 +152,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   function offeredTools(snapshot: ReturnType<typeof loadVerifiedToolsConfigSnapshot>, shell = nativeShellReadiness(workspace, shellOptIn)) {
     return eligibleStudioTools(selectSupportedNativeTools(snapshot), shell.decision);
   }
+  const chatAi = (ai: ChatAi, chat: Parameters<typeof helpersRefusal>[1]): ChatAi => ai.tools !== "workspace" ? ai : { ...ai, answerMinutes: Math.floor(LIMITS.turnTimeoutMs / 60_000),
+    noHelpers: helpersRefusal(workspace, chat, offeredTools(loadVerifiedToolsConfigSnapshot(workspace)).map(tool => tool.name)) };
   function assertToolPin(d: NativeTaskDescriptor): void {
     const needed = assertNativeTaskValidationPin(validationConfig, d.validation);
     if (d.tools === "workspace") {
@@ -465,6 +469,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     shellOptIn: shellOptIn ?? null,
     configuration,
+    chatAi: (ai, demo) => chatAi(ai, folderChatMode(workspace, { pageChat: true, demo })),
     openKeyStore, removeChatKey, describeKeys, endPlanChats: id => endPlanChats(entries.values(), id, stop),
     list(actor, includeArchived = false) {
       assertActor(actor);
@@ -520,11 +525,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
         const now = Date.now();
+        const mode = !trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {};
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
-          ...(!trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {}),
+          ...mode,
           ...(admittedNames ? { toolNames: admittedNames } : {}),
-          ...(actor.pageChat ? settingsForChat(actor.principalId, { provider: input.provider, model: input.model ?? null, tools: input.tools }, input.settings) : {}),
+          ...(actor.pageChat ? settingsForChat(actor.principalId, chatAi({ provider: input.provider, model: input.model ?? null, tools: input.tools }, { ...mode, toolNames: input.toolNames, detached: input.detached }), input.settings) : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
@@ -686,7 +692,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
      * parent's pinned tools digest, checks and limits (equal grants, re-checked at start), with its own runtime lease and
      * limits, and starts with nothing or with the words so far (nativeTaskFork.ts). A parent that does not verify is refused.
      */
-    fork: nativeTaskFork({ workspace, descriptors, control, assertOwner, assertUniqueSubmission, assertOffered, assertToolPin, capacity, remember, prepare, stop, endFor, carryName: names.carry, view }),
+    fork: nativeTaskFork({ workspace, descriptors, control, assertOwner, assertUniqueSubmission, assertOffered, assertToolPin, chatAi, capacity, remember, prepare, stop, endFor, carryName: names.carry, view }),
     archive(actor, taskId, expectedRevision) {
       owned(actor, taskId);
       return descriptors.lock(() => {

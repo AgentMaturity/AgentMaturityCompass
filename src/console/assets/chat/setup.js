@@ -77,7 +77,7 @@ export function setupProblem(view) {
 export const folderRule = "Normally the AI can read and list files without asking, but it asks before changes. "
   + "A small change needs one yes (your yes counts), and deletions, moves and commands need two other people unless House rules allow one.";
 
-function permissions({ scope, limits, shell }, folder, task, settings) {
+function permissions({ scope, limits, shell }, folder, task, settings, tune) {
   if (!folder) return html`<p>Only this chat. The AI cannot open files in the folder.</p>`;
   if (!scope.ready || task && task.toolsDigest !== scope.digest)
     return html`<p>Folder permissions changed. Start a new chat to review them.</p>`;
@@ -87,6 +87,7 @@ function permissions({ scope, limits, shell }, folder, task, settings) {
     ["Write files", ["fs.write"]], ["Change files", ["fs.edit", "apply_patch"]], ["Run commands", ["bash"]],
     ["Use the web", ["web_fetch", "web_search"]]
   ].filter(([, tools]) => tools.some(t => names.has(t)));
+  if ({ ...task?.settings, ...tune }["chat.helpers"]) actions.push(["Send out helpers that read"]);
   const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
   return html`<p>${folderRule}</p>
     ${actions.length > 0 && html`<ul>${actions.map(([label]) => html`<li>${label}</li>`)}</ul>`}
@@ -95,13 +96,13 @@ function permissions({ scope, limits, shell }, folder, task, settings) {
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
 }
 
-export function folderOptions({ can, task, settings = {}, ai, files, web = false, folder = !web }) {
+export function folderOptions({ can, task, settings = {}, tune = {}, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
   const number = (key, label) => html`<label>${label}<input type="number" id="c-${key}" name="${key}"
     min="1" max="${limits[key]}" step="1" placeholder="AMC chooses" value="${settings[key] ?? ""}"></label>`;
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, settings)}
+    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, settings, tune)}
     <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>

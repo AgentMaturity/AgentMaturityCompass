@@ -42,7 +42,7 @@ export async function fitTo(api, ai) {
   const lost = rows.filter(({ id, offered, control }) => id in tune && offered && tune[id] !== control.default && !offered.includes(tune[id]));
   if (!lost.length || api.state.tune !== tune) return;
   api.draw({ tune: Object.fromEntries(Object.entries(tune).filter(([id]) => !lost.some((one) => one.id === id))) });
-  api.toast(`${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
+  api.toast(lost[0].control.kind === "switch" ? lost[0].note : `${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
 }
 
 const isFixed = ({ from }) => from === "organisation" || from === "ai";
@@ -85,7 +85,9 @@ function content(view, rows) {
 let open = []; // the rows of the open box
 async function tune(_, button, api) {
   if (!api.state.ai) return api.toast("Choose an AI first.");
-  const { ai, task, ...view } = now(api.state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
+  const { ai, task, settings, ...view } = now(api.state);
+  // Work in the background goes on without the person, and helpers are not part of it.
+  const rows = (await rowsFor(ai, toolsOf(view))).filter(({ group }) => !settings?.detached || group !== "helpers"), has = task && await carried(task, ai);
   open = has ? rows.map((one) => recorded(one, has)) : rows;
   menu(api, button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
   document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {

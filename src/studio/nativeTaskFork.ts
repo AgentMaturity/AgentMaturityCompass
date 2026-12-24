@@ -13,6 +13,7 @@ import { assertChosenAi } from "./nativeTaskConnections.js";
 import { nativeTaskId, taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { assertNativeTaskData, nativeTaskForkSchema } from "./nativeTaskInput.js";
+import type { ChatAi } from "../settings/chatSettings.js";
 import { settingsForNext } from "./nativeTaskSettings.js";
 import { authenticatedHistory } from "./nativeTaskProjection.js";
 import { SETTLE_MS } from "./nativeTaskReads.js";
@@ -39,6 +40,8 @@ export interface ForkHooks {
   endFor(old: Entry, continuedBy: string): Promise<void>;
   carryName(from: Entry, to: Entry): void;
   view(entry: Entry): NativeTaskView;
+  /** The AI, with what this workspace adds to the settings of such a chat. */
+  chatAi(ai: ChatAi, chat: Pick<NativeTaskDescriptor, "approvalMode" | "toolNames">): ChatAi;
 }
 
 const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The last answer is not finished yet. Wait for it, or stop it, then try again."); };
@@ -137,7 +140,7 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}),
-        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...settingsForNext(parent, ai, parsed.data.settings),
+        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...settingsForNext(parent, hooks.chatAi(ai, parent), parsed.data.settings),
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: parent.maxSteps,
         maxTokens: maxTokens ?? (sameAi ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model)),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId },
