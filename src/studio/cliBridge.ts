@@ -131,7 +131,7 @@ export const DANGEROUS_COMMANDS = [
   "eval online cancel", "eval online schedule cancel", "runtime cancel", "trace research-schedule cancel",
   "down",
   "credentials unset", "dataset remove-case", "fleet trust-remove-edge", "native-schedule reset-failures",
-  "ops circuit-breaker-reset", "native-extension hooks untrust", "workorder expire", "a4 retire", "session rewind", "me forget",
+  "ops circuit-breaker-reset", "native-extension hooks untrust", "workorder expire", "a4 retire", "session rewind", "session delete", "me forget",
 ];
 
 /** The other spellings of a DANGEROUS_COMMANDS path (Commander aliases); a test fails if one is missing. */
@@ -146,6 +146,7 @@ export const INTERACTIVE_COMMANDS = [
   "host init",
   "host bootstrap",
   "target set",
+  "session delete",
 ];
 
 const UNSAFE_SHELL_FLAG = "--unsafe-unconfined-shell";

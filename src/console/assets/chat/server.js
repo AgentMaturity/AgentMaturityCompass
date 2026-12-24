@@ -133,7 +133,7 @@ export async function read(id, tries = 0) {
 }
 
 export const begin = (body) => change(CHATS, { ...body, agentId: agent() });
-/** turn, cancel, release, resume, verify, archive, fork, forget: all of them name the state that the page has seen. */
+/** turn, cancel, release, resume, verify, archive, fork: all of them name the state that the page has seen. */
 export const act = (task, name, more) => change(`${CHATS}/${task.taskId}/${name}?${AGENT}`, { expectedRevision: task.revision, ...more });
 export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title?${AGENT}`, { title });
 export const rows = async (id) => (await apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}`)).events;
@@ -143,8 +143,11 @@ export const liveAddress = (id) => withBase(id.startsWith("program:") ? programP
 
 /** Names for chats, and copying the words of a chat to another AI: a chat with a name is the sign that AMC does both. */
 export const canMove = (task) => typeof task?.title === "string";
-/** Deleting the words of a chat. AMC has to say so in its options. Until then a chat can only leave the list. */
-export const canForget = (can) => can.forget === true;
+/** Deleting the words of a chat. Only an account on this computer can do it, the one that also keeps the order of the list. */
+export const canForget = (sorted) => sorted?.here !== true;
+/** What the person has to know first, or a refusal. Nothing changes yet. */
+export const askDeletion = (id) => apiNativeRequest(`/api/v1/chats/${id}/delete-words?${AGENT}`);
+export const deleteWords = (id) => change(`/api/v1/chats/${id}/delete-words?${AGENT}`, { confirmed: true });
 
 /* ---- keys of AI companies, a ChatGPT plan, and the AIs on this computer ---- */
 

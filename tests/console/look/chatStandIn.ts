@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AiCode } from "../../../src/llm/aiFailures.js";
 import type { LiveEvent } from "../../../src/studio/nativeTaskLive.js";
+import { deleteQuestion } from "../../../src/studio/nativeTaskDelete.js";
 import type { NativeTaskEvent, NativeTaskView } from "../../../src/studio/nativeTaskTypes.js";
 import type { ChatAi, Choices } from "../../../src/settings/chatSettings.js";
 import { SettingsError } from "../../../src/settings/settingsStore.js";
@@ -65,7 +66,7 @@ const BUSY = ["starting", "running", "cancel-requested"];
 const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
-  resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"], forget: ["expectedRevision", "confirmed"],
+  resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"],
   fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
 };
 const id = () => randomBytes(32).toString("hex");
@@ -82,8 +83,10 @@ export class ChatStandIn {
   readonly sent: { path: string; body: Body }[] = [];
   keys = keyStore();
   later = true;
-  /** AMC says in its options that it can delete the words of a chat. */
-  forget = true;
+  /** Why AMC keeps the words of a chat, by its way in: before the question, and after it. */
+  keeps: { ask?: string; yes?: string } = {};
+  /** The names of chats that can hold the same words. */
+  copies: string[] = [];
   /** The small AI of the Mac app is there. */
   small = false;
   /** Tools for a folder are ready. */
@@ -281,6 +284,17 @@ export class ChatStandIn {
       done(200, { hits, after: seen + looked.length < all.length ? looked.at(-1)!.taskId : null, unread: 0 });
       return true;
     }
+    const number = /^\/api\/v1\/chats\/([^/]+)\/delete-words$/.exec(path)?.[1];
+    if (number !== undefined) {
+      const chat = this.chats.get(number), why = method === "GET" ? this.keeps.ask : this.keeps.yes;
+      if (this.marks === null) refuse(403, "CHAT_PRIVATE");
+      else if (!chat || chat.gone) refuse(404, "NATIVE_TASK_NOT_FOUND");
+      else if (why !== undefined) refuse(409, "NATIVE_DELETE_HELD", why);
+      else if (method === "GET") done(200, { question: deleteQuestion(this.copies) });
+      else if (!chat.view.archived) refuse(409, "NATIVE_DELETE_NOT_CLOSED");
+      else { chat.gone = true; done(200, { messages: chat.view.revision }); }
+      return true;
+    }
     if (path.includes("/native-tasks") || path.includes("/connections/")) {
       if (method === "POST" && request.headers["x-amc-native-intent"] !== "task-workspace-v1") refuse(403, "NATIVE_INTENT_REQUIRED");
       else if (method === "POST" && request.headers["x-amc-native-csrf"] !== "stand-in") refuse(403, "NATIVE_CSRF_REQUIRED");
@@ -316,7 +330,7 @@ export class ChatStandIn {
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
       limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
       validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",
-        checks: [{ id: "report", title: "Check report", requiredTool: "fs.read" }] }, boundary: "", executionBlocked: false, shell: { unconfined: false }, ...(this.later && this.forget && { forget: true })
+        checks: [{ id: "report", title: "Check report", requiredTool: "fs.read" }] }, boundary: "", executionBlocked: false, shell: { unconfined: false }
     };
   }
 
@@ -392,7 +406,7 @@ export class ChatStandIn {
   }
 
   async #change(chat: Chat, action: string, body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error?: string) => void, unknown: () => void): Promise<void> {
-    const soon = ["title", "forget"].includes(action) || (action === "fork" && Object.keys(body).some((key) => !["clientRequestId", "expectedRevision"].includes(key)));
+    const soon = action === "title" || (action === "fork" && Object.keys(body).some((key) => !["clientRequestId", "expectedRevision"].includes(key)));
     if (!FIELDS[action] || (soon && !this.later)) return unknown();
     if (Object.keys(body).some((field) => !FIELDS[action]!.includes(field))) return refuse(400, "NATIVE_INVALID_REQUEST");
     if (action === "turn" && body.clientRequestId === chat.view.lastClientRequestId) return done(202, this.#shown(chat));
@@ -429,9 +443,6 @@ export class ChatStandIn {
     } else if (action === "title") {
       this.#set(chat, { title: (body.title as string) || firstWords(chat.events[0]?.text ?? "") });
       return done(200, this.#shown(chat));
-    } else if (action === "forget") {
-      chat.gone = true;
-      return done(200, { taskId: chat.view.taskId, forgotten: true });
     } else return this.#fork(chat, body, done, refuse);
     done(202, this.#shown(chat));
   }

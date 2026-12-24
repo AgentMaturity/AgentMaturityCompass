@@ -13,7 +13,7 @@ import { isAway, keep, nextOpen } from "./marks.js";
 import { menu } from "./menus.js";
 import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
-import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
+import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { clock, over, wordsOnly } from "./turns.js";
 
@@ -128,8 +128,7 @@ async function no(_, __, api) {
 const GONE = {
   forget: {
     line: "Delete this chat", small: "The record of it stays, without the words", title: "Delete this chat?",
-    text: "The words are gone for good, on this computer and in your list. AMC keeps a record that a chat took place, "
-      + "without the words.", button: "Delete it", done: "The chat is deleted."
+    button: "Delete it", done: "The chat is deleted. AMC signed a note of it, without the words."
   },
   archive: {
     line: "Close for good", small: "It ends. You can still read it", title: "Close this chat for good?",
@@ -138,7 +137,7 @@ const GONE = {
   }
 };
 /** A chat that used a folder has a record of real work. Its words cannot go. */
-const canDelete = ({ can, chat: { task } }) => canForget(can) && task.tools === "none";
+const canDelete = ({ sorted, chat: { task } }) => canForget(sorted) && !task.helperId && task.tools === "none";
 /** "Put it away" and the way back. The box closes nothing: a new message brings the chat back. */
 const awayLine = ({ sorted }, task) => (isAway(task, sorted) ? line("back", "Bring it back", { act: "bring-back", val: task.taskId, text: "Into the list" })
   : line("folder", "Put it away", { act: "put-away", val: task.taskId, text: "A new message brings it back" }));
@@ -172,8 +171,25 @@ function saveChat(_, __, api) {
   saveText(nameNow(api), `# ${nameNow(api)}\n\n${parts.join("\n\n---\n\n")}\n`);
 }
 
-function gone(way, _, api) {
-  const { title, text, button } = GONE[way];
+/** AMC says why a chat cannot be deleted, and which chats keep the same words. The page adds nothing to it. */
+const whyNot = (error) => (error?.code?.startsWith("NATIVE_DELETE_") ? error.message : null);
+
+async function gone(way, _, api) {
+  const { title, button } = GONE[way];
+  const { taskId } = api.state.chat.task;
+  let { text } = GONE[way];
+  if (way === "forget") {
+    api.ask(title, "One moment. AMC looks whether it can delete this chat.", "");
+    try { ({ question: text } = await askDeletion(taskId)); }
+    catch (error) {
+      const why = whyNot(error);
+      api.shut();
+      if (why === null) throw error;
+      api.ask("AMC keeps this chat", why, btn("Close", { act: "amc-shut" }));
+      return;
+    }
+    if (api.state.chat.task?.taskId !== taskId) return; // another chat is open now, and the question was not about it
+  }
   api.ask(title, text, html`${btn("Keep it", { act: "amc-shut" })}${btn(button, { act: "gone-yes", val: way, cls: "stop" })}`);
 }
 
@@ -184,26 +200,34 @@ const STAYS = { NATIVE_ARCHIVE_UNCERTAIN: NEVER_ENDED, NATIVE_NO_SESSION: NEVER_
 
 async function goneYes(way, _, api) {
   const { task } = api.state.chat;
+  let closed = task.archived;
   api.ask(GONE[way].title, "One moment. This can take some seconds.", "");
   try {
-    if (way === "forget") await act(task, "forget", { confirmed: true }); else await archive(task);
+    if (!closed) await archive(task);
+    closed = true;
+    if (way === "forget") await deleteWords(task.taskId);
   } catch (error) {
+    if (way === "forget" && closed) {
+      const why = whyNot(error) ?? "AMC did not answer, so the words can be gone or still there. Open the chat to see.";
+      await afterGone(api, task, `The chat is closed for good. ${why}`, task.archived ? 0 : 1, true);
+      return;
+    }
     api.shut();
     if (!STAYS[error?.code]) throw error;
     api.toast(`This chat stays in the list. ${STAYS[error.code]}`, { stay: true });
     return;
   }
-  await afterGone(api, task, GONE[way].done, way === "archive" ? 1 : 0);
+  await afterGone(api, task, GONE[way].done, way === "archive" ? 1 : task.archived ? -1 : 0);
 }
 
-async function afterGone(api, { taskId }, words, closed) {
+async function afterGone(api, { taskId }, words, closed, stay = false) {
   const { sorted } = api.state;
   api.shut();
   api.set({ archived: false, chats: api.state.chats.filter((one) => one.taskId !== taskId && !one.archived), sorted: { ...sorted, closed: sorted.closed + closed } });
   if (sorted.marks[taskId]) await keep(api, { [taskId]: { away: null } });
   // The person can have closed the box and opened another chat while AMC was at work.
   if (api.state.chat.task?.taskId === taskId) await openChat(api, nextOpen(api.state), "replaceState"); else api.draw({});
-  api.toast(words);
+  api.toast(words, { stay });
 }
 
 export const acts = {
