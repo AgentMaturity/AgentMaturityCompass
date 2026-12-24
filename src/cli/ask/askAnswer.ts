@@ -19,12 +19,12 @@ export interface AskOutput {
 
 export interface AskResult { readonly exitCode: number; readonly record: string | null; readonly ended: string | null; readonly answer: string | Readonly<Record<string, unknown>>; readonly usage: unknown }
 
-/** `--json`: one object, also when AMC refuses. `check` is the command that checks the record. */
-export function askJson(ai: AskAi | null, result: AskResult | null, refusal?: string): string {
+/** `--json`: one object, also when AMC refuses. `check` is the command that checks the record, `note` what a person has to know. */
+export function askJson(ai: AskAi | null, result: AskResult | null, refusal?: string, note: string | null = null): string {
   const record = result?.record ?? null;
   return `${JSON.stringify({
     answer: refusal === undefined ? result?.answer ?? null : null, ended: result?.ended ?? null, exitCode: result?.exitCode ?? 1, record,
-    check: record === null ? null : renderNativeVerifyHint(process.cwd(), record).split("\n", 1)[0], ai: ai === null ? null : aiAsTyped(ai), usage: result?.usage ?? null,
+    check: record === null ? null : renderNativeVerifyHint(process.cwd(), record).split("\n", 1)[0], ai: ai === null ? null : aiAsTyped(ai), usage: result?.usage ?? null, note,
     ...(refusal === undefined ? {} : { refusal })
   })}\n`;
 }
@@ -94,8 +94,12 @@ export class AskAnswer {
   /** The recorded answer, unless a person has read it already while it came, and then why it ended early. */
   finish({ exitCode, answer }: AskResult): void {
     if (typeof answer === "string" && answer !== "" && (this.shown === "" || this.cut)) this.out.write(`${this.out.live ? escapeTerminalControls(answer) : answer}${answer.endsWith("\n") ? "" : "\n"}`);
-    if (this.playedThrough) this.out.error(NOTHING_CHANGED); // The AI may say that it saved something.
-    if (exitCode !== 0) this.out.error([ENDED[exitCode] ?? ENDED[1], exitCode === 1 ? this.problem : null].filter(Boolean).join(" "));
+    for (const line of this.notes(exitCode)) this.out.error(line);
+  }
+
+  /** What a person has to know beside the answer. The AI may say that it saved something. */
+  notes(exitCode: number): string[] {
+    return [...(this.playedThrough ? [NOTHING_CHANGED] : []), ...(exitCode === 0 ? [] : [[ENDED[exitCode] ?? ENDED[1], exitCode === 1 ? this.problem : null].filter(Boolean).join(" ")])];
   }
 }
 

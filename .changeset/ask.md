@@ -12,6 +12,8 @@ A question takes a pipe along now. `cat error.log | amc agent-loop run "Why did 
 
 `amc review` lets an AI look for mistakes in the changes of this folder. Each remark names a file, a line and a quote, and AMC leaves out a remark whose quote does not stand there. `--against main` takes everything since the branch began, and `--diff` a file. AMC cuts a long change into parts and says beforehand how many questions it asks. Files with names of keys are not sent. `amc eval cross-review` says now how much of a long text the reviewer read.
 
+`amc ask --file src/app.ts:10-24` takes only these lines of a file along, and `@src/app.ts:10-24` in a question does the same. In Visual Studio Code you mark lines, choose "AMC: Ask about This" and read the answer beside the file. Nobody has tried this inside Visual Studio Code yet. `amc ask --json` has a new field `note`: why an answer stops early, or that nothing was changed.
+
 A ready workflow in `amc-action/review` lets an AI review each new pull request on GitHub. The remarks stand on the lines, and the signed records lie in the run as files. One job reads and holds the key; the other one writes comments and never sees it. It approves nothing. Nobody has tried it on GitHub yet.
 
 Programs can ask one question: `ask()` in TypeScript and in Python gives back the answer, an object with `shape`, and the signed record. `watchApprovals()` and `watch_approvals()` start an agent and call a function when a step waits for the yes of a person. The function only tells. `denyApproval()` and `agent.deny()` record the no of a person.

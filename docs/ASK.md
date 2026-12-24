@@ -53,7 +53,9 @@ Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key i
 ## Files
 
 - `--file notes.md` takes a text file of this folder along. Repeat it for more files.
-- `@notes.md` inside the question you type does the same. In text from a pipe an `@` means nothing.
+- `--file src/app.ts:10-24` takes only these lines along, and `--file src/app.ts:10` one line. The size of the file does
+  not matter then, only the size of the lines.
+- `@notes.md` inside the question you type does the same, also with lines. In text from a pipe an `@` means nothing.
 - `--image picture.png` takes a picture along.
 
 Up to 100 KB for one file and 256 KB together. AMC never sends its own folder, `.env` files or keys in this way.
@@ -130,6 +132,7 @@ nothing and ends with 1. The check is about the shape: whether the values are ri
 | `check` | The command that checks the record |
 | `ai` | The AI, as `--ai` takes it |
 | `usage` | What the AI company reported, with an estimate of the cost where AMC knows the price |
+| `note` | What a person has to know: why the answer stops early, or that nothing was changed. Otherwise `null` |
 | `refusal` | Only when AMC refused, or when no answer had the shape: the reason in one sentence |
 
 `--events` prints every event as one line of JSON, the same as `amc agent-loop run --output-format stream-json`

@@ -39,6 +39,7 @@ const node_fs_1 = require("node:fs");
 const promises_1 = require("node:fs/promises");
 const node_path_1 = require("node:path");
 const vscode = __importStar(require("vscode"));
+const ask_1 = require("./ask");
 const TIMEOUT_MS = 30000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const SUITE_TIMEOUT_MS = 15 * 60000;
@@ -96,9 +97,9 @@ async function resolveCli(folder) {
 function runJson(cli, args, options = {}) {
     requireTrust();
     return new Promise((resolve, reject) => {
-        (0, node_child_process_1.execFile)(cli.executable, [...args, ...(options.format ?? ["--json"])], {
+        const child = (0, node_child_process_1.execFile)(cli.executable, [...args, ...(options.format ?? ["--json"])], {
             cwd: cli.cwd, shell: false, windowsHide: true, timeout: options.timeout ?? TIMEOUT_MS,
-            encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES, env: { ...process.env, FORCE_COLOR: "0" },
+            encoding: "utf8", maxBuffer: MAX_OUTPUT_BYTES, env: { ...process.env, FORCE_COLOR: "0", ...options.env }, signal: options.signal,
         }, (error, stdout) => {
             const code = error ? error.code : 0;
             if (typeof code !== "number" || (code !== 0 && !options.allow?.includes(code))) {
@@ -112,6 +113,9 @@ function runJson(cli, args, options = {}) {
                 reject(new Error("AMC returned invalid JSON. Check that the configured CLI supports this command."));
             }
         });
+        // An input that stays open would make AMC wait for more. A program that is gone already takes nothing.
+        child.stdin?.on("error", () => undefined);
+        child.stdin?.end(options.input);
     });
 }
 function showOutput(channel, text) {
@@ -293,19 +297,31 @@ function activate(context) {
     status.tooltip = "Verify a native AMC session";
     status.command = "amc.verifySession";
     status.show();
-    context.subscriptions.push(output, status);
+    const answers = (0, ask_1.answerPages)(plainText);
+    context.subscriptions.push(output, status, answers.provider);
     function command(id, action) {
+        register(id, async () => {
+            const folder = await workspaceFolder();
+            if (folder)
+                await action(await resolveCli(folder), folder);
+        });
+    }
+    function register(id, action) {
         context.subscriptions.push(vscode.commands.registerCommand(id, async () => {
             try {
-                const folder = await workspaceFolder();
-                if (folder)
-                    await action(await resolveCli(folder), folder);
+                await action();
             }
             catch (error) {
                 void vscode.window.showErrorMessage(error instanceof Error ? plainText(error.message) : "The AMC command failed.");
             }
         }));
     }
+    command("amc.ask", (cli) => (0, ask_1.ask)(cli, null, runJson, answers.show));
+    register("amc.askAboutThis", async () => {
+        requireTrust();
+        const { folder, marked } = (0, ask_1.markedLines)();
+        await (0, ask_1.ask)(await resolveCli(folder), marked, runJson, answers.show);
+    });
     command("amc.showHarness", async (cli) => showOutput(output, jsonText((await runJson(cli, ["harness", "show"])).data)));
     command("amc.openSession", openSession);
     command("amc.verifySession", (cli) => verifySession(cli, output, status));

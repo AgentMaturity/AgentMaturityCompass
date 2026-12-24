@@ -63,6 +63,9 @@ describe("amc ask", () => {
     expect(out).toBe("I saved it.\n");
     expect(errors).toContain("Here it may only read, so nothing was changed.");
     expect(existsSync(join(here.folder, "notes.md"))).toBe(false);
+    // A program reads the same sentence, because the answer itself says that it saved something.
+    here.ai.replies = [{ tool: "fs.write", input: { path: "notes.md", content: "Hi" } }, "I saved it."];
+    expect(JSON.parse((await here.ask("Save a note", { json: true })).out)).toMatchObject({ answer: "I saved it.", note: expect.stringContaining("nothing was changed") });
     await here.ask("Hello", { tools: "none" });
     expect(here.ai.sent.at(-1)!.tools ?? []).toEqual([]);
   }, 60_000);
@@ -94,8 +97,8 @@ describe("amc ask", () => {
     here.ai.replies = ["The total is 12."];
     const good = await here.ask("What is the total?", { json: true });
     const answer = JSON.parse(good.out) as Record<string, unknown>;
-    expect(Object.keys(answer)).toEqual(["answer", "ended", "exitCode", "record", "check", "ai", "usage"]);
-    expect(answer).toMatchObject({ answer: "The total is 12.", ended: "complete", exitCode: 0, ai: "ollama/small" });
+    expect(Object.keys(answer)).toEqual(["answer", "ended", "exitCode", "record", "check", "ai", "usage", "note"]);
+    expect(answer).toMatchObject({ answer: "The total is 12.", ended: "complete", exitCode: 0, ai: "ollama/small", note: null });
     expect(answer.check).toContain(`amc agent-loop verify ${String(answer.record)}`);
     const refused = await here.ask("", { json: true });
     expect(JSON.parse(refused.out)).toMatchObject({ answer: null, exitCode: 1, record: null, refusal: "Type a question after amc ask, or send one through a pipe." });

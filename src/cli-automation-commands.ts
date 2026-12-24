@@ -17,7 +17,7 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .description("Ask one question and get only the answer.")
     .argument("[question...]", "your question; text from a pipe goes along with it")
     .option("--ai <company/model>", "the AI to ask, for example ollama/llama3.2")
-    .option("--file <name>", "take a file of this folder along; repeat it for more", collect)
+    .option("--file <name>", "take a file of this folder along, or only some lines: app.ts:10-24; repeat it for more", collect)
     .option("--json", "print one JSON object for a program")
     .option("--shape <file>", "get an object that a program can read; the file holds its JSON schema")
     .option("--continue", "go on with the newest question of this folder, in a copy")

@@ -178,7 +178,7 @@ export async function runAsk(words: readonly string[], opts: AskOptions, host: A
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...(opts.image ?? []).flatMap(file => ["--image", file]), ...(opts.stop ?? []).flatMap(limit => ["--stop", limit])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);
-    if (opts.json) host.write(askJson(ai, result));
+    if (opts.json) host.write(askJson(ai, result, undefined, answer.notes(exitCode).join(" ") || null));
     answer.finish(result);
     if (!opts.quiet && !opts.json && !opts.events && result.record !== null) host.error(recordLines(ai, result.record));
     host.exit(exitCode);
