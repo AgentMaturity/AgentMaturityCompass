@@ -27,7 +27,7 @@ const REQUEST = /^\/([A-Za-z0-9_-]{1,32}):(\S*)(?:\s+([\s\S]*))?$/, PAGE = /(?:^
 const lines = (text: string): string => { const count = text.split("\n").length - 2; return `${count} line${count === 1 ? "" : "s"}`; };
 
 /** `key=value` and `key="two words"` fill the places that the program named. Other words fill the open places in their order, the last one takes the rest. */
-export function requestArguments(typed: string, places: ListedPrompt["arguments"]): { readonly given: Record<string, string>; readonly rest: string } {
+function requestArguments(typed: string, places: ListedPrompt["arguments"]): { readonly given: Record<string, string>; readonly rest: string } {
   const given: Record<string, string> = {};
   const words = typed.replace(/(^|\s)([A-Za-z0-9_][A-Za-z0-9._-]*)=(?:"([^"]*)"|(\S*))/g, (all, before: string, key: string, quoted?: string, plain?: string) => {
     if (!places.some(({ name }) => name === key) || Object.hasOwn(given, key)) return all;

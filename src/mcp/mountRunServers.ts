@@ -17,7 +17,7 @@ export interface RunServers extends ChosenMcpServers {
 /** Null when a server that the person marked as needed did not start; `error` said why. */
 export async function mountRunServers(input: {
   readonly servers: readonly ReviewedNativeMcpServer[]; readonly toolset: AgentToolset; readonly agentId: string; readonly chat: string; readonly signal: AbortSignal;
-  readonly options: { readonly credentialsHome?: string; readonly credentialsFile?: string };
+  readonly options: { readonly credentialsHome?: string; readonly credentialsFile?: string; /** The chat that goes on. */ readonly session?: string };
   readonly sampling: ReturnType<typeof nativeMcpSamplingRun> | undefined;
   readonly progress: (line: string) => void; readonly error: (line: string) => void;
 }): Promise<RunServers | null> {
@@ -27,7 +27,7 @@ export async function mountRunServers(input: {
       const server = await resolveNativeMcpServer(config.config, { ...input.options, workspace });
       return mountNativeMcpServerForSession({ server, workspace, agentId: input.agentId, toolset: input.toolset, ...review, direct, signal }, input.sampling?.forServer(config, workspace));
     } });
-    for (const { mount } of chosen.mounted) reportNativeInteractiveMcpMount(mount, input.progress, inChat);
+    for (const { mount } of chosen.mounted) reportNativeInteractiveMcpMount(mount, input.progress, inChat, input.options.session !== undefined);
     for (const { says } of chosen.leftOut) input.error(inChat ? says.replaceAll(/\bamc mcp (test|login) /g, "/mcp $1 ") : says);
     return { ...chosen, record: write => {
       for (const { config, mount } of chosen.mounted) recordMountedMcpReview(workspace, config, mount.receipt.catalogDigest, write);

@@ -4,7 +4,7 @@ import type { NativeInteractiveSessionSummary } from "../nativeInteractiveNaviga
 import type { ChatOwn } from "./own.js";
 
 /** The tool programs of the terminal chat. Another list counts through `change`. */
-export interface ChatToolPrograms {
+interface ChatToolPrograms {
   /** The AMC home that keeps the programs of this person, when the chat was started with one. */
   readonly home: string | undefined;
   /** The ones that the next question brings along because they are on. */

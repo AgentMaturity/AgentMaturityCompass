@@ -52,7 +52,7 @@ function toolLines(tool: Omit<NativeMcpCatalogTool, "name">): string[] {
     ...Object.keys(rest).length > 0 ? [json(rest)] : [], ...[tool.annotations, tool.outputSchema, tool.execution].filter(part => part !== null).map(json)];
 }
 
-export interface McpBeforeAndNow { readonly before: readonly string[]; readonly now: readonly string[] }
+interface McpBeforeAndNow { readonly before: readonly string[]; readonly now: readonly string[] }
 export interface McpChanges {
   readonly removed: readonly string[];
   /** `words` is null when the kept words are gone or do not fit. */
@@ -67,11 +67,11 @@ function beforeAndNow(before: readonly string[], now: readonly string[]): McpBef
   return rows.length === 0 ? { before: [], now: ["The change is at the end of a line that is too long to show."] } : { before: those("-"), now: [...those("+"), ...more] };
 }
 
-export const NO_KEPT_WORDS = "AMC did not keep the words of your first yes. It can only name the tools that changed.";
+const NO_KEPT_WORDS = "AMC did not keep the words of your first yes. It can only name the tools that changed.";
 const OTHER_SETTINGS = "Something other than AMC changed the settings of this program after your yes. Read each tool as if it were new.";
 
 /** What the program offers now, beside the yes. Null when nothing is different. */
-export function mcpChanges(file: LoadedNativeMcpConfiguration, entry: Pick<ScopedMcpConfig, "here" | "signatureValid">, catalog: NativeMcpCatalog): McpChanges | null {
+function mcpChanges(file: LoadedNativeMcpConfiguration, entry: Pick<ScopedMcpConfig, "here" | "signatureValid">, catalog: NativeMcpCatalog): McpChanges | null {
   const { pin } = file.config, signed = entry.signatureValid === true;
   if (pin === undefined) return null;
   // Settings that this folder did not sign can name any fingerprint, so they are nothing to compare words with.

@@ -36,7 +36,7 @@ const unreviewed = (input: McpAddReviewInput) => input.again ? `Nothing was allo
   + `To try again: amc mcp add ${input.config.server.id} --scope ${input.scope}${existsSync(input.path) ? " --force" : ""} ...`;
 
 /** Only the word yes is a yes. Asked on the error stream, so an answer in JSON stays readable. */
-export async function askYes(question: string): Promise<boolean> {
+async function askYes(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: true });
   const controller = new AbortController();
   rl.on("SIGINT", () => controller.abort());

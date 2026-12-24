@@ -27,14 +27,14 @@ export function mcpScanPlugins(mounts: readonly Pick<MountedNativeMcpServer, "un
 
 /** Presentation of an actual mount, never a second discovery or authorization path. */
 export function reportNativeInteractiveMcpMount(mount: Pick<MountedNativeMcpServer, "receipt" | "toolNames"> & Partial<Pick<MountedNativeMcpServer, "untrustedFindings">>,
-  progress: (text: string) => void, inChat = false): void {
+  progress: (text: string) => void, inChat = false, goesOn = false): void {
   const parsed = receiptMessage.safeParse({ type: RECEIPT, v: 1, receipt: mount.receipt, toolNames: mount.toolNames });
   if (!parsed.success) return;
   try {
     // A chat named its programs when it began, and /mcp details shows the tools of the last answer.
     if (!inChat) progress(`Mounted reviewed MCP tools for this run: ${parsed.data.toolNames.join(", ")}. Signed allowlist, approval gate and budgets remain in force.`);
-    // HP-20: once per source, in words; the location is AMC's own tool name, never the server's text.
-    for (const found of mount.untrustedFindings ?? []) progress(`AMC's scan flagged the description of ${found.location}: ${describeUntrustedFindings(found.findings)}. `
+    // HP-20: once per source, in words; the location is AMC's own tool name, never the server's text. A chat says it with its first question.
+    for (const found of inChat && goesOn ? [] : mount.untrustedFindings ?? []) progress(`AMC's scan flagged the description of ${found.location}: ${describeUntrustedFindings(found.findings)}. `
       + "It was accepted when this catalog was reviewed with amc mcp add; its text reaches the model inside AMC's untrusted-data fence.");
   } catch { /* A lost presentation sink cannot change execution. */ }
   try {

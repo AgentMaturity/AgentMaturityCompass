@@ -8518,8 +8518,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       drainIntegrationQueue();
       schedulerTimer = setInterval(scheduledWork, 60_000);
       server.once("close", scheduleRecordCheck(options.workspace));
-      server.once("close", watchCopyPlan(options.workspace, () => !shuttingDown && !requiresReadOnlyMode(options.workspace)));
-      server.once("close", watchClosedChats(options.workspace, () => !shuttingDown && !requiresReadOnlyMode(options.workspace)));
+      for (const watch of [watchCopyPlan, watchClosedChats]) server.once("close", watch(options.workspace, () => !shuttingDown && !requiresReadOnlyMode(options.workspace)));
       server.once("close", watchRecords(options.workspace, orgSse));
     }
     started = true;

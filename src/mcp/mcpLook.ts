@@ -130,7 +130,7 @@ export async function planShown({ target, keys, again }: McpLook) {
 
 /* ---- what the person reads, and the yes ---- */
 
-export const PAGE_KINDS = ["READ_ONLY", "WRITE_LOW", "WRITE_HIGH"] as const;
+const PAGE_KINDS = ["READ_ONLY", "WRITE_LOW", "WRITE_HIGH"] as const;
 export interface McpKindHere { readonly kind: ActionClass; readonly then: "runs" | "asks" | "tried-out"; readonly people: number }
 /** What a call of each kind meets in this folder, from the function that every call goes through, and how many people have to say yes. */
 export function mcpKindsHere(workspace: string, kinds: readonly ActionClass[]): McpKindHere[] {

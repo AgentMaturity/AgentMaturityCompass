@@ -363,6 +363,17 @@ A chat without a new message for so long leaves the list on the page and stands 
 - Without your choice: never (Never)
 - Counts: at once
 
+### Words of closed chats go
+
+AMC deletes the words of a chat this long after you closed it for good. A signed line says that the chat took place. Only for an account of this AMC.
+
+Nobody can bring those words back.
+
+- Name: `list.words-go-after`
+- Can be: `7` (After 7 days), `30` (After 30 days), `90` (After 90 days), `never` (Never)
+- Without your choice: never (Never)
+- Counts: at once
+
 ## What an AI may do
 
 Where AMC asks you first, and what it refuses.
@@ -514,6 +525,38 @@ Without the password nobody can open a copy, also not you.
 - Without your choice: on
 - Counts: at once
 - For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.backups.requireEncryptedBackups`. Only an owner changes it.
+
+### Keep the words
+
+When you tidy up, AMC removes the words of older chats and calls. What happened, when and by whom stays signed.
+
+Nobody can read those words afterwards, and AMC cannot bring them back.
+
+- Name: `records.words-days`
+- Can be: a number from 1 to 36500 days
+- Without your choice: 14 days
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.retention.prunePayloadsAfterDays`. Only an owner changes it.
+
+### Move records into the archive
+
+When you tidy up, older records go into signed archive files in this workspace. AMC never deletes an archive file.
+
+- Name: `records.archive-days`
+- Can be: a number from 1 to 36500 days
+- Without your choice: 7 days
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.retention.archivePayloadsAfterDays`. Only an owner changes it.
+
+### Keep the notes of checks
+
+AMC notes each check before an agent acts. When you tidy up, it removes older notes. Leave this empty to keep them all.
+
+- Name: `records.checks-days`
+- Can be: a number from 1 to 36500 days
+- Without your choice: All of them
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.retention.pruneGuardEventsAfterDays`. Only an owner changes it.
 
 ### Keep AMC's own logs
 

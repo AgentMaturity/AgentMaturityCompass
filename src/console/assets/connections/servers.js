@@ -63,7 +63,7 @@ function timing(server) {
     ${tokens && html`<p>${many === 1 ? "Its tool takes" : `Its ${many} tools take`} about ${about(tokens)} tokens in each question when they are always there.</p>`}
     <button type="submit" class="btn">Look at the change</button></form></section>`;
 }
-export function timingBox(server, next) {
+function timingBox(server, next) {
   const { timing: now, tools } = server, row = (name, before, after) => before !== after && html`<p><b>${name}:</b> ${after} instead of ${before}.</p>`;
   return html`<h2 tabindex="-1">Change ${server.id}?</h2>
     ${[row("Seconds for one call", seconds(now.callMs), seconds(next.callMs)), row("Seconds in all", seconds(now.allMs), seconds(next.allMs)), row("When an AI gets its tools", LOADING[now.loading], LOADING[next.loading])]}

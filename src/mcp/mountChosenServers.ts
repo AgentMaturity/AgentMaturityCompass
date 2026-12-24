@@ -18,7 +18,7 @@ export class McpServerNeeded extends Error {
   constructor(message: string, readonly id: string, cause: unknown) { super(message, { cause }); this.name = "McpServerNeeded"; }
 }
 
-export interface LeftOutMcpServer { readonly config: LoadedNativeMcpConfiguration; readonly why: "changed" | "wants a sign-in" | "did not start"; readonly says: string }
+interface LeftOutMcpServer { readonly config: LoadedNativeMcpConfiguration; readonly why: "changed" | "wants a sign-in" | "did not start"; readonly says: string }
 export interface ChosenMcpServers {
   readonly mounted: readonly { readonly config: LoadedNativeMcpConfiguration; readonly mount: MountedNativeMcpServer }[];
   readonly leftOut: readonly LeftOutMcpServer[];

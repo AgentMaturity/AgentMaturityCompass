@@ -25,7 +25,7 @@ export function isOwnerHere(req: IncomingMessage, native: NativeTaskApiContext |
 }
 
 /** What AMC starts or calls, on one line. An address without what stands behind a question mark, because that can be a key. */
-export function runsOf(server: NativeMcpConfiguration["server"]): string {
+function runsOf(server: NativeMcpConfiguration["server"]): string {
   if (server.transport !== "streamable-http") return shownServerText([server.command, ...(server.args ?? [])].join(" "), 4_096);
   const { origin, pathname } = new URL(server.url);
   return origin + pathname;

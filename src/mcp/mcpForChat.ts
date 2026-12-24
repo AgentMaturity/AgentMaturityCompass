@@ -30,7 +30,7 @@ export interface McpForChat {
   /** Why the chat does not start at all. */
   readonly stop: string | null;
 }
-export const NO_MCP_FOR_CHAT: McpForChat = { kept: [], args: [], needs: null, reviewed: [], says: [], copy: false, stop: null };
+const NO_MCP_FOR_CHAT: McpForChat = { kept: [], args: [], needs: null, reviewed: [], says: [], copy: false, stop: null };
 
 /** Why this chat cannot take tool programs, or null. */
 export function chatWithoutMcp(chat: { readonly tools: string; readonly toolsTyped: boolean; readonly fixedTools: boolean; readonly onlyPlans: boolean; readonly asks: boolean }): string | null {

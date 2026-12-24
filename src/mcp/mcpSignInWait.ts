@@ -11,7 +11,7 @@ import { McpReviewStopped, signInForMcpTools, type McpToolsRead } from "./mcpRev
 import type { NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 
 const FORGET_MS = 15 * 60_000;
-export type McpSignInNews =
+type McpSignInNews =
   /** The service wants to know which program asks, and the person has not allowed that yet. */
   | { readonly state: "name"; readonly host: string }
   /** The person signs in at this address. `more`: they did once already, and the service wants more rights now. */
