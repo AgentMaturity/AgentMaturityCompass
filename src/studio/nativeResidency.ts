@@ -52,7 +52,7 @@ const BUDGET_GUIDANCE = nativeFailureGuidance("AMC_NATIVE_BUDGET_REFUSED");
  * Why the turn of one task revision failed, as Studio keeps it on the signed task descriptor so the words survive a restart:
  * fixed codes only (re-checked on every read), never a provider message or anything secret.
  */
-const HOOK_CODES = ["AMC_PROMPT_HOOK_UNTRUSTED", "AMC_PROMPT_HOOK_REFUSED", "AMC_AGENT_RULES_REFUSED", "AMC_ABOUT_YOU_REFUSED", "KILL_SWITCH_ACTIVE"] as const; // refusals whose fixed words say everything
+const HOOK_CODES = ["AMC_PROMPT_HOOK_UNTRUSTED", "AMC_PROMPT_HOOK_REFUSED", "AMC_AGENT_RULES_REFUSED", "AMC_ABOUT_YOU_REFUSED", "AMC_NO_CHANGE_TO_SHOW", "AMC_CHANGE_NOT_READ", "KILL_SWITCH_ACTIVE"] as const; // refusals whose fixed words say everything
 /**
  * Review M1-4: what Studio withdrew after the failed turn, from a fresh read of the session's approval rows: the ids
  * withdrawn (none is an empty list), or `withdrawalUnread` when they could not be read. A failure kept before this

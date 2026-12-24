@@ -2517,7 +2517,7 @@
     {
       "siteId": "src/setup/starterProfiles.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/setup/starterProfiles.ts",
-      "line": 359,
+      "line": 340,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2557,7 +2557,7 @@
     {
       "siteId": "src/skills/skillSessionGuard.ts:removeContained:ceffc7dc099886c3:1",
       "path": "src/skills/skillSessionGuard.ts",
-      "line": 118,
+      "line": 121,
       "call": "removeContained",
       "source": "if (this.opts.persist !== false && this.opts.sessionId !== undefined && this.broken === null) removeContained(homeOf(this.opts), fileOf(this.opts));",
       "status": "blocked-pending",
@@ -2567,7 +2567,7 @@
     {
       "siteId": "src/skills/skillSessionGuard.ts:removeContained:13963a6b77294591:1",
       "path": "src/skills/skillSessionGuard.ts",
-      "line": 156,
+      "line": 159,
       "call": "removeContained",
       "source": "removeContained(home, rel);",
       "status": "blocked-pending",
@@ -2722,7 +2722,7 @@
     {
       "siteId": "src/tools/builtin/fsWritePrimitives.ts:unlinkSync:756beeb345cd9c23:1",
       "path": "src/tools/builtin/fsWritePrimitives.ts",
-      "line": 202,
+      "line": 215,
       "call": "unlinkSync",
       "source": "unlinkSync(change.full);",
       "status": "blocked-pending",

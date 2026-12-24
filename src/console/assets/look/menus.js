@@ -33,6 +33,7 @@ export function openPersonMenu(me) {
     ${line("folder", "Bring your things", { to: "./bring" })}
     ${line("people", "People and roles", { to: "./users" })}
     ${line("list", "House rules", { to: "./house-rules" })}
+    ${line("folder", "Folders", { to: "./folders" })}
     ${line("sliders", "Settings", { to: "./settings" })}
     ${line("toolbox", "All tools", { to: "./toolbox" })}
     ${line("eye", ...coverLine())}

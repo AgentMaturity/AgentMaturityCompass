@@ -28,13 +28,13 @@ A new workspace starts with signed rules under which a person's yes makes a call
 | `WRITE_HIGH`: sending, deleting, running a command | It asks first. Two people say yes, then it runs. The person who started the agent while signed in does not count. |
 | All other kinds | They never run on their own, and a yes does not run them. |
 
-- The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls` and `glob`, for the whole folder. It has no shell and no tool that uses the network. It has no `grep` either, because `grep` reads the content of every file it finds. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
+- The tool list offers `fs.read`, `fs.write`, `fs.edit`, `ls`, `glob` and `grep`, for the whole folder. It has no shell and no tool that uses the network. `grep` searches the text of files. It opens no file that `fs.read` may not read, and it says how many files it left out. When the signature of the tool list does not match, it searches nothing. No tool of the kind `WRITE_HIGH` is switched on; the rule waits for one that an owner adds.
 - Files that usually hold secrets stay closed for reading and writing, also after a yes: `.env` files, private keys and certificates, `.ssh`, `.aws`, `.gnupg`, `.netrc`, `.npmrc`, `.pypirc` and folders named `secrets`. So does `.amc`.
 - The Runtime Firewall policy is signed in the mode `warn`. It writes down what it finds and blocks nothing.
 - The daily limits in `.amc/budgets.yaml` count calls that run for real, such as 50 small changes a day for each agent. Reading counts only for an agent whose score lets it read as `EXECUTE`, up to 500 a day.
 - AMC signs the approval rules (`.amc/approval-policy.yaml`) with the first question.
 - ToolHub and the hooks of other programs do not use a yes this way. ToolHub only simulates such a call. Through hooks the other program gets a refusal.
-- Through hooks another program may not search the content of files (`Grep` in Claude Code, `grep` in Pi, `search_file_content` in Gemini CLI). Such a search opens every file it finds, also those that stay closed, and AMC sees only the folder. An owner allows it by offering `grep` in the tool list.
+- Through hooks another program may not search the content of files (`Grep` in Claude Code, `grep` in Pi, `search_file_content` in Gemini CLI). Such a search opens every file it finds, also those that stay closed, and AMC sees only the folder. That stays so with the lists that AMC writes: their `grep` is AMC's own search, and its row names the closed files. An owner allows the search of another program with a `grep` row that closes no path.
 
 `amc init --coding` and `amc init --regulated` sign their own rules, as before. An existing workspace is never changed by an update: it keeps the rules it has until an owner [switches the working rules on](#switching-the-working-rules-on-and-back). If AMC cannot write the Runtime Firewall policy during the set-up, it makes the workspace all the same, says why on the terminal, and every tool stays off until `amc firewall enable` works. That happens when the workspace is the home folder itself.
 

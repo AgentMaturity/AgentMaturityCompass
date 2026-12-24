@@ -16,7 +16,6 @@ import { readFileSync, rmSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join, relative } from "node:path";
 import inquirer from "inquirer";
-import YAML from "yaml";
 import { checkToolsetReadiness, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
 import { approvalPolicyPath, approvalPolicySigPath, defaultApprovalPolicy, createFirstApprovalPolicySync, firstPolicyBytes, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
@@ -37,12 +36,11 @@ import { captureOrgFiles, assertOrgPairsCurrent, captureOrgPairsAuthority, type 
 import { loadRuntimeFirewallPolicy, writeRuntimeFirewallPolicy, type RuntimeFirewallMode } from "../runtime/firewall.js";
 import { SECRET_PATHS } from "../toolhub/closedPaths.js";
 import { signToolsConfig, toolsConfigPath } from "../toolhub/toolhubValidators.js";
-import { defaultToolsConfig, toolsConfigSchema, type ToolDefinition } from "../toolhub/toolsSchema.js";
 import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { terminalAdoptionIo, type CodingAdoptionIo } from "./codingAdoption.js";
 import { runCodingMove, type MoveWrites } from "./codingMove.js";
-import { fileToolRows, withWorkingYes } from "./startingRules.js";
+import { starterToolsText, withWorkingYes } from "./startingRules.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, saveAMCConfig } from "../workspace.js";
@@ -92,29 +90,12 @@ export function starterProfileFlag(opts: { coding?: boolean; regulated?: boolean
 }
 
 /**
- * fs.read, fs.write and fs.edit over the workspace, and bash confined by the OS (P1-05) with no egress. With
+ * fs.read, fs.write and fs.edit over the workspace (`--coding`: ls, glob and grep too), and bash confined by the OS (P1-05) with no egress. With
  * `webHosts` (`--coding --web-allow-host`, P2-13), web_fetch and web_search too, granted exactly those origins in the
  * signed policy; web_search still refuses every call until a caller composes a search provider. The other S8 tools
  * (ask_user, todo, plan) stay off in both profiles.
  */
-function starterTools(webHosts: readonly string[] = [], spillRead = false): string {
-  const defaults = defaultToolsConfig().tools;
-  const tool = (name: string): ToolDefinition => defaults.allowedTools.find((t) => t.name === name)!;
-  const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
-  const config = toolsConfigSchema.parse({ tools: { ...defaults, allowedTools: [...fileToolRows(),
-    { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
-    ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
-    ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
-  return [
-    "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",
-    "# no network: without nativeSandbox.egress every connection is denied. To let it reach a package registry, add",
-    "# under bash.nativeSandbox, for example:",
-    "#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }",
-    "# then run: amc tools sign",
-    "# Note: each entry covers ports 443 and 80 only; write host:port for another port.",
-    YAML.stringify(config)
-  ].join("\n");
-}
+const starterTools = (webHosts: readonly string[], coding: boolean): string => starterToolsText({ webHosts, spillRead: coding, search: coding });
 
 /**
  * The coding profile's Action Policy: the default, except that a file edit (WRITE_LOW) or a shell command (WRITE_HIGH)

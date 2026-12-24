@@ -21,26 +21,39 @@ import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
 import { scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
+import { readContainedOrNull } from "../utils/containedFs.js";
+import { sha256Hex } from "../utils/hash.js";
+import { canonicalize } from "../utils/json.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { noteFolderInitialisedWithoutConsent, recordFolderConsent } from "./workspaceTrust.js";
 
-const SHOWN = 20;
+const SHOWN = 20, MAX_SERVER_BYTES = 1024 * 1024;
 
-/** Display only: what would load from this folder once trusted, and whether every source could be listed. */
-export function folderGatedContent(workspace: string): { readonly lines: readonly string[]; readonly complete: boolean } {
-  const found: string[] = [];
+/** One thing that a folder brings along. `count` counts the programs inside one hooks file. */
+export interface FolderItem { readonly kind: "instructions" | "skill" | "command" | "hooks" | "keys" | "server"; readonly name: string; readonly count?: number }
+const LABEL: Readonly<Record<FolderItem["kind"], string>> = { instructions: "instruction file", skill: "skill", command: "command", hooks: "hooks file", keys: "credentials file", server: "MCP server" };
+
+/** Display only: what would load from this folder once trusted, and whether every source could be listed. `digest` changes with the names and with the text of the instruction, hooks and server files. */
+export function folderGatedContent(workspace: string): { readonly lines: readonly string[]; readonly complete: boolean; readonly items: readonly FolderItem[]; readonly digest: string } {
+  const found: FolderItem[] = [], texts: string[] = [];
   let complete = true;
   const list = (read: () => void): void => { try { read(); } catch { complete = false; } };
-  list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) found.push(`instruction file ${file.candidate.displayPath}`); });
-  list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => one.governance.scope === "amc" || one.governance.scope === "claude-project")) found.push(`${skill.kind} ${skill.name}`); });
-  list(() => { if (loadNativeCommandHooks(workspace).status !== "absent") found.push("hooks file .amc/hooks.json"); });
-  // HL-24: trust also lets the folder's .env supply provider keys. Listed before the MCP servers, which can be many.
-  list(() => { if (existsSync(join(workspace, ".env"))) found.push("credentials file .env"); });
+  list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) { found.push({ kind: "instructions", name: file.candidate.displayPath }); texts.push(file.sha256); } });
+  list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => (one.governance.scope === "amc" && one.governance.tier !== "builtin") || one.governance.scope === "claude-project")) { found.push({ kind: skill.kind, name: skill.name }); texts.push(skill.digest); } });
   list(() => {
-    try { for (const name of readdirSync(scopedMcpDirs(workspace).project)) if (name.endsWith(".json")) found.push(`MCP server .amc/mcp/${name}`); }
+    const hooks = loadNativeCommandHooks(workspace);
+    if (hooks.status === "absent") return;
+    found.push({ kind: "hooks", name: ".amc/hooks.json", ...("handlers" in hooks && { count: hooks.handlers.length }) });
+    texts.push("mark" in hooks ? hooks.mark : hooks.sha256 ?? "");
+  });
+  // HL-24: trust also lets the folder's .env supply provider keys. Listed before the MCP servers, which can be many.
+  list(() => { if (existsSync(join(workspace, ".env"))) found.push({ kind: "keys", name: ".env" }); });
+  list(() => {
+    try { for (const name of readdirSync(scopedMcpDirs(workspace).project).sort()) if (name.endsWith(".json")) { found.push({ kind: "server", name: `.amc/mcp/${name}` }); texts.push(sha256Hex(readContainedOrNull(workspace, `.amc/mcp/${name}`, MAX_SERVER_BYTES) ?? "")); } }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   });
-  return { lines: found.map(cleanLabel), complete };
+  const items = found.map(item => ({ ...item, name: cleanLabel(item.name) }));
+  return { lines: items.map(({ kind, name }) => `${LABEL[kind]} ${name}`), complete, items, digest: sha256Hex(canonicalize({ complete, items, texts })) };
 }
 
 export interface FolderTrustQuestion {
@@ -53,7 +66,7 @@ export interface FolderTrustQuestion {
 
 /** Record trust for a person's setup command in this folder: silently only for a folder that started empty. */
 export async function recordPersonFolderTrust(workspace: string, io: FolderTrustQuestion, startedEmpty: boolean,
-  listing: (workspace: string) => ReturnType<typeof folderGatedContent> = folderGatedContent): Promise<boolean> {
+  listing: (workspace: string) => Pick<ReturnType<typeof folderGatedContent>, "lines" | "complete"> = folderGatedContent): Promise<boolean> {
   if (!interactiveOperator({ workspace }).ok) return false;
   if (startedEmpty) return recordFolderConsent(workspace, "command");
   let trusted = false;

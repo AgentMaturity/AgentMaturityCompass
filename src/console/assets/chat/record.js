@@ -9,6 +9,8 @@ import { writing } from "./live.js";
 import { act, options, read } from "./server.js";
 import { leave, learnMore, put } from "./flow.js";
 import { requests } from "./requests.js";
+import { changedFiles } from "./workFacts.js";
+import { changesLink, filesLink } from "./workView.js";
 import { cannotFork, forkWhole } from "./whole.js";
 
 const date = n => Number.isFinite(n) ? stamp(n) : "Unknown";
@@ -137,7 +139,10 @@ export function controls(view) {
 }
 
 const ICONS = { verify: "evidence", archive: "close", resume: "retry", retire: "key", release: "stopped", fork: "copy" };
-export const recordMenu = view => html`${controls(view).map(([name, label]) =>
+export const recordMenu = view => html`${view.task.tools === "workspace" && view.turns.some(turn => changedFiles(turn.steps)) && html`${
+  line("file", "What changed", { to: changesLink(view.task), text: "In the files of this folder" })}${
+  line("retry", "Put my files back", { to: changesLink(view.task, null, true), text: "To the state before this chat" })}`}${
+  view.task.tools === "workspace" && line("folder", "Files of this folder", { to: filesLink(view.task), text: "Look, read and ask about one" })}${controls(view).map(([name, label]) =>
   html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${ico(ICONS[name])}<span><strong>${label}</strong></span></button>`)}
   ${view.archived ? line("back", "Back to your chats", { act: "history-list" }) : line("folder", "Open “Put away”", { act: "history-list" })}
   ${view.task.resumeBlockedReason && html`<p>${view.task.resumeBlockedReason}</p>`}`;
