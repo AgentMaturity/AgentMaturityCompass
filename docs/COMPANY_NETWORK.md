@@ -1,6 +1,6 @@
 # AMC in the network of a company
 
-Many companies let requests out only through a proxy. AMC uses it for chats, for lists of models and for the test of a key.
+Many companies let requests out only through a proxy. AMC uses it for chats, lists of models and the test of a key, for web pages that an AI opens, for web search, messages to services, time stamps and sign-ins.
 
 ## Name the proxy in your shell
 
@@ -57,6 +57,17 @@ AMC checks every certificate. It ignores `NODE_TLS_REJECT_UNAUTHORIZED` in your 
 
 Helpers such as Claude Code or Codex get the proxy too, but never a password. When your proxy wants one, an owner names a proxy for the helper in `.amc/hosts.yaml`, under `env`.
 
+## Who looks up an address
+
+Before an AI opens a page, AMC checks two things: is the address on your list of allowed sites, and does it lead out of your network. Behind a proxy this works like this:
+
+- A site that is not on your list never reaches the proxy.
+- When this computer can look up the address, AMC checks where it leads, as it does without a proxy.
+- Behind many proxies only the proxy can look up an address. Then the request goes out by its name, and the record says: "The proxy looked up this address. AMC did not check it."
+- Names that can only be inside your network, such as `intranet`, `printer.local` or `db.internal`, are refused: "AMC does not open addresses inside your network for an AI." The proxy never hears of them.
+
+Without a proxy nothing changes. An address that nobody can look up is refused.
+
 ## Not yet
 
-Web pages that an AI opens, messages to services and time stamps still go out directly. A command that an AI runs in the fence does not use the proxy.
+A command that an AI runs in the fence does not use the proxy.

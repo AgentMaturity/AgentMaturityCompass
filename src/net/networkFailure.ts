@@ -11,7 +11,7 @@ import { goesDirect, readCompanyNetwork, shownProxy } from "./companyNetwork.js"
 const ASK = "Ask whoever looks after your network.";
 
 /** The first of these errors, or of what caused them, that has an answer. */
-function through<T>(error: unknown, read: (one: { code?: unknown; message?: unknown; errors?: unknown }) => T | undefined): T | undefined {
+function through<T>(error: unknown, read: (one: { code?: unknown; message?: unknown; statusCode?: unknown }) => T | undefined): T | undefined {
   for (let one = error, depth = 0; one !== null && typeof one === "object" && depth < 6; one = (one as { cause?: unknown }).cause, depth++) {
     const found = read(one);
     if (found !== undefined) return found;
@@ -36,7 +36,7 @@ export function wayOutFailure(address: string, env: NodeJS.ProcessEnv = process.
     if (certificate !== undefined) throw new LlmError(certificate.words, certificate.kind);
     if (proxy === null || goesDirect(hostname, port || "443", direct)) throw error;
     const shown = shownProxy(proxy);
-    const answer = Number(through(error, ({ message }) => /^Proxy response \((\d{3})\)/.exec(String(message))?.[1]));
+    const answer = Number(through(error, ({ code, message, statusCode }) => code === "ERR_PROXY_TUNNEL" ? statusCode : /^Proxy response \((\d{3})\)/.exec(String(message))?.[1]));
     if (answer === 407) throw new LlmError(new URL(proxy).password ? `The proxy ${shown} did not accept the name and the password in HTTPS_PROXY. Nothing was sent. Correct them in your own shell.`
       : `The proxy ${shown} wants a name and a password. Nothing was sent. Put them into HTTPS_PROXY in your own shell. AMC does not show or store them.`, "PROXY_SIGN_IN");
     if (answer >= 400 && answer < 500) throw new LlmError(`The proxy ${shown} does not let requests to ${hostname} through. Nothing was sent. ${ASK}`, "PROXY_REFUSES");
