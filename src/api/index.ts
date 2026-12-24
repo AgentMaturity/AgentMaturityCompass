@@ -233,7 +233,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'instructions',
     description: 'What the folder of this AMC tells the AIs that work in it: which instruction files count, one to read, and a change by an owner (docs/FOLDER_INSTRUCTIONS.md)',
     prefixes: ['/api/v1/instructions'],
-    methods: ['GET', 'PUT'],
+    methods: ['GET', 'POST', 'PUT'],
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleInstructionsRoute
