@@ -419,6 +419,7 @@ export function sentenceFor(type: string, meta: Fields, who: string | null, stre
   }
   if (type === "HUMAN_LOGIN_SUCCESS" && who) sentence = who + " signed in.";
   if (type === "USER_CHANGE" && name(meta.username)) sentence = (who ?? "Someone") + " changed the account for " + name(meta.username) + ".";
+  if (type === "USER_CHANGE" && meta.action === "signed-out") sentence = `${who ?? "Someone"} ended all sign-ins of ${name(meta.username) ?? "an account"} in the terminal.`;
   if (type === "FLEET_AGENT_FROZEN" && who) sentence = who + " stopped an agent.";
   if (type === "FLEET_AGENT_FREEZE_LIFTED" && who) sentence = who + " let an agent work again.";
   if (type === "KILL_SWITCH_ACTIVATED" && meta.mode === "stop_all" && object(meta.scope).kind === "workspace") {
