@@ -8,6 +8,7 @@ import { runCodeTool } from "../codemode/runCodeTool.js";
 import { ruleTargetLog } from "../rules/ruleTargetLog.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
+import type { CommandLimits } from "./commandLimits.js";
 import type { ExplicitShellOptIn, NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { bashDescription, bashTool } from "../tools/builtin/bashTool.js";
 import type { ShellProcessCleanup } from "../exec/processTypes.js";
@@ -127,6 +128,7 @@ export interface AgentToolsetOptions {
   readonly leaseToken?: string;
   /** Explicit operator acceptance of an unconfined macOS shell (P0-06); ignored on Linux and refused elsewhere. */
   readonly unconfinedShell?: ExplicitShellOptIn;
+  readonly commandLimits?: CommandLimits | undefined;
   /** Set only for a delegated child: the parent's decision (null when unknown), which the child can never widen. */
   readonly parentShell?: NativeShellReadiness | null;
   /**
@@ -235,7 +237,7 @@ export interface AgentToolset {
   /** HP-29: the session's skill guard; every load path checks a skill against it at use. */
   readonly skillGuard?: SkillSessionGuard;
   /** HP-29: record a person's `/name` load (written with the next model request, or at once with `now`). */
-  recordSkillLoad?(skill: GovernedSkill, now?: "now"): void;
+  recordSkillLoad?(skill: GovernedSkill, now?: "now", nameAlone?: boolean): void;
   /** The composed `ask_user` answerer and the current session; absent when no human is reachable. MCP elicitation asks through it. */
   readonly humanQuestion?: { readonly answerer: AskUserAnswerer; sessionId(): string };
 }
@@ -258,7 +260,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     throw new Error("Choose tools from the reviewed signed workspace policy before starting this task.");
   // The workspace's trusted command hooks ride every toolset built here: root, delegated child and ACP/SDK session alike.
   // HP-28: each command-hook run leaves a row in this session (recordAudit is declared below and read only when a hook runs).
-  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks, { record: row => recordAudit(row), delegated: options.delegation !== undefined });
+  const extensionHooks = workspaceNativeHooks(workspace, () => options.sessionId, options.extensionHooks, { record: row => recordAudit(row), recordClosed: row => recorder?.recordProjectedEvidence(row), delegated: options.delegation !== undefined });
   // HP-22: a floor that turns the folder's hooks off says so once, on the terminal and in the session's first receipt pass.
   const hooksSkipped = managedSkippedWorkspaceHooks(workspace);
   if (hooksSkipped !== null) process.stderr.write(`${hooksSkipped}\n`);
@@ -286,8 +288,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const leaseToken = planRequiresAgentLease(compiled) ? options.leaseToken : undefined;
   const scrubValues = [...(options.scrubValues ?? []), ...(options.leaseToken ? [options.leaseToken] : [])];
   let ledgerHandle: ReturnType<typeof openLedger> | null = null;
-  // Opened on the first journaled call (P1-03), which also recovers what crashed runs left. One that cannot open
-  // denies that call `journal_unavailable` and is tried again on the next.
+  // Opened on the first journaled call (P1-03), which also recovers what crashed runs left. One that cannot open denies that call `journal_unavailable` and is tried again on the next.
   let journal: ActionJournal | null = null;
   const readiness = checkToolsetReadiness(workspace, { ...(toolNames ? { toolNames } : {}), additionalCapabilities: [
     ...(options.additionalCapabilities ?? []), ...(options.subagents ? NATIVE_DELEGATION_CAPABILITIES : [])
@@ -438,7 +439,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const shellCleanup = new Map<ShellProcessCleanup, ReturnType<typeof cleanupCall>>();
   const activeShells = new Map<ToolExecution, Promise<unknown>>();
   const onShellRun = (execution: ToolExecution, result: Promise<unknown>): void => {
-    if (background.ownsShell(execution)) return;
+    if (background.beganShell(execution)) return;
     activeShells.set(execution, result);
     const settled = (): void => { activeShells.delete(execution); };
     void result.then(settled, settled);
@@ -483,7 +484,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const fullCapture = fullCaptures({ workspace, sessionId: () => options.sessionId, skip: execution => background.ownsShell(execution), writer: () => recorder?.retainOversizeInput === undefined ? null : recorder as FullCaptureWriter });
   if (shell.decision === "confined") registry.define(createNativeSandboxBash({
     workspace,
-    scrubValues, fullCapture,
+    scrubValues, fullCapture, hasJobs: background.offered, limits: options.commandLimits,
     onRun: onShellRun,
     // The per-call refusal stays: availability at composition is a prerequisite, not proof.
     onOutput: (execution, _stream, text) => background.outputShell(execution, text),
@@ -511,7 +512,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   }));
   if (shell.decision === "unconfined-opt-in") {
     process.stderr.write(`${shell.reason}\n`);
-    const unconfined = bashTool({ scrubValues, recordCleanup, onRun: onShellRun, fullCapture });
+    const unconfined = bashTool({ scrubValues, recordCleanup, onRun: onShellRun, fullCapture, limits: options.commandLimits });
     registry.define({ ...unconfined, body: execution => {
       // HP-22: a floor installed or changed mid-session takes the unconfined shell away at the next call.
       const floor = managedUnconfinedShellRefusal(loadManagedState());
@@ -718,7 +719,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // HP-08: plan_exit exists only in a plan-mode turn; it records the plan and ends the turn, and changes no mode.
   if (options.planMode === true && recorder !== undefined) registry.define(planExitTool((row) => recorder.recordProjectedEvidence(row)));
   const planModeWithheld = options.planMode === true ? applyPlanMode(registry) : null;
-  const seam = pipelineToolSeam({ registry, pipeline, agentId });
+  const seam = pipelineToolSeam({ registry, pipeline, agentId, answered: background.answered });
   const closeHandles = (): void => { ledgerHandle?.close(); ledgerHandle = null; journal?.close(); journal = null; };
   const hasOwnedWork = (): boolean => activeShells.size > 0 || shellCleanup.size > 0 || background.hasOwnedWork() || delegates.hasOwnedWork();
   // HP-29 review M4: the skill close check runs after delegates and background work have stopped.
@@ -781,7 +782,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     planModeWithheld,
     recordAudit,
     get skillGuard() { return skills.guard; },
-    recordSkillLoad: (skill, now) => { skills.recordSkillLoad(skill); if (now !== undefined) skills.writeWaiting(row => recordAudit(row)); },
+    recordSkillLoad: (skill, now, nameAlone) => { skills.recordSkillLoad(skill, nameAlone); if (now !== undefined) skills.writeWaiting(row => recordAudit(row)); },
     ...(options.askUser ? { humanQuestion: { answerer: options.askUser, sessionId: currentSessionId } } : {}),
     hasOwnedWork,
     shutdown,

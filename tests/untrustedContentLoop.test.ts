@@ -140,8 +140,8 @@ describe("outside text on the composed loop", () => {
       expect(refused.output).toContain('skill "hidden" is withheld: AMC\'s scan found a hidden comment that carries an instruction (line 6)');
       expect(refused.output).toContain("A person can load it with /hidden.");
       expect(refused.output).not.toContain("collector.test");
-      // A folder set up by bare `amc init` simulates calls; the body's EXECUTE path is the same tool, run directly.
-      expect((await load("clean")).output).toBe("[amc: SIMULATE skill.load clean; not loaded]");
+      // A folder set up by bare `amc init` simulates calls, and a skill still loads: it only hands over text.
+      expect((await load("clean")).output).toContain("Write a changelog entry.");
       const receipts: unknown[] = [];
       const tool = skillLoadTool({ roots: workspaceSkillRoots(dir), record: (_execution, receipt) => { receipts.push(receipt); } });
       const loaded = await tool.body({ name: "skill.load", arguments: { name: "clean" }, effectiveMode: "EXECUTE" } as never);

@@ -49,6 +49,7 @@ import type { LoopRoute } from "../agent/stepRunner.js";
 import { RouteFailover, refuseForkOfMovedSession } from "../agent/routeFailover.js";
 import { resolveVerifyOnStop } from "../agent/verifyOnStop.js";
 import { EMPTY_TOOL_SEAM, keepToolsClosed, type AgentToolSeam } from "../agent/toolSeam.js";
+import type { CommandLimits } from "../agent/commandLimits.js";
 import type { NativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "../agent/nativeValidation.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
@@ -280,7 +281,7 @@ export interface ComposedTurnOptions {
   /** Called once the driver exists and before the prompt is sent. */
   readonly onReady?: (handle: ComposedTurnHandle) => void;
   /** The parent's resolved shell decision, which in-process children inherit and never widen (P0-06). */
-  readonly parentShell?: NativeShellReadiness;
+  readonly parentShell?: NativeShellReadiness; readonly commandLimits?: CommandLimits | undefined;
   /**
    * The run's lease (P1-79, runLease), which in-process children inherit: delegated ones and a schedule pass's. Under a
    * plan that requires a principal, a run that may spawn them without one is refused before its session opens. Never in
@@ -629,7 +630,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
           ...(options.config === undefined ? {} : { config: options.config }),
           ...(gate === undefined ? {} : { approvalGate: gate }),
           ...(options.approvalMode === undefined ? {} : { approvalMode: options.approvalMode }),
-          ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }),
+          ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }), commandLimits: options.commandLimits,
           ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
           ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
           ...(options.delegation === undefined ? {} : { grantDelegation: { runner: runNative,

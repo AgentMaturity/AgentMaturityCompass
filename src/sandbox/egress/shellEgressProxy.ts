@@ -102,6 +102,10 @@ export function quoteEntries(entries: readonly string[]): string {
   return quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
 }
 
+/** What to do so that a command of this folder may reach them. */
+export const allowInSignedRules = (entries: readonly string[]): string =>
+  `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign`;
+
 /** The allow-list decision on a target and the addresses it will connect to (empty before DNS). */
 export function decideTarget(host: string, port: number, defaultPort: number, addresses: readonly string[],
   allowHosts: readonly string[], narrowings: readonly (readonly string[])[] = []): EgressVerdict {

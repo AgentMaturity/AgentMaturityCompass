@@ -39,10 +39,8 @@ test("commands become rules and come back as the same words", async () => {
 test("never git push stops the usual ways to write it, and the refused step names the rule", async () => {
   const dir = withCommands(), signed = await sign(dir, rule("never", "git push"));
   expect([signed.words, signed.weaker]).toEqual([["Run a command: from now on it never runs git push."], []]);
-  for (const command of ["git push", "git push origin main", "cd x && git push", "sudo git push", "/usr/bin/git push", "bash -c 'git push'"]) expect(runs(dir, command), command).toBe(false);
+  for (const command of ["git push", "git push origin main", "cd x && git push", "sudo git push", "/usr/bin/git push", "bash -c 'git push'", "git -C . push"]) expect(runs(dir, command), command).toBe(false);
   for (const command of ["git status", "git pull"]) expect(runs(dir, command), command).toBe(true);
-  // A known gap, and the page says so. The words do not begin with git push.
-  expect(runs(dir, "git -C . push")).toBe(true);
   const call = await agentCall({ workspace: dir, tool: "bash", args: { command: "cd x && git push" }, voters: [OWNER_ONE, OWNER_TWO] });
   expect(fence.commands).toEqual([]);
   expect(stopped({ output: call.content })).toBe("A rule of this workspace does not allow it. Never: git push.");

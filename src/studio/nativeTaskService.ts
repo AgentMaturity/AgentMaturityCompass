@@ -600,7 +600,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             : "Committed task state could not be authenticated. No partial event page was returned.");
           // A message can come in between the two reads. Its number is then read once more.
           if (updates.some(item => item.update.sessionUpdate === "user_message_chunk" && !entry.projection?.messages.has(item.eventId))) { entry.projectionAt = 0; refresh(entry); }
-          const events = updates.flatMap(item => { const event = projectNativeTaskUpdate(item.update, item.seq, entry.projection?.messages.get(item.eventId), task.history.backend === "sqlite" ? item.eventId : undefined, entry.projection?.web?.get(item.eventId), entry.projection?.writers.get(item.eventId)); return event ? [event] : []; });
+          const events = updates.flatMap(item => { const event = projectNativeTaskUpdate(item.update, item.seq, entry.projection?.messages.get(item.eventId), task.history.backend === "sqlite" ? item.eventId : undefined, entry.projection?.web?.get(item.eventId), entry.projection?.writers.get(item.eventId), entry.projection?.skills?.get(item.eventId)); return event ? [event] : []; });
           const response = { task, events, truncated: false, page };
           if (Buffer.byteLength(JSON.stringify({ ok: true, data: response }), "utf8") > LIMITS.maxEventBytes) {
             throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "Native task state exceeds the page response bound. No partial event page or shortened task state was returned.");

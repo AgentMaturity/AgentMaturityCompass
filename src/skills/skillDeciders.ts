@@ -14,6 +14,8 @@ import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 export const DECIDERS_REL = "state/skill-deciders.json";
 const MAX_BYTES = 4 * 1024 * 1024;
 const deciderSchema = z.strictObject({ by: z.literal("page"), user: z.string().min(1).max(200), name: z.string().min(1).max(200), at: z.iso.datetime(), fromChat: z.literal(true).optional(),
+  // Accepted from the list together with others: nobody opened its text on the page.
+  fromList: z.literal(true).optional(),
   // Fingerprints of the addresses this version names (skillAddresses.ts), to tell a person later which ones are new.
   addresses: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(500).optional() });
 const fileSchema = z.strictObject({ type: z.literal("amc.skill-deciders"), version: z.literal(1), deciders: z.record(z.string().regex(/^[0-9a-f]{64}$/), deciderSchema) });

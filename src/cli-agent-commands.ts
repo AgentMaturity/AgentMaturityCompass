@@ -87,7 +87,7 @@ import { loadNativeImageFiles } from "./attachments/nativeImageFiles.js";
 import { loadNativeAudioManifest } from "./attachments/nativeAudioFiles.js";
 import type { NativeAudioPart } from "./attachments/nativeAudioInput.js";
 import {
-  activeChildLimitOption, admitWorkspaceTrust, approvalGateFor, armTurnSignals, collectDelegateStop, collectMcp, collectOption, compactionOption, defaultAgentLoopIo, importRunner, integerOption, liveTextPreviewPrinter, paramsFor, parsedApprovalMode, piAiRouteSelection, renderNotification, resetDelegateStops, routeFor, withoutMcp, withReasoningAndRouteOptions,
+  activeChildLimitOption, admitWorkspaceTrust, approvalGateFor, armTurnSignals, collectDelegateStop, collectMcp, collectOption, commandLimitsOf, compactionOption, defaultAgentLoopIo, importRunner, integerOption, liveTextPreviewPrinter, paramsFor, parsedApprovalMode, piAiRouteSelection, renderNotification, resetDelegateStops, routeFor, withoutMcp, withReasoningAndRouteOptions,
   type AgentLoopCliIo, type RunOptions
 } from "./cli-agent-options.js";
 import { readHeadlessPrompt, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
@@ -493,7 +493,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const dispatchMode = (opts.toolMode ?? preset?.toolMode) === "code" ? "code" as const : "native" as const;
       const compositionSources = nativePresetCompositionSources(preset, explicitCompositionOptions, opts, { providerId, model, maxTokens, maxSteps, tools: toolMode, toolMode: dispatchMode,
         approveTools: approvalMode === undefined ? gate?.actionClass : undefined, approvalMode, delegateEnabled: wantsDelegation, delegateScope, maxDelegationDepth, delegateTimeout, delegateStops: delegateStops.conditions });
-      const shellOptIn = opts.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" as const } : {};
+      const shellOptIn = { ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" as const } : {}), ...commandLimitsOf(opts) };
       // Resume names its existing session; a fresh run supplies a new ID. Fork
       // selects its own ID inside composition, which binds the actual writer
       // to the prebuilt toolset before dispatch.
@@ -548,7 +548,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         // SH-EXT-05: a loaded skill's disallowed-tools narrows this run; an unregistered name is refused, never ignored.
         const restricted = applySkillToolRestriction(toolset.registry, skillTurn, agentId);
         if (restricted !== undefined) { toolset.close(); io.error(chalk.red(restricted)); io.fail(); return; }
-        if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill); // HP-29 M5: a person's /name load
+        if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill, undefined, skillTurn.nameAlone); // HP-29 M5: a person's /name load
         bindToolSession = (session) => { boundSession = session; chosenMcp?.record(meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta })); };
         if (wantsDelegation) {
           // Said up front, not discovered mid-run. The capability and the signed
@@ -635,7 +635,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       } else if (toolMode === "echo") {
         toolSeam = echoToolSeam();
       }
-      if (workspaceToolset === null && skillTurn.loaded !== undefined) bindToolSession = session => recordSkillStart(skillTurn.loaded as GovernedSkill, session);
+      if (workspaceToolset === null && skillTurn.loaded !== undefined) bindToolSession = session => recordSkillStart(skillTurn.loaded as GovernedSkill, session, skillTurn.nameAlone);
       const timers: NodeJS.Timeout[] = [];
       let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined;
       const mcpSampling = mcpServers.length ? nativeMcpSamplingRun(opts.interactiveApprovals === true, message => io.error(escapeTerminalControls(message))) : undefined;
@@ -711,7 +711,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           route: { providerId, model, params: requestParams },
           routes: [route, ...fallback.routes], ...fallback.turn,
           ...(piRoute === undefined ? {} : { encoders: piRoute.encoders }),
-          ...(workspaceToolset === null ? {} : { parentShell: workspaceToolset.readiness.shell }), ...lease,
+          ...(workspaceToolset === null ? {} : { parentShell: workspaceToolset.readiness.shell }), ...commandLimitsOf(opts), ...lease,
           ...(providerId === STUB_PROVIDER_ID
             ? { transport: stubProviderTransport({ failFirst, thinkMs, retryAfterSeconds: 1 }) }
             : {}),

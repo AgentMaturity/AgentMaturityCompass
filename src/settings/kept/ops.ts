@@ -10,7 +10,7 @@ export const opsKeeper = keeper<OpsPolicy>({
   file: ".amc/ops-policy.yaml", make: "amc ops init",
   settings: {
     "rules.private-chats": {
-      at: "opsPolicy.retention.privateChats", group: "rules", title: "Private chats", pro: true, help: "Whether people may open a chat whose words AMC deletes when they end it. AMC has no such chats yet. Your choice counts once it has them.",
+      at: "opsPolicy.retention.privateChats", group: "rules", title: "Private chats", pro: true, help: "Whether people may open a chat whose words AMC deletes when they end it.",
       find: "private incognito temporary chat delete history", takesEffect: "now", control: { kind: "switch", default: true }
     },
     "records.copy-warning": {

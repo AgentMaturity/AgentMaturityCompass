@@ -3,6 +3,7 @@ import { managedApprovalExceptionRefusal } from "./managed/managedFloor.js";
 import { loadManagedState } from "./managed/managedPolicy.js";
 import chalk from "chalk";
 import { InvalidArgumentError, type Command } from "commander";
+import { COMMAND_MINUTES, COMMAND_OUTPUT_KB, type CommandLimitOptions } from "./agent/commandLimits.js";
 import { readFileSync } from "node:fs";
 import type { LlmRouteConfig, ProviderDescription } from "./llm/adapter/adapterRegistry.js";
 import type { LlmAdapter } from "./llm/adapter/adapterTypes.js";
@@ -86,7 +87,7 @@ export async function importRunner(io: AgentLoopCliIo): Promise<typeof import(".
   }
 }
 
-export interface RunOptions {
+export interface RunOptions extends CommandLimitOptions {
   image?: string[];
   audioInput?: string;
   validationConfig?: string;
@@ -455,16 +456,19 @@ function nativeAdapterFor(providerId: string): LlmAdapter {
   return entry.adapter;
 }
 
+export { commandLimitsOf } from "./agent/commandLimits.js";
 /** Route-level options every native route accepts from the command line: retry policy and cache retention. */
 export type RouteOptions = Pick<RunOptions, "baseUrl" | "credential" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay">;
 
-/** The reasoning and route flags `agent-loop run` and `chat` share; chat forwards them verbatim to each turn's run. */
+/** The reasoning, route and command flags `agent-loop run` and `chat` share; chat forwards them verbatim to each turn's run. */
 export function withReasoningAndRouteOptions(command: Command, thinkingHelp: string): Command {
   return command
     .option("--effort <level>", "one reasoning scale for every provider: off, low, medium, high or max; a level the provider has no exact setting for is refused (replaces --thinking, --reasoning-effort and --thinking-budget)")
     .option("--thinking <mode>", thinkingHelp)
     .option("--reasoning-effort <effort>", "sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort, only on models Anthropic documents it for), Gemini MINIMAL|LOW|MEDIUM|HIGH (thinkingLevel), Ollama low|medium|high|max (think)")
     .option("--thinking-budget <tokens>", "Anthropic manual budget_tokens (Claude 4.5/4.6; >= 1024, below --max-tokens) or Gemini thinkingBudget")
+    .option(...COMMAND_MINUTES)
+    .option(...COMMAND_OUTPUT_KB)
     .option("--cache-retention <mode>", "short or long prompt-cache retention on anthropic, openai and openai-responses routes (refused elsewhere)")
     .option("--max-retries <n>", "model-request retries after the first attempt (default 5; 0 gives up on the first failure)")
     .option("--retry-max-delay <ms>", "local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")

@@ -10,6 +10,7 @@ import { installLayer, removeLayer } from "./helpers/managedLayer.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import { defaultActionPolicy, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { deletesOrSends, questionFor, signedRuleFor } from "../src/rules/commandQuestions.js";
+import { LOOKING } from "../src/rules/keptNames.js";
 import { fencedCommandTool, startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
 import { toolsConfigSchema, type ToolsConfig } from "../src/toolhub/toolsSchema.js";
 
@@ -52,8 +53,8 @@ test("never wins, then always asks, then without a question", async () => {
   expect([less.words, less.weaker]).toEqual([["No longer always asks: npm test."], ["AMC no longer always asks before: npm test."]]);
 }, 60_000);
 
-test("a hand-written rule changes nothing for a command that deletes, sends, leaves the folder or runs git", async () => {
-  const commands = ["rm x", "mv a b", "npm publish", "npm run release:all", "curl x", "find . -delete", "ls ~/Documents", "ls ~", "ls /etc", "ls ..", "ls ../other", "ls a/../../b", "cp --target-directory=/tmp a", "git status", "/usr/bin/git status", "node", "npx eslint", "sudo ls", "env ls"];
+test("a hand-written rule changes nothing for a command that deletes, sends or leaves the folder", async () => {
+  const commands = ["rm x", "mv a b", "npm publish", "npm run release:all", "curl x", "find . -delete", "ls ~/Documents", "ls ~", "ls /etc", "ls ..", "ls ../other", "ls a/../../b", "cp --target-directory=/tmp a", "node", "npx eslint", "sudo ls", "env ls"];
   const { tools } = startingToolsConfig(), plain = commands.filter((command) => command !== "ls ~/Documents" && command !== "ls ~");
   const dir = folder({ tools: { ...tools, version: 4, allowedTools: [...tools.allowedTools, { ...fencedCommandTool(), questions: { skip: [...plain, "ls"] } }] } } as unknown as ToolsConfig);
   initUsersConfig({ workspace: dir, username: "ana", password: "a long password for a test" });
@@ -72,7 +73,6 @@ test("the field refuses a command that must keep its question, and writes nothin
   for (const command of ["git push", "rm -r dist", "npm publish"]) expect(await said(command), command).toBe("Deleting and sending always ask.");
   expect(await said("env npm test")).toContain("This command starts another one.");
   expect(await said("ls /etc")).toContain("a place outside this folder");
-  expect(await said("git status")).toContain("Git can start other programs from its settings");
   expect(await said("npm test && ls")).toBe("Write one command, without && or |.");
   expect(everything(dir)).toEqual(before);
 }, 60_000);
@@ -116,9 +116,9 @@ test("a second person in the folder ends it", async () => {
 
 test("looking around is one press, and commands that come back ask again", async () => {
   const dir = await alone();
-  expect((await view(dir)).commands!.rules!.looking).toEqual(["ls", "ls -la", "pwd"]);
-  expect((await sign(dir, { looking: true })).weaker).toEqual(["ls, ls -la, pwd run without asking you. They only show the names of files, not what is in them."]);
-  expect([line(dir)!.questions, (await view(dir)).commands!.rules!.looking]).toEqual([{ skip: ["ls", "ls -la", "pwd"] }, []]);
+  expect((await view(dir)).commands!.rules!.looking).toEqual(LOOKING);
+  expect((await sign(dir, { looking: true })).weaker).toEqual([`${LOOKING.join(", ")} run without asking you. They only show names, for example of files and branches, not what is in the files.`]);
+  expect([line(dir)!.questions, (await view(dir)).commands!.rules!.looking]).toEqual([{ skip: LOOKING }, []]);
   await sign(dir, rule("always", "npm start"));
   await sign(dir, { names: ["bash"], on: false });
   await sign(dir, { commands: true, ownYes: false });
@@ -135,7 +135,6 @@ test("the list needs version 4 and plain commands, and only for the tool of comm
 });
 
 test("git keeps its question until the fence closes the settings of Git", async () => {
-  // When src/sandbox/closedPlaces.ts is here, set FENCE_CLOSES_GIT in src/sandbox/fenceFields.ts to true, and the git part of the tests above changes.
   const real = await vi.importActual<typeof import("../src/sandbox/fenceFields.js")>("../src/sandbox/fenceFields.js");
   expect(real.FENCE_CLOSES_GIT).toBe(existsSync(join("src", "sandbox", "closedPlaces.ts")));
 });

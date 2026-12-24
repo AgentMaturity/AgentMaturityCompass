@@ -36,6 +36,13 @@ export function proxyEnvironment(url: string): Record<string, string> {
 }
 
 /**
+ * On a Mac the filter also starts for a list without a site. The command reaches nothing, as before, and each try gets words
+ * and a signed row. On Linux the filter needs Node inside the fence, so there such a command has no network and leaves no row.
+ */
+export const watchedNetwork = ({ allowHosts }: SandboxPolicy, platform = process.platform): Pick<SandboxPolicy, "allowHosts"> =>
+  platform === "darwin" && allowHosts === undefined ? { allowHosts: [] } : {};
+
+/**
  * Start the per-call proxy for a policy with a signed allow-list, or null without one (no network at all).
  * Fails closed: a missing recorder or scope, or a proxy that cannot start, throws a plain reason and the backend
  * runs nothing; it never falls back to an open network.
@@ -60,8 +67,12 @@ export class EgressUnavailable extends Error {
   }
 }
 
+/** What Node prints at each start because AMC sets NODE_USE_ENV_PROXY. It says nothing about the command. */
+const NODE_PROXY_NOTE = /^\(node:\d+\) \[UNDICI-EHPA\] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time\.\r?\n(?:\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)\r?\n?)?/gmu;
+
 /** The proxy's refusals appended to the command's error output, so the person sees which host and how to allow it. */
-export function withRefusals(stderr: string, proxy: ShellEgressProxy | null): string {
-  const lines = proxy?.refusals() ?? [];
+export function withRefusals(output: string, proxy: ShellEgressProxy | null): string {
+  if (proxy === null) return output;
+  const stderr = output.replace(NODE_PROXY_NOTE, ""), lines = proxy.refusals();
   return lines.length === 0 ? stderr : `${stderr}${stderr === "" || stderr.endsWith("\n") ? "" : "\n"}${lines.join("\n")}\n`;
 }

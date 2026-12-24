@@ -6,7 +6,7 @@ import { isActionClass } from "../governor/actionCatalog.js";
 import type { ActionClass } from "../types.js";
 import { chatWithoutMcp, mcpForChat, type ChatServers, type McpForChat } from "../mcp/mcpForChat.js";
 import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
-import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatCommandLimits, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
 import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
@@ -86,7 +86,7 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   if (!["none", "echo", "workspace"].includes(tools)) throw new Error("Choose --tools none, echo, or workspace.");
   const maxTokens = input.options.maxTokens ?? defaults.maxTokens, maxSteps = input.options.maxSteps ?? (provider === "stub" ? "2" : "8");
   const usual = usualThinking(workspace, input.options, { provider, model: guide.model, tools });
-  let options: NativeChatOptions = { ...input.options, ...usual.flags };
+  let options: NativeChatOptions = { ...input.options, ...usual.flags, ...chatCommandLimits(workspace, input.options) };
   const defaultedMode = chatApprovalMode(options, defaults);
   if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
   if (![maxTokens, maxSteps].every(value => /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value)))) throw new Error("--max-tokens and --max-steps must be positive integers.");
@@ -141,6 +141,7 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     "--tools", tools, "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
     ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]),
     ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
+      ["--command-minutes", options.commandMinutes], ["--command-output-kb", options.commandOutputKb],
       ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
       ["--retry-max-provider-delay", options.retryMaxProviderDelay]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
     // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
@@ -152,7 +153,7 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
   // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
   const settings = Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
-    effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
+    effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, commandMinutes: options.commandMinutes, commandOutputKb: options.commandOutputKb, cacheRetention: options.cacheRetention,
     maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
     contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
     autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined,

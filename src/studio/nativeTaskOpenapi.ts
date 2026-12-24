@@ -310,6 +310,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       answered: { type: ["string", "null"], description: "The model that the provider says it answered with. Null: it gave no name." },
       at: { ...integer, description: "When this answer was written." }, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
+      skill: { ...object({ name: string, alone: { type: "boolean", const: true } }, ["name"]), description: "The skill that the person started with this message. alone: only its name was typed, and text is its description." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
     }, ["cursor", "kind", "text", "evidence"]),
     NativeTaskInputCapabilities: { ...object({ formats: { type: "array", items: { type: "string", enum: ["text", "amc-image-input@2", "amc-audio-input@1"] } },

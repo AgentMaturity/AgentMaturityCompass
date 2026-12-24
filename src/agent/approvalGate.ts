@@ -97,6 +97,8 @@ export interface ToolApprovalGateOptions {
 export function isGated(options: ToolApprovalGateOptions, toolName: string, actionClass: ActionClass | null): boolean {
   // HP-22: a class the organisation floor requires approval for is always asked, whatever the gate narrows.
   if (managedApprovalRequirement(loadManagedState(), toolName, null, actionClass) !== null) return true;
+  // One question for one start: the command inside job_start is asked about as bash, when this gate asks about bash.
+  if (toolName === "job_start" && isGated(options, "bash", actionClass)) return false;
   if (options.exemptToolNames?.includes(toolName)) return false;
   if (options.toolNames !== undefined && !options.toolNames.includes(toolName)) return false;
   return options.gatesClasses === undefined || actionClass === null || options.gatesClasses.has(actionClass);
@@ -165,8 +167,10 @@ export function gateToolCallsOnApproval(
     ...(options.signedRule === undefined || options.gatesClasses?.has("READ_ONLY") !== false ? {} : { signedRule: options.signedRule }),
     ask: async (execution, intent) => {
       const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, intent,
-        where: `from inside the program of call ${execution.rootCallId}`, signal: execution.signal,
-        legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments } });
+        where: execution.background === undefined ? `from inside the program of call ${execution.rootCallId}`
+          : `in the background, for up to ${Math.ceil(execution.background.timeoutMs / 60_000)} minutes`, signal: execution.signal,
+        legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments,
+          ...(execution.background === undefined ? {} : { backgroundMs: execution.background.timeoutMs }) } });
       return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } : null;
     }
   });

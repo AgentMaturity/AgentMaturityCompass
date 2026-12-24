@@ -15,6 +15,7 @@ import { materializeNativeInputParts, snapshotNativeInputParts, type NativeInput
 import { materializeNativeAudioParts, snapshotNativeAudioParts, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { agentToolset, type AgentToolset, type AgentToolsetOptions } from "./agentToolset.js";
 import type { NativeToolCapability } from "./nativeToolCapabilities.js";
+import type { CommandLimits } from "./commandLimits.js";
 import type { ExplicitShellOptIn } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "./nativeValidation.js";
 import { nativeFailureGuidance, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
@@ -122,6 +123,7 @@ export interface AgentSessionInit {
   readonly journalAllCalls?: true;
   /** Explicit acceptance of an unconfined macOS shell; see `AgentToolsetOptions.unconfinedShell`. */
   readonly unconfinedShell?: ExplicitShellOptIn;
+  readonly commandLimits?: CommandLimits | undefined;
   /**
    * SH-SANDBOX-07: the host's consent for this workspace's signed configuration, recorded under its source (`true` is
    * the SDK option; `amc acp --trust-workspace` passes "acp-flag"); a headless host may set AMC_TRUST_WORKSPACE=1 instead.
@@ -320,7 +322,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       ...(init.chosenBesideList === undefined ? {} : { chosenBesideList: init.chosenBesideList }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
       ...(toolNames === undefined ? {} : { toolNames }),
-      ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }),
+      ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }), commandLimits: init.commandLimits,
       ...(init.askUser === undefined ? {} : { askUser: init.askUser }),
       ...(init.webSearchProvider === undefined ? {} : { webSearchProvider: init.webSearchProvider }),
       ...(init.nativeTerminal === undefined ? {} : { nativeTerminal: init.nativeTerminal }),
@@ -487,7 +489,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       // Written before the line that carries the skill's text: a chat that stops between the two still knows what is closed.
       if (prepared.loaded !== undefined) {
         const skill = prepared.loaded as GovernedSkill;
-        if (toolset?.recordSkillLoad === undefined) recordSkillStart(skill, session); else toolset.recordSkillLoad(skill, "now");
+        if (toolset?.recordSkillLoad === undefined) recordSkillStart(skill, session, prepared.nameAlone); else toolset.recordSkillLoad(skill, "now", prepared.nameAlone);
       }
       activeSkill = prepared.contextPlugins[0];
       return enqueue(prepared.prompt);

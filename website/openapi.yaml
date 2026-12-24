@@ -4299,6 +4299,20 @@ components:
           type: integer
           minimum: 1
           description: The number of the person's message that begins here. The fork route takes it as upTo.
+        skill:
+          type: object
+          additionalProperties: false
+          required:
+            - name
+          properties:
+            name:
+              type: string
+            alone:
+              type: boolean
+              enum:
+                - true
+          description: "The skill that the person started with this message. alone: only its name was typed, and text is
+            its description."
         attachment:
           type: object
           additionalProperties: false
@@ -13979,30 +13993,62 @@ paths:
   /v1/firewall/check:
     post:
       tags: [firewall]
-      summary: Evaluate request or response payload
+      summary: Evaluate a request or response payload, or try the ready examples of the page Firewall
       requestBody:
         content:
           application/json:
             schema:
-              type: object
-              required: [content]
-              properties:
-                content:
-                  type: string
-                direction:
-                  type: string
-                  enum: [request, response]
-                agentId:
-                  type: string
-                requirePolicy:
-                  type: boolean
+              oneOf:
+                - type: object
+                  required: [content]
+                  properties:
+                    content:
+                      type: string
+                    direction:
+                      type: string
+                      enum: [request, response]
+                    agentId:
+                      type: string
+                    requirePolicy:
+                      type: boolean
+                - type: object
+                  additionalProperties: false
+                  required: [examples]
+                  description: Tries the ready examples with the signed levels. Nothing is recorded or changed. Only an owner may try other levels.
+                  properties:
+                    examples:
+                      type: boolean
+                      enum: [true]
+                    thresholds:
+                      type: object
+                      additionalProperties: false
+                      required: [warnAt, blockAt]
+                      description: warnAt must not be higher than blockAt.
+                      properties:
+                        warnAt: { type: number, minimum: 0, maximum: 100 }
+                        blockAt: { type: number, minimum: 0, maximum: 100 }
+                    rules:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        promptInjection: { type: boolean }
+                        secretExposure: { type: boolean }
+                        destructiveAction: { type: boolean }
+                        piiLeakage: { type: boolean }
+                        payloadAnomaly: { type: boolean }
       responses:
+        '200':
+          description: For examples, the mode that is signed now and what the filter would do with each example when it blocks
         '201':
           description: Allow, warn, or block decision with candidate-versus-actual rollout binding
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/RuntimeFirewallDecisionResponse'
+        '400':
+          description: Text is missing, or these levels cannot be tried
+        '403':
+          description: Only an owner tries other levels
 
   /v1/firewall/events:
     get:
@@ -15873,7 +15919,7 @@ paths:
       summary: List signed requested state and effective runtime guardrail bindings
       responses:
         '200':
-          description: Guardrail catalog with requested, effective, binding, mutability, trust, source, and reason fields
+          description: Guardrail catalog with requested, effective, binding, mutability, trust, source, and reason fields. untrustedInputGuard says what happens after strange text, and is null when the signed rules cannot be read.
         '409':
           description: Guardrail control state or Runtime Firewall policy failed integrity verification
         '423':

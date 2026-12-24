@@ -63,6 +63,7 @@ import { handleDomainProofRoute } from './domainProofRouter.js';
 import { handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
+import { handleFenceRoute } from './fenceRouter.js';
 import { handleChatsRoute } from './chatsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
@@ -71,6 +72,8 @@ import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
 import { handleChangesRoute } from './changesRouter.js';
 import { handleFoldersRoute } from './foldersRouter.js';
+import { handleHooksRoute } from '../extensions/hooksRouter.js';
+import { handleAddonsRoute } from './pluginAddons.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleProgramPassRoute } from './programPassRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
@@ -203,6 +206,24 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleFoldersRoute
   },
   {
+    id: 'hooks',
+    description: "The hooks of this folder: what runs and when, the programs, the owner's trust in exactly this version, and a try (docs/NATIVE_HOOKS.md)",
+    prefixes: ['/api/v1/hooks'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleHooksRoute
+  },
+  {
+    id: 'addons',
+    description: "The add-ons an owner looks after: which plugins of Claude Code are here, one from an address, off, on and away (docs/PLUGINS.md)",
+    prefixes: ['/api/v1/addons'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleAddonsRoute
+  },
+  {
     id: 'bring',
     description: 'Bringing things over from Claude Code and Codex on this computer: what is there, what a copy would bring, the copy, and taking it back (docs/NATIVE_SKILLS.md)',
     prefixes: ['/api/v1/bring'],
@@ -237,6 +258,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleSettingsRoute
+  },
+  {
+    id: 'fence',
+    description: 'A try of the fence around commands, with three fixed commands, and the downloads of commands (docs/SANDBOX.md)',
+    prefixes: ['/api/v1/fence'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleFenceRoute
   },
   {
     id: 'clinic-example', description: 'Private North Clinic example with a real stop and decision',
@@ -358,7 +388,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleFirewallRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority)
+    handler: (pathname, method, req, res, context) => handleFirewallRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.roles)
   },
   {
     // Before 'runtime': its prefix would match first. The kill switch records the authenticated principal (P2-26).

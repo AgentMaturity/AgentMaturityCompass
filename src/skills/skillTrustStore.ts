@@ -112,11 +112,23 @@ export function markSkills(paths: readonly string[], mark: Omit<SkillMark, "at">
     marks: { ...store.marks, ...Object.fromEntries([...places].map(path => [path, { ...mark, at }])) } }));
 }
 
+/** Why this process may not add, switch or remove a plugin, or null. */
+export function pluginDecisionRefusal(workspace: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  return agentDecisionRefusal(workspace, env)?.replace("review, accept or un-quarantine a skill", "add a plugin").replace("amc skills review", "amc skills add-plugin") ?? null;
+}
+
 /** Add (or replace by name) a local plugin folder. A person's step, refused for an agent's process like a review. */
 export function recordAddedPlugin(plugin: Omit<AddedPlugin, "addedAt">, workspace: string, opts: SkillTrustOptions = {}): AddedPlugin {
-  const refusal = agentDecisionRefusal(workspace, opts.env ?? process.env);
-  if (refusal !== null) throw new Error(refusal.replace("review, accept or un-quarantine a skill", "add a plugin").replace("amc skills review", "amc skills add-plugin"));
+  const refusal = pluginDecisionRefusal(workspace, opts.env ?? process.env);
+  if (refusal !== null) throw new Error(refusal);
   const record: AddedPlugin = { ...plugin, root: realSkillPath(plugin.root), addedAt: new Date().toISOString() };
   writeSkillTrust(opts, store => ({ ...store, plugins: [...store.plugins.filter(one => one.name !== record.name), record] }));
   return record;
+}
+
+/** Forget an added plugin. Its folder and the decisions about its skills stay. A person's step too. */
+export function forgetPlugin(name: string, workspace: string, opts: SkillTrustOptions = {}): void {
+  const refusal = pluginDecisionRefusal(workspace, opts.env ?? process.env);
+  if (refusal !== null) throw new Error(refusal);
+  writeSkillTrust(opts, store => ({ ...store, plugins: store.plugins.filter(one => one.name !== name) }));
 }

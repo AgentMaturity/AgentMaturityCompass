@@ -1,0 +1,56 @@
+/* The page Hooks (assets/hooks/view.js): what runs by itself, the programs to read, and the decision about them. */
+body[data-page=hooks] main { overflow-wrap: anywhere; }
+body[data-page=hooks] main section { margin-top: 44px; }
+body[data-page=hooks] main .cmd { margin-top: 18px; }
+.k-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 18px; margin-top: 16px; padding: 0; list-style: none; }
+.k-card :is(h3, .facts) { margin: 0; }
+.k-card { display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; }
+.k-card h3 { display: flex; gap: 10px; font-size: 20px; line-height: 1.35; font-weight: 600; letter-spacing: -.012em; text-wrap: pretty; }
+.k-card h3 > span { flex: 1; min-width: 0; }
+.k-card h3 .s-sw { flex: none; font-size: 16px; letter-spacing: 0; }
+.k-card h3 .ico { flex: none; margin-top: 4px; }
+.k-card .actions { margin-top: auto; }
+.k-tried { color: var(--ink); }
+body[data-page=hooks] [data-result] { margin-bottom: 14px; }
+
+.k-files { margin-top: 14px; border-bottom: 1px solid var(--line); }
+.k-file { border-top: 1px solid var(--line); scroll-margin-top: 110px; }
+.k-file summary { display: grid; grid-template-columns: 24px minmax(0, 1fr) 20px; align-items: center; gap: 18px; min-height: 68px; padding: 10px 0; cursor: pointer; list-style: none; }
+.k-file summary::-webkit-details-marker { display: none; }
+.k-file summary strong { display: block; font: 600 16px var(--mono); }
+.k-file summary small { font-size: 15px; color: var(--ink-2); }
+.k-file[open] summary > .ico:last-child { transform: rotate(180deg); }
+.k-file > p { padding-bottom: 18px; color: var(--ink-2); }
+.k-file pre, .k-diff, .k-out { margin: 0; padding: 14px 18px; background: var(--sunk); border: 1px solid var(--line); border-radius: 12px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; font-variant-ligatures: none; }
+.k-file pre { counter-reset: line; margin-bottom: 18px; max-height: 70vh; overflow: auto; }
+.k-file pre i, .k-diff i { display: block; font-style: normal; }
+.k-file pre i { counter-increment: line; padding-left: 44px; text-indent: -44px; }
+.k-file pre i::before { content: counter(line); display: inline-block; width: 44px; text-indent: 0; color: var(--ink-3); }
+
+.k-name { margin: 20px 0 8px; font-size: 16px; font-weight: 600; }
+.k-diff { max-height: 60vh; overflow: auto; }
+.k-new { font-weight: 600; color: var(--ink); background: var(--hover); }
+.k-old { color: var(--ink-2); text-decoration: line-through; }
+.k-out { margin-top: 12px; }
+
+.k-decide { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; padding: 24px 28px; }
+.k-decide h2 { font-size: 22px; }
+.k-decide p { max-width: 60ch; margin-top: 6px; color: var(--ink-2); }
+.k-decide .btn { flex: none; }
+/* The form for a new hook (assets/hooks/form.js). */
+.lede + :is(.k-cards, .points, form) { margin-top: 32px; }
+.k-card h2 { font-size: 22px; }
+.k-card form { display: flex; flex-direction: column; flex: 1; gap: 16px; }
+.k-tick { display: flex; gap: 12px; flex: 1; min-width: 0; min-height: 44px; align-items: center; cursor: pointer; }
+.k-tick input { flex: none; width: 22px; height: 22px; accent-color: var(--ink); }
+.k-own { display: grid; gap: 18px; max-width: 760px; margin-top: 18px; }
+body[data-page=hooks] main .field-in { display: grid; gap: 6px; font-weight: 600; }
+body[data-page=hooks] main .field-in small { font-size: 15px; font-weight: 400; color: var(--ink-2); }
+body[data-page=hooks] main .field-in :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 50px; padding: 0 14px; border: 1.5px solid var(--edge); border-radius: var(--r-ctl); background-color: var(--sunk); color: var(--ink); font-weight: 400; }
+body[data-page=hooks] main .field-in textarea { padding-block: 12px; font: 400 15px/1.6 var(--mono); resize: vertical; }
+.k-own:has(#n-runs option[value=program]:checked) .k-by-script, .k-own:not(:has(#n-runs option[value=program]:checked)) .k-by-program { display: none; }
+@media (max-width: 860px) {
+  .k-card, .k-decide { padding: 20px; }
+  .k-decide { flex-direction: column; align-items: stretch; }
+}
+@media (forced-colors: active) { .k-new { outline: 1px solid CanvasText; } }

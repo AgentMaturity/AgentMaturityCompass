@@ -118,7 +118,8 @@ export function skillReader(named: boolean): typeof readContainedOrNull {
   };
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
+/** The lines at the top of a skill, and the text below them. */
+export const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
 /** The first line with text, without a heading's `#`. */
 const firstLine = (body: string): string => (/^.*\S.*$/m.exec(body)?.[0] ?? "").trim().replace(/^#+\s+/, "").slice(0, 200);
 
@@ -232,7 +233,7 @@ export function finishCatalog<T>(steps: Generator<void, T>): T {
 }
 
 interface CatalogOptions {
-  readonly commands?: false;
+  readonly commands?: false | "only";
   readonly read?: typeof readContainedOrNull;
   readonly onlyName?: string;
 }
@@ -341,9 +342,9 @@ export function* skillCatalogSteps(roots: readonly string[], layout: CatalogLayo
     report("*roots", "", `Skill roots exceed the ${SKILL_CATALOG_LIMITS.roots} root limit.`);
   for (const input of roots.slice(0, SKILL_CATALOG_LIMITS.roots)) {
     const layerNames = new Set<string>();
-    // HP-29: a Claude Code skill root is read without the `commands` folder beside it.
+    // Claude Code's skills and its `commands` are read apart, so a link among the commands costs no skill.
     const layer: ReadonlyArray<readonly [string, Skill["kind"]]> = layout === SKILL_LAYOUT && opts.commands !== false
-      ? [[resolve(input), "skill"], [commandsRootFor(input), "command"]] : [[resolve(input), "skill"]];
+      ? [...(opts.commands === "only" ? [] : [[resolve(input), "skill"] as const]), [commandsRootFor(input), "command"]] : [[resolve(input), "skill"]];
     for (const [root, kind] of layer) {
       const observation = { sourcePath: root, status: "read" as "absent" | "read" | "incomplete" };
       observations.push(observation);
@@ -430,8 +431,8 @@ export type SkillCommand =
   | { readonly kind: "unknown-skill"; readonly name: string; readonly known: readonly string[] }
   | { readonly kind: "message" };
 
-/** A `/name` or `/ns:name` is a bare word after the slash — `/usr/bin/thing` is a path someone typed. */
-const COMMAND = new RegExp(`^\\/(${SEGMENT}(?::${SEGMENT})?|[a-zA-Z0-9][a-zA-Z0-9_-]*)(?:\\s+([\\s\\S]*))?$`);
+/** A `/name`, `/ns:name` or, for a command of a plugin, `/plugin:ns:name` is a bare word after the slash — `/usr/bin/thing` is a path someone typed. */
+const COMMAND = new RegExp(`^\\/(${SEGMENT}(?::${SEGMENT}){0,2}|[a-zA-Z0-9][a-zA-Z0-9_-]*)(?:\\s+([\\s\\S]*))?$`);
 
 /**
  * Read a user's line as a skill invocation, or as an ordinary message.

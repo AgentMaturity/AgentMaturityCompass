@@ -1,0 +1,39 @@
+/* The page Add-ons (assets/plugins/view.js): what was added, and the form for a new one. */
+body[data-page=plugins] main { overflow-wrap: anywhere; }
+body[data-page=plugins] main section { margin-top: 44px; }
+body[data-page=plugins] main .cmd { margin-top: 18px; }
+body[data-page=plugins] [data-result] { margin-bottom: 14px; }
+.p-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 18px; margin-top: 16px; padding: 0; list-style: none; }
+.p-card { display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; }
+.p-card :is(h3, .facts) { margin: 0; }
+.p-card h3 { display: flex; gap: 10px; font-size: 20px; line-height: 1.35; font-weight: 600; letter-spacing: -.012em; }
+.p-card h3 > span { flex: 1; min-width: 0; }
+.p-card h3 .s-sw { flex: none; font-size: 16px; letter-spacing: 0; }
+.p-card .actions { margin-top: auto; }
+.lede + :is(p, .facts), .lede + p + .facts { margin-top: 28px; }
+#p-native > * + * { margin-top: 18px; }
+#p-native > h2 + * { margin-top: 8px; }
+#p-native > * + h3 { margin-top: 32px; }
+#p-native > .p-cards + .group { margin-top: 32px; }
+#p-native > .group + .group { margin-top: 0; }
+.p-form { display: grid; gap: 18px; max-width: 760px; margin-top: 32px; }
+.p-form .field-in { display: grid; gap: 6px; font-weight: 600; }
+.p-form .field-in small { font-size: 15px; font-weight: 400; color: var(--ink-2); }
+.p-form .field-in input[type=file] { padding: 12px 14px; }
+.p-form .field-in input { width: 100%; min-width: 0; min-height: 50px; padding: 0 14px; border: 1.5px solid var(--edge); border-radius: var(--r-ctl); background-color: var(--sunk); color: var(--ink); font-weight: 400; }
+.p-decide { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; padding: 24px 28px; }
+.p-decide h2 { font-size: 22px; }
+.p-decide p { max-width: 60ch; margin-top: 6px; color: var(--ink-2); }
+.p-decide .actions { flex: none; margin: 0; }
+.t-list { display: grid; gap: 0; margin: 28px 0 0; padding: 0; list-style: none; }
+.t-list li { display: flex; gap: 14px; padding: 16px 4px; border-top: 1px solid var(--line); }
+.t-list li > :is(label, div) { display: grid; flex: 1; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.t-list li :is(span, small) { color: var(--ink-2); }
+.t-list li small { font-size: 15px; }
+.t-list input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--mark-2); }
+.t-list .t-none { flex: none; width: 22px; }
+.p-form + .p-decide, .t-list + .p-decide, .t-list + .soft + .p-decide { margin-top: 32px; }
+@media (max-width: 860px) {
+  .p-card, .p-decide { padding: 20px; }
+  .p-decide { flex-direction: column; align-items: stretch; }
+}

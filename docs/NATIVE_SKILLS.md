@@ -53,8 +53,10 @@ own with the same name takes their place, and then AMC adds no change to the que
 
 AMC also reads the skills other programs use, where they are: `~/.agents/skills` (the home folder that Codex, Cursor,
 Gemini CLI and others share), `~/.claude/skills` (Claude Code's) and, in a folder you have trusted, the project's
-`.claude/skills` beside each `.amc/skills` AMC reads. The `commands` folders of the two home folders and of `.claude` are
-not read. These skills never shadow AMC's own: the order, lowest first, is `~/.agents/skills`, `~/.claude/skills`, the
+`.claude/skills` beside each `.amc/skills` AMC reads. The `commands` folder beside each
+of the two `.claude/skills` is read too, so `/name` starts a command of Claude Code where it is, after one review. AMC reads it
+apart: a skill wins over a command of its name, and a link among the commands costs no skill. `~/.agents/commands` is not read.
+These skills never shadow AMC's own: the order, lowest first, is `~/.agents/skills`, `~/.claude/skills`, the
 skills of plugins you added, the project's `.claude/skills`, then AMC's own folders as described above. When two skills
 share a name the later one wins and the listing names the one it hides. Each new root is read on its own, with the same
 limits and the same refusal of symbolic links, so a broken or linked `~/.claude/skills` cannot hide AMC's own skills; it
@@ -185,12 +187,32 @@ climbs out with `..`, or breaks a limit, makes the skill a listed problem. Files
 ### Claude Code plugins
 
 `amc skills add-plugin <folder>` adds a plugin from a folder on this machine that holds `.claude-plugin/plugin.json`.
-AMC reads `name` and `skills` (default: the `skills` folder; each path must stay inside the plugin folder). The plugin's
-skills appear as `<plugin>:<skill>` and load only once reviewed or signed. Its hooks, MCP servers, commands and agents are
-listed, never started. If the manifest changes, AMC stops reading the plugin until you add it again.
+AMC reads `name` and `skills` (default: the `skills` folder; each path must stay inside the plugin folder), and the
+command files in its folder `commands`. They appear as `<plugin>:<skill>` and load only once reviewed or signed. When the
+manifest names other places for its commands, AMC leaves the folder `commands` out, as Claude Code does. Its hooks, MCP
+servers and agents are counted, in the manifest and in the usual places (`hooks/hooks.json`, `.mcp.json`, `agents/`), and
+never started. If the manifest changes, AMC stops reading the plugin until you add it again.
 
-`amc skills add-plugin --git <url> --commit <sha>` fetches a plugin from git at one commit. This is implemented but NOT
-TESTED, and it has never fetched from a real remote. The rules:
+The page **Add-ons** (Connections, then Pro) shows every plugin that you added, where it came from, which version it is,
+how many of its skills work and how many wait. An owner at this computer does the same there as in a terminal:
+
+| On the page | In a terminal |
+|---|---|
+| The list | `amc skills plugins` |
+| The switch on a card | `amc skills plugin off <name>`, `amc skills plugin on <name>` |
+| **Remove it** | `amc skills plugin remove <name>` |
+| **Add a plugin**, **Take another version** | `amc skills add-plugin --git <url> --commit <sha>` |
+
+A plugin that is off brings nothing into any chat, also not when you type a name. Its place in the list and your decisions
+about its skills stay. Removing sets the copy that AMC fetched aside, under `<AMC home>/removed-skills`. A plugin that you
+added from your own folder keeps that folder.
+
+On the page you type an address and a version, or paste a link to one commit. AMC fetches twice: once to show what is in
+the plugin, and once more, after you typed your password again, to keep it. The second copy must have the same files as the
+first. Before each fetch AMC writes a signed row with the address, the version and who asked.
+
+`amc skills add-plugin --git <url> --commit <sha>` fetches a plugin from git at one commit. AMC was tried with local
+repositories only, and it has never fetched from a real remote. The rules for the terminal and the page:
 
 - You run it at an interactive terminal; an AI agent's process, or a workspace in agent mode, is refused before anything
   is fetched. AMC has no signed host allow-list for skills or extensions, so you confirm the host by typing it (for
@@ -216,7 +238,33 @@ TESTED, and it has never fetched from a real remote. The rules:
 - The plugin's record keeps the URL and the commit. `amc skills list` and `inbox` show "fetched from <url> at <commit>"
   beside each of its skills, and the session's signed skill discovery row names the same source. The record itself lives
   in `<AMC home>/state/skill-trust.json`, which is not signed. Adding the same plugin at another commit lands in another
-  folder, so each of its skills needs a new review. The folder of the earlier commit is left in place.
+  folder, so each of its skills needs a new review. AMC sets the folder of the earlier commit aside.
+
+### Get one skill from an address or a folder, and give one away
+
+Under **Skills**, "More skills" has two more ways in. An owner at this computer can use both. Every copy waits until
+somebody reads and accepts it, and nothing is replaced: when a skill of the same name is there already, AMC says so.
+
+- **Get one from an address.** Paste the link to a skill's folder, or the address of a repository, and give the whole
+  commit id. On GitHub, open the folder and press the key `y`: the link then holds the version. AMC writes a signed row,
+  fetches that version, and lists the folders that hold a `SKILL.md`, up to 200 of them. Tick the ones that you want. After
+  your password AMC fetches the same version again and copies those folders. The rules of the fetch are the ones above.
+  A version whose tree is large is no problem, because AMC writes out only what you ticked, up to 256 files and 2 MB at
+  once. Git itself still loads the whole version, and it has two minutes for that.
+- **Take one from a folder.** Choose the folder that holds the `SKILL.md`, or one file. The page leaves files whose name
+  begins with a dot where they are. A folder can have 256 files and about 700 KB.
+
+A copy holds plain files only: no program in it can be started as one. AMC leaves out files that usually hold a key, and
+every file in which it sees a key. The page lists what stayed behind. A skill takes its name from `name` in its file, or from its folder.
+
+**Save it as a file**, on the page of a skill, gives you a file for somebody else: the `SKILL.md`, or a ZIP of the folder
+with its signature when it has one. AMC refuses when it sees a key in it and names the line. When something looks like an
+email address, a phone number or the like, AMC names the place first and you decide. AMC cannot see everything, so look yourself too.
+
+| On the page | In a terminal |
+|---|---|
+| **Get one from an address** | `amc skills get <address> [names] --commit <version> [--path <folder>]` |
+| **Save it as a file** | `amc skills save <name>` (writes the file into the folder where you are) |
 
 ### Importing from Claude Code or Codex
 
@@ -324,12 +372,63 @@ same way when the instructions name it.
 - The text arrives inside AMC's fence, and the session record names the file and its digest, never its text.
 
 `skill.load` is a tool like any other, so it runs only where the signed tools policy lists it
-(`name: skill.load`, `actionClass: READ_ONLY`). The policies that `amc init` writes do not. Without it, a person can still
-start a skill with `/name`, and the model has its instructions but not its other files.
+(`name: skill.load`, `actionClass: READ_ONLY`). Without it, a person can still start a skill with `/name`, and the model has
+its instructions but not its other files. The lists that `amc init` writes hold it. In a folder that is older,
+an owner adds it with one press or one command, as the next section says.
+
+## Take many skills into use at once
+
+When you come with many skills of your own, you do not have to accept them one by one. On the page **Skills**, choose
+**Waiting**, tick the ones you know and press **Use the ones I ticked**. One password counts for all of them, up to 50 at once.
+In the terminal it is `amc skills accept weekly-report meeting-notes`.
+
+This works only for a skill that waits, that AMC could read whole and in which its scan found nothing. You did not open these
+texts, and AMC cannot see everything, so the page says that before you type the password. Each skill gets a signed row of its own
+that says its text was not opened, and its card says "from the list". Every other skill has to be opened and read first. When one
+changes while you decide, AMC leaves it out, accepts the others and names both.
+
+The page also finds a skill by a word, and shows only the ones that wait, are in use or are stopped, or that come from one place.
+
+## Your skills in a chat on the page
+
+A question that starts a skill stands in the chat as you typed it, such as `/letter Rosa`. The signed row of the start holds the name, and `nameAlone` when no word followed it. A question that you send while an answer is still being written stands there without the name. In a chat from before this version, the description of the skill follows a name that you typed alone.
+
+## Your skills in the terminal chat
+
+`/skills` lists the skills that work, with a number each. Type the number and your words, and AMC sends them as `/name words`. `/skills letter` lists the ones with that word. `/skills waiting` names the ones that wait for you, why, and the command that shows each one. The chat decides nothing about a skill: decide on the page **Skills**, or with `amc skills review <name>` in another terminal.
+
+A skill that is new or changed counts in the next chat. "Only when I ask" counts at once. **Read again** on the page reads the folders anew. A skill of yours with the name `skills` or `hooks` does not start in the terminal chat, because AMC's own command has that name.
+
+## The AI picks a skill, or only when you ask
+
+An AI can start a fitting skill by itself. You can also keep that for you, for one skill or for all of them. Then the AI starts
+a skill only when you type its name.
+
+- **In the browser.** The page **Skills** says how it is now. While the signed list of tools lacks the tool, it has the button
+  **Let it pick**. An owner types the password, and AMC adds `skill.load` to that list, keeps your comments in it, and signs it.
+  Afterwards the same place has the switch **Only when I ask**. The page of one skill has **Only when I ask for it**.
+- **In the terminal.** `amc skills by-itself on` and `amc skills by-itself off` do the same for all skills. With a name at the
+  end they do it for one: `amc skills by-itself off weekly-report`.
+
+Closing needs no password, because it only takes something away. It counts at once, also in a chat that is open. Opening needs
+the password and counts from the next chat on, because the AI reads the list of skills when a chat starts. When AMC had to add
+the tool, chats that are open and use the folder have to be started again.
+
+It works in chats that use the folder of the workspace, and in the terminal. A chat without a folder has no tools, so you type
+the name there.
+
+A switch belongs to the place of a skill, so it stays when the skill changes. AMC keeps the switches in
+`<AMC home>/state/skill-switches.json`, for all folders on this computer. When AMC cannot read that file, no AI starts a skill by
+itself, and the page names the file. A skill whose own file says `disable-model-invocation: true` stays closed until you change
+that file. A skill with `user-invocable: false` cannot be closed this way, because then nobody could start it.
+
+The AI hears of 40 skills at the start of a chat, the first by name. The page Skills names the ones left out. Close some that
+the AI does not need, and there is room for others. Each change leaves a signed row (`SKILL_SWITCHED`, `SKILL_TOOL_ADDED`)
+with the name and the fingerprints, never the text.
 
 ## Command files, frontmatter fields and `$ARGUMENTS`
 
-Beside every `skills` root, a `commands` directory (`.amc/commands`, `.agents/commands`, `<AMC home>/commands`) holds command files: `<name>.md` invoked as `/name`, and `<ns>/<name>.md` (one level deep) invoked as `/ns:name`. A command file is a skill without a directory: same frontmatter, same catalog, same digests, same layering. `name` may be omitted (the file name is the name; a stated name must match it) and `description` defaults to the body's first line. A command file may also have no frontmatter at all, as Claude Code's often do; one that a person would still read as having a block is a listed problem, so nothing it forbids is lost without a word: its first line is a `---` line (after blank lines, HTML comments and invisible characters), or a line in it begins with `disallowed-tools`, `disable-model-invocation`, `user-invocable` or `paths`, in any case and with or without quotes. Names are `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` segments; chat accepts `/ns:name` in lowercase. A command that collides with a skill in the same layer is reported, not silently chosen; a later layer's command overrides an earlier layer's skill of the same name as usual.
+Beside every `skills` root, a `commands` directory (`.amc/commands`, `.agents/commands`, `<AMC home>/commands`, and `.claude/commands` of a trusted project and of the home folder) holds command files: `<name>.md` invoked as `/name`, and `<ns>/<name>.md` (one level deep) invoked as `/ns:name`. A command file is a skill without a directory: same frontmatter, same catalog, same digests, same layering. `name` may be omitted (the file name is the name; a stated name must match it) and `description` defaults to the body's first line. A command file may also have no frontmatter at all, as Claude Code's often do; one that a person would still read as having a block is a listed problem, so nothing it forbids is lost without a word: its first line is a `---` line (after blank lines, HTML comments and invisible characters), or a line in it begins with `disallowed-tools`, `disable-model-invocation`, `user-invocable` or `paths`, in any case and with or without quotes. Names are `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` segments; chat accepts `/ns:name` in lowercase. A command that collides with a skill in the same layer is reported, not silently chosen; a later layer's command overrides an earlier layer's skill of the same name as usual.
 
 Frontmatter is YAML (block lists work) with Claude Code's field names. When YAML cannot read a block, or reads a text field as something other than a string, the field is read as the rest of its line instead, the way the earlier parser did, so `description: Deploy: ships the app`, `*important* tool` and `#1 helper` keep loading; `- item` continuation lines still form a list. A repeated key is a problem under both readers.
 
@@ -340,17 +439,36 @@ Frontmatter is YAML (block lists work) with Claude Code's field names. When YAML
 | `user-invocable: false` | model only (`skill.load`); `/name` is refused with the reason |
 | `argument-hint` | shown by `--list-skills` |
 | `arguments: [a, b]` | declared names, fed positionally, for `$a`, `$b` |
-| `disallowed-tools: [fs.write, bash]` | the run's registry is narrowed, both when a person starts the skill with `/name` (before the turn) and when the model starts it with `skill.load` (before the first text of it is handed over). The narrowing lasts for the rest of the run, and in a chat or an ACP session for the rest of that session: also when the chat was put away and goes on later, and in a new chat that takes its words or a note about them along. For that, the session record names the closed tools (`closedTools`) before the words that carry the skill's text. A record from before AMC wrote these names closes nothing when its chat goes on. One that cannot be read stops the chat: "AMC cannot tell which tools a skill closed in this chat. Start a new chat." A name that is not registered REFUSES the run, or the model's load, rather than restricting nothing. Closed along with any tool is everything that hands work to somebody who still has it, whether or not it is defined later: `delegate`, `workflow` and `delegate_continue` (a helper composes its own toolset without the skill), `acp_delegate` and `acp_delegate_permission` (an outside agent brings its own programs). With `bash`, `terminal_open` and `terminal_send` are closed too, because they take the same commands; `job_start` runs its command through `bash`, so it is refused there. `run_code` (the Code Mode transport) cannot be listed; the run is refused with the reason, and the tools it dispatches are what to list. |
+| `disallowed-tools: [fs.write, bash]` | the run's registry is narrowed, both when a person starts the skill with `/name` (before the turn) and when the model starts it with `skill.load` (before the first text of it is handed over). The narrowing lasts for the rest of the run, and in a chat or an ACP session for the rest of that session: also when the chat was put away and goes on later, and in a new chat that takes its words or a note about them along. For that, the session record names the closed tools (`closedTools`) before the words that carry the skill's text. A record from before AMC wrote these names closes nothing when its chat goes on. One that cannot be read stops the chat: "AMC cannot tell which tools a skill closed in this chat. Start a new chat." The names of Claude Code's tools are read as the names of AMC's (`Write` closes `fs.write` and `apply_patch`, `Bash` closes `bash`; see `src/skills/claudeToolNames.ts`), and a tool of Claude Code that AMC does not have closes nothing. A name with a pattern, as in `Bash(rm *)`, closes the whole tool, and the page says so. A tool that AMC knows but this chat does not have is closed already. A name that nobody knows REFUSES the run, or the model's load, rather than restricting nothing. Closed along with any tool is everything that hands work to somebody who still has it, whether or not it is defined later: `delegate`, `workflow` and `delegate_continue` (a helper composes its own toolset without the skill), `acp_delegate` and `acp_delegate_permission` (an outside agent brings its own programs). With `bash`, `terminal_open` and `terminal_send` are closed too, because they take the same commands; `job_start` runs its command through `bash`, so it is refused there. `run_code` (the Code Mode transport) cannot be listed; the run is refused with the reason, and the tools it dispatches are what to list. |
 | `paths: [src/**/*.ts]` | offered to the model only after a matching file was read or written (see `paths` above) |
-| `allowed-tools`, `model`, `effort`, `when_to_use` | parsed and reported only. Workspace text cannot widen a signed tool policy or choose a route. So `allowed-tools` may name anything, `Bash(git diff:*)` included; `disallowed-tools` is obeyed and takes tool names only. |
+| `allowed-tools`, `model`, `effort`, `when_to_use` | parsed and reported only. Workspace text cannot widen a signed tool policy or choose a route. So `allowed-tools` may name anything, `Bash(git diff:*)` included; `disallowed-tools` is obeyed, and closes a whole tool for each name. |
 
 A list field that cannot be read is a reported problem, never an empty list. So is a field that narrows the skill (`disallowed-tools`, `disable-model-invocation`, `user-invocable`, `paths`) when its name is written in any other way: with capital letters, with `_` or a space for `-`, with a quote too few or an invisible character. A field name that mixes Latin letters with those of another script is a problem too, because it can look like one of these.
 
-Arguments after `/name` are substituted into the body in one pass, Claude Code's dialect: `$ARGUMENTS` (the whole text), `$0`, `$1`, `$ARGUMENTS[N]` (0-based, quote-aware words), `$name` for declared arguments, `${AMC_SKILL_DIR}`, `${AMC_WORKSPACE}`, and `\$` for a literal dollar. Values are inserted literally and never expanded again; an undeclared `$word` stays as written. The arguments are also the user prompt of the turn, as before; a bare `/name` still uses the description and leaves the body exactly as written, every placeholder included (an `awk '{print $1}'` example survives; the frame still names a directory skill's directory). The text is tokenized into words only when a `$N` or `$name` placeholder needs them, and quotes that do not balance fall back to whitespace words, so a prompt is never refused for an apostrophe or its length. Limits, applied only to what is substituted: 16 KiB of arguments, 32 words, 1 MiB rendered. Substitution and its digests apply on every surface that resolves `/name`: `agent-loop run`, chat, and the shared ACP/SDK/Studio session.
+Arguments after `/name` are substituted into the body in one pass, Claude Code's dialect: `$ARGUMENTS` (the whole text), `$0`, `$1`, `$ARGUMENTS[N]` (0-based, quote-aware words), `$name` for declared arguments, `${AMC_SKILL_DIR}`, `${AMC_WORKSPACE}` (Claude Code's `${CLAUDE_SKILL_DIR}` and `${CLAUDE_PROJECT_DIR}` mean the same two), and `\$` for a literal dollar. Values are inserted literally and never expanded again; an undeclared `$word` stays as written. The arguments are also the user prompt of the turn, as before; a bare `/name` still uses the description, fills the paths and leaves every other placeholder as written (an `awk '{print $1}'` example survives; the frame still names a directory skill's directory). The text is tokenized into words only when a `$N` or `$name` placeholder needs them, and quotes that do not balance fall back to whitespace words, so a prompt is never refused for an apostrophe or its length. Limits, applied only to what is substituted: 16 KiB of arguments, 32 words, 1 MiB rendered. Substitution and its digests apply on every surface that resolves `/name`: `agent-loop run`, chat, and the shared ACP/SDK/Studio session.
 
-The attribution frame stays true after substitution: it names the file and its sha256, the operator-supplied arguments and their sha256, and the rendered text's sha256, and states that the substituted text is user data. When arguments were given but only `${AMC_SKILL_DIR}`, `${AMC_WORKSPACE}` or `\$` were replaced, it says no operator argument was inserted and still gives the rendered text's sha256. For a directory skill it also names the directory and lists the skill's other files (see "A skill's other files"); nothing but `SKILL.md` is read into the prompt.
+The attribution frame stays true after substitution: it names the file and its sha256, the operator-supplied arguments and their sha256, and the rendered text's sha256, and states that the substituted text is user data. When only paths or `\$` were replaced, it says no operator argument was inserted and still gives the rendered text's sha256. For a directory skill it also names the directory and lists the skill's other files (see "A skill's other files"); nothing but `SKILL.md` is read into the prompt.
 
-Intentional differences: no `` !`command` `` shell injection in prompt files (prompt text never runs commands), no `context: fork`, no `hooks` or `agent` fields, and `allowed-tools` never grants.
+Intentional differences: no `` !`command` `` shell injection in prompt files (prompt text never runs commands; the page Skills says so on the card), no `context: fork`, no `hooks` or `agent` fields, and `allowed-tools` never grants.
+
+### Change a skill on the page
+
+The page of a skill that you accepted has the button **Change it** when the skill stands in AMC's own folder, and **Make my own copy** when it stands anywhere else. AMC never writes into the folder of another program.
+
+The form changes the description, the text and the blanks. Every other line at the top stays, with its comments, and so does every other file. A signature on the skill does not come along, because it was made for the text before. Where the rules of an organisation allow signed skills only, AMC does not save a change.
+
+You read the exact file, then type your password. Saving also accepts the new version. The version before goes to `<AMC home>/removed-skills`. To go back to it, take the new one out of use, then open the older one under **Stopped** and put it back. The signed row of evidence names both fingerprints and never holds the text.
+
+**Add a blank** puts a gap into the text that you fill when you use the skill:
+
+- A blank with a name, such as `$customer`. AMC writes the name into `arguments` and into `argument-hint`, so the page can say what belongs after the skill's name. `/offer "Rosa Lind"` puts `Rosa Lind` there. Several words for one blank go in quotes.
+- All words after the name: `$ARGUMENTS`.
+
+The form offers no blanks with a number, because `$5` in a text is an amount. A text that already uses `$0` or `$1` keeps them. **Try the blanks** shows what the AI reads. Without words after the name, the text stays as it is written.
+
+`POST /api/v1/skills/{name}/text` takes `digest`, `about`, `text`, `blanks` and `password`, and `as` for a copy with a new name. It answers 409 when the files changed since you read them. `POST /api/v1/skills/check` says what stands in the way of a text and shows it with its blanks filled. It saves nothing and needs no password.
+
+With Pro, a table shows the lines at the top and what AMC does with each: it follows it, shows it, does not do it, or does not know it.
 
 ### Review steps from a chat
 

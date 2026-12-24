@@ -74,13 +74,14 @@ export const CANONICAL_NAV = [
     ["./profile", "Your profile", "Your account and how you sign in."],
     ["./about-you", "About you", "Choose what AIs may read about you."],
     ["./skills", "Skills", "Write and review instructions for chats."],
+    ["./hooks", "Hooks", "Let your own program check what an AI does."],
     ["./bring", "Bring your things", "Choose what to copy from other assistants."],
     ["./folders", "Folders", "Which folders AMC trusts on this computer."],
     ["./house-rules", "House rules", "Daily limits and tools for agents."],
     ["./toolbox", "All tools", "Find any page by its name or what it does."],
     ["./users", "Users", "Who can sign in, and their roles."],
     ["./integrations", "Connections", "Connect AMC to the tools you already use."],
-    ["./plugins", "Plugins", "Add-ons installed into this workspace."],
+    ["./plugins", "Add-ons", "Parts that others wrote, for your AIs and for AMC."],
     ["./ops", "Maintenance", "Readiness, how long records are kept, clean-up and backups."]]]]
     .flatMap(([section, iconName, links]) => links.map(([href, label, desc]) => ({
       href, label, desc, section: experimentalPages.has(normalizeHref(href)) ? "Experimental" : section,

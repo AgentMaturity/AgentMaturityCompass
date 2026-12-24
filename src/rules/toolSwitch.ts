@@ -2,7 +2,7 @@
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, type NativeToolCapability } from "../agent/nativeToolCapabilities.js";
 import { managedFloorDenial } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
-import { fileToolRows } from "../setup/startingRules.js";
+import { BACKGROUND_TOOLS, fileToolRows } from "../setup/startingRules.js";
 import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
 import { listBytes, listRows, NEWEST, parseList } from "./listRows.js";
@@ -57,8 +57,10 @@ export function lineFor(name: string, now: ToolsConfig, earlier: Earlier): Line 
   const last: Line | null = before === undefined ? null : { tool: byName(before).get(name)!, version: before.tools.version };
   if (name === "bash") return "Use the button Let agents run commands. It shows what a command can reach first.";
   if (last === null && (name === "web_fetch" || name === "web_search")) return `${toolName(name)} needs the name of a site first. Add it under Which sites.`;
+  const background = BACKGROUND_TOOLS.some((one) => one.name === name);
+  if (background && byName(now).get("bash")?.nativeSandbox === undefined) return `${toolName(name)} comes with Run a command.`;
   // A request to the internet or an outside agent needs more than a switch: a fence, a list of sites, a program.
-  if (own.actionClass !== "READ_ONLY" && own.actionClass !== "WRITE_LOW" && last === null) return `${toolName(name)} needs more than a switch. ${BY_HAND}`;
+  if (!background && own.actionClass !== "READ_ONLY" && own.actionClass !== "WRITE_LOW" && last === null) return `${toolName(name)} needs more than a switch. ${BY_HAND}`;
   const fileTools = ["fs.read", "fs.write", "fs.edit", "apply_patch"];
   // A file tool that never stood here gets the folders and the closed files of the one that does, never more.
   const sibling = fileTools.includes(name) ? fileTools.map((one) => byName(now).get(one)).find((one) => one?.actionClass === own.actionClass) ?? fileToolRows().find((one) => one.actionClass === own.actionClass) : undefined;
@@ -73,7 +75,8 @@ export const switchTools = (workspace: string, names: readonly string[], on: boo
   if (!on) {
     const connected = names.find((name) => had.get(name)?.context?.kind === "mcp");
     if (connected !== undefined) throw new ListRefusal("NOT_POSSIBLE", `${connected} belongs to a tool program. ${IN_CONNECTIONS}.`);
-    const goes = (name: string): boolean => names.includes(name);
+    // A command in the background runs as bash, so it goes with it.
+    const goes = (name: string): boolean => names.includes(name) || (names.includes("bash") && BACKGROUND_TOOLS.some((tool) => tool.name === name));
     for (let index = now.tools.allowedTools.length - 1; index >= 0; index -= 1) if (goes(now.tools.allowedTools[index]!.name)) document.deleteIn([...list, index]);
     return { tools: { ...now.tools, allowedTools: now.tools.allowedTools.filter(({ name }) => !goes(name)) } };
   }

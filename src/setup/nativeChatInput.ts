@@ -116,7 +116,7 @@ function readBounded(workspace: string, path: string, size: number): Buffer {
  * extensions, presets and validation are never restored either. The servers that were switched on are kept by name and digest
  * (src/mcp/mcpForChat.ts): a chat goes on with exactly these, and each start checks the yes to them again.
  */
-const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget",
+const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "commandMinutes", "commandOutputKb",
   "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
 export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; readonly servers?: ChatServers };

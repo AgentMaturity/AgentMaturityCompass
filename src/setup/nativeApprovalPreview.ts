@@ -7,6 +7,7 @@ import { HIDDEN_APPROVAL_CHARACTERS } from "../utils/terminalEscape.js";
  * act on is written as a visible `\uXXXX`, and the preview then counts as incomplete.
  */
 import { readShellCommand } from "../enforce/shellCommandJudge.js";
+import { backgroundWords } from "../jobs/backgroundCommand.js";
 import { normalizeArguments } from "../actions/normalizeArguments.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import type { ApprovalAskDisplay } from "../approvals/seam/approvalSeamTypes.js";
@@ -21,6 +22,8 @@ export interface ReportedCall {
   readonly toolName: string;
   readonly rawArguments?: string;
   readonly arguments?: Readonly<Record<string, unknown>>;
+  /** See `ApprovalAskDisplay`. */
+  readonly backgroundMs?: number;
 }
 
 /** Past this the run reports no arguments, and the prompt says the call cannot be shown. */
@@ -47,7 +50,8 @@ export function parseReportedCall(value: unknown): ReportedCall | null {
   if (!isRecord(value) || typeof value.toolName !== "string" || value.toolName.length === 0 || value.toolName.length > 256) return null;
   if (value.rawArguments !== undefined && typeof value.rawArguments !== "string") return null;
   if (value.arguments !== undefined && !isRecord(value.arguments)) return null;
-  return { toolName: value.toolName, ...(value.rawArguments === undefined ? {} : { rawArguments: value.rawArguments }),
+  if (value.backgroundMs !== undefined && (!Number.isSafeInteger(value.backgroundMs) || (value.backgroundMs as number) <= 0)) return null;
+  return { toolName: value.toolName, ...(value.backgroundMs === undefined ? {} : { backgroundMs: value.backgroundMs as number }), ...(value.rawArguments === undefined ? {} : { rawArguments: value.rawArguments }),
     ...(value.arguments === undefined ? {} : { arguments: value.arguments as Record<string, unknown> }) };
 }
 
@@ -179,6 +183,7 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
     return { title: "Run a shell command", used, lines: [
       ...shownLines(command, shown, 40).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
       ...(unread === null ? [] : [`AMC could not read this command (${unread}), so it could not check it against the deny rules.`]),
+      ...(call.backgroundMs === undefined ? [] : [backgroundWords(call.backgroundMs)]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
       ...(said === null ? [] : [`The agent's own description, not checked: ${shownLines(said, shown, 3).join(" ")}`])] };
   }

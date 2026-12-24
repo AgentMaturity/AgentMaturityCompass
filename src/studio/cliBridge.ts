@@ -131,7 +131,8 @@ export const DANGEROUS_COMMANDS = [
   "eval online cancel", "eval online schedule cancel", "runtime cancel", "trace research-schedule cancel",
   "down",
   "credentials unset", "dataset remove-case", "fleet trust-remove-edge", "native-schedule reset-failures",
-  "ops circuit-breaker-reset", "native-extension hooks untrust", "workorder expire", "a4 retire", "session rewind", "session delete", "me forget", "settings reset",
+  "ops circuit-breaker-reset", "native-extension hooks untrust", "native-extension hooks off", "plugin off", "skills plugin",
+  "workorder expire", "a4 retire", "session rewind", "session delete", "me forget", "settings reset", "sandbox downloads empty",
 ];
 
 /** The other spellings of a DANGEROUS_COMMANDS path (Commander aliases); a test fails if one is missing. */
@@ -227,6 +228,7 @@ function listsActivityOnly(argv: readonly string[]): boolean {
 function ownPersonCommand(argv: readonly string[]): string | null {
   const [command = "", sub = ""] = commandWords(argv);
   if (command === "me" || command === "settings") return command;
+  if (command === "sandbox" && sub === "try") return "sandbox try";
   if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit"].includes(sub)) return `session ${sub}`;
   if ((command === "models" && sub === "first") || (command === "folders" && sub === "open")) return `${command} ${sub}`;
   if (command === "sessions" && sub === "list" && !listsActivityOnly(argv)) return "sessions list";
