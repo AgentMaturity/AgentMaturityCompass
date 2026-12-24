@@ -8,7 +8,7 @@ import { answersFromPlan } from "./answers.js";
 import { inBox } from "./box.js";
 import { refusal, surelyRefused } from "./words.js";
 import { routePills } from "./partView.js";
-import { STAGES, budgets, complete, liveRoute, neededFacts, partAnswers, partQuestions, partValues, problem, routes } from "./partQuestions.js";
+import { STAGES, budgets, complete, liveRoute, neededFacts, partAnswers, partQuestions, partValues, planWaits, problem, routes } from "./partQuestions.js";
 
 const base = id => "/api/v1/a4/projects/" + encodeURIComponent(id);
 const uuid = () => crypto.randomUUID();
@@ -157,9 +157,10 @@ function next(api, later = false) {
 }
 
 function confirm(api) {
-  const { project, reopen, filling } = api.state;
+  const { project, readiness, reopen, filling } = api.state;
   if (!partAnswers(api.state.pending ?? api.state).length) return filling ? leave(api) : draw(api, { pending: null, current: null, seen: [], history: [], edits: {} });
-  if (!reopen && project.step === "asked") return write(api);
+  // Nothing is lost here, so nothing has to be confirmed.
+  if (!reopen && (project.step === "asked" || planWaits(readiness))) return write(api);
   inBox(api, "Change these answers?", html`<h2>Change these answers?</h2><p>${reopen
     ? "This reopens a signed part. You will need to repeat the steps after it."
     : "This makes a new plan. Any open request ends and you ask for approval again."}</p>
@@ -188,7 +189,9 @@ async function write(api, reason = "") {
       api.set({ sent, key: s.draftKey(seq), reopen: false, project: { ...s.project, stage: s.stage, headSeq: seq } });
       keep(api.state);
     }
-    await post(`/stages/${s.stage}/answers`, sent.body);
+    const { seq } = await post(`/stages/${s.stage}/answers`, sent.body);
+    // One press saves and writes the plan, as on the first page. If the writing fails, the plan page offers it again and says why.
+    await post(`/stages/${s.stage}/understand`, { clientRequestId: uuid(), expectedHeadSeq: seq }).catch(() => {});
     leave(api);
   } catch (error) {
     const sure = surelyRefused(error, Boolean(s.stuck));

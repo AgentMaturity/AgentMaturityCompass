@@ -21,7 +21,7 @@ To start from a finished AI answer in Chat, open **More** under the answer and c
 
 Answer the five questions about the job, what the agent may read, who gets its answers, what it must avoid and how to judge the result. From Chat, fill in only what is missing. Choose the field and risk when asked. Choose **Write the plan**. You can read it before anything runs.
 
-For **Setup**, **Rules** and **Go live**, choose **Answer them** beside the plan. If AMC offers **Take over what AMC knows**, choose that first. Each answer becomes a paper in the folder. Choose a paper to correct it, then **Save these answers**. Use **More answers (optional)** for the full form. Save the short answers first if you want them in the record. After saving, **Change my answers** opens the papers again.
+For **Setup**, **Rules** and **Go live**, choose **Answer them** beside the plan. If AMC offers **Take over what AMC knows**, choose that first. Each answer becomes a paper in the folder. Choose a paper to correct it, then **Write the plan**. AMC saves the answers and writes the plan in one step. Use **More answers (optional)** for the full form. Save the short answers first if you want them in the record. After saving, **Change my answers** opens the papers again.
 
 To return, open **Agents**, select the agent and choose **Open the plan** on its **Tests** tab. Check the risk, who can approve and where the agent will work. Choose **Ask for approval** when ready. If AMC offers **Copy the message**, send it to the reviewers yourself. They can read and decide in [Approvals](APPROVALS.md#review-a-project-plan).
 

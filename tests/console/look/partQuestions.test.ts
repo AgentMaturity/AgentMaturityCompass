@@ -75,6 +75,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("short questions for e
     }, { viewport: { width, height: 900 }, colorScheme }, { me: world.me, instead: inWorld(world, (path, method) => {
       if (path === "/api/v1/native-tasks/options") return ok({ providers: [{ id: "stub", local: true, model: "fixed" }], scope: { ready: true, tools: [] } });
       if (method === "POST" && path.endsWith("/answers")) return refuse ? no(400, "SECRET_IN_INPUT") : ok({ seq: 100 }, 201);
+      if (method === "POST" && path.endsWith("/understand")) return no(409, "A4_NOT_READY");
       if (method === "POST" && path.endsWith("/acknowledge")) return ok({ seq: 100 }, 200);
       return false;
     }) });
@@ -93,7 +94,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("short questions for e
       await page.waitForTimeout(700); // the last paper slides in
       await picture(page, `papers-${part}-${width}-${theme}`);
       const posted = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith(`${base}/stages/${stage[part]}/answers`));
-      await press(page, "Save these answers");
+      const written = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith(`${base}/stages/${stage[part]}/understand`));
+      await press(page, "Write the plan");
+      expect((await written).postDataJSON()).toEqual({ expectedHeadSeq: 100, clientRequestId: expect.any(String) });
       const body = (await posted).postDataJSON() as { answers: { questionId: string; value: unknown }[] };
       expect(body).toEqual({ expectedHeadSeq: world.replies[base]!.body.data!.headSeq, clientRequestId: expect.any(String), answers: expect.any(Array) });
       expect(Object.fromEntries(body.answers.map(a => [a.questionId, a.value]))).toEqual(expected[part]);
@@ -104,7 +107,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("short questions for e
   test("a refusal keeps the papers editable", () => open("setup", async ({ page }) => {
     await page.getByRole("link", { name: "Answer them" }).click();
     await setup(page);
-    await press(page, "Save these answers");
+    await press(page, "Write the plan");
     await page.getByText(/An answer looks like/).waitFor();
     await page.reload();
     await press(page, "Change an answer");
@@ -143,8 +146,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("real Studio saves Setup a
       await page.getByRole("link", { name: "Answer them" }).click();
       await setup(page);
       const saved = page.waitForResponse(r => r.url().endsWith("/stages/assemble/answers"));
-      await press(page, "Save these answers");
+      const written = page.waitForResponse(r => r.url().endsWith("/stages/assemble/understand"));
+      await press(page, "Write the plan");
       expect((await saved).status()).toBe(201);
+      expect((await written).ok()).toBe(true);
+      await page.locator(".m-q").getByRole("button", { name: "Ask for approval" }).waitFor();
       await page.locator(".m-q").getByRole("link", { name: "Change my answers" }).click();
       await check(page.locator("h1")).toContainText("Do you want to change one?");
       await page.getByRole("link", { name: "More answers (optional)" }).click();

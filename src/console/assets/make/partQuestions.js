@@ -180,6 +180,11 @@ export function problem(state, id, v) {
   return "";
 }
 
+/** A rule that must be settled waits for an answer. Until then AMC lets nobody ask for approval, so no request can be open. */
+export function planWaits(readiness) {
+  const item = readiness?.items?.find(i => i.id === "plan_unresolved");
+  return Boolean(item?.mandatory && item.status === "WAITING" && !item.acknowledged && neededFacts(readiness).length);
+}
 export const missingText = n => `AMC needs ${n} answer${n === 1 ? "" : "s"} for this part. It takes about a minute.`;
 const withFacts = (n, open, strict) => `AMC has ${n + open} short questions for this part. ${
   strict ? "This plan is strict, so each one needs an answer." : `You can leave ${open} of them open.`}`;
@@ -198,7 +203,7 @@ export function partMove(ctx, missing = []) {
       now: open ? withFacts(missing.length, open, item?.reasonCodes?.includes("REGULATED_READY_PLAN_ONLY")) : missingText(missing.length),
       ...(change ? { act: { label: "Answer them", href } } : { why: waiting, waits: true }) };
   }
-  if (stage !== "adapt" || !ids.length || !item?.mandatory || item.status !== "WAITING" || item.acknowledged) return null;
+  if (stage !== "adapt" || !planWaits(readiness)) return null;
   const strict = item.reasonCodes.includes("REGULATED_READY_PLAN_ONLY");
   const acknowledge = !strict && allowed?.acknowledge?.allowed === true;
   // Readiness lists at most 32 mandatory rules. The resolved plan has the full count.

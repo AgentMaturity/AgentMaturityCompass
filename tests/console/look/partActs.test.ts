@@ -45,7 +45,7 @@ test("real revisions from the four plan states lead through the questions and an
   }
   expect(page()).toContain('data-val="native" aria-pressed="true"');
   await next();
-  expect(page()).toContain("Save these answers");
+  expect(page()).toContain("Write the plan");
   await partActs.write("", null, api);
   api.state = await load("setup");
   expect(page()).toContain("Try again");
@@ -53,6 +53,7 @@ test("real revisions from the four plan states lead through the questions and an
   expect(posts[0]?.body.clientRequestId).toBeTruthy();
   expect(posts[1]).toEqual(posts[0]);
   expect(posts[0]?.body.answers).toHaveLength(4);
+  expect(posts[2]).toEqual({ path: `/api/v1/a4/projects/${world.id}/stages/assemble/understand`, body: { expectedHeadSeq: 100, clientRequestId: expect.any(String) } });
   expect(kept.size).toBe(0);
   expect(assign).toHaveBeenCalledWith(`./a4Project?project=${world.id}&stage=assemble`);
   for (const [name, part] of [["rules", "rules"], ["live", "live"], ["unresolved", "rules"], ["reader", "rules"]] as const) {
@@ -72,7 +73,7 @@ test("real revisions from the four plan states lead through the questions and an
       for (let i = 0; i < 7 && api.state.current; i++) await partActs.later("", null, api);
       expect(page()).toContain("AMC can go on with this.");
       await partActs.write("", null, api);
-      expect(posts[2]?.body.answers).toEqual([
+      expect(posts[3]?.body.answers).toEqual([
         { questionId: "audiences", value: ["support staff"] }, { questionId: "languages", value: ["en"] },
         { questionId: "useCases", value: ["none"] }
       ]);
@@ -98,7 +99,7 @@ test("real revisions from the four plan states lead through the questions and an
       await next();
       expect(page()).toContain("That is all AMC needs.");
       await partActs.write("", null, api);
-      expect(posts[3]?.body.answers).toEqual(Object.entries({
+      expect(posts[5]?.body.answers).toEqual(Object.entries({
         target: "compose", destinationRef: "amc.example.internal:443", modelAllowlist: ["sample"],
         stagingRoutes: ["/openai"], productionRoutes: ["/openai"], leaseScopes: ["gateway:llm"],
         budgetRequestsPerMinute: "30", budgetTokensPerMinute: "60000"
@@ -108,6 +109,12 @@ test("real revisions from the four plan states lead through the questions and an
       expect(move.now).toContain("What does it do?");
       api.state = await load("rules&ask=useCases");
       expect(page()).toContain("Question 1 of 1");
+      // AMC asked for this answer and no request can be open, so the plan is written without a second question.
+      expect(api.state.project.step).toBe("proposed");
+      partActs.pick("none", null, api);
+      await next();
+      await partActs.write("", null, api);
+      expect(posts.slice(7).map(({ path }) => path.split("/").at(-1))).toEqual(["answers", "understand"]);
     }
     if (name === "reader") {
       expect(page()).toContain("You can read them here");
