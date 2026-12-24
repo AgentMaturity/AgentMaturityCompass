@@ -8,4 +8,6 @@ The rules of a folder stand in a chat once, not at every step, so a long task le
 
 Write one text that every AI you chat with gets, up to 4,000 characters, on the page About you or with `amc me always`. The page "Bring your things" takes a CLAUDE.md or an AGENTS.md over as one text.
 
+Choose how an AI answers: Normal, Short, Thorough, Explains, Teaches me, Formal or Asks back. The setting `chat.style` counts for new chats, "Tune" and `/style` for one chat.
+
 freeze-exception: SH-UI - `amc me always` writes the text for every AI in the terminal.

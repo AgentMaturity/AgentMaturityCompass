@@ -30,6 +30,17 @@ It counts for your account in this folder, and everything on this page about lin
 
 The whole text goes along with the first message of a chat, and again after you change it, after you ask another AI, or after a long chat was shortened. The messages between only name it by a random number. An AI on this computer gets the whole text with each message, because it can lose the beginning of a long chat. When you switch the text off or delete it, your next message no longer names it, and AMC has told the AI that it then no longer holds.
 
+## How an AI answers
+
+Choose how an AI answers: Normal, Short, Thorough, Explains, Teaches me, Formal or Asks back.
+
+- For one chat: press "Tune" in the chat and choose under "How it answers". In the terminal chat, type `/style short`. `/style` alone says what counts now.
+- For all new chats: open Settings, "What every AI is told". In the terminal, type `amc settings set chat.style short`.
+
+"Read the words" shows exactly what the AI gets. "Normal" adds nothing. The words speak of length and tone. They do not change what an AI may do, or where AMC asks you first. Your message always wins. The signed record of the chat names the way that you chose, and the line "Used:" under the last answer names it too.
+
+An agent that you built in a project keeps its own instruction, and so do an agent with an approved version, an example of AMC, work in the background, Claude Code and Codex. There your choice does not count, and "Used:" names none. In the terminal, a signed preset with its own persona keeps that one.
+
 ## Which AI gets it
 
 The AI of a chat that you start yourself gets the lines that are on, with every message you send. That is a chat in the browser, signed in with your account, or `amc agent-loop chat` in the terminal. AMC tells the AI that these are wishes and not permissions. A line never allows an action: tools, approvals and limits work as they do without it. Whether an AI follows a line is up to the AI.

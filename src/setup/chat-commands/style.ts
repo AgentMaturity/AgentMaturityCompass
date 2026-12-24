@@ -1,0 +1,20 @@
+import { settingAt } from "../../settings/register.js";
+import type { ChatCommand } from "./command.js";
+
+const control = settingAt("chat.style").control;
+const WAYS: Readonly<Record<string, string>> = control.kind === "choice" ? control.values : {};
+
+export const style: ChatCommand = {
+  name: "style",
+  description: "Choose how the AI answers.",
+  changes: true,
+  run: async (words, chat) => {
+    if (chat.style === null) { chat.say("This agent keeps its own instruction, so you cannot choose how it answers."); return; }
+    const wanted = words.toLowerCase(), names = Object.keys(WAYS).join(", ");
+    if (wanted === "") { chat.say(`How it answers: ${WAYS[chat.style]}. Choose another way with /style and one of these: ${names}.`); return; }
+    if (!Object.hasOwn(WAYS, wanted)) throw new Error(`AMC does not know this way of answering. Choose one of these: ${names}.`);
+    chat.change({ style: wanted });
+    chat.say(`How it answers: ${WAYS[wanted]}, from your next message on. This counts for this chat.`);
+    chat.log(`For all new chats: amc settings set chat.style ${wanted}`);
+  }
+};
