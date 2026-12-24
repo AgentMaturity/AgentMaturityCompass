@@ -408,6 +408,7 @@
       "sessions list",
       "settings",
       "settings get",
+      "settings history",
       "settings list",
       "settings reset",
       "settings set",

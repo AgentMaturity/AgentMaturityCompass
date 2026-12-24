@@ -397,6 +397,7 @@ function staticAssets() {
     assetPath("assets/leaves/view.js"),
     assetPath("assets/look/leaves.css"),
     assetPath("assets/preferences/parts/leaves.js"),
+    assetPath("assets/preferences/parts/changes.js"),
     assetPath("about-you"),
     assetPath("skills"),
     assetPath("bring"),
