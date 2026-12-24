@@ -136,6 +136,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // Only after trust: a resumed session's saved choices fill in what the person did not pass (nativeChatInput.ts). Address,
   // credential and approval settings are never among them; the person's own flags for those go on the resume line.
   const saved = options.session === undefined ? null : loadChatSettings(resolve(options.workspace), options.session);
+  const typedStop = options.stop; // the person's own, without those of the saved chat: they must not follow into another chat
   if (saved !== null) options = withChatSettings(options, saved);
   const passedFlags = ([["--base-url", options.baseUrl], ["--credential", options.credential], ["--credentials-file", options.credentialsFile],
     ["--credentials-home", options.credentialsHome], ["--approval-mode", options.approvalMode], ["--approve-tools", options.approveTools],
@@ -338,7 +339,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.plan === true && planRefusal !== null) { io.error(planRefusal); io.fail(); return; }
     let maxTokens = options.maxTokens ?? defaults.maxTokens;
     let model = guide.model!;
-    const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
+    let typed = { ...options, stop: typedStop }; // `session` in it follows /resume and /clear
+    const usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
     options = { ...options, ...usual.flags, ...usualLimits(cwd, typed, { provider: provider!, model: guide.model, tools }) };
     const defaultedMode = chatApprovalMode(options, defaults);
     if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
@@ -518,9 +520,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
         const earlier = sessionId;
         sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
-        maxSteps = usualSteps(cwd, { ...typed, session: undefined }, provider!);
-        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags,
-          ...usualLimits(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }) };
+        typed = { ...typed, session: undefined, forkFrom: undefined };
+        maxSteps = usualSteps(cwd, typed, provider!);
+        options = { ...options, effort: typed.effort, ...usualThinking(cwd, typed, { provider: provider!, model, tools }).flags, ...usualLimits(cwd, typed, { provider: provider!, model, tools }) };
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
       }
@@ -544,9 +546,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
           sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
-          maxSteps = usualSteps(cwd, { ...typed, session: sessionId }, provider!);
-          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags,
-            ...usualLimits(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }) };
+          typed = { ...typed, session: sessionId };
+          maxSteps = usualSteps(cwd, typed, provider!);
+          options = { ...options, effort: typed.effort, ...usualThinking(cwd, typed, { provider: provider!, model, tools }).flags, ...usualLimits(cwd, typed, { provider: provider!, model, tools }) };
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
         return false;
