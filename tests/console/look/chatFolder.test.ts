@@ -76,6 +76,7 @@ test("folder settings distinguish reads, small changes, and operations that need
   for (const page of [String(taskSetup(view)), String(folderOptions({ ...view, task: null }))]) {
     expect(page).toMatch(/read and list files without asking/i);
     expect(page).toContain("your yes counts");
-    expect(page).toMatch(/deletions, moves and commands need two other people unless House rules/i);
+    expect(page).toMatch(/deleting and moving files need two other people unless House rules/i);
+    expect(page).toContain('href="./ai-rules"');
   }
 });

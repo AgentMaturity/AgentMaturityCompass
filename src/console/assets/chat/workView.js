@@ -2,12 +2,17 @@ import { html } from "../look/html.js";
 import { byRule, checkWords, neverRule, outsideList, planLine, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
 import { cmd } from "../look/kit.js";
 
+/** The way out after a step whose end AMC does not know. The second line files the question, and AMC then prints the last two. */
+const resolving = id => html`${cmd(`amc approvals login --username YOUR_NAME --token-file ~/amc-${id}.session`, null)}
+  ${cmd(`amc action resolve ${id} --effect applied --note "I looked at the files" --session-token-file ~/amc-${id}.session`, null)}
+  <p>Write your own name in the first line. Write not_applied in the second one when the step changed nothing. AMC then shows the next two lines.</p>`;
+
 export function steps(list, finished = false) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
     <details><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${(neverRule(step) || outsideList(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}</p>`}
       ${byRule(step) && html`<p>Ran without a question. Rule: <bdi>${byRule(step)}</bdi>. <a class="link" href="./ai-rules">See the rules</a></p>`}
-      ${waitsFor(step) && cmd(`amc action resolve ${waitsFor(step)}`, null)}
+      ${waitsFor(step) && resolving(waitsFor(step))}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
       ${step.output && html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${step.output}</pre>`}</details></li>`)}</ol>`;

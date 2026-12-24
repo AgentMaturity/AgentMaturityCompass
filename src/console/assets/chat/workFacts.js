@@ -40,22 +40,25 @@ export function callTitle(agent, tool) {
 
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
 
+/* A step that ran has no refusal in it: such words are then part of a file or of what a command wrote. */
+
 /** The earlier step that keeps this one from running, because AMC does not know how it ended; "" when there is none. */
-export const waitsFor = (step) => /^\[amc\] authorization denied: (?:blocked_by_unreconciled|possible_duplicate_of):([\w-]+)/.exec(step.output || "")?.[1] ?? "";
+export const waitsFor = (step) => step.status !== "completed" && /^\[amc\] authorization denied: (?:blocked_by_unreconciled|possible_duplicate_of):([\w-]+)/.exec(step.output || "")?.[1] || "";
 
 /** The pattern of the rule that kept a command from running, or "". The words of the agent behind it are left out. */
-export const neverRule = (step) => /^\[amc\] guard denied: [^\n]*?blocked by deny pattern: ([^\n]+?)(?:; the agent's command, cleaned: |$)/m.exec(step.output || "")?.[1] ?? "";
+export const neverRule = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?blocked by deny pattern: ([^\n]+?)(?:; the agent's command, cleaned: |\n|$)/.exec(step.output || "")?.[1] || "";
 
 /** Whether a command stopped because it is none of the only commands that may run here. */
-export const outsideList = (step) => /^\[amc\] guard denied: [^\n]*?a command in this line is not one of the allowed commands/.test(step.output || "");
+export const outsideList = (step) => step.status !== "completed" && /^\[amc\] guard denied: [^\n]*?a command in this line is not one of the allowed commands/.test(step.output || "");
 
 /** The signed rule in whose place nobody was asked before a command, or "". The engine writes it first and lets no output begin that way. */
 export const byRule = (step) => /^\[amc\] Ran without a question\. Rule: ([^\n]{1,1024})\.(?:\n|$)/.exec(step.output || "")?.[1] ?? "";
 
 /** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
 export function stopped(step) {
+  if (step.status === "completed") return "";
   const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];
-  if (waitsFor(step)) return "AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner says in a terminal how it ended:";
+  if (waitsFor(step)) return "AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner opens a terminal in this folder, signs in and says how it ended:";
   const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
   if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
   const rule = neverRule(step), words = patternWords(rule);

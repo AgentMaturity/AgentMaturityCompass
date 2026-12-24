@@ -94,16 +94,18 @@ export function actionPolicyMode(workspace: string): (call: ActionPolicyCall) =>
 }
 
 const BY_RULE = "[amc] Ran without a question. Rule: ";
+/** What AMC itself writes on top of an answer: a rule let the call run, or a stage refused it. */
+const OWN_WORDS = /^\[amc\] (?:Ran without a question\. Rule: |(?:visibility|approval|guard|authorization) denied: )/;
 /**
  * Why a call that asked for EXECUTE ran as SIMULATE (H-3), as one line appended to its output, so the model, print mode,
  * chat and stream-json all say nothing was executed and why. `otherNarrowing` names a narrowing the policy did not make
  * (an approval mode). A call that ran in the place of a question names its signed rule first, and no other output may
- * begin with those words. Any other call that ran as requested is returned unchanged.
+ * begin with those words, or with those of a refusal. Any other call that ran as requested is returned unchanged.
  */
 export function simulationNotice(workspace: string, otherNarrowing: string | null): (output: string, call: ActionPolicyCall & { readonly effectiveMode: ToolMode; readonly signedRule?: string }) => string {
   return (output, call) => {
     if (call.effectiveMode === "EXECUTE" && call.signedRule !== undefined) return `${BY_RULE}${call.signedRule}.\n${output}`;
-    if (output.startsWith(BY_RULE)) return `\n${output}`;
+    if (OWN_WORDS.test(output)) return `\n${output}`;
     // A READ_ONLY body has no effect to withhold: fs.read, glob and grep return real results under SIMULATE, and the
     // few that do hold back (ask_user, tool search) say so in their own output.
     if (call.requestedMode !== "EXECUTE" || call.effectiveMode !== "SIMULATE" || call.actionClass === "READ_ONLY") return output;
