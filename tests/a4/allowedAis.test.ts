@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { decideApprovalForIntent } from "../../src/approvals/approvalEngine.js";
 import YAML from "yaml";
 import { aiDestinations, aisSchema } from "../../src/residency/allowedAis.js";
 import { afterEach, expect, test } from "vitest";
@@ -145,7 +146,14 @@ test("a switched-on plan admits only the declared AIs, including a local program
   expect(() => ask("anthropic", "https://api.anthropic.com/v1/messages")).toThrow(EgressBlocked);
   expect((await rules(alice, remove)).status).toBe(409);
   const foreign = { ...anthropic, jurisdiction: "DE", basis: { kind: "contract", reference: "Terms", reviewedBy: "Alice" } };
-  expect((await rules(alice, { ...remove, clientRequestId: requestId(), expectedRegistrySha256: changed.body.data!.registrySha256,
-    ais: [foreign] })).status).toBe(200);
+  const expectedRegistrySha256 = changed.body.data!.registrySha256;
+  const widening = await rules(alice, { clientRequestId: requestId(), expectedRegistrySha256, ais: [foreign] });
+  expect(widening.status).toBe(202);
+  expect(() => ask("anthropic", "https://api.anthropic.com/v1/messages")).toThrow(EgressBlocked);
+  const { approvalRequestId } = widening.body.data!.waiting as { approvalRequestId: string };
+  for (const { userId } of [j.t.bob, j.t.owner]) decideApprovalForIntent({ workspace, approvalId: approvalRequestId,
+    agentId: "default", reviewerAuthentication: "authenticated", decision: "APPROVED", mode: "EXECUTE", reason: "Checked the place",
+    userId, userRoles: ["OWNER"], username: activeUserRecord(workspace, userId)!.username });
+  expect((await rules(alice, { clientRequestId: requestId(), expectedRegistrySha256, approvalRequestId })).status).toBe(200);
   expect(ask("anthropic", "https://api.anthropic.com/v1/messages").verdict).toBe("allowed");
 }, 220_000);
