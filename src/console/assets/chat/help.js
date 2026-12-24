@@ -8,10 +8,10 @@ import { now, openChat, put } from "./flow.js";
 import { take } from "./menus.js";
 
 /** The question begins a new chat, with the same AI. */
-async function inNewChat(api, folder) {
+async function inNewChat(api, folder, servers = null) {
   const { text, files } = question(api), { ai } = api.state;
   await openChat(api, "new");
-  api.draw({ ai, folder });
+  api.draw({ ai, folder, servers });
   return ask(api, text, files);
 }
 
@@ -61,5 +61,5 @@ export const acts = {
   back,
   "ask-other": (_, __, api) => take(api, api.state.fail.other),
   "ask-new": (_, __, api) => inNewChat(api, now(api.state).folder ? api.state.can.scope.digest : null),
-  "ask-plain": (_, __, api) => inNewChat(api, null)
+  "ask-plain": (_, __, api) => inNewChat(api, null, [])
 };

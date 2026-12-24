@@ -11,6 +11,7 @@ import { field, keepDraft, write } from "./bar.js";
 import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
+import { programsLine } from "./servers.js";
 import { helperGroup, scope } from "./programView.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
 import { fitTo } from "./tune.js";
@@ -203,11 +204,12 @@ function may(_, button, api) {
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
   const locked = Boolean(chat || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
-    ${line("chat", "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
+    ${line("chat", view.mcp.names.length > 0 ? "No folder" : "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
     ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: locked || !ready,
       text: ready ? "The AI reads the files of this workspace. It asks you before it changes one." : notReady(api.state) })}
+    ${programsLine(view)}
     ${locked && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
 }

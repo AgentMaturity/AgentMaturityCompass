@@ -56,7 +56,8 @@ function money({ usage, by = "company", now }) {
     ${first && cmd(`amc usage --since ${first} --by ${by === "company" ? "provider" : by}`, "This month")}</div></section>`;
 }
 
-const REVIEW = { changed: "Changed since review", reviewed: "Reviewed", "not-here": "Not allowed in this folder yet" };
+const REVIEW = { changed: "Changed since review", reviewed: "Reviewed", "not-here": "Not allowed in this folder yet",
+  "not-trusted": "This computer does not trust the folder yet" };
 const reviewOf = row => REVIEW[row.state] ?? "Waiting for review";
 function inventory({mcp,passes,now,pro}, prepared) {
   const attention = mcp && (mcp.problems.length > 0 || mcp.servers.some(row=>row.state !== "reviewed"));

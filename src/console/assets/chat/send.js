@@ -50,16 +50,19 @@ const copied = (task, { copy, ai, upTo, beside, tune }) => withRoom(() => act(ta
 /** The choices for this chat (tune.js), as AMC takes them. */
 const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune };
 
-/** Only the two numeric limits apply to company searches, even after switching from folder work. */
-export function startOptions({ web = false, folder, settings = {}, tune = undefined }) {
-  if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune) };
+/** Only the two numeric limits apply to company searches, even after switching from folder work.
+ *  @param {{ web?: boolean, folder?: string | null, settings?: object, tune?: object, mcp?: { names: string[], digest?: string } }} sent */
+export function startOptions({ web = false, folder, settings = {}, tune = undefined, mcp = undefined }) {
+  // Tool programs without a folder: the AI gets the search that finds their tools, and nothing for files.
+  const along = mcp?.names.length > 0 && { ...(!folder && { tools: "workspace", toolsDigest: mcp.digest, toolNames: ["tool_search"] }), mcp: mcp.names };
+  if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...along, ...settings, ...tuned(tune) };
   const { maxSteps, maxTokens } = settings;
   return { tools: "web", ...tuned(tune), ...(maxSteps != null && { maxSteps }), ...(maxTokens != null && { maxTokens }) };
 }
 
 /**
  * Sends a question into a chat, or starts a chat with it. `words` is { prompt } or { input }.
- * @param {{ id: string, copy: string, upTo?: number, beside?: boolean, settings?: object, tune?: object, web?: boolean, words: object, folder?: string | null,
+ * @param {{ id: string, copy: string, upTo?: number, beside?: boolean, settings?: object, tune?: object, web?: boolean, mcp?: { names: string[], digest?: string }, words: object, folder?: string | null,
  *   ai: { provider: string, model: string | null } }} question
  *   copy: the number for the copy of the chat, when another AI goes on. upTo: how many questions go along then.
  *   beside: the old chat goes on too, for two answers to one question
@@ -67,9 +70,9 @@ export function startOptions({ web = false, folder, settings = {}, tune = undefi
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
-export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web }, task) {
+export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, mcp }, task) {
   if (!task) {
-    const body = { ...startOptions({ folder, settings, tune, web }),
+    const body = { ...startOptions({ folder, settings, tune, web, mcp }),
       clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
       ...words
     };

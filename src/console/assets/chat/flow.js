@@ -8,6 +8,7 @@ import { endedBadly } from "./fails.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
+import { onlyPrograms, programsOf } from "./servers.js";
 import { withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
 import { alive, timesOf, turnsOf } from "./turns.js";
@@ -40,7 +41,8 @@ export function now(state) {
     notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     web: task ? task.tools === "web" : Boolean(state.web),
-    folder: task ? task.tools === "workspace" : state.folder
+    folder: task ? task.tools === "workspace" && !onlyPrograms(task) : state.folder,
+    mcp: programsOf(state, task)
   };
 }
 
@@ -79,7 +81,7 @@ function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: kind === "locked" ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
+    why: ["locked", "programs"].includes(kind) ? task.error : undefined, programs: Boolean(task.mcp), text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
   });
 }
 
@@ -88,7 +90,7 @@ export function stateFor(state, chat) {
   const ai = chat ? known(chat.task) : aiFor(state.can, state.chats?.[0]), open = chat?.task.taskId ?? "new";
   return {
     open, chat, ai, offered: null, wishId: null, steering: false, changing: false, stale: false, pending: null, reviews: null,
-    observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
+    observed: Date.now(), settings: {}, tune: {}, servers: null, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
     times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null

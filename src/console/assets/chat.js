@@ -19,6 +19,7 @@ import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
+import { readServers } from "./chat/servers.js";
 import { agent, agentLabel, sample } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
@@ -52,13 +53,13 @@ function requested(chats) {
 async function load() {
   const params = new URLSearchParams(location.search);
   if (params.get("sample") === "1" && !params.has("chat")) return { example: true, agent: agent() };
-  const [can, { tasks, error }, programs, agents] = await Promise.all([options(), allChats(person), discover(person),
-    agent() === "default" ? undefined : readAgents(person)]);
+  const [can, { tasks, error }, programs, agents, served] = await Promise.all([options(), allChats(person), discover(person),
+    agent() === "default" ? undefined : readAgents(person), readServers(person)]);
   const chats = tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
   const id = requested(chats), open = chats.find(task => task.taskId === id);
   const role = !can.demo && chatRole(person);
   const personal = account(person) && !person.isAdmin && !can.demo && !role;
-  const state = { agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
+  const state = { me: person, served, agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
     canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
     ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {

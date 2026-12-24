@@ -8,6 +8,8 @@ Adding one takes a short line: `amc mcp add notion https://…` for a service, `
 
 A tool program that you allowed is on in that folder, and `amc chat` starts it by itself. `amc mcp off <name>` and `amc mcp on <name>` switch it without a new question, and `amc chat --no-mcp` starts one chat without any. When one does not start, the chat goes on with the others and says which one is missing. With `amc mcp on <name> --must` the chat does not start without it. A chat keeps the tool programs that it began with.
 
+The chat of the page has them too. The box that sets how the AI works in a chat shows one switch for each tool program that this folder allows, and the ones that are on come along by themselves. A request says "Use delete_note of notes", on the page and in the terminal.
+
 freeze-exception: SH-UI - `amc mcp review` Look at the tools of a saved MCP server and allow them in this folder, also after it changed.
 freeze-exception: SH-UI - `amc mcp login` Sign in to the service behind a saved MCP server, in your browser.
 freeze-exception: SH-UI - `amc mcp logout` Forget the sign-in for a saved MCP server on this computer; works without a network.

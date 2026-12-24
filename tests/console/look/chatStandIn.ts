@@ -63,7 +63,7 @@ const COMPANIES = ["openai", "openai-responses", "anthropic", "deepseek", "gemin
 const PICTURES = ["openai", "openai-responses", "anthropic", "gemini", "ollama"];
 const BUSY = ["starting", "running", "cancel-requested"];
 const FIELDS: Record<string, readonly string[]> = {
-  start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens", "settings"],
+  start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "toolNames", "mcp", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
   resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"], forget: ["expectedRevision", "confirmed"],
   fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
@@ -97,6 +97,9 @@ export class ChatStandIn {
   say: (question: string, view: ChatView) => Say = () => ({ text: "This is a made-up answer." });
   about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
   skills: Json[] | null = null;
+  /** The saved tool programs, as GET /api/v1/mcp/servers lists them, and the ones that do not start. */
+  servers: Json[] = [];
+  broken: string[] = [];
   /** Answers one request in place of the stand-in. "gone": the line is cut before AMC took it. "lost": after it took it. */
   instead: (action: string, body: Body, chat?: Chat) => { status: number; body: unknown } | "gone" | "lost" | undefined = () => undefined;
 
@@ -243,6 +246,10 @@ export class ChatStandIn {
       await this.programs.answer(request, response, path, url);
       return true;
     }
+    if (path === "/api/v1/mcp/servers") {
+      response.writeHead(this.role === "OWNER" ? 200 : 403, { "content-type": "application/json" }).end(JSON.stringify({ ok: this.role === "OWNER", data: { servers: this.servers, problems: [] } }));
+      return true;
+    }
     if (!/^\/api\/v1\/(?:native-tasks|about-you|skills|a4\/connections\/(?:keys|chatgpt))/.test(path)) return false;
     const method = request.method ?? "GET";
     let text = "";
@@ -339,7 +346,12 @@ export class ChatStandIn {
     const ai = { provider: body.provider as ChatView["provider"], model: (body.model as string | undefined) ?? null, tools: body.tools as ChatView["tools"] };
     const chosen = this.#chosen(ai, body, refuse);
     if (!chosen) return;
+    const mcp = (body.mcp as string[] | undefined)?.map((name) => {
+      const { id, tools, kinds } = this.servers.find((one) => `${String(one.scope)}:${String(one.id)}` === name) as { id: string; tools: string[]; kinds: string[] };
+      return { id: name, sha256: "d".repeat(64), must: false, tools: tools.map((tool, at) => ({ name: tool, as: `mcp_${id}_${at}`, kind: kinds[at] })), ...(this.broken.includes(name) && { out: true }) };
+    }) as ChatView["mcp"];
     const view = this.#view({ ...ai, ...chosen, toolsDigest: body.toolsDigest as string ?? null, state: "starting",
+      ...(body.toolNames ? { toolNames: body.toolNames as string[] } : {}), ...(mcp && { mcp }),
       clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId! });
     const chat: Chat = { view, events: [], ends: [], words: "", held: false, readers: new Set() };
     this.chats.set(view.taskId, chat);

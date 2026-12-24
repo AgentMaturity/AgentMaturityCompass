@@ -7,6 +7,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
 import { codex, scope } from "./programView.js";
+import { missing, nameOfServer, theirNames } from "./servers.js";
 
 const TALLEST = 200; // pixels, as in chat.css
 export const field = () => document.getElementById("c-in");
@@ -60,8 +61,19 @@ const round = (busy, stopping, blocked) => (busy
   : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
 
 /** What stands under the field: where the next words go, and what the AI may use. */
-const line = (ai, folder, web) => (!ai ? "Write first. Then you choose which AI answers."
-  : `${web ? "It may search the web. " : folder ? "It may use the folder of this workspace, and asks before it changes something. " : ""}${goesTo(ai)}`);
+function line(ai, folder, web, mcp) {
+  if (!ai) return "Write first. Then you choose which AI answers.";
+  const may = [folder && "the folder of this workspace", mcp && theirNames(mcp)].filter(Boolean).join(" and ");
+  return [web ? "It may search the web." : may && `It may use ${may}, and asks before it changes something.`, mcp && missing(mcp), goesTo(ai)].filter(Boolean).join(" ");
+}
+/** What it may use, on the button: a folder, the web, tool programs, or only this chat. */
+function allowedPill({ folder, web, mcp }) {
+  if (folder) return pill("may", "A folder", "What it may use: a folder", { icon: "folder" });
+  if (web) return pill("may", "The web", "What it may use: the web", { icon: "globe" });
+  if (!mcp?.names.length) return pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" });
+  const name = mcp.names.length === 1 ? nameOfServer(mcp.names[0]) : `${mcp.names.length} tool programs`;
+  return pill("may", name, `What it may use: this chat and ${name}`, { icon: "connections" });
+}
 
 /** What the empty field says. A skill is offered where an owner has allowed one. */
 const hint = (ai, skilled) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${skilled ? ", or type / for a skill" : ""}`;
@@ -83,16 +95,14 @@ export const bar = (view, big) => {
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
-    ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
-    : view.web ? pill("may", "The web", "What it may use: the web", { icon: "globe" })
-    : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}
-    <button type="button" class="c-round${Object.keys(view.tune ?? {}).length > 0 ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
+    ${ai?.helperId ? html`<i></i>` : html`${allowedPill(view)}
+    <button type="button" class="c-round${Object.keys(view.tune ?? {}).length > 0 || !task && view.servers ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
     ${busy && task?.tools === "workspace" && !task.trial && !stopping && html`<button class="c-act" type="submit"
       ${(view.steering || view.stale) && html` disabled`}>Send now</button>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder, view.web)}</p>${problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder, view.web, view.mcp)}</p>${problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

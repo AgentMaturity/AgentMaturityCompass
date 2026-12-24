@@ -9,10 +9,11 @@ import { nameOf, same } from "./ais.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
 import { canMove } from "./server.js";
+import { programs, readServers, switched } from "./servers.js";
 import { withWork } from "./setup.js";
 import { wordsOnly } from "./turns.js";
 
-const toolsOf = ({ web, folder }) => (web ? "web" : folder ? "workspace" : "none");
+const toolsOf = ({ web, folder, mcp }) => (web ? "web" : folder || mcp?.names.length > 0 ? "workspace" : "none");
 const withoutAccount = () => getCurrentUser()?.settings === undefined;
 const keptHere = () => Object.keys(chosenHere()).some((id) => id.startsWith("chat."));
 
@@ -28,9 +29,9 @@ async function rowsFor(ai, tools) {
 }
 
 /** What goes out with a new chat: the choices for this chat, over the usual ones that only this browser keeps. */
-export async function chosenFor({ tune = {}, web, folder }, ai) {
+export async function chosenFor({ tune = {}, web, folder, mcp }, ai) {
   if (!withoutAccount() || !keptHere()) return tune;
-  const usual = (await rowsFor(ai, toolsOf({ web, folder }))).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
+  const usual = (await rowsFor(ai, toolsOf({ web, folder, mcp }))).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]);
   return { ...Object.fromEntries(usual), ...tune };
 }
 
@@ -75,9 +76,9 @@ function fixed(view) {
 
 function content(view, rows) {
   const why = fixed(view), all = shown(view, rows), tuned = Object.keys(view.tune ?? {}).length > 0;
-  if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
+  if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>${programs(view)}
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
-  return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
+  return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>${programs(view)}
     <div class="c-tuned"><p>${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}<a href="./settings#chat">All settings</a></div>`;
 }
@@ -85,9 +86,10 @@ function content(view, rows) {
 let open = []; // the rows of the open box
 async function tune(_, button, api) {
   if (!api.state.ai) return api.toast("Choose an AI first.");
+  if (!api.state.chat) api.set({ served: await readServers(api.me) }); // somebody may have added one in another tab
   const { ai, task, ...view } = now(api.state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
   open = has ? rows.map((one) => recorded(one, has)) : rows;
-  menu(api, button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
+  menu(api, document.querySelector(".c-tools [data-act=tune]") ?? button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
   document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {
     const one = open.find(({ id }) => id === target.dataset?.setting);
     if (!one || ["text", "list", "map"].includes(one.control.kind)) return;
@@ -109,8 +111,23 @@ function use(api, id, value) {
   api.say(`${one.title}: ${valueWords(changed)}.`);
 }
 
+/** One tool program for this chat alone. With tools another list of settings may count, so the rows are read again. */
+async function useServer(setting, _, api) {
+  const next = switched(api.state, setting);
+  if (!next) return;
+  api.draw({ servers: next.servers });
+  const { ai } = api.state;
+  await fitTo(api, ai).catch(() => undefined);
+  open = await rowsFor(ai, toolsOf(now(api.state))).catch(() => open);
+  const box = document.getElementById("c-tune");
+  if (box) fill(box, content(now(api.state), open));
+  controlOf(setting)?.focus();
+  api.say(next.says);
+}
+
 export const tuneActs = {
   tune,
+  "server-switch": useServer,
   "tune-choice": (named, _, api) => use(api, named.split("=", 1)[0], named.slice(named.indexOf("=") + 1)),
   "tune-switch": (id, _, api) => use(api, id, !shown(now(api.state), open).find((one) => one.id === id).value),
   "tune-words": (id, form, api) => use(api, id, typedValue(open.find((one) => one.id === id), form.elements.words.value)),

@@ -13,6 +13,7 @@ import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
 import { archive, deliver } from "./send.js";
 import { act, modelsOf } from "./server.js";
+import { goesWithout, takeAlong } from "./servers.js";
 import { carried, chosenFor, fitTo } from "./tune.js";
 import { turnsOf } from "./turns.js";
 
@@ -80,7 +81,7 @@ export async function ask(api, words, files = [], upTo, wish = false) {
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, servers: state.servers,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
   const typed = field()?.value ?? "", sending = clean(typed) === text;
@@ -93,7 +94,7 @@ export async function ask(api, words, files = [], upTo, wish = false) {
   return true;
 }
 
-/** One try to bring the question to AMC. The same question can be tried again: it keeps its number. */
+/** One try to bring the question to AMC. The same question can be tried again: it keeps its number and its tool programs. */
 async function go(api, sent) {
   leave();
   try {
@@ -108,6 +109,8 @@ async function go(api, sent) {
       return;
     }
     const before = api.state.chat?.task;
+    if (!before && !sent.mcp) sent = { ...sent, mcp: await takeAlong(api, { ...sent, ai }) };
+    if (!stillHere(api, sent)) return;
     const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before));
     const chosen = { ...sent, ai, tune: before ? sent.tune : await chosenFor(sent, ai) };
     if (!stillHere(api, sent)) return;
@@ -116,6 +119,10 @@ async function go(api, sent) {
       : await deliver({ ...chosen, words: sent.body }, before ?? null);
     if (task && !api.state.signedOut) await arrived(api, chosen, task);
   } catch (error) {
+    if (goesWithout(error, sent) && stillHere(api, sent)) {
+      api.toast(`Your question goes out without tool programs. ${sentence(error)}`, { stay: true });
+      return go(api, { ...sent, mcp: { names: [] } });
+    }
     await failed(api, sent, kindOf(error, sent.ai), { why: error?.message && sentence(error) });
   }
 }
@@ -135,7 +142,7 @@ async function arrived(api, sent, task) {
   if (!here) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
   api.draw({
-    pending: null, checking: false, settings: {}, tune: {}, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
+    pending: null, checking: false, settings: {}, tune: {}, servers: null, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
     sent: { ...sent, open: task.taskId, there: true, stop },
     names: { ...names, [task.taskId]: names[task.taskId] ?? names[sent.open] ?? firstWords(sent.text) }
   });
@@ -159,7 +166,7 @@ async function failed(api, sent, kind, more, next = sent) {
     return api.toast("Another window is using this chat. You see now what was said there. Your words wait in the field.", { stay: true });
   }
   const pictures = sent.files.some(({ type }) => type);
-  api.draw({ sent: next, fail: failOf(api.state, kind, sent.ai, { ...more, text: sent.text, pictures }), fresh: true });
+  api.draw({ sent: next, fail: failOf(api.state, kind, sent.ai, { ...more, text: sent.text, pictures, programs: sent.mcp?.names.length > 0 }), fresh: true });
 }
 
 /** The routes for keys write "CODE: sentence". A person gets the sentence. */
@@ -223,8 +230,8 @@ async function onceMore(api, sent, ai) {
   if (no) return refuse(api, no);
   if (!same(ai, sent.ai)) await fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
   if (!stillHere(api, sent)) return false;
-  const { tune } = api.state, known = same(ai, sent.ai) && tune === sent.tune;
-  const next = { ...sent, stop: false, ai, body, tune, ...(!known && { id: newNumber(), copy: newNumber() }) };
+  const { tune, servers } = api.state, known = same(ai, sent.ai) && tune === sent.tune && servers === sent.servers;
+  const next = { ...sent, stop: false, ai, body, tune, servers, ...(!known && { id: newNumber(), copy: newNumber(), mcp: undefined }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;
@@ -235,7 +242,8 @@ async function afresh(api, ai, { you }, files) {
   const { task } = api.state.chat, has = await carried(task, ai).catch(() => ({})), { state } = api;
   if (state.open !== task.taskId) return false;
   leave();
-  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
+  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, tune: { ...has, ...state.tune },
+    servers: task.mcp?.map(({ id }) => id) ?? [], chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
   if (went) void archive(task).catch(() => undefined);

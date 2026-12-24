@@ -95,7 +95,7 @@ function card(task, p, slot) {
   const call = facts && namedCall(r.call);
   const why = slot?.error || (ended ? "Time is up. Check the record in Approvals." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
-    <strong>${requestTitle(p.toolName, call)}</strong>
+    <strong>${requestTitle(p.toolName, call, task)}</strong>
     ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now)}
     ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts, true)}
       ${facts.requirement && html`<p>${facts.requirement}</p>`}
