@@ -65,9 +65,11 @@ export function withoutFiles(text: string): string {
 }
 
 const words = new Intl.Segmenter("en", { granularity: "word" });
-/** The first words of a text on one line, at most 60 characters, never cut inside a word unless one word is longer than that. */
+/** What the terminal put behind the words of the person: a file, or what a tool program offered. */
+const ADDED = /\n\n(?:\[amc: |Attached file [^\n]+:\n[`~]{3})/;
+/** The first words that a person wrote, on one line, at most 60 characters, never cut inside a word unless one word is longer than that. */
 export function firstWordsOf(text: string): string {
-  const line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  const written = withoutFiles(text).split(ADDED, 1)[0]!, line = (written.trim() ? written : text).replace(/[\s\p{Cc}]+/gu, " ").trim();
   let name = "", length = 0;
   for (const { segment } of words.segment(line)) {
     length += [...segment].length;
@@ -89,7 +91,7 @@ export function firstWordsIn(workspace: string, messages: Iterable<EvidenceEvent
     const read = readEventPayload(workspace, row);
     if (read.status === "pruned") { removed = true; continue; }
     if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
-    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(redactSdkText(withoutFiles(text)));
+    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(redactSdkText(text));
     if (title) return { eventId: row.id, title };
   }
   return { eventId: null, title: removed ? REMOVED : NEW };
