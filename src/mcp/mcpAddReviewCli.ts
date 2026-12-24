@@ -6,15 +6,16 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
-import type { LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
+import type { LoadedNativeMcpConfiguration, NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import type { ActionClass } from "../types.js";
-import { jsonForTerminal, mcpAddReviewLines, ownYes, pagesBefore, pagesOf, readsPages, selectMcpTools, shownServerText, withPages, type McpAddSelection } from "./mcpAddReview.js";
+import { earlierYes, jsonForTerminal, kindsOf, mcpAddReviewLines, ownYes, pagesBefore, pagesOf, readsPages, selectMcpTools, shownServerText, toolsIn, withPages, type McpAddSelection } from "./mcpAddReview.js";
 import { whyMcpFailed } from "./mcpCheck.js";
 import { McpReviewStopped, mcpConfigForEveryFolder, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
+import { mcpKeysOf } from "./mcpRemove.js";
 import { mcpInUse, switchMcp } from "./mcpUse.js";
 import { writeScopedMcpConfig, type ScopedMcpConfig } from "./mcpScopes.js";
-import { mcpChangeLines, mcpChanges } from "./mcpWords.js";
+import { changesSinceYes, mcpChangeLines } from "./mcpWords.js";
 import { nativeMcpFailureDiagnostics, type NativeMcpCatalog } from "./nativeMcpClient.js";
 import { nativeMcpAllowsUnchangedSubset } from "./nativeMcpReviewPin.js";
 
@@ -22,6 +23,8 @@ export interface McpAddReviewInput extends McpReviewTarget {
   readonly path: string; readonly actionClass: ActionClass; readonly only: readonly string[] | undefined;
   /** Also let the AI read the pages that the program offers. Left out, a person is asked, and without a person it stays as it was. */
   readonly pages?: boolean;
+  /** The kinds of the person's last yes. A tool keeps its own, except where they type another one now; a new tool gets `actionClass`. */
+  readonly kinds?: NonNullable<NativeMcpConfiguration["grants"]>;
   readonly yes: boolean; readonly json: boolean; readonly allowUnchangedSubset?: boolean;
   /** A look at a file that stands there already (`amc mcp review`), and whether this folder has said yes to it. */
   readonly again?: { readonly file: LoadedNativeMcpConfiguration; readonly allowed: boolean; readonly asSaved: boolean } & Pick<ScopedMcpConfig, "here" | "signatureValid">;
@@ -95,9 +98,20 @@ async function discoverMcpReview(input: McpAddReviewInput, say: (line: string) =
   return null;
 }
 
+/** A program of the folder that nobody allowed here: the whole start and the names of its keys, before anything runs. */
+function mayStart({ again, scope, config, yes }: McpAddReviewInput, say: (line: string) => void): boolean | Promise<boolean> {
+  if (!again || ownYes(scope, again)) return true;
+  const { server } = config, keys = mcpKeysOf({ config }), whole = (text: string) => shownServerText(text, 4_096);
+  say(`${server.id} is saved in this folder, and nobody allowed it here${again.here === "changed" ? " as it stands now" : ""}. This is what AMC would ${server.transport === "streamable-http" ? "call" : "start"}:`);
+  if (server.transport === "streamable-http") say(`  Address: ${whole(server.url)}`);
+  else for (const [name, text] of [["Program", server.command], ...(server.args ?? []).map((one, at) => [`Argument ${at + 1}`, one === "" ? "(empty)" : one])]) say(`  ${name}: ${whole(text!)}`);
+  say(keys.length === 0 ? "It gets no saved key." : `It gets ${keys.length === 1 ? "this saved key" : "these saved keys"} of yours: ${keys.join(", ")}. Something else may use ${keys.length === 1 ? "it" : "them"} too.`);
+  return yes || askYes(`${server.transport === "streamable-http" ? "Call" : "Start"} it once to read its tools? Type yes, anything else to stop: `);
+}
+
 /** All tools, or the named ones. A second look keeps out what the person left out before, and names what is new. */
 function chosenTools(input: McpAddReviewInput, catalog: NativeMcpCatalog, say: (line: string) => void): McpAddSelection {
-  const { pin, grants } = input.again?.file.config ?? {};
+  const { pin, grants } = earlierYes(input.scope, input.again);
   if (input.only !== undefined || !pin) return selectMcpTools(catalog, input.only);
   const names = catalog.tools.filter(tool => tool.resourceOperation === undefined).map(tool => tool.name), known = new Set(pin.catalog.tools.map(tool => tool.name));
   const added = names.filter(name => !known.has(name));
@@ -118,6 +132,7 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (!snapshot.signatureValid || !policy) {
     return stop(`This folder's tool policy (.amc/tools.yaml) does not verify (${snapshot.reason ?? "unknown reason"}), so no tool can be added to it. ${unreviewed(input)}`);
   }
+  if (!await mayStart(input, say)) return stop(unreviewed(input));
   const discovery = await discoverMcpReview(input, say, stop);
   if (!discovery) return;
   input = discovery.input;
@@ -125,13 +140,16 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   // Nothing changed since the yes that the file holds, so this folder can say yes to the same bytes.
   const standing = again?.asSaved && ownYes(input.scope, again) && sameMcpReview(again.file, input.config, discovery) ? standingMcpYes(again.file) : null;
   if (standing && again!.allowed) { say(`${id} is allowed in this folder already, and nothing changed since your yes.`); return; }
-  let selection;
-  try { selection = standing?.selection ?? chosenTools(input, catalog, say); } catch (error) { return stop(`${(error as Error).message} ${unreviewed(input)}`); }
-  const tools = `${selection.granted.length} tool${selection.granted.length === 1 ? "" : "s"}`;
-  const changes = again && mcpChanges(again.file, again, catalog);
-  if (again?.file.config.pin && !changes) say("Its tools are the same as at your yes.");
+  let selection: McpAddSelection, { actionClass } = standing ?? input;
+  try {
+    selection = standing?.selection ?? chosenTools(input, catalog, say);
+    const { kinds = [] } = input, kept = selection.granted.map(tool => ({ ...tool, actionClass: tool.actionClass ?? kinds.find(({ name }) => name === tool.name)?.actionClass ?? actionClass }));
+    if (!standing && kinds.length > 0) ({ selection, actionClass } = kindsOf({ ...selection, granted: kept }, actionClass));
+  } catch (error) { return stop(`${(error as Error).message} ${unreviewed(input)}`); }
+  const count = toolsIn(selection), tools = `${count} tool${count === 1 ? "" : "s"}`;
+  const changes = changesSinceYes(input.scope, again, catalog);
+  if (earlierYes(input.scope, again).pin && !changes) say("Its tools are the same as at your yes.");
   for (const line of changes ? mcpChangeLines(changes) : []) say(line);
-  const actionClass = standing?.actionClass ?? input.actionClass;
   if (catalog.protocol.serverInfo) say(`Reported server identity: ${shownServerText(catalog.protocol.serverInfo.name)} ${shownServerText(catalog.protocol.serverInfo.version)}.`);
   for (const line of mcpAddReviewLines(catalog, selection, actionClass)) say(line);
   if (!standing && pagesOf(catalog) > 0) {
@@ -139,6 +157,7 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
     if (input.pages ?? (asked ? await askYes(`May your AI read the pages that this program offers?${before ? " Until now it may." : ""} Type yes to allow it, or press Enter: `) : before)) selection = withPages(selection, catalog);
   }
   if (pagesOf(catalog) > 0) say(readsPages(selection) ? "Your AI may read its pages after your yes." : "Its pages stay out.");
+  if (input.config.server.sampling === true) say("This program may also ask your AI in a terminal chat. AMC shows you each request first.");
   if (input.allowUnchangedSubset) say("This review allows only unchanged granted tools to mount after catalog drift.");
   if (selection.granted.length === 0) return stop(`No tool can be allowed. ${unreviewed(input)}`);
   say("Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.");

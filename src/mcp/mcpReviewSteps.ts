@@ -11,7 +11,7 @@ import { prepareToolsConfigPair } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import type { ActionClass } from "../types.js";
 import { writeFileAtomic } from "../utils/fs.js";
-import { allowlistWithMcpGrants, reviewedMcpConfig, type McpAddSelection } from "./mcpAddReview.js";
+import { allowlistWithMcpGrants, kindsOf, reviewedMcpConfig, type McpAddSelection } from "./mcpAddReview.js";
 import { McpExecutableRefused, mcpFullPlaces, reviewMcpExecutable, type McpExecutablePin } from "./mcpExecutablePin.js";
 import { scopedMcpText, writeScopedMcpConfig, type McpScope, type McpScopeDirs } from "./mcpScopes.js";
 import { keepMcpWords } from "./mcpWords.js";
@@ -119,8 +119,8 @@ export function sameMcpReview(standing: LoadedNativeMcpConfiguration, config: Na
 /** The yes that a file holds already. */
 export function standingMcpYes(standing: LoadedNativeMcpConfiguration): McpYes {
   const grants = standing.config.grants ?? [];
-  return { config: standing.config, standing, actionClass: grants[0]!.actionClass,
-    selection: { granted: grants.map(({ name }) => ({ name, amcName: nativeMcpToolName(standing.config.server.id, name) })), skipped: [] } };
+  return { config: standing.config, standing,
+    ...kindsOf({ granted: grants.map(({ name, actionClass }) => ({ name, actionClass, amcName: nativeMcpToolName(standing.config.server.id, name) })), skipped: [] }, grants[0]!.actionClass) };
 }
 
 export function prepareMcpYes(target: McpReviewTarget, { catalog, launch }: McpToolsRead, selection: McpAddSelection, actionClass: ActionClass, allowUnchangedSubset: boolean): McpYes {

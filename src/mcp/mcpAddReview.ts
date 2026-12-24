@@ -91,9 +91,29 @@ export const withPages = (selection: McpAddSelection, { serverId }: NativeMcpCat
   ...["resources/list", "resources/read"].map((name) => ({ name, amcName: nativeMcpToolName(serverId, name), actionClass: "READ_ONLY" as const }))] });
 /** Is the yes in this file the person's own? A file of the folder needs the folder's signature for that: anybody can write one. */
 export const ownYes = (scope: "user" | "project", { signatureValid }: { readonly signatureValid: boolean | null }): boolean => scope === "user" || signatureValid === true;
+interface SavedMcp { readonly file: { readonly config: NativeMcpConfiguration }; readonly signatureValid: boolean | null }
+/** The person's own earlier yes in this file. A file that only stands in the folder answers nothing for them, so each question comes. */
+export const earlierYes = (scope: "user" | "project", again: SavedMcp | undefined): Pick<NativeMcpConfiguration, "pin" | "grants"> =>
+  again !== undefined && ownYes(scope, again) ? again.file.config : {};
+/** The saved way to the program, for a new look. That AMC may tell a service its name stays only with an own yes. */
+export function savedStart(scope: "user" | "project", again: SavedMcp): NativeMcpConfiguration {
+  const { schemaVersion, server } = again.file.config;
+  if (server.transport !== "streamable-http" || server.auth === undefined || ownYes(scope, again)) return { schemaVersion, server };
+  const { allowDynamicRegistration: _asked, ...auth } = server.auth;
+  return { schemaVersion, server: { ...server, auth } };
+}
 /** Did that yes let the AI read the pages? */
-export const pagesBefore = (scope: "user" | "project", again: { readonly file: { readonly config: NativeMcpConfiguration }; readonly signatureValid: boolean | null } | undefined): boolean =>
-  again !== undefined && ownYes(scope, again) && again.file.config.grants?.some(({ name }) => name === "resources/read") === true;
+export const pagesBefore = (scope: "user" | "project", again: SavedMcp | undefined): boolean => earlierYes(scope, again).grants?.some(({ name }) => name === "resources/read") === true;
+/** Is it one of the two tools with which an AI reads pages? */
+const forPages = ({ name }: { readonly name: string }): boolean => name.startsWith("resources/");
+export const toolsIn = ({ granted }: Pick<McpAddSelection, "granted">): number => granted.filter(tool => !forPages(tool)).length;
+
+/** One kind for all tools is said once. With several, each tool keeps its own and shows it. */
+export function kindsOf(selection: McpAddSelection, usual: ActionClass): { readonly selection: McpAddSelection; readonly actionClass: ActionClass } {
+  const [one, ...others] = new Set(selection.granted.filter(tool => !forPages(tool)).map(tool => tool.actionClass ?? usual));
+  if (one === undefined || others.length > 0) return { selection, actionClass: usual };
+  return { actionClass: one, selection: { ...selection, granted: selection.granted.map(tool => forPages(tool) ? tool : { name: tool.name, amcName: tool.amcName }) } };
+}
 /** What AMC's scan found in the names and descriptions of these pages. An AI that lists them reads both. */
 export function pagesWarning({ resources, resourceTemplates }: NativeMcpCatalog): string | null {
   const found = [...resources, ...resourceTemplates].flatMap(({ name, description = "" }) => scanUntrustedText(`${name}\n${description}`, "mcp-description"));
@@ -132,7 +152,8 @@ export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSe
     const found = pagesWarning(catalog);
     if (found) lines.push(`      Warning: AMC's scan found ${found} in their names or descriptions.`);
   }
-  lines.push(`Each ${selection.granted.some(tool => tool.actionClass) ? "other " : ""}allowed tool is treated as ${actionClass}${actionClass === MCP_ADD_DEFAULT_CLASS ? " (change with --action-class)" : ""}: `
+  const own = selection.granted.filter(tool => !forPages(tool) && tool.actionClass).length;
+  lines.push(`${own > 0 && own === toolsIn(selection) ? "Each allowed tool is treated as it says above" : `Each ${own > 0 ? "other " : ""}allowed tool is treated as ${actionClass}${actionClass === MCP_ADD_DEFAULT_CLASS ? " (change with --action-class)" : ""}`}: `
     + "every call goes through your Action Policy and asks for approval like the agent's other actions of that kind.");
   return lines;
 }

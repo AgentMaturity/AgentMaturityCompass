@@ -9,7 +9,7 @@ import { readFileBounded } from "../utils/boundedRead.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
-import { mcpToolSays, shownServerText } from "./mcpAddReview.js";
+import { mcpToolSays, ownYes, shownServerText } from "./mcpAddReview.js";
 import { mcpWordsPath, type ScopedMcpConfig } from "./mcpScopes.js";
 import { compareNativeMcpCatalogPins, mcpCanonicalJson } from "./nativeMcpCatalogPin.js";
 import type { NativeMcpCatalog, NativeMcpCatalogTool } from "./nativeMcpClient.js";
@@ -91,6 +91,10 @@ export function mcpChanges(file: LoadedNativeMcpConfiguration, entry: Pick<Scope
   return { removed: difference.removed, changed, ...instructions, notes: [...missing ? [NO_KEPT_WORDS] : [],
     ...difference.instructionsChanged && !catalog.instructions ? ["It tells your AI nothing about itself any more."] : [], ...difference.identityChanged ? ["It has another name or version than at your yes."] : [], ...difference.resourcesChanged ? ["It offers other texts to read than at your yes."] : []] };
 }
+
+/** The same for a new look at a saved program. Without an earlier yes of this person there is nothing to compare with. */
+export const changesSinceYes = (scope: ScopedMcpConfig["scope"], again: { readonly file: LoadedNativeMcpConfiguration } & Pick<ScopedMcpConfig, "here" | "signatureValid"> | undefined, catalog: NativeMcpCatalog): McpChanges | null =>
+  again && (again.here === "changed" || ownYes(scope, again)) ? mcpChanges(again.file, again, catalog) : null;
 
 /** The same for a terminal. The new tools are named there already, with the choice of the tools. */
 export function mcpChangeLines({ removed, changed, instructions, notes }: McpChanges): string[] {

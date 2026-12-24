@@ -284,7 +284,7 @@ amc mcp list            # notes · only for you · not allowed in this folder ye
 amc mcp review notes    # starts it once, shows its tools and asks
 ```
 
-- `amc mcp review <name>` takes the saved settings, so you type nothing again. It also looks at a server that "Bring your things" copied, and at one that changed. Tools that are new since your last yes are named, and tools that you left out stay out.
+- `amc mcp review <name>` takes the saved settings, so you type nothing again. It also looks at a server that "Bring your things" copied, and at one that changed. Tools that are new since your last yes are named, and tools that you left out stay out. Each tool keeps the kind that you gave it, and a new one gets the careful default. When a server is saved in this folder and nobody allowed it here, AMC first shows its whole start, or its address, with the names of the saved keys that it gets, and asks before anything runs. With `--yes` that question is answered too.
 - When the server offers the same tools, the saved file is not touched. AMC adds a signature of this folder (`<name>.json.<folder key>.sig`) and puts the tools into the signed tool policy of this folder. Your yes in other folders goes on counting. The one signature that earlier versions wrote (`<name>.json.sig`) counts too, as long as the folder has none of its own.
 - When you say yes to other tools or settings, the file changes. Then every folder asks once more, because its yes was for something else.
 - To allow other tools in one folder only, add the server there under another name.

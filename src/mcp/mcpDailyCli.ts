@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import { isActionClass } from "../governor/actionCatalog.js";
 import { loadNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
-import { jsonForTerminal, MCP_ADD_DEFAULT_CLASS, shownServerText } from "./mcpAddReview.js";
+import { earlierYes, jsonForTerminal, MCP_ADD_DEFAULT_CLASS, savedStart, shownServerText } from "./mcpAddReview.js";
 import { reviewAndAllowMcpServer, signInAtTerminal } from "./mcpAddReviewCli.js";
 import { registerMcpBringCommand } from "./mcpBringCli.js";
 import { MCP_NOT_RECORDED, mcpServiceOf, signInMcpByName, switchMcpOffByName, switchMcpOnByName } from "./mcpByName.js";
@@ -25,7 +25,7 @@ export function registerMcpDailyCommands(mcp: Command): void {
       try {
         const workspace = process.cwd(), dirs = scopedMcpDirs(workspace, opts.credentialsHome);
         const entry = findScopedMcp(workspace, name, dirs), file = loadNativeMcpConfiguration(entry.path, entry.sha256, { noFollow: true });
-        const { id, scope, path, here } = entry, { pin, grants = [], schemaVersion, server } = file.config, before = grants[0]?.actionClass;
+        const { id, scope, path, here, signatureValid } = entry, saved = { file, signatureValid }, { pin, grants = [] } = earlierYes(scope, saved), config = savedStart(scope, saved);
         if (opts.actionClass !== undefined && !isActionClass(opts.actionClass)) throw new McpScopeError(`--action-class ${JSON.stringify(opts.actionClass)} is not an action class (READ_ONLY, WRITE_LOW, WRITE_HIGH, ...).`);
         const otherTools = opts.tool !== undefined && (opts.tool.length !== grants.length || opts.tool.some(tool => !grants.some(grant => grant.name === tool)));
         const asSaved = !otherTools && !(opts.pages === true && !grants.some(grant => grant.name === "resources/read")) && (opts.actionClass === undefined || grants.every(grant => grant.actionClass === opts.actionClass));
@@ -36,12 +36,12 @@ export function registerMcpDailyCommands(mcp: Command): void {
         if (opts.yes !== true && (process.stdin.isTTY !== true || opts.json === true)) {
           throw new McpScopeError(`Nothing was allowed. A person has to look at the tools: run amc mcp review ${id} in a terminal. In a script, --yes allows them unseen.`);
         }
-        if (server.transport !== "streamable-http" && opts.json !== true) console.error("This program runs with your rights. It can read files outside this folder and use the network.");
-        await reviewAndAllowMcpServer({ workspace, dirs, scope, path, config: { schemaVersion, server }, only: otherTools || !pin ? opts.tool : undefined, ...(opts.pages === true ? { pages: true } : {}),
-          actionClass: opts.actionClass ?? before ?? MCP_ADD_DEFAULT_CLASS, yes: opts.yes === true, json: opts.json === true,
+        if (config.server.transport !== "streamable-http" && opts.json !== true) console.error("This program runs with your rights. It can read files outside this folder and use the network.");
+        await reviewAndAllowMcpServer({ workspace, dirs, scope, path, config, only: otherTools || !pin ? opts.tool : undefined, ...(opts.pages === true ? { pages: true } : {}),
+          actionClass: opts.actionClass ?? MCP_ADD_DEFAULT_CLASS, ...(opts.actionClass === undefined ? { kinds: grants } : {}), yes: opts.yes === true, json: opts.json === true,
           // Who said yes to a package runner once has read what that means. The warning stands there each time.
           allowUnpinned: opts.allowUnpinned === true || pin?.launch?.kind === "acknowledged-unpinned", allowUnchangedSubset: pin?.allowUnchangedSubset === true,
-          ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }), again: { file, allowed: here === "allowed", asSaved, here, signatureValid: entry.signatureValid } });
+          ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }), again: { ...saved, allowed: here === "allowed", asSaved, here } });
       } catch (error) { fail(error, opts.json === true); }
     });
   mcp.command("on <name>")

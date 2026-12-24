@@ -15,8 +15,8 @@ import { StepRefusal } from "../studio/localOwner.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ActionClass } from "../types.js";
 import { mcpEntriesIn, planned } from "./mcpAddLine.js";
-import { mcpChanges } from "./mcpWords.js";
-import { hasHiddenCharacters, lighterThanSaid, MCP_ADD_DEFAULT_CLASS, mcpToolSays, mcpToolWarnings, pagesBefore, pagesOf, pagesWarning, shownServerText, withPages, type McpAddSelection, type McpToolSays } from "./mcpAddReview.js";
+import { changesSinceYes } from "./mcpWords.js";
+import { earlierYes, hasHiddenCharacters, lighterThanSaid, MCP_ADD_DEFAULT_CLASS, mcpToolSays, mcpToolWarnings, pagesBefore, pagesOf, pagesWarning, savedStart, shownServerText, withPages, type McpAddSelection, type McpToolSays } from "./mcpAddReview.js";
 import { mcpFullPlaces } from "./mcpExecutablePin.js";
 import { mcpConfigForEveryFolder, prepareMcpYes, sameMcpReview, standingMcpYes, type McpReviewTarget, type McpToolsRead, type McpYes } from "./mcpReviewSteps.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "./mcpScopes.js";
@@ -65,7 +65,9 @@ const NOT_SAVED = "Nothing was saved.";
 const KEY_INSIDE = "Something in it looks like a key. Take it out here and add the key by its name, so AMC can keep it apart.";
 export const NAME_TAKEN = "There is a tool program with this name already. Choose another name, or open that one.";
 
-const place = ({ server }: NativeMcpConfiguration) => server.transport === "streamable-http" ? { address: server.url } : { program: server.command, args: server.args ?? [] };
+/** The whole start as a person reads it: a sign that hides something or turns the direction stands there as its number. */
+const seen = (text: string): string => shownServerText(text, 4_096);
+const place = ({ server }: NativeMcpConfiguration) => server.transport === "streamable-http" ? { address: seen(server.url) } : { program: seen(server.command), args: (server.args ?? []).map(seen) };
 const refsOf = ({ server }: NativeMcpConfiguration) => Object.entries((server.transport === "streamable-http" ? server.headerRefs : server.envRefs) ?? {}).map(([name, ref]) => ({ name, ref: String(ref) }));
 
 /** What a person filled in for a new program. Refused before anything starts, with what to do. */
@@ -95,10 +97,10 @@ export function planNewMcp(workspace: string, filled: McpFilledIn): { readonly l
 /** A program that is saved already: after a change, in a folder that has not allowed it yet, or to look at it once more. */
 export function planSavedMcp(workspace: string, name: string): McpLook & { readonly sha256: string } {
   const dirs = scopedMcpDirs(workspace), entry = findScopedMcp(workspace, name, dirs), file = loadNativeMcpConfiguration(entry.path, entry.sha256, { noFollow: true });
-  const { schemaVersion, server, pin } = file.config, saved: NativeMcpConfiguration = { schemaVersion, server };
+  const again = { name, file, allowed: entry.here === "allowed", here: entry.here, signatureValid: entry.signatureValid }, { pin } = earlierYes(entry.scope, again), saved = savedStart(entry.scope, again);
   const config = entry.scope === "user" ? mcpConfigForEveryFolder(saved, workspace, pin?.launch) : saved;
   return { sha256: entry.sha256, target: { workspace, dirs, scope: entry.scope, config, allowUnpinned: pin?.launch?.kind === "acknowledged-unpinned" },
-    keys: refsOf(config), again: { name, file, allowed: entry.here === "allowed", here: entry.here, signatureValid: entry.signatureValid } };
+    keys: refsOf(config), again };
 }
 
 /** The programs in a pasted text, as the form takes them. A value that stands there for a key is left behind here. */
@@ -115,12 +117,12 @@ export function mcpFormsFrom(text: string): { readonly name: string; readonly ur
 
 /** The store that `amc credentials set` writes and every start of a tool program reads. */
 export const mcpKeyStore = (workspace: string): LocalCredentialsService => new LocalCredentialsService({ watch: false, projectDir: workspace, includeDotenv: false });
-/** What stands on the page before the password: the whole start, and which keys are still missing. */
+/** What stands on the page before the password: the whole start, and which keys are still missing. `ref`: which key of AMC's store a saved program gets. */
 export async function planShown({ target, keys, again }: McpLook) {
   const { config } = target, store = keys.length === 0 ? undefined : mcpKeyStore(target.workspace);
   try {
     return { name: `${target.scope}:${config.server.id}`, id: config.server.id, scope: target.scope, saved: again !== undefined, runs: place(mcpConfigForEveryFolder(config, target.workspace)),
-      keys: keys.map(({ name, ref }) => ({ name, saved: store!.describe(credentialRef(ref)).configured === true })) };
+      keys: keys.map(({ name, ref }) => ({ name: seen(name), saved: store!.describe(credentialRef(ref)).configured === true, ...(again ? { ref } : {}) })) };
   } finally { await store?.close(); }
 }
 
@@ -143,8 +145,8 @@ export function mcpKindsHere(workspace: string, kinds: readonly ActionClass[]): 
 const standingOf = ({ target, again, read }: McpLook) => target.scope === "user" && again && read && sameMcpReview(again.file, target.config, read) ? again.file : undefined;
 
 export function toolsShown(look: McpLook) {
-  const { catalog } = look.read!, { pin, grants = [] } = look.again?.file.config ?? {}, before = new Set(pin?.catalog.tools.map(tool => tool.name));
-  const changes = look.again ? mcpChanges(look.again.file, look.again, catalog) : null, changed = new Map(changes?.changed.map(({ name, words }) => [name, words ?? true]));
+  const { catalog } = look.read!, { pin, grants = [] } = earlierYes(look.target.scope, look.again), before = new Set(pin?.catalog.tools.map(tool => tool.name));
+  const changes = changesSinceYes(look.target.scope, look.again, catalog), changed = new Map(changes?.changed.map(({ name, words }) => [name, words ?? true]));
   // The names of the patterns help somebody who writes such checks, and nobody else.
   const plain = (found: string | null) => found?.replace(/ \[[^\]]*\]/g, "") ?? null;
   const tools = catalog.tools.filter(tool => tool.resourceOperation === undefined).map(tool => {
@@ -155,7 +157,7 @@ export function toolsShown(look: McpLook) {
   const kinds = [...new Set<ActionClass>([...PAGE_KINDS, ...tools.map(({ kind }) => kind)])], says = catalog.instructions?.text;
   return { seen: catalog.digest, tools, kinds: mcpKindsHere(look.target.workspace, kinds), fixed: standingOf(look) !== undefined, already: look.again?.allowed === true && standingOf(look) !== undefined,
     ...(pin !== undefined && !changes ? { sameTools: true } : {}), ...(changes ? { changes: { gone: changes.removed.map(name => shownServerText(name, 128)), notes: changes.notes } } : {}),
-    ...(pagesOf(catalog) > 0 ? { pages: { count: pagesOf(catalog), names: catalog.resources.slice(0, 5).map(({ name }) => shownServerText(name, 80)), allowed: pagesBefore(look.target.scope, look.again), warning: plain(pagesWarning(catalog)) } } : {}), ...(says ? { instructions: { words: shownServerText(says, 600), warning: plain(mcpToolWarnings({ name: "", description: says, inputSchema: {} }).words), ...(changes?.instructions ? { changed: changes.instructions } : {}) } } : {}) };
+    ...(look.target.config.server.sampling === true ? { asksAi: true } : {}), ...(pagesOf(catalog) > 0 ? { pages: { count: pagesOf(catalog), names: catalog.resources.slice(0, 5).map(({ name }) => shownServerText(name, 80)), allowed: pagesBefore(look.target.scope, look.again), warning: plain(pagesWarning(catalog)) } } : {}), ...(says ? { instructions: { words: shownServerText(says, 600), warning: plain(mcpToolWarnings({ name: "", description: says, inputSchema: {} }).words), ...(changes?.instructions ? { changed: changes.instructions } : {}) } } : {}) };
 }
 
 export interface McpTick { readonly name: string; readonly kind: ActionClass; readonly sure?: boolean | undefined }
@@ -179,5 +181,5 @@ export function yesFor(look: McpLook, seen: string, ticks: readonly McpTick[], p
     granted.push({ name, amcName: nativeMcpToolName(target.config.server.id, name), actionClass: kind });
   }
   const selection = { granted, skipped: [] };
-  return prepareMcpYes(target, read, reads ? withPages(selection, read.catalog) : selection, MCP_ADD_DEFAULT_CLASS, again?.file.config.pin?.allowUnchangedSubset === true);
+  return prepareMcpYes(target, read, reads ? withPages(selection, read.catalog) : selection, MCP_ADD_DEFAULT_CLASS, earlierYes(target.scope, again).pin?.allowUnchangedSubset === true);
 }

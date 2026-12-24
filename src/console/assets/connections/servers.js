@@ -102,7 +102,7 @@ export function servers(s) {
 
 export function removeBox(server) {
   return html`<h2 tabindex="-1">Remove ${server.id}?</h2>
-    <p>This takes away its settings, its tools in this folder and your sign-in to it. Chats that use it take no more questions.${
+    <p>This takes away its settings, its tools in this folder and your sign-in to it. If it is allowed here, the open chats of this folder cannot go on after this. A new chat starts with the tools that are left.${
       server.scope === "user" && " It is gone in your other folders too."}</p>
     ${server.keys.length > 0 && html`<p>Its saved keys stay, because something else may use them: ${server.keys.join(", ")}.</p>`}
     <form data-act="serverGone" data-val="${nameOf(server)}"><label class="field-in" for="server-word">Your password</label>

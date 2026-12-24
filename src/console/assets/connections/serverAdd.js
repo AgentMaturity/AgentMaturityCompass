@@ -78,9 +78,9 @@ function form(add, { ready: services = [], servers }) {
       <button type="submit" class="btn go">Go on</button></form>`}`;
 }
 
-function key(add, { name, saved }, i) {
-  if (saved && !add.marks[`again${i}`]) return html`<li class="s-row"><div><h3>${name}</h3><p>Saved. AMC gives it to this program alone.</p></div>${!add.saved && btn("Write it again", { act: "addAgain", val: i })}</li>`;
-  return html`<li class="s-row wide"><form class="l-add" data-act="addSaveKey" data-val="${i}">${field(`add-value-${i}`, `The key for ${name}`, "AMC keeps it in its key store. It is not shown again.",
+function key(add, { name, saved, ref }, i) {
+  if (saved && !add.marks[`again${i}`]) return html`<li class="s-row"><div><h3>${name}</h3><p>${ref ? html`Gets the saved key <code>${ref}</code>. Something else may use it too.` : "Saved. AMC gives it to this program alone."}</p></div>${!add.saved && btn("Write it again", { act: "addAgain", val: i })}</li>`;
+  return html`<li class="s-row wide"><form class="l-add" data-act="addSaveKey" data-val="${i}">${field(`add-value-${i}`, `The key for ${name}`, `AMC keeps it in its key store${ref ? ` as ${ref}, where something else may use it too` : ""}. It is not shown again.`,
     html`<input id="add-value-${i}" type="password" required maxlength="16384" autocomplete="off" aria-describedby="add-value-${i}-hint">`)}
     ${add.runs.address && isKeyHeader(name) && tick(`bearer${i}`, add.marks[`bearer${i}`] ?? true, "The service wants the word Bearer before the key.")}
     <button type="submit" class="btn">Save the key</button></form></li>`;
@@ -198,7 +198,7 @@ export const addActs = {
       const bearer = Boolean(add.runs.address) && isKeyHeader(name) && (add.marks[`bearer${at}`] ?? true);
       input.value = "";
       await change(api, "mcp/servers/key", { word: add.word, name, value, ...(bearer && { bearer }) });
-      draw(api, { asks: add.asks.map((one) => one.name === name ? { name, saved: true } : one), marks: { ...add.marks, [`again${at}`]: false } });
+      draw(api, { asks: add.asks.map((one) => one.name === name ? { ...one, saved: true } : one), marks: { ...add.marks, [`again${at}`]: false } });
       api.say(`${name} is saved.`);
     }),
     addLook: async (_, box, api) => fresh(api, async () => {
