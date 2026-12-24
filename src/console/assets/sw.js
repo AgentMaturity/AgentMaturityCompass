@@ -379,6 +379,7 @@ function staticAssets() {
     assetPath("assets/chat/save.js"),
     assetPath("assets/chat/news.js"),
     assetPath("assets/chat/private.js"),
+    assetPath("assets/chat/project.js"),
     assetPath("assets/chat/menus.js"),
     assetPath("assets/chat/program.js"),
     assetPath("assets/chat/programView.js"),

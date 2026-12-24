@@ -9,7 +9,7 @@ export const CHATS_SETTINGS = {
   "list.order": {
     group: "chat", title: "Order of your chats", help: "How AMC sorts the list of your chats. Pinned chats stand at the top in every order.",
     find: "sort group list pin branches", pro: true, page: true, takesEffect: "now",
-    control: { kind: "choice", values: { days: "By day", name: "By name", ai: "By AI", copies: "Copies below their chat" }, default: "days" }
+    control: { kind: "choice", values: { days: "By day", name: "By name", ai: "By AI", copies: "Copies below their chat", project: "By project" }, default: "days" }
   },
   "list.hidden": {
     group: "chat", title: "Hide the list of your chats", help: "The chat has the window for itself. The button Chats above it brings the list back.",
