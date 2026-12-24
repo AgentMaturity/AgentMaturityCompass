@@ -106,13 +106,14 @@ Start with a question, give an agent a job or check a signed record. Historical 
 ## Native Harness Controls
 
 - [Sandbox](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SANDBOX.md): the confined native shell (Bubblewrap on Linux, Seatbelt on macOS), what each boundary enforces and what it does not
-- [Approvals](APPROVALS.md): the signed approval engine, the tool approval gate and `--approval-mode plan|default|accept-edits|untrusted`
+- [Approvals](APPROVALS.md): the signed approval engine, the tool approval gate and `--approval-mode plan|default|accept-edits|untrusted|refuse`
 - [Electronic Signatures](ELECTRONIC_SIGNATURES.md): opt-in signatures with a meaning, password re-entry at every signing and a manifest bound to the record; the controls AMC supplies and the customer's part
 - [Tool Output Redaction](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/TOOL_OUTPUT_REDACTION.md): secrets in tool output replaced before the model, the session and evidence see them
 - [Workspace Trust](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WORKSPACE_TRUST.md): a cloned workspace's signed configuration applies only after the operator trusts it on this machine
 - [Your Chats](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/CHATS.md): how you sort, find and close chats, and where AMC keeps your order
 - [About You](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md): what you tell AMC about yourself, which AI gets it, and what deleting does
 - [Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS.md): how you change the way AMC looks and works for you, where AMC keeps it, and which value counts
+- [Helpers](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/HELPERS.md): how the AI of a chat sends out other AIs that read for it, what they may do, how AMC asks an AI at set times, and what the record holds
 - [A Summary of Some Days](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVIDENCE_SUMMARY.md): one readable page about what happened, to hand to somebody without AMC
 - [What Leaves This Computer](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WHAT_LEAVES.md): every way out that AMC has, what goes there, and who sees it
 - [List of Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS_LIST.md): every setting with its values

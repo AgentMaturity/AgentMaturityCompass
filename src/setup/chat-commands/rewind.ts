@@ -35,7 +35,7 @@ export const rewind: ChatCommand = {
       chat.say(`  ${path}: ${DOES[action]}.${action !== "already" && later.length > 0 ? ` What answer ${later.join(", ")} wrote in it goes too.` : ""}`);
     }
     for (const { path, reason } of plan.conflicts) chat.say(`  ${path}: ${STAYS[reason]}`);
-    if (plan.uncoveredCalls > 0) chat.say("What a command or another program changed stays as it is.");
+    if (plan.uncoveredCalls > 0) chat.say("What a command, a helper or another program changed stays as it is.");
     if (todo.length === 0) { chat.say("Nothing to put back."); return; }
     chat.say("What the AI wrote in these files is gone afterwards.");
     if ((await chat.question("Type rewind to put them back, anything else changes nothing: "))?.trim() !== "rewind") { chat.say("No file was changed."); return; }

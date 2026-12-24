@@ -10,9 +10,10 @@ The page reads each way as it is set up at this moment:
 
 | Way | What goes there |
 | --- | --- |
-| The AIs you use | What you write in a chat, the files you add and what its tools read. AMC names the companies that have a key, and ChatGPT when you signed in to it. |
+| The AIs you use | What you write in a chat, the files you add and what its tools read. AMC names the companies that have a key, and ChatGPT when you signed in to it. A plan under **Schedules** asks the AI of the plan at its times. |
 | Sites that agents may reach | What an agent asks for, with a tool or with a command inside the fence. A command that you type yourself with `!` in a terminal chat reaches the same sites and no other. The signed rules name them. |
 | Tool servers | What an agent asks a server. A server on this computer can send things on, and AMC does not see that. |
+| Other AI programs | A task that the AI of a chat hands to a program on this computer, each time with a yes. An owner signs which programs may take one ([Helpers](HELPERS.md)). AMC does not see what such a program sends on. |
 | Messages | Short messages to the places under **Connections**, for example when a decision waits. |
 | Traces for your own monitoring | Which agent did what, and when. They are off until `AMC_OTEL_ENABLED` switches them on ([Observability](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/OBSERVABILITY.md)). |
 | A database for the records | The records of the workspace, when you keep them in your own Postgres. Without one they lie in the folder of the workspace. |
@@ -33,6 +34,7 @@ These ways stay open:
 - the AIs, and the gateway of AMC that leads to them
 - a second signer, which gets fingerprints and no words. Without it no record gets a signature
 - your own database for the records, when you set one up
+- a program on this computer that takes a task from an AI
 - the address of an agent that you test yourself, and what you start by hand in a terminal, for example a copy in cloud storage
 
 An agent that goes to its AI through the proxy of AMC is refused too, because AMC sees only the name of the site there. Programs beside AMC still go out on their own, as the last part of this page says.

@@ -27,13 +27,14 @@ test("keep the call name when the result holds output and never infer success fr
   expect(summary(turn.steps)).toContain("1 step");
   expect(stepLine({ text: "external.tool", status: "failed" })).toContain("external.tool");
   expect(stepLine({ text: "fs.edit", status: "pending" })).toContain("Wants to change");
-  const step = (reason: string) => ({ text: "fs.write note.txt", status: "failed", output: "[amc] " + reason });
+  const step = (reason: string) => ({ text: "fs.write note.txt", status: "failed", output: "[amc] " + reason, refused: { by: "rule" } });
   const unread = step('guard denied: edit requires reading "/home/mia/work/note.txt" first \u2014 read the file, then retry');
   expect(stepLine(unread)).toBe("Change note.txt · not allowed");
   expect(stopped(unread)).toBe("The AI had not read note.txt in this chat. AMC lets it change a file only after it has read it.");
   expect(summary([unread, unread, { text: "ls", status: "completed" }])).toBe("3 steps · 2 not allowed");
-  expect(stopped(step("approval denied: approval denied"))).toBe("Somebody said no to this step.");
-  expect(stopped(step("approval denied: approval unavailable"))).toBe("This step needed a yes and did not get one.");
+  expect(stopped(step("approval denied: nobody can answer here"))).toBe("This step needed a yes and did not get one.");
+  expect(stopped({ ...step("words of a new rule"), output: "" })).toBe("AMC did not let this step run.");
+  expect(stopped({ ...step("approval denied: approval denied"), refused: { by: "person" } })).toBe("Somebody said no to this step.");
   const waits = step("authorization denied: blocked_by_unreconciled:act-1: an earlier action's outcome or evidence is unreconciled");
   expect(stopped(waits)).toBe("AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner opens a terminal in this folder, signs in and says how it ended:");
   expect(String(steps([waits]))).toContain("amc action resolve act-1 --effect applied");
@@ -42,4 +43,14 @@ test("keep the call name when the result holds output and never infer success fr
   expect(stopped({ text: "bash npm test", status: "failed", output: "guard denied: words of a program" })).toBe("");
   expect(stepLine({ text: "bash", status: "unknown" })).toContain("unknown");
   expect(planLine("[completed] Read\n[in_progress] Compare\n[pending] Write")).toBe("Step 2 of 3 · Compare");
+});
+
+test("a no, a question that ran out and a command that prints AMC's own sentence are three different things", () => {
+  const said = '[amc:approval] "bash" was not approved (answer: deny, decided by: approvals-engine). Reason: an approver denied the request Approval id: apr_1.';
+  const [turn] = turnsOf([{ kind: "user", text: "Go" }, ...[["a", { by: "person", words: "Use pnpm here, not npm." }], ["b", { by: "person" }], ["c", { by: "nobody" }], ["d"]]
+    .flatMap(([toolCallId, refused]) => [{ kind: "tool", text: "bash npm test", toolCallId, status: "pending" },
+      { kind: "tool-update", text: said, toolCallId, status: "failed", refused }])], {});
+  expect(turn.steps.map(stopped)).toEqual(["Somebody said no: Use pnpm here, not npm.", "Somebody said no to this step.", "This step needed a yes and did not get one.", ""]);
+  expect(turn.steps.map(stepLine)).toEqual([...Array(3).fill("Run npm test · not allowed"), "Run npm test · failed"]);
+  expect(stopped({ text: "bash npm test", status: "failed", output: "[amc] guard denied: words of a program" })).toBe("");
 });

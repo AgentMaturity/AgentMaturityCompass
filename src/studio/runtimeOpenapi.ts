@@ -8,6 +8,9 @@ const buckets = { type: "array", items: object({ key: text, ...cost }) };
 const alive = { enum: [true, false, "unknown"] };
 const hours = { type: ["integer", "null"], minimum: 1, maximum: 168 };
 const agent = { agentId: text };
+const dayCount = { ...integer, minimum: 1, maximum: 3650 };
+const details = object({ name: { ...text, maxLength: 60 }, endDays: { ...dayCount, description: "A new note ends after this many days." }, reviewDays: { ...dayCount, description: "A person looks at a new note again after this many days. Fewer than endDays." },
+  seen: { ...text, pattern: "^[a-f0-9]{64}$", description: "The fingerprint of the signed file that the person saw." } }, ["name", "endDays", "reviewDays", "seen"]);
 const limit = { ...integer, default: 25 };
 const orgRun = { redacted: { ...flag, default: true } };
 const lifecycle = { ...agent, redacted: { ...flag, default: false, description: "Set true to receive a redacted artifact." } };
@@ -28,9 +31,12 @@ export function runtimeOperations(): Paths {
           total: object(cost), company: buckets, model: buckets, agent: buckets, day: buckets, leftOut: integer,
           pairs: { type: "array", items: object({ ...agent, provider: text, ...cost }) } }, ["known"]) },
       { method: "GET", path: "/runtime/now", summary: "Check open work and actions with no recorded end",
-        data: object({ generatedTs: integer, complete: flag, unknownEnds: integer,
-          tasks: { type: "array", items: object({ ...agent, alive, state: text, mine: flag, startedTs: { type: ["integer", "null"] } }) },
-          actions: { type: "array", items: object({ ...agent, toolName: text, actionClass: text, state: text, startedTs: integer, heartbeatTs: { type: ["integer", "null"] } }) } }) },
+        data: object({ generatedTs: integer, complete: flag, working: integer, unknownEnds: integer,
+          tasks: { type: "array", items: object({ ...agent, alive, state: text, mine: flag, chat: flag, startedTs: { type: ["integer", "null"] }, sinceTs: { type: ["integer", "null"] },
+            helpers: { type: "array", items: object({ startedTs: integer, id: text, name: text }, ["startedTs"]) }, taskId: text, detached: flag },
+            ["agentId", "alive", "state", "mine", "chat", "startedTs", "sinceTs", "helpers"]) },
+          actions: { type: "array", items: object({ ...agent, toolName: text, actionClass: text, state: text, startedTs: integer, heartbeatTs: { type: ["integer", "null"] }, alive, command: flag, taskId: text },
+            ["agentId", "toolName", "actionClass", "state", "startedTs", "heartbeatTs", "alive", "command"]) } }) },
       { method: "GET", path: "/console/today", summary: "See work recorded since local midnight or a time in milliseconds",
         description: "until ends the window. Without it the window ends now.",
         query: { since: integer, until: integer }, data: object({ agents: { type: "array", items: object({ ...agent, changes: integer, asked: integer, refused: integer,
@@ -42,6 +48,25 @@ export function runtimeOperations(): Paths {
       { method: "POST", path: "/fleet/quiet", summary: "Set how often an agent should have a record, or clear the interval with null",
         sessionOnly: true, nativeIntent: true, body: { ...object({ ...agent, everyHours: hours }, ["agentId", "everyHours"]), additionalProperties: false },
         data: object({ ...agent, everyHours: hours }), responses: { "409": { description: "AMC could not sign the change." } } },
+      { method: "GET", path: "/approvals/standing", summary: "List the steps that run without a question in a chat of yours",
+        description: "Each one stands on a signed yes for the whole chat. Owners read all of them.", query: { sessionId: text },
+        data: object({ smallChanges: { ...object({ id: text, givenBy: text, from: time }), type: ["object", "null"], description: "The owner who lets people allow small changes for a chat in this folder, or null." },
+          steps: list(object({ id: text, covers: { enum: ["step", "small-changes"] }, sessionId: text, ...agent, agentName: text, command: { type: ["string", "null"] }, folder: { type: ["string", "null"] },
+          givenBy: text, mine: flag, from: time, until: time })),
+          others: { ...list(object({ id: { type: ["string", "null"] }, covers: { enum: ["exception", "note"] }, words: text, until: time })), description: "Owners only, and only without sessionId: signed exceptions from a rule, and the notes that work in a terminal was started with. A note has no id, because it ends with that work." } }) },
+      { method: "GET", path: "/approvals/standing/earlier", summary: "Read what earlier answers of the last 30 days say", query: { ...agent, approvalRequestId: text },
+        description: "With agentId and approvalRequestId: line, one sentence about earlier answers to the same step, or null. Without them: for owners, ideas for fewer questions, and how the reader answered. Owners and auditors read everybody. It writes nothing.",
+        data: object({ line: { type: ["string", "null"] }, ideas: { ...object({ shown: list(object({ command: text, folder: text, words: text })), others: integer, unread: integer }), type: ["object", "null"] },
+          answers: list(object({ who: { type: ["string", "null"], description: "null: the reader." }, words: text })), partly: flag }) },
+      { method: "POST", path: "/approvals/standing/small-changes", summary: "Let people allow small changes for a chat in this folder", nativeIntent: true,
+        description: "Owners only. It runs nothing by itself.", body: { ...object({ weaker: { const: true } }, ["weaker"]), additionalProperties: false }, data: object({ id: text, givenBy: text, from: time }) },
+      { method: "POST", path: "/approvals/standing/{id}/end", summary: "Ask again before this step", nativeIntent: true, responses: notFound,
+        description: "It works at once. The id can also be one of a signed exception, for owners. With the id of smallChanges, an owner ends that permission and every yes that stands on it. signed is false when AMC could not sign the end.", data: object({ ended: { const: true }, signed: flag }) },
+      { method: "GET", path: "/agents/{id}/details", sessionOnly: true, summary: "Read the name of an agent and how long its notes last", data: details, responses: notFound },
+      { method: "POST", path: "/agents/{id}/details", sessionOnly: true, nativeIntent: true, summary: "Change the name of an agent and how long its new notes last",
+        description: "AMC signs the file of the agent again. The inner name and all old records and notes stay as they are.",
+        body: { ...details, additionalProperties: false }, data: details,
+        responses: { ...notFound, "409": { description: "Another agent has the name, the file changed meanwhile, or its signature does not fit." } } },
       { method: "GET", path: "/agents/{id}/counts", summary: "Count work since the latest recorded production deployment or rollback",
         query: { since: { const: "release" } }, requiredQuery: ["since"], responses: notFound,
         data: object({ since: integer, sessions: integer, actions: integer, asked: integer, refused: integer, unknownEnds: integer, complete: flag }) },

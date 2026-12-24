@@ -33,13 +33,13 @@ export function helperGroup(state, waiting = false) {
   if (fail || sent || chat?.task.helperId) return "";
   const { words, helpers, notice } = programs ?? {};
   const blocked = folder || files.length;
-  if (state.can && ruled(state.can)) return html`<hr><h3 class="c-group">${words?.group || "Helpers that work by themselves"}</h3>
+  if (state.can && ruled(state.can)) return html`<hr><h3 class="c-group">${words?.group || "Programs that work by themselves"}</h3>
     <p class="c-off">The rules of this workspace do not let your words go to a helper.</p>`;
   const row = item => item.id === "codex" && item.enabled && item.digest && !blocked
     ? line("computer", item.name, { act: "choose-helper", val: waiting ? "send" : "choose", cls: "u-way",
       text: chat ? "Start a new chat. Codex will not see this one." : words.payer })
     : html`<p class="c-off"><strong>${item.name}</strong> ${item.reason || scope(programs)}</p>`;
-  return html`<hr><h3 class="c-group">${words?.group || "Helpers that work by themselves"}</h3>${
+  return html`<hr><h3 class="c-group">${words?.group || "Programs that work by themselves"}</h3>${
     helpers?.length ? helpers.map(row) : html`<p class="c-off">${notice || "AMC could not check the helpers on this computer."}</p>`}`;
 }
 

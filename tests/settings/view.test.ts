@@ -73,3 +73,10 @@ test("a new chat shows each chat setting with what this AI takes of it", () => {
   expect(effort("anthropic", "claude-opus-5", "none", null)).toMatchObject({ value: "auto", from: "default" });
   expect(effort("deepseek", "deepseek-chat")).toMatchObject({ value: "off", from: "ai", note: "DeepSeek can think only in a chat that uses a folder." });
 });
+
+test("the switch for helpers is there for a person with an AI that can have a folder, and nowhere else", () => {
+  const helpers = (provider: string, tools: string, person: string | null = PERSON) => chatView(person, { provider, model: null, tools }).settings.filter(({ group }) => group === "helpers").map(({ id }) => id);
+  const all = ["chat.helpers", "chat.helpers.may", "chat.helpers.at-once", "chat.helpers.minutes"];
+  expect([helpers("anthropic", "none"), helpers("anthropic", "workspace")]).toEqual([all, all]);
+  expect([helpers("anthropic", "web"), helpers("codex", "none"), helpers("chatgpt", "none"), helpers("ondevice", "none"), helpers("anthropic", "workspace", null)]).toEqual([[], [], [], [], []]);
+});

@@ -8,6 +8,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { sendWords, sends } from "../look/keys.js";
 import { goesTo, madeUp, modelOf, nameOf, PDF, pickName } from "./ais.js";
+import { smallRuns } from "./allowed.js";
 import { ring } from "./memory.js";
 import { codex, scope } from "./programView.js";
 import { newRules } from "./whole.js";
@@ -71,8 +72,9 @@ const round = (busy, stopping, blocked) => (busy
   : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
 
 /** What stands under the field: where the next words go, and what the AI may use. */
-const line = (ai, folder, web) => (!ai ? "Write first. Then you choose which AI answers."
-  : `${web ? "It may search the web. " : folder ? "It may use the folder of this workspace, and asks before it changes something. " : ""}${goesTo(ai)}`);
+const line = (ai, folder, web, setup, small) => (!ai ? "Write first. Then you choose which AI answers."
+  : `${setup ? `Set-up: ${setup.name}. ` : ""}${web ? "It may search the web. " : setup?.asking === "plan" ? "It may read the folder of this workspace, and changes nothing. "
+    : folder ? `It may use the folder of this workspace${small ? "" : setup && setup.asking === undefined ? ", as its set-up says" : `, and asks before ${setup?.asking === "untrusted" ? "every step" : "it changes something"}`}. ` : ""}${goesTo(ai)}`);
 
 /** What the empty field says. */
 const hint = (ai) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${ai?.helperId ? "" : ", or type / for more"}`;
@@ -111,7 +113,7 @@ export const bar = (view, big) => {
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : line(ai, folder, view.web)}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : line(ai, folder, view.web, view.setup, smallRuns(view))}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

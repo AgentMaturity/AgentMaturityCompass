@@ -4,7 +4,7 @@ In **Chat**, choose **Look first, with made-up answers** when AMC asks which AI 
 
 ## Ask Codex in a personal chat on a Mac
 
-In a new **Chat**, open the AI list and choose **Codex** under **Helpers that work by themselves** when available. Check the program and account before you press **Ask Codex**. The [personal helper](ACP_DELEGATES.md#a-helper-in-a-personal-chat) uses the sign-in you chose in Codex. It can use your ChatGPT plan or your key. Check which account is active before sending. AMC starts the signed copy inside the ChatGPT app, with an empty working folder. Codex can still use your computer rights. AMC records the exchange and cannot check what happens inside Codex.
+In a new **Chat**, open the AI list and choose **Codex** under **Programs that work by themselves** when available. Check the program and account before you press **Ask Codex**. The [personal helper](ACP_DELEGATES.md#a-helper-in-a-personal-chat) uses the sign-in you chose in Codex. It can use your ChatGPT plan or your key. Check which account is active before sending. AMC starts the signed copy inside the ChatGPT app, with an empty working folder. Codex can still use your computer rights. AMC records the exchange and cannot check what happens inside Codex.
 
 ## Use your existing Codex sign-in for reviewed examples
 

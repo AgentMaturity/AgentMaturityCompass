@@ -55,8 +55,8 @@ const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune
 export const webMoves = (web, task) => typeof web === "boolean" && task.tools !== "workspace" && web !== (task.tools === "web");
 
 /** The settings of folder work do not apply to company searches. */
-export function startOptions({ web = false, folder, settings = {}, tune = /** @type {object | undefined} */ (undefined) }) {
-  if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune) };
+export function startOptions({ web = false, folder, settings = {}, tune = /** @type {object | undefined} */ (undefined), setup = null }) {
+  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune) };
   return { tools: "web", ...tuned(tune) };
 }
 
@@ -72,9 +72,9 @@ export function startOptions({ web = false, folder, settings = {}, tune = /** @t
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
-export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, takeOver }, task) {
+export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, setup, takeOver }, task) {
   if (!task) {
-    const body = { ...startOptions({ folder, settings, tune, web }),
+    const body = { ...startOptions({ folder, settings, tune, web, setup }),
       clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
       ...words
     };

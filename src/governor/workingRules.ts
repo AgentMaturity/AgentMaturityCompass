@@ -24,16 +24,21 @@ import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
+import { ACTION_CLASSES } from "./actionCatalog.js";
 import { actionPolicySchema, type ActionPolicy } from "./actionPolicySchema.js";
+import { withWorkingYes } from "../setup/startingRules.js";
 import { ACTION_POLICY_WRITER_LOCK, actionPolicyPath, prepareActionPolicyPair, verifiedActionPolicy } from "./actionPolicyStore.js";
 import { readAgentRules } from "./agentRules.js";
 import { readGovernorInputs } from "./governorCli.js";
+import type { ControlNote } from "./controlNote.js";
 import { newestSignedRow } from "./newestSignedRow.js";
-import { kindOutcomes, rulesInForce, workingRulesMissing, type RulesInForce } from "./yesOutcomes.js";
+import { kindOutcomes, organisationRefuses, ORGANISATION_REFUSES, rulesInForce, workingRulesMissing, type RulesInForce } from "./yesOutcomes.js";
 
-export type RulesSet = "working" | "previous";
+/** What an owner chooses for one kind by itself, with the note that says why. Only a kind that AMC has a switch for. */
+interface KindWish extends Pick<ControlNote, "why" | "reviewBy"> { readonly kind: "NETWORK_EXTERNAL"; readonly forReal: boolean }
+export type RulesSet = "working" | "previous" | KindWish;
 export class RulesConflict extends Error {
-  constructor(readonly code: "RULES_CHANGED" | "NOTHING_TO_CHANGE" | "NO_WAY_BACK" | "RULES_NOT_TRUSTED" | "SWITCH_STOPPED", message: string, cause?: unknown) {
+  constructor(readonly code: "RULES_CHANGED" | "NOTHING_TO_CHANGE" | "NO_SWITCH_HERE" | "NO_WAY_BACK" | "RULES_NOT_TRUSTED" | "SWITCH_STOPPED", message: string, cause?: unknown) {
     super(message, { cause });
     this.name = "RulesConflict";
   }
@@ -83,20 +88,25 @@ export function keptCopy(workspace: string, digest: string): Buffer {
   return kept;
 }
 
-/** Each kind of action in words. */
+/** What each kind of action is, for a person. */
 export const WHAT: Readonly<Record<ActionClass, string>> = { READ_ONLY: "Reading", WRITE_LOW: "Saving or changing a file", WRITE_HIGH: "Sending, deleting or running a command",
   DEPLOY: "Going live", SECURITY: "Changing security settings", FINANCIAL: "Moving money", NETWORK_EXTERNAL: "Reaching the network", DATA_EXPORT: "Taking data out",
   IDENTITY: "Changing who has access" };
+export const dayWords = (day: string): string => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" });
 const inside = (what: string): string => what[0]!.toLowerCase() + what.slice(1);
 const offered = (rules: RulesInForce): string[] => (rules.tools?.tools.allowedTools ?? []).map((tool) => tool.name);
 const ruleOf = (rules: RulesInForce, actionClass: ActionClass) => rules.governor().policy.actions.find((rule) => rule.actionClass === actionClass);
-const ruleChanges = (now: RulesInForce, then: RulesInForce, actionClass: ActionClass): boolean => canonicalize(ruleOf(now, actionClass) ?? null) !== canonicalize(ruleOf(then, actionClass) ?? null);
+/** Whether the rule itself changes. Its note has its own sentences. */
+const ruleChanges = (now: RulesInForce, then: RulesInForce, actionClass: ActionClass): boolean => {
+  const [was, next] = [now, then].map((rules) => { const { why: _why, reviewBy: _reviewBy, ...rule } = ruleOf(rules, actionClass) ?? {}; return canonicalize(rule); });
+  return was !== next;
+};
 
 const agentsOf = (workspace: string): string[] => [...new Set(["default", ...listAgents(workspace).map(({ id }) => id)])];
 
 /** The agents whose score lets them do something on their own under one set of rules, and which ask first under the other. */
 function aboutTheirScore(set: RulesSet, now: RulesInForce, then: RulesInForce, kinds: readonly ActionClass[]): string[] {
-  const free = set === "working" ? now : then, asking = set === "working" ? then : now;
+  const free = set === "previous" ? then : now, asking = set === "previous" ? now : then;
   if (kinds.length === 0 || free.firewall !== "open") return [];
   return agentsOf(now.workspace).flatMap((id) => {
     const inputs = readGovernorInputs(now.workspace, id), stricter = readAgentRules(now.workspace, id);
@@ -106,6 +116,22 @@ function aboutTheirScore(set: RulesSet, now: RulesInForce, then: RulesInForce, k
     return own === "" ? [] : [set === "previous" ? `${id} then does this on its own again, because of its score: ${own}.`
       : `${id} does this on its own today, because of its score: ${own}. From now on it asks first. Through ToolHub AMC then only simulates it, and for programs with AMC's hooks it refuses it.`];
   });
+}
+
+export const forReal = (rule: ActionPolicy["actions"][number] | undefined): boolean => rule?.executeOnApproval === true && rule.allowExecute && !rule.requireExecTicket;
+
+/** The rule counts for the whole kind, so an owner who thinks of web pages reads what else it opens. */
+function otherServices(now: RulesInForce, kind: ActionClass): string[] {
+  const votes = approvalRuleForAction(now.approvals!, kind).requiredApprovals;
+  if (votes === 0) return [];
+  const people = votes === 1 ? "One person still has" : `${votes === 2 ? "Two" : votes} people still have`;
+  return [`Tools of other services that reach the internet then run for real as well. ${people} to say yes to them.`];
+}
+
+function noteWords(kind: ActionClass, now: RulesInForce, then: RulesInForce): string[] {
+  const was = ruleOf(now, kind), next = ruleOf(then, kind), of = WHAT[kind];
+  return [...(was?.why === next?.why ? [] : [next?.why === undefined ? `${of}: the note that says why goes away.` : `${of}. Why: “${next.why}”`]),
+    ...(was?.reviewBy === next?.reviewBy ? [] : [next?.reviewBy === undefined ? `${of}: the day to look again goes away.` : `${of}. Look again on ${dayWords(next.reviewBy)}.`])];
 }
 
 /** What an untouched list gets beside more tools. */
@@ -141,6 +167,8 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
       ...(set === "working" ? stricterList(now.tools, then.tools, added) : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
+  if (typeof set === "object" && set.forReal && !forReal(ruleOf(now, set.kind))) words.push(...otherServices(now, set.kind));
+  words.push(...ACTION_CLASSES.flatMap((kind) => noteWords(kind, now, then)));
   if (set === "previous" && opened) words.push("Tools that only read go on working, and the list of tools stays. AMC cannot go back to a workspace where no tool works.");
   return { kinds, added, removed, words };
 }
@@ -191,6 +219,26 @@ interface Switch {
   readonly seen: Pick<RulesPreview, "kinds" | "added" | "removed" | "words">;
 }
 
+/** The signed rules with the choice for one kind. Every other rule stays as it is, and so do the parts of this one that no choice names. */
+function withWish(rules: RulesInForce, { kind, forReal: real, why, reviewBy }: KindWish): ActionPolicy {
+  if (real && organisationRefuses(rules, kind)) throw new RulesConflict("NO_SWITCH_HERE", ORGANISATION_REFUSES);
+  const { policy } = rules.governor(), was = ruleOf(rules, kind);
+  if (was === undefined || was.sensitive) throw new RulesConflict("NO_SWITCH_HERE", "Change this in the signed file. AMC has no button for it.");
+  const chosen = real ? withWorkingYes(policy, [kind]) : policy;
+  return { ...chosen, actions: chosen.actions.map((rule) => {
+    if (rule.actionClass !== kind) return rule;
+    const { why: _why, reviewBy: _reviewBy, executeOnApproval, ...rest } = rule;
+    // Closed again as AMC starts it. Without the yes, `allowExecute` alone would let a good score run it.
+    const base = !real && forReal(was) ? { ...rest, allowExecute: false, requireExecTicket: true } : { ...rest, ...(executeOnApproval === undefined ? {} : { executeOnApproval }) };
+    return { ...base, ...(why === undefined ? {} : { why }), ...(reviewBy === undefined ? {} : { reviewBy }) };
+  }) };
+}
+
+function wishBytes(rules: RulesInForce, wish: KindWish, bytes: Buffer): Buffer {
+  const policy = withWish(rules, wish);
+  return canonicalize(policy) === canonicalize(rules.governor().policy) ? bytes : Buffer.from(YAML.stringify(policy));
+}
+
 /** What the switch would write. */
 function plan(workspace: string, set: RulesSet): Switch {
   const { held, bytes, now, sound, unsigned, last, known } = onDisk(workspace);
@@ -199,17 +247,20 @@ function plan(workspace: string, set: RulesSet): Switch {
   if (set === "working" && missing === null && unsigned.size === 0) throw new RulesConflict("NOTHING_TO_CHANGE", "There is nothing to switch on.");
   if (set === "previous" && last === null) throw noEarlierRules();
   if (set === "previous" && known === null) throw new RulesConflict("NO_WAY_BACK", "The rules were changed again after the switch, so AMC does not put the old ones back.");
-  const next = set === "working"
+  const next = typeof set === "object" ? { [TOOLS]: bytes[TOOLS], [POLICY]: wishBytes(sound, set, bytes[POLICY]) } : set === "working"
     ? { [TOOLS]: missing === null || missing.tools === sound.tools ? bytes[TOOLS] : Buffer.from(`${/^(?:#.*\n)*/.exec(bytes[TOOLS].toString("utf8"))![0]}${YAML.stringify(missing.tools)}`),
       [POLICY]: missing === null || missing.kinds.length === 0 ? bytes[POLICY] : Buffer.from(YAML.stringify(missing.policy)) }
     // With that firewall in place, the earlier list of tools would offer more than it ever did.
     : { [TOOLS]: opened ? bytes[TOOLS] : keptCopy(workspace, known!.files[TOOLS].previous), [POLICY]: keptCopy(workspace, known!.files[POLICY].previous) };
   const writes = new Set(FILES.filter((file) => unsigned.has(file) || !next[file].equals(bytes[file])));
   if (set === "previous" && writes.size === 0) throw noEarlierRules();
+  if (writes.size === 0) throw new RulesConflict("NOTHING_TO_CHANGE", "This is how it is already.");
   const makeFirewall = missing?.firewall === true;
   const seen = describe(set, unsigned.size > 0 ? now : sound, { ...under(now, next), firewall: makeFirewall ? "open" : now.firewall }, opened);
-  // A switch that goes on after one that stopped half-way still remembers the rules from before the first of them.
-  const version = (file: RulesFile) => set === "previous" ? known!.files[file] : { previous: known?.files[file].previous ?? sha256Hex(bytes[file]), working: sha256Hex(next[file]) };
+  // A switch that goes on after one that stopped half-way still remembers the rules from before the first of them. A choice
+  // for one kind goes back to the rules just before it, and not to those before an earlier switch.
+  const before = typeof set === "object" && unsigned.size === 0 ? null : known;
+  const version = (file: RulesFile) => set === "previous" ? known!.files[file] : { previous: before?.files[file].previous ?? sha256Hex(bytes[file]), working: sha256Hex(next[file]) };
   return { held, bytes, next, writes, makeFirewall, seen, versions: { files: { [TOOLS]: version(TOOLS), [POLICY]: version(POLICY) }, firewallMade: makeFirewall || opened },
     digest: sha256Hex(canonicalize({ set, makeFirewall, seen, files: FILES.map((file) => [file, writes.has(file), sha256Hex(bytes[file]), sha256Hex(next[file])]) })) };
 }

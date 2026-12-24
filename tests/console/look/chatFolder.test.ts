@@ -34,6 +34,9 @@ test("simple settings name agents only when there is a choice and explain the ac
   expect(sheet).not.toMatch(/Maximum steps|per answer/); // the box about the AI holds them
   expect(String(folderOptions({ ...view, task: { maxSteps: 64, toolsDigest: undefined } }))).toContain("Up to 64 steps per answer.");
   expect(sheet).toMatch(/class="pro"[\s\S]+Check the work with/);
+  expect(sheet).not.toContain("helpers");
+  expect(String(folderOptions({ ...view, task: null, tune: { "chat.helpers": true } }))).toContain("Send out helpers that read");
+  expect(String(folderOptions({ ...view, task: { settings: { "chat.helpers": true } } }))).toContain("Send out helpers that read");
   const preview = String(fileReview({ ...view, typed: "Hi", files: [{ name: "a.txt", text: "Notes", bytes: 5 }] }));
   expect(preview).toContain('id="nativeTaskSubmittedText"');
   expect(preview).toMatch(/class="pro" id="nativeTaskDraftBytes"/);

@@ -43,6 +43,9 @@ const TITLES: Readonly<Record<string, string>> = {
 };
 /** How a check of the records begins its finding about a key that is not the expected one (ledgerVerification.ts). */
 const OTHER_KEY = "trust root: ";
+/** What a set of causes is about: whose incidents they are, how their causes begin, and the words for people. */
+export interface CauseSet { readonly agent: string; readonly prefix: string; readonly titles: Readonly<Record<string, string>>; readonly next: string; readonly over: string }
+const RECORD_CHECKS: CauseSet = { agent: AGENT, prefix: CHECK_CAUSE, titles: TITLES, next: "Run amc verify all to see what is wrong.", over: "The check passed again." };
 const CLOSED: ReadonlySet<IncidentState> = new Set(["RESOLVED", "POSTMORTEM"]);
 
 /** False when nobody compared where the records end: then a pass says nothing about records that were cut off. */
@@ -79,19 +82,19 @@ export function checkResults(verified: VerifyAllReport | VerifyResult): CheckRes
 }
 
 /** Every check that failed and has not passed since. A store that cannot be read throws. */
-export function openChecks(workspace: string): OpenCheck[] {
-  return active(workspace).map(({ state: _state, ...entry }) => entry);
+export function openChecks(workspace: string, about: CauseSet = RECORD_CHECKS): OpenCheck[] {
+  return active(workspace, about).map(({ state: _state, ...entry }) => entry);
 }
 
-function active(workspace: string): (OpenCheck & { state: IncidentState })[] {
+function active(workspace: string, { agent, prefix }: CauseSet): (OpenCheck & { state: IncidentState })[] {
   if (!existsSync(storePath(workspace))) return [];
   const ledger = openLedger(workspace, { readonly: true });
   try {
     if (!hasTable(ledger.db, "incidents")) return [];
     const store = createIncidentStore(ledger.db), keys = getPurposeKeyHistory(workspace, "ledger-row");
-    const signed = store.getIncidentsByAgent(AGENT).filter((row) => row.triggerId.startsWith(CHECK_CAUSE) && incidentIsAuthentic(workspace, row, keys));
+    const signed = store.getIncidentsByAgent(agent).filter((row) => row.triggerId.startsWith(prefix) && incidentIsAuthentic(workspace, row, keys));
     const states = store.getLatestIncidentStates(signed.map((row) => row.incidentId));
-    return signed.map((row) => ({ incidentId: row.incidentId, check: row.triggerId.slice(CHECK_CAUSE.length), sentence: row.description, since: row.createdTs,
+    return signed.map((row) => ({ incidentId: row.incidentId, check: row.triggerId.slice(prefix.length), sentence: row.description, since: row.createdTs,
       state: states.get(row.incidentId) ?? row.state })).filter((entry) => !CLOSED.has(entry.state));
   } finally { ledger.close(); }
 }
@@ -105,44 +108,43 @@ function changes(rows: readonly CheckResult[], open: ReturnType<typeof active>) 
 }
 
 /** Brings the list of problems up to date with one check. Never throws and never asks for a passphrase. */
-export function noteChecks(workspace: string, rows: readonly CheckResult[]): NotedChecks {
+export function noteChecks(workspace: string, rows: readonly CheckResult[], about: CauseSet = RECORD_CHECKS): NotedChecks {
   const refused = (why: string): NotedChecks => ({ opened: [], closed: [], notWritten: `AMC could not update the list of problems, because ${why}.` });
   try {
-    const { failed, over } = changes(rows, active(workspace));
+    const { failed, over } = changes(rows, active(workspace, about));
     if (failed.length + over.length === 0) return { opened: [], closed: [], notWritten: null };
     if (!existsSync(storePath(workspace))) return refused("the store of the records is missing");
     if (process.env.AMC_NO_SIGN === "1") return refused("AMC runs without signing here");
     const key = getSigningKey(workspace, "ledger-row");
     // No database transaction around it: inside one, a connected channel hears nothing (connectorPublication.ts).
     return withControlFileLock({ root: join(workspace, ".amc"), name: "check-incidents", operation: () => {
-      const now = changes(rows, active(workspace));
-      return { opened: now.failed.flatMap((row) => open(workspace, row)), closed: close(workspace, now.over, key), notWritten: null };
+      const now = changes(rows, active(workspace, about));
+      return { opened: now.failed.flatMap((row) => open(workspace, row, about)), closed: close(workspace, now.over, key, about), notWritten: null };
     } });
   } catch {
     return refused(vaultStatus(workspace).unlocked ? "it could not read or write the store of the records" : "the vault is locked");
   }
 }
 
-const titleOf = (check: string): string => TITLES[check] ?? `A check failed: ${check.replaceAll("-", " ")}.`;
-const NEXT = "Run amc verify all to see what is wrong.";
+const titleOf = (check: string, titles: CauseSet["titles"]): string => titles[check] ?? `A check failed: ${check.replaceAll("-", " ")}.`;
 
-function open(workspace: string, { check, detail }: CheckResult): string[] {
-  const title = titleOf(check), finding = oneLineText(detail, 512).replace(/[.\s]+$/, "");
-  const ids = recordActionIncidents(workspace, [AGENT], { title, description: `${title}${finding ? ` ${finding}.` : ""} ${NEXT}`, triggerId: `${CHECK_CAUSE}${check}` });
-  for (const id of ids) tellWebhooks(workspace, AGENT, "INCIDENT_CREATED", `${title} ${NEXT}`, id);
+function open(workspace: string, { check, detail }: CheckResult, { agent, prefix, titles, next }: CauseSet): string[] {
+  const title = titleOf(check, titles), finding = oneLineText(detail, 512).replace(/[.\s]+$/, "");
+  const ids = recordActionIncidents(workspace, [agent], { title, description: `${title}${finding ? ` ${finding}.` : ""} ${next}`, triggerId: `${prefix}${check}` });
+  for (const id of ids) tellWebhooks(workspace, agent, "INCIDENT_CREATED", `${title} ${next}`, id);
   return ids;
 }
 
-function close(workspace: string, over: ReturnType<typeof active>, key: string): string[] {
+function close(workspace: string, over: ReturnType<typeof active>, key: string, about: CauseSet): string[] {
   if (over.length === 0) return [];
   const ledger = openLedger(workspace);
   try {
     const store = createIncidentStore(ledger.db);
     return over.map(({ incidentId, check, state }) => {
       const end: IncidentTransition = { transitionId: `itr_${randomUUID().replaceAll("-", "")}`, incidentId, fromState: state, toState: "RESOLVED",
-        reason: "The check passed again.", ts: Date.now(), signature: "" };
+        reason: about.over, ts: Date.now(), signature: "" };
       store.insertIncidentTransition({ ...end, signature: signHexDigest(incidentTransitionDigest(end), key) });
-      tellWebhooks(workspace, AGENT, "INCIDENT_CLOSED", `${titleOf(check)} ${end.reason}`, incidentId);
+      tellWebhooks(workspace, about.agent, "INCIDENT_CLOSED", `${titleOf(check, about.titles)} ${end.reason}`, incidentId);
       return incidentId;
     });
   } finally { ledger.close(); }

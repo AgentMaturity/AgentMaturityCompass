@@ -51,6 +51,8 @@
 .d-more summary, #app summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
 #app pre, .approval-folder, .d-text, #app blockquote { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; tab-size: 4; }
 #app pre { font-size: 15px; line-height: 1.6; }
+/* What a call does, in words. */
+.d-plain { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .d-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); align-items: end; gap: 16px; padding-block: 20px; }
 .d-facts { margin: 0; }
 .d-facts > div { display: grid; grid-template-columns: minmax(88px,32%) minmax(0,1fr); gap: 12px; border-top: 1px solid var(--line-2); padding-block: 10px; }
@@ -89,3 +91,13 @@
 #app .d-fields[data-act="agent"] .btn { white-space: nowrap; }
 #app .d-grid .cmd { grid-template-columns: minmax(0, 1fr) 44px; }
 #app .d-grid .cmd .tiny { grid-row: 2; }
+.d-one { align-items: start; }
+.d-one .d-qt > a.btn { justify-self: start; }
+.d-tick::before { content: ""; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 5px; }
+.d-tick[aria-checked="true"]::before { display: none; }
+.c-small, .c-allowed li { display: grid; gap: 12px; justify-items: start; }
+.c-allowed li { margin-top: 16px; }
+.c-allowed ul, .d-ideas ul { list-style: none; padding: 0; }
+.d-ideas { display: grid; gap: 14px; }
+.d-ideas :is(p, ul) { margin: 0; }
+.d-ideas ul { display: grid; gap: 12px; }

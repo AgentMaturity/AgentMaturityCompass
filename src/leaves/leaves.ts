@@ -3,6 +3,7 @@
  * its own signed file or its own environment and says so when it cannot. A line never carries a key, a header or a whole
  * address. An area of AMC that opens a new way out adds a line to WAYS.
  */
+import { loadVerifiedHosts } from "../acp/client/hostsConfig.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { ownerKey } from "../identity/chatgpt/keptSignIn.js";
@@ -86,6 +87,13 @@ function servers({ workspace }: Asked): Answer {
   return open(`${several(far.length, "tool server")} on another computer ${far.length === 1 ? "is" : "are"} saved. A server gets what an agent asks it.${here}`, far);
 }
 
+/** Programs that an owner signed for the AI of a chat (docs/HELPERS.md). The switch for only the AIs does not stop them, and the docs say so. */
+function programs({ workspace }: Asked): Answer {
+  const hosts = loadVerifiedHosts(workspace), names = hosts.ok ? hosts.config.hosts.delegates.map(({ id }) => id) : [];
+  return names.length === 0 ? closed("No other AI program is set up here to take a task from an AI.")
+    : open(`${several(names.length, "program")} on this computer can take a task, each time with a yes of a person. AMC does not see what ${names.length === 1 ? "it sends" : "they send"} on.`, names);
+}
+
 function messages({ workspace }: Asked): Answer {
   if (!pathExists(integrationsConfigPath(workspace)) && !pathExists(integrationsConfigSigPath(workspace))) return closed("AMC sends no messages to other programs.");
   const channels = loadVerifiedIntegrationsConfig(workspace).integrations.channels.filter(channel => channel.enabled);
@@ -134,6 +142,7 @@ const WAYS: readonly (Pick<WayOut, "id" | "title" | "page"> & { readonly read: (
   { id: "ais", title: "The AIs you use", page: "integrations?view=ais", read: ais },
   { id: "sites", title: "Sites that agents may reach", page: "ai-rules", read: sites },
   { id: "servers", title: "Tool servers", page: "integrations", read: servers },
+  { id: "programs", title: "Other AI programs", page: "settings#helpers", read: programs },
   { id: "messages", title: "Messages", page: "integrations?view=messages", read: messages },
   { id: "traces", title: "Traces for your own monitoring", read: traces },
   { id: "database", title: "A database for the records", read: database },

@@ -1,3 +1,4 @@
+import { WHAT } from "../governor/workingRules.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 import chalk from "chalk";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
@@ -95,7 +96,12 @@ async function recordReviewerDecision(approvalId: string, opts: ApprovalReviewer
 }
 
 export function registerApprovalCliCommands(program: Command): void {
-  const approvals = program.command("approvals").description("Read requests and decide what an agent may do.");
+  const approvals = program.command("approvals").description("Answer what an agent asks, one question after the other.")
+    .option("--watch", "stay open and show the next question when it comes").allowExcessArguments()
+    .action(async (opts: { watch?: boolean }, command: Command) => {
+      if (command.args.length > 0) command.error(`error: unknown command '${escapeTerminalControls(command.args[0]!)}'. See: amc approvals --help`);
+      await (await import("./answerCommand.js")).answerHere(process.cwd(), opts.watch === true);
+    });
 
   // The ASKING side of the same group. Registered here rather than from cli.ts
   // because src/cli.ts sits at its line-ratchet baseline, and because a question
@@ -103,6 +109,11 @@ export function registerApprovalCliCommands(program: Command): void {
   registerApprovalAskCommand(approvals);
   registerNativeApprovalLoginCommands(approvals);
   registerEsignCommands(program); // HP-40: `amc esign`, a sibling group registered here so src/cli.ts gains no line
+
+  const allowed = approvals.command("allowed").description("See what runs without a question in this folder, and end it.")
+    .action(async () => { await (await import("./allowedCommand.js")).showAllowed(process.cwd()); });
+  allowed.command("end").description("Ask again before one line of that list.").argument("<number>", "the number in front of the line")
+    .action(async (number: string) => { await (await import("./allowedCommand.js")).showAllowed(process.cwd(), number); });
 
   approvals
     .command("list").description("See requests for one agent.")
@@ -146,7 +157,9 @@ export function registerApprovalCliCommands(program: Command): void {
         })
       });
       if (opts.json) {
-        console.log(JSON.stringify(result, null, 2));
+        // For editors that draw their own list: the kind of each step in words. Nobody signed in, so what a step does stays out.
+        const kinds = Object.fromEntries(result.requests.map((row) => [row.approvalRequestId, WHAT[row.actionClass]]));
+        console.log(JSON.stringify(result.requests.length === 0 ? result : { ...result, kinds }, null, 2));
         if (!result.integrity.valid) {
           process.exitCode = 2;
         }

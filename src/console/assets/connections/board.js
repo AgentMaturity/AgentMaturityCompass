@@ -15,7 +15,7 @@ import { skillBox, twoBoxes } from "./art.js";
 
 const groups = [
   ["AIs that AMC asks", "key", "An AI", "./connect?what=ai"],
-  ["Helpers that work by themselves", "terminal", "An agent I already have", "./connect?what=agent"],
+  ["Programs that work by themselves", "terminal", "An agent I already have", "./connect?what=agent"],
   ["What agents may use", "folder", "A tool for agents", "./connect?what=tool"],
   ["How AMC tells people", "bell", "Messages to people", "./integrations?view=messages"]
 ];

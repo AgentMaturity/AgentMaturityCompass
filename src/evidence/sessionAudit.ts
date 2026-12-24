@@ -14,18 +14,22 @@ import type { ToolHubService } from "../toolhub/toolhubServer.js";
 import { AI_REVIEW_TOOL, aiReviewFor } from "../residency/aiReview.js";
 import { studioRule } from "../approvals/approvalEligibility.js";
 import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
+import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArguments.js";
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
+import { plainWords } from "../approvals/plain/commandWords.js";
+import { chatYesRefusal, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { listApprovalDecisions, type ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { countedApprovalDecisions, listApprovalDecisions, loadApprovalRequestRecord, type ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { approvalRuleForAction, loadApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { projectHookRuns, type HookRunView } from "../extensions/nativeCommandHookEvidence.js";
 import { buildSessionExport } from "../observability/sessionExport.js";
 import { renderSessionExportHtml } from "../observability/sessionExportHtml.js";
+import { readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory, loadCompleteSessionEventHistory, loadListableSessionHistory, SessionHistoryRefused, type SessionHistoryRefusal } from "../session/sessionEventHistory.js";
 import { summarizeNativeSessions } from "../session/latestSession.js";
@@ -37,6 +41,7 @@ import { backgroundCall, startOfBackground } from "../jobs/backgroundCommand.js"
 import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
 import { coerceToolArguments } from "../tools/toolArguments.js";
 import { sha256Hex } from "../utils/hash.js";
+import { clock } from "../utils/time.js";
 import { canonicalize } from "../utils/json.js";
 
 /** A native session id as AMC mints them; anything else is refused before it reaches a file name or a store. */
@@ -94,7 +99,10 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
 function approverOf(workspace: string, agentId: string | null, approvalRequestId: string | null): string | null {
   if (approvalRequestId === null) return null;
   try {
-    const names = listApprovalDecisions({ workspace, agentId: agentId ?? undefined, approvalRequestId }).filter((d) => d.decision !== "DENY").map((d) => d.username);
+    // An answer that stands on a yes for the whole chat names that yes: nobody answered at this moment.
+    const names = listApprovalDecisions({ workspace, agentId: agentId ?? undefined, approvalRequestId, includeUncounted: true })
+      .flatMap((d) => d.decision === "DENY" ? [] : d.standing !== undefined ? [`the yes of ${d.username} from ${clock(d.standing.since)}`]
+        : countedApprovalDecisions([d]).map((row) => row.username));
     return names.length === 0 ? null : [...new Set(names)].join(", ");
   } catch {
     return null;
@@ -304,26 +312,110 @@ function coercedCall(workspace: string, call: { toolName: string; rawArguments: 
   return { toolName: call.toolName, rawArguments: JSON.stringify(again.arguments), adjusted: again.coercions };
 }
 
+/** The chat, the call and the signed word of the chat whether one yes may cover it for longer; null when AMC cannot read them. */
+export function askedStep(workspace: string, request: ApprovalRequestRecord): AskedStep | null {
+  try {
+    const events = loadCompleteSessionEventHistory({ workspace }).events, asked = askedRow(events, request);
+    const call = asked === undefined ? null : recordedCall(workspace, request, events);
+    if (asked === undefined || call === null || "unavailable" in call) return null;
+    return { sessionId: asked.session_id, call: { toolName: call.toolName, rawArguments: call.rawArguments }, mayStand: meta(asked).mayStand === true };
+  } catch { return null; }
+}
+
+const askedRow = (events: readonly EvidenceEvent[], request: ApprovalRequestRecord): EvidenceEvent | undefined =>
+  events.find((row) => row.event_type === "approval/request" && meta(row).approvalId === request.intentId);
+
+/** A person said no to this same step earlier in this chat: who, and when. Read from the signed answers; null when nobody did. */
+export function earlierNo(workspace: string, request: ApprovalRequestRecord): { readonly by: string; readonly at: number } | null {
+  const same = (call: { toolName: string; rawArguments: string }): string => {
+    const command = shellStep(call);
+    return canonicalize([call.toolName, command ?? JSON.parse(call.rawArguments === "" ? "{}" : call.rawArguments)]);
+  };
+  try {
+    const events = loadCompleteSessionEventHistory({ workspace }).events, asked = askedRow(events, request);
+    const call = asked === undefined ? null : recordedCall(workspace, request, events);
+    if (asked === undefined || call === null || "unavailable" in call) return null;
+    const answers = events.slice(0, events.indexOf(asked)).filter((row) => row.session_id === asked.session_id && row.event_type === "approval/answer").reverse();
+    for (const row of answers) {
+      const { answer, approvalRequestId } = readApprovalAnswerMeta(row.meta_json) ?? {};
+      if (answer !== "deny" || !approvalRequestId) continue;
+      const which = { workspace, agentId: request.agentId, approvalRequestId };
+      const before = recordedCall(workspace, loadApprovalRequestRecord({ ...which, requireValidSignature: true }), events);
+      if (before === null || "unavailable" in before || same(before) !== same(call)) continue;
+      const no = listApprovalDecisions(which).find((entry) => entry.decision === "DENY");
+      if (no !== undefined) return { by: no.username, at: no.decisionTs };
+    }
+    return null;
+  } catch { return null; }
+}
+
 /** The approval's own session row, then the tool call it asked about; null when no session recorded it. */
-function recordedCall(workspace: string, request: ApprovalRequestRecord): null | { toolName: string; rawArguments: string; adjusted?: Coercions; backgroundMs?: number } | { unavailable: string } {
-  const events = loadCompleteSessionEventHistory({ workspace }).events;
-  const asked = events.find((row) => row.event_type === "approval/request" && meta(row).approvalId === request.intentId);
-  const callId = asked === undefined ? null : text(meta(asked).toolCallId);
-  const calledAs = (id: string | null) => id === null ? undefined
-    : events.find((row) => row.session_id === asked!.session_id && row.event_type === "tool/call" && meta(row).toolCallId === id);
-  // The AI asked for a start in the background, and AMC made the command out of it.
-  const start = callId === null || request.toolName !== "bash" ? undefined : calledAs(startOfBackground(callId)), call = calledAs(callId) ?? start;
-  if (call === undefined) return null;
+function recordedCall(workspace: string, request: ApprovalRequestRecord, events = loadCompleteSessionEventHistory({ workspace }).events):
+  null | RecordedCall | { unavailable: string } {
+  const asked = askedRow(events, request);
+  if (asked === undefined) return null;
+  const calledAs = (id: string): EvidenceEvent | undefined =>
+    events.find((row) => row.session_id === asked.session_id && row.event_type === "tool/call" && meta(row).toolCallId === id);
+  const call = callNumbers(request, asked).map(calledAs).find((row) => row !== undefined);
+  if (call !== undefined) return readCall(workspace, request, asked, call);
+  const callId = meta(asked).toolCallId, started = events.find((row) => row.session_id === asked.session_id && startsCheck(row) && meta(row).callId === callId);
+  return started === undefined ? null : checkOfFolder(workspace, started);
+}
+
+const startsCheck = (row: EvidenceEvent): boolean => row.event_type === "audit" && row.meta_json.includes('"check-start"') && meta(row).phase === "check-start";
+
+/** A check of this folder that AMC starts itself after changes. No AI called it, so its command comes from the signed list, and only while it is the recorded one. */
+function checkOfFolder(workspace: string, started: EvidenceEvent): RecordedCall | null {
+  const { checkId, argumentsSha256 } = meta(started);
+  const check = loadVerifiedToolsConfigSnapshot(workspace).config?.tools.afterEdits?.checks.find(({ id }) => id === checkId);
+  const rawArguments = check && JSON.stringify({ command: check.command, timeoutMs: check.timeoutMs ?? 120_000 });
+  return rawArguments && sha256Hex(rawArguments) === argumentsSha256 ? { toolName: "bash", rawArguments } : null;
+}
+
+type RecordedCall = { toolName: string; rawArguments: string; adjusted?: Coercions; backgroundMs?: number };
+
+/** The numbers under which a chat may have recorded the asked call. The AI asked for a start in the background, and AMC made the command out of it. */
+function callNumbers(request: ApprovalRequestRecord, asked: EvidenceEvent): string[] {
+  const callId = text(meta(asked).toolCallId), start = callId === null || request.toolName !== "bash" ? null : startOfBackground(callId);
+  return [callId, start].filter((id) => id !== null);
+}
+
+/** The step behind one question as its chat recorded it. `call` is null when its words are gone or locked. */
+export interface AskedCall { readonly sessionId: string; readonly call: { toolName: string; rawArguments: string } | null; readonly outcome: string | null; readonly endedTs: number | null }
+
+/** The calls behind many questions, from one reading of the chats. */
+export function askedCalls(workspace: string): (request: ApprovalRequestRecord) => AskedCall | null {
+  const asked = new Map<string, EvidenceEvent>(), steps = new Map<string, EvidenceEvent>(), checks = new Map<string, EvidenceEvent>();
+  const key = (type: string, sessionId: string, callId: unknown): string => JSON.stringify([type, sessionId, callId]);
+  for (const row of loadCompleteSessionEventHistory({ workspace }).events) {
+    if (startsCheck(row)) checks.set(key("check", row.session_id, meta(row).callId), row);
+    const type = row.event_type, facts = type === "approval/request" || type === "tool/call" || type === "tool/result" ? meta(row) : null;
+    if (facts === null) continue;
+    const [map, at] = type === "approval/request" ? [asked, String(facts.approvalId)] as const : [steps, key(type, row.session_id, facts.toolCallId)] as const;
+    if (!map.has(at)) map.set(at, row);
+  }
+  return (request) => {
+    const row = asked.get(request.intentId);
+    if (row === undefined) return null;
+    const found = (type: string): EvidenceEvent | undefined => callNumbers(request, row).map((id) => steps.get(key(type, row.session_id, id))).find((one) => one !== undefined);
+    const step = found("tool/call"), end = found("tool/result");
+    const check = checks.get(key("check", row.session_id, meta(row).toolCallId));
+    const call = step !== undefined ? readCall(workspace, request, row, step) : check === undefined ? null : checkOfFolder(workspace, check);
+    return { sessionId: row.session_id, call: call === null || "unavailable" in call ? null : call, outcome: end === undefined ? null : text(meta(end).outcome), endedTs: end?.ts ?? null };
+  };
+}
+
+function readCall(workspace: string, request: ApprovalRequestRecord, asked: EvidenceEvent, call: EvidenceEvent): RecordedCall | null | { unavailable: string } {
   const payload = readEventPayload(workspace, call);
   if (payload.status !== "ok") return { unavailable: "the recorded arguments cannot be read here (the vault may be locked)" };
   if (sha256Hex(payload.bytes) !== call.payload_sha256) return { unavailable: "the recorded arguments failed their digest check, so they are not shown" };
-  if (call === start) {
+  if (meta(call).toolCallId !== meta(asked).toolCallId) {
     if (text(meta(call).toolName) !== "job_start") return null;
     const command = backgroundCall(JSON.parse(payload.bytes.toString("utf8")));
     return { toolName: "bash", rawArguments: JSON.stringify(command.arguments), backgroundMs: command.timeoutMs };
   }
   return coercedCall(workspace, { toolName: text(meta(call).toolName) ?? request.toolName, rawArguments: payload.bytes.toString("utf8") },
-    meta(asked!).argumentCoercions);
+    meta(asked).argumentCoercions);
 }
 
 /**
@@ -373,7 +465,7 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     if (kinds.length > 0) return { withheld: kinds, digest, approveHere: false };
     const preview = describeReportedCall(workspace, call);
     const paper = callPaper(call.toolName, call.rawArguments, preview);
-    const shown = shareable(workspace, preview, paper);
+    const shown = shareable(workspace, preview, paper, plainWords(workspace, call));
     // Everything the card would carry is scanned too (M1): a secret the arguments hid in a key or a derived line withholds.
     const derived = secretKinds(JSON.stringify(shown), "");
     if (derived.length > 0) return { withheld: derived, digest, approveHere: false };
@@ -385,7 +477,9 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
   }
 }
 
-type ShownCall = { readonly aiReview?: string; readonly paper?: ReturnType<typeof callPaper>; readonly title: string; readonly lines: readonly string[]; readonly complete: boolean; readonly folder: string;
+type ShownCall = { readonly aiReview?: string; readonly paper?: ReturnType<typeof callPaper>;
+  /** What the call does, in sentences for a person. They stand beside the call and never replace it. */
+  readonly plain?: readonly string[]; readonly title: string; readonly lines: readonly string[]; readonly complete: boolean; readonly folder: string;
   /** The digest of the exact arguments the signed request binds: what the approval covers, not this rendering. */
   readonly digest?: string;
   /** Whether a console card may offer Approve: only for a call shown whole and with nothing secret-shaped in it. */
@@ -397,13 +491,13 @@ type ShownCall = { readonly aiReview?: string; readonly paper?: ReturnType<typeo
  * The call as it may leave this machine's process for a browser: host paths (the workspace, the home folder) written
  * relative. Nothing is hidden: a call with anything secret-shaped in it is withheld whole instead (`secretKinds`).
  */
-function shareable(workspace: string, call: { title: string; lines: readonly string[]; complete: boolean }, paper?: ReturnType<typeof callPaper>): ShownCall {
+function shareable(workspace: string, call: { title: string; lines: readonly string[]; complete: boolean }, paper?: ReturnType<typeof callPaper>, plain: readonly string[] = []): ShownCall {
   let real = workspace;
   try { real = realpathSync(workspace); } catch { /* the given path is all there is */ }
   const hosts: Array<[string, string]> = [[real, "."], [workspace, "."], [homedir(), "~"]];
   const clean = (text: string): string => hosts.reduce((out, [host, shown]) => (host.length > 1 ? out.split(host).join(shown) : out), text);
   const safe = paper && clean(JSON.stringify(paper)) === JSON.stringify(paper);
-  return { ...(safe ? { paper } : {}), title: clean(call.title), lines: call.lines.map(clean), complete: call.complete, folder: "." };
+  return { ...(safe ? { paper } : {}), ...(plain.length > 0 ? { plain: plain.map(clean) } : {}), title: clean(call.title), lines: call.lines.map(clean), complete: call.complete, folder: "." };
 }
 
 type CommandSource = Pick<ToolHubService, "pendingCommand">;
@@ -474,7 +568,9 @@ const DECIDING_ROLES = ["APPROVER", "OWNER", "AUDITOR"];
  */
 export function approvalCallField(workspace: string, request: ApprovalRequestRecord, status: string,
   viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string>; readonly username?: string | null; readonly sessionAuthSource?: string },
-  source?: CommandSource): { readonly call?: ReturnType<typeof approvalCallFor> } {
+  source?: CommandSource): { readonly call?: ReturnType<typeof approvalCallFor>; /** One yes may cover this step for the whole chat. */ readonly chatYes?: true;
+    /** One yes may cover every small change of this chat: now, or once this owner allows it for the folder. */ readonly smallChanges?: "yes" | "owner";
+    /** Somebody said no to this same step earlier in this chat. */ readonly earlierNo?: { readonly by: string; readonly at: number } } {
   const roles = [...viewer.roles];
   // A pending ToolHub command comes from memory. Only a local user who can
   // sign this request may open it. The list and admin views never carry it.
@@ -503,7 +599,14 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
   catch { allowed = []; }
   const decides = viewer.isAdmin || roles.some((role) => allowed.includes(role));
   const raised = viewer.userId !== null && request.initiator !== undefined && (request.initiator === viewer.userId || request.initiator.endsWith(`:${viewer.userId}`));
-  return decides || raised ? { call: approvalCallFor(workspace, request, status) } : {};
+  if (!decides && !raised) return {};
+  const call = approvalCallFor(workspace, request, status);
+  const no = status === "PENDING" ? earlierNo(workspace, request) : null, told = no === null ? {} : { earlierNo: no };
+  const step = call.approveHere !== true || viewer.isAdmin || !decides || status !== "PENDING" ? null : askedStep(workspace, request);
+  if (step === null) return { call, ...told };
+  if (request.toolName === "bash") return { call, ...told, ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const } : {}) };
+  if (smallChangesRefusal(workspace, request, step, false, roles.includes("OWNER")) !== null) return { call, ...told };
+  return { call, ...told, smallChanges: smallChangesRefusal(workspace, request, step, false) === null ? "yes" : "owner" };
 }
 
 /**

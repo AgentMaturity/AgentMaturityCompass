@@ -53,6 +53,8 @@ const PASS = [
   ["POST", /^\/api\/v1\/program-chats\/[\w-]+\/(?:turn|stop)$/, only(...MESSAGE)],
   // Stopping one agent or all of them. The end of a stop has another address and does not pass.
   ["POST", /^\/api\/v1\/(?:fleet\/freeze|runtime\/kill-switch)$/],
+  // The end of a yes for a whole chat: after it AMC asks again.
+  ["POST", /^\/api\/v1\/approvals\/standing\/[\w-]+\/end$/, only()],
   // Reading which AIs are connected. The same address also takes keys, so only this word passes.
   ["POST", /^\/api\/v1\/a4\/connections\/(?:keys|chatgpt)$/, (body) => body?.action === "status" && only("action")(body)],
   // The settings of the person. Those of the workspace have another address.

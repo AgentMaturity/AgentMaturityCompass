@@ -1,4 +1,6 @@
 import { bug, changelog, doctor } from "./aboutAmc.js";
+import { again } from "./again.js";
+import { allowed } from "./allowed.js";
 import { bookmark, bookmarks } from "./bookmarks.js";
 import { btw } from "./btw.js";
 import { checks } from "./checks.js";
@@ -16,6 +18,7 @@ import { exit } from "./exit.js";
 import { exportPage } from "./export.js";
 import { extensions, load, unload } from "./extensions.js";
 import { fork } from "./fork.js";
+import { goal } from "./goal.js";
 import { help } from "./help.js";
 import { hooks } from "./hooks.js";
 import { inspect, verify } from "./inspect.js";
@@ -37,5 +40,5 @@ import { steer } from "./steer.js";
 import { withdraw } from "./withdraw.js";
 
 /** The commands of the terminal chat, in the order of /help. */
-export const CHAT_COMMANDS: readonly ChatCommand[] = [help, keys, status, model, effort, mode, plan, steer, queue, edit, btw, clear, show, copy, exportPage, receipt, inspect, verify, context, compact, fork, resume, mcp,
-  extensions, load, unload, skills, hooks, cost, diff, rewind, checks, commit, pr, rules, withdraw, bookmark, bookmarks, doctor, bug, changelog, exit];
+export const CHAT_COMMANDS: readonly ChatCommand[] = [help, keys, status, model, effort, mode, plan, goal, steer, queue, edit, btw, clear, show, copy, exportPage, receipt, inspect, verify, context, compact, fork, resume, mcp,
+  extensions, load, unload, skills, hooks, cost, diff, rewind, checks, commit, pr, rules, allowed, again, withdraw, bookmark, bookmarks, doctor, bug, changelog, exit];

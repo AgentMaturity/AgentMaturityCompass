@@ -703,6 +703,50 @@ Everybody who can read the commit sees the number, but not the chat.
 - Without your choice: off
 - Counts: at once
 
+## Helpers and schedules
+
+More AIs for one task, and work at set times.
+
+### May use helpers
+
+The AI may send out other AIs that read and search in your folder, several at once.
+
+Each one asks the AI by itself, and that costs extra.
+
+- Name: `chat.helpers`
+- Can be: on or off
+- Without your choice: off
+- Counts: in new chats
+
+### Helpers may
+
+What a helper can do in your folder.
+
+A helper that may do more asks you wherever the chat asks. One helper at a time changes files.
+
+- Name: `chat.helpers.may`
+- Can be: `read` (Only read), `chat` (Do what this chat may do, with the same questions)
+- Without your choice: read (Only read)
+- Counts: in new chats
+
+### Helpers at the same time
+
+How many helpers of one chat may work at once.
+
+- Name: `chat.helpers.at-once`
+- Can be: a number from 1 to 8
+- Without your choice: 3
+- Counts: in new chats
+
+### Minutes for each helper
+
+A helper that takes longer is stopped. It always ends before the time for the answer is over.
+
+- Name: `chat.helpers.minutes`
+- Can be: a number from 1 to 59 minutes
+- Without your choice: 5 minutes
+- Counts: in new chats
+
 ## Records and copies
 
 Keep a copy of the workspace, and decide how long things stay.

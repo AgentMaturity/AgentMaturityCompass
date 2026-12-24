@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, openSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type EnforceResourceKind } from "../enforce/resourceManifest.js";
+import { noteDays } from "../fleet/agentDetails.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
 import {
@@ -252,13 +253,12 @@ function buildCandidate(input: {
   episode: EpisodeRecord;
   summaryOverride?: string;
   allowedConsumers?: ReasoningMemoryConsumer[];
-  ttlDays?: number;
-  reviewDays?: number;
+  ttlDays: number;
+  reviewDays: number;
 }): Omit<ReasoningMemoryItem, "itemSha256" | "signaturePath"> {
   const createdAtDate = new Date();
   const createdAt = createdAtDate.toISOString();
-  const ttlDays = input.ttlDays ?? 90;
-  const reviewDays = input.reviewDays ?? 30;
+  const { ttlDays, reviewDays } = input;
   const lessonType = lessonTypeForEpisode(input.episode);
   const summary = sanitizeSummary(input.summaryOverride ?? summaryForEpisode(input.episode, lessonType));
   const allowedConsumers = normalizeConsumers(input.allowedConsumers);
@@ -465,12 +465,13 @@ export function writeReasoningMemoryFromEpisode(input: {
   const agentId = resolveAgentId(workspace, input.agentId ?? "default");
   const episode = loadEpisodeRecord({ workspace, agentId, selector: input.episodeSelector });
   const originalSummary = input.summaryOverride ?? summaryForEpisode(episode, lessonTypeForEpisode(episode));
+  const days = noteDays(workspace, agentId);
   const candidateBase = buildCandidate({
     episode,
     summaryOverride: input.summaryOverride,
     allowedConsumers: input.allowedConsumers,
-    ttlDays: input.ttlDays,
-    reviewDays: input.reviewDays
+    ttlDays: input.ttlDays ?? days.end,
+    reviewDays: input.reviewDays ?? days.review
   });
   const gates = gatesForCandidate({ episode, candidate: candidateBase, originalSummary });
   const blocked = gates.find((gate) => gate.status === "blocked");

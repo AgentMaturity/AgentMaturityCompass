@@ -2,8 +2,34 @@
 import chalk from "chalk";
 import type { Command } from "commander";
 import { monitorPinStep } from "./ledger/ledgerIssuanceVerdict.js";
-import { MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_MONITOR_VOUCHING, pinMonitorKey } from "./trust/monitorPin.js";
+import { canConfirmLocalPin, MONITOR_PIN_CHECK_LIST, monitorPinStatus, PIN_MONITOR_VOUCHING, PinDeclined, pinMonitorKey } from "./trust/monitorPin.js";
+import { unlockSavedForReading } from "./vault/operatorContext.js";
 import { promptPassphrase } from "./vault/vaultCli.js";
+
+/**
+ * For a folder whose vault passphrase AMC made itself: nobody ever saw it, so a typed yes at the terminal takes its place.
+ * False when this folder needs the other way. `amc account` and `amc trust pin-monitor` ask the same.
+ */
+export async function trustKeyWithYes(workspace: string): Promise<boolean> {
+  if (!canConfirmLocalPin(workspace) || monitorPinStatus(workspace).admission !== "not-pinned") return false;
+  await unlockSavedForReading(workspace); // the check of the records reads their contents too
+  try {
+    const pinned = await pinMonitorKey(workspace, { accountConfirm: async (fingerprint) => {
+      console.log("One key signs all records of this folder. This is its fingerprint:");
+      console.log(fingerprint);
+      console.log("Keep a copy of it outside this folder. If the fingerprint is another one some day, the key was changed.");
+      const { default: inquirer } = await import("inquirer");
+      return (await inquirer.prompt<{ answer: string }>([{ type: "input", name: "answer",
+        message: "Type yes to trust this key on this computer. Press Enter to do it later." }])).answer;
+    } });
+    console.log("This computer trusts the key for one year. To renew it, type amc trust pin-monitor.");
+    if (pinned.createdRootKey) console.log(`Copy this file to a safe place away from this computer. You need it to renew the trust: ${pinned.createdRootKey}`);
+  } catch (error) {
+    if (!(error instanceof PinDeclined)) throw error;
+    console.log("You can trust the key later. Type amc account again.");
+  }
+  return true;
+}
 
 export function registerTrustPinCommand(trust: Command): void {
   trust
@@ -19,8 +45,9 @@ export function registerTrustPinCommand(trust: Command): void {
       console.log(`Read from: ${status.source}`);
       console.log(`Status: ${status.how}`);
       if (opts.status) return;
-      console.log(chalk.yellow(PIN_MONITOR_VOUCHING));
       try {
+        if (!opts.rootKey && !opts.sessionTokenFile && await trustKeyWithYes(workspace)) return;
+        console.log(chalk.yellow(PIN_MONITOR_VOUCHING));
         const pinned = await pinMonitorKey(workspace, { ...(opts.rootKey ? { rootKeyPath: opts.rootKey } : {}),
           io: { ask: promptPassphrase, ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } });
         console.log(chalk.green(pinned.alreadyPinned ? `Already pinned; the AMC home trust list was re-signed (sequence ${pinned.sequence}), renewing its expiry.`
