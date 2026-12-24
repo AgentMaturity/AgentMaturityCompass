@@ -1,7 +1,8 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AiCode } from "../../../src/llm/aiFailures.js";
 import type { LiveEvent } from "../../../src/studio/nativeTaskLive.js";
+import { deleteQuestion } from "../../../src/studio/nativeTaskDelete.js";
 import type { NativeTaskEvent, NativeTaskView } from "../../../src/studio/nativeTaskTypes.js";
 import type { ChatAi, Choices } from "../../../src/settings/chatSettings.js";
 import { SettingsError } from "../../../src/settings/settingsStore.js";
@@ -35,16 +36,18 @@ export interface Say {
   readonly heldAt?: number;
   /** The answer stops after so many characters, until the test calls goOn(). */
   readonly waitAt?: number;
+  /** What the provider's list says that it cost, as AMC puts it into the record. */
   readonly costUsd?: number;
 }
 type Words = Exclude<LiveEvent, { event: "idle" }>;
-type ChatEvent = NativeTaskEvent & { at?: number; provider?: string; model?: string; costUsd?: number | null };
+type ChatEvent = NativeTaskEvent & { at?: number; provider?: string; model?: string };
 export type ChatView = NativeTaskView & { title?: string; continuedBy?: string };
 
 export interface Chat {
   view: ChatView;
   events: ChatEvent[];
-  ends: { turn: number; at: number }[];
+  /** thinking: what the AI was thinking before this answer. hash: the row that ends it. */
+  ends: { turn: number; at: number; from?: number; costUsd?: number | null; thinking?: string; hash?: string }[];
   /** The words of the answer that is being written. */
   words: string;
   held: boolean;
@@ -65,8 +68,8 @@ const BUSY = ["starting", "running", "cancel-requested"];
 const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
-  resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"], forget: ["expectedRevision", "confirmed"],
-  fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
+  resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"],
+  fork: ["clientRequestId", "expectedRevision", "words", "whole", "newTools", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
 };
 const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -82,12 +85,19 @@ export class ChatStandIn {
   readonly sent: { path: string; body: Body }[] = [];
   keys = keyStore();
   later = true;
-  /** AMC says in its options that it can delete the words of a chat. */
-  forget = true;
+  /** Why AMC keeps the words of a chat, by its way in: before the question, and after it. */
+  keeps: { ask?: string; yes?: string } = {};
+  /** The names of chats that can hold the same words. */
+  copies: string[] = [];
   /** The small AI of the Mac app is there. */
   small = false;
   /** Tools for a folder are ready. */
   folder = false;
+  /** The files of the folder, as `@` finds them. */
+  files: string[] = [];
+  moreFiles = false;
+  /** What an AI that sees pictures may get. Left out: the numbers of a small message. */
+  input?: Json;
   web: Record<string, { available: boolean; message: string; cost?: string }> = {};
   /** Milliseconds until a chat has started. The real server needs 3 to 15 seconds. */
   startTakes = 20;
@@ -97,6 +107,13 @@ export class ChatStandIn {
   say: (question: string, view: ChatView) => Say = () => ({ text: "This is a made-up answer." });
   about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
   skills: Json[] | null = null;
+  /** What the account keeps about the list of chats, or null: this AMC does not keep it, so the browser does. */
+  marks: Record<string, { away?: number; pinned?: true; seen?: number; back?: number; project?: string }> | null = {};
+  /** What stands in the terminal: rows of the list and their words. */
+  terminal: { row: Json & { number: string }; events: ChatEvent[] }[] = [];
+  terminalNotes: string[] = [];
+  /** After so many chats the time of one search is over. */
+  searchedAtOnce = 256;
   /** Answers one request in place of the stand-in. "gone": the line is cut before AMC took it. "lost": after it took it. */
   instead: (action: string, body: Body, chat?: Chat) => { status: number; body: unknown } | "gone" | "lost" | undefined = () => undefined;
 
@@ -117,7 +134,7 @@ export class ChatStandIn {
     const chat: Chat = { view: this.#view({ provider: "anthropic", createdAt: at, updatedAt: at, state: "released", ...patch }), events: [], ends: [], words: "", held: false, readers: new Set() };
     for (const [index, text] of talk.entries()) {
       this.#event(chat, index % 2 === 0 ? "user" : "assistant", text, at + index * 1000);
-      if (index % 2 === 1) chat.ends.push({ turn: (index + 1) / 2, at: at + index * 1000 });
+      if (index % 2 === 1) chat.ends.push({ turn: (index + 1) / 2, at: at + index * 1000, from: at + (index - 1) * 1000 });
     }
     const turns = Math.ceil(talk.length / 2);
     this.#set(chat, { updatedAt: at, revision: Math.max(turns, 1), turnEndReason: patch.turnEndReason ?? "complete", title: patch.title ?? firstWords(talk[0] ?? "") });
@@ -144,9 +161,9 @@ export class ChatStandIn {
     chat.view = { ...chat.view, canResume: state === "released" && chat.events.length > 0, updatedAt: Date.now(), ...patch, nextCursor: chat.events.length };
   }
 
-  #event(chat: Chat, kind: "user" | "assistant", text: string, at = Date.now(), costUsd: number | null = null): void {
+  #event(chat: Chat, kind: "user" | "assistant", text: string, at = Date.now()): void {
     const { provider, model } = chat.view;
-    const more = kind === "user" ? {} : { recordId: id(), ...(this.later && { at, provider, model: model ?? undefined, costUsd }) };
+    const more = kind === "user" ? {} : { recordId: id(), ...(this.later && { at, provider, model: model ?? undefined }) };
     chat.events.push({ cursor: chat.events.length + 1, kind, text, evidence: "committed", ...more } as ChatEvent);
   }
 
@@ -160,8 +177,9 @@ export class ChatStandIn {
 
   async #write(chat: Chat, question: string): Promise<void> {
     const turn = chat.view.revision;
-    const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view);
+    const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view), from = Date.now();
     let stopped = false, waited = false;
+    chat.goOn = undefined;
     chat.stop = () => { stopped = true; chat.goOn?.(); };
     chat.words = "";
     this.#tell(chat, { event: "words", data: { turn, from: 0, text: "" } });
@@ -184,8 +202,8 @@ export class ChatStandIn {
     if (stopped) await wait(30);
     chat.held = false;
     const said = stopped ? chat.words : text;
-    if (said) this.#event(chat, "assistant", said, Date.now(), costUsd);
-    chat.ends.push({ turn, at: Date.now() });
+    if (said) this.#event(chat, "assistant", said, Date.now());
+    chat.ends.push({ turn, at: Date.now(), from, costUsd });
     const failed = !stopped && (end === "error" || end === "interrupted");
     this.#set(chat, {
       state: failed ? "failed" : "idle", turnEndReason: stopped ? "cancelled" : end,
@@ -243,13 +261,15 @@ export class ChatStandIn {
       await this.programs.answer(request, response, path, url);
       return true;
     }
-    if (!/^\/api\/v1\/(?:native-tasks|about-you|skills|a4\/connections\/(?:keys|chatgpt))/.test(path)) return false;
+    if (!/^\/api\/v1\/(?:native-tasks|chats|about-you|skills|a4\/connections\/(?:keys|chatgpt))/.test(path)) return false;
     const method = request.method ?? "GET";
     let text = "";
     if (method !== "GET") for await (const part of request) text += String(part);
     const body = (text ? JSON.parse(text) : {}) as Body;
     // A key stays out of this list, so that no test can print one.
-    if (method !== "GET") this.sent.push({ path, body: "key" in body ? { ...body, key: "…" } : body });
+    // Nor stands there what the page keeps by itself, that an answer waits to be read.
+    const byItself = path.endsWith("/chats/marks") && Object.values((body.chats ?? {}) as Record<string, object>).every((mark) => Object.keys(mark).join() === "seen");
+    if (method !== "GET" && !byItself) this.sent.push({ path, body: "key" in body ? { ...body, key: "…" } : body });
     const give = (status: number, value: unknown) => { response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value)); };
     const [, task, action = ""] = /^\/api\/v1\/native-tasks\/([0-9a-f]{64})(?:\/([a-z]+))?$/.exec(path) ?? [];
     const chat = task ? this.chats.get(task) : undefined;
@@ -259,11 +279,59 @@ export class ChatStandIn {
     if (typeof instead === "object") { give(instead.status, instead.body); return true; }
     const done = (status: number, data: unknown) => { if (instead === "lost") request.socket.destroy(); else give(status, { ok: true, data }); };
     const refuse = (status: number, code: string, error = `${code} in the words of the server.`) => give(status, { ok: false, error, code });
+    if (path === "/api/v1/chats/marks") {
+      if (this.marks === null) { refuse(403, "CHAT_PRIVATE", "Sign in on this computer to use this chat."); return true; }
+      for (const [chatId, change] of Object.entries((body.chats ?? {}) as Record<string, { away?: number | null; pinned?: true | null; seen?: number | null; back?: number | null }>)) {
+        const mark = Object.fromEntries(Object.entries({ ...this.marks[chatId], ...change }).filter(([, value]) => value !== null));
+        if (Object.keys(mark).length === 0) delete this.marks[chatId]; else this.marks[chatId] = mark;
+      }
+      done(200, { marks: this.marks, ...(method === "GET" && { problem: null, closed: [...this.chats.values()].filter(({ view, gone }) => !gone && view.archived).length }) });
+      return true;
+    }
+    const [ofTerminal, session, further] = /^\/api\/v1\/chats\/terminal(?:\/([^/]+)(\/go-on)?)?$/.exec(path) ?? [];
+    if (ofTerminal !== undefined) {
+      const one = this.terminal.find(({ row }) => row.number === session);
+      if (this.marks === null) refuse(403, "CHAT_PRIVATE");
+      else if (session === undefined) done(200, { chats: this.terminal.map(({ row }) => row), notes: this.terminalNotes });
+      else if (!one) refuse(404, "NATIVE_CHAT_NOT_FOUND");
+      else if (further === undefined) done(200, { chat: one.row, events: one.events, droppedEvents: 0 });
+      else if (one.row.state === "busy") refuse(409, "NATIVE_CHAT_IN_TERMINAL", "This chat is open in a terminal. End it there, then go on here.");
+      else {
+        const ai = one.row.ai as Pick<ChatView, "provider" | "model">, next = this.add([], { ...ai, title: String(one.row.name), state: "idle" });
+        next.events.push(...one.events);
+        next.view = { ...next.view, nextCursor: next.events.length };
+        this.terminal = this.terminal.filter((other) => other !== one);
+        done(202, this.#shown(next));
+      }
+      return true;
+    }
+    if (path === "/api/v1/chats/search") {
+      if (this.marks === null) { refuse(403, "CHAT_PRIVATE"); return true; }
+      const { words, after } = body as { words: string; after?: string }, all = this.#list(true), seen = all.findIndex(({ taskId }) => taskId === after) + 1;
+      const looked = all.slice(seen, seen + this.searchedAtOnce), hits = looked.flatMap(({ taskId, title, updatedAt }) => {
+        const line = JSON.stringify(this.chats.get(String(taskId))).includes(words) && `…and here stands ${words} in the middle of a line…`;
+        return line ? [{ number: taskId, name: title, at: updatedAt, line }] : [];
+      });
+      done(200, { hits, after: seen + looked.length < all.length ? looked.at(-1)!.taskId : null, unread: 0 });
+      return true;
+    }
+    const number = /^\/api\/v1\/chats\/([^/]+)\/delete-words$/.exec(path)?.[1];
+    if (number !== undefined) {
+      const chat = this.chats.get(number), why = method === "GET" ? this.keeps.ask : this.keeps.yes;
+      if (this.marks === null) refuse(403, "CHAT_PRIVATE");
+      else if (!chat || chat.gone) refuse(404, "NATIVE_TASK_NOT_FOUND");
+      else if (why !== undefined) refuse(409, "NATIVE_DELETE_HELD", why);
+      else if (method === "GET") done(200, { question: deleteQuestion(this.copies) });
+      else if (!chat.view.archived) refuse(409, "NATIVE_DELETE_NOT_CLOSED");
+      else { chat.gone = true; done(200, { messages: chat.view.revision }); }
+      return true;
+    }
     if (path.includes("/native-tasks") || path.includes("/connections/")) {
       if (method === "POST" && request.headers["x-amc-native-intent"] !== "task-workspace-v1") refuse(403, "NATIVE_INTENT_REQUIRED");
       else if (method === "POST" && request.headers["x-amc-native-csrf"] !== "stand-in") refuse(403, "NATIVE_CSRF_REQUIRED");
       else if (path.includes("/connections/")) { const [status, value] = (path.endsWith("/keys") ? answerKeys : answerPlan)(this.keys, body as Json & { action: string }, this.role); give(status, value); }
       else if (path.endsWith("/options")) done(200, this.#options());
+      else if (path.endsWith("/native-tasks/files")) done(200, { files: this.files, more: this.moreFiles });
       else if (!task && method === "GET") done(200, { tasks: this.#list(url.searchParams.get("includeArchived") === "true") });
       else if (method === "POST" && this.role === "VIEWER") give(403, { error: "requires role: OPERATOR|OWNER" });
       else if (!task) await this.#start(body, done, refuse);
@@ -282,7 +350,7 @@ export class ChatStandIn {
   }
 
   #options(): Json {
-    const input = { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
+    const input = this.input ?? { formats: ["text", "amc-image-input@2"], imageMimeTypes: ["image/png", "image/jpeg"], audioMimeTypes: [], maxParts: 256, maxImages: 8, maxAudios: 0,
       maxTextBytes: 16_384, maxSerializedPartsBytes: 180_000, maxPromptFrameBytes: 262_144, modelSupport: "not-probed" };
     const provider = (name: string) => ({
       id: name, web: this.web[name], local: LOCAL.includes(name), model: name === "stub" ? "fixed" : "required", ...(PICTURES.includes(name) && { input }),
@@ -294,7 +362,7 @@ export class ChatStandIn {
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
       limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
       validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",
-        checks: [{ id: "report", title: "Check report", requiredTool: "fs.read" }] }, boundary: "", executionBlocked: false, shell: { unconfined: false }, ...(this.later && this.forget && { forget: true })
+        checks: [{ id: "report", title: "Check report", requiredTool: "fs.read" }] }, boundary: "", executionBlocked: false, shell: { unconfined: false }
     };
   }
 
@@ -312,7 +380,7 @@ export class ChatStandIn {
     this.#event(chat, "user", text);
     for (const { mimeType, data = "" } of parts.filter(({ type }) => type === "image")) {
       chat.events.push({ cursor: chat.events.length + 1, kind: "user", text: "", evidence: "committed",
-        attachment: { type: "image", mimeType, byteLength: Buffer.from(data, "base64").length, sha256: id() } } as unknown as ChatEvent);
+        attachment: { type: "image", mimeType, byteLength: Buffer.from(data, "base64").length, sha256: createHash("sha256").update(Buffer.from(data, "base64")).digest("hex") } } as unknown as ChatEvent);
     }
     return text;
   }
@@ -362,15 +430,19 @@ export class ChatStandIn {
   #read(chat: Chat, action: string, url: URL, request: IncomingMessage, response: ServerResponse, done: (status: number, data: unknown) => void): void {
     if (action === "live") return this.#listen(chat, request, response);
     if (action === "timeline") {
-      const events = chat.ends.flatMap(({ turn, at }) => [{ index: turn * 6, type: "turn/end", ts: at, eventHash: id() }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
-      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "not-needed" });
+      const paid = chat.ends.flatMap(({ costUsd }) => (typeof costUsd === "number" ? [costUsd] : []));
+      const cost = { usd: paid.length > 0 ? paid.reduce((sum, usd) => sum + usd, 0) : null, estimate: paid.length > 0, unpriced: chat.ends.length - paid.length };
+      const asked = url.searchParams.get("answer"), end = asked ? chat.ends.find(({ hash }) => hash === asked) : undefined;
+      const events = chat.ends.flatMap(({ turn, at, from = at, costUsd, thinking, hash = id() }) => [{ index: turn * 6 - 1, type: "turn/start", ts: from, eventHash: id() },
+        { index: turn * 6, type: "turn/end", ts: at, eventHash: hash, ...(typeof costUsd === "number" && { cost: { usd: costUsd, estimate: true } }), ...(thinking && { thinking: true }) }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
+      return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "none-flagged", cost, ...(end && { thoughts: { text: end.thinking, cut: false, gone: false } }) });
     }
     const cursor = Number(url.searchParams.get("cursor") ?? 0);
     return done(200, { task: this.#shown(chat), events: chat.events.slice(cursor), truncated: false });
   }
 
   async #change(chat: Chat, action: string, body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error?: string) => void, unknown: () => void): Promise<void> {
-    const soon = ["title", "forget"].includes(action) || (action === "fork" && Object.keys(body).some((key) => !["clientRequestId", "expectedRevision"].includes(key)));
+    const soon = action === "title" || (action === "fork" && Object.keys(body).some((key) => !["clientRequestId", "expectedRevision"].includes(key)));
     if (!FIELDS[action] || (soon && !this.later)) return unknown();
     if (Object.keys(body).some((field) => !FIELDS[action]!.includes(field))) return refuse(400, "NATIVE_INVALID_REQUEST");
     if (action === "turn" && body.clientRequestId === chat.view.lastClientRequestId) return done(202, this.#shown(chat));
@@ -407,27 +479,27 @@ export class ChatStandIn {
     } else if (action === "title") {
       this.#set(chat, { title: (body.title as string) || firstWords(chat.events[0]?.text ?? "") });
       return done(200, this.#shown(chat));
-    } else if (action === "forget") {
-      chat.gone = true;
-      return done(200, { taskId: chat.view.taskId, forgotten: true });
     } else return this.#fork(chat, body, done, refuse);
     done(202, this.#shown(chat));
   }
 
-  /** The copy takes words only. `upTo` counts the messages of the person: 1 is the first question with its answer, 0 is none. */
+  /** The copy takes words only, or all of the chat with `whole`. `upTo` counts the messages of the person: 1 is the first question with its answer, 0 is none. */
   #fork(chat: Chat, body: Body, done: (status: number, data: unknown) => void, refuse: (status: number, code: string, error: string) => void): void {
     const { provider = chat.view.provider, model = chat.view.model, replaces } = body as { provider?: ChatView["provider"]; model?: string; replaces?: boolean };
     const asked = chat.events.flatMap(({ kind }, index) => (kind === "user" ? [index] : []));
     const events = chat.events.slice(0, asked[(body.upTo as number | undefined) ?? asked.length]);
-    if (events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
+    const tools = "f".repeat(64); // the list of today, as the options give it
+    if (chat.view.tools === "workspace" && !body.newTools && chat.view.toolsDigest !== tools) return refuse(409, "NATIVE_SCOPE_CHANGED", "The tools have changed. Check them and start a new chat.");
+    if (!body.whole && events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
       return refuse(409, "NATIVE_FORK_UNSUPPORTED_FORMAT", "This chat holds more than words. AMC copies only words.");
     }
     const ai = { provider, model, tools: chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
     if (!chosen) return;
-    const view = this.#view({ ...ai, ...chosen, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
+    const view = this.#view({ ...ai, ...chosen, ...(chat.view.tools === "workspace" && { toolsDigest: tools }), state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
     const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };
     this.#set(next, {});
     this.chats.set(view.taskId, next);
+    if (body.whole) next.view = { ...next.view, turnEndReason: "complete" };
     if (replaces) this.#set(chat, { state: "closed", continuedBy: view.taskId });
     done(202, this.#shown(next));
   }

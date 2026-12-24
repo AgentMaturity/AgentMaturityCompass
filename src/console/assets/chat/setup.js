@@ -6,10 +6,12 @@ import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { refused } from "../look/parts/aiRules.js";
 import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
+import { keepChoices, staying } from "./kept.js";
 import { agent, agentName, chatLocation } from "./taskAddress.js";
+import { fitTo } from "./tune.js";
 import { over } from "./turns.js";
 
-export const withWork = task => Boolean(task && !task.helperId && (task.tools === "workspace" || task.queue || task.trial
+export const withWork = task => Boolean(task && !task.helperId && !task.terminal && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
 
 // Older Studio versions report the same missing rule through the terminal command.
@@ -214,11 +216,16 @@ export function bindSetup(api) {
     const provider = select.value, choice = api.state.can.providers.find(p => p.id === provider);
     const ai = choice ? { provider, model: choice.model === "fixed" ? null : choice.models?.[0]?.id || null } : null;
     checkWeb(api, ai);
-    api.draw({ ai, settings: {}, ...(choice?.tools === false && { folder: null }) });
+    const folder = choice?.tools === false ? null : api.state.folder;
+    api.draw({ ai, folder, settings: staying(api.state.settings, folder) });
+    if (ai) void fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
     document.getElementById("nativeTaskSettingsMore").open = true;
     document.getElementById("nativeTaskModel")?.focus();
   };
-  model.oninput = () => api.set({ ai: { ...api.state.ai, model: model.value.trim() } });
+  model.oninput = () => {
+    api.set({ ai: { ...api.state.ai, model: model.value.trim() } });
+    keepChoices(api.state);
+  };
 }
 
 export const setupActs = {

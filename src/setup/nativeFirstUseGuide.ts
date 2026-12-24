@@ -9,6 +9,7 @@ import { projectEnvAdmitted, skippedProjectEnvWords } from "../security/workspac
 import { STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
+import { keyOfAnotherCompany } from "../llm/aiCompanies.js";
 import { defaultCredentialRefFor, nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 
 const COMPATIBLE = OPENAI_COMPATIBLE_ROUTES.map(route => route.providerId);
@@ -182,6 +183,8 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
       ? `${provider} uses its default reference ${own.defaultCredentialRef} only against its own origin (${own.defaultBaseUrl}). Name the reference for ${origin} explicitly with --credential.`
       : `${provider} has no default credential reference for ${origin}; rerun with --credential <reference>.`);
   }
+  const foreign = requestedRef === undefined || provider === "stub" ? null : keyOfAnotherCompany(provider, baseUrl ?? undefined, requestedRef);
+  if (foreign !== null) return finish("blocked", "CREDENTIAL_OF_ANOTHER_COMPANY", foreign);
   let store: LocalCredentialsService | undefined;
   try {
     const directory = pathKind(join(cwd, ".amc"));

@@ -191,7 +191,7 @@ export class RouteFailover {
     } catch { return "route-unavailable"; }
     // HP-22: a candidate the organisation floor does not list is passed over for the next one.
     if (managedModelRefusal(loadManagedState(), candidate.providerId, candidate.model, url) !== null) return "managed-floor";
-    try { checkEgress({ workspace: ctx.session.workspace, channel: "provider", url, providerId: candidate.providerId }); }
+    try { checkEgress({ workspace: ctx.session.workspace, channel: "provider", url, providerId: candidate.providerId, ...ctx.session.agentForEgress }); }
     catch (error: unknown) {
       if (error instanceof EgressBlocked) return "residency";
       throw error;

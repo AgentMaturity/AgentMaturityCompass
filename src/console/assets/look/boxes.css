@@ -98,7 +98,7 @@ dialog::backdrop {
   padding: 10px;
 }
 
-.menu .pop-in > :is(a, button, .menu-who) {
+.menu :is(.pop-in, .pop-lines) > :is(a, button, .menu-who) {
   display: flex;
   align-items: center;
   gap: 13px;
@@ -112,16 +112,16 @@ dialog::backdrop {
   text-decoration: none;
 }
 
-.menu .pop-in > :is(a, button):hover {
+.menu :is(.pop-in, .pop-lines) > :is(a, button):hover {
   background: var(--hover);
 }
 
-.menu .pop-in > :is(a, button):focus-visible {
+.menu :is(.pop-in, .pop-lines) > :is(a, button):focus-visible {
   outline-offset: -3px;
   border-radius: 14px;
 }
 
-.menu .pop-in > button:disabled {
+.menu :is(.pop-in, .pop-lines) > button:disabled {
   color: var(--ink-3);
 }
 

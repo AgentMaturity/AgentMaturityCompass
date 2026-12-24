@@ -278,7 +278,8 @@
 .l-cmds .cmd{margin-top:0}
 .l-cmds .cmd code,.l-facts .cmd code{white-space:normal;padding:5px 0}
 
-.l-wall+.l-cmds{margin-top:36px}
+.l-wall+.l-cmds,.l-give{margin-top:36px}
+.l-give>:is(p,.cmd){margin-top:12px}
 .l-cmds.half>:last-child:nth-child(odd){grid-column:1/-1}
 /* in your own chats: the place of this AI, and the note about you */
 .l-halves{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;padding:0;margin-top:0}

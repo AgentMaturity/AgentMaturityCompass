@@ -33,7 +33,7 @@ export function registerUsageCommand(program: Command): void {
     .description("Usage and cost across native sessions from verified signed rows (tokens, cost, latency; unknowns stay unknown)")
     .option("--since <when>", "window start: 7d, 12h, 30m or an ISO timestamp", "7d")
     .option("--until <iso>", "window end (default now)")
-    .option("--by <key>", "bucket by day | session | model | provider | agent", "day")
+    .option("--by <key>", "bucket by day | session | model | provider | agent | project (your own marks)", "day")
     .option("--agent <agentId>", "only sessions opened for this agent (default: all agents)")
     .option("--utc", "bucket days in UTC instead of the local calendar day budgets use")
     .option("--expect-monitor <sha256>", "pin the monitor key (ledger-row) by a fingerprint recorded outside what is verified")
@@ -43,7 +43,7 @@ export function registerUsageCommand(program: Command): void {
       const { buildUsageReport, renderUsageReport } = await import("./observability/usageReport.js");
       try {
         const by = opts.by ?? "day";
-        if (!["day", "session", "model", "provider", "agent"].includes(by)) throw new Error(`--by must be day, session, model, provider or agent (got ${by}).`);
+        if (!["day", "session", "model", "provider", "agent", "project"].includes(by)) throw new Error(`--by must be day, session, model, provider, agent or project (got ${by}).`);
         const { since, until } = readWindow(opts, Date.now());
         const explicitAgent = opts.agent;
         const report = buildUsageReport({ workspace: process.cwd(), since, until, by: by as "day", utc: opts.utc === true, includeEval: opts.includeEval === true,

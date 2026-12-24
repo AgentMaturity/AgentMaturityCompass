@@ -271,7 +271,8 @@ test("a signed local review freezes, survives a dataset edit and judges only the
     const archiveRecord = projectedSpanAvailability(workspace, heldSource);
     expect(archiveRecord).toMatchObject({ state: "archived", eventHash: original.eventHash, payloadSha256: original.payloadSha256,
       archiveManifestSha256: archived.manifestSha256 });
-    expect(resolveProjectedSpan(workspace, heldSource)).toBeNull();
+    expect(resolveProjectedSpan(workspace, heldSource)).toEqual(original); // the hold kept its content
+    expect(resolveProjectedSpan(workspace, released)).toBeNull();
     expect(projectedSpanAvailability(workspace, released)).toMatchObject({ state: "live-payload-pruned" });
     for (const wrong of [{ ...heldSource, projectId: "other" }, { ...heldSource, leaseId: released.leaseId }]) {
       expect(projectedSpanAvailability(workspace, wrong)).toBeNull();

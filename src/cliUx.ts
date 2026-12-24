@@ -306,6 +306,7 @@ const START_ROWS: ReadonlyArray<[path: string, shown: string, description: strin
   ["", "", "Open AMC or choose a job."],
   ["up", "up / amc down", "Start or close AMC."],
   ["chat", "chat", "Ask an AI a question."],
+  ["ask", "ask", "Ask one question and get only the answer."],
   ["agent-loop chat", "agent-loop chat", "Chat with an agent."],
   ["login status", "login status", "Check helper sign-ins."],
   ["connect", "connect", "Watch an agent."],
@@ -412,9 +413,9 @@ export function renderHelpProfile(program: Command, name: HelpProfileName): stri
   ].join("\n");
 }
 
-export type CompletionShell = "bash" | "zsh" | "fish";
+export type CompletionShell = "zsh" | "bash" | "fish" | "powershell";
 
-export const completionShells: CompletionShell[] = ["bash", "zsh", "fish"];
+export const completionShells: CompletionShell[] = ["zsh", "bash", "fish", "powershell"];
 
 function completionTree(commandPaths: string[]): {
   topLevel: string[];
@@ -460,7 +461,7 @@ function renderBashCompletion(commandPaths: string[]): string {
     "  while IFS= read -r line; do",
     "    [[ -z \"$line\" ]] && continue",
     "    if [[ -n \"$ctx\" ]]; then",
-    "      [[ \"$line\" == \"$ctx\"* ]] || continue",
+    "      [[ \"$line\" == \"$ctx \"* ]] || continue",
     "      next=\"${line#\"$ctx\"}\"",
     "      next=\"${next# }\"",
     "    else",
@@ -497,7 +498,7 @@ function renderZshCompletion(commandPaths: string[]): string {
     "  while IFS= read -r line; do",
     "    [[ -z \"$line\" ]] && continue",
     "    if [[ -n \"$context\" ]]; then",
-    "      [[ \"$line\" == ${context}* ]] || continue",
+    "      [[ \"$line\" == \"$context \"* ]] || continue",
     "      next=\"${line#$context}\"",
     "      next=\"${next# }\"",
     "    else",
@@ -519,11 +520,34 @@ function renderZshCompletion(commandPaths: string[]): string {
 function renderFishCompletion(commandPaths: string[]): string {
   const tree = completionTree(commandPaths);
   const lines: string[] = [];
-  lines.push(`complete -c amc -f -a "${tree.topLevel.join(" ")}"`);
+  // The words before the cursor, without "amc", have to be this command.
+  lines.push("function __amc_at", "  set -l typed (commandline -opc)", "  set -e typed[1]", "  test \"$typed\" = \"$argv\"", "end");
+  lines.push(`complete -c amc -f -n "__amc_at" -a "${tree.topLevel.join(" ")}"`);
   for (const [parent, children] of tree.childrenByParent.entries()) {
-    lines.push(`complete -c amc -f -n "__fish_seen_subcommand_from ${parent}" -a "${children.join(" ")}"`);
+    lines.push(`complete -c amc -f -n "__amc_at ${parent}" -a "${children.join(" ")}"`);
   }
   return lines.join("\n");
+}
+
+function renderPowerShellCompletion(commandPaths: string[]): string {
+  const paths = Array.from(new Set(commandPaths)).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  return [
+    "Register-ArgumentCompleter -Native -CommandName amc -ScriptBlock {",
+    "  param($wordToComplete, $commandAst, $cursorPosition)",
+    "  $typed = @($commandAst.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.ToString() })",
+    "  if ($wordToComplete -ne '' -and $typed.Count -gt 0) { $typed = @($typed | Select-Object -SkipLast 1) }",
+    "  $before = if ($typed.Count -eq 0) { '' } else { ($typed -join ' ') + ' ' }",
+    "  $commands = @'",
+    ...paths,
+    "'@",
+    "  $commands -split '\\r?\\n' |",
+    "    Where-Object { $_.StartsWith($before) } |",
+    "    ForEach-Object { $_.Substring($before.Length).Split(' ')[0] } |",
+    "    Where-Object { $_ -ne '' -and $_.StartsWith($wordToComplete) } |",
+    "    Sort-Object -Unique |",
+    "    ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }",
+    "}"
+  ].join("\n");
 }
 
 export function generateCompletionScript(shell: CompletionShell, commandPaths: string[]): string {
@@ -532,6 +556,9 @@ export function generateCompletionScript(shell: CompletionShell, commandPaths: s
   }
   if (shell === "zsh") {
     return renderZshCompletion(commandPaths);
+  }
+  if (shell === "powershell") {
+    return renderPowerShellCompletion(commandPaths);
   }
   return renderFishCompletion(commandPaths);
 }

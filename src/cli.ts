@@ -3,6 +3,7 @@ import { readFileBounded } from "./utils/boundedRead.js";
 import { assertNoDuplicateJsonKeys } from "./utils/json.js";
 import "./storage/nativeGuard.js";
 import { beforeCommandUpdate } from "./setup/updateNotice.js";
+import { questionHasCome } from "./setup/nativeChatNextRun.js";
 import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
 import { withWorkspaceScope } from "./enforce/evidenceEmitter.js";
 import { randomUUID } from "node:crypto";
@@ -44,7 +45,7 @@ import {
 import { loadTargetProfile, loadTargetProfileFromFile, setTargetProfileInteractive, verifyTargetProfileSignature } from "./targets/targetProfile.js";
 import { runTuneWizard, runUpgradeWizard } from "./tuning/tuneWizard.js";
 import { loadContextGraph } from "./context/contextGraph.js";
-import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, quickstartWizard, saveAMCConfigAsync, signAmcConfigAsync } from "./workspace.js";
+import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, quickstartWizard, saveAMCConfigAsync, signAmcConfigAsync } from "./workspace.js"; import { loadRunConfig } from "./config/folderSettings.js";
 import { amcConfigSignatureProblem } from "./config/amcConfigSignature.js";
 import { initWorkspaceAsync } from "./workspaceInitializationAsync.js";
 import { captureInstantWorkspaceDiagnostic } from "./cli/instantWorkspaceDiagnostic.js";
@@ -176,6 +177,7 @@ import {
   applyFleetGovernancePolicy,
   buildFleetHealthDashboard,
   defineFleetSlo,
+  environmentNotKnownNote,
   fleetSloStatus,
   generateFleetComplianceReport,
   listFleetGovernancePolicies,
@@ -256,6 +258,7 @@ import { registerSessionCommands } from "./cli-session-commands.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerMemoryCommands } from "./cli-memory-commands.js";
 import { registerAboutYouCommands } from "./cli-about-you-commands.js";
+import { registerAutomationCommands } from "./cli-automation-commands.js";
 import { registerSettingsCommands } from "./cli-settings-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
@@ -333,6 +336,7 @@ import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, op
 import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table } from "./cliFormat.js";
+import { coloursOff } from "./setup/terminalChoices.js";
 import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
 import { STARTING, openChat, runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
@@ -1997,6 +2001,7 @@ function normalizeCliErrorMessage(error: unknown): string {
 // Global crash handlers: a bounded diagnostic with the original stack and causes, then a nonzero exit (DXA-10).
 installFatalHandlers((line) => console.error(chalk.red(line)));
 
+if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath = "1"; // Windows takes no program out of the folder before its own ones.
 const program = new Command();
 program
   .name("amc")
@@ -2151,6 +2156,7 @@ let inHomeFolder = false;
 const opensFrontDoor = (workspace: string): boolean => shouldShowFrontDoor({ args: process.argv.slice(2), env: process.env,
   stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace }).ok });
 program.hook("preAction", async (_thisCommand, actionCommand) => {
+  if (!await questionHasCome(commandPath(actionCommand))) process.exit(1); // the chat loaded this program early; nothing of the folder is read before its question
   const command = commandPath(actionCommand);
   // Bare amc moves to a folder of its own only for a person at a terminal. A pipe or an agent reads the folder it is in.
   const folder = command !== "" || opensFrontDoor(process.cwd()) ? homeFolder(command) : null;
@@ -2159,7 +2165,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (opts.agent && opts.agent.trim().length > 0) {
     process.env.AMC_AGENT_ID = opts.agent.trim();
   }
-  if (opts.color === false || process.env.NO_COLOR) {
+  if (opts.color === false || process.env.NO_COLOR || (chalk.level > 0 && coloursOff())) {
     process.env.NO_COLOR = "1";
     chalk.level = 0;
   }
@@ -2177,7 +2183,8 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
     const { liveWorkspace } = await import("./adapters/watchChange.js");
     await liveWorkspace(explicit);
   }
-  if (path.length > 0) assertCommandAllowed(commandRoot, path);
+  // `bootstrap` can name another folder, so runBootstrap asks about the folder that it is given.
+  if (path.length > 0 && path !== "bootstrap") assertCommandAllowed(commandRoot, path);
   await beforeCommandUpdate(path, actionCommand, !path && opensFrontDoor(commandRoot));
   if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
     ensureInstantWorkspace(commandRoot, "default");
@@ -2884,19 +2891,19 @@ program
         }
       };
 
-      await tick();
-      const timer = setInterval(tick, intervalMs);
-
-      // Handle graceful shutdown
-      process.on("SIGINT", () => {
-        clearInterval(timer);
+      const stop = (): never => {
         console.log(chalk.gray("\n  Watch mode stopped.\n"));
         process.exit(0);
-      });
-
-      // Keep alive
-      await new Promise(() => {}); // Never resolves — runs until SIGINT
-      return;
+      };
+      process.on("SIGINT", stop);
+      // One look after the other: a question of --apply is answered before the next look starts, and Ctrl+C there stops the watch too.
+      for (;;) {
+        await tick().catch((error: unknown) => {
+          if (error instanceof Error && error.name === "ExitPromptError") stop();
+          throw error;
+        });
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      }
     }
 
     /* ── Standard guide generation ───────────────── */
@@ -3617,7 +3624,6 @@ program
   .description("Bootstrap workspace for production deployment (non-interactive)")
   .option("--workspace <path>", "workspace directory (defaults to AMC_WORKSPACE_DIR or cwd)")
   .action(async (opts: { workspace?: string }) => {
-    assertOwnerMode(process.cwd(), "bootstrap");
     const vaultPassphrase = bootstrapVaultPassphrase();
     const runtime = loadStudioRuntimeConfig(process.env, {
       workspaceDir: opts.workspace ? resolve(opts.workspace) : undefined
@@ -3636,6 +3642,7 @@ program
       notaryRequiredAttestation: runtime.notaryRequiredAttestation,
       notaryAuthSecret: runtime.notaryAuthSecret
     });
+    if (out === null) { console.log("This project is set up already and runs for agents, so nothing was changed."); return; }
     console.log(chalk.green("Bootstrap completed"));
     console.log(`Workspace: ${out.workspace}`);
     console.log(`Report: ${out.reportPath}`);
@@ -3843,7 +3850,7 @@ hostCmd
     });
     console.log(chalk.green(`Host bootstrap complete for workspace '${result.workspaceId}'`));
     console.log(`Workspace dir: ${result.workspaceDir}`);
-    console.log(`Report: ${result.reportPath}`);
+    console.log(result.reportPath === null ? "The workspace is set up already and runs for agents, so nothing in it was changed." : `Report: ${result.reportPath}`);
   });
 
 hostCmd
@@ -5086,7 +5093,7 @@ program
     if (!runtime || !["claude", "gemini", "openclaw", "any"].includes(runtime)) {
       throw new Error("amc wrap requires runtime (claude|gemini|openclaw|any) unless --agent-token is used.");
     }
-    const config = loadAMCConfig(process.cwd());
+    const config = loadRunConfig(process.cwd());
     const agentId = namedAgent(program);
     let sessionId = "";
     if (runtime === "any") {
@@ -5123,7 +5130,7 @@ program
     if (!providerRoute) {
       throw new Error("amc supervise requires --route (or --provider-route).");
     }
-    const config = loadAMCConfig(process.cwd());
+    const config = loadRunConfig(process.cwd());
     const agentId = namedAgent(program);
     const sessionId = await superviseProcess(command, cmd.slice(1), {
       workspace: process.cwd(),
@@ -7404,7 +7411,7 @@ Use --dry-run to preview the exact capture command and next score step.
           ? await wrapAny(command, commandArgs, { workspace: process.cwd(), agentId })
           : await wrapRuntime(runtime as "claude" | "gemini" | "openclaw", [command, ...commandArgs], {
               workspace: process.cwd(),
-              config: loadAMCConfig(process.cwd()),
+              config: loadRunConfig(process.cwd()),
               agentId
             });
       } finally {
@@ -8367,7 +8374,7 @@ ops
   .option("--timeout <ms>", "global timeout in ms", "10000")
   .option("--threshold <n>", "failure threshold before opening circuit", "5")
   .action(async (opts: { timeout: string; threshold: string }) => {
-    const { configureCircuitBreaker: configureCB, saveCircuitBreakerPolicy: saveCBPolicy } = await import("./ops/circuitBreaker.js");
+    const { configureCircuitBreaker: configureCB, initCircuitBreakerPolicy: saveCBPolicy } = await import("./ops/circuitBreaker.js");
     const policy = configureCB({
       globalTimeoutMs: parseInt(opts.timeout, 10),
       failureThreshold: parseInt(opts.threshold, 10),
@@ -10344,7 +10351,7 @@ gateway
         };
       }
 
-      const created = await initGatewayConfigAsync(process.cwd(), config);
+      const created = await initGatewayConfigAsync(process.cwd(), config, true);
       console.log(chalk.green(`Gateway config created: ${created.configPath}`));
       console.log(chalk.green(`Gateway config signature: ${created.sigPath}`));
     }
@@ -12643,15 +12650,15 @@ compliance
       console.log(chalk.gray(`  💡 Categories need control-bound AMC runtime evidence (meta.controlIds) in the window.`));
       console.log(chalk.gray(`     ${NO_PASS_YET}.`));
       console.log(chalk.gray(`     Absence of violations is not a pass. Capture evidence first:`));
-      console.log(chalk.gray(`     amc adapters run --agent <id> --adapter generic-cli -- <your-agent-command>`));
+      console.log(chalk.gray(`     amc adapters run --agent ${out.report.agentId} --adapter generic-cli -- <your-agent-command>`));
       console.log(chalk.gray(`     amc evidence collect`));
     }
     if (defaultToMarkdown) {
       console.log(chalk.gray(`  Tip: use --out report.json for machine-readable output`));
     }
     console.log(chalk.gray("\n💡 To improve coverage:"));
-    console.log(chalk.gray("  amc score evidence-coverage default    # See which evidence to add"));
-    console.log(chalk.gray("  amc evidence collect                   # Start collecting evidence"));
+    console.log(chalk.gray(`  ${out.outFile}    # Each category says there what it still needs`));
+    console.log(chalk.gray(`  amc evidence collect    # Start collecting evidence`));
   });
 
 compliance
@@ -13785,7 +13792,7 @@ experiment
 
 program
   .command("fix-signatures")
-  .description("Verify and re-sign gateway/fleet/agent configs")
+  .description("Check the signatures of the settings that changed, and sign them as they stand")
   .option("--agent <agentId>", "agent ID (overrides global --agent)")
   .action(async (opts: { agent?: string }) => {
     const preview = inspectSignatures(process.cwd(), opts.agent ?? namedAgent(program));
@@ -14384,6 +14391,8 @@ fleet
     console.log(`Dimension 2 average: ${health.dimensionAverages[2].toFixed(2)}`);
     const activeDrift = health.agents.filter((agent) => agent.belowBaseline).map((agent) => agent.agentId);
     console.log(`Drift below baseline: ${activeDrift.length > 0 ? activeDrift.join(", ") : "none"}`);
+    const notKnown = environmentNotKnownNote(health.agents);
+    if (notKnown) console.log(chalk.yellow(notKnown));
     // F25: guidance when all zeros
     if (health.scoredAgentCount === 0) {
       console.log("");
@@ -14414,6 +14423,8 @@ fleet
     } else {
       console.log(chalk.green(`  Health:          All agents at or above baseline`));
     }
+    const notKnown = environmentNotKnownNote(health.agents);
+    if (notKnown) console.log(chalk.yellow(`  ${notKnown}`));
     console.log("");
   });
 
@@ -14516,6 +14527,7 @@ fleetSlo
     console.log(color(`Overall SLO status: ${status.overallStatus}`));
     // SLOs are computed over each agent's latest run: the status claims no more than the weakest run.
     printClaimResult(fleetHealthClaim(buildFleetHealthDashboard({ workspace: process.cwd() })), {});
+    if (status.environmentNotKnown) console.log(chalk.yellow(status.environmentNotKnown));
     if (status.statuses.length === 0) {
       console.log("No fleet SLOs defined.");
       return;
@@ -23752,6 +23764,7 @@ registerLoginCommands(program);
 registerA4Commands(program);
 registerAboutYouCommands(program);
 registerSettingsCommands(program);
+registerAutomationCommands(program, ensureInstantWorkspace);
 guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {
   const args = argv.slice(2);

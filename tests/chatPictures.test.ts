@@ -1,0 +1,45 @@
+/** Pictures in the terminal chat: what goes to the AI with a question, and what AMC says when a picture cannot go along. */
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
+vi.mock("node:child_process", async original => (await import("./helpers/terminalChat.js")).silentAi(await original()));
+
+import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
+import { initWorkspace } from "../src/workspace.js";
+import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
+import { asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
+
+asTerminal();
+let root = "", at = { project: "", home: "" };
+beforeEach(() => {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "a-passphrase-of-this-test");
+  root = mkdtempSync(join(tmpdir(), "amc-chat-pictures-"));
+  at = { project: join(realpathSync(root), "project"), home: join(realpathSync(root), "home") };
+  vi.stubEnv("AMC_HOME", at.home);
+  initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
+  trustFolderForTest(at.project);
+  writeFileSync(join(at.project, "my photo.png"), Buffer.from(IMAGE_PNG_BASE64, "base64")); writeFileSync(join(at.project, "bad.png"), "no picture");
+});
+afterEach(() => { rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs(); });
+
+test("a picture behind @ goes along with its question only", async () => {
+  const talked = await talk(runNativeInteractiveSession, at, ["What is @\"my photo.png\"?", "And now?"], { provider: "anthropic", model: "claude-opus-5" });
+  expect(flagIn(talked, "--image")).toEqual([join(at.project, "my photo.png"), undefined]);
+  expect(talked.questions[0]).toBe("What is @\"my photo.png\"?");
+  expect(talked.said).toContain("Attached the picture @my photo.png.");
+}, 60_000);
+
+test("an AI without pictures or a file that is none gets nothing, the words come back and the chat goes on", async () => {
+  const blind = await talk(runNativeInteractiveSession, at, ["What is @\"my photo.png\"?", "And now?"], { provider: "deepseek", model: "deepseek-chat", effort: "off" });
+  expect(blind.problems).toEqual(["This AI cannot look at pictures. Nothing was sent. /model takes another AI."]);
+  expect(blind.said).toContain("1 message was not sent:   What is @\"my photo.png\"?");
+  expect(blind.said).not.toContain("Attached the picture");
+  expect(blind.questions).toEqual(["And now?"]);
+  const bad = await talk(runNativeInteractiveSession, at, ["What is @bad.png?", "And now?"], { provider: "anthropic", model: "claude-opus-5" });
+  expect(bad.problems).toEqual([expect.stringContaining("AMC cannot use this picture. It takes PNG, JPEG, GIF and WebP up to")]);
+  expect(bad.questions).toEqual(["And now?"]);
+}, 60_000);

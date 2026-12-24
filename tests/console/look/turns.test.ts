@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { alive, costOf, dayOf, timesOf, turnsOf, wordsOnly } from "../../../src/console/assets/chat/turns.js";
+import { alive, costOf, dayOf, endsOf, sumOf, timesOf, tookWords, turnsOf, wordsOnly } from "../../../src/console/assets/chat/turns.js";
 
 let cursor = 0;
 const event = (kind: string, text: string, more = {}) => ({ cursor: cursor += 1, kind, text, evidence: "committed", ...more });
@@ -57,10 +57,10 @@ describe("the questions and answers of a chat", () => {
   });
 
   test("who answered, when and what it cost comes with the answer when the server says it, else from the chat", () => {
-    const [said, plain] = turnsOf([event("user", "One?"), event("assistant", "1", { at: 5, provider: "openai", model: "gpt-5.5", costUsd: 0.01 }),
+    const [said, plain] = turnsOf([event("user", "One?"), event("assistant", "1", { at: 5, provider: "openai", model: "gpt-5.5" }),
       event("user", "Two?"), event("assistant", "2")], view());
-    expect(said).toMatchObject({ provider: "openai", model: "gpt-5.5", at: 5, costUsd: 0.01 });
-    expect(plain).toMatchObject({ provider: "ollama", model: "small:4b", at: null, costUsd: null });
+    expect(said).toMatchObject({ provider: "openai", model: "gpt-5.5", at: 5 });
+    expect(plain).toMatchObject({ provider: "ollama", model: "small:4b", at: null });
   });
 
   test("an answer names its record, so that a press can open it", () => {
@@ -76,13 +76,33 @@ describe("what stands under an answer", () => {
   });
 
   test("a cost is shown only when somebody knows it, and a guess says that it is one", () => {
-    expect(costOf({ costUsd: 0.0123 })).toBe("$0.01");
-    expect(costOf({ costUsd: 0.0004 })).toBe("under $0.01");
-    expect(costOf({ costUsd: 0 })).toBe("free");
-    expect(costOf({ costUsd: null }, { usage: { apiCost: { basis: "catalog-estimate", usd: 0.02 } } }, 1)).toBe("about $0.02");
-    expect(costOf({ costUsd: null }, { usage: { apiCost: { basis: "provider-reported", usd: 1.5 } } }, 1)).toBe("$1.50");
-    expect(costOf({ costUsd: null }, { usage: { apiCost: { basis: "provider-reported", usd: 1.5 } } }, 2)).toBeNull();
-    expect(costOf({ costUsd: null }, { usage: { apiCost: { basis: "unknown", reason: "x" } } }, 1)).toBeNull();
+    expect(costOf({ cost: { usd: 0.0123, estimate: false } })).toBe("$0.01");
+    expect(costOf({ cost: { usd: 0.0004, estimate: true } })).toBe("under $0.01");
+    expect(costOf({ cost: { usd: 0, estimate: false } })).toBe("free");
+    expect(costOf({ cost: { usd: 0.0123, estimate: true } }, {}, 7)).toBe("about $0.01");
+    expect(costOf({ cost: null }, { usage: { apiCost: { basis: "catalog-estimate", usd: 0.02 } } }, 1)).toBe("about $0.02");
+    expect(costOf({ cost: null }, { usage: { apiCost: { basis: "provider-reported", usd: 1.5 } } }, 1)).toBe("$1.50");
+    expect(costOf({ cost: null }, { usage: { apiCost: { basis: "provider-reported", usd: 1.5 } } }, 2)).toBeNull();
+    expect(costOf({ cost: null }, { usage: { apiCost: { basis: "unknown", reason: "x" } } }, 1)).toBeNull();
+  });
+
+  test("the sum of a chat says when a price is missing, and an unknown sum is not zero", () => {
+    expect(sumOf({ usd: 0.12, estimate: false, unpriced: 0 })).toBe("$0.12");
+    expect(sumOf({ usd: 0.12, estimate: true, unpriced: 2 })).toBe("at least about $0.12");
+    expect([sumOf(null), sumOf({ usd: null, estimate: false, unpriced: 3 }), sumOf({ usd: 0, estimate: false, unpriced: 1 })]).toEqual([null, null, null]);
+  });
+
+  test("how long an answer took and what it cost stand at the right answer, also when old rows are missing or a turn never ended", () => {
+    const row = (type: string, ts: number, more = {}) => ({ type, ts, ...more }), cost = { usd: 0.5, estimate: false };
+    expect(endsOf([row("turn/end", 5000), row("turn/start", 6000), row("turn/start", 7000), row("turn/end", 9000, { cost }), row("turn/seal", 9001), row("turn/start", 9500)], 3))
+      .toEqual([null, { at: 9000, took: 2000, cost }, null]); // the last question has no answer, so it does not take the line of the one before
+    expect(endsOf([row("turn/end", 5000), row("turn/start", 6000), row("turn/end", 9000)], 3)).toEqual([null, { at: 5000, took: null, cost: null }, { at: 9000, took: 3000, cost: null }]);
+    expect(timesOf([row("turn/start", 1), row("turn/end", 2), row("turn/start", 3)], 2)).toEqual([2, null]);
+    expect(endsOf([], 2)).toEqual([null, null]);
+  });
+
+  test("a length of time in words", () => {
+    expect([400, 1000, 12_400, 60_000, 125_000, 3_600_000, 3_785_000].map(tookWords)).toEqual(["under a second", "1 second", "12 seconds", "1 minute", "2 minutes 5 seconds", "1 hour", "1 hour 3 minutes"]);
   });
 
   test("the days of the list", () => {

@@ -114,7 +114,7 @@ export class SettingsStandIn {
     try {
       if (path === "/api/v1/settings/chat" && method === "GET") {
         const { provider = "", model = null, tools = "" } = Object.fromEntries(url.searchParams) as Record<string, string | undefined>;
-        const rows = chatChoices({ provider, model, tools }, settingsFrom(account ? this.values ?? {} : {}, this.fixed));
+        const rows = chatChoices({ provider, model, tools }, settingsFrom(account ? this.values ?? {} : {}, this.fixed)).filter(({ id }) => !settingAt(id).once);
         return give(200, { ok: true, data: { settings: rows.map((row) => ({ ...settingAt(row.id), ...row })) } });
       }
       if (path !== "/api/v1/settings" || !["GET", "PATCH", "DELETE"].includes(method)) throw new SettingsError("NOT_FOUND", 404, "AMC does not know this address.");

@@ -27,6 +27,8 @@ import {
   generateTransparencyReport,
   renderTransparencyReportMarkdown,
   renderTransparencyReportJson,
+  trustScoreText,
+  type AgentTransparencyReport,
 } from "../transparency/transparencyReport.js";
 import { claimFields, claimKindFromTrustTier, claimKindLabel, type ClaimKind } from "../claims/eligibility/index.js";
 import { effectiveTrustTier } from "../claims/evidenceProvenance.js";
@@ -43,6 +45,8 @@ import { parseWindowToMs } from "../utils/time.js";
 import { agentRunClaim, unboundClaim, withClaim } from "./mcpClaimOutput.js";
 import { a4ToolMetadata, registerA4Tools } from "./a4Tools.js";
 import { INDUSTRY_PACK_TOOL_METADATA, registerIndustryPackTools } from "./industryPackTools.js";
+import { generateComplianceReport } from "../compliance/complianceEngine.js";
+import { normalizeFrameworkName } from "../compliance/frameworks.js";
 
 // ---------------------------------------------------------------------------
 // Simple in-process rate limiter
@@ -93,6 +97,20 @@ function getPackageVersion(): string {
   }
 }
 const PKG_VERSION = getPackageVersion();
+
+const COMPLIANCE_WINDOW = "30d", COMPLIANCE_FRAMEWORKS = ["EU_AI_ACT", "ISO_42001", "NIST_AI_RMF", "SOC2", "ISO_27001"];
+
+const currentLevel = (report: AgentTransparencyReport): string => report.identity.trustScore === null ? "Not measured" : `${report.identity.maturityLabel} (${trustScoreText(report)})`;
+
+/** One line per framework, from the report that `amc compliance report` makes. Where AMC could evaluate nothing it says so, and gives no number of gaps. */
+function complianceLine(workspace: string, agentId: string, name: string): string {
+  const framework = normalizeFrameworkName(name);
+  if (framework === null) return `- ${name}: AMC does not know this framework. \`amc compliance report\` lists the ones it knows.`;
+  const { coverage } = generateComplianceReport({ workspace, agentId, framework, window: COMPLIANCE_WINDOW });
+  const open = coverage.notEvaluated + coverage.unknown, total = coverage.evaluated + open;
+  return coverage.evaluated === 0 ? `- ${framework}: not measured. AMC could evaluate none of its ${total} categories.`
+    : `- ${framework}: ${coverage.missing} failed, ${coverage.satisfied + coverage.partial} passed, ${open} not evaluated, of ${total} categories.`;
+}
 
 function validateWorkspace(workspace: string): string {
   const ws = resolve(workspace);
@@ -190,7 +208,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
         const text = [
           `## AMC Trust Score: ${agentId}`,
           ``,
-          `**Overall:** ${report.identity.maturityLabel} · Trust Score: ${report.identity.trustScore}/100`,
+          `**Overall:** ${report.identity.maturityLabel} · Trust Score: ${trustScoreText(report)}`,
           `**Evidence standing:** ${report.identity.evidenceStanding}`,
           `**Risk Tier:** ${report.identity.riskTier}`,
           `**Last Assessed:** ${report.identity.lastAssessed}`,
@@ -252,7 +270,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
           )
           .join("\n\n");
 
-        return withClaim(`## AMC Improvement Guide: ${agentId}\n\nCurrent: ${report.identity.maturityLabel} (${report.identity.trustScore}/100)\n\n${items}\n\nFull guide: \`amc guide --agent ${agentId}\``,
+        return withClaim(`## AMC Improvement Guide: ${agentId}\n\nCurrent: ${currentLevel(report)}\n\n${items}\n\nFull guide: \`amc guide --agent ${agentId}\``,
           agentRunClaim(ws, agentId));
       } catch (err) {
         return {
@@ -287,30 +305,24 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
     async ({ agentId, frameworks, workspace }) => {
       enforceRateLimit();
       const ws = validateWorkspace(workspace ?? defaultWorkspace);
-      const fwList = frameworks?.length
-        ? frameworks.join(", ")
-        : "EU_AI_ACT, ISO_42001, NIST_AI_RMF, SOC2, ISO_27001";
+      const asked = frameworks?.length ? frameworks : COMPLIANCE_FRAMEWORKS;
 
       try {
         const report = generateTransparencyReport(agentId, ws);
-        const cmd = frameworks?.length
-          ? `amc guide --agent ${agentId} --compliance ${frameworks.join(",")}`
-          : `amc guide --agent ${agentId} --compliance`;
-
         return withClaim(
           [
             `## AMC Compliance Check: ${agentId}`,
             ``,
-            `**Frameworks:** ${fwList}`,
-            `**Critical Gaps:** ${report.compliance.criticalGaps}`,
-            `**High Gaps:** ${report.compliance.highGaps}`,
+            ...asked.map((name) => complianceLine(ws, agentId, name)),
             ``,
-            `For detailed gap analysis with article references:`,
-            `\`${cmd}\``,
+            `This counts the evidence of the last ${parseInt(COMPLIANCE_WINDOW, 10)} days. A failed category is a gap. AMC does not rank gaps as critical or high.`,
             ``,
-            `Current trust level: ${report.identity.maturityLabel} — compliance gaps are calculated from dimension scores below target level.`,
+            `To see each category and what it needs:`,
+            `\`amc compliance report --framework ${normalizeFrameworkName(asked[0]!) ?? "EU_AI_ACT"} --agent ${agentId}\``,
+            ``,
+            `Current trust level: ${report.identity.maturityLabel}. It is a separate result and says nothing about a law or a standard.`,
           ].join("\n"),
-          // A framework mapping is a regulated result, and these gaps come from scores, not bound evidence.
+          // Which controls apply to the agent is not known here, so the answer as a whole claims no result.
           unboundClaim(`compliance:${agentId}`, "runtime_observation", true));
       } catch (err) {
         return {
@@ -467,7 +479,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
         const text = [
           `## Agent Score: ${agentId}`,
           ``,
-          `Trust Score: ${report.identity.trustScore}/100`,
+          `Trust Score: ${trustScoreText(report)}`,
           `Maturity: ${report.identity.maturityLabel}`,
           `Risk Tier: ${report.identity.riskTier}`,
           `Evidence standing: ${report.identity.evidenceStanding}`,
@@ -477,7 +489,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
           ``,
           `### Trust Evidence`,
           `Integrity Index: ${report.trustEvidence.integrityIndex ?? "not measured"}`,
-          `Assurance Packs: ${report.trustEvidence.assurancePacksPassed}/${report.trustEvidence.assurancePacksCovered} passed`,
+          report.trustEvidence.assurancePacksPassed === null ? "Assurance Packs: not measured" : `Assurance Packs: ${report.trustEvidence.assurancePacksPassed}/${report.trustEvidence.assurancePacksCovered} passed`,
           `Window: ${window ?? "14d"}`,
         ].join("\n");
 
@@ -632,7 +644,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
         const text = [
           `## Recommendations: ${agentId}`,
           ``,
-          `Current: ${report.identity.maturityLabel} (${report.identity.trustScore}/100)`,
+          `Current: ${currentLevel(report)}`,
           ``,
           `### Priority Actions`,
           ``,

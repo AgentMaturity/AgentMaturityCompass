@@ -1,6 +1,7 @@
 import { join, relative } from "node:path";
 import YAML from "yaml";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
+import { assertStartingFile } from "../../utils/startingFile.js";
 import { signSerializedPayloadWithAuditor } from "../../org/orgSigner.js";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent, OrgPairsPublicationError, orgPairBytes, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../../org/preparedOrgPairs.js";
@@ -37,12 +38,18 @@ export function saveDiagnosticBank(workspace: string, bank: DiagnosticBank): {
   } });
 }
 
+function startingDiagnosticBank(workspace: string): DiagnosticBank {
+  const bank = defaultDiagnosticBankV1();
+  assertStartingFile(workspace, diagnosticBankPath(workspace), YAML.stringify(diagnosticBankSchema.parse(bank)));
+  return bank;
+}
+
 export function initDiagnosticBank(workspace: string): {
   path: string;
   sigPath: string;
   bank: DiagnosticBank;
 } {
-  const bank = defaultDiagnosticBankV1();
+  const bank = startingDiagnosticBank(workspace);
   const saved = saveDiagnosticBank(workspace, bank);
   return {
     ...saved,
@@ -66,7 +73,7 @@ export async function saveDiagnosticBankAsync(workspace: string, bank: Diagnosti
   return (await prepareDiagnosticBankAsync(workspace, bank, options)).publish()[0]!;
 }
 export async function initDiagnosticBankAsync(workspace: string, options: OrgPairsOptions = {}, previous?: OrgPairsSnapshot) {
-  const bank = defaultDiagnosticBankV1(), prepared = await prepareDiagnosticBankAsync(workspace, bank, options, previous);
+  const bank = startingDiagnosticBank(workspace), prepared = await prepareDiagnosticBankAsync(workspace, bank, options, previous);
   return { ...prepared.publish()[0]!, bank };
 }
 /** Reading only (GET /diagnostic/render, C-01): the stored bank, or the built-in default in memory when none is stored. Writes nothing. */

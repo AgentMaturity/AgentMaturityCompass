@@ -54,7 +54,7 @@ If AMC does not trust the recorder key, [compare its fingerprint](GETTING_STARTE
 Use a copy you trust from outside the folder. Do not approve a mismatch.
 A signature cannot tell you whether the work was right.
 
-Type `amc sessions list` to find chats. Type `amc doctor` if something needs fixing.
+Type `amc sessions list` to find chats, and `amc session open` with a name from the list to go on with one. Type `amc doctor` if something needs fixing.
 For an assessment from the folder, type `amc run`. For a questionnaire, type `amc score`.
 
 ## When you are done

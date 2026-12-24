@@ -10,7 +10,7 @@ import YAML from 'yaml';
 import { assertOwnerMode, getMode } from '../mode/mode.js';
 import { assertOrgPairsCurrent, captureOrgPairs } from '../org/preparedOrgPairs.js';
 import { pathExists } from '../utils/fs.js';
-import { bodyJson, apiSuccess, apiError } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, startingErrorStatus } from './apiHelpers.js';
 
 /** Private negatives only. Studio's original callback remains the session/role authority. */
 function captureGatewayRequest(req: IncomingMessage, res: ServerResponse, workspace: string,
@@ -125,7 +125,7 @@ export async function handleGatewayRoute(
       const body = await bodyJson<{ provider?: string }>(req);
       request?.observeBody(body);
       const { initGatewayConfig, presetGatewayConfigForProvider, saveGatewayConfig, signGatewayConfig,
-        defaultGatewayConfig, gatewayConfigSchema, prepareGatewayConfigPair } = await import('../gateway/config.js');
+        startingGatewayConfig, prepareGatewayConfigPair } = await import('../gateway/config.js');
       request?.assertCurrent();
       if (!request?.useAsync) {
         const result = initGatewayConfig(workspace);
@@ -142,7 +142,7 @@ export async function handleGatewayRoute(
       } else {
         assertOwnerMode(workspace, 'gateway init');
         request.observeMode();
-        const bytes = Buffer.from(YAML.stringify(gatewayConfigSchema.parse(defaultGatewayConfig())));
+        const bytes = startingGatewayConfig(workspace);
         const beforeDefault = () => {
           request!.assertCurrent(); assertOwnerMode(workspace, 'gateway init'); request!.assertCurrent();
         };
@@ -171,7 +171,7 @@ export async function handleGatewayRoute(
         }
       }
     } catch (err) {
-      if (!request?.answeredDenial()) apiError(res, 500, err instanceof Error ? err.message : 'Gateway init failed');
+      if (!request?.answeredDenial()) apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Gateway init failed');
     }
     return true;
   }
