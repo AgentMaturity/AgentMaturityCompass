@@ -78,7 +78,7 @@ function headline({ scope, answer, data }) {
   return html`${lede(what, `${many(files.length, "file")}${data.more ? " and more" : ""}.`)}<p class="h-sum">${counts(sum)}</p>`;
 }
 
-const others = ({ otherSteps }) => otherSteps > 0 && html`<p class="h-note">The AI also took ${many(otherSteps, "other step")}, such as a command. What a command changed is not in this list.${
+const others = ({ otherSteps }) => otherSteps > 0 && html`<p class="h-note">The AI also took ${many(otherSteps, "other step")}, such as a command or a helper. What these changed is not in this list.${
   html`<span class="pro"> All open changes shows that too, if this is a Git folder.</span>`}</p>`;
 
 /** The steps of a copied chat came along, but the record of its changes belongs to the first chat. */

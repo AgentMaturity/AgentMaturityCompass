@@ -48,7 +48,7 @@ test("who stands behind a file is what the record says, and nothing is guessed",
 test("an empty list, a refusal and what a command changed have their words", () => {
   const empty = String(changesView({ ...state, data: { files: [], facts: [], otherSteps: 2, working: true } }));
   expect(empty).toContain("No file.");
-  expect(empty).toContain("The AI also took 2 other steps, such as a command. What a command changed is not in this list.");
+  expect(empty).toContain("The AI also took 2 other steps, such as a command or a helper. What these changed is not in this list.");
   expect(empty).toContain("The AI still works in this chat");
   expect(String(changesView({ ...state, data: null, failure: "This chat has no answer 9." }))).toMatch(/role="alert">This chat has no answer 9\./);
   expect(String(changesView({ ...state, scope: "git", data: { files: [], more: false } }))).toContain("Every change is in a commit.");
@@ -98,7 +98,7 @@ test("an owner sees Put back, and everybody else reads whom to ask and the comma
 test("the box says what happens to each file before it asks for the password, and asks for none when nothing can go back", () => {
   const plan = { answer: 3, files: [{ path: "a.txt", what: "back", later: [4, 5] }, { path: "b.txt", what: "gone", later: [] }], stays: [{ path: "c.txt", why: "It stays as it is." }], otherSteps: 1 };
   const box = String(putBackView(plan));
-  for (const words of ["Put 2 files back?", "What answers 4 and 5 wrote in it goes too.", "The AI made it. It goes away.", "What a command or another program changed stays as it is.", "What the AI wrote in these files is gone afterwards."]) {
+  for (const words of ["Put 2 files back?", "What answers 4 and 5 wrote in it goes too.", "The AI made it. It goes away.", "What a command, a helper or another program changed stays as it is.", "What the AI wrote in these files is gone afterwards."]) {
     expect(box).toContain(words);
     expect(box.indexOf(words)).toBeLessThan(box.indexOf('type="password"'));
   }
