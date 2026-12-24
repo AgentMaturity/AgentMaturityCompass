@@ -77,7 +77,8 @@ export interface LoadedNativeMcpConfiguration {
 export type NativeMcpRefusalCode = "mcp-config-invalid" | "mcp-config-tampered" | "mcp-config-unpaired" | "mcp-config-duplicate"
   | "mcp-config-unreviewed" | "mcp-grant-class-mismatch" | "mcp-credential-unavailable" | "mcp-oauth-refused";
 export class NativeMcpConfigError extends Error {
-  constructor(message: string, readonly code: NativeMcpRefusalCode = "mcp-config-invalid") { super(message); }
+  /** `wantsSignIn`: a person can put it right by signing in to the service. */
+  constructor(message: string, readonly code: NativeMcpRefusalCode = "mcp-config-invalid", readonly wantsSignIn = false) { super(message); }
 }
 const refuse = (message: string, code?: NativeMcpRefusalCode): never => { throw new NativeMcpConfigError(message, code); };
 function object(value: unknown): value is Record<string, unknown> {
@@ -531,14 +532,14 @@ async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, opti
   if (server.transport === "streamable-http" && source.transport === "streamable-http" && source.auth) {
     try {
       const resolveToken = (signal?: AbortSignal) => resolveNativeMcpOAuth({ endpoint: nativeMcpHttpEndpoint(server.url, server.origin),
-        config: source.auth!, store: oauthStore(options), timeoutMs: source.timeoutMs ?? 30_000, workspace: options.workspace,
+        config: source.auth!, store: nativeMcpSignIns(options), timeoutMs: source.timeoutMs ?? 30_000, workspace: options.workspace,
         ...(signal ? { signal } : {}) });
       const { accessToken, receipt } = await resolveToken();
       // PXA-19: the transport renews a near-expiry bearer per request through the same issuer/resource-bound resolver.
       return { ...server, headers: { Authorization: `Bearer ${accessToken}` }, auth: receipt, renewAuth: resolveToken };
     } catch (error) {
       if (isEgressRefusal(error)) throw error; // a typed preflight refusal, never an OAuth failure
-      return refuse(oauthFailure(error), "mcp-oauth-refused");
+      throw new NativeMcpConfigError(oauthFailure(error), "mcp-oauth-refused", error instanceof NativeMcpOAuthRefused && error.code === "AUTH_REQUIRED");
     }
   }
   if (references === undefined || Object.keys(references).length === 0) return server;
@@ -560,7 +561,8 @@ async function resolveNativeMcpServerValues(config: NativeMcpConfiguration, opti
   } finally { await store?.close(); }
 }
 
-function oauthStore(options: { readonly workspace: string; readonly credentialsHome?: string; readonly credentialsFile?: string }): NativeMcpOAuthTokenStore {
+/** The sign-ins of this person's tool services. */
+export function nativeMcpSignIns(options: { readonly workspace: string; readonly credentialsHome?: string; readonly credentialsFile?: string }): NativeMcpOAuthTokenStore {
   return new NativeMcpOAuthTokenStore({ projectDir: options.workspace, projectEnvAdmitted,
     ...(options.credentialsHome === undefined ? {} : { homeDir: options.credentialsHome }),
     ...(options.credentialsFile === undefined ? {} : { path: options.credentialsFile }) });
@@ -572,7 +574,7 @@ function oauthFailure(error: unknown): string {
 }
 
 /**
- * `amc agent-loop mcp-catalog --authorize`: the only interactive OAuth path.
+ * The only interactive OAuth path: `amc mcp add`, `review` and `login`, and `amc agent-loop mcp-catalog --authorize`.
  * It prints the authorization URL (never opens a browser), stores the grant,
  * then reads the catalog with it, stepping up scopes at most twice.
  */
@@ -581,6 +583,9 @@ export async function authorizeNativeMcpCatalog(config: NativeMcpConfiguration, 
   readonly credentialsHome?: string;
   readonly credentialsFile?: string;
   readonly onAuthorizationUrl: (url: string) => void;
+  readonly mayRegister?: () => Promise<boolean>;
+  /** Told after each sign-in that went through, before the server is asked anything. */
+  readonly onSignedIn?: (receipt: NativeMcpOAuthReceipt) => void;
   readonly signal?: AbortSignal;
 }): Promise<{ readonly server: NativeMcpServer; readonly catalog: NativeMcpCatalog }> {
   const loaded = loadedConfigurations.get(config);
@@ -589,16 +594,17 @@ export async function authorizeNativeMcpCatalog(config: NativeMcpConfiguration, 
   if (source.transport !== "streamable-http" || !source.auth) return refuse("--authorize requires a streamable-http server with auth.kind \"oauth2\".");
   const { auth, timeoutMs = 30_000 } = source;
   const endpoint = nativeMcpHttpEndpoint(source.url, source.origin);
-  const store = oauthStore(options);
+  const store = nativeMcpSignIns(options);
   let receipt: NativeMcpOAuthReceipt | undefined;
   const authorize = async (extraScopes?: readonly string[]) => {
     try {
       receipt = await authorizeNativeMcpOAuth({ endpoint, config: auth, store, timeoutMs, onAuthorizationUrl: options.onAuthorizationUrl,
-        workspace: options.workspace, ...(extraScopes ? { extraScopes } : {}), ...(options.signal ? { signal: options.signal } : {}) });
+        workspace: options.workspace, ...(options.mayRegister ? { mayRegister: options.mayRegister } : {}), ...(extraScopes ? { extraScopes } : {}), ...(options.signal ? { signal: options.signal } : {}) });
     } catch (error) {
       if (isEgressRefusal(error)) throw error;
       refuse(oauthFailure(error));
     }
+    if (receipt) options.onSignedIn?.(receipt);
   };
   await authorize();
   let server: NativeMcpServer | undefined;

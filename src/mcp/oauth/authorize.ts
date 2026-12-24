@@ -1,6 +1,7 @@
 /**
  * OAuth 2.1 client for MCP HTTP servers (spec 2026-07-28, basic/authorization).
- * Interactive authorization runs only from `amc agent-loop mcp-catalog --authorize`;
+ * Interactive authorization runs only while a person waits for it: `amc mcp add`, `review` and `login` in a terminal, or
+ * `amc agent-loop mcp-catalog --authorize`;
  * every other run uses a stored or refreshed grant or fails with AUTH_REQUIRED.
  * Tokens and codes are never logged, put in a URL or returned in a receipt.
  */
@@ -80,13 +81,15 @@ async function tokenRequest(server: NativeMcpAuthorizationServer, form: Record<s
 }
 
 /** client-registration §priority: pre-registered, then CIMD when advertised, then opt-in DCR. */
-async function clientIdFor(config: NativeMcpOAuthConfig, server: NativeMcpAuthorizationServer, redirectUri: string, network: NativeMcpOAuthNetwork, timeoutMs: number): Promise<string> {
+async function clientIdFor(config: NativeMcpOAuthConfig, server: NativeMcpAuthorizationServer, redirectUri: string, network: NativeMcpOAuthNetwork, timeoutMs: number,
+  mayRegister?: () => Promise<boolean>): Promise<string> {
   if (config.clientId) return config.clientId;
   if (config.clientIdMetadataUrl && server.clientIdMetadataDocumentSupported) return config.clientIdMetadataUrl;
-  if (!config.allowDynamicRegistration) {
+  if (!config.allowDynamicRegistration && !mayRegister) {
     return refuse("No usable MCP OAuth client: set auth.clientId, or auth.clientIdMetadataUrl for an authorization server that supports Client ID Metadata Documents. Dynamic client registration is off unless auth.allowDynamicRegistration is true.");
   }
-  if (!server.registrationEndpoint) return refuse("The MCP authorization server offers no dynamic client registration endpoint.");
+  if (!server.registrationEndpoint) return refuse("The MCP authorization server offers no dynamic client registration endpoint. It signs in only programs that it knows: ask the service for a client ID and give it with --client-id.");
+  if (!config.allowDynamicRegistration && !(await mayRegister!())) return refuse("AMC did not register with this service, so there is no sign-in. If you have a client ID of the service, give it with --client-id.");
   // client-registration §Dynamic Client Registration: a CLI is a native application.
   const { status, body } = await nativeMcpOAuthFetch(nativeMcpOAuthUrl(server.registrationEndpoint, network.development), { method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
@@ -149,6 +152,8 @@ export async function authorizeNativeMcpOAuth(options: {
   /** Step-up: previously requested scopes plus the latest challenge. */
   readonly extraScopes?: readonly string[];
   readonly onAuthorizationUrl: (url: string) => void;
+  /** Asked before AMC tells the service its name and return address, unless the config allows that already. Without it: no registration. */
+  readonly mayRegister?: () => Promise<boolean>;
   readonly signal?: AbortSignal;
   /** The operator's workspace: its residency registry and kill switch govern every OAuth request. */
   readonly workspace?: string;
@@ -160,7 +165,7 @@ export async function authorizeNativeMcpOAuth(options: {
   const scopes = union(config.scopes, challengeScopes ?? resource.scopesSupported, options.extraScopes);
   const callback = await loopbackCallback(config.redirectPort ?? 0, options.signal);
   try {
-    const clientId = await clientIdFor(config, server, callback.redirectUri, network, timeoutMs);
+    const clientId = await clientIdFor(config, server, callback.redirectUri, network, timeoutMs, options.mayRegister);
     const verifier = base64url(randomBytes(32));
     const state = base64url(randomBytes(16));
     const url = nativeMcpOAuthUrl(server.authorizationEndpoint, development);

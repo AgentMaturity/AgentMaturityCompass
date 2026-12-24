@@ -12,7 +12,7 @@ import { checkScopedEgress } from "../../residency/checkEgress.js";
 import { MCP_STATELESS_PROTOCOL_VERSION, statelessRequestMeta } from "../protocol/version.js";
 
 export const NATIVE_MCP_OAUTH_LIMITS = Object.freeze({ bodyBytes: 64 * 1024, timeoutMs: 10_000, scopes: 32 });
-export const NATIVE_MCP_AUTHORIZE_HINT = "Run `amc agent-loop mcp-catalog --config <this config file> --authorize` in a terminal to authorize this server.";
+export const NATIVE_MCP_AUTHORIZE_HINT = "Sign in again in a terminal: amc mcp login <its name>. For a file of your own: amc agent-loop mcp-catalog --config <file> --authorize.";
 
 export class NativeMcpOAuthRefused extends Error {
   constructor(message: string, readonly code: "AUTH_REQUIRED" | "REFUSED" = "REFUSED") {
@@ -161,7 +161,7 @@ export async function nativeMcpOAuthChallenge(endpoint: URL, timeoutMs: number,
  * resource. AMC accepts the endpoint itself or a same-origin path prefix of it,
  * so another origin can never claim this server's tokens.
  */
-function covers(endpoint: URL, resource: unknown): resource is string {
+export function covers(endpoint: URL, resource: unknown): resource is string {
   if (typeof resource !== "string") return false;
   let url: URL;
   try { url = new URL(resource); } catch { return false; }

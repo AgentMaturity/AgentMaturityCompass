@@ -4,4 +4,9 @@
 
 A tool program (also called an MCP server) that is saved only for you works in every folder of yours. You add it once, and each folder asks you once before its agents may use it. `amc mcp review <name>` shows the tools and asks, without its settings being typed again. The same command looks at a program that was copied from another assistant, or that changed since your yes. `amc mcp list` says for each one whether this folder allows it. A yes in one folder no longer takes away the yes of another.
 
+Adding one takes a short line: `amc mcp add notion https://…` for a service, `amc mcp add notes -- node server.mjs` for a program, or `amc mcp add --from` with the text from the web page of a service. When a service wants a sign-in, AMC shows the address for your browser and goes on to the tools. `amc mcp login` and `amc mcp logout` do the same later. `amc mcp test` says for each one whether it works, and why not. A key in the line is refused, with the way to save it.
+
 freeze-exception: SH-UI - `amc mcp review` Look at the tools of a saved MCP server and allow them in this folder, also after it changed.
+freeze-exception: SH-UI - `amc mcp login` Sign in to the service behind a saved MCP server, in your browser.
+freeze-exception: SH-UI - `amc mcp logout` Forget the sign-in for a saved MCP server on this computer; works without a network.
+freeze-exception: SH-UI - `amc mcp test` Start the MCP servers that this folder allows, or one of them, and say which work and why one does not.

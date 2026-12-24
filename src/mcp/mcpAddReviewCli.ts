@@ -4,13 +4,14 @@
  * no file (an earlier file for this id stays as it was) and changes no policy.
  */
 import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
 import type { LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import type { ActionClass } from "../types.js";
 import { jsonForTerminal, mcpAddReviewLines, selectMcpTools, shownServerText, type McpAddSelection } from "./mcpAddReview.js";
-import { McpExecutableRefused } from "./mcpExecutablePin.js";
-import { McpReviewStopped, mcpConfigForEveryFolder, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, standingMcpYes, type McpReviewTarget, type McpToolsRead } from "./mcpReviewSteps.js";
+import { whyMcpFailed } from "./mcpCheck.js";
+import { McpReviewStopped, mcpConfigForEveryFolder, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
 import { writeScopedMcpConfig } from "./mcpScopes.js";
 import { nativeMcpFailureDiagnostics, type NativeMcpCatalog } from "./nativeMcpClient.js";
 import { nativeMcpAllowsUnchangedSubset } from "./nativeMcpReviewPin.js";
@@ -27,51 +28,67 @@ const unreviewed = (input: McpAddReviewInput) => input.again ? `Nothing was allo
   : `Nothing was saved${existsSync(input.path) ? `; ${input.path} is unchanged` : ""}. `
   + `To try again: amc mcp add ${input.config.server.id} --scope ${input.scope}${existsSync(input.path) ? " --force" : ""} ...`;
 
-async function askYes(question: string): Promise<boolean> {
+/** Only the word yes is a yes. Asked on the error stream, so an answer in JSON stays readable. */
+export async function askYes(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: true });
   const controller = new AbortController();
   rl.on("SIGINT", () => controller.abort());
   try { return (await rl.question(question, { signal: controller.signal })).trim().toLowerCase() === "yes"; }
   catch { return false; } finally { rl.close(); }
 }
+/** The person's part of a sign-in, in a terminal. */
+export const signInAtTerminal = (id: string): McpSignInPerson => ({
+  open: url => { console.error(`Open this address in your browser and sign in to ${id}:\n${shownServerText(url, 4096)}\nAMC waits here for up to five minutes. To stop: Ctrl-C.`); },
+  mayRegister: () => askYes(`${id} wants to know which program asks. AMC sends its name and this computer's return address, and nothing about you. Type yes to allow it: `)
+});
 
 type StopReview = (message: string, code?: string) => void;
+type Discovered = McpToolsRead & { readonly input: McpAddReviewInput };
 
-async function discoverMcpReview(input: McpAddReviewInput, say: (line: string) => void, stop: StopReview): Promise<McpToolsRead | null> {
+async function discoverMcpReview(input: McpAddReviewInput, say: (line: string) => void, stop: StopReview): Promise<Discovered | null> {
+  const id = input.config.server.id, somebody = process.stdin.isTTY === true && !input.json;
+  let stopped: McpReviewStopped;
   try {
-    return await readMcpTools(input, news => {
+    return { input, ...await readMcpTools(input, news => {
       if (news.kind === "unpinned") say(`Warning: ${news.launcher} can fetch or select code at launch. The server executable is not pinned. Evidence session ${news.session}.`);
       else say(`Starting the server once to read its tools, ${news.withKey ? "with the key saved for it" : "without a saved key"}: ${shownServerText(news.place, 512)}`);
-    });
-  } catch (stopped) {
-    if (!(stopped instanceof McpReviewStopped)) throw stopped;
-    const error = stopped.cause;
-    if (stopped.step === "record") {
-      stop(`AMC could not write its record, so it did not start the server (is the vault unlocked? amc vault unlock). ${unreviewed(input)}`, "mcp-add-signing-refused");
-      return null;
+    }) };
+  } catch (error) { if (!(error instanceof McpReviewStopped)) throw error; stopped = error; }
+  if (stopped.step === "unpinned") {
+    const { server } = input.config, launcher = server.transport === "streamable-http" ? id : shownServerText(basename(server.command), 80);
+    // --yes answers for the tools. That AMC cannot pin what starts needs its own yes, or its own option.
+    if (somebody && !input.yes && await askYes(`${launcher} fetches this program again at each start, or picks it then, so AMC cannot tell you when it changes. Type yes to use it all the same: `)) {
+      return discoverMcpReview({ ...input, allowUnpinned: true }, say, stop);
     }
-    if (stopped.step === "unpinned") { stop(stopped.message, "mcp-executable-unpinned"); return null; }
-    // Only AMC's own fixed messages are shown; server or network text could carry terminal controls.
-    const fixed = error instanceof McpExecutableRefused || error instanceof Error && ["NativeMcpConfigError", "NativeMcpHttpRefused", "NativeMcpProtocolRefused"].includes(error.name);
-    const problem = `${fixed ? (error as Error).message : "The server could not be started or did not answer with its tools."} `;
-    if (input.again) {
-      const last = nativeMcpFailureDiagnostics(error)?.trim().split("\n").at(-1);
-      stop(`${problem}${last ? `Its last words: ${shownServerText(last)} ` : ""}${unreviewed(input)}`, "mcp-add-discovery-failed");
-      return null;
-    }
-    const details = `amc agent-loop mcp-catalog --config ${input.path} --diagnostics (an OAuth server first needs --authorize there)`;
-    // A new id loses nothing by saving the unreviewed file, and the diagnostics and OAuth sign-in need it. An existing file
-    // (--force) is kept: the person may still rely on it.
-    if (existsSync(input.path)) {
-      stop(`${problem}${unreviewed(input)} To look closer, save the new settings unreviewed in its place (amc mcp add ${input.config.server.id} `
-        + `--scope ${input.scope} --force --json ...), then run ${details}.`, "mcp-add-discovery-failed");
-      return null;
-    }
-    writeScopedMcpConfig(input.dirs, input.scope, input.config, false);
-    stop(`${problem}Saved ${input.path} unreviewed, so nothing can use it yet. Details: ${details}; then run amc mcp add `
-      + `${input.config.server.id} --scope ${input.scope} --force ... again.`, "mcp-add-discovery-failed");
+    stop(`${stopped.message} ${unreviewed(input)}`, "mcp-executable-unpinned");
     return null;
   }
+  if (stopped.step === "start" && wantsSignIn(stopped.cause, input.config)) {
+    if (!somebody) { stop(`${id} wants a sign-in, and that needs a person at a terminal. ${unreviewed(input)}`, "mcp-sign-in-needed"); return null; }
+    say(`${id} wants a sign-in.`);
+    try {
+      const { config, ...read } = await signInForMcpTools(input, signInAtTerminal(id));
+      say(`You are signed in to ${id}.`);
+      return { input: { ...input, config }, ...read };
+    } catch (error) {
+      if (!(error instanceof McpReviewStopped)) throw error;
+      stopped = error;
+      if (error.step === "start") { stop(`${whyMcpFailed(error.cause)} ${unreviewed(input)}`, "mcp-sign-in-failed"); return null; }
+    }
+  }
+  if (stopped.step === "record") {
+    stop(`AMC could not write its record, so it did not start the server (is the vault unlocked? amc vault unlock). ${unreviewed(input)}`, "mcp-add-signing-refused");
+    return null;
+  }
+  // The program's own last words go to a person, never into an answer that another program reads.
+  const said = nativeMcpFailureDiagnostics(stopped.cause) !== undefined;
+  const why = input.json && said ? "The server could not be started or did not answer with its tools." : `${said ? "It did not start: " : ""}${whyMcpFailed(stopped.cause)}`;
+  if (!input.again && !existsSync(input.path)) {
+    // A new id loses nothing by saving the unreviewed file, so nothing is typed twice. An existing file (--force) is kept.
+    writeScopedMcpConfig(input.dirs, input.scope, input.config, false);
+    stop(`${why} Saved ${input.path} unreviewed, so nothing can use it yet. When it works, allow it: amc mcp review ${id}`, "mcp-add-discovery-failed");
+  } else stop(`${why} ${unreviewed(input)}`, "mcp-add-discovery-failed");
+  return null;
 }
 
 /** All tools, or the named ones. A second look keeps out what the person left out before, and names what is new. */
@@ -85,7 +102,7 @@ function chosenTools(input: McpAddReviewInput, catalog: NativeMcpCatalog, say: (
 }
 
 export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise<void> {
-  const input = given.scope === "user" ? { ...given, config: mcpConfigForEveryFolder(given.config, given.workspace, given.again?.file.config.pin?.launch) } : given;
+  let input = given.scope === "user" ? { ...given, config: mcpConfigForEveryFolder(given.config, given.workspace, given.again?.file.config.pin?.launch) } : given;
   const say = (line: string) => { if (input.json) process.stderr.write(`${line}\n`); else console.log(line); };
   const stop = (message: string, code = "mcp-add-not-allowed") => {
     if (input.json) console.log(JSON.stringify({ ok: false, code, message, path: input.path, reviewed: false }, null, 2)); else console.error(message);
@@ -99,6 +116,7 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   }
   const discovery = await discoverMcpReview(input, say, stop);
   if (!discovery) return;
+  input = discovery.input;
   const { catalog } = discovery, { again } = input, id = input.config.server.id;
   // Nothing changed since the yes that the file holds, so this folder can say yes to the same bytes.
   const standing = again?.asSaved && sameMcpReview(again.file, input.config, discovery) ? standingMcpYes(again.file) : null;

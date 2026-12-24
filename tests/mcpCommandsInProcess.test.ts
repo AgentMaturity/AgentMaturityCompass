@@ -18,6 +18,7 @@ import { registerMcpCommands } from "../src/mcp/mcpCli.js";
 import { reviewAndAllowMcpServer } from "../src/mcp/mcpAddReviewCli.js";
 import { scopedMcpDirs, writeScopedMcpConfig } from "../src/mcp/mcpScopes.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+import { answerAtTerminal } from "./helpers/terminalAnswers.js";
 
 /** `amc mcp config | list-tools | add | remove | list | get | sign` and the add review, run in-process (no child CLI). */
 const directories: string[] = [];
@@ -365,5 +366,94 @@ describe("amc mcp add review (mcpAddReviewCli)", () => {
     expect(err.join("\n")).toContain("Nothing was saved. To try again: amc mcp add asked --scope project ...");
     expect(existsSync(join(dirs.project, "asked.json"))).toBe(false);
     expect(readFileSync(join(workspace, ".amc", "tools.yaml"))).toEqual(policyBefore);
+  }, 60_000);
+});
+
+describe("amc mcp add in one short line", () => {
+  const saved = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+
+  it("takes an address after the name, the line of another assistant, and a program, only for me unless said otherwise", async () => {
+    const { workspace, dirs } = workspaceFixture(false);
+    for (const line of [["notion", "https://mcp.example/mcp"], ["--transport", "http", "docs", "https://mcp.example/mcp"], ["-t", "http", "-s", "user", "wiki", "https://mcp.example/mcp"]]) {
+      const added = await amc("add", ...line);
+      expect(added.code, added.err).toBe(0);
+    }
+    for (const id of ["notion", "docs", "wiki"]) {
+      expect(saved(join(dirs.user, `${id}.json`)).server).toEqual({ transport: "streamable-http", id, url: "https://mcp.example/mcp", origin: "https://mcp.example" });
+    }
+    expect((await amc("add", "local", "http://localhost:4801/mcp")).code).toBe(0);
+    expect(saved(join(dirs.user, "local.json")).server).toMatchObject({ url: "http://127.0.0.1:4801/mcp", origin: "http://127.0.0.1:4801" });
+    expect(err.join("\n")).toContain("AMC reaches this computer as 127.0.0.1");
+    expect((await amc("add", "notes", "--", "node", "server.cjs")).code).toBe(0);
+    expect(saved(join(dirs.user, "notes.json")).server.args).toEqual([join(workspace, "server.cjs")]);
+  });
+
+  it("says why an address cannot be used, and what to do", async () => {
+    const { dirs } = workspaceFixture(false);
+    const cases: Array<[string[], RegExp]> = [
+      [["https://mcp.example/sse"], /older way .*Many services have a second address that ends in \/mcp/],
+      [["http://mcp.example/mcp"], /begins with http, so everybody on the way can read along\. AMC takes https/],
+      [["https://mcp.example/mcp", "--client-id", "x", "--header-ref", "Authorization=X_REF"], /not both/],
+      [[], /needs the server command after --/],
+    ];
+    for (const [line, words] of cases) {
+      const refused = await amc("add", "x", ...line);
+      expect(refused.code).toBe(1);
+      expect(refused.err).toMatch(words);
+    }
+    expect((await amc("add")).err).toContain("Give it a name and its address or its start command");
+    expect(existsSync(join(dirs.user, "x.json"))).toBe(false);
+  });
+
+  it("adds two programs from one text, one after the other, each with its own yes", async () => {
+    const { workspace, dirs, log, script } = workspaceFixture(true);
+    const text = JSON.stringify({ mcpServers: { "My Notes": { command: process.execPath, args: [script, log], env: { NOTES_TOKEN: "abc" } }, tasks: { command: process.execPath, args: [script, log] } } });
+    const file = join(workspace, "from.json"); writeFileSync(file, text);
+    const { asked } = answerAtTerminal(["no"]);
+    const added = await amc("add", "--from", file);
+    // The first one needs a key that is not saved yet, so only the second one gets as far as the question.
+    expect(asked()).toBe(1);
+    expect(added.code).toBe(1);
+    expect(added.err).toMatch(/It needs NOTES_TOKEN, and AMC did not take the value from the text\. Save it: amc credentials set MCP_MY_NOTES_NOTES_TOKEN_[0-9A-F]{8}/);
+    expect(existsSync(join(dirs.user, "tasks.json"))).toBe(false);
+    answerAtTerminal(["yes"]);
+    const again = await amc("add", "--from", JSON.stringify({ mcpServers: { tasks: { command: process.execPath, args: [script, log] } } }));
+    expect(again.code, again.err).toBe(0);
+    expect(saved(join(dirs.user, "tasks.json"))).toMatchObject({ server: { id: "tasks" }, grants: [{ name: "lookup" }] });
+    const taken = await amc("add", "--from", file);
+    expect(taken.err).toContain("tasks was not added. AMC already has a tool program with this name. Nothing is replaced.");
+  }, 120_000);
+
+  it("keeps a key in the line or the text out of the file, the output and the record", async () => {
+    const { workspace, dirs } = workspaceFixture(true);
+    const key = ["ntn", "4711aB3dE5fG7hJ9kL1mN3pQ5rS7tU9v"].join("_");
+    const lines = [["notion", "https://mcp.example/mcp", "--header", `Authorization: Bearer ${key}`], ["notion", "-e", `NOTION_TOKEN=${key}`, "--", "node", "server.cjs"],
+      ["notion", "--", "node", "server.cjs", "--token", key], ["notion", `https://mcp.example/${key}/mcp`],
+      ["--from", JSON.stringify({ mcpServers: { notion: { command: "node", args: ["server.cjs", `--api-key=${key}`] } } })], ["--from", `{"mcpServers": {"notion": {"url": "${key}`]];
+    for (const line of lines) {
+      const refused = await amc("add", ...line);
+      expect(refused.code).toBe(1);
+      expect(refused.out + refused.err).not.toContain(key);
+    }
+    expect(err[0]).toBe("AMC keeps keys apart from the settings. Save it first: amc credentials set NOTION_TOKEN. Then add --header-ref Authorization=NOTION_TOKEN. "
+      + "What you save is the whole header, so for most services it begins with the word Bearer.");
+    expect(existsSync(join(dirs.user, "notion.json"))).toBe(false);
+    const ledger = openLedger(workspace, { readonly: true });
+    try { expect(JSON.stringify(ledger.getAllEvents())).not.toContain(key); } finally { ledger.close(); }
+  }, 60_000);
+
+  it("asks before it uses a program that is fetched again at each start, and starts nothing on a no", async () => {
+    const { workspace, dirs, log } = workspaceFixture(true), runner = join(workspace, "npx");
+    writeFileSync(runner, `#!${process.execPath}\n${SERVER.replace("process.argv[1]", "process.argv[2]")}`, { mode: 0o700 });
+    const no = answerAtTerminal(["no"]);
+    expect((await amc("add", "runner", "--", runner, log)).code).toBe(1);
+    expect(no.asked()).toBe(1);
+    expect(no.said()).toContain("npx fetches this program again at each start, or picks it then, so AMC cannot tell you when it changes. Type yes to use it all the same: ");
+    expect(readFileSync(log, "utf8")).toBe("");
+    const yes = answerAtTerminal(["yes", "yes"]);
+    const added = await amc("add", "runner", "--", runner, log);
+    expect(added.code, added.err).toBe(0);
+    expect(yes.asked()).toBe(2);
+    expect(saved(join(dirs.user, "runner.json")).pin.launch).toEqual({ kind: "acknowledged-unpinned", launcher: "npx" });
   }, 60_000);
 });

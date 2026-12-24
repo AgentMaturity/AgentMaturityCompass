@@ -42,11 +42,18 @@ Resource calls revalidate the catalog before dispatch. Reads also check catalog 
 ## Add a server in one step
 
 ```sh
-amc mcp add github --scope project -- /absolute/path/to/server --flag
+amc mcp add notion https://mcp.notion.com/mcp          # a service on the web
+amc mcp add notes -- node server.mjs                   # a program on this computer
+amc mcp add --from '{"mcpServers": {…}}'               # the text from the web page of a service, or a file with it
 ```
 
-At a terminal this is the whole job. AMC starts the server once, lists its tools and asks `Allow 3 tools as WRITE_HIGH? Type yes to sign, anything else to stop`. On `yes` it pins the catalog digest and one grant per tool in `.amc/mcp/github.json`, adds each tool's AMC name and `tool_search` to the signed tool policy (`.amc/tools.yaml`), and signs the project file. Then use it with the command it prints, for example `amc agent-loop chat --mcp github --tools workspace --approve-tools WRITE_HIGH`.
+At a terminal this is the whole job. AMC starts the server once, lists its tools and asks `Allow 3 tools as WRITE_HIGH? Type yes to sign, anything else to stop`. On `yes` it pins the catalog digest and one grant per tool in `<AMC home>/mcp/notion.json` (with `--scope project` in `.amc/mcp/notion.json`), adds each tool's AMC name and `tool_search` to the signed tool policy (`.amc/tools.yaml`), and signs the file. Then use it with the command it prints, for example `amc agent-loop chat --mcp notion --tools workspace --approve-tools WRITE_HIGH`.
 
+- Without `--scope` a server is saved only for you. `--scope project` puts it into this folder, for everybody who works there. A line for Claude Code fits too: `--transport http`, `-t` and `-s user` mean the same here.
+- A key never goes into the line or the text. AMC refuses it without showing it again, and says how to save it: `amc credentials set NOTION_TOKEN`, then `--header-ref Authorization=NOTION_TOKEN` for an address or `--env-ref NOTION_TOKEN=NOTION_TOKEN` for a program. The saved value is the whole header, so for most services it begins with the word Bearer. When a long file name only looks like a key, add `--not-a-key`.
+- With `--from`, several servers come one after the other, each with its own question. What does not come along is named, with the reason. Values of `env` and `headers` are never taken from the text; AMC names the key to save.
+- An address needs `https`, except on this computer. AMC does not speak the older SSE way. Many services that name an address ending in `/sse` have a second one that ends in `/mcp`.
+- `npx`, `uvx`, `docker` and other launchers fetch or pick a program at each start, so AMC cannot tell when it changes. At a terminal AMC asks whether you want to use it all the same. In a script it needs `--allow-unpinned`.
 - What the server says about itself (tool names, descriptions, instructions for the model) is shown with every control, bidi and invisible character written as `\uXXXX`. It is the server's text, never an instruction from you, and AMC never uses it to decide what a tool may do. A tool whose name has such characters is not allowed.
 - AMC scans each tool's name, description and argument descriptions and the server's instructions, and prints a warning under any that it flags, before you answer. Your `yes` accepts the reviewed text. A later tool text or server instruction change requires another review before the full catalog can mount. Tool results use the untrusted-data fence and receive no text-scan verdict. Findings name the source line, the view that matched (such as base64) and the rule.
 - The scan looks for hidden characters, instructions concealed in comments, and known phrases asking the model to drop its rules, hide actions, send data out or call other tools. It checks common look-alikes, altered letter spacing, digit substitutions and up to three layers of supported encodings. Most rules skip a sentence that contains a negation, which can also hide an instruction in that sentence. Reworded instructions, unsupported languages and text inside images can pass. AMC warns when the input exceeds 1 MiB, the scan reaches a resource limit or a recognizable inner encoding remains unreadable.
@@ -54,11 +61,26 @@ At a terminal this is the whole job. AMC starts the server once, lists its tools
 - Every allowed tool gets the same action class: `WRITE_HIGH` unless you pass `--action-class`, so each call goes through your Action Policy and asks for approval like the agent's own shell commands. Pass `--action-class READ_ONLY` only for a server you know only reads. `--tool <name>` (repeatable) allows only the tools you name.
 - `--yes` answers the question for a script, so the tools are allowed before anyone reads the list: read them first with `amc agent-loop mcp-catalog --config <path>`. Without a terminal and without `--yes`, `amc mcp add` writes the file unreviewed, as before, and prints the steps below.
 - Before it starts the server, AMC says whether the server gets the key you saved for it, and records the start in the signed ledger. With a locked vault it starts nothing.
-- No server file and no tool policy is written until you answer `yes`. Any other answer, Ctrl-C or a server that does not start leaves an existing file for that id as it was, so `--force` never breaks a server that already works. When a new server does not start, the file is saved unreviewed so `mcp-catalog --diagnostics` (or `--authorize` for an OAuth server) can look at it.
+- No server file and no tool policy is written until you answer `yes`. Any other answer, Ctrl-C or a server that does not start leaves an existing file for that id as it was, so `--force` never breaks a server that already works. When a new server does not start, AMC shows its last words and saves the file unreviewed, so you type nothing again: `amc mcp review <name>` tries once more.
 - The server id is lowercase (letters, digits, `_` and `-`), because it names the server in the signed tool policy.
 - If the catalog changes, AMC reports the difference and refuses the mount by default. Run `amc mcp review <name>` to look at it again.
 - The tool policy is per folder, and so is a yes. A server in the user scope ("only for you") is saved once and works in every folder of yours after one yes in each; the next section says how.
 - The server's resources are not allowed by this step; grant `resources/list` or `resources/read` by hand as described above.
+
+## Sign in, sign out and test
+
+Some services want you to sign in. AMC sees that when it adds or reviews the server, shows an address for your browser, waits on this computer, and goes on to the tools. AMC opens no browser itself.
+
+```sh
+amc mcp login notion     # sign in again
+amc mcp logout notion    # forget the sign-in on this computer
+amc mcp test             # every server that this folder allows; amc mcp test notion for one
+```
+
+- A service may want to know which program asks. AMC sends its name and this computer's return address only after you type `yes`, once for each service, and never without a person. If the service signs in only programs that it knows, ask it for a client ID and add `--client-id <id>`.
+- `logout` calls nobody, so it works without a network. Two servers at one service share a sign-in; AMC names the other one first. The service may still list AMC in your account there.
+- The signed record gets a row for each sign-in and sign-out, with the address of the service and the rights that it gave. The token is in neither the record nor the settings.
+- `test` starts no server without a yes of this folder, and changes nothing. It says “works”, “wants a sign-in”, “changed since your yes” with the names of the tools, or “did not start” with the program's last words. Those words are shown to you, with hidden characters made visible. They are left out of `--json` and of the record.
 
 ## One server in all your folders
 
@@ -149,7 +171,7 @@ Pass the reviewed file to `agent-loop run` or `agent-loop chat` with `--mcp-conf
 
 The stdio path was qualified on installed candidate `90855cf7` through native CLI and the public SDK/ACP on macOS ARM64: real authenticated approvals, exact tool effects, catalog/grant refusal, process cleanup and cold verification. The dated receipt is an internal record that is not published. This is local protocol conformance with a scripted provider, not a vendor or model-quality evaluation.
 
-## Scopes: `amc mcp add|review|remove|list|get|sign` and `--mcp <id>`
+## Scopes: `amc mcp add|review|test|login|logout|remove|list|get|sign` and `--mcp <id>`
 
 Instead of a path on every run, a reviewed file can live in a scope: the user scope `<AMC home>/mcp/<id>.json` (`~/.config/amc/mcp`, or `$AMC_HOME/mcp`, the same home as the OAuth token store; `--credentials-home` selects another) or the project scope `<workspace>/.amc/mcp/<id>.json`. The file format is exactly the one above, and `--mcp <id>` on `agent-loop run`, `agent-loop chat` and `amc acp` resolves the id to that file and its current sha256 and hands both to the unchanged `--mcp-config` review. A scoped mount therefore needs everything an explicit one needs: `expectedCatalogDigest`, `grants`, and the generated names and `tool_search` in the signed tool allowlist (`amc mcp add` at a terminal writes all three). `amc mcp list` names each file it cannot read and why.
 
@@ -229,7 +251,7 @@ Choose one client identity: `clientId` for a public client registered with the a
 
 Every OAuth URL comes from the server's metadata, so AMC refuses an authorization, token, registration or metadata host that resolves to a private, loopback, link-local or other non-public address, or that does not resolve. The only exceptions are a literal loopback HTTP endpoint for development, and `auth.allowPrivateNetwork: true` set by the operator for an internal deployment. The remote server's own DNS never decides this.
 
-Authorize once in a terminal:
+For a server that is saved by name, `amc mcp review` and `amc mcp login` do this. For a file of your own, authorize once in a terminal:
 
 ```sh
 amc agent-loop mcp-catalog --config mcp.json --authorize
@@ -237,7 +259,7 @@ amc agent-loop mcp-catalog --config mcp.json --authorize
 
 AMC discovers the authorization server from the server's protected-resource metadata, checks that the metadata names this server, that the authorization server's metadata names the same issuer and that it supports S256 PKCE, then prints an authorization URL on stderr. Open it in a browser; AMC never opens one. The loopback callback checks `state` and the issuer (`iss`), exchanges the code with the PKCE verifier and the server's resource indicator, stores the grant in the AMC credential store under the issuer and resource, and reads the catalog. If the server answers `insufficient_scope`, AMC asks for the union of the granted and challenged scopes, at most twice. Server error text, codes and tokens are never printed.
 
-Later `agent-loop run` and `chat` invocations and ACP sessions rediscover the server's current issuer, use only the grant stored for that issuer and resource, refresh it when it is due, and send the token only in the `Authorization` header to the pinned endpoint. Without a usable grant they fail with `AUTH_REQUIRED` and the `--authorize` command. A refresh re-reads the stored grant under the credential store's cross-process lock and refreshes only if no other process or mount already did, so a rotating refresh token is redeemed once; the rotated grant is stored even if the caller stops waiting. During a mount, an OAuth HTTP transport renews its bearer the same way before a request once the token is within 60 seconds of expiry, for the same issuer, resource and endpoint. If the server rejects a token, the mount is disposed and the next mount refreshes or asks for `--authorize`. The `mcp-catalog` output and mount receipt record `auth: { issuer, scopes, tokenExpiresAt }`, never a token. Authorization-server endpoints must be HTTPS; literal loopback HTTP is accepted only for a loopback development MCP endpoint. Stdio servers keep using `envRefs`. Applications that call `mountNativeMcpServer` directly supply the resolved `Authorization` header themselves.
+Later `agent-loop run` and `chat` invocations and ACP sessions rediscover the server's current issuer, use only the grant stored for that issuer and resource, refresh it when it is due, and send the token only in the `Authorization` header to the pinned endpoint. Without a usable grant they fail with `AUTH_REQUIRED` and say how to sign in again. A refresh re-reads the stored grant under the credential store's cross-process lock and refreshes only if no other process or mount already did, so a rotating refresh token is redeemed once; the rotated grant is stored even if the caller stops waiting. During a mount, an OAuth HTTP transport renews its bearer the same way before a request once the token is within 60 seconds of expiry, for the same issuer, resource and endpoint. If the server rejects a token, the mount is disposed and the next mount refreshes or asks for a sign-in. The `mcp-catalog` output and mount receipt record `auth: { issuer, scopes, tokenExpiresAt }`, never a token. Authorization-server endpoints must be HTTPS; literal loopback HTTP is accepted only for a loopback development MCP endpoint. Stdio servers keep using `envRefs`. Applications that call `mountNativeMcpServer` directly supply the resolved `Authorization` header themselves.
 
 ## Use a server prompt
 
@@ -257,7 +279,7 @@ If the workspace has a `UserPromptSubmit` hook, it sees the combined opening mes
 
 ## Allow a server to request a model call
 
-MCP calls this operation *sampling*. It is off by default. For one reviewed server, set `"schemaVersion": 2` at the top level of its configuration and `"sampling": true` inside `"server"`. Version 1 files still work for ordinary tools and resources. In the project scope, review the new SHA-256 in `amc mcp list` and run `amc mcp sign <id> --scope project --expect-digest <sha256>`. Sampling requires a valid workspace BUNDLE signature in `<file>.sig`, including for configurations outside the project scope. If you provision the same server file in another scope, copy the exact reviewed bytes and their signature. A project or folder configuration also requires that folder's trust on this machine.
+MCP calls this operation *sampling*. It is off by default. For one reviewed server, set `"schemaVersion": 2` at the top level of its configuration and `"sampling": true` inside `"server"`. Version 1 files still work for ordinary tools and resources. In the project scope, review the new SHA-256 in `amc mcp list` and run `amc mcp sign <id> --scope project --expect-digest <sha256>`. Sampling requires a valid workspace BUNDLE signature beside the file, including for configurations outside the project scope (there it is `<file>.<folder key>.sig`, one for each folder). If you provision the same server file in another scope, copy the exact reviewed bytes and their signature. A project or folder configuration also requires that folder's trust on this machine.
 
 When an organisation floor is installed, its administrator must set `extensions.mcpSampling: true` to permit sampling. An absent key, `false`, a refused floor, or `extensions.workspaceMcpServers: false` disables it. Without a floor, the signed per-server settings and human approval still apply. See [Organisation floor](MANAGED_POLICY.md).
 

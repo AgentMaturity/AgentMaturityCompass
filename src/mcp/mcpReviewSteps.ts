@@ -5,7 +5,7 @@
  */
 import { getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { prepareFileSignatureWithAuditor } from "../org/orgSigner.js";
-import { loadNativeMcpConfiguration, mcpSignaturePath, nativeMcpConfigurationBytes, nextProjectMcpReviewGeneration, recordMcpBindingSeen, recordProjectMcpReview,
+import { authorizeNativeMcpCatalog, loadNativeMcpConfiguration, mcpSignaturePath, NativeMcpConfigError, nativeMcpConfigurationBytes, nextProjectMcpReviewGeneration, recordMcpBindingSeen, recordProjectMcpReview,
   resolveNativeMcpServer, type LoadedNativeMcpConfiguration, type NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { prepareToolsConfigPair } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -16,6 +16,7 @@ import { McpExecutableRefused, mcpFullPlaces, reviewMcpExecutable, type McpExecu
 import { scopedMcpText, writeScopedMcpConfig, type McpScope, type McpScopeDirs } from "./mcpScopes.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
 import { discoverNativeMcpCatalog, nativeMcpToolName, type NativeMcpCatalog } from "./nativeMcpClient.js";
+import { NativeMcpHttpRefused } from "./nativeMcpHttpTransport.js";
 import { bindMcpReview, nativeMcpPinLabel, nativeMcpPinState, reviewedMcpCatalogPin } from "./nativeMcpReviewPin.js";
 import { nativeMcpLaunchInput } from "./nativeMcpStdioLaunch.js";
 
@@ -70,6 +71,35 @@ export async function readMcpTools(target: McpReviewTarget, tell: (news: McpRevi
     throw new McpReviewStopped(error instanceof McpExecutableRefused && error.code === "mcp-executable-unpinned" ? "unpinned" : step, error);
   }
 }
+
+/** A service that wants a person to sign in, however far the call came. A refused key is something else. */
+export function wantsSignIn(error: unknown, { server }: NativeMcpConfiguration): boolean {
+  return server.transport === "streamable-http" && server.headerRefs === undefined
+    && ((error instanceof NativeMcpConfigError && error.wantsSignIn) || (error instanceof NativeMcpHttpRefused && error.code === "AUTH_REQUIRED"));
+}
+
+export interface McpSignInPerson {
+  /** The page of the service on which the person signs in. AMC waits on this computer until they are back. */
+  readonly open: (url: string) => void;
+  /** May AMC tell the service its name and this computer's return address? Asked once for each service, and never answered by AMC. */
+  readonly mayRegister: () => Promise<boolean>;
+}
+/** Signs a person in to a service and reads its tools with that. `config` holds the sign-in part, which a yes then saves. Never the token. */
+export async function signInForMcpTools(target: McpReviewTarget, person: McpSignInPerson): Promise<McpToolsRead & { readonly config: NativeMcpConfiguration }> {
+  const { workspace } = target, { schemaVersion, server } = target.config, serverId = server.id;
+  if (server.transport !== "streamable-http") throw new McpReviewStopped("start", new Error("A program on this computer has no sign-in."));
+  const auth = server.auth ?? { kind: "oauth2" as const }, config: NativeMcpConfiguration = { schemaVersion, server: { ...server, auth } };
+  let registered = false, step: McpReviewStopped["step"] = "record";
+  try {
+    recordNativeMcpPinAudit(workspace, { serverId, status: "tools-read", reason: "with a sign-in" });
+    step = "start";
+    const { catalog } = await authorizeNativeMcpCatalog(config, { workspace, ...(target.credentialsHome === undefined ? {} : { credentialsHome: target.credentialsHome }),
+      onAuthorizationUrl: person.open, mayRegister: async () => registered ||= await person.mayRegister(),
+      onSignedIn: ({ scopes }) => { recordNativeMcpPinAudit(workspace, { serverId, status: "signed-in", reason: mcpRightsWords(server.url, scopes) }); } });
+    return { catalog, launch: undefined, config: registered ? { schemaVersion, server: { ...server, auth: { ...auth, allowDynamicRegistration: true } } } : config };
+  } catch (error) { throw new McpReviewStopped(step, error); }
+}
+export const mcpRightsWords = (url: string, scopes: readonly string[]): string => `${new URL(url).host}, rights: ${scopes.join(" ") || "none named"}`;
 
 export interface McpYes {
   readonly config: NativeMcpConfiguration; readonly selection: McpAddSelection; readonly actionClass: ActionClass;

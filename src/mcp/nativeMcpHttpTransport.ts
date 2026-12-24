@@ -332,7 +332,7 @@ export class NativeMcpHttpTransport implements Transport {
 
   private authFailure(status: number, challenge: NativeMcpOAuthChallenge): string {
     if (!this.oauth) {
-      return "MCP HTTP authentication refused. Configure explicit headerRefs, or auth.kind \"oauth2\" and run `amc agent-loop mcp-catalog --authorize`; OAuth is never enrolled automatically.";
+      return "MCP HTTP authentication refused: the server wants a sign-in or a key. Look at it again with amc mcp review <its name>, which offers the sign-in, or configure headerRefs. OAuth is never enrolled automatically.";
     }
     if (status === 403 && challenge.error === "insufficient_scope") {
       return `MCP server requires OAuth scopes the stored grant lacks${challenge.scopes ? ` (${challenge.scopes.join(" ")})` : ""}. Add them to auth.scopes if this run needs them. ${NATIVE_MCP_AUTHORIZE_HINT}`;
