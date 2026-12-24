@@ -41,7 +41,9 @@ export function chatWithoutMcp(chat: { readonly tools: string; readonly toolsTyp
 }
 
 export function mcpForChat(input: {
-  readonly workspace: string; readonly credentialsHome?: string | undefined; readonly without: string | null;
+  readonly workspace: string; readonly credentialsHome?: string | undefined;
+  /** Why this chat takes none, "" when the person said so themselves (--no-mcp), null when it may take them. */
+  readonly without: string | null;
   /** The servers that this chat began with; undefined for a new chat, null when nobody knows. */
   readonly began: ChatServers | null | undefined;
   /** The servers that the person named for this chat. They count first. */
@@ -49,12 +51,13 @@ export function mcpForChat(input: {
   readonly approvalClass: ActionClass;
 }): McpForChat {
   const { workspace, began, typed, credentialsHome } = input;
-  if (began === null) return NO_MCP_FOR_CHAT;
+  if (began === null || (began === undefined && input.without === "")) return NO_MCP_FOR_CHAT;
   const use = mcpInUse(workspace, credentialsHome), today = use === "damaged" ? {} : use;
   if (began === undefined && use === "damaged") return { ...NO_MCP_FOR_CHAT, says: [MCP_USE_UNREADABLE] };
   const names = began?.map(({ name }) => name) ?? Object.keys(today).sort();
   if (names.length === 0) return NO_MCP_FOR_CHAT;
-  if (input.without !== null) return { ...NO_MCP_FOR_CHAT, says: [input.without] };
+  if (input.without !== null) return { ...NO_MCP_FOR_CHAT, copy: began !== undefined, says: [...(input.without === "" ? [] : [input.without]),
+    ...(began === undefined ? [] : ["This chat began with tool programs, so it goes on in a copy without them. The first one stays as it is."])] };
   const dirs = scopedMcpDirs(workspace, credentialsHome), says: string[] = [], kept: { name: string; sha256: string }[] = [], needs: Record<string, "may-fail" | "must"> = {};
   let reviewed = typed.paths.length === 0 ? [] : reviewNativeMcpConfigurations(typed.paths, typed.pins, workspace, input.approvalClass);
   const known = new Set(reviewed.map(({ config }) => config.config.server.id)), byHand = reviewed.length;

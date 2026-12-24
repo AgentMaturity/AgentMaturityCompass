@@ -8,6 +8,7 @@ import { row } from "../preferences/rows.js";
 import { account, localStudio, owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
 import { nameOf, offerOf } from "./ais.js";
+import { options } from "./server.js";
 
 export const nameOfServer = (id) => id.slice(id.indexOf(":") + 1);
 const inWords = (names) => new Intl.ListFormat("en-GB").format(names);
@@ -47,12 +48,15 @@ export function programsOf(state, task) {
 /** A chat that has tool programs and no folder: beside them it has only the search that finds their tools. */
 export const onlyPrograms = (task) => Boolean(task?.mcp) && task.toolNames?.length === 1 && task.toolNames[0] === "tool_search";
 
-/** What a new chat asks AMC for. The list is read once more, because somebody may have changed it since the page opened. */
+/** What a new chat asks AMC for. The list is read once more, because somebody may have changed it since the page opened, and
+ *  with a program also the fingerprint of the tools, because each yes changes that. A chosen folder keeps the one that was seen. */
 export async function takeAlong(api, sent) {
-  if (!chosen(api.state).length) return { names: [] };
+  if (sent.servers?.length === 0) return { names: [] };
   const served = await readServers(api.me);
   if (served) api.set({ served });
-  return { names: programsOf({ ...api.state, ...sent, served: served ?? api.state.served }).names, digest: api.state.can.scope?.digest };
+  if (!chosen({ ...api.state, ...sent }).length) return { names: [] };
+  try { api.set({ can: await options() }); } catch { /* what the page knows already is good enough to ask with */ }
+  return { names: programsOf({ ...api.state, ...sent }).names, digest: api.state.can.scope?.digest };
 }
 
 /** The programs that are on by themselves must never keep a plain question from going out.

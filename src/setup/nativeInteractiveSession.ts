@@ -392,10 +392,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
     }
     // The servers that are switched on in this folder, or the ones that a chat began with (src/mcp/mcpForChat.ts).
-    const chosenMcp = (began: ChatServers | null | undefined): McpForChat => mcpForChat({ workspace: cwd, credentialsHome: options.credentialsHome, began, approvalClass: reviewClass,
-      without: chatWithoutMcp({ tools, toolsTyped: options.tools !== undefined, fixedTools: profile.presetSnapshot?.toolNames !== undefined, onlyPlans: approvalMode?.ok === true && approvalMode.mode === "plan", asks: asksPerson }),
+    const chosenMcp = (began: ChatServers | null | undefined, none = options.mcp === false): McpForChat => mcpForChat({ workspace: cwd, credentialsHome: options.credentialsHome, began, approvalClass: reviewClass,
+      without: none ? "" : chatWithoutMcp({ tools, toolsTyped: options.tools !== undefined, fixedTools: profile.presetSnapshot?.toolNames !== undefined, onlyPlans: approvalMode?.ok === true && approvalMode.mode === "plan", asks: asksPerson }),
       typed: { paths: options.mcpConfig ?? [], pins: options.mcpConfigSha256 } });
-    mcp = options.mcp === false ? NO_MCP_FOR_CHAT : chosenMcp(sessionId === null ? undefined : saved === null ? null : saved.servers ?? null);
+    mcp = chosenMcp(sessionId === null ? undefined : saved === null ? null : saved.servers ?? null);
     if (mcp.stop !== null) { io.error(mcp.stop); io.fail(); return; }
     if (mcp.copy && sessionId !== null) { forkFrom = sessionId; sessionId = null; }
     // Checked before the first task: each turn's run refuses a workspace that is not ready, and chat would stop there.
@@ -424,9 +424,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
       ...(options.autoSummary === false ? ["--no-auto-summary"] : []), ...(options.autoCompact === false ? ["--no-auto-compact"] : []),
       ...(approvalClass === undefined ? [] : ["--approve-tools", approvalClass, "--approve-risk", approvalRisk]),
-      ...(approvalMode === undefined || !approvalMode.ok ? [] : ["--approval-mode", approvalMode.mode]), ...mcpArgs, ...mcp.args, ...validationArgs,
+      ...(approvalMode === undefined || !approvalMode.ok ? [] : ["--approval-mode", approvalMode.mode]), ...mcpArgs, ...validationArgs,
       ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
-    const routeArgs = () => [...routeBaseArgs(), ...nativeChatProfileArgv(profile)];
+    const routeArgs = () => [...routeBaseArgs(), ...mcp.args, ...nativeChatProfileArgv(profile)];
     const chatProfileArgs = [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat")];
     // What `--session`/`--continue` restores from the saved settings (nativeChatInput.ts); the rest stays on the resume line.
     // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
@@ -438,7 +438,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       servers: mcp.kept.length === 0 ? undefined : mcp.kept
     }).filter(([, value]) => value !== undefined)) as ChatSettings;
     const resumeCommand = (id: string, full = false) => renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat",
-      ...(full ? routeBaseArgs() : ["--agent", guide.agentId, ...passedFlags, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
+      ...(full ? [...routeBaseArgs(), ...(loadChatSettings(cwd, id) === null ? mcp.args : [])] : ["--agent", guide.agentId, ...passedFlags, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
         ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]), ...mcpArgs, ...validationArgs]),
       ...chatProfileArgs, ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions), "--session", id] });
     const toolsetNow = () => checkToolsetReadiness(cwd, options.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" } : {});
@@ -521,7 +521,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       if (text === "/clear") {
         // A new chat has the tool programs that are on now.
-        const its = options.mcp === false ? NO_MCP_FOR_CHAT : chosenMcp(undefined);
+        const its = chosenMcp(undefined);
         if (its.stop !== null) { io.error(its.stop); return false; }
         mcp = its;
         if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
@@ -551,7 +551,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           const confirm = await question("Type resume to select this session (blank cancels): ");
           if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
-          const its = options.mcp === false ? NO_MCP_FOR_CHAT : chosenMcp(loadChatSettings(cwd, selected.sessionId)?.servers ?? null);
+          const its = chosenMcp(loadChatSettings(cwd, selected.sessionId)?.servers ?? null);
           if (its.stop !== null) { io.error(its.stop); return false; }
           mcp = its;
           for (const line of its.says) say(line);
@@ -643,7 +643,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     };
     /** `/mcp on` and `/mcp off`. A recorded chat is bound to its tool programs, so it goes on in a copy, as after /model. */
     const useMcp = (servers: ChatServers): readonly string[] => {
-      const its = chosenMcp(servers);
+      const its = chosenMcp(servers, false);
       if (its.stop !== null) throw new Error(its.stop);
       if (JSON.stringify(its.kept) !== JSON.stringify(mcp.kept)) {
         if (sessionId !== null && mcpBefore?.chat !== sessionId) mcpBefore = { chat: sessionId, mcp };
