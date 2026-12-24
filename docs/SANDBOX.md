@@ -475,6 +475,23 @@ allowed and how many ports were closed. AMC does not offer this on Linux.
 In the signed list this is `nativeSandbox.localServers: { reach: [5432] }`, which needs
 `version: 4`.
 
+## Limits of commands
+
+On the page **What an AI may do**, in the row **Run commands**, an owner also sets:
+
+- On a Mac, whether commands may read the rest of the home folder (`homeReading: closed`
+  in `nativeSandbox`). In a folder where they may, the page says so and offers to close it.
+- In Pro, under **Limits of commands**, how long a command runs and how many programs it
+  starts at once. `times: { usual: 2, longest: 10 }` holds minutes, needs `version: 4`, and
+  goes up to ten. The usual time counts when the AI names none. A person can choose less
+  for their own chats. The checks of the folder and a command in the background have
+  their own time.
+
+In the row **Change files**, **Keys and passwords** sets `contentGuard`: AMC refuses to write
+what looks like a key into a file. It does not look at what a command writes.
+
+Each change is signed, and what makes AMC less strict asks for a tick first.
+
 ## What commands reached
 
 `amc sandbox reached` shows which web sites the commands and the web tools of an AI

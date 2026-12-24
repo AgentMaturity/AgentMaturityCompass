@@ -11,6 +11,7 @@ import { earlierRules, putBack } from "../rules/earlierRules.js";
 import { lastWeek, weekOf } from "../rules/lastWeek.js";
 import { changeList, ListRefusal } from "../rules/listChange.js";
 import { aboutChecks } from "../rules/checkWords.js";
+import { editFenceLimits, editKeysInFiles } from "../rules/fenceLimits.js";
 import { CHECK_KINDS, editMyChecks, findChecks } from "../rules/myChecks.js";
 import { broughtChange, rulesInFile } from "../rules/ruleImport.js";
 import { rulesView } from "../rules/listView.js";
@@ -31,7 +32,9 @@ const chosen = { file: z.string().min(1).max(1024), text: z.string().max(1_000_0
 const checkId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const checks = z.union([z.strictObject({ keep: z.array(z.strictObject({ command: z.string().max(4096), title: z.string().max(1024).optional(), kind: z.enum(CHECK_KINDS).optional(), minutes: z.number().int().min(1).max(10).optional(), fix: z.string().max(4096).optional() })).min(1).max(8), instead: checkId.optional() }),
   z.strictObject({ remove: checkId }), z.strictObject({ before: z.boolean() }), z.strictObject({ tests: z.boolean() }), z.strictObject({ watch: z.strictObject({ name: z.string().max(4096), on: z.boolean() }) })]);
-const change = z.union([z.strictObject({ checks }), z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() }),
+const minutes = z.number().int().min(1).max(10);
+const change = z.union([z.strictObject({ checks }), z.strictObject({ keys: z.boolean() }),
+  z.strictObject({ limits: z.union([z.strictObject({ home: z.enum(["closed", "open"]) }), z.strictObject({ numbers: z.strictObject({ usual: minutes, longest: minutes, programs: z.number().int().min(1).max(4096) }) })]) }), z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() }),
   z.strictObject({ commands: z.literal(true), ownYes: z.boolean(), ownYesWeb: z.boolean().optional(), sets: z.array(z.enum(SET_IDS)).max(16).optional() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]), for: z.enum(["commands", "web"]).default("commands") }),
   z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "always", "skip", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }), z.strictObject({ looking: z.literal(true) }),
   z.strictObject({ closed: z.union([z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ all: z.enum(["usual", "same"]) }), z.strictObject({ commands: z.boolean() })]) }),
@@ -97,6 +100,8 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
         : "reach" in asked ? await changeList({ ...input, tried: aboutSites, edit: editCommandSites(workspace, { ...asked.reach, names: asked.reach.name === undefined ? [] : [asked.reach.name] }) })
         : "servers" in asked ? await changeList({ ...input, edit: editCommandServers(workspace, asked.servers) })
         : "checks" in asked ? await changeList({ ...input, tried: aboutChecks, edit: editMyChecks(workspace, asked.checks) })
+        : "limits" in asked ? await changeList({ ...input, edit: editFenceLimits(workspace, asked.limits) })
+        : "keys" in asked ? await changeList({ ...input, edit: editKeysInFiles(asked.keys) })
         : "sentences" in asked ? await changeList({ ...input, ...sentenceChange(workspace, asked.sentences) })
         : "bring" in asked ? await changeList({ ...input, ...broughtChange(workspace, [rulesInFile(workspace, asked.bring.file, asked.bring.text)], asked.bring.rules) })
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })

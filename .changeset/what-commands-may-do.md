@@ -8,6 +8,8 @@ On a Mac an owner can also let commands start servers on this computer, for exam
 
 **Checks after a change**, on the same page, keeps the commands that AMC runs after an answer that changed files, for example `npm test`. AMC finds the ones of the project, and an owner adds, changes or removes them. AMC can also run them before the first change, and say when an AI changed the test files.
 
+The same page now has switches for what stood only in the file before: whether commands on a Mac may read the rest of your home folder, how long a command runs and how many programs it starts, and whether AMC refuses to write a key into a file.
+
 freeze-exception: SH-UI - `amc sandbox servers` Show whether commands may start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers on` Let commands start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers off` Let commands start no servers.

@@ -5,7 +5,7 @@ import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/
 import { managedShellEgressHosts } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { DEFAULT_MAX_PROCESSES } from "./processCap.js";
-import { hiddenNamesFor } from "./fenceFields.js";
+import { hiddenNamesFor, USUAL_TIMES } from "./fenceFields.js";
 import type { SandboxPolicy } from "./sandboxTypes.js";
 import { FenceStop, within } from "./writeGrant.js";
 
@@ -26,6 +26,12 @@ function readDenyPath(workspace: string, path: string): string {
   // Denying a parent of the workspace would deny the workspace itself.
   if (within(real, workspace)) throw new Error("Native shell readDeny cannot name the workspace or a parent of it.");
   return real;
+}
+
+/** The signed times of a command, in milliseconds. A list that AMC cannot read starts no command anyway. */
+export function signedTimes(workspace: string): { readonly usual: number; readonly longest: number } {
+  const { config } = loadVerifiedToolsConfigSnapshot(workspace), { usual, longest } = (config === null ? null : findToolDefinition(config, "bash"))?.nativeSandbox?.times ?? USUAL_TIMES;
+  return { usual: usual * 60_000, longest: longest * 60_000 };
 }
 
 export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, signal?: AbortSignal, scrubValues?: readonly string[], expectedPolicySha256?: string): SandboxPolicy {

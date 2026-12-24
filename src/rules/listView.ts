@@ -9,6 +9,7 @@ import { commandsView, KEPT_IN_GIT, ownYesView, type CommandsView, type OwnYesVi
 import { privateChatsAllowed } from "../ops/policy.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
+import { fenceLimitsView, type FenceLimitsView } from "./fenceLimits.js";
 import { PLAN_FIXES_LIST, planFixesList } from "./listChange.js";
 import { myChecksView, type MyChecksView } from "./myChecks.js";
 import { listNotTrusted } from "./listRefusal.js";
@@ -44,6 +45,8 @@ export interface RulesView {
   readonly servers: CommandServersView | null;
   /** The commands that run after an answer that changed files. */
   readonly checks: MyChecksView | null;
+  /** The home folder, the numbers for commands, and keys in written files. */
+  readonly limits: FenceLimitsView | null;
   readonly privateChats: boolean;
 }
 
@@ -75,7 +78,7 @@ const isServerTool = (tool: ToolDefinition): boolean => tool.context?.kind === "
 
 export function rulesView(workspace: string): RulesView {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const }, { tools: list } = rules, privateChats = privateChatsAllowed(workspace);
-  if (list === null) return { problem: listNotTrusted(workspace), digest: null, rows: [], tools: [], commands: null, closed: null, sites: null, reach: null, servers: null, checks: null, privateChats };
+  if (list === null) return { problem: listNotTrusted(workspace), digest: null, rows: [], tools: [], commands: null, closed: null, sites: null, reach: null, servers: null, checks: null, limits: null, privateChats };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind])), mode = actionPolicyMode(workspace);
   const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier);
   /** What happens to a call of this tool. */
@@ -92,7 +95,7 @@ export function rulesView(workspace: string): RulesView {
   const had = byName(list), problem = planFixesList(workspace) ? PLAN_FIXES_LIST : null;
   const change = (names: readonly string[], on: boolean): RowAction => problem === null && names.length > 0 ? { names, on } : null;
   const letRun = (label: string): RowAction => problem === null && commands.refusal === null ? { commands: true, label } : null;
-  return { problem, digest: rules.toolsDigest, privateChats, commands, closed: closedView(list), sites: { ...sitesView(list), ownYes: ownYesView(rules, "web") }, reach: commandSitesView(workspace, list), servers: commandServersView(list), checks: myChecksView(list),
+  return { problem, digest: rules.toolsDigest, privateChats, commands, closed: closedView(list), sites: { ...sitesView(list), ownYes: ownYesView(rules, "web") }, reach: commandSitesView(workspace, list), servers: commandServersView(list), checks: myChecksView(list), limits: fenceLimitsView(list),
     rows: [...(Object.keys(GROUPS) as Group[]).map((id) => groupRow(id, list, now, change, earlier)).map((row): RuleRow => row.id !== "commands" || commands.state === "on" ? row
       : commands.state === "off" ? { ...row, sentence: commands.refusal === null ? row.sentence : `${row.sentence} ${commands.refusal}`, action: letRun("Let agents run commands") }
         : { ...row, sentence: `${row.sentence} A command can change no file here.`, action: letRun("Let commands change files here") }), programRow(list, now)],

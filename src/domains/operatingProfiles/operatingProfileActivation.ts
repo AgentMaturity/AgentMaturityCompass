@@ -39,6 +39,7 @@ import { toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../../
 import { pathExists, writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
+import { DEFAULT_MAX_PROCESSES } from "../../sandbox/processCap.js";
 import { visitProfileFacts } from "./operatingProfileConsistency.js";
 import { OPERATING_PROFILE_DIR } from "./operatingProfileEmit.js";
 import { loadSignedOperatingProfile } from "./operatingProfileSignature.js";
@@ -134,7 +135,9 @@ const TOOLS_RULES: Rules = [
   [/\]\.questions\.always$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],
-  [/\]\.nativeSandbox\.homeReading$/, REMOVED_WEAKER],
+  [/\]\.nativeSandbox\.(homeReading|times)$/, REMOVED_WEAKER],
+  [/\]\.nativeSandbox\.times\.\w+$/, CEILING],
+  [/\]\.nativeSandbox\.maxProcesses$/, { kind: "ceiling", absent: DEFAULT_MAX_PROCESSES }],
   [/^contentGuard$/, REMOVED_WEAKER], // HL-06: a profile that drops the write-content guard weakens; one that adds it does not
   // HL-09: dropping checks, the watch block or a watch entry weakens (an edited check reads as one dropped); adding does not.
   [/^afterEdits(\.checks|\.watch(\.(paths|tests))?)?$/, REMOVED_WEAKER],

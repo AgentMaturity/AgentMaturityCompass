@@ -505,6 +505,7 @@ function staticAssets() {
     assetPath("assets/aiRules/acts.js"),
     assetPath("assets/aiRules/commandServers.js"),
     assetPath("assets/aiRules/myChecks.js"),
+    assetPath("assets/aiRules/fenceLimits.js"),
     assetPath("assets/aiRules/commandSites.js"),
     assetPath("assets/aiRules/ownYes.js"),
     assetPath("assets/aiRules/patternWords.js"),

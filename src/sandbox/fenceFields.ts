@@ -10,7 +10,13 @@ export const FENCE_CLOSES_GIT: boolean = true;
 /** `**` counts only around a name. In the middle of one the fence could not keep to it. */
 const inTheMiddle = /[^*/]\/?\*\*\/?[^*/]/;
 
+/** Minutes. AMC's own numbers, where the signed list names none. */
+export const USUAL_TIMES = { usual: 2, longest: 10 } as const;
+const minutes = z.number().int().min(1).max(USUAL_TIMES.longest);
+
 export const fenceFields = {
+  /** How long a command may run: without a word of the AI (`usual`), and at most. The checks of the folder and a command in the background have their own time. */
+  times: z.strictObject({ usual: minutes, longest: minutes }).refine(({ usual, longest }) => usual <= longest, "the usual time must not be higher than the longest").optional(),
   /** Files that a command may neither read nor change, wherever they lie here, written as in `deny.paths` of the file tools. */
   hiddenNames: z.array(z.string().min(1).max(256).refine((name) => !inTheMiddle.test(name), "hiddenNames: write the name of a file or a folder, for example **/.env or **/keys/**")).min(1).max(512).optional(),
   /** On a Mac: a command may start a server on this computer. `reach`: ports of other programs that it may use too (localPorts.ts). */
