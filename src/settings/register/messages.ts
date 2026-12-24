@@ -33,5 +33,11 @@ export const MESSAGE_SETTINGS = {
     find: "do not disturb night evening sleep pause mute notification", page: true, takesEffect: "now",
     control: { kind: "text", longest: 11, default: "",
       like: { pattern: "^(?!(.{5})-\\1$)(?:[01]\\d|2[0-3]):[0-5]\\d-(?:[01]\\d|2[0-3]):[0-5]\\d$", words: "Write two different times, such as 22:00-07:00." } }
+  },
+  "start.page": {
+    group: "computer", title: "The page AMC opens with",
+    help: "When you start AMC or sign in. A page that needs an account opens Home until you have one. The link in the terminal opens Chat until you choose another page here.",
+    find: "start home first page landing open launch begin", page: true, takesEffect: "now",
+    control: { kind: "choice", values: { home: "Home", "last-chat": "The last chat", "new-chat": "A new chat", approvals: "Approvals", left: "The page I left" }, default: "home" }
   }
 } as const satisfies Record<string, Setting>;
