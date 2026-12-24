@@ -12,6 +12,7 @@ import { loadContextGraph } from "../context/contextGraph.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { parseWindowToMs } from "../utils/time.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
 import { assertOwnerMode } from "../mode/mode.js";
@@ -55,12 +56,18 @@ interface NodeBaseline {
   correlationRatio: number;
 }
 
+function startingTransformMap(workspace: string): TransformMap {
+  const map = defaultTransformMap();
+  assertStartingFile(workspace, transformMapPath(workspace), YAML.stringify(map), "amc transform map apply --file .amc/transform-map.yaml");
+  return map;
+}
+
 export function initTransformMap(workspace: string): {
   path: string;
   sigPath: string;
   map: TransformMap;
 } {
-  const map = defaultTransformMap();
+  const map = startingTransformMap(workspace);
   const path = transformMapPath(workspace);
   publishTransformPairs(workspace, "transform init", [{ path, bytes: Buffer.from(YAML.stringify(map)) }]);
   const sigPath = `${path}.sig`;
@@ -717,7 +724,7 @@ async function saveTransformMapPrepared(workspace: string, input: TransformMap, 
   return { path, sigPath: `${path}.sig`, map, secondaryWarnings };
 }
 export async function initTransformMapAsync(workspace: string, checks: TransformPublicationChecks = {}) {
-  return saveTransformMapPrepared(workspace, defaultTransformMap(), "transform init", checks);
+  return saveTransformMapPrepared(workspace, startingTransformMap(workspace), "transform init", checks);
 }
 export async function saveTransformMapAsync(workspace: string, map: TransformMap, checks: TransformPublicationChecks = {}) {
   return saveTransformMapPrepared(workspace, map, "transform map apply", checks);

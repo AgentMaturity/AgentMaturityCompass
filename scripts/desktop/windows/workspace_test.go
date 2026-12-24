@@ -18,7 +18,7 @@ func TestWorkspaceOnlyOpensTheLocalApp(t *testing.T) {
 		t.Fatal("setup must stay in AMC")
 	}
 	const root = "http://127.0.0.1:33232"
-	if workspaceAddress() != root+"/console/a4?try=1" {
+	if workspaceAddress() != root+"/console/chat" {
 		t.Fatal("unexpected workspace page")
 	}
 	for _, address := range []string{workspaceAddress(), root + "/console/login?return=%2Fconsole%2Fa4", root + "/console/a4Project?project=one#stage"} {
@@ -48,7 +48,8 @@ func TestOnlyExplicitProviderSignInLeavesAMC(t *testing.T) {
 func TestDesktopReceiptTypes(t *testing.T) {
 	const base = "http://127.0.0.1:33232"
 	const blob = "blob:" + base + "/abc"
-	for _, name := range []string{"AMC-drafts.zip", "Check list (1).csv", "run.json", "sample.txt", "AMC-reply-checks.json", "actions.jsonl"} {
+	for _, name := range []string{"AMC-drafts.zip", "Check list (1).csv", "run.json", "sample.txt", "AMC-reply-checks.json", "actions.jsonl",
+		"Größe.md", "résumé.txt", "- fix this list.md", "_plan.md", "見積もり.csv", "case-0123456789abcdef.amcaudit", "north-clinic.amcaudit", strings.Repeat("見", 170) + ".csv"} {
 		if !workspaceDownload(blob, name) {
 			t.Error("valid AMC export", name)
 		}
@@ -56,7 +57,7 @@ func TestDesktopReceiptTypes(t *testing.T) {
 	if !workspaceDownload(base+"/console/assets/check-evidence.html", "Check AMC evidence.html") {
 		t.Error("offline checker")
 	}
-	for _, row := range [][2]string{{blob, "other.html"}, {blob, "bad.exe"}, {blob, "report.pdf.exe"}, {"blob:https://other.invalid/file", "reply.txt"}, {base + "/another", "report.csv"}, {base + "/console/assets/check-evidence.html", "setup.exe"}} {
+	for _, row := range [][2]string{{blob, "other.html"}, {blob, "bad.exe"}, {blob, "report.pdf.exe"}, {blob, "../x.md"}, {blob, ".hidden.txt"}, {blob, "good\u202Etxt.md"}, {blob, strings.Repeat("a", 180) + ".csv"}, {"blob:https://other.invalid/file", "reply.txt"}, {base + "/another", "report.csv"}, {base + "/console/assets/check-evidence.html", "setup.exe"}} {
 		if workspaceDownload(row[0], row[1]) {
 			t.Error("unexpected file", row)
 		}

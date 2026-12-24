@@ -29,7 +29,7 @@ import { LEDGER_UNANCHORED_MESSAGE, verifyLedgerIntegrity, verifyNativeSessionCo
 import type { TrustContext } from "../trust/trustContext.js";
 import type { IssuerAdmission } from "../trust/admission.js";
 import { isKeyRefused } from "../trust/signatureCheck.js";
-import { verifySessionChains } from "../ledger/sessionVerification.js";
+import { unreadDetails, verifySessionChains } from "../ledger/sessionVerification.js";
 import { openSessionEventStore, readSessionStoreMarker } from "../persistence/openSessionEventStore.js";
 import { DEFAULT_REQUEST_ENCODERS, deriveRequestsFromEvents } from "../llm/request/deriveRequest.js";
 import type { RequestDerivationStatus } from "../llm/request/deriveRequest.js";
@@ -220,9 +220,9 @@ export interface AgentRunVerification extends Partial<Omit<QuarantineVerificatio
   /** This session's payloads the verifier could not evaluate (B1: a locked vault). Never verified; `ok` is false while any remain. */
   readonly payloadsNotEvaluated?: readonly string[];
   readonly sessionId: string;
-  /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22. */
+  /** HP-22: the distinct organisation floors this session's effective-policy receipts claimed; empty when none. Absent before HP-22 and when its details did not open. */
   readonly managedFloors?: readonly string[];
-  /** HP-35: the distinct harness digests the session recorded, from its verified rows; empty for a session from before HP-35. */
+  /** HP-35: the distinct harness digests the session recorded, from its verified rows; empty for a session from before HP-35, absent when its details did not open. */
   readonly harnessDigests?: readonly string[];
   /** HP-43: the replay result signed by the replay workspace. */
   readonly replay?: SessionReplayReceipt;
@@ -312,18 +312,20 @@ export async function verifyAgentRun(workspace: string, sessionId: string, trust
 }
 
 type RunLedgerProof = Pick<VerifyResult, "chain" | "trustRoot" | "sessions" | "payloadsNotEvaluated" | "status" | "quarantinedSessions" | "rollbackChecked" | "headAnchor" | "checkpointNotes">;
-type AgentRunInputs = { readonly rows: readonly EvidenceEvent[]; readonly errors: readonly string[] };
+type AgentRunInputs = { readonly rows: readonly EvidenceEvent[]; readonly errors: readonly string[]; readonly unread: boolean };
 
 function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: boolean): (id: string) => AgentRunInputs {
   const marker = readSessionStoreMarker(workspace);
   const rows = new Map<string, EvidenceEvent[]>();
-  const errors: string[] = [];
+  const errors: string[] = [], unread = new Set<string>();
   let records: ReadonlyMap<string, SessionRecord>;
   const add = (row: EvidenceEvent) => {
     if (!ids.has(row.session_id)) return;
     // The ledger proof above authenticates stored bytes. The turn, review and replay projections need readable fields.
-    try { row = evidenceForSessionVerification(workspace, row); }
-    catch { errors.push(`Session ${oneLineText(row.session_id)} has protected metadata that could not be authenticated`); }
+    if (!unread.has(row.session_id)) {
+      try { row = evidenceForSessionVerification(workspace, row); }
+      catch (cause) { unread.add(row.session_id); errors.push(unreadDetails(row.session_id, cause)); }
+    }
     const existing = rows.get(row.session_id);
     if (existing) existing.push(row); else rows.set(row.session_id, [row]);
   };
@@ -345,7 +347,7 @@ function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: 
     const ledger = openLedger(workspace, { readonly: true });
     try {
       records = new Map(ledger.getAllSessions().map(record => [record.session_id, record]));
-      verifySessionChains(ledger, errors);
+      verifySessionChains(ledger, errors).forEach(id => unread.add(id));
       for (const row of ledger.db.prepare("SELECT * FROM evidence_events ORDER BY rowid").iterate()) add(row as EvidenceEvent);
     } finally { ledger.close(); }
   }
@@ -353,7 +355,7 @@ function readAgentRunInputs(workspace: string, ids: ReadonlySet<string>, batch: 
     const selected = rows.get(id) ?? [], record = records.get(id);
     const problem = !record ? `Session ${oneLineText(id)} not found` : selected.length === 0 && record.ended_ts === null
       ? `Session ${oneLineText(id)} has a lifecycle start record with no signed events` : null;
-    return { rows: selected, errors: problem === null ? errors : [problem, ...errors] };
+    return { rows: selected, errors: problem === null ? errors : [problem, ...errors], unread: unread.has(id) };
   };
 }
 
@@ -527,13 +529,16 @@ function sessionVerificationFindings(workspace: string, sessionId: string, resul
   if (finalizationErrors) {
     sessionChainErrors.push(`Session ${sessionId} is not closed and sealed; a verified prefix needs a finalized target`);
   }
-  const { rows: sessionRows, errors } = batch?.inputs ?? readAgentRunInputs(workspace, new Set([sessionId]), false)(sessionId);
+  const { rows: sessionRows, errors, unread } = batch?.inputs ?? readAgentRunInputs(workspace, new Set([sessionId]), false)(sessionId);
   sessionChainErrors.push(...errors);
-  sessionChainErrors.push(...turnVerificationErrors(sessionRows));
-  sessionChainErrors.push(...(batch ? batch.rewind(sessionId, sessionRows) : rewindVerificationErrors(workspace, sessionId, sessionRows)));
-  const replay = readSessionReplayReceipt(sessionRows);
+  // These checks read the details. Over details that did not open they would name faults the run does not have.
+  if (!unread) {
+    sessionChainErrors.push(...turnVerificationErrors(sessionRows));
+    sessionChainErrors.push(...(batch ? batch.rewind(sessionId, sessionRows) : rewindVerificationErrors(workspace, sessionId, sessionRows)));
+  }
+  const replay = unread ? { receipt: null, problem: null } : readSessionReplayReceipt(sessionRows);
   if (replay.problem !== null) sessionChainErrors.push(replay.problem);
-  return { unfinalizedSessions, sessionChainErrors, sessionRows, replay, targetFinalized, finalizationErrors };
+  return { unfinalizedSessions, sessionChainErrors, sessionRows, unread, replay, targetFinalized, finalizationErrors };
 }
 
 /** M2-3: a run passes only intact, anchored, complete, with no erasure finding and every one of its payloads evaluated. */
@@ -553,7 +558,7 @@ function runErasureStatus(findings: RunErasureFindings, integrityOk: boolean, an
 
 async function verifyAgentRunSession(workspace: string, sessionId: string, result: RunLedgerProof, live: boolean,
   trust: TrustContext | undefined, reportErasures: boolean, batch?: CapturedRun): Promise<BatchAgentRunVerification> {
-  const { unfinalizedSessions, sessionChainErrors, sessionRows, replay, targetFinalized, finalizationErrors } =
+  const { unfinalizedSessions, sessionChainErrors, sessionRows, unread, replay, targetFinalized, finalizationErrors } =
     sessionVerificationFindings(workspace, sessionId, result, live, batch);
   const quarantined = result.quarantinedSessions ?? [];
   const unsignedRowIds = sessionRows.filter(event => event.writer_sig === UNSIGNED).map(event => event.id);
@@ -564,7 +569,10 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
   const erasure = reportErasures && !live && monitorFingerprint !== null && result.chain.ok
     && unsignedRowIds.length === 0 && sessionChainErrors.length === 0 && !result.payloadsNotEvaluated?.length
     ? { rows: sessionRows, monitorFingerprint, anchored, quarantined } : undefined;
-  const { requests, ...findings } = await runRequestDerivations(workspace, sessionId, sessionRows, erasure);
+  const { requests, ...findings }: RunRequestProof = unread
+    ? { requests: sessionRows.filter(row => row.event_type === "request/header").map(row =>
+      ({ headerEventId: row.id, status: "unreconstructable", detail: "protected metadata could not be authenticated" })) }
+    : await runRequestDerivations(workspace, sessionId, sessionRows, erasure);
   const evidenceOk = result.chain.ok && unsignedRowIds.length === 0 && findings.erasureInspectionError === undefined
     && requests.every(request => request.status === "reconstructed" || request.status === "payload-erased");
   const integrityOk = evidenceOk && sessionChainErrors.length === 0;
@@ -596,8 +604,7 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     // Only the live scope requires a finalized target (P0-14); the strict verifier keeps its own rules.
     ...(live ? { targetFinalized, intactUnlessUnfinalized } : {}),
     trustRoot: result.trustRoot,
-    managedFloors: managedFloorsRecorded(sessionRows),
-    harnessDigests: harnessDigestsRecorded(sessionRows),
+    ...(unread ? {} : { managedFloors: managedFloorsRecorded(sessionRows), harnessDigests: harnessDigestsRecorded(sessionRows) }),
     ...(replay.receipt !== null && integrityOk ? { replay: replay.receipt } : {})
   };
 }
@@ -733,10 +740,11 @@ export function renderVerifyReport(report: AgentRunVerification): string {
         : "UNANCHORED — internal consistency only, not authorship"
     }`,
     // HP-22: the floor the session's receipts claimed, as recorded; not proof that it was enforced.
-    `  managed floor       ${report.managedFloors?.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`,
+    `  managed floor       ${report.managedFloors === undefined ? "not read" : report.managedFloors.length ? report.managedFloors.join("; ") : "no managed floor recorded"}`,
     // HP-35: more than one digest means the harness changed between two compositions of this session.
     `  harness record      ${report.replay !== undefined ? "recorded replay (see source and replay digests below)"
-      : report.harnessDigests?.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`,
+      : report.harnessDigests === undefined ? "not read"
+      : report.harnessDigests.length ? report.harnessDigests.join("; ") : "no harness record (session from before harness records)"}`,
     ...(report.replay === undefined ? [] : renderSessionReplayReceipt(report.replay).map(line => `  ${line}`))
   ];
   const admission = report.trustRoot.monitorAdmission;

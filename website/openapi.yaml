@@ -2993,9 +2993,23 @@ components:
             leaves the list.
           enum:
             - true
+        whole:
+          type: boolean
+          description: Copy the whole conversation with its steps, for the same AI. Of a very long result the copy has
+            the short form that the AI saw.
+          enum:
+            - true
+        newTools:
+          type: boolean
+          description: "With whole: the copy begins under the signed list of tools of today, with the tools of the old
+            chat that are still in it. Its record names the old list too."
+          enum:
+            - true
       anyOf:
         - required:
             - words
+        - required:
+            - whole
         - not:
             anyOf:
               - required:
@@ -3010,10 +3024,13 @@ components:
                   - settings
               - required:
                   - replaces
+              - required:
+                  - newTools
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other
-        fields need words: true. The child keeps the parent's pinned tools digest, checks and step limit, with its
-        own lease. Without words it also keeps the provider and model, and starts with no inherited model context.
-        A parent that does not verify is refused with code NATIVE_FORK_<reason>."
+        fields need words: true, or whole: true for replaces and newTools. The child keeps the parent's pinned
+        tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and
+        model. Without words and whole it starts with no inherited model context. A parent that does not verify is
+        refused with code NATIVE_FORK_<reason>."
     ExecutionStatus:
       type: object
       additionalProperties: false
@@ -3219,6 +3236,10 @@ components:
         title:
           type: string
           description: The name that the person gave, or the first words of the first message.
+        named:
+          description: The person gave the title. Without this field the title holds words of the chat.
+          enum:
+            - true
         forkedFrom:
           type: string
           pattern: ^[a-f0-9]{64}$
@@ -11190,6 +11211,7 @@ paths:
       responses:
         '200':
           description: Fleet health overview
+        '409': { description: AMC cannot read the file with the fleet rules. The answer names the file. }
 
   /v1/fleet/agents:
     get:
@@ -11210,20 +11232,35 @@ paths:
               properties:
                 agentId:
                   type: string
+                  maxLength: 64
                 agentName:
                   type: string
                 role:
                   type: string
+                  default: assistant
                 domain:
                   type: string
+                  default: general
                 templateId:
                   type: string
+                  default: custom
+                  description: The AI service, as `amc provider list` names it. The key comes from the environment variable of that service.
+                baseUrl:
+                  type: string
+                  format: uri
+                routePrefix:
+                  type: string
+                  pattern: '^/'
                 riskTier:
                   type: string
                   enum: [low, med, high, critical]
+                  default: med
       responses:
         '201':
-          description: Agent created
+          description: Agent created and signed. Its tasks and stakeholders are placeholders until somebody fills them in.
+        '400': { description: The body names no agent, an unknown templateId or a value that does not fit. The answer says which. }
+        '403': { description: AMC is running for agents (AGENT_MODE). }
+        '409': { description: An agent with this name is there already (AGENT_EXISTS). Nothing changes. }
 
   /v1/fleet/agents/{agentId}:
     get:
@@ -11383,6 +11420,7 @@ paths:
       responses:
         '200':
           description: Fleet initialized
+        '409': { description: The fleet file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/fleet/config:
     get:
@@ -11494,6 +11532,7 @@ paths:
       responses:
         '200':
           description: Policy initialized
+        '409': { description: The action policy file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/governor/policy/verify:
     post:
@@ -11549,6 +11588,7 @@ paths:
       responses:
         '201':
           description: Compliance maps initialized
+        '409': { description: The compliance maps file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/compliance/verify:
     get:
@@ -11898,6 +11938,7 @@ paths:
       responses:
         '201':
           description: Action policy created
+        '409': { description: The action policy file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/policy/action/verify:
     get:
@@ -11976,6 +12017,7 @@ paths:
       responses:
         '200':
           description: Policy pack applied
+        '400': { description: The pack is missing or the body is not JSON. }
 
   /v1/policy/debt/add:
     post:
@@ -11996,16 +12038,19 @@ paths:
                   type: string
                 expires:
                   type: string
+                  description: How long the waiver lasts (7d, 12h, 30m), or a date in the future (YYYY-MM-DD in UTC, or a full ISO 8601 time with a zone)
                 createdBy:
                   type: string
       responses:
         '201':
           description: Policy debt registered
+        '400':
+          description: A required field is missing, or expires is not a time from now or a date in the future
 
   /v1/policy/debt/list:
     get:
       tags: [compliance]
-      summary: List active policy debt
+      summary: List this workspace's active policy debt, and with all=true also what ended
       parameters:
         - name: agentId
           in: query
@@ -12026,6 +12071,7 @@ paths:
       responses:
         '201':
           description: Ops policy created
+        '409': { description: The ops policy file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/policy/ops/verify:
     get:
@@ -12569,6 +12615,7 @@ paths:
       responses:
         '200':
           description: Public key info
+        '404': { description: There is no notary key yet. The answer names the command that makes one. }
 
   /v1/crypto/notary/attest:
     post:
@@ -13259,6 +13306,7 @@ paths:
       responses:
         '200':
           description: Micro-canary report
+        '400': { description: 'AMC cannot read the window. Write a number and a unit such as 7d, 12h or 30m. A number alone means hours.' }
 
   /v1/canary/micro/alerts:
     get:
@@ -13296,6 +13344,7 @@ paths:
       responses:
         '201':
           description: Policy canary mode started
+        '400': { description: 'The pack is missing, or AMC cannot read the duration. Write a number and a unit such as 7d, 12h, 30m or 45s.' }
 
   /v1/canary/policy-mode/report:
     get:
@@ -13521,6 +13570,7 @@ paths:
       responses:
         '200':
           description: Gateway initialized
+        '409': { description: The gateway file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/gateway/bind:
     post:
@@ -14123,6 +14173,7 @@ paths:
       responses:
         '201':
           description: Adapters initialized
+        '409': { description: The adapters file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/adapters/verify:
     get:
@@ -14344,6 +14395,7 @@ paths:
       responses:
         '200':
           description: Assurance initialized
+        '409': { description: The assurance file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/assurance/readiness:
     get:
@@ -15506,6 +15558,7 @@ paths:
       responses:
         '201':
           description: Tools initialized
+        '409': { description: The tools file is there already with settings of its own. AMC left it as it is. The answer names the file. }
 
   /v1/tools/verify:
     get:
@@ -16174,6 +16227,7 @@ paths:
       responses:
         '200':
           description: Batch started
+        '404': { description: There is no batch with this id. }
 
   /v1/product/batch/{id}/progress:
     get:
@@ -16188,6 +16242,7 @@ paths:
       responses:
         '200':
           description: Batch progress
+        '404': { description: There is no batch with this id. }
 
   /value/ingest/webhook:
     post:
@@ -16465,7 +16520,7 @@ paths:
             type: integer
       responses:
         '200':
-          description: Timeline data
+          description: Timeline data. A run that accepted no evidence, or whose report holds no question levels, was not measured, so its score, scorePercent and deltaPercent are null.
 
   # ── Observe ────────────────────────────────────────────────────
   /v1/observe/status:
@@ -16481,6 +16536,7 @@ paths:
       tags: [observe]
       summary: CLI-parity observe timeline
       description: Returns the same score series, evidence series, timeline events, and anomaly summary used by `amc observe timeline --json`.
+        A run that accepted no evidence, or whose report holds no question levels, was not measured, so its score, scorePercent and deltaPercent are null.
       parameters:
         - name: agentId
           in: query
@@ -17681,9 +17737,9 @@ paths:
                 $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/{taskId}/fork:
     post:
-      summary: Start a new chat that comes from this one, empty or with the words so far. Its signed record names
-        this one (P2-13). Copying words to another AI company or replacing the chat requires a direct local
-        session.
+      summary: Start a new chat that comes from this one, empty, with the words so far or with all of it. Its signed
+        record names this one (P2-13). Copying words to another AI company, taking the tools of today or
+        replacing the chat requires a direct local session.
       tags:
         - Studio
         - Native Tasks

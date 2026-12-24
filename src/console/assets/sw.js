@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v59";
+const CACHE_NAME = "amc-console-v61";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -96,8 +96,10 @@ function staticAssets() {
     assetPath("assets/connections/board.js"),
     assetPath("assets/connections/data.js"),
     assetPath("assets/connections/facts.js"),
+    assetPath("assets/connections/give.js"),
     assetPath("assets/connections/messages.js"),
     assetPath("assets/connections/parts.js"),
+    assetPath("assets/connections/passes.js"),
     assetPath("assets/connections/plug.js"),
     assetPath("assets/connections/view.js"),
     assetPath("native-tasks"),
@@ -354,6 +356,7 @@ function staticAssets() {
     assetPath("assets/chat/workFacts.js"),
     assetPath("assets/chat/workView.js"),
     assetPath("assets/look/work.css"),
+    assetPath("assets/look/list.css"),
     assetPath("assets/taskRedirect.js"),
     assetPath("assets/chat/ais.js"),
     assetPath("assets/chat/answers.js"),
@@ -365,10 +368,20 @@ function staticAssets() {
     assetPath("assets/chat/flow.js"),
     assetPath("assets/chat/help.js"),
     assetPath("assets/chat/list.js"),
+    assetPath("assets/chat/order.js"),
     assetPath("assets/chat/live.js"),
+    assetPath("assets/chat/marks.js"),
+    assetPath("assets/chat/finder.js"),
+    assetPath("assets/chat/whole.js"),
+    assetPath("assets/chat/tidy.js"),
+    assetPath("assets/chat/save.js"),
+    assetPath("assets/chat/news.js"),
+    assetPath("assets/chat/private.js"),
+    assetPath("assets/chat/project.js"),
     assetPath("assets/chat/menus.js"),
     assetPath("assets/chat/program.js"),
     assetPath("assets/chat/programView.js"),
+    assetPath("assets/chat/script.js"),
     assetPath("assets/chat/send.js"),
     assetPath("assets/chat/server.js"),
     assetPath("assets/chat/talk.js"),
@@ -433,6 +446,7 @@ function staticAssets() {
     assetPath("assets/preferences/parts.js"),
     assetPath("assets/preferences/parts/copies.js"),
     assetPath("assets/preferences/parts/here.js"),
+    assetPath("assets/preferences/parts/mac.js"),
     assetPath("assets/preferences/parts/note.js"),
     assetPath("assets/preferences/parts/places.js"),
     assetPath("assets/preferences/rows.js"),

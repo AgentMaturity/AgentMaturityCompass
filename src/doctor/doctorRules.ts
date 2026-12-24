@@ -36,6 +36,7 @@ import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { nativeModuleCheck } from "./nativeModuleProbe.js";
 import { incidentDetectorCheck } from "./incidentDetectorCheck.js";
 import { localMcpChecks } from "./localMcpChecks.js";
+import { agentRulesChecks } from "./agentRulesCheck.js";
 import { ledgerFullFsync, ledgerSynchronousMode } from "../ledger/ledgerDurability.js";
 import { WINDOWS_REFUSAL } from "../sandbox/nativeShellGate.js";
 import { adminTokenCheck, amcGitignoreCheck } from "./secretFileChecks.js";
@@ -385,6 +386,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
         fixHint: "Fix .amc/action-policy.yaml, then re-sign: amc fix-signatures" });
     }
   }
+  checks.push(...agentRulesChecks(workspace));
   pushControlNoteChecks(checks, verifiedControls(workspace, actionPolicySig.valid));
   // M-3: the same check the trust boundary applies to every score run; repaired only by `amc verify --sign-config`.
   const amcConfigSig = verifyAmcConfigSignature(workspace);

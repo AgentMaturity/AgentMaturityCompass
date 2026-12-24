@@ -1,9 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import { applyDomainToAgent } from "../src/domains/domainApply.js";
+import { registerDomainApplyCommand } from "../src/domains/domainApplyCli.js";
+import { visitProfileFacts } from "../src/domains/operatingProfiles/index.js";
+import { signOperatingProfile } from "../src/domains/operatingProfiles/operatingProfileSignature.js";
+import { initWorkspace } from "../src/workspace.js";
 import { testIndustryPackLicence, type TestIndustryPackLicence } from "./helpers/industryPackLicence.js";
 
 const workspaces: string[] = [];
@@ -201,6 +206,107 @@ describe("domain apply", () => {
     // Fail fast: the refusal happens before the guardrails or anything under .amc/ are written.
     expect(existsSync(join(workspace, ".amc"))).toBe(false);
     expect(existsSync(join(workspace, "AGENTS.md"))).toBe(false);
+  });
+
+  test("a profile that a person reviewed or signed stays, and AMC writes its own beside it when asked", async () => {
+    const workspace = createWorkspace();
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    const apply = async (more: { profileOut?: string; dryRun?: boolean } = {}) =>
+      (await applyDomainToAgent({ agentId: "default", domain: "health", workspacePath: workspace, ...more })).operatingProfile;
+    const { path } = await apply(), signature = `${path}.sig`;
+    // Nobody touched this one, so AMC writes it again.
+    expect(await apply()).toMatchObject({ path, written: true });
+
+    // The review of docs/INDUSTRY_OPERATING_PROFILES.md: one value gets the name of the person and the day.
+    const profile = JSON.parse(readFileSync(path, "utf8")) as { profileFacts: { asserted: number; reviewed: number } };
+    let seen = 0;
+    visitProfileFacts(profile, (_place, entry) => {
+      if (seen++ === 0) entry.fact = { status: "reviewed", reviewedBy: "Ana Pires", reviewedAt: "2026-12-20" };
+    });
+    writeFileSync(path, `${JSON.stringify({ ...profile, profileFacts: { ...profile.profileFacts, asserted: seen - 1, reviewed: 1 } }, null, 2)}\n`);
+    const reviewed = readFileSync(path, "utf8");
+    expect(reviewed).toContain("Ana Pires");
+    expect(await apply()).toMatchObject({ path, written: false, kept: true });
+    expect(readFileSync(path, "utf8")).toBe(reviewed);
+
+    signOperatingProfile(workspace, path);
+    const signed = readFileSync(signature, "utf8");
+    for (const dryRun of [true, false]) expect(await apply({ dryRun })).toMatchObject({ path, written: false, kept: true });
+    expect([readFileSync(path, "utf8"), readFileSync(signature, "utf8")]).toEqual([reviewed, signed]);
+
+    // A profile that was signed as AMC wrote it stays too, because a new date alone would end its signature.
+    const other = (await apply({ profileOut: "profiles/health.json" })).path;
+    expect(other).toBe(join(workspace, "profiles", "health.json"));
+    signOperatingProfile(workspace, other);
+    const plain = readFileSync(other, "utf8");
+    expect(await apply({ profileOut: "profiles/health.json" })).toMatchObject({ written: false, kept: true });
+    expect(readFileSync(other, "utf8")).toBe(plain);
+  });
+
+  test("the command names the profile that stays and how to get a new one", async () => {
+    const workspace = createWorkspace();
+    const { path } = (await applyDomainToAgent({ agentId: "default", domain: "health", workspacePath: workspace })).operatingProfile;
+    writeFileSync(path, readFileSync(path, "utf8").replace("{", '{\n  "note": "read by Ana",'));
+    vi.spyOn(process, "cwd").mockReturnValue(workspace);
+    const lines = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const program = new Command().exitOverride();
+    registerDomainApplyCommand(program);
+    try {
+      await program.parseAsync(["apply", "--agent", "default", "--domain", "health"], { from: "user" });
+      const shown = lines.mock.calls.map((call) => call.join(" ")).join("\n");
+      expect(shown).toContain(`${path} is signed or differs from AMC's own profile, so AMC left it as it is.`);
+      expect(shown).toContain("--profile-out <path>");
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  test("the owner's own rules and notes stay, and only proposals that are missing come in", async () => {
+    const workspace = createWorkspace(), file = join(workspace, ".amc", "guardrails.yaml");
+    const apply = () => applyDomainToAgent({ agentId: "default", domain: "health", workspacePath: workspace });
+    interface Rules { domainRules?: unknown; domainRuleProposals: { id?: string }[] }
+    const rules = (): Rules => YAML.parse(readFileSync(file, "utf8")) as Rules;
+    await apply();
+    const first = rules().domainRuleProposals;
+    const noted = { ...first[0], status: "accepted", note: "agreed with the board" }, own = { question: "ours, without an id" };
+    writeFileSync(file, YAML.stringify({ ...rules(), domainRuleProposals: [noted, own, "a line of text"],
+      domainRules: { "clinical-trials:CT-99": true, "letters": { limit: 5 }, "payments": "ask first" } }));
+    await apply();
+    const after = rules();
+    expect(after.domainRules).toEqual({ letters: { limit: 5 }, payments: "ask first" });
+    expect(after.domainRuleProposals.slice(0, 3)).toEqual([noted, own, "a line of text"]);
+    const added = after.domainRuleProposals.slice(3).map((row) => row.id);
+    expect(added).toEqual(["clinical-trials:CT-99", ...first.slice(1).map((row) => row.id)]);
+    // Nothing is missing now, so a further run changes nothing.
+    const text = readFileSync(file, "utf8");
+    await apply();
+    expect(readFileSync(file, "utf8")).toBe(text);
+  });
+
+  test.each([
+    ["domainRules", { domainRules: ["ask first"] }],
+    ["domainRuleProposals", { domainRuleProposals: { first: "ask first" } }],
+  ])("rules under %s in a form that AMC cannot add to stay, and the command names them", async (name, content) => {
+    const workspace = createWorkspace(), file = join(workspace, ".amc", "guardrails.yaml");
+    await applyDomainToAgent({ agentId: "default", domain: "health", workspacePath: workspace });
+    writeFileSync(file, YAML.stringify(content));
+    const instructions = readFileSync(join(workspace, "AGENTS.md"), "utf8");
+    await expect(applyDomainToAgent({ agentId: "default", domain: "wealth", workspacePath: workspace }))
+      .rejects.toThrow(`AMC cannot read .amc/guardrails.yaml: ${name} has no value that AMC can use.`);
+    expect(YAML.parse(readFileSync(file, "utf8"))).toEqual(content);
+    expect(readFileSync(join(workspace, "AGENTS.md"), "utf8")).toBe(instructions);
+  });
+
+  test("a missing mark in the instructions stops the command before it writes anything", async () => {
+    const workspace = createWorkspace(), file = join(workspace, "AGENTS.md");
+    await applyDomainToAgent({ agentId: "default", domain: "health", workspacePath: workspace });
+    const cut = `${readFileSync(file, "utf8").replace("<!-- AMC-GUARDRAILS-END -->", "")}\nNever send letters on Sunday.\n`;
+    writeFileSync(file, cut);
+    const rules = readFileSync(join(workspace, ".amc", "guardrails.yaml"), "utf8");
+    await expect(applyDomainToAgent({ agentId: "default", domain: "wealth", workspacePath: workspace })).rejects.toThrow("the mark <!-- AMC-GUARDRAILS-END --> is missing");
+    expect(readFileSync(file, "utf8")).toBe(cut);
+    expect(readFileSync(join(workspace, ".amc", "guardrails.yaml"), "utf8")).toBe(rules);
+    expect(readdirSync(join(workspace, "amc-operating-profiles", "default"))).toEqual(["health.operating-profile.json"]);
   });
 
   test("dry-run reports the profile path without writing it", async () => {

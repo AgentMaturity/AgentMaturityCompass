@@ -6,27 +6,35 @@
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
-import { acts as answerActs } from "./chat/answers.js";
+import { acts as answerActs, canGoOn } from "./chat/answers.js";
 import { retryBox } from "./chat/admission.js";
 import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
+import { enterLooks, finderActs } from "./chat/finder.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
-import { find, firstWords, list, nameOfChat } from "./chat/list.js";
+import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js";
+import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
+import { newsActs, noteNews, watchOthers } from "./chat/news.js";
+import { projectActs } from "./chat/project.js";
+import { privateActs, promise, stillOpen } from "./chat/private.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
 import { agent, agentLabel, sample } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
+import { saveActs } from "./chat/save.js";
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
+import { onTick, tidyActs } from "./chat/tidy.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
+import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
@@ -41,10 +49,10 @@ const NAMES_READ = 20; // chats whose first words are read for a name, where the
 /* ---- loading ---- */
 
 /** The chat of the address, else the last one, else a new one. */
-function requested(chats) {
+function requested(chats, sorted) {
   const query = new URLSearchParams(location.search), id = query.get("chat");
   if (query.get("ai") === "codex") return "codex";
-  if (!id) return chats[0]?.taskId ?? "new";
+  if (!id) return shown({ chats, sorted })[0]?.taskId ?? "new";
   const matches = chats.filter(task => rawId(task.taskId) === id);
   return (matches.find(task => task.taskId === history.state?.chat) ?? matches[0])?.taskId ?? id;
 }
@@ -52,14 +60,14 @@ function requested(chats) {
 async function load() {
   const params = new URLSearchParams(location.search);
   if (params.get("sample") === "1" && !params.has("chat")) return { example: true, agent: agent() };
-  const [can, { tasks, error }, programs, agents] = await Promise.all([options(), allChats(person), discover(person),
-    agent() === "default" ? undefined : readAgents(person)]);
+  const [can, { tasks, error }, programs, agents, sorted] = await Promise.all([options(), allChats(person), discover(person),
+    agent() === "default" ? undefined : readAgents(person), loadMarks()]);
   const chats = tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
-  const id = requested(chats), open = chats.find(task => task.taskId === id);
+  const id = requested(chats, sorted), open = chats.find(task => task.taskId === id);
   const role = !can.demo && chatRole(person);
   const personal = account(person) && !person.isAdmin && !can.demo && !role;
   const state = { agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
-    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
+    canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, sorted, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
     ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {
     return { ...state, ...stateFor(state, null), notice: programProblem(error ?? { code: "CHAT_NOT_FOUND" }) };
@@ -69,7 +77,7 @@ async function load() {
     const folder = id === "new" && params.get("folder") === "1";
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
     return { ...state, ...stateFor(state, chat), ...(id === "codex" && { ai: helper }),
-      work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent"))), ...(chosen && { folder: chosen }),
+      work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent") && !chat.task.terminal)), ...(chosen && { folder: chosen }),
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -84,7 +92,7 @@ const firstName = ({ events, task }) => firstWords(turnsOf(events, task)[0]?.you
 async function learnNames(api) {
   for (const task of api.state.chats.slice(0, NAMES_READ)) {
     if (api.state.signedOut) return;
-    if (canMove(task) || api.state.names[task.taskId]) continue;
+    if (canMove(task) || task.terminal || api.state.names[task.taskId]) continue;
     const name = await read(task.taskId).then(firstName).catch(() => "");
     if (api.state.signedOut) return;
     if (!name) continue;
@@ -110,32 +118,32 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
 
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${keepMyWork(me)}
+  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${bar(view, true)}${keepMyWork(me)}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
   ${view.work && taskSetup(view)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}</div>`;
 
-const menuButton = work => html`<button type="button" class="c-round" data-act="chat-menu" aria-label="${work ? "More for this chat" : "Name, save or remove this chat"}">${
+const menuButton = (work, { helperId }) => html`<button type="button" class="c-round" data-act="chat-menu" aria-label="${helperId ? "Save this chat or put it away" : work ? "More for this chat" : "Name, save or remove this chat"}">${
   ico("more", 22)}</button>`;
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
-const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && (view.task.helperId ? html`<button type="button" class="c-round" data-act="save-chat" aria-label="Save this chat as a file">${ico("save", 22)}</button>` : menuButton(view.work))}${projectLink(view)}</header>
-  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${!view.stale && talk(view)}${!view.pending && record(view)}</div>
+const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>
+  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk(view)}${!view.pending && record(view)}</div>
   <div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
     ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
-      <button class="btn" data-act="new">New chat</button>` : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      ${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
 
 let person = null;
 function render(state) {
   if (state.example) return sample(state.agent, state.agreed, clinicOwner(person));
   const view = now(state), isNew = !view.task && view.turns.length === 0;
-  return html`<div class="c-room${isNew && " is-new"}"><aside class="c-list" aria-label="Your chats">${list(state)}</aside>
-    <section class="c-talk">${isNew ? fresh(view, person) : conversation(view, person)}</section></div>`;
+  return html`<div class="c-room${isNew && " is-new"}"${columnLook(state)}>${column(state)}
+    <section class="c-talk">${stillOpen(view)}${isNew ? fresh(view, person) : conversation(view, person)}</section></div>`;
 }
 
 /* ---- after every drawing ---- */
@@ -171,6 +179,7 @@ function mount(main, api) {
   readRequests(api);
   void suggest(api);
   followOpen(api);
+  noteNews(api);
   twoAgain(state);
   if (!first) return;
   first = false;
@@ -178,11 +187,13 @@ function mount(main, api) {
   if (matchMedia("(hover: hover)").matches) box?.focus({ preventScroll: true });
   void learnMore(api);
   void learnNames(api);
+  void addTerminal(api);
   // Skills belong to an account.
   if (!api.me?.thisComputer) void skills().then((ready) => { if (ready.length > 0) api.draw({ skilled: true }); });
   const visit = new AbortController();
   const { signal } = visit;
   observe(api, signal);
+  watchOthers(api, signal);
   addEventListener("amc-session-ended", () => {
     visit.abort();
     leave();
@@ -198,15 +209,16 @@ function mount(main, api) {
   addEventListener("pageshow", event => { if (event.persisted) location.reload(); }, { signal });
   addEventListener("popstate", () => {
     api.shut();
-    const id = requested(api.state.chats);
+    const id = requested(api.state.chats, api.state.sorted);
     if (id === "codex" || agent() !== api.state.agent || id === "new" && location.search.includes("folder=1")) location.reload();
     else void openChat(api, id, "replaceState").catch(error => problem(api, error));
   }, { signal });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void checkVisit().then(() => refresh(api)).catch(() => undefined);
+    if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined);
   }, { signal });
-  document.addEventListener("input", ({ target }) => seek(target, api), { signal });
+  document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); }, { signal });
   document.addEventListener("keydown", (event) => {
+    enterLooks(event, api);
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
     event.preventDefault();
     offeredLines(event.target).find((line) => !line.hidden)?.click();
@@ -249,6 +261,8 @@ const acts = {
   },
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,
+  ...markActs,
+  ...finderActs,
   ...admissionActs,
   ...setupActs,
   ...answerActs,
@@ -257,6 +271,12 @@ const acts = {
   ...tuneActs,
   ...helpActs,
   ...twoActs,
+  ...wholeActs,
+  ...tidyActs,
+  ...saveActs,
+  ...newsActs,
+  ...privateActs,
+  ...projectActs,
   ...wayActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {
@@ -289,9 +309,7 @@ const acts = {
     if (words) { keepDraft("new", words); keepDraft(open, ""); } // typed for a chat that was closed meanwhile
     await openChat(api, "new");
     field()?.focus();
-  },
-  chats: (_, __, api) => api.show(html`<div class="c-listpop">${list(api.state, "c-find-box")}</div>`,
-    { label: "Your chats", look: "menu c-pop" })
+  }
 };
 
 void start({

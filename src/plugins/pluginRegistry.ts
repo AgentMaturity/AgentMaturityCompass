@@ -4,7 +4,7 @@ import { copyFileSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { dirname, join, relative, resolve } from "node:path";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
-import { assertNoRegistryYet, assertRegistryKeyMatches, listenRegistryServer, moveLegacyRegistryKey, newRegistryKeyPair, registryEntryPath, RegistryRefused, resolveRegistryRequest, rotateRegistryKey, storeRegistryKey } from "../registry/staticRegistry.js";
+import { assertNoRegistryYet, assertRegistryKeyMatches, listenRegistryServer, moveLegacyRegistryKey, newRegistryKeyPair, readRegistryFile, registryEntryPath, RegistryRefused, resolveRegistryRequest, rotateRegistryKey, storeRegistryKey } from "../registry/staticRegistry.js";
 import { z } from "zod";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -342,6 +342,8 @@ export async function servePluginRegistry(params: {
       res.end("not found");
       return;
     }
+    const body = readRegistryFile(file, res);
+    if (body === null) return;
     res.statusCode = 200;
     res.setHeader("content-type", staticContentType(file));
     res.setHeader("x-content-type-options", "nosniff");
@@ -350,7 +352,7 @@ export async function servePluginRegistry(params: {
       res.end();
       return;
     }
-    res.end(readFileSync(file));
+    res.end(body);
   });
   const port = await listenRegistryServer(server, params.port, host);
   return {

@@ -42,6 +42,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
+import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
@@ -76,6 +77,8 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly reasoningEffort?: string;
   readonly thinkingBudget?: string;
   readonly effort?: string;
+  /** `--set name=value`: chat settings for this start only (docs/SETTINGS.md). */
+  readonly set?: readonly string[];
   readonly cacheRetention?: string;
   readonly maxRetries?: string;
   readonly retryMaxDelay?: string;
@@ -330,6 +333,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.plan === true && planRefusal !== null) { io.error(planRefusal); io.fail(); return; }
     let maxTokens = options.maxTokens ?? defaults.maxTokens;
     let model = guide.model!;
+    try {
+      assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking: [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined) },
+        { provider: provider!, model: guide.model, tools });
+    } catch (error) { io.error(error instanceof Error ? error.message : "AMC cannot use this setting."); io.fail(); return; }
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
     options = { ...options, ...usual.flags };
     const defaultedMode = chatApprovalMode(options, defaults);

@@ -400,7 +400,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           audioParts = loadNativeAudioManifest(opts.audioInput);
         }
         if ((opts.image?.length ?? 0) > 0 && route.adapter.capabilities?.features["image-input"] !== "supported") {
-          throw new Error("--image requires an explicitly supported native image-input adapter; this route is unsupported. No image file was read and no provider call was made.");
+          throw new Error("This AI cannot look at pictures through AMC, so AMC read no picture and sent nothing. Choose another AI.");
         }
         images = loadNativeImageFiles(opts.image);
       } catch (error) { io.error(error instanceof Error ? error.message : "Native image input refused."); io.fail(); return; }

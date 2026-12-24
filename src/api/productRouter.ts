@@ -21,6 +21,12 @@ const submitPortalBodySchema = z.object({
   payload: z.record(z.string(), z.unknown()).optional()
 }).strict();
 
+function batchError(res: ServerResponse, error: unknown): void {
+  const message = error instanceof Error ? error.message : 'Internal error';
+  if (/^Batch .+ not found$/.test(message)) apiError(res, 404, 'There is no batch with this id.', 'NOT_FOUND');
+  else apiError(res, 500, message);
+}
+
 export async function handleProductRoute(
   pathname: string,
   method: string,
@@ -56,7 +62,7 @@ export async function handleProductRoute(
       const batch = bp.startBatch(startParams.id!);
       apiSuccess(res, batch);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Internal error');
+      batchError(res, err);
     }
     return true;
   }
@@ -69,7 +75,7 @@ export async function handleProductRoute(
       const progress = bp.getProgress(progressParams.id!);
       apiSuccess(res, progress);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Internal error');
+      batchError(res, err);
     }
     return true;
   }

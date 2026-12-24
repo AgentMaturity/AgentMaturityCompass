@@ -1,0 +1,122 @@
+name: 'AMC review: ask'
+description: 'Let an AI look for mistakes in a pull request and keep a signed record of each question. This part reads. It never runs the code of the pull request.'
+author: 'AgentMaturity'
+branding:
+  icon: 'message-square'
+  color: 'green'
+inputs:
+  ai:
+    description: 'The AI that reviews, as company/model, for example anthropic/claude-opus-4-5. Give its key as env.AMC_CI_PROVIDER_KEY of this step.'
+    required: true
+  base-url:
+    description: 'The address of your own AI server.'
+    required: false
+    default: ''
+  include-content:
+    description: 'true keeps the words of the change and of the AI in the exported records. Everybody who may read this run can read them.'
+    required: false
+    default: 'false'
+  amc-version:
+    description: '"local" builds AMC from the commit that you named. Release 1.1.1 has no amc review.'
+    required: false
+    default: 'local'
+outputs:
+  sha256:
+    description: 'The fingerprint of review.json. Empty when there is no review.'
+    value: ${{ steps.review.outputs.sha256 }}
+runs:
+  using: 'composite'
+  steps:
+    - name: Look where the pull request comes from
+      id: origin
+      shell: bash
+      env:
+        HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        AMC_CI_PROVIDER_KEY: ''
+      run: |
+        set -euo pipefail
+        if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+          echo "::error::Use the AMC review in a workflow that starts on pull_request."
+          exit 1
+        fi
+        if [ "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]; then
+          words="AMC did not review this change. It comes from a copy of the project, and GitHub gives no keys to those."
+          echo "::notice::$words"
+          echo "$words" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        echo "own=true" >> "$GITHUB_OUTPUT"
+
+    - name: Set up pnpm
+      if: steps.origin.outputs.own == 'true' && inputs.amc-version == 'local'
+      uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      env:
+        AMC_CI_PROVIDER_KEY: ''
+      with:
+        version: 10.33.0
+        # The caller's package.json can pin another pnpm, which stops this step: look at a path that no caller has.
+        package_json_file: .amc-action/no-caller-manifest.json
+
+    - name: Set up Node.js
+      if: steps.origin.outputs.own == 'true'
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      env:
+        AMC_CI_PROVIDER_KEY: ''
+      with:
+        node-version: '22'
+
+    - name: Install AMC
+      id: install-amc
+      if: steps.origin.outputs.own == 'true'
+      shell: bash
+      env:
+        AMC_VERSION: ${{ inputs.amc-version }}
+        AMC_CI_PROVIDER_KEY: ''
+      run: |
+        set -euo pipefail
+        repository=$(CDPATH= cd -- "$GITHUB_ACTION_PATH/../.." && pwd -P)
+        bash "$GITHUB_ACTION_PATH/../install-cli.sh" "$AMC_VERSION" "1.1.1" "$repository"
+
+    # The change comes as text, for exactly the two commits of this event. Nothing of it is checked out.
+    - name: Get the change
+      id: change
+      if: steps.origin.outputs.own == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+        HEAD: ${{ github.event.pull_request.head.sha }}
+        AMC_CI_PROVIDER_KEY: ''
+      run: |
+        set -euo pipefail
+        file=$(mktemp "${RUNNER_TEMP}/amc-change.XXXXXX")
+        if ! gh api -H "Accept: application/vnd.github.diff" "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" > "$file"; then
+          echo "::error::AMC did not review this change. GitHub did not hand it over. When it is very long, make smaller pull requests."
+          exit 1
+        fi
+        echo "file=$file" >> "$GITHUB_OUTPUT"
+
+    - name: Ask the AI
+      id: review
+      if: steps.origin.outputs.own == 'true'
+      shell: bash
+      env:
+        AMC_CI_CLI: ${{ steps.install-amc.outputs.cli }}
+        AMC_CI_CHANGE: ${{ steps.change.outputs.file }}
+        AMC_CI_COMMIT: ${{ github.event.pull_request.head.sha }}
+        AMC_CI_AI: ${{ inputs.ai }}
+        AMC_CI_BASE_URL: ${{ inputs.base-url }}
+        AMC_CI_INCLUDE_CONTENT: ${{ inputs.include-content }}
+        AMC_CI_PROVIDER_KEY: ${{ env.AMC_CI_PROVIDER_KEY }}
+      run: node "$GITHUB_ACTION_PATH/run-review.mjs"
+
+    - name: Keep the review and its records
+      if: steps.review.outputs.folder != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      env:
+        AMC_CI_PROVIDER_KEY: ''
+      with:
+        name: amc-review
+        path: ${{ steps.review.outputs.folder }}
+        if-no-files-found: error
+        retention-days: 30

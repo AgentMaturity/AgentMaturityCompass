@@ -26,7 +26,7 @@ static NSString * const AMCAppName = @"AMC";
 static NSString * const AMCWebDataDigestKey = @"AMCWebDataPackageDigest";
 static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AMC, 2 keep it running
 
-@interface AMCStudioDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
+@interface AMCStudioDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate>
 @property (strong) NSWindow *window;
 @property (strong) NSStatusItem *statusItem;
 @property (strong) NSTextField *stopLabel;
@@ -40,10 +40,14 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @property (strong) NSTextField *heading;
 @property (strong) NSTextField *statusLabel;
 @property (strong) NSButton *retryButton;
-@property (strong) NSButton *logsButton;
+@property (strong) NSView *logsButton; // Show Logs and Save a Report
 @property (strong) NSTask *launcherTask; // the launcher run that starts or switches Studio, while it runs
 @property (strong) NSMenuItem *switchItem;
+@property (strong) NSMenu *recentMenu;
 @property (copy) NSDictionary<NSString *, NSString *> *info;
+@property (copy) NSString *folder; // a folder of the person, or nil for My Workspace
+@property (copy) NSArray *leftPages; // pages of folders that were open before
+@property (assign) BOOL folderStays; // a terminal started AMC in this folder, so it goes on when the app leaves
 @property (copy) NSString *mode;
 @property (copy) NSString *studioURL;
 @property (assign) BOOL busy;
@@ -61,7 +65,79 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)installStatus;
 - (void)clearStatus;
 - (void)refreshStatus;
+- (void)countWorkThen:(void (^)(void))next;
 - (void)openAMC:(id)sender;
+- (void)loadPage:(NSString *)page;
+- (void)runScript:(NSString *)call with:(NSDictionary *)arguments done:(void (^)(id))done;
+@end
+@interface AMCStudioDelegate (Choices) <WKScriptMessageHandlerWithReply>
+- (void)hearChoices:(WKWebViewConfiguration *)configuration;
+- (NSString *)chosen:(NSString *)name;
+- (void)addChoicesTo:(NSMenu *)appMenu;
+- (NSMenuItem *)addChoice:(NSString *)title name:(NSString *)name value:(NSString *)value to:(NSMenu *)menu;
+@end
+@interface AMCStudioDelegate (QuickAsk) <NSTextFieldDelegate>
+- (NSString *)holdKey:(NSString *)key;
+- (void)startQuickAsk;
+- (void)askQuickly:(id)sender;
+- (void)putWaitingWords;
+@end
+@interface AMCStudioDelegate (Notices)
+- (void)hearNotices;
+- (void)startClock;
+- (void)forgetNews;
+- (void)lookForNews:(NSDictionary *)status;
+- (void)noteWork:(NSNumber *)working;
+- (void)noteSignedOut;
+- (BOOL)keepsAwake;
+- (void)openWaitingPage;
+- (void)forgetWaiting;
+- (void)notePerson:(NSString *)who;
+- (void)goTo:(NSString *)page words:(NSString *)words;
+- (void)mayNotify:(void (^)(BOOL yes))done;
+@end
+@interface AMCStudioDelegate (Windows)
+- (void)dressWindow:(NSWindow *)window;
+- (WKWebView *)putPageInto:(NSWindow *)window configuration:(WKWebViewConfiguration *)configuration;
+- (NSWindow *)windowOf:(WKWebView *)page;
+- (WKWebView *)pageOf:(NSWindow *)window;
+- (NSArray<NSWindow *> *)allWindows;
+- (NSWindow *)frontWindow;
+- (WKWebView *)frontPage;
+- (BOOL)mayOpenWindow;
+- (void)openWindow:(NSURL *)url;
+- (void)closeMoreWindows;
+- (void)tellPageProblem:(WKWebView *)page url:(NSURL *)url;
+@end
+@interface AMCStudioDelegate (Report)
+- (void)saveReport:(id)sender;
+- (void)showTerminalLines:(id)sender;
+@end
+@interface AMCStudioDelegate (Files) <WKDownloadDelegate>
+- (BOOL)isEvidenceURL:(NSURL *)url;
+- (void)giveFileToChecker;
+- (void)openCaseFiles:(NSArray<NSURL *> *)files;
+@end
+
+@interface AMCStudioDelegate (MainMenu) <NSMenuItemValidation>
+- (NSUserDefaults *)choices;
+- (BOOL)pageReady;
+- (NSMenu *)mainMenu;
+- (void)restoreView;
+@end
+
+@interface AMCStudioDelegate (PageDialogs) <WKScriptMessageHandler>
+- (BOOL)mayShow:(WKFrameInfo *)frame from:(WKWebView *)webView;
+- (void)showSheet:(NSAlert *)alert on:(NSWindow *)window done:(void (^)(NSModalResponse))done;
+- (void)hearPrint:(WKWebViewConfiguration *)configuration;
+@end
+
+@interface AMCStudioDelegate (Folders)
+- (void)readFolder;
+- (void)addFoldersTo:(NSMenu *)menu;
+- (BOOL)mayLeave:(NSString *)what;
+- (BOOL)mayOpen:(NSString *)path info:(NSDictionary *)info;
+- (void)openWorkspace:(id)sender;
 @end
 
 @implementation AMCStudioDelegate
@@ -78,7 +154,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [NSApp terminate:nil];
     return;
   }
-  [self buildMenu];
+  NSApp.mainMenu = [self mainMenu];
+  [self readFolder];
   [self buildWindow];
   [self installStatus];
   [NSApp activateIgnoringOtherApps:YES];
@@ -91,6 +168,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       [self showProblem:info[@"AMC_ERROR"] ?: @"AMC could not check this app. Open an intact copy." action:@"Retry"];
       return;
     }
+    if (![self mayOpen:self.folder info:info]) { [self openWorkspace:nil]; return; }
     self.info = info;
     self.setupDone = [info[@"AMC_SETUP_DONE"] isEqualToString:@"1"];
     [self showFirstRun];
@@ -107,6 +185,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   if (self.createNewWorkspace && [mode isEqualToString:@"workspace"]) env[@"AMC_PREVIEW_NEW_WORKSPACE"] = @"1";
 #endif
   env[@"AMC_TRACK_INSTANCE"] = @"1";
+  env[@"AMC_APP_FOLDER"] = self.folder; // nil takes away what the app inherited
   [env removeObjectForKey:@"AMC_STOP_INSTANCE"];
   if (self.terminating && [mode isEqual:@"stop"] && self.startedInstance)
     env[@"AMC_STOP_INSTANCE"] = self.startedInstance;
@@ -132,7 +211,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       NSPipe *answer = [NSPipe pipe];
       task.standardInput = answer;
       task.standardOutput = pipe;
-      BOOL starts = [mode isEqual:@"account"] || [mode isEqualToString:@"workspace"] || [mode isEqualToString:@"demo"];
+      BOOL starts = [mode isEqual:@"account"] || [mode isEqualToString:@"workspace"] || [mode isEqualToString:@"demo"] || [mode isEqual:@"leave"];
       __block BOOL launched = NO;
       dispatch_sync(dispatch_get_main_queue(), ^{
         if (starts && self.terminating) return;
@@ -190,6 +269,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)keepMyWork:(id)sender {
   if (self.terminating || self.accountItem.hidden || self.busy || self.window.attachedSheet || ![self.mode isEqual:@"workspace"] ||
       ![self isConsoleURL:self.webView.URL] || !self.overlay.hidden) return;
+  [self openAMC:nil];
   NSUInteger epoch = self.workspaceEpoch;
   NSAlert *alert = [NSAlert new];
   alert.messageText = @"Make an account?";
@@ -235,10 +315,13 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       self.createNewWorkspace = NO;
     }
     self.accountItem.hidden = !chat;
+    self.folderStays = out[@"AMC_STAYS"] != nil;
     self.studioURL = url.absoluteString;
     NSString *title = out[@"AMC_TITLE"];
-    self.window.title = title.length > 0 ? [NSString stringWithFormat:@"%@ — %@", AMCAppName, title] : AMCAppName;
-    self.switchItem.title = [mode isEqualToString:@"demo"] ? @"Open My Workspace" : @"Try the Demo";
+    self.window.title = title.length > 0 ? [NSString stringWithFormat:@"%@ · %@", AMCAppName, title] : AMCAppName;
+    self.window.titleVisibility = self.folder ? NSWindowTitleVisible : NSWindowTitleHidden; // with two projects, say which one this is
+    self.switchItem.title = ![mode isEqualToString:@"demo"] ? @"Try the Demo" : self.folder ?
+      [NSString stringWithFormat:@"Open “%@”", self.folder.lastPathComponent] : @"Open My Workspace";
     [self showProgress:@"Opening your workspace"];
     __weak AMCStudioDelegate *weakSelf = self;
     [self clearStaleWebData:out[@"AMC_PACKAGE_DIGEST"] then:^{
@@ -274,9 +357,13 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   if (self.busy || self.terminating) return;
   if ([self.mode isEqualToString:@"demo"] || self.mode == nil) {
     [self showFirstRun];
-  } else {
-    [self start:@"demo"];
+    return;
   }
+  self.busy = YES;
+  [self countWorkThen:^{
+    self.busy = NO;
+    if (!self.terminating && [self mayLeave:@"Opening the demo"]) [self start:@"demo"];
+  }];
 }
 
 - (void)stopStudio:(id)sender {
@@ -347,44 +434,13 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   }];
 }
 
-// WebKit on macOS requires its delegate to offer the chooser. The checker reads a
-// single record or text file locally. Only the task editor accepts multiple attachments.
-- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
-  NSOpenPanel *panel = [NSOpenPanel openPanel];
-  panel.canChooseDirectories = NO;
-  panel.canChooseFiles = YES;
-  panel.allowsMultipleSelection = multiple;
-  panel.canCreateDirectories = NO;
-  if (check) panel.allowedContentTypes = @[UTTypeJSON, UTTypePlainText];
-  panel.message = check ? @"Choose the saved file to check on this Mac." :
-    @"Choose files to include in your task. Review them before sending.";
-  [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
-    finish(result == NSModalResponseOK ? panel.URLs : nil);
-  }];
-}
-
-- (void)webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
-  initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))finish {
-  NSURL *page = webView.URL;
-  BOOL check = [page.path isEqualToString:@"/console/assets/desktop-check.html"];
-  BOOL task = [page.path isEqualToString:@"/console/native-tasks"] || [page.path isEqualToString:@"/console/native-tasks.html"];
-  if (webView != self.webView || !frame.isMainFrame || ![self isConsoleURL:page] || (!check && !task) ||
-      parameters.allowsDirectories || self.window.attachedSheet != nil) {
-    finish(nil);
-    return;
-  }
-  [self chooseFilesForCheck:check multiple:(task && parameters.allowsMultipleSelection) completion:^(NSArray<NSURL *> *files) {
-    finish([self isConsoleURL:page] && [webView.URL isEqual:page] && webView == self.webView ? files : nil);
-  }];
-}
-
 - (void)openOutside:(NSURL *)url {
   if (AMCBrowserLink(url)) [[NSWorkspace sharedWorkspace] openURL:url];
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
   NSURL *url = action.request.URL;
-  BOOL source = webView == self.webView && action.sourceFrame.isMainFrame &&
+  BOOL source = [self windowOf:webView] && action.sourceFrame.isMainFrame &&
     [self isConsoleURL:action.sourceFrame.request.URL] && [self isConsoleURL:webView.URL];
   BOOL link = AMCFollowLink(source, action.navigationType == WKNavigationTypeLinkActivated,
                             action.request.HTTPMethod, action.shouldPerformDownload);
@@ -404,71 +460,30 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     decisionHandler(accepted ? WKNavigationActionPolicyDownload : WKNavigationActionPolicyCancel);
     return;
   }
-  BOOL local = [self isConsoleURL:url];
-  if (action.targetFrame && (local || [url.absoluteString isEqual:@"about:blank"])) {
+  BOOL local = [self isConsoleURL:url], another = link && local && (action.modifierFlags & NSEventModifierFlagCommand);
+  if (action.targetFrame && !another && (local || [url.absoluteString isEqual:@"about:blank"])) {
     decisionHandler(WKNavigationActionPolicyAllow);
     return;
   }
   decisionHandler(WKNavigationActionPolicyCancel);
   if (!link || (action.targetFrame && !action.targetFrame.isMainFrame)) return;
-  if (local) [webView loadRequest:action.request];
+  if (another) [self openWindow:url];
+  else if (local) [webView loadRequest:action.request];
   else [self openOutside:url];
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)response decisionHandler:(void (^)(WKNavigationResponsePolicy))decide {
   NSURL *url = response.response.URL;
   BOOL local = [self isConsoleURL:url] || [url.absoluteString isEqual:@"about:blank"];
-  decide(webView == self.webView && local && response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
-}
-
-// Saving is always a user choice. Only a local Studio export or AMC's offline checker can prompt for a destination.
-- (BOOL)isEvidenceURL:(NSURL *)url {
-  if ([url.scheme isEqualToString:@"blob"]) {
-    return [self isConsoleURL:[NSURL URLWithString:[url.absoluteString substringFromIndex:5]]];
-  }
-  return [self isConsoleURL:url] && !url.query && !url.fragment && [url.path isEqualToString:@"/console/assets/check-evidence.html"];
-}
-
-- (void)webView:(WKWebView *)webView navigationAction:(WKNavigationAction *)action didBecomeDownload:(WKDownload *)download {
-  download.delegate = self;
-}
-
-- (void)download:(WKDownload *)download willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request decisionHandler:(void (^)(WKDownloadRedirectPolicy))decisionHandler {
-  decisionHandler(WKDownloadRedirectPolicyCancel);
-}
-
-- (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response suggestedFilename:(NSString *)filename completionHandler:(void (^)(NSURL *))finish {
-  if (![self isConsoleURL:self.webView.URL] || ![self isEvidenceURL:response.URL] || self.window.attachedSheet != nil) {
-    finish(nil);
-    return;
-  }
-  NSString *name = [response.URL.scheme isEqualToString:@"blob"] ? AMCBlobFilename(filename) : @"Check AMC evidence.html";
-  if (name == nil) { finish(nil); return; }
-  NSSavePanel *panel = [NSSavePanel savePanel];
-  panel.nameFieldStringValue = name;
-  panel.message = @"Choose a new file. AMC keeps existing files unchanged.";
-  [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
-    NSURL *target = panel.URL;
-    if (result != NSModalResponseOK || !target.isFileURL) { finish(nil); return; }
-    if (![target.pathExtension.lowercaseString isEqualToString:name.pathExtension] || [[NSFileManager defaultManager] fileExistsAtPath:target.path]) {
-      finish(nil);
-      [self tell:@"Choose a new file name" detail:@"Try again with a new name and the original file extension."];
-      return;
-    }
-    finish(target);
-  }];
-}
-
-- (void)download:(WKDownload *)download didFailWithError:(NSError *)error resumeData:(NSData *)resumeData {
-  if (error.code != NSURLErrorCancelled) [self tell:@"Could not save the file" detail:@"Try again in a folder where you can save new files."];
+  decide([self windowOf:webView] && local && response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
 }
 
 - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
-  [self clearStatus];
+  if (webView == self.webView) [self clearStatus];
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
-  if ([self isConsoleURL:webView.URL]) {
+  if (webView == self.webView && [self isConsoleURL:webView.URL]) {
     self.webView.hidden = NO;
     self.overlay.hidden = YES;
     [self refreshStatus];
@@ -477,28 +492,30 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 }
 
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
-  [self consoleDidNotLoad:error];
+  [self page:webView didNotLoad:error];
 }
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
-  [self consoleDidNotLoad:error];
+  [self page:webView didNotLoad:error];
 }
 
-- (void)consoleDidNotLoad:(NSError *)error {
+- (void)page:(WKWebView *)page didNotLoad:(NSError *)error {
   // A cancelled load (another one replaced it, or a link went to the browser) is not a failure.
   if (error.code == NSURLErrorCancelled || error.code == 102) return;
-  [self showProblem:@"AMC could not open this page. Try again." action:@"Retry"];
+  if (page == self.webView) [self showProblem:@"AMC could not open this page. Try again." action:@"Retry"];
+  else [self tellPageProblem:page url:error.userInfo[NSURLErrorFailingURLErrorKey]];
 }
 
 - (void)reload:(id)sender {
   if (self.busy || self.terminating) return;
+  WKWebView *page = self.frontPage;
   if (self.studioURL == nil) [self retry:sender];
-  else if (self.webView.URL != nil && [self isConsoleURL:self.webView.URL]) [self.webView reload];
-  else [self.webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:self.studioURL]]];
+  else if ([self isConsoleURL:page.URL]) [page reload];
+  else [page loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:self.studioURL]]];
 }
 
 - (void)openInBrowser:(id)sender {
-  NSURL *url = self.webView.URL != nil && [self isConsoleURL:self.webView.URL] ? self.webView.URL : (self.studioURL ? [NSURL URLWithString:self.studioURL] : nil);
+  NSURL *here = self.frontPage.URL, *url = [self isConsoleURL:here] ? here : (self.studioURL ? [NSURL URLWithString:self.studioURL] : nil);
   if (url != nil && AMCBrowserLink(url)) [self openOutside:url];
   else [self tell:@"AMC is not running" detail:@"Start AMC first, then open the console in your browser."];
 }
@@ -567,8 +584,14 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self replyTerminate]; });
     return NSTerminateLater;
   }
-  if (!self.startedStudio || !self.startedInstance) return NSTerminateNow;
-  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  if (!self.startedStudio || !self.startedInstance || [self.choices integerForKey:AMCQuitChoiceKey] == 2) return NSTerminateNow;
+  self.terminating = YES;
+  [self countWorkThen:^{ [self stopAndQuit]; }];
+  return NSTerminateLater;
+}
+
+- (void)stopAndQuit {
+  NSUserDefaults *defaults = self.choices;
   NSInteger choice = [defaults integerForKey:AMCQuitChoiceKey];
   if (AMCAskBeforeQuit(choice, self.working)) {
     NSAlert *alert = [[NSAlert alloc] init];
@@ -587,15 +610,14 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [alert addButtonWithTitle:keepFirst ? stop : keep];
     [alert addButtonWithTitle:@"Cancel"];
     alert.showsSuppressionButton = YES;
-    alert.suppressionButton.title = @"Do not ask again";
+    alert.suppressionButton.title = @"Do not ask again (change it in AMC, This Mac)";
     NSModalResponse response = [alert runModal];
-    if (response == NSAlertThirdButtonReturn) return NSTerminateCancel;
+    if (response == NSAlertThirdButtonReturn) { self.terminating = NO; [NSApp replyToApplicationShouldTerminate:NO]; return; }
     BOOL stopChosen = response == (keepFirst ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn);
     choice = stopChosen ? 1 : 2;
     if (alert.suppressionButton.state == NSControlStateValueOn) [defaults setInteger:choice forKey:AMCQuitChoiceKey];
   }
-  if (choice == 2) return NSTerminateNow;
-  self.terminating = YES;
+  if (choice == 2) { [self replyTerminate]; return; }
   [self showProgress:@"Stopping the local server"];
   [self runLauncher:@"stop" onLine:^(NSString *key, NSString *value) {} done:^(int status) {
     if (status == 0) { [self replyTerminate]; return; }
@@ -606,7 +628,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [self openAMC:nil];
     [self showProblem:@"AMC could not confirm the stop. Check the running copy before trying again." action:@"Retry"];
   }];
-  return NSTerminateLater;
 }
 
 - (void)replyTerminate {
@@ -623,14 +644,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
                                               backing:NSBackingStoreBuffered
                                                 defer:NO];
   [self.window setTitle:AMCAppName];
-  self.window.releasedWhenClosed = NO;
-  self.window.titleVisibility = NSWindowTitleHidden;
-  self.window.titlebarAppearsTransparent = YES;
-  self.window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
-  self.window.toolbar = [[NSToolbar alloc] initWithIdentifier:@"AMC"];
-  self.window.toolbar.showsBaselineSeparator = NO;
-  self.window.backgroundColor = AMCGround();
-  self.window.minSize = NSMakeSize(MIN(1024, visible.width), MIN(640, visible.height));
+  [self dressWindow:self.window];
   if (![self.window setFrameUsingName:@"AMCWorkspace"]) [self.window center];
   [self.window setFrameAutosaveName:@"AMCWorkspace"];
 
@@ -638,22 +652,11 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   // Choose a text worksheet in this window. The download policy still checks every file independently.
   configuration.applicationNameForUserAgent = @"AMCStudio/1";
   configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
-  self.webView = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:configuration];
-  [self.webView setNavigationDelegate:self];
-  [self.webView setUIDelegate:self];
-  self.webView.underPageBackgroundColor = AMCGround();
-  self.webView.translatesAutoresizingMaskIntoConstraints = NO;
-
-  [[self.window contentView] addSubview:self.webView];
-  // Native title strip owns dragging. Never cover a page control with the traffic lights.
-  NSLayoutGuide *layout = self.window.contentLayoutGuide;
-  [NSLayoutConstraint activateConstraints:@[
-    [self.webView.topAnchor constraintEqualToAnchor:layout.topAnchor],
-    [self.webView.leadingAnchor constraintEqualToAnchor:layout.leadingAnchor],
-    [self.webView.trailingAnchor constraintEqualToAnchor:layout.trailingAnchor],
-    [self.webView.bottomAnchor constraintEqualToAnchor:layout.bottomAnchor]
-  ]];
+  [self hearPrint:configuration];
+  [self hearChoices:configuration];
+  self.webView = [self putPageInto:self.window configuration:configuration];
   [[self.window contentView] addSubview:[self buildOverlay:[[self.window contentView] bounds]]];
+  [self restoreView];
   [self.window makeKeyAndOrderFront:nil];
 }
 
@@ -667,7 +670,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   self.statusLabel.selectable = YES;
   self.statusLabel.font = [NSFont systemFontOfSize:18];
   self.retryButton = [NSButton buttonWithTitle:@"Retry" target:self action:@selector(recover:)];
-  self.logsButton = [NSButton buttonWithTitle:@"Show Logs" target:self action:@selector(showLogs:)];
+  self.logsButton = [NSStackView stackViewWithViews:@[[NSButton buttonWithTitle:@"Show Logs" target:self action:@selector(showLogs:)],
+    [NSButton buttonWithTitle:@"Save a Report…" target:self action:@selector(saveReport:)]]];
   NSButton *quit = [NSButton buttonWithTitle:@"Quit" target:NSApp action:@selector(terminate:)];
   NSStackView *buttons = [NSStackView stackViewWithViews:@[self.retryButton, self.logsButton, quit]];
   for (NSView *view in @[self.heading, self.statusLabel, buttons]) {
@@ -692,6 +696,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 }
 
 - (void)showProgress:(NSString *)text {
+  [self closeMoreWindows]; // the sign-in changes, or AMC stops
   self.window.backgroundColor = AMCGround();
   self.overlay.hidden = NO;
   self.overlay.problem = NO;
@@ -708,6 +713,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)recover:(NSButton *)button {
   if ([button.title isEqual:@"Get AMC"]) [self openOutside:[NSURL URLWithString:@"https://agentmaturity.co/"]];
   else if ([button.title isEqual:@"Get Node.js"]) [self openOutside:[NSURL URLWithString:@"https://nodejs.org/"]];
+  else if ([button.title isEqual:@"Open My Workspace"]) [self openWorkspace:button];
   else if ([button.title isEqual:@"Show Workspace"]) [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:self.workspaceDir]];
   else if ([button.title isEqual:@"Open Keychain Access"]) {
     NSURL *app = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"com.apple.keychainaccess"];
@@ -738,55 +744,19 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   return item;
 }
 
-// AppKit routes Cmd+Q, Cmd+R and the editing shortcuts through main-menu key equivalents.
-- (void)buildMenu {
-  NSMenu *mainMenu = [[NSMenu alloc] init];
-  NSMenu *appMenu = [[NSMenu alloc] init];
-  [self addItem:[@"About " stringByAppendingString:AMCAppName] action:@selector(showAbout:) key:@"" to:appMenu];
-  [appMenu addItem:[NSMenuItem separatorItem]];
-  [appMenu addItemWithTitle:[@"Quit " stringByAppendingString:AMCAppName] action:@selector(terminate:) keyEquivalent:@"q"];
-  [[mainMenu addItemWithTitle:@"" action:nil keyEquivalent:@""] setSubmenu:appMenu];
-  NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
-  [editMenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
-  [editMenu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
-  [editMenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
-  [editMenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
-  [editMenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
-  [editMenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
-  [[mainMenu addItemWithTitle:@"Edit" action:nil keyEquivalent:@""] setSubmenu:editMenu];
-  NSMenu *studioMenu = [[NSMenu alloc] initWithTitle:@"Studio"];
-  [self addItem:@"Reload" action:@selector(reload:) key:@"r" to:studioMenu];
-  [self addItem:@"Open in Browser" action:@selector(openInBrowser:) key:@"o" to:studioMenu];
-#ifdef AMC_PREVIEW
-  [self addItem:@"Show Recorder Fingerprint" action:@selector(showRecorder:) key:@"" to:studioMenu];
-#endif
-  self.accountItem = [self addItem:@"Keep my work" action:@selector(keepMyWork:) key:@"" to:studioMenu];
-  self.accountItem.hidden = YES;
-  self.switchItem = [self addItem:@"Try the Demo" action:@selector(switchWorkspace:) key:@"" to:studioMenu];
-  [studioMenu addItem:[NSMenuItem separatorItem]];
-  [self addItem:@"Stop AMC" action:@selector(stopStudio:) key:@"" to:studioMenu];
-  [self addItem:@"Show Logs" action:@selector(showLogs:) key:@"" to:studioMenu];
-  [studioMenu addItem:[NSMenuItem separatorItem]];
-  [studioMenu addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
-  [[mainMenu addItemWithTitle:@"Studio" action:nil keyEquivalent:@""] setSubmenu:studioMenu];
-  NSMenu *windowMenu = [[NSMenu alloc] initWithTitle:@"Window"];
-  [windowMenu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
-  [windowMenu addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
-  [windowMenu addItem:[NSMenuItem separatorItem]];
-  [windowMenu addItemWithTitle:@"Bring All to Front" action:@selector(arrangeInFront:) keyEquivalent:@""];
-  [[mainMenu addItemWithTitle:@"Window" action:nil keyEquivalent:@""] setSubmenu:windowMenu];
-  NSMenu *helpMenu = [[NSMenu alloc] initWithTitle:@"Help"];
-  [self addItem:[AMCAppName stringByAppendingString:@" Help"] action:@selector(openHelp:) key:@"?" to:helpMenu];
-  [self addItem:@"Show Logs" action:@selector(showLogs:) key:@"" to:helpMenu];
-  [[mainMenu addItemWithTitle:@"Help" action:nil keyEquivalent:@""] setSubmenu:helpMenu];
-  [NSApp setMainMenu:mainMenu];
-  [NSApp setWindowsMenu:windowMenu];
-  [NSApp setHelpMenu:helpMenu];
-}
-
 @end
 
 #import "StudioMenu.h"
+#import "StudioWindows.h"
+#import "StudioFiles.h"
+#import "StudioMainMenu.h"
+#import "StudioFolders.h"
+#import "StudioPageDialogs.h"
+#import "StudioNotices.h"
+#import "StudioQuickAsk.h"
+#import "StudioLinks.h"
+#import "StudioChoices.h"
+#import "StudioReport.h"
 
 int main(int argc, const char * argv[]) {
   @autoreleasepool {

@@ -9,6 +9,7 @@ import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
 import { firstWords } from "./list.js";
 import { writing } from "./live.js";
+import { pinAlong } from "./marks.js";
 import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
 import { archive, deliver } from "./send.js";
@@ -125,6 +126,7 @@ const stillHere = ({ state }, sent) => state.sent?.id === sent.id && state.open 
 async function arrived(api, sent, task) {
   const all = put(api.state.chats, task, sent.open), written = !writing(task);
   last = { ...sent, taskId: task.taskId };
+  if (sent.open !== "new") void pinAlong(api, sent.open, task.taskId);
   // The chat never began. AMC knows this number now, and would only say again that it failed: the next try gets another one.
   if (written && task.history?.status === "not-started") {
     return failed(api, sent, endedBadly(task) ?? "unknown", { why: task.error }, { ...sent, id: newNumber(), copy: newNumber() });
@@ -238,7 +240,7 @@ async function afresh(api, ai, { you }, files) {
   api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
-  if (went) void archive(task).catch(() => undefined);
+  if (went) void pinAlong(api, task.taskId, api.state.open).then(() => archive(task)).catch(() => undefined);
   return went;
 }
 

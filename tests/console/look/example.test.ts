@@ -14,12 +14,14 @@ const waiting = { ...stopped, revision: 2, state: "waiting", approvalRequestId: 
 const letter = { ...waiting, requestDigestSha256: digest, path: "letter.txt", before: null, after: "Dear <b>Sam</b>\n" };
 const sealed = { ...waiting, revision: 3, state: "sealed", checkCode: "a".repeat(100) };
 const refused = { ...waiting, revision: 3, state: "refused" };
+const failed = { ...stopped, state: "failed" };
 
 test("the clinic keeps each decision separate and marks every screen as an example", () => {
   for (const [state, title] of [
     [{ loading: true }, "One moment"], [{ account: true }, "Make an account"], [{ denied: true }, "owner"],
     [{ run: stopped }, "Why may it go on?"], [{ run: letter }, "Yes, write it"], [{ run: waiting }, "Open it again"],
     [{ run: sealed }, "The file is written and sealed."], [{ run: refused }, "Nothing was written."],
+    [{ run: failed }, "AMC could not finish the example."],
     [{ removed: true }, "removed"], [{ problem: "AMC could not open the example." }, "Try again"]
   ] as const) {
     const page = String(view(state));
@@ -74,9 +76,11 @@ test("load, release, read, decide and confirmed removal use the exact private ru
   expect(calls).toHaveLength(4);
   await acts.erase("", {}, api);
   expect(calls[4]).toMatchObject({ method: "DELETE", body: { expectedRevision: 3 } });
-  set({ run: refused, removed: false });
-  await acts.restart("", {}, api);
-  expect(api.ask).toHaveBeenCalledTimes(2);
+  for (const run of [refused, failed]) {
+    set({ run, removed: false });
+    await acts.restart("", {}, api);
+  }
+  expect(api.ask).toHaveBeenCalledTimes(3);
   expect(calls).toHaveLength(5);
   await acts.erase("restart", {}, api);
   expect(calls.slice(5).map(call => call.method)).toEqual(["DELETE", "POST"]);

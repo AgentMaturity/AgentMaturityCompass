@@ -186,7 +186,8 @@ function verifyArchivedEventRetentionProof(
   return original;
 }
 
-function verifyEventRetentionState(
+/** Only what the signed archive says about this row, without opening its payload. */
+export function verifyEventRetentionState(
   event: EvidenceEvent,
   workspace: string,
   errors: string[],

@@ -5,6 +5,7 @@ import { governedSkillCatalog, stillAsDecided, type GovernedSkill } from "./skil
 import { openSkillSessionGuard, type SkillSessionGuard } from "./skillSessionGuard.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
+import { nobodyIsHere } from "../vault/nobodyHere.js";
 import { scanSkill, skillContextPlugin } from "./skillPrompt.js";
 import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan.js";
 import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../security/workspaceTrust.js";
@@ -178,7 +179,8 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
   if (changed !== null) return { ok: false, reason: changed };
   if (!stillAsDecided(resolved.skill as GovernedSkill)) return { ok: false, reason: `skill "${cleanLabel(resolved.skill.name)}" changed while it was being loaded, so it was not loaded; try again` };
   const flagged = scanSkill(resolved.skill);
-  if (flagged !== null && init.acceptedBy === undefined) {
+  const acceptedBy = nobodyIsHere(init.workspace) ? undefined : init.acceptedBy;
+  if (flagged !== null && acceptedBy === undefined) {
     return { ok: false, reason: `skill "${resolved.skill.name}" is withheld: AMC's scan found ${describeUntrustedFindings(flagged.findings)}. Only a person at the terminal can load it, with amc agent-loop run or chat.` };
   }
   if (resolved.skill.userInvocable === false) {
@@ -201,7 +203,7 @@ export function prepareSkillTurn(init: PrepareSkillTurnInit): PreparedSkillTurn 
     // what it does, which is the closest thing to what the user meant.
     // A flagged skill's description is not sent as the person's words (review M4): a fixed AMC sentence is.
     prompt: resolved.rest.length > 0 ? resolved.rest : flagged === null ? resolved.skill.description : `Run the skill ${resolved.skill.name}.`,
-    contextPlugins: [skillContextPlugin(resolved.skill, rendering, flagged === null ? undefined : init.acceptedBy)],
+    contextPlugins: [skillContextPlugin(resolved.skill, rendering, flagged === null ? undefined : acceptedBy)],
     loaded: resolved.skill,
     disallowedTools: resolved.skill.disallowedTools ?? []
   };

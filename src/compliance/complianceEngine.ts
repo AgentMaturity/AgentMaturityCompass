@@ -10,8 +10,10 @@ import { openLedger } from "../ledger/ledger.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { descopedReason, familyReview, type ComplianceFramework } from "./frameworks.js";
 import { defaultComplianceMapsFile } from "./builtInMappings.js";
-import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { complianceMapsPath, publishComplianceMaps, publishComplianceMapsAsync, readComplianceMapsPair, type ComplianceMapsPublicationOptions } from "./complianceMapPublication.js";
+import {
+  complianceMapsNextStep, complianceMapsPath, publishComplianceMaps, publishComplianceMapsAsync, readComplianceMapsPair, verifyComplianceMapsBytes,
+  verifyComplianceMapsSignature, type ComplianceMapsPublicationOptions
+} from "./complianceMapPublication.js";
 import {
   complianceMapsSchema,
   type ComplianceCategoryResult,
@@ -60,18 +62,10 @@ export function loadComplianceMaps(workspace: string, explicitPath?: string): Co
   return complianceMapsSchema.parse(YAML.parse(readUtf8(path)) as unknown);
 }
 
-function verifyComplianceMapsBytes(workspace: string, path: string, body: Buffer | null, sidecar: Buffer | null): {
-  valid: boolean; signatureExists: boolean; reason: string | null; path: string; sigPath: string;
-} {
-  const sigPath = `${path}.sig`;
-  if (body === null) return { valid: false, signatureExists: false, reason: "compliance maps missing", path, sigPath };
-  if (sidecar === null) return { valid: false, signatureExists: false, reason: "compliance maps signature missing", path, sigPath };
-  return { ...verifyAuditorSignatureBytes(workspace, "COMPLIANCE_MAPS", body, sidecar), signatureExists: true, path, sigPath };
-}
 export class ComplianceMapsUntrustedError extends Error {
   readonly code = "COMPLIANCE_MAPS_UNTRUSTED";
   constructor(readonly path: string, reason: string | null) {
-    super(`COMPLIANCE_MAPS_UNTRUSTED: ${path} ${reason ?? "does not verify"}; fix or remove the file (plain \`amc compliance init\` rewrites the built-in set), nothing was merged or re-signed`);
+    super(`COMPLIANCE_MAPS_UNTRUSTED: ${path} ${reason ?? "does not verify"}; nothing was merged or signed. Next: ${complianceMapsNextStep(reason)}.`);
     this.name = "ComplianceMapsUntrustedError";
   }
 }
@@ -88,13 +82,7 @@ export function loadVerifiedComplianceMaps(workspace: string): ComplianceMapsFil
   if (!verdict.valid) throw new ComplianceMapsUntrustedError(path, verdict.reason);
   return complianceMapsSchema.parse(YAML.parse(pair.body.bytes.toString("utf8")) as unknown);
 }
-export function verifyComplianceMapsSignature(workspace: string, explicitPath?: string): ReturnType<typeof verifyComplianceMapsBytes> {
-  const path = explicitPath ? resolve(workspace, explicitPath) : complianceMapsPath(workspace);
-  try { const pair = readComplianceMapsPair(path); return verifyComplianceMapsBytes(workspace, path, pair.body?.bytes ?? null, pair.sidecar?.bytes ?? null); }
-  catch { return { valid: false, signatureExists: pathExists(`${path}.sig`), reason: "invalid compliance maps signature", path, sigPath: `${path}.sig` }; }
-}
-
-export { ComplianceMapsPublicationError } from "./complianceMapPublication.js";
+export { ComplianceMapsPublicationError, verifyComplianceMapsSignature } from "./complianceMapPublication.js";
 
 const STATUS_BY_RESULT: Readonly<Record<ResultState, ComplianceCategoryStatus>> = {
   pass: "SATISFIED", fail: "MISSING", not_evaluated: "NOT_EVALUATED"
@@ -173,7 +161,7 @@ function untrustedMapping(mapping: ComplianceMapping, reason: string | null, now
   const message = `Compliance maps signature invalid (${reason ?? "unknown"}); categories are not evaluated against untrusted maps.`;
   const claim = envelopeForUnverifiedResult({ producer: `compliance:${mapping.framework}:${mapping.id}`, recordCount: 0,
     regulated: true, signatureValid: false, now });
-  return unevaluatedMapping(mapping, claim, message, "Run `amc compliance init` (or re-sign the maps), then `amc compliance verify`");
+  return unevaluatedMapping(mapping, claim, message, `Maps that AMC can check: ${complianceMapsNextStep(reason)}`);
 }
 
 /** A descoped category (ISO/IEC 42005): no evidence is read for it and coverage leaves it out (P1-45). */
