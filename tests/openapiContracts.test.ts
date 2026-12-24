@@ -14,6 +14,12 @@ import {
 } from "../src/studio/openapi.js";
 
 describe("full OpenAPI contract", () => {
+  test("allowed AIs require sign-in and the owner mutation headers", () => {
+    const path = generateFullOpenApiSpec().paths["/api/v1/policy/allowed-ais"]!;
+    for (const method of [path.get, path.post]) expect(method).toMatchObject({ security: [{ sessionCookie: [] }] });
+    for (const name of ["x-amc-native-intent", "x-amc-native-csrf", "Origin"])
+      expect(path.post).toMatchObject({ parameters: expect.arrayContaining([expect.objectContaining({ name, required: true })]) });
+  });
   test("personal program chats take only a local session and require native mutation headers", () => {
     const { paths } = generateFullOpenApiSpec();
     const programs = Object.entries(paths).filter(([path]) => path.startsWith("/api/v1/program-chats"));

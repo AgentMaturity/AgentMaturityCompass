@@ -23,6 +23,12 @@ Choose **You and your settings** beside **Find**. Under **Look**, choose **Light
 
 The menu shows your name, roles and workspace. Open **Your profile**, **About you**, **Skills**, **Bring your things**, **People and roles**, **House rules**, **Preferences** or **All tools**. Choose **Sign out** when you finish.
 
+## Which AIs may answer
+
+After sign-off, open **Review workspace rules** on the agent’s Rules page. Check the storage place and each AI before asking the reviewers. The signed list affects every chat and agent as soon as it is saved.
+
+Open **House rules → AIs that may be asked** to see the list. A local owner can change it there. An AI marked **Not allowed by the rules here** cannot be picked. A refused chat sends nothing. Once an owner allows the AI, open the list of AIs again. A connection still needs its own key or local program.
+
 ## Stop work
 
 - In Chat, **Stop** asks AMC to end the current answer.

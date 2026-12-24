@@ -3,6 +3,7 @@
  * AMC_A4_PREVIEW=0 it answers 404 A4_PREVIEW_DISABLED. Response bodies name their published contract
  * (spec/schemas/v1/a4-*.schema.json); result routes gain ClaimResult through withClaimResponses.
  */
+import { aiDeclarations } from "./rulesOpenapi.js";
 import { KEY_DAYS, KEY_LIMITS_USD } from "../identity/openRouterSignIn.js";
 import { AI_COMPANY_IDS } from "../llm/aiCompanies.js";
 import { STUDIO_DRAFT_CONNECTIONS, STUDIO_DRAFT_PROVIDERS, STUDIO_PRACTICE_CONNECTIONS, STUDIO_PRACTICE_PROVIDERS, STUDIO_TRIAL_CONNECTIONS, STUDIO_TRIAL_ROUTES } from "../llm/studioProviders.js";
@@ -134,7 +135,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     },
     [`${p}/stages/adapt/storage`]: { post: operation("Review local storage, save a first rule or prepare the revised profile of the same project",
       "A4Response", { write: true, parameters: [project], body: "A4PlanStorage",
-        localOwnerResponse: "Local owner only. Review the fingerprint, then explicitly confirm the same choice. The first rule can include the built-in offline rehearsal. A revised profile cannot change destinations or activate a plan." }) },
+        localOwnerResponse: "Local owner only. Review the fingerprint, then explicitly confirm the same choice. The first rule can include declared AIs, offline rehearsal and a built-in example. Review includes provider, jurisdiction and basis kind for each AI. A revised profile cannot change destinations or activate a plan." }) },
     "/api/v1/a4/options": { get: operation("A4 vocabularies, limits, question banks and this workspace's signing route", "A4Response") },
     "/api/v1/a4/connections/chatgpt": { post: operation("Connect, list ChatGPT models or end the current local ChatGPT session",
       "A4ChatGPTStatus", { write: true, conflict: "A4_CHATGPT_SIGN_IN or A4_CHATGPT_UNAVAILABLE.",
@@ -363,9 +364,9 @@ export function a4Schemas(): Record<string, unknown> {
     }) }),
     A4PlanStorage: { oneOf: [
       control({ action: { const: "inspect" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
-        allowOfflineProbe: { const: true }, allowDeviceExample: { const: true } }, ["action", "jurisdiction"]),
+        ais: aiDeclarations, allowOfflineProbe: { const: true }, allowDeviceExample: { const: true } }, ["action", "jurisdiction"]),
       control({ action: { const: "prepare" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
-        reviewDigest: digest, confirmLocalStorage: { const: true }, allowOfflineProbe: { const: true }, allowDeviceExample: { const: true } },
+        ais: aiDeclarations, reviewDigest: digest, confirmLocalStorage: { const: true }, allowOfflineProbe: { const: true }, allowDeviceExample: { const: true } },
         ["action", "jurisdiction", "reviewDigest", "confirmLocalStorage"]),
       control({ action: { const: "stage" }, jurisdiction: { type: "string", minLength: 1, maxLength: 128 },
         reviewDigest: digest, confirmProfileUpdate: { const: true } })
@@ -494,7 +495,7 @@ export function a4Schemas(): Record<string, unknown> {
     A4RequestChanges: object({ reason, expectedGateSeq: integer, clientRequestId: requestId, findings: { type: "array", items: object({
       severity: { type: "string", enum: ["info", "low", "medium", "high", "critical"] }, message: string }) } }, ["reason", "expectedGateSeq", "clientRequestId"]),
     A4Complete: control({ gateId: string }),
-    A4EffectOpen: control({ gateId: string }),
+    A4EffectOpen: control({ gateId: string, expectedRegistrySha256: digest }, ["gateId"]),
     A4EffectRetry: control({ attemptId: string }),
     A4Observe: control({ verdict: { type: "string", enum: ["observed", "refuted"] }, evidenceRef: object({ refId: string, sha256: digest }) }),
     A4OutcomeRequest: control({ effect: { type: "string", enum: ["applied", "not_applied"] }, externalRef: { type: ["string", "null"], maxLength: 512 },

@@ -298,7 +298,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
           egress: object({ allowHosts: strings }), readDeny: strings, maxProcesses: integer }, ["kind", "writableDirectories"])] }
       }) }, message: string }),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
-      providers: { type: "array", items: object({ id: provider, local: bool,
+      providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" },
         web: object({ available: bool, message: string, cost: string }, ["available", "message"]),
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [

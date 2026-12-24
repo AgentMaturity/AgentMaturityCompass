@@ -46,6 +46,7 @@ import { handleCanaryRoute } from './canaryRouter.js';
 import { handleIdentityRoute } from './identityRouter.js';
 import { handleCryptoRoute } from './cryptoRouter.js';
 import { handleBomRoute } from './bomRouter.js';
+import { handleAllowedAisRoute } from './allowedAisRouter.js';
 import { handleComplianceRoute } from './complianceRouter.js';
 import { handleMemoryRoute } from './memoryRouter.js';
 import { handleMetricsRoute } from './metricsRouter.js';
@@ -553,7 +554,8 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     methods: ['GET', 'POST'],
     auth: 'protected',
     validationPolicy: 'router-local',
-    handler: (pathname, method, req, res, context) => handleComplianceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.browserOwnerId)
+    handler: (pathname, method, req, res, context) => pathname === '/api/v1/policy/allowed-ais'
+      ? handleAllowedAisRoute(pathname, method, req, res, context) : handleComplianceRoute(pathname, method, req, res, context.workspace, context.revalidateAuthority, context.browserOwnerId)
   },
   {
     id: 'proof',

@@ -1,7 +1,18 @@
 /** The rules an owner signs in the browser (api/rulesRouter.ts), for the API reference. */
-import { flag, integer, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
+import { STUDIO_LOCAL_PROVIDERS, STUDIO_KEY_PROVIDERS } from "../llm/studioProviders.js";
+import { full, only, list, flag, integer, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const digest = { ...text, pattern: "^[a-f0-9]{64}$" };
+const nullableText = { ...text, nullable: true };
+const provider = { ...text, enum: [...STUDIO_KEY_PROVIDERS, ...STUDIO_LOCAL_PROVIDERS] };
+export const aiDeclarations = { ...list({ ...object({ provider, jurisdiction: { ...text, pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$" },
+  basis: only({ kind: { ...text, enum: ["contract", "decision", "other"] }, reference: { ...text, minLength: 1, maxLength: 200 },
+    reviewedBy: { ...text, minLength: 1, maxLength: 120 } }) }, ["provider", "jurisdiction"]), additionalProperties: false }),
+  maxItems: 16, description: "Each AI at most once. A company in another place needs a basis. AMC supplies the address." };
+const allowed = full({ state: { ...text, enum: ["none", "ready", "byHand", "held"] }, place: nullableText,
+  registrySha256: { ...digest, nullable: true }, vocabulary: stringList, practice: flag, deviceModel: nullableText, canChange: flag,
+  ais: list(full({ id: text, name: text, provider: nullableText, place: nullableText, basisKind: nullableText, onThisComputer: flag })),
+  choices: list(full({ provider, name: text, allowed: flag, onThisComputer: flag, project: flag })) });
 const LOCKED = { "423": { description: "The vault is locked. Unlock it, then try again." } };
 const position = object({ outcome: text, aDay: { ...integer, nullable: true, description: "How many a day. Null: no limit." }, sentence: text }, ["outcome", "aDay", "sentence"]);
 const perKind = (value: object, description: string): object => ({ type: "object", additionalProperties: value, description });
@@ -19,6 +30,15 @@ const agentRules = object({ ...ownRules, state: { ...text, enum: ["none", "signe
 export function rulesOperations(): Paths {
   const set = { ...text, enum: ["working", "previous"] };
   return protectedEndpoints("Workspace policy", [
+    { method: "GET", path: "/policy/allowed-ais", summary: "See which AIs the workspace permits",
+      sessionOnly: true, query: { project: { ...text, pattern: "^[a-zA-Z0-9_-]{1,128}$" } }, data: allowed,
+      responses: { "400": { description: "Check the project name." }, "409": { description: "Could not read these settings." } } },
+    { method: "POST", path: "/policy/allowed-ais", summary: "Replace the AIs on a list signed in Studio",
+      description: "A direct local owner signs the reviewed list. The storage place, practice AI and built-in example stay unchanged. Read again for all available choices.",
+      sessionOnly: true, nativeIntent: true, requireOrigin: true, body: only({ expectedRegistrySha256: digest, ais: aiDeclarations,
+        clientRequestId: { ...text, pattern: "^[A-Za-z0-9_-]{8,128}$" } }), data: allowed,
+      responses: { "400": { description: "Invalid declaration or missing transfer basis." },
+        "409": { description: "List changed, managed by an operator, held or under review." }, ...LOCKED } },
     { method: "POST", path: "/policy/working-rules", summary: "Switch on the rules under which a yes works, or go back to the earlier ones",
       description: "Without approve the answer says what would change, and nothing is written. A signed-in owner sends the digest of that answer as approve to sign exactly those changes. A list of tools that somebody wrote stays, and so does every stricter value. Requires the Studio origin and session proof.",
       sessionOnly: true, nativeIntent: true, body: { ...object({ set, approve: digest }, ["set"]), additionalProperties: false },

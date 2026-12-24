@@ -159,6 +159,12 @@ describe("Studio, hosted workspaces and the versioned API", () => {
     row.where.startsWith("src/workspaces/workspaceRouter.ts:") && row.path.startsWith("/host/")).map(routeName))));
   const standalone = new Set(routes.filter(name => !host.has(name)));
   const expected = { paths: publicPaths, prefixes: publicPrefixes };
+  test("every signed-in role can read the AI list and only owners can change it", () => {
+    const path = "/api/v1/policy/allowed-ais";
+    expect(routes).toEqual(expect.arrayContaining(["GET " + path, "POST " + path]));
+    expect(resolveApiRolePolicy(path, "GET").roles).toEqual(["VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "OWNER"]);
+    expect(resolveApiRolePolicy(path, "POST").roles).toEqual(["OWNER"]);
+  });
 
   test("agrees with the Studio roles checked at every documented literal guard", () => {
     const paths = generateFullOpenApiSpec().paths;

@@ -25,6 +25,7 @@ export interface Endpoint {
   description?: string;
   sessionOnly?: boolean;
   nativeIntent?: boolean;
+  requireOrigin?: boolean;
   query?: Record<string, object>;
   requiredQuery?: string[];
   parameters?: Record<string, object>;
@@ -37,7 +38,7 @@ export interface Endpoint {
   responses?: Record<string, { description: string }>;
 }
 
-export function parametersFor({ path, parameters, query, requiredQuery, nativeIntent, sessionOnly }: Endpoint): Record<string, unknown>[] {
+export function parametersFor({ path, parameters, query, requiredQuery, nativeIntent, sessionOnly, requireOrigin }: Endpoint): Record<string, unknown>[] {
   const result: Record<string, unknown>[] = [];
   for (const match of path.matchAll(/\{([^}]+)\}/g)) {
     const name = match[1]!;
@@ -50,6 +51,7 @@ export function parametersFor({ path, parameters, query, requiredQuery, nativeIn
     result.push({ name: NATIVE_INTENT_HEADER, in: "header", required: true, schema: { type: "string", enum: [NATIVE_INTENT_VALUE] } },
       { name: NATIVE_CSRF_HEADER, in: "header", description: "Required for a browser session.", required: !!sessionOnly, schema: text });
   }
+  if (requireOrigin) result.push({ name: "Origin", in: "header", required: true, schema: text });
   return result;
 }
 
