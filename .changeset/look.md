@@ -23,3 +23,5 @@ The pages behind **All tools** say what they mean in plain words: "Passed", "Yes
 **Width of an answer** (Pro) makes a chat wide for tables and code, or narrow for short lines. **Lists and tables** (Pro) can be tight, so that more records, runs and agents stand on the screen at once. The time in the list of records now stands in one line, also with a clock of 12 hours.
 
 **I am showing my screen**, in your picture menu and in **Find**, covers your name, mail addresses, the name of the workspace and your home folder on every page for an hour. A sign in the bar says until when, and a press ends it. Meanwhile AMC sends no yes, no "no" and no other change, because nobody could read what it is for. A message in a chat, a stop, your own settings and signing out still work. Names of other people, pictures, opened files and the pages about traces are not covered.
+
+With a screen reader you can choose what you hear of an answer (Pro): the whole answer when it is complete, each part as it comes, or only that it is there. A stop and a mistake are always said.

@@ -17,6 +17,7 @@
 // api.state is the state, frozen. api.set({ … }) changes it and draws nothing.
 // api.draw({ … }) changes it and draws the whole page again. The focus, the place on the page and typed words stay.
 //   So empty a field yourself before you draw. An element with data-result is read aloud and comes into view.
+//   data-say on it holds other words for the voice.
 // fill(element, html`…`) from html.js draws one part. Use it for what arrives while a person reads or types.
 // api.show, ask, shut, toast, say, copy: a box, a question, close it, a note, the voice, the clipboard (boxes.js).
 //
@@ -229,7 +230,7 @@ function redraw(page, content) {
   const result = page.querySelector("[data-result]");
   if (result && result.textContent !== told && hide(result.textContent) !== told) { // "told" may stand there covered
     // A live result already has its own voice, including alerts and status messages.
-    if (!result.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]')) say(result.innerText);
+    if (!result.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]')) say(result.dataset.say ?? result.innerText);
     result.scrollIntoView({ block: "nearest" });
   }
   if (!focused) return;

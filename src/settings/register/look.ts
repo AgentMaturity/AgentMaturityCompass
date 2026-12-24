@@ -54,6 +54,11 @@ export const LOOK_SETTINGS = {
     find: "density compact tight roomy rows spacing", page: true, pro: true, takesEffect: "now",
     control: { kind: "choice", values: { roomy: "Roomy", tight: "Tight" }, default: "roomy" }
   },
+  "look.read-out": {
+    group: "look", title: "What a screen reader says of an answer", help: "The whole answer when it is complete, each part as it comes, or one short sentence. Code is named and not spelled when you hear parts. A stop and a mistake are always said.",
+    find: "voiceover nvda jaws aloud speech accessibility paragraphs", page: true, pro: true, takesEffect: "now",
+    control: { kind: "choice", values: { whole: "The whole answer", parts: "Each part as it comes", there: "Only that it is there" }, default: "whole" }
+  },
   "look.glass": {
     group: "look", title: "See-through panels", help: "Off makes the panels solid. Some people read that more easily.", find: "glass blur transparency transparent", page: true, takesEffect: "now",
     control: { kind: "switch", default: true }
