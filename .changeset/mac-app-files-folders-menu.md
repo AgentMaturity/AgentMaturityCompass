@@ -9,3 +9,5 @@ The menu bar of the Mac app has what a Mac app has: a new chat with Command-N, t
 The Mac app works in your own project folder: **File**, **Open Folder** (Command-O). It keeps the chats and records of each folder inside it, leaves the rights of your files as they are, and finds the programs that your terminal finds. **Open Recent** has the last five folders and **My Workspace** leads back. AMC asks before it stops running work to open another folder or the demo.
 
 **Print** under an answer works in the Mac app, and Command-P prints every page. Questions and warnings of a page appear in the window. Before, the app answered each one with "No".
+
+The needle in the menu bar works without an account: it says whether your AI is answering and whether something needs you.

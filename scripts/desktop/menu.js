@@ -3,11 +3,26 @@ async function desktopMenu(origin, reason) {
   if (location.origin !== origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) return null;
   const options = {mode:"same-origin", credentials:"same-origin", redirect:"error", cache:"no-store",
     signal:AbortSignal.timeout(10000)};
-  // Limited chats cannot read any of the three reports. Avoid background refusals.
   const me = await fetch("/auth/me", options);
   if (!me.ok) return reason === null ? null : me.status;
   const person = await me.json();
-  if (!person || person.thisComputer || !Array.isArray(person.roles)) return reason === null ? null : 403;
+  if (!person || !Array.isArray(person.roles) || (person.thisComputer && reason !== null)) return reason === null ? null : 403;
+  const read = async path => {
+    try {
+      const response = await fetch("/api/v1/" + path, options);
+      const result = response.ok && await response.json();
+      return result?.ok === true ? result.data : null;
+    } catch { return null; }
+  };
+  if (person.thisComputer) {
+    // Without an account the three reports below are closed, so do not ask for them. The list of chats is open.
+    // Such a chat has no tools, so it never waits for a yes. Where an owner exists, their approvals stay unknown.
+    const chats = (await read("native-tasks?agentId=default"))?.tasks;
+    const rest = ["idle","released","failed","closed"], busy = ["starting","running","cancel-requested","releasing","verifying"];
+    const known = Array.isArray(chats) && chats.every(t => t?.agentId === "default" && [...rest,...busy].includes(t.state));
+    return {count:person.account === false ? 0 : null, rows:[], stopped:false, limited:true,
+      working:known ? chats.filter(t => busy.includes(t.state)).length : null};
+  }
   if (reason !== null) {
     if (!person.roles.includes("OWNER") || typeof person.nativeCsrfToken !== "string" || !person.nativeCsrfToken) return 403;
     const response = await fetch("/api/v1/runtime/kill-switch", {...options, method:"POST",
@@ -16,13 +31,6 @@ async function desktopMenu(origin, reason) {
       body:JSON.stringify({scope:{kind:"workspace",id:"workspace"},mode:"stop_all",reason})});
     return response.status;
   }
-  const read = async path => {
-    try {
-      const response = await fetch("/api/v1/" + path, options);
-      const result = response.ok && await response.json();
-      return result?.ok === true ? result.data : null;
-    } catch { return null; }
-  };
   const [waiting, now, stop] = await Promise.all(["console/waiting","runtime/now","runtime/kill-switch"].map(read));
   const globalStop = stop?.active === true && stop.unverifiable === 0 && Array.isArray(stop.kills) &&
     stop.kills.find(k => k?.scope?.kind === "workspace" && k.scope.id && k.mode === "stop_all" &&

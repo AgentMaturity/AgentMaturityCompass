@@ -36,6 +36,14 @@
 - (BOOL)isVisible { return self.visible; }
 - (void)makeKeyAndOrderFront:(id)sender { self.visible = YES; }
 @end
+// Stands in for the picture in the menu bar.
+@interface StatusPicture : NSObject
+@property (strong) NSMenu *menu;
+@property (copy) NSString *title, *accessibilityLabel;
+@end
+@implementation StatusPicture
+- (id)button { return self; }
+@end
 // Stands in for the preferences of the app, so that a test leaves nothing on the Mac.
 @interface Choices : NSObject
 @property (strong) NSMutableDictionary *kept;
@@ -87,6 +95,29 @@ static NSMenuItem *find(NSMenu *menu, NSString *title) {
   walk(menu, ^(NSMenuItem *item) { if (!found && [item.title isEqual:title]) found = item; });
   assert(found);
   return found;
+}
+
+// What the picture in the menu bar says to a person with and without an account.
+static void picture(TestApp *app) {
+  StatusPicture *seen = [StatusPicture new];
+  app.statusItem = (id)seen;
+  BOOL (^says)(NSDictionary *, NSString *, NSString *, NSString *, BOOL) = ^BOOL(NSDictionary *status, NSString *first, NSString *second, NSString *stop, BOOL may) {
+    [app renderStatus:status];
+    NSArray<NSMenuItem *> *items = seen.menu.itemArray;
+    if (![items[0].title isEqual:first] || ![items[2].title isEqual:second]) fprintf(stderr, "%s, %s\n", items[0].title.UTF8String, items[2].title.UTF8String);
+    return [items[0].title isEqual:first] && [items[2].title isEqual:second] && [items[3].title isEqual:stop] && items[3].enabled == may;
+  };
+  NSString *all = @"Stop every agent", *needs = @"Stop every agent (needs an account)";
+  app.accountItem.hidden = NO;
+  assert(says(@{@"limited": @YES, @"count": @0, @"working": @1}, @"Nothing needs you", @"Your AI is answering", needs, NO));
+  assert(says(@{@"limited": @YES, @"count": @0, @"working": @0}, @"Nothing needs you", @"Your AI is not answering now", needs, NO));
+  assert(says(@{@"limited": @YES, @"count": NSNull.null, @"working": NSNull.null}, @"Open AMC to check approvals", @"AMC could not check what is running", needs, NO));
+  assert(says(nil, @"Open AMC to check approvals", @"AMC could not check what is running", needs, NO));
+  // The owner signed in on the page of a chat that began without an account.
+  assert(says(@{@"count": @2, @"working": @1}, @"Two things need you", @"1 agent is working", all, YES));
+  app.accountItem.hidden = YES;
+  assert(says(nil, @"Open AMC to check approvals", @"AMC could not check what is running", all, YES));
+  app.statusItem = nil;
 }
 
 static NSString *go(TestApp *app, NSString *folder) {
@@ -288,6 +319,7 @@ int main(void) {
     assert([app validateMenuItem:top] && top.state == NSControlStateValueOn && window.level == NSFloatingWindowLevel);
     [app keepOnTop:top];
     assert([app validateMenuItem:top] && top.state == NSControlStateValueOff && window.level == NSNormalWindowLevel);
+    picture(app);
     folders(app, menu, page);
   }
   puts("The menu is right");

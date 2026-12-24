@@ -70,6 +70,8 @@
   NSNumber *count = [status[@"count"] isKindOfClass:NSNumber.class] ? status[@"count"] : nil;
   NSNumber *working = [status[@"working"] isKindOfClass:NSNumber.class] ? status[@"working"] : nil;
   BOOL stopped = [status[@"stopped"] isEqual:@YES];
+  // A chat without an account. Its page is the first one that such a person sees, so say it in their words.
+  BOOL limited = status ? [status[@"limited"] isEqual:@YES] : self.accountItem && !self.accountItem.hidden;
   BOOL ready = self.studioURL && [self.mode isEqual:@"workspace"] && self.overlay.hidden && !self.busy;
   NSString *badge = count.integerValue > 0 ? count.stringValue : @"";
   NSArray *names = @[@"Nothing needs you",@"One thing needs you",@"Two things need you",@"Three things need you"];
@@ -92,12 +94,14 @@
   NSString *summary = !working ? @"AMC could not check what is running" : working.integerValue == 0 ?
     @"No agent is working" : working.integerValue == 1 ? @"1 agent is working" :
     [NSString stringWithFormat:@"%@ agents are working",working];
+  if (limited && working) summary = working.integerValue ? @"Your AI is answering" : @"Your AI is not answering now";
   if (stopped) summary = [@"Everything is stopped · " stringByAppendingString:summary];
   if (!ready) summary = [self.mode isEqual:@"demo"] ? @"Demo workspace" : self.heading.stringValue;
   [menu addItemWithTitle:summary action:nil keyEquivalent:@""].enabled = NO;
   self.stopLabel.hidden = !stopped;
   if (stopped) [self addItem:@"See what stopped" action:@selector(seeStop:) key:@"" to:menu].representedObject = status[@"reason"];
-  else [self addItem:@"Stop every agent" action:@selector(stopAgents:) key:@"" to:menu].enabled = ready && !self.stoppingAgents;
+  else [self addItem:limited ? @"Stop every agent (needs an account)" : @"Stop every agent" action:@selector(stopAgents:) key:@"" to:menu].enabled =
+    ready && !limited && !self.stoppingAgents;
   [menu addItem:NSMenuItem.separatorItem];
   [self addItem:@"Open AMC" action:@selector(openAMC:) key:@"" to:menu];
   page(@"New chat", @"chat?chat=new");

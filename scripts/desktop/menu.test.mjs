@@ -16,7 +16,7 @@ async function run(data, stop = null, actual = origin) {
     origin,stop,location:{origin:actual},AbortSignal,fetch:async (url,options) => {
       assert.equal(options.redirect,"error");
       calls.push({url,...options});
-      const name = url.split("/").pop();
+      const name = url.split("/").pop().split("?")[0];
       return {ok:true,status:options.method === "POST" ? 201 : 200,
         json:async () => name === "me" ? data.me ?? {username:"owner",roles:["OWNER"],nativeCsrfToken:"present"} : {ok:true,data:data[name]}};
     }
@@ -52,11 +52,19 @@ test("stop uses one owner request, never follows redirects and never crosses ori
   assert.deepEqual(JSON.parse(calls[1].body),{scope:{kind:"workspace",id:"workspace"},mode:"stop_all",reason:"Check the records"});
   assert.equal((await run({}, "Stop", "https://example.com")).calls.length,0);
 });
-test("a limited chat never asks for owner data or posts a stop",async () => {
-  const limited = {me:{thisComputer:true,roles:["OPERATOR"],username:"this-computer"}};
+test("a chat without an account reads only its own chats and never posts a stop",async () => {
+  const limited = {me:{thisComputer:true,account:false,roles:["OPERATOR"],username:"this-computer"},"native-tasks":{tasks:[]}};
   const poll = await run(limited);
-  assert.equal(poll.result,null);
-  assert.equal(poll.calls.length,1);
+  assert.deepEqual({...poll.result,rows:[...poll.result.rows]},{count:0,rows:[],stopped:false,limited:true,working:0});
+  assert.deepEqual(poll.calls.map(call => [call.url,call.method]),[["/auth/me",undefined],["/api/v1/native-tasks?agentId=default",undefined]]);
+  const chat = state => ({agentId:"default",state});
+  const see = async (tasks,me = {}) => (await run({me:{...limited.me,...me},"native-tasks":{tasks}})).result;
+  assert.equal((await see([chat("running"),chat("idle"),chat("closed")])).working,1);
+  // Where an owner exists, this sign-in cannot know what waits for the owner.
+  assert.equal((await see([],{account:true})).count,null);
+  assert.equal((await see([],{account:undefined})).count,null);
+  for (const odd of [null,"text",[null],[chat("new-state")],[{agentId:"other",state:"idle"}]]) assert.equal((await see(odd)).working,null);
+  assert.equal((await run({me:limited.me})).result.working,null);
   const stop = await run(limited,"Check the records");
   assert.equal(stop.result,403);
   assert.equal(stop.calls.length,1);
