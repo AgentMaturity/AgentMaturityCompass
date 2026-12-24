@@ -7,7 +7,7 @@ import { writing } from "./live.js";
 import { act, options, read } from "./server.js";
 import { leave, learnMore, put } from "./flow.js";
 import { requests } from "./requests.js";
-import { forkWhole } from "./whole.js";
+import { cannotFork, forkWhole } from "./whole.js";
 
 const date = n => Number.isFinite(n) ? new Date(n).toLocaleString("en-GB") : "Unknown";
 const verification = {
@@ -136,19 +136,19 @@ export function controls(view) {
 
 export const recordMenu = view => html`${controls(view).map(([name, label]) =>
   html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${label}</button>`)}
-  <button data-act="history-list" type="button">${view.archived ? "Back to your chats" : "Show put-away chats"}</button>
+  <button data-act="history-list" type="button">${view.archived ? "Back to your chats" : "Open “Put away”"}</button>
   ${view.task.resumeBlockedReason && html`<p>${view.task.resumeBlockedReason}</p>`}`;
 
 const warning = {
   verify: "This can end the chat. AMC checks the record. It cannot check whether the answer is correct.",
-  archive: "Nobody can write in this chat again. It leaves the list, and you can still read it and its signed record under Put away.",
+  archive: "Nobody can write in this chat again. It leaves the list, and you can still read it and its signed record under “Put away”.",
   retire: "This ends the temporary permission. You cannot use it again.",
   fork: "The new chat takes all of this one along: its words and its steps. The permissions and checks stay the same. This chat stays as it is."
 };
 
 export function confirmControl(name, _, api) {
   const task = api.state.chat.task, item = controls({ ...api.state, task }).find(([key]) => key === name);
-  if (!item) return;
+  if (!item || name === "fork" && cannotFork(api)) return;
   api.set({ controlFor: task });
   if (!warning[name]) return control(name, _, api);
   api.ask(item[1], warning[name], html`<button type="button" class="btn" data-act="confirmed" data-val="${name}">${item[1]}</button>`);
