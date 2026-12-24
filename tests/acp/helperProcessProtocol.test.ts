@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { enabledHelper, installation, offers } from "../../src/acp/client/helpers.js";
@@ -45,7 +45,8 @@ test("the helper list never advertises an unverified executable or a payment met
   expect(installation()).toBeNull();
   await expect(checkSignIn(access)).rejects.toMatchObject({ code: "PROGRAM_CHANGED" });
   verified.mockReturnValue({ path, home, current: () => true });
-  copyFileSync("/bin/cat", path);
+  // One byte more, not another system program: some systems keep echo and cat in one and the same file.
+  appendFileSync(path, "x");
   await expect(checkSignIn(access)).rejects.toMatchObject({ code: "PROGRAM_CHANGED" });
   verified.mockReturnValue({ path: join(home, "missing"), home, current: () => true });
   expect(installation()).toBeNull();
