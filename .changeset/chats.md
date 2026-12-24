@@ -8,6 +8,8 @@ The terminal knows your chats by name. `amc sessions list` shows the ones you be
 
 You can find a chat by words that were said in it. In the list, press **Look in what was said too** or Enter. In the terminal, type `amc session find <words>`. AMC keeps no list of the words and writes down nowhere what you looked for. New route: `POST /api/v1/chats/search`.
 
+Chats that the usual clean-up moved into the signed archive stay in bookmarks, in monitoring reports, in the check before an update, in the view of traces and in the search for a privacy request, as long as their words are there.
+
 freeze-exception: SH-UI - `amc session open` Go on with one of your chats. Name it by its number or its name.
 freeze-exception: SH-UI - `amc session rename` Give one of your chats another name. An empty name ("") brings back its first words.
 freeze-exception: SH-UI - `amc session away` Put a chat away. It leaves the list and does not end.
