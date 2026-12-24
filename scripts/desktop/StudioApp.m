@@ -66,6 +66,21 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)clearStatus;
 - (void)refreshStatus;
 - (void)openAMC:(id)sender;
+- (void)loadPage:(NSString *)page;
+- (void)runScript:(NSString *)call with:(NSDictionary *)arguments done:(void (^)(id))done;
+@end
+@interface AMCStudioDelegate (Choices)
+- (NSString *)chosen:(NSString *)name;
+- (void)addChoicesTo:(NSMenu *)appMenu;
+@end
+@interface AMCStudioDelegate (Notices)
+- (void)hearNotices;
+- (void)startClock;
+- (void)forgetNews;
+- (void)lookForNews:(NSDictionary *)status;
+- (void)noteWork:(NSNumber *)working;
+- (void)openWaitingPage;
+- (void)mayNotify:(void (^)(BOOL yes))done;
 @end
 @interface AMCStudioDelegate (Files) <WKDownloadDelegate>
 - (BOOL)isEvidenceURL:(NSURL *)url;
@@ -73,6 +88,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 
 @interface AMCStudioDelegate (MainMenu) <NSMenuItemValidation>
 - (NSUserDefaults *)choices;
+- (BOOL)pageReady;
 - (NSMenu *)mainMenu;
 - (void)restoreView;
 @end
@@ -703,6 +719,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 #import "StudioMainMenu.h"
 #import "StudioFolders.h"
 #import "StudioPageDialogs.h"
+#import "StudioChoices.h"
+#import "StudioNotices.h"
 
 int main(int argc, const char * argv[]) {
   @autoreleasepool {

@@ -55,7 +55,7 @@ test("stop uses one owner request, never follows redirects and never crosses ori
 test("a chat without an account reads only its own chats and never posts a stop",async () => {
   const limited = {me:{thisComputer:true,account:false,roles:["OPERATOR"],username:"this-computer"},"native-tasks":{tasks:[]}};
   const poll = await run(limited);
-  assert.deepEqual({...poll.result,rows:[...poll.result.rows]},{count:0,rows:[],stopped:false,limited:true,working:0});
+  assert.deepEqual(JSON.parse(JSON.stringify(poll.result)),{count:0,rows:[],stopped:false,limited:true,working:0,who:"this-computer",agents:[],asked:[]});
   assert.deepEqual(poll.calls.map(call => [call.url,call.method]),[["/auth/me",undefined],["/api/v1/native-tasks?agentId=default",undefined]]);
   const chat = state => ({agentId:"default",state});
   const see = async (tasks,me = {}) => (await run({me:{...limited.me,...me},"native-tasks":{tasks}})).result;
@@ -84,4 +84,99 @@ test("only the current person's complete report supplies a badge",async () => {
     assert.equal(result.count,null);
     assert.equal(result.rows.length,0);
   }
+});
+
+// What macOS tells a person: desktopNews compares two readings and gives the notices, or nothing.
+const chat = (taskId,state,more = {}) => ({agentId:"default",taskId,state,title:"The words of my first question",turnEndReason:state === "idle" ? "complete" : null,...more});
+const ME = {username:"owner",roles:["OWNER"],nativeCsrfToken:"present"};
+const AWAY = {ready:"away",needs:true,names:false,front:false};
+async function news({lists = {},status = {},before = null,want = {},at = "/console/home?x=1",current = null}) {
+  const calls = [], address = new URL(at,origin);
+  const result = await runInNewContext(source + "\ndesktopNews(origin,status,before,want)", {
+    origin,status:{who:"owner",agents:["default"],asked:[],...status},before,want:{...AWAY,...want},URLSearchParams,AbortSignal,
+    location:{origin,pathname:address.pathname,search:address.search},document:{querySelector:() => current && {dataset:{val:current}}},
+    fetch:async (url,options) => {
+      calls.push(url);
+      const agent = new URLSearchParams(url.split("?")[1]).get("agentId");
+      return {ok:agent in lists,json:async () => ({ok:true,data:{tasks:lists[agent]}})};
+    }
+  });
+  return {...JSON.parse(JSON.stringify(result)),calls};
+}
+test("an answer is told once, and never at the first reading",async () => {
+  const first = await news({lists:{default:[chat("chat-one","running"),chat("chat-two","idle")]}});
+  assert.deepEqual(first.news,[]);
+  assert.deepEqual(first.seen,{who:"owner",busy:[{id:"chat-one",agent:"default"}],asked:[]});
+  const done = {lists:{default:[chat("chat-one","idle"),chat("chat-two","idle")]},status:{agents:[]}};
+  const second = await news({...done,before:first.seen});
+  assert.deepEqual(second.news,[{id:"chat-one",page:"chat?chat=chat-one",title:"",text:"Your answer is ready."}]);
+  assert.deepEqual((await news({...done,before:second.seen})).news,[]);
+  // Nobody works and nobody worked, so AMC reads no list at all.
+  assert.deepEqual((await news({...done,before:second.seen})).calls,[]);
+  // Another person signed in.
+  assert.deepEqual((await news({...done,before:{...first.seen,who:"someone-else"}})).news,[]);
+  for (const list of [null,[null],[{agentId:"other",taskId:"chat-one",state:"idle"}],[chat("chat-one","new-state")]]) {
+    const odd = await news({lists:{default:list},before:first.seen});
+    assert.deepEqual([odd.news,odd.seen.busy],[[],first.seen.busy]);
+  }
+});
+test("an answer that broke off is told as that, and one that the person stopped is not",async () => {
+  const before = {who:"owner",busy:[{id:"chat-one",agent:"default"}],asked:[]};
+  const after = async (state,turnEndReason) => (await news({before,lists:{default:[chat("chat-one",state,{turnEndReason})]}})).news.map(one => one.text);
+  assert.deepEqual(await after("failed","error"),["Your AI stopped before the answer was ready."]);
+  assert.deepEqual(await after("idle","cancelled"),[]);
+  assert.deepEqual(await after("closed","complete"),[]);
+  assert.deepEqual((await news({before,lists:{default:[]}})).news,[]);
+});
+test("the choices decide: never, only while I am away, always, and not for the chat in view",async () => {
+  const before = {who:"owner",busy:[{id:"chat-one",agent:"default"}],asked:[]}, lists = {default:[chat("chat-one","idle")]};
+  const count = async (want,more = {}) => (await news({before,lists,want,...more})).news.length;
+  assert.equal(await count({ready:"never"}),0);
+  assert.equal(await count({ready:"away",front:true}),0);
+  assert.equal(await count({ready:"always",front:true}),1);
+  assert.equal(await count({ready:"always",front:true},{at:"/console/chat?chat=chat-one"}),0);
+  assert.equal(await count({ready:"always",front:true},{at:"/console/chat",current:"chat-one"}),0);
+  assert.equal(await count({ready:"always",front:true},{at:"/console/chat?chat=chat-two"}),1);
+  assert.equal(await count({ready:"always",front:false},{at:"/console/chat?chat=chat-one"}),1);
+});
+test("a request is told once with its minutes, and three new things make one notice",async () => {
+  const before = {who:"owner",busy:[],asked:["old"]}, ask = (id,more = {}) => ({id,name:"Drafts",call:true,...more});
+  const one = await news({before,status:{agents:[],asked:[ask("old"),ask("new",{minutes:9})]}});
+  assert.deepEqual(one.news,[{id:"needs-new",page:"approvals",title:"",text:"An agent asks you something. 9 minutes left."}]);
+  assert.deepEqual(one.seen.asked,["old","new"]);
+  assert.deepEqual((await news({before:one.seen,status:{asked:[ask("new")]}})).news,[]);
+  const text = async (asked,want) => (await news({before,status:{agents:[],asked},want})).news.map(one => one.text);
+  assert.deepEqual(await text([ask("new",{minutes:1})]),["An agent asks you something. 1 minute left."]);
+  assert.deepEqual(await text([ask("new",{call:false})]),["Something waits for your yes."]);
+  assert.deepEqual(await text([ask("new")],{needs:false}),[]);
+  assert.deepEqual(await text([ask("a"),ask("b"),ask("c")]),["3 things need you."]);
+  // On the pages that show the request there is nothing to tell.
+  assert.equal((await news({before,status:{agents:[],asked:[ask("new")]},want:{front:true},at:"/console/approvals"})).news.length,0);
+  assert.equal((await news({before,status:{agents:[],asked:[ask("new")]},want:{front:true}})).news.length,1);
+  // AMC could not check: it keeps what it knew and tells nothing.
+  assert.deepEqual((await news({before,status:{agents:[],asked:null}})).seen.asked,["old"]);
+  const busy = ["chat-one","chat-two","chat-three"].map(id => ({id,agent:"default"}));
+  const three = await news({before:{...before,busy},lists:{default:busy.map(({id}) => chat(id,"idle"))}});
+  assert.deepEqual(three.news.map(one => [one.id,one.page,one.text]),[["many","chat?chat=chat-one","3 answers are ready."]]);
+  const both = await news({before:{...before,busy},status:{asked:[ask("new")]},lists:{default:busy.map(({id}) => chat(id,"idle"))}});
+  assert.deepEqual(both.news.map(one => [one.id,one.page,one.text]),[["many","approvals","4 things wait for you."]]);
+});
+test("a name stands in a notice only when the person chose it",async () => {
+  const before = {who:"owner",busy:[{id:"chat-one",agent:"drafts"}],asked:[]};
+  const more = {before,status:{agents:[],asked:[{id:"new",name:"Drafts",call:true}]},lists:{drafts:[chat("chat-one","idle",{agentId:"drafts"})]}};
+  const quiet = await news(more);
+  assert.ok(!JSON.stringify(quiet).includes("first question") && !JSON.stringify(quiet).includes("Drafts"));
+  const named = await news({...more,want:{names:true}});
+  assert.deepEqual(named.news.map(one => one.title),["Drafts","The words of my first question"]);
+  assert.equal(named.news[1].page,"chat?agent=drafts&chat=chat-one");
+  const odd = await news({...more,want:{names:true},lists:{drafts:[chat("chat-one","idle",{agentId:"drafts",title:"a\u202Eb\n" + "x".repeat(90)})]}});
+  assert.equal(odd.news[1].title,"ab" + "x".repeat(58));
+});
+test("the menu reading says which agents of mine work and what waits, for the notices",async () => {
+  const item = {id:"r-1",kind:"call",you:"decide",agentName:"Drafts",expiresTs:Date.now() + 9 * 60000 - 500};
+  const tasks = [{state:"running",alive:true,agentId:"a",mine:true},{state:"running",alive:true,agentId:"b",mine:false},{state:"idle",agentId:"c",mine:true}];
+  const {result} = await run({waiting:{...waiting,items:[item,{id:"r-2",kind:"memory",you:"decided"}]},now:{...now,tasks}});
+  assert.deepEqual(JSON.parse(JSON.stringify([result.who,result.agents,result.asked])),["owner",["a"],[{id:"r-1",name:"Drafts",call:true,minutes:9}]]);
+  const blind = (await run({waiting:{...waiting,truncated:true}})).result;
+  assert.deepEqual([blind.asked,blind.agents.length],[null,0]);
 });

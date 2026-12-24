@@ -142,7 +142,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 
 ### Menus, quitting and errors
 
-- **AMC** menu: About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log and the console account; Settings (Command-comma); Services; Hide (Command-H) and Quit (Command-Q).
+- **AMC** menu: About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log and the console account; Settings (Command-comma); [Notices](#notices); Services; Hide (Command-H) and Quit (Command-Q).
 - **File**: New Chat (Command-N), Open Folder (Command-O), Open Recent, My Workspace, Show Folder in Finder, Print (Command-P) and Close Window (Command-W). **View**: Back (Command-[) and Forward (Command-]), Reload (Command-R), Bigger, Smaller and Actual Size (Command with plus, minus and 0), and full screen (Control-Command-F). AMC keeps the size of the page, from 75 to 200 percent, on this Mac.
 - **Studio**: Open in Browser (Shift-Command-O), Keep my work, Try the Demo or Open My Workspace, Stop AMC, Show Logs. **Window**: Minimize (Command-M), Zoom, Keep on Top, Bring All to Front. **Help**: AMC Help (opens https://agentmaturity.co/docs/) and Show Logs.
 - Items that need a page of your workspace are grey while AMC starts and in the demo. A right click on the Dock icon offers New Chat, What Needs You and, with an owner account, Stop Every Agent.
@@ -151,6 +151,16 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 - Closing the window leaves AMC open. Use the needle in the menu bar or the Dock icon to reopen it. The number counts decisions you can make. AMC checks every 30 seconds while the workspace is open. A missing number can also mean AMC could not check. The menu shows work in progress and lets an owner stop new work across the workspace after giving a reason. Work already sent may finish. Without an account the menu says whether your AI is answering, and the stop is grey.
 - If startup fails, follow the action on screen. **Show Logs** opens `~/Library/Logs/Agent Maturity Compass/studio-launcher.log` in the standard app.
 - After an update to a new AMC version, the app clears its cached scripts and service workers before the first load, so an old cached console cannot run under the new one. Local storage stays. AMC clears the previous sign-in before opening a workspace.
+
+### Notices
+
+Start a long task, go to another program, and let the Mac tell you when AMC has something for you. Open the **AMC** menu, then **Notices**. Nothing is on until you choose it, and macOS asks you once whether AMC may send notices.
+
+- **When an answer is ready:** never, only while you are away from AMC, or always. AMC leaves out the chat that you have open in front of you. If your AI breaks off, the notice says that. A chat that you stopped yourself gives no notice.
+- **Tell Me When an Agent Needs Me** is for people with an account. It says that an agent asks you something and how many minutes are left. You say yes or no on the page. The notice has no button for it.
+- **Show the Name of the Chat** is off. macOS keeps the text of notices, and a chat without a name of its own shows your first words.
+
+Press a notice to open the chat or **Approvals**. Three or more new things come as one notice. While an agent works, AMC looks every 5 seconds, also when the window is closed. It tells you nothing about the demo or about what happened while the app was closed. If macOS refuses, allow AMC in **System Settings**, **Notifications**, and choose it again.
 
 ### Ports
 

@@ -9,6 +9,8 @@ import { authenticatorCode } from "../src/auth/totp.js";
 import { expect, test, vi } from "vitest";
 
 const testHome = () => mkdtempSync(join(tmpdir(), "AMC preview "));
+/** What the packager links, so that a test fails when the app needs one more. */
+const MAC_FRAMEWORKS = [...readFileSync("scripts/package-desktop-installers.mjs", "utf8").matchAll(/"-framework", "(\w+)",$/gm)].flatMap(([, name]) => ["-framework", name!]);
 const envFor = (home: string) => ({ HOME: home, PATH: home + ":/usr/bin:/bin:/usr/sbin:/sbin" });
 
 test("both desktop builds open the same checker that travels with an exported record", async () => {
@@ -132,10 +134,9 @@ test("Windows qualification refuses an unsupported host before any packaging or 
   expect(run.stderr).toContain("requires native Windows");
 });
 
-function compileMacFixture(home: string, name: "FilePicker" | "MainMenu" | "PageDialogs" | "PreviewJourney") {
+function compileMacFixture(home: string, name: "FilePicker" | "MainMenu" | "Notices" | "PageDialogs" | "PreviewJourney") {
   const program = join(home, name);
-  execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=13.3", "-framework", "Cocoa",
-    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", program, "tests/fixtures/desktop/" + name + ".m"]);
+  execFileSync("/usr/bin/clang", ["-fobjc-arc", "-mmacosx-version-min=13.3", ...MAC_FRAMEWORKS, "-o", program, "tests/fixtures/desktop/" + name + ".m"]);
   return program;
 }
 
@@ -161,8 +162,7 @@ int main(void) { @autoreleasepool {
   [NSApplication sharedApplication];
   [[StartCheck new] applicationDidFinishLaunching:[NSNotification notificationWithName:@"start" object:nil]];
 } return 9; }`;
-  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-framework", "Cocoa",
-    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-o", executable], { input: source });
+  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", ...MAC_FRAMEWORKS, "-o", executable], { input: source });
   // The number is the one in Info.plist, so a number above every macOS stands in for an older Mac.
   const start = (needed: string) => {
     writeFileSync(join(contents, "Info.plist"), `<plist version="1.0"><dict>
@@ -181,6 +181,10 @@ test.skipIf(process.platform !== "darwin")("every page of the Mac app may ask fo
 
 test.skipIf(process.platform !== "darwin")("the menu of the Mac app opens a new chat and the settings, goes back, and makes the page bigger", () => {
   expect(execFileSync(compileMacFixture(testHome(), "MainMenu"), { encoding: "utf8" })).toBe("The menu is right\n");
+}, 45_000);
+
+test.skipIf(process.platform !== "darwin")("a notice of the Mac app comes only after a tick and opens the chat it is about", () => {
+  expect(execFileSync(compileMacFixture(testHome(), "Notices"), { encoding: "utf8" })).toBe("The notices are right\n");
 }, 45_000);
 
 test.skipIf(process.platform !== "darwin")("a page of the Mac app can ask, warn and print, and nobody else can", () => {
@@ -248,8 +252,7 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
   } done:^(int status) { exit(status); }];
   dispatch_main();
 } }`;
-  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-DAMC_PREVIEW=1", "-framework", "Cocoa",
-    "-framework", "WebKit", "-framework", "UniformTypeIdentifiers", "-framework", "Security", "-o", executable], { input: source });
+  execFileSync("/usr/bin/clang", ["-x", "objective-c", "-", "-fobjc-arc", "-DAMC_PREVIEW=1", ...MAC_FRAMEWORKS, "-framework", "Security", "-o", executable], { input: source });
   writeFileSync(script, 'printf "AMC_STATUS=called-%s\\n" "$1"\n');
   execFileSync("/usr/bin/codesign", ["--force", "--sign", "-", bundle], { stdio: "pipe" });
   for (const mode of ["info", "stop"]) {

@@ -9,6 +9,7 @@ function read(path: string): string {
 /** The packager and the launcher files it fills (scripts/desktop). */
 function desktopSources(): string {
   return ["scripts/package-desktop-installers.mjs", "scripts/desktop/StudioApp.m", "scripts/desktop/StudioFiles.h", "scripts/desktop/StudioMainMenu.h", "scripts/desktop/StudioFolders.h", "scripts/desktop/StudioPageDialogs.h",
+    "scripts/desktop/StudioChoices.h", "scripts/desktop/StudioNotices.h",
     "scripts/desktop/launch-studio.sh",
     "scripts/desktop/studio-windows.ps1", "scripts/desktop/amc-studio-linux.sh"].map(read).join("\n");
 }

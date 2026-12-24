@@ -1,0 +1,120 @@
+// A notice of macOS when an answer is ready or an agent needs a yes. It never holds the words of a chat, and no button in it says yes.
+#import <UserNotifications/UserNotifications.h>
+
+static NSDictionary *AMCLastLook;    // what desktopNews (menu.js) saw last, nothing before the first look
+static NSUInteger AMCLookNumber;     // an answer that belongs to an earlier workspace has an older number
+static NSDate *AMCLookSince;         // a look is under way
+static NSString *AMCWaitingPage;     // opens as soon as AMC runs and the person is signed in, within ten minutes
+static NSDate *AMCWaitingSince;
+static id<NSObject> AMCWork;         // tells macOS not to slow the app down
+static NSActivityOptions AMCWorkKind;
+static NSUInteger AMCBlindLooks;
+
+// The clock ticks every 5 seconds. While AMC watches work or a page waits, it reads at each tick, else at each sixth.
+static BOOL AMCReadAt(NSUInteger tick, BOOL quick, BOOL pending) { return tick % 6 == 0 || (quick && !pending); }
+
+// What macOS has to know while an agent works. 0: nothing.
+static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches) {
+  return working.integerValue > 0 && watches ? NSActivityUserInitiatedAllowingIdleSystemSleep : 0;
+}
+
+@interface AMCStudioDelegate (NoticeCenter) <UNUserNotificationCenterDelegate>
+@end
+@implementation AMCStudioDelegate (Notices)
+// A program without an app around it ends here, so tests have a center of their own.
+- (UNUserNotificationCenter *)noticeCenter { return UNUserNotificationCenter.currentNotificationCenter; }
+- (void)hearNotices { self.noticeCenter.delegate = self; }
+- (BOOL)inFront { return NSApp.active && self.window.visible && !self.window.miniaturized; }
+- (BOOL)watches { return ![[self chosen:@"messages.answer-ready"] isEqual:@"never"] || [[self chosen:@"messages.needs-me"] isEqual:@"on"]; }
+
+// macOS asks the person once, and only after a tick.
+- (void)mayNotify:(void (^)(BOOL yes))done {
+  [self.noticeCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL yes, NSError *error) {
+    dispatch_async(dispatch_get_main_queue(), ^{ done(yes); });
+  }];
+}
+
+// The next look only remembers.
+- (void)forgetNews {
+  AMCLastLook = nil;
+  AMCLookSince = nil;
+  AMCLookNumber++;
+}
+
+- (void)lookForNews:(NSDictionary *)status {
+  if (!self.watches) { [self forgetNews]; return; }
+  if (!status || (AMCLookSince && AMCLookSince.timeIntervalSinceNow > -20)) return;
+  AMCLookSince = NSDate.date;
+  NSUInteger number = ++AMCLookNumber;
+  NSDictionary *want = @{@"ready": [self chosen:@"messages.answer-ready"], @"needs": @([[self chosen:@"messages.needs-me"] isEqual:@"on"]),
+    @"names": @([[self chosen:@"messages.show-names"] isEqual:@"on"]), @"front": @(self.inFront)};
+  [self runScript:@"return desktopNews(expected,status,before,want);"
+    with:@{@"status": status, @"before": AMCLastLook ?: NSNull.null, @"want": want} done:^(id look) {
+      if (number != AMCLookNumber) return;
+      AMCLookSince = nil;
+      if (![look isKindOfClass:NSDictionary.class]) return;
+      AMCLastLook = look[@"seen"];
+      for (NSDictionary *one in look[@"news"]) [self showNotice:one];
+    }];
+}
+
+- (void)showNotice:(NSDictionary *)news {
+  UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+  content.title = news[@"title"];
+  content.body = news[@"text"];
+  content.userInfo = @{@"page": news[@"page"], @"folder": self.folder ?: @""};
+  // The same id takes the place of the older notice.
+  [self.noticeCenter addNotificationRequest:[UNNotificationRequest requestWithIdentifier:news[@"id"] content:content trigger:nil] withCompletionHandler:nil];
+}
+
+// The choices were looked at before, so a notice also shows while AMC is in front.
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notice withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {
+  done(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)response withCompletionHandler:(void (^)(void))done {
+  NSDictionary *info = response.notification.request.content.userInfo;
+  dispatch_async(dispatch_get_main_queue(), ^{ [self openNotice:info]; done(); });
+}
+
+// A press opens the chat or Approvals. A notice of another folder only brings AMC to the front.
+- (void)openNotice:(NSDictionary *)info {
+  [self openAMC:nil];
+  if ([info[@"folder"] isEqual:self.folder ?: @""]) [self goTo:info[@"page"]];
+}
+
+// Opens a page of the list now, or as soon as AMC runs and the person is signed in.
+- (void)goTo:(NSString *)page {
+  if (!AMCKnownPage(page) || self.terminating || [self.mode isEqual:@"demo"]) return;
+  AMCWaitingPage = page;
+  AMCWaitingSince = NSDate.date;
+  [self refreshStatus];
+}
+// AMC answered with a person, so its pages are open.
+- (void)openWaitingPage {
+  if (!AMCWaitingPage || !self.pageReady) return;
+  NSString *page = AMCWaitingPage;
+  AMCWaitingPage = nil;
+  if (AMCWaitingSince.timeIntervalSinceNow > -600) [self loadPage:page];
+}
+
+// Two readings without an answer count as "nothing works".
+- (void)noteWork:(NSNumber *)working {
+  AMCBlindLooks = working ? 0 : AMCBlindLooks + 1;
+  if (!working && AMCBlindLooks < 2 && self.studioURL) return;
+  NSActivityOptions kind = AMCActivityFor(working, self.watches);
+  if (kind == AMCWorkKind) return;
+  if (AMCWork) [NSProcessInfo.processInfo endActivity:AMCWork];
+  AMCWork = kind ? [NSProcessInfo.processInfo beginActivityWithOptions:kind reason:@"An agent of AMC works"] : nil;
+  AMCWorkKind = kind;
+}
+
+// The reading at this moment is what the next one is compared with.
+- (void)applicationDidResignActive:(NSNotification *)note { if (self.watches) [self refreshStatus]; }
+
+- (void)startClock {
+  __block NSUInteger tick = 0;
+  [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *timer) {
+    if (AMCReadAt(++tick, AMCWaitingPage || (self.watches && self.working.integerValue > 0), self.pendingPoll != 0)) [self refreshStatus];
+  }];
+}
+@end

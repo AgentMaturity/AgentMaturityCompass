@@ -11,3 +11,5 @@ The Mac app works in your own project folder: **File**, **Open Folder** (Command
 **Print** under an answer works in the Mac app, and Command-P prints every page. Questions and warnings of a page appear in the window. Before, the app answered each one with "No".
 
 The needle in the menu bar works without an account: it says whether your AI is answering and whether something needs you.
+
+The Mac app can tell you when an answer is ready or when an agent needs you: **AMC**, **Notices**. It is off until you choose it. A press on the notice opens the chat or the request. The notice never holds the words of a chat unless you let it show names, and it cannot say yes for you.

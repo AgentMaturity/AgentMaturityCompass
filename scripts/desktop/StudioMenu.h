@@ -1,4 +1,11 @@
 // The status item stays alive when the window closes. It holds no credentials.
+
+// The pages that a menu, a notice or a link may open: a fixed list, and one chat by its number.
+static BOOL AMCKnownPage(NSString *page) {
+  return [@[@"chat?chat=new", @"approvals", @"settings"] containsObject:page] || ([page isKindOfClass:NSString.class] &&
+    [[NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"chat[?](agent=[a-z0-9][a-z0-9_-]{0,127}&)?chat=[a-zA-Z0-9_-]{8,128}"] evaluateWithObject:page]);
+}
+
 @implementation AMCStudioDelegate (DesktopMenu)
 - (void)openAMC:(id)sender {
   [NSApp activateIgnoringOtherApps:YES];
@@ -7,21 +14,30 @@
 
 - (void)openPage:(NSMenuItem *)sender {
   [self openAMC:nil];
-  NSString *page = sender.representedObject;
-  if (self.busy || ![self.mode isEqual:@"workspace"] || !self.studioURL ||
-      ![@[@"chat?chat=new", @"approvals", @"settings"] containsObject:page]) return;
+  [self loadPage:sender.representedObject];
+}
+
+- (void)loadPage:(NSString *)page {
+  if (self.busy || ![self.mode isEqual:@"workspace"] || !self.studioURL || !AMCKnownPage(page)) return;
   NSURL *url = [NSURL URLWithString:page relativeToURL:[NSURL URLWithString:self.studioURL]];
   [self.webView loadRequest:[NSURLRequest requestWithURL:url.absoluteURL]];
 }
 
-- (void)runMenuScript:(NSString *)reason done:(void (^)(id))done {
+// Runs a function of menu.js in the open page, in a world of its own.
+- (void)runScript:(NSString *)call with:(NSDictionary *)arguments done:(void (^)(id))done {
   if (![self.mode isEqual:@"workspace"] || self.busy || !self.overlay.hidden ||
       ![self isConsoleURL:self.webView.URL] || !self.menuScript.length) { done(nil); return; }
   NSString *origin = [NSString stringWithFormat:@"http://127.0.0.1:%@", self.webView.URL.port];
-  [self.webView callAsyncJavaScript:self.menuScript arguments:@{@"expected":origin, @"why":reason ?: NSNull.null}
+  NSMutableDictionary *all = [arguments mutableCopy];
+  all[@"expected"] = origin;
+  [self.webView callAsyncJavaScript:[self.menuScript stringByAppendingString:call] arguments:all
     inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld completionHandler:^(id value, NSError *error) {
       done(error ? nil : value);
     }];
+}
+
+- (void)runMenuScript:(NSString *)reason done:(void (^)(id))done {
+  [self runScript:@"return desktopMenu(expected,why);" with:@{@"why":reason ?: NSNull.null} done:done];
 }
 
 - (void)seeStop:(NSMenuItem *)item {
@@ -112,6 +128,7 @@
 - (void)clearStatus {
   self.workspaceEpoch++;
   self.poll++;
+  if (!self.studioURL) { [self forgetNews]; [self noteWork:nil]; }
   [self renderStatus:nil];
 }
 
@@ -121,18 +138,21 @@
   [self runMenuScript:nil done:^(id value) {
     if (ticket != self.poll) return;
     self.pendingPoll = 0;
-    [self renderStatus:[value isKindOfClass:NSDictionary.class] ? value : nil];
+    NSDictionary *status = [value isKindOfClass:NSDictionary.class] ? value : nil;
+    [self renderStatus:status];
+    [self noteWork:self.working];
+    [self lookForNews:status];
+    if (status) [self openWaitingPage];
   }];
   // A suspended web process cannot leave a stale number indefinitely.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-    if (ticket == self.poll && self.pendingPoll == ticket) { self.poll++; [self renderStatus:nil]; }
+    if (ticket == self.poll && self.pendingPoll == ticket) { self.poll++; self.pendingPoll = 0; [self renderStatus:nil]; [self noteWork:nil]; }
   });
 }
 
 - (void)installStatus {
   NSURL *script = [NSBundle.mainBundle URLForResource:@"menu" withExtension:@"js"];
-  if (script) self.menuScript = [[NSString stringWithContentsOfURL:script encoding:NSUTF8StringEncoding error:nil]
-    stringByAppendingString:@"\nreturn desktopMenu(expected,why);"];
+  if (script) self.menuScript = [[NSString stringWithContentsOfURL:script encoding:NSUTF8StringEncoding error:nil] stringByAppendingString:@"\n"];
   self.statusItem = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
   NSImage *needle = [NSImage imageNamed:@"NeedleTemplate"];
   needle.template = YES;
@@ -148,9 +168,11 @@
     [self.stopLabel.bottomAnchor constraintEqualToAnchor:layout.topAnchor constant:-8]
   ]];
   [self renderStatus:nil];
-  [NSTimer scheduledTimerWithTimeInterval:30 repeats:YES block:^(NSTimer *timer) { [self refreshStatus]; }];
+  [self hearNotices];
+  [self startClock];
   [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceDidWakeNotification
     object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+      [self forgetNews];
       [self clearStatus];
       [self refreshStatus];
     }];

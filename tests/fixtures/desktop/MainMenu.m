@@ -232,7 +232,11 @@ int main(void) {
       assert(!([item.keyEquivalent.lowercaseString isEqual:@"f"] && !(flags & NSEventModifierFlagControl)));
       assert(!([item.keyEquivalent.lowercaseString isEqual:@"k"]));
     });
-    walk(menu, ^(NSMenuItem *item) { assert(item.action && (!item.target || [item.target respondsToSelector:item.action])); });
+    // A line without an action is the heading of the choices below it.
+    NSSet *headings = [NSSet setWithArray:@[@"When an answer is ready"]];
+    walk(menu, ^(NSMenuItem *item) {
+      assert(item.action ? !item.target || [item.target respondsToSelector:item.action] : [headings containsObject:item.title]);
+    });
     assert([find(menu, @"New Chat").representedObject isEqual:@"chat?chat=new"]);
     assert([find(menu, @"New Chat").keyEquivalent isEqual:@"n"] && [find(menu, @"Settings…").keyEquivalent isEqual:@","]);
 
@@ -277,12 +281,16 @@ int main(void) {
     [app openPage:find(menu, @"Settings…")];
     assert([page.asked isEqual:@"http://127.0.0.1:3232/console/settings"]);
     page.asked = nil;
-    for (NSString *other in @[@"users", @"chat", @"https://example.com/", @"chat?chat=new&x=1", @"../"]) {
+    for (NSString *other in @[@"users", @"chat", @"https://example.com/", @"chat?chat=new&x=1", @"../",
+        @"chat?chat=short", @"chat?chat=12345678/../users", @"chat?chat=12345678&start=1", @"chat?agent=A&chat=12345678"]) {
       NSMenuItem *item = [NSMenuItem new];
       item.representedObject = other;
       [app openPage:item];
       assert(!page.asked);
     }
+
+    [app loadPage:@"chat?agent=drafts&chat=12345678-abcd"];
+    assert([page.asked isEqual:@"http://127.0.0.1:3232/console/chat?agent=drafts&chat=12345678-abcd"]);
 
     // Back leads only to a page of the workspace that is open.
     NSMenuItem *back = find(menu, @"Back"), *forward = find(menu, @"Forward");

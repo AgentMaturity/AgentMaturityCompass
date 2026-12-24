@@ -220,6 +220,7 @@ function writeMacLauncherExecutable(executablePath) {
       "-framework", "Cocoa",
       "-framework", "WebKit",
       "-framework", "UniformTypeIdentifiers",
+      "-framework", "UserNotifications",
       `-mmacosx-version-min=${MACOS_MINIMUM}`,
       "-arch", "arm64",
       ...(preview ? ["-DAMC_PREVIEW=1", "-framework", "Security"] : ["-arch", "x86_64"]),

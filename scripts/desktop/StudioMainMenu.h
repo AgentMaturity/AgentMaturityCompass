@@ -55,6 +55,8 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
     item.state = [self.choices boolForKey:AMCKeepOnTopKey] ? NSControlStateValueOn : NSControlStateValueOff;
     return YES;
   }
+  if (action == @selector(pressChoice:))
+    item.state = [[self chosen:item.representedObject[0]] isEqual:item.representedObject[1]] ? NSControlStateValueOn : NSControlStateValueOff;
   if (action == @selector(openPage:)) return [self pageReady] && [self.mode isEqual:@"workspace"];
   if (action == @selector(stopAgents:)) return [self pageReady] && [self.mode isEqual:@"workspace"] && self.accountItem.hidden && self.stopLabel.hidden;
   if (action == @selector(pageBack:)) return seen && [self canGo:self.webView.backForwardList.backItem];
@@ -99,6 +101,7 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   [self addItem:[@"About " stringByAppendingString:AMCAppName] action:@selector(showAbout:) key:@"" to:appMenu];
   [appMenu addItem:NSMenuItem.separatorItem];
   [self addPage:@"settings" title:@"Settings…" key:@"," to:appMenu];
+  [self addChoicesTo:appMenu];
   [appMenu addItem:NSMenuItem.separatorItem];
   NSMenu *services = [[NSMenu alloc] initWithTitle:@"Services"];
   [[appMenu addItemWithTitle:@"Services" action:nil keyEquivalent:@""] setSubmenu:services];
