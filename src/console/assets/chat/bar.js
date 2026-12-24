@@ -20,25 +20,26 @@ export const field = () => document.getElementById("c-in");
 
 /* ---- words that wait: they survive a new chat, a reload and a sign-in, in this window only ---- */
 
-/** One name for each person, workspace, agent and chat. `kind`: what is kept under it. */
-export function windowKey(kind, open) {
+/** One name for each person, workspace, agent and chat. `kind`: what is kept under it. `page`: the address of the page that keeps it. */
+export function windowKey(kind, open, page = location.pathname) {
   const me = getCurrentUser();
   if (!me?.userId || !globalThis.location) return null; // the bar can also be drawn without a window
   const owner = me.thisComputer ? me.issuedTs : me.createdTs;
-  return JSON.stringify([kind, location.pathname, me.userId, owner, agent(), open]);
+  return JSON.stringify([kind, page, me.userId, owner, agent(), open]);
 }
-const key = (open) => windowKey("amc-chat-draft", open);
-export function draft(open) {
+const key = (open, page) => windowKey("amc-chat-draft", open, page);
+export function draft(open, page) {
   try {
-    const id = key(open);
+    const id = key(open, page);
     return id ? sessionStorage.getItem(id) ?? "" : "";
   } catch {
     return ""; // no storage in this window
   }
 }
-export function keepDraft(open, text) {
+/** `page`: the address of the chat page, for another page that leaves words there. */
+export function keepDraft(open, text, page) {
   try {
-    const id = key(open);
+    const id = key(open, page);
     if (!id) return;
     if (text) sessionStorage.setItem(id, text); else sessionStorage.removeItem(id);
   } catch {

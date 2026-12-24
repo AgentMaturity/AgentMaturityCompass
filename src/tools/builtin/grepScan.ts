@@ -1,3 +1,5 @@
+import { isClosedPath } from "../../toolhub/closedPaths.js";
+import { pathPatterns } from "../../toolhub/pathPatterns.js";
 import { forMatching, globToRegExp, refusedNotice, WORKSPACE_IO, type SearchIo } from "./workspaceWalk.js";
 
 /**
@@ -15,6 +17,9 @@ export const MAX_FILES_WALKED = 20_000;
 const MAX_FILE_BYTES = 2_000_000;
 const MAX_LINE_CHARS = 400;
 
+/** The paths of one signed tool row that a search keeps to. */
+export interface PathRules { readonly allow: readonly string[]; readonly deny: readonly string[] }
+
 export interface GrepArgs {
   readonly pattern: string;
   readonly path?: string;
@@ -30,6 +35,8 @@ export interface GrepArgs {
   readonly maxScannedBytes: number;
   readonly maxResults: number;
   readonly maxBytes: number;
+  /** Set by AMC from the signed tool list, never by the caller. */
+  readonly rules?: readonly PathRules[];
 }
 
 export interface ScanResult {
@@ -92,6 +99,8 @@ export function scanGrep(workspace: string, args: GrepArgs, io: SearchIo = WORKS
   if (typeof pattern === "string") return { ok: false, output: pattern };
   const include = args.include === undefined ? null : globToRegExp(args.include);
   const walked = io.walk(workspace, { maxFiles: MAX_FILES_WALKED, maxFileBytes: MAX_FILE_BYTES, includeIgnored: args.includeIgnored, path: args.path });
+  const rules = (args.rules ?? []).map(({ allow, deny }) => pathPatterns(allow, deny));
+  let closed = 0;
   const out: string[] = [];
   let emittedBytes = 0;
   let scannedBytes = 0;
@@ -114,7 +123,10 @@ export function scanGrep(workspace: string, args: GrepArgs, io: SearchIo = WORKS
   };
   for (const relativePath of walked.files) {
     if (hitResultCap || hitByteCap) break;
-    if (include && !include.test(forMatching(relativePath))) continue;
+    const name = forMatching(relativePath);
+    if (include && !include.test(name)) continue;
+    // Before anything is opened. Closed files stay closed also where a row of the list allows them.
+    if (isClosedPath(name) || rules.some((refusal) => refusal(name) !== null)) { closed++; continue; }
     const remaining = args.maxScannedBytes - scannedBytes;
     if (remaining === 0) { hitScanCap = true; break; }
     const file = io.read(workspace, relativePath, remaining, MAX_FILE_BYTES);
@@ -166,5 +178,6 @@ export function scanGrep(workspace: string, args: GrepArgs, io: SearchIo = WORKS
     out.push(`[amc: no entries at offset ${args.offset}; ${total} ${args.mode === "content" ? "matches" : "files"} in total]`);
   }
   if (out.length === 0) out.push(`[amc: no matches for ${args.pattern}]`);
+  if (closed > 0) out.push(`[amc: ${closed === 1 ? "1 file was" : `${closed} files were`} not searched. Files like these usually hold keys, or this chat may not read them.]`);
   return { ok: true, output: out.join("\n") };
 }

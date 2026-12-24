@@ -261,7 +261,7 @@ describe("canonical navigation", () => {
   const PARENT_ONLY: Record<string, string> = {
     "agent-rules": "pages/governor.html", "agent-runs": "pages/runtime.html", tune: "pages/assurance.html",
     "stop-all": "assets/look/menus.js", incident: "assets/run/stop.js", example: "assets/home/view.js",
-    a4Project: "assets/a4ListPage.js", advisories: "pages/forecast.html", assuranceCert: "assets/assurance.js", assuranceRun: "assets/assurance.js",
+    a4Project: "assets/a4ListPage.js", changes: "assets/chat/workView.js", advisories: "pages/forecast.html", assuranceCert: "assets/assurance.js", assuranceRun: "assets/assurance.js",
     auditBinder: "assets/audit.js", auditRequests: "assets/audit.js", benchCompare: "pages/benchmarks.html", benchRegistry: "pages/benchmarks.html",
     benchPortfolio: "pages/benchmarks.html", connect: "assets/connections/board.js", contextGraph: "pages/compass.html", diagnosticView: "pages/score.html",
     evidenceDrilldown: "assets/components/questionCard.js", forecastAgent: "pages/forecast.html", forecastNode: "pages/forecast.html",

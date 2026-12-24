@@ -9,13 +9,14 @@
 //   load    async (me) => data. AMC runs it when the part comes on the screen, and again when the person comes back.
 //           Until it has answered `data` is undefined. An error becomes null: AMC cannot read it now
 //   acts    what its buttons do (look/frame.js). note(api, id, patch) puts what an act found out beside the data
+import { code } from "./parts/code.js";
 import { copies } from "./parts/copies.js";
 import { here } from "./parts/here.js";
 import { mac } from "./parts/mac.js";
 import { notices } from "./parts/notices.js";
 import { places } from "./parts/places.js";
 
-export const PARTS = [copies, mac, here, notices, places];
+export const PARTS = [copies, mac, here, code, notices, places];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter((part) => part.everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

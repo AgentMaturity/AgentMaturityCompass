@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v63";
+const CACHE_NAME = "amc-console-v64";
 importScripts("./look/noticeWorker.js");
 
 function scopeBasePath() {
@@ -416,6 +416,8 @@ function staticAssets() {
     assetPath("assets/chat/longResult.js"),
     assetPath("about-you"),
     assetPath("skills"),
+    assetPath("changes"),
+    assetPath("folders"),
     assetPath("bring"),
     assetPath("assets/aboutYou.js"),
     assetPath("assets/bring.js"),
@@ -424,6 +426,8 @@ function staticAssets() {
     assetPath("assets/bring/view.js"),
     assetPath("assets/look/bring.css"),
     assetPath("assets/look/skills.css"),
+    assetPath("assets/look/changes.css"),
+    assetPath("assets/look/folders.css"),
     assetPath("assets/look/you.css"),
     assetPath("assets/mine/actions.js"),
     assetPath("assets/mine/common.js"),
@@ -431,6 +435,19 @@ function staticAssets() {
     assetPath("assets/mine/view.js"),
     assetPath("assets/skillForm.js"),
     assetPath("assets/keptSkill.js"),
+    assetPath("assets/changes.js"),
+    assetPath("assets/folders.js"),
+    assetPath("assets/folders/card.js"),
+    assetPath("assets/folders/view.js"),
+    assetPath("assets/changes/lines.js"),
+    assetPath("assets/changes/files.js"),
+    assetPath("assets/changes/open.js"),
+    assetPath("assets/changes/pullRequest.js"),
+    assetPath("assets/changes/putBack.js"),
+    assetPath("assets/changes/checks.js"),
+    assetPath("assets/changes/commit.js"),
+    assetPath("assets/changes/remarks.js"),
+    assetPath("assets/changes/view.js"),
     assetPath("assets/skills/actions.js"),
     assetPath("assets/skills/draft.js"),
     assetPath("assets/skills/facts.js"),
@@ -454,6 +471,7 @@ function staticAssets() {
     assetPath("assets/preferences/facts.js"),
     assetPath("assets/preferences/never.js"),
     assetPath("assets/preferences/parts.js"),
+    assetPath("assets/preferences/parts/code.js"),
     assetPath("assets/preferences/parts/copies.js"),
     assetPath("assets/preferences/parts/here.js"),
     assetPath("assets/preferences/parts/mac.js"),

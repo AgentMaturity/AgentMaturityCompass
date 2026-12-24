@@ -2,6 +2,7 @@ import { policyParser } from "../config/policyParser.js";
 import { nativeSandboxPermitMatches, type NativeSandboxValidationPermit } from "../sandbox/nativeSandboxBinding.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { readFileSync, realpathSync } from "node:fs";
+import { pathPatterns } from "./pathPatterns.js";
 import { protectedPathReason } from "./protectedPaths.js";
 import {
   BINARY_ARGUMENTS,
@@ -53,15 +54,6 @@ export interface VerifiedToolsConfigSnapshot {
   reason: string | null;
   digestSha256: string | null;
   config: ToolsConfig | null;
-}
-
-function globToRegex(glob: string, flags = ""): RegExp {
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    .replace(/\*\*/g, "::GLOBSTAR::")
-    .replace(/\*/g, "[^/]*")
-    .replace(/::GLOBSTAR::/g, ".*");
-  return new RegExp(`^${escaped}$`, flags);
 }
 
 export function toolsConfigPath(workspace: string): string {
@@ -376,10 +368,6 @@ export function findToolDefinition(config: ToolsConfig, toolName: string): ToolD
   return config.tools.allowedTools.find((tool) => tool.name === toolName) ?? null;
 }
 
-function normalizePattern(pattern: string): string {
-  return pattern.replaceAll("\\", "/");
-}
-
 /**
  * Whether a path may be used under the allow and deny patterns, decided on the path as named AND on its real location
  * (the real path of its deepest existing ancestor plus the rest), with the workspace in real-path form on that side.
@@ -413,18 +401,7 @@ function locationRefusal(workspace: string, resolvedPath: string, allow: string[
 
   const relativePath = relative(workspace, resolvedPath);
   const rel = relativePath ? normalize(relativePath).replace(/\\/g, "/") : "";
-  const relWithDot = rel ? (rel.startsWith(".") ? rel : `./${rel}`) : "./";
-
-  if (allow.length > 0 && !allow.some((pattern) => globToRegex(normalizePattern(pattern)).test(relWithDot))) {
-    return `path '${relWithDot}' not in allowlist`;
-  }
-  // Asked for the name with and without `./` in front, so a deny holds at the top of the workspace as it does in a folder.
-  // Case-insensitive, so a deny holds against `.AMC` on a case-insensitive volume; it can only deny more.
-  const names = rel ? [rel, `./${rel}`] : [relWithDot];
-  if (deny.some((pattern) => names.some((name) => globToRegex(normalizePattern(pattern), "i").test(name)))) {
-    return `path '${relWithDot}' blocked by denylist`;
-  }
-  return null;
+  return pathPatterns(allow, deny)(rel);
 }
 
 export function hostAllowedForTool(tool: ToolDefinition, hostname: string): boolean {

@@ -50,7 +50,7 @@ const EMPTY_THEMSELVES = ["approvals", "memory"];
 /** What a person without an account may use. Every other page says what will stand there and how to get it. */
 const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect", "example"];
 /** What the example cannot show, because it has no account and no owner. */
-const NOT_IN_PRACTICE = ["about-you", "skills", "bring", "users", "profile", "house-rules", "example"];
+const NOT_IN_PRACTICE = ["about-you", "skills", "bring", "users", "profile", "house-rules", "folders", "example"];
 
 export async function start({ page, title, place = page, load = async () => ({}), render, acts = {}, mount, keep = false, subscribe = undefined }) {
   document.title = `${title} · AMC`;

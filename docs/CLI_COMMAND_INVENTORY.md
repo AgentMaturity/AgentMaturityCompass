@@ -620,6 +620,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc fleet trust-receipts` | Count time-window overlap across declared delegations (a heuristic: compares times, checks no signatures) | `--window <window>` | - |
 | `amc fleet trust-remove-edge` | Remove a delegation edge | - | - |
 | `amc fleet trust-report` | Generate trust composition report across fleet | `--window <window>`<br>`--output <path>`<br>`--no-sign` | - |
+| `amc folders` | List the folders that AMC trusts on this computer, and which of them run | `--json` | - |
+| `amc folders open` | Start AMC in one of these folders, in this terminal | - | - |
 | `amc forecast` | Deterministic evidence-gated forecasting and planning | - | - |
 | `amc forecast init` | Create and sign forecast policy | - | - |
 | `amc forecast latest` | Render latest forecast for scope | `--scope <scope>`<br>`--id <targetId>`<br>`--out <path>` | - |
@@ -1255,6 +1257,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session anchor` | Anchor a closed session's root into the transparency log | `--json` | - |
 | `amc session away` | Put a chat away. It leaves the list and does not end. | `--older-than <days>`<br>`--agent <id>` | - |
 | `amc session back` | Bring a chat that you put away back into the list. | `--agent <id>` | - |
+| `amc session changes` | Show what a chat changed in your files, line by line | `--answer <n>`<br>`--git`<br>`--json` | - |
+| `amc session checks` | Run the checks of this folder inside the fence, and show which pass | - | - |
+| `amc session commit` | Make a Git commit of the files a chat changed; you choose the files and the words | `-m, --message <words>` | - |
 | `amc session compact` | List signed history origins, then apply an explicit native summary or drop without rewriting evidence | `--list`<br>`--origins <ids>`<br>`--summary-file <path>`<br>`--expect-head <hash>`<br>`--reason <text>`<br>`--summary-role <role>`<br>`--replace`<br>`--drop`<br>`--json` | - |
 | `amc session delete` | Delete the words of one of your chats, after a question. A signed note stays. | `--agent <id>` | - |
 | `amc session export` | Export a session for offline verification as an HTML viewer or a sealed JSON bundle | `--out <path>`<br>`--json`<br>`--include-content`<br>`--decrypt-content`<br>`--json-out <path>`<br>`--portable`<br>`--manifest`<br>`--expect-monitor <sha256>` | - |
@@ -1267,7 +1272,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session recover` | Recover a crashed session by appending synthetic closers under a fenced claim (append-only) | `--force`<br>`--close`<br>`--stale-after <ms>`<br>`--json` | - |
 | `amc session rename` | Give one of your chats another name. An empty name ("") brings back its first words. | `--agent <id>` | - |
 | `amc session replay-request` | Rebuild each request this session sent from its signed rows and check it against the recorded digest | `--json`<br>`--out <path>`<br>`--run`<br>`--source-workspace <path>`<br>`--expect-monitor <sha256>`<br>`--trust-list <paths...>`<br>`--trust-root <fingerprints...>`<br>`--allow-self-reported`<br>`--live-model` | - |
-| `amc session rewind` | Put back the files a session's file tools changed after a turn, then continue from that turn as a new session | `--to-turn <n>`<br>`--dry-run`<br>`--only-clean`<br>`--json` | - |
+| `amc session rewind` | Put back the files a session's file tools changed after a turn, then continue from that turn as a new session | `--to-turn <n>`<br>`--dry-run`<br>`--only-clean`<br>`--file <path>`<br>`--json` | - |
 | `amc session search` | Search verified local session text and return references without excerpts | `--expect-monitor <fingerprint>`<br>`--deadline-ms <milliseconds>`<br>`--json` | - |
 | `amc session show` | Show a session's projected conversation and its event spine | `--json`<br>`--spine`<br>`--limit <rows>`<br>`--cursor <cursor>` | - |
 | `amc session spill-read` | Read a bounded byte range of retained output against its signed origin | `--workspace <path>`<br>`--offset <bytes>`<br>`--limit <bytes>`<br>`--expect-monitor <sha256>`<br>`--json` | - |

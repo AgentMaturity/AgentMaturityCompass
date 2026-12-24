@@ -1,5 +1,6 @@
 import { mountFinder } from "./a4Finder.js";
 import { builder, demo, owner } from "./home/facts.js";
+import { folderActs, folderNote } from "./folders/card.js";
 import { start } from "./look/frame.js";
 import { mountHomePacks } from "./homeView.js";
 import { installWelcomeGuide } from "./welcomeGuide.js";
@@ -16,8 +17,9 @@ void start({
   page: "home", title: "Home",
   load: api => load(api, "home", api.me.thisComputer ? [] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
   render: s => view({ ...s, agents: agents(s) }),
-  acts: { ...acts, ...sinceActs, ...tipActs },
+  acts: { ...acts, ...sinceActs, ...tipActs, ...folderActs() },
   mount(main, api) {
+    void folderNote(api);
     const home = main.querySelector("#homeStart");
     if (!home) return;
     installWelcomeGuide(document, window);

@@ -3,7 +3,7 @@
  * (src/toolhub/fencedGit.ts), because the settings of a folder can start programs of their own.
  */
 import { readFileSync, statSync } from "node:fs";
-import { GitRefused, NO_FENCE, runGit, type GitAnswer } from "../toolhub/fencedGit.js";
+import { gitIn, GitRefused, NO_FENCE, type Git, type GitAnswer } from "../toolhub/fencedGit.js";
 import type { SandboxBackend } from "../sandbox/sandboxTypes.js";
 import { BRANCH_UNKNOWN, FILE_MISSING, GIT_FAILED, NO_COMMON_START, NO_FENCE_HERE, NOT_GIT, ReviewRefusal, TOO_LARGE_FILE } from "./reviewWords.js";
 
@@ -67,8 +67,9 @@ export interface GitChange {
 
 /** The open changes of the folder, or everything since `against`. Read only. */
 export async function changeFromGit(folder: string, wanted: GitChange): Promise<ChangeText> {
+  let started: Git | undefined;
   const ask = async (...args: readonly string[]): Promise<GitAnswer> => {
-    try { return await runGit(folder, args, wanted.backend === undefined ? {} : { backend: wanted.backend }); } catch (error) {
+    try { return await (started ??= await gitIn(folder, wanted.backend === undefined ? {} : { backend: wanted.backend }))(...args); } catch (error) {
       if (error instanceof GitRefused) throw new ReviewRefusal(error.message === NO_FENCE ? NO_FENCE_HERE : error.message);
       throw error;
     }
@@ -102,8 +103,8 @@ export async function changeFromGit(folder: string, wanted: GitChange): Promise<
   let text = "";
   for (const file of files) {
     if (text.length > wanted.enough || files.length > NAMES || list.cut) return { text, unknown, tooLarge, more: true };
-    const one = await git(...DIFF, base, "--", ...file);
-    if (one.cut) tooLarge.push(file.at(-1)!); else text += one.text;
+    const part = await git(...DIFF, base, "--", ...file);
+    if (part.cut) tooLarge.push(file.at(-1)!); else text += part.text;
   }
   return { text, unknown, tooLarge, more: false };
 }

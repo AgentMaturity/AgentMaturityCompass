@@ -12,6 +12,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { canonicalize } from "../src/utils/json.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
 type Real = typeof import("node:child_process").spawnSync;
 interface Spawned { readonly cmd: string; readonly args: readonly string[]; readonly options: SpawnSyncOptions }

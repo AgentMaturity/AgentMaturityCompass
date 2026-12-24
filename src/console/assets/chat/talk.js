@@ -5,7 +5,7 @@ import { canKeep } from "./keptQuestions.js";
 import { isPrivate } from "./private.js";
 import { requests, waitingLine } from "./requests.js";
 import { thinking, work } from "./workSeen.js";
-import { checks } from "./workView.js";
+import { checks, whatChanged } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
 import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
@@ -142,7 +142,7 @@ function answer(turn, index, now, last) {
   const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task)}${whatChanged(turn, task)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
@@ -172,7 +172,7 @@ const mark = (text) => html`<li class="c-mark"><span>${text}</span></li>`;
 /** Another AI took over between two answers. It is said where it happened, also after a week. */
 function change(turns, index) {
   const before = turns.slice(0, index).findLast(({ provider }) => provider), now = turns[index];
-  if (!before || !now.provider || (before.provider === now.provider && before.model === now.model)) return "";
+  if (!before || !now.provider || (before.provider === now.provider && (!now.model || before.model === now.model))) return "";
   const ai = known(now);
   return mark(`From here ${nameOf(ai)} answers. ${
     onThisComputer(ai) ? `It got the chat from ${nameOf(known(before))}.` : `${companyOf(ai)} got the chat up to this point.`}`);
