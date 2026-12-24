@@ -1,13 +1,15 @@
 import type { Command } from "commander";
 import { assertPersonAtTerminal, PersonCommandRefused, runPersonCommand } from "./sandbox/personCommand.js";
 import { commandDownloads, emptyCommandDownloads } from "./sandbox/commandDownloads.js";
+import { NoSuchChat, reachedList } from "./sandbox/egress/reachedList.js";
 import { tryFence } from "./sandbox/fenceTry.js";
+import { SessionHistoryRefused } from "./session/sessionHistoryReader.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { terminalPerson } from "./you/aboutYouPerson.js";
 
 const MARK = { worked: "ok", stopped: "ok", "not-stopped": "NOT STOPPED", unknown: "unknown" } as const;
 
-/** `amc sandbox try`: what the fence around commands stops, with three fixed commands or with one of the person's own. `amc sandbox downloads`: what builds left. */
+/** `amc sandbox try`: what the fence around commands stops, with three fixed commands or with one of the person's own. `amc sandbox downloads`: what builds left. `amc sandbox reached`: which web sites commands reached. */
 export function registerFenceCommands(sandbox: Command): void {
   sandbox.command("try")
     .description("Try the fence around commands: three fixed tries, or a command of your own after --")
@@ -27,6 +29,28 @@ export function registerFenceCommands(sandbox: Command): void {
         console.log(`${tries.length > 0 ? "\n" : ""}${escapeTerminalControls(sentence)}`);
         if (!good) process.exitCode = 1;
       } catch (error) { refused(error); }
+    });
+
+  sandbox.command("reached")
+    .description("Show which web sites commands and web tools reached or wanted to reach in the last 7 days")
+    .option("--session <chat>", "only one chat, by its number")
+    .option("--json", "print the list as JSON", false)
+    .action(({ session, json }: { session?: string; json: boolean }) => {
+      try {
+        const list = reachedList(process.cwd(), { sessionId: session });
+        if (!list.checked) process.exitCode = 1;
+        if (json) { console.log(JSON.stringify(list, null, 2)); return; }
+        const day = (at: number): string => new Date(at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+        console.log([list.sentence, ...list.gaps].join("\n"));
+        for (const one of list.sites) console.log(`\n${escapeTerminalControls(one.site)}${one.port === 443 ? "" : `:${one.port}`}\n  ${one.what} Last on ${day(one.lastAt)}.`);
+        if (list.more > 0) console.log(`\nThere were ${list.more.toLocaleString("en-US")} more.`);
+        if (list.allowed.length > 0) console.log("\nWhat the signed rules allowed to commands:");
+        for (const { since, sites } of list.allowed) console.log(`  Since ${day(since)}: ${sites.length === 0 ? "no web site" : escapeTerminalControls(sites.join(", "))}`);
+      } catch (error) {
+        if (!(error instanceof NoSuchChat || error instanceof SessionHistoryRefused)) throw error;
+        console.error(error instanceof NoSuchChat ? error.message : "AMC cannot read its records now. Try again. When it stays so, run amc verify all.");
+        process.exitCode = 1;
+      }
     });
 
   const downloads = sandbox.command("downloads")

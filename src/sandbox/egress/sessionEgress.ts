@@ -36,6 +36,13 @@ export function proxyEnvironment(url: string): Record<string, string> {
 }
 
 /**
+ * On a Mac the filter also starts for a list without a site. The command reaches nothing, as before, and each try gets words
+ * and a signed row. On Linux the filter needs Node inside the fence, so there such a command has no network and leaves no row.
+ */
+export const watchedNetwork = ({ allowHosts }: SandboxPolicy, platform = process.platform): Pick<SandboxPolicy, "allowHosts"> =>
+  platform === "darwin" && allowHosts === undefined ? { allowHosts: [] } : {};
+
+/**
  * Start the per-call proxy for a policy with a signed allow-list, or null without one (no network at all).
  * Fails closed: a missing recorder or scope, or a proxy that cannot start, throws a plain reason and the backend
  * runs nothing; it never falls back to an open network.

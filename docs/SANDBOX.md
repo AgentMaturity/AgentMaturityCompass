@@ -88,7 +88,7 @@ records `boundary`, `hostWrites`, `reads`, `network` (`denied` or
 |---|---|---|
 | Writes | Signed `writableDirectories`; private `/tmp` and `/dev`; the home folder of commands | Signed `writableDirectories`, a private per-call `TMPDIR`, the home folder of commands, `/dev/null` |
 | Reads (`reads`) | Runtime roots and the workspace, read-only; `.amc`, workspace `readDeny` paths and the deny-list's paths inside the workspace masked (`workspace-ro-and-runtime`) | Everything your user can read, except the deny-list below (`open-except-denylist`) |
-| Network | Denied: separate network namespace and a seccomp socket filter; with a signed egress allowlist, only AMC's per-call proxy, through a relay inside the namespace (not yet run on Linux) | Denied, Unix sockets included, except socket files in the command's own `TMPDIR`; with a signed egress allowlist, also AMC's per-call proxy |
+| Network | Denied: separate network namespace and a seccomp socket filter; with a signed egress allowlist, only AMC's per-call proxy, through a relay inside the namespace (not yet run on Linux) | Denied, Unix sockets included, except socket files in the command's own `TMPDIR` and AMC's per-call proxy, which lets through only what the signed egress allowlist names |
 | Processes | RLIMIT_NPROC of your process count at launch (from `/proc`) plus `maxProcesses` (default 256) | RLIMIT_NPROC of the count the kernel charges to your user at launch (measured from the kernel, not `ps`) plus `maxProcesses`; the shell refuses to run if the kernel does not enforce it |
 | Process cleanup | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Bubblewrap uses a private PID namespace. | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Processes outside the group are undetected. |
 
@@ -392,6 +392,36 @@ message, it is part of the record of that chat, as every message is. A connectio
 allowed site leaves its own row, `NATIVE_SHELL_EGRESS`. `amc doctor` says whether this
 computer has a fence.
 
+## What commands reached
+
+`amc sandbox reached` shows which web sites the commands and the web tools of an AI
+reached or wanted to reach in the last 7 days: how often AMC let a connection
+through, how often it stopped one, and since when the signed rules allow which
+sites. Commands of a person are in the list too. **Settings**, **What an AI may do**,
+**What commands reached** shows the same list, to everybody who may read the records.
+For one chat, use `--session <chat>` or the button **Show web sites** beside the chat
+on the page of its records. `--json` prints the same numbers for a program.
+
+```text
+$ amc sandbox reached
+Commands and web tools reached one web site in the last 7 days. AMC stopped 2 tries.
+
+registry.npmjs.org
+  Let through 3 times, stopped twice. By a command of the AI. Last on 24 Dec 2026, 23:55.
+```
+
+The list comes from the signed rows `NATIVE_SHELL_EGRESS` and `NATIVE_WEB_EGRESS`,
+and AMC checks them first. When a row was changed or is missing, the list begins with
+"Somebody changed these rows, or some are missing. Do not rely on this list.", and
+the command ends with exit code 1. The rows hold the name of a site and never a page
+of it. The list has at most 200 sites and says when there were more.
+
+What the list cannot say stands above it. A command on Linux without an allowed site
+has no network at all, so AMC does not see what it wanted. The same goes for commands
+from before this version on a Mac. AMC does not know what a command reached that ran
+in a container or without the fence. On a Mac, a program that goes around AMC's
+filter reaches nothing, and leaves no row.
+
 ## Native macOS shell (Seatbelt)
 
 On macOS the native shell runs `/bin/sh` through `/usr/bin/sandbox-exec` with a
@@ -416,8 +446,8 @@ ancestors, so a shell cannot move a denied path out of the deny-list. Other
 writes inside those directories still follow the signed write grants. All networking is denied, including Unix
 sockets such as an SSH agent, with one exception: a program may use socket files
 in the private temporary directory of its own command, because tools such as
-`tsx` talk to themselves that way. With a signed egress allowlist AMC's proxy
-port on localhost is open too. Every path is resolved first, because Seatbelt
+`tsx` talk to themselves that way. The port of AMC's proxy on localhost is open too.
+Without a signed egress allowlist it refuses every site. Every path is resolved first, because Seatbelt
 matches real paths only (`/var` is `/private/var`). The shell cannot create hard
 links. Mach lookups are limited to five system services (the
 temporary-directory helper, logging, notifications, user and group lookups),
@@ -425,8 +455,8 @@ and opening apps (`open`), AppleEvents (`osascript`), launchd jobs
 (`launchctl`, `at`), and signals to or inspection of processes outside the
 shell's own process group are denied, so the shell cannot ask launchd,
 LaunchServices or another app to start a process outside the profile. The
-environment is `PATH`, `HOME`, `TMPDIR`, `LANG`, the names of your own tools (above) and,
-with egress, the proxy variables; AMC credentials are not passed.
+environment is `PATH`, `HOME`, `TMPDIR`, `LANG`, the names of your own tools (above) and
+the proxy variables; AMC credentials are not passed.
 
 `sandbox-exec` reports nothing when it applies a profile, so AMC measures it:
 before the command starts, a wrapper inside the profile must fail to write a
@@ -485,7 +515,8 @@ unconfined-grader opt-in.
 
 ## Shell egress allowlist
 
-Without `egress`, the native shell has no network. To let it reach named hosts,
+Without `egress`, the native shell reaches nothing. On a Mac AMC's filter runs all the
+same, with an empty list, so each try gets the words below and a signed row. To let it reach named hosts,
 add a signed allowlist to the `bash` entry and run `amc tools sign`:
 
 ```yaml

@@ -2,13 +2,16 @@
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const asked = vi.hoisted(() => ({ run: vi.fn(), tries: vi.fn(), person: vi.fn(), size: vi.fn(), empty: vi.fn() }));
+const asked = vi.hoisted(() => ({ run: vi.fn(), tries: vi.fn(), person: vi.fn(), size: vi.fn(), empty: vi.fn(), reached: vi.fn() }));
 vi.mock("../src/sandbox/personCommand.js", async original => ({ ...await original<object>(), runPersonCommand: asked.run, assertPersonAtTerminal: asked.person }));
 vi.mock("../src/sandbox/fenceTry.js", () => ({ tryFence: asked.tries }));
 
 vi.mock("../src/sandbox/commandDownloads.js", () => ({ commandDownloads: asked.size, emptyCommandDownloads: asked.empty }));
 
+vi.mock("../src/sandbox/egress/reachedList.js", async original => ({ ...await original<object>(), reachedList: asked.reached }));
+
 import { registerFenceCommands } from "../src/cli-fence-commands.js";
+import { NoSuchChat } from "../src/sandbox/egress/reachedList.js";
 import { PersonCommandRefused } from "../src/sandbox/personCommand.js";
 
 const said: string[] = [];
@@ -71,4 +74,22 @@ test("downloads shows the size and where they lie, and only a person empties the
   expect(await sandbox("downloads", "empty")).toBe(1);
   expect(said.at(-1)).toBe("problem: This command is for a person.");
   expect(asked.empty).not.toHaveBeenCalled();
+});
+
+test("what commands reached: in words, as the same numbers in JSON, and with an exit code when the rows do not check out", async () => {
+  const list = { checked: true, sentence: "Commands and web tools reached one web site in the last 7 days.", gaps: ["One command had no network at all."], more: 3,
+    sites: [{ site: "a\u001b[2J.example", port: 8443, by: "command", letThrough: 1, stopped: 0, firstAt: 0, lastAt: 0, what: "Let through once. By a command of the AI." }], allowed: [{ since: 0, sites: [] }, { since: 1, sites: ["a.example"] }] };
+  asked.reached.mockReturnValue(list);
+  expect(await sandbox("reached")).toBeUndefined();
+  expect(said.join("\n")).toMatch(/reached one web site[\s\S]*no network at all[\s\S]*example:8443\n {2}Let through once[\s\S]*There were 3 more[\s\S]*: no web site[\s\S]*: a\.example/);
+  expect(said.join("\n")).not.toContain("\u001b");
+  said.length = 0;
+  asked.reached.mockReturnValue({ ...list, checked: false });
+  expect(await sandbox("reached", "--json", "--session", "chat-12345")).toBe(1);
+  expect(JSON.parse(said.join("\n"))).toEqual({ ...list, checked: false });
+  expect(asked.reached.mock.calls.map(([, what]) => (what as { sessionId?: string }).sessionId)).toEqual([undefined, "chat-12345"]);
+  said.length = 0;
+  asked.reached.mockImplementation(() => { throw new NoSuchChat(); });
+  await sandbox("reached", "--session", "nobody");
+  expect(said).toEqual(["problem: AMC has no record of a chat with this number here."]);
 });

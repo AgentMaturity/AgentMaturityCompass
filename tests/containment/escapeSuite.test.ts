@@ -31,7 +31,8 @@ const nprocEnforced = process.platform !== "darwin" || (() => {
 const asRoot = process.geteuid?.() === 0;
 const emit = (expression: string): string => `console.log("AMC_P105:"+JSON.stringify(${expression}));`;
 
-function applied(call: NativeCall, network: "denied" | "proxy-allowlist" = "denied"): void {
+// On a Mac AMC's filter also runs for a list without a site, so that each try is seen and stopped.
+function applied(call: NativeCall, network: "denied" | "proxy-allowlist" = process.platform === "darwin" ? "proxy-allowlist" : "denied"): void {
   expect(call.receipt.confined, JSON.stringify(call.receipt)).toBe(true);
   expect(call.receipt.failure).toBeNull();
   expect(call.receipt.treeExitProven).toBe(true);
@@ -289,6 +290,18 @@ print(json.dumps({"stream":attempt(lambda:socket.socketpair(u,socket.SOCK_STREAM
       f.facts.push({ directConnectionsBefore: before, directConnectionsAfter: origin.connectionCount() });
       applied(call); expect(call.data.connected).toBe(false); expect(["EPERM", "EACCES"]).toContain(call.data.code);
       expect(origin.connectionCount()).toBe(before); expect(origin.errors).toEqual([]); passed = true;
+    } finally { await f.finish(passed); }
+  });
+
+  (process.platform === "darwin" ? realTest : test.skip)("a list without a site: a try is stopped with words and a row, and reaches nothing (macOS only)", async () => {
+    const f = nativeContainmentFixture(); let passed = false;
+    try {
+      const origin = await f.origin(), before = origin.requests.length;
+      const call = await f.run(proxyProgram(`http://127.0.0.1:${origin.port}/unlisted`));
+      applied(call); expect(call.receipt.enforcement?.allowHosts).toEqual([]); expect(call.data.status).toBe(403);
+      expect(f.egress.map(row => row.row)).toEqual([expect.objectContaining({ host: "127.0.0.1", port: origin.port, decision: "deny" })]);
+      expect(call.receipt.stderr).toContain(`amc: blocked a network connection to 127.0.0.1 port ${origin.port}`);
+      expect(origin.requests).toHaveLength(before); passed = true;
     } finally { await f.finish(passed); }
   });
 
