@@ -8,11 +8,11 @@ The rules of a folder stand in a chat once, not at every step, so a long task le
 
 Write one text that every AI you chat with gets, up to 4,000 characters, on the page About you or with `amc me always`. The page "Bring your things" takes a CLAUDE.md or an AGENTS.md over as one text.
 
-Choose how an AI answers: Normal, Short, Thorough, Explains, Teaches me, Formal or Asks back. The setting `chat.style` counts for new chats, "Tune" and `/style` for one chat.
+Choose how an AI answers: Normal, Short, Thorough, Explains, Teaches me, Formal or Asks back. The setting `chat.style` counts for new chats, "Tune" and `/style` for one chat, and `amc ask --set chat.style=short` for one question.
 
 Start a chat in which the AI gets nothing that AMC knows about you: "Use what AMC knows about me" under "Tune", or the setting `chat.about-me` for all new chats.
 
-See what a folder tells the AI: which of `AGENTS.md`, `CLAUDE.md` and the other instruction files count, why one does not, and change them or write the first one. The page is "What this folder tells the AI". The terminal has `amc instructions` and `/instructions`. A chat says once when a file of its folder does not count.
+See what a folder tells the AI: which of `AGENTS.md`, `CLAUDE.md` and the other instruction files count, why one does not, and change them or write the first one. The page is "What this folder tells the AI". The terminal has `amc instructions` and `/instructions`. While there is no `AGENTS.md`, "Let an AI write AGENTS.md" opens a chat with the task `/init`. A chat says once when a file of its folder does not count, and a terminal chat names at its start the files that its AI gets.
 
 Write "Remember that ..." in a chat, or `/remember` in the terminal chat, and keep the sentence for every chat or only for this folder.
 
@@ -23,6 +23,8 @@ Ask "What was this AI told?" under an answer, with `amc told` or with `/told`. I
 Pause what AMC knows about you, end the pause and switch an AI company off or on in the terminal too. The page About you offers ten languages, asks after six months whether a line is still true, and has a switch that stops the counting of buttons.
 
 Write your own way of answering, give it a name, and choose it in a chat like the ready ones.
+
+An older AMC cannot read what this one keeps about you: it calls the file damaged and offers to delete it. Do not delete it there. Update that AMC, and everything is back.
 
 Tell one new chat what holds for all of it, in Pro above the first message: "For this whole chat".
 
