@@ -67,7 +67,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
   }));
 
   test("the button for the next step is the green one", () => open("ready", async ({ page }) => {
-    const press = box(page).getByRole("button", { name: "Answer the first question" });
+    const press = box(page).getByRole("link", { name: "Answer them" });
     const green = await page.evaluate(() => {
       const probe = Object.assign(document.createElement("i"), { style: "background:var(--lume)" });
       document.body.append(probe);

@@ -1,6 +1,7 @@
 // What the page of a plan says at every point of its way: one headline, one box, one press. The order in which things
 // are looked at is nextMove's (a4Start.js). This file only finds the words, from what the server says. Unknown is said.
 import { STAGE_SHORT as QUARTERS, itemTitle } from "../a4Plain.js";
+import { missingText } from "./partQuestions.js";
 import { retryMove } from "../a4PlanStep.js";
 import { answerSummary } from "../a4Choices.js";
 import { answerText } from "../a4View.js";
@@ -71,7 +72,7 @@ export const CHAINS = { confirm: ASK_YES, explain: ASK_YES, propose: ASK_YES, "r
 export function pressOf(ctx, move) {
   const press = move.act?.press, stage = ctx.stage;
   if (press === "understand" && !ctx.stageRevision) return { label: "Take over what AMC knows", chain: ["understand"] };
-  if (press === "understand") return { label: "Show me what AMC understood", chain: ["understand"] };
+  if (press === "understand") return { label: stage === "aspire" ? "Show me what AMC understood" : "Write the plan", chain: ["understand"] };
   if (ASK_YES.includes(press)) return { label: "Ask for approval", chain: ASK_YES };
   if (press === "complete" && ctx.project.step === "proposed") return stage === "assemble" ? { label: "Go on to the build", chain: ["complete"] } : { label: "Carry out the plan", chain: ["complete", "build"] };
   if (press === "build") return { label: stage === "assemble" ? "Start the AI run" : "Carry out the plan", chain: ["build"] };
@@ -179,7 +180,7 @@ export function boxText(ctx, move) {
   if (press === "understand" && !ctx.stageRevision) return "AMC brings over what you answered before. Then it asks what is new in this part.";
   if (project.step === "asked" && !gapsOf(ctx).length && ctx.allowed?.understand?.allowed === false) return "Nothing is needed from you now. An owner or a builder of this agent checks what AMC understood, and then asks for approval.";
   if (press === "complete" && project.step === "proposed" || press === "build") return CARRY[stage] + (stage === "assemble" ? withTools(ctx) : "");
-  if (move.act?.label === "Answer the first question") return `${missing(ctx).ids.length} questions of this part still need an answer. They stand below. Then press Save answers.`;
+  if (move.act?.label === "Answer the first question") return missingText(missing(ctx).ids.length);
   if (move.waits && !press && move.now.endsWith("nothing is needed from you now.")) return "Nothing is needed from you now. An owner or a builder of this agent goes on.";
   if (press === "probe") return "AMC sends one short message to a stand-in and looks whether the text of these rules arrives. It costs nothing, and it says nothing about a real AI.";
   if (press === "complete" && stage === "adapt" && codesOf(readiness, "plan_activated").includes("ACTIVATED_AT_COMPLETION")) return "This press switches the rules on. They then count for every agent in this workspace.";

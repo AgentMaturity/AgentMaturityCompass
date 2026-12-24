@@ -99,7 +99,7 @@ test("answers are shown as words, never with the brackets of a file", () => {
 });
 test("questions of a later part are counted in the words of this page", () => {
   const ctx = base({ stage: "activate" }, { readiness: { items: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:target", "ANSWER_MISSING:onCall"] }] } });
-  expect(boxText(ctx, { act: { label: "Answer the first question" } })).toBe("2 questions of this part still need an answer. They stand below. Then press Save answers.");
+  expect(boxText(ctx, { act: { label: "Answer the first question" } })).toBe("AMC needs 2 answers for this part. It takes about a minute.");
 });
 
 describe("the three marked words", () => {
@@ -138,4 +138,26 @@ describe("the way to live work", () => {
     expect(releaseWords(live({ step: "built" }), {})[1]).toBe("Someone starts it on your server.");
     expect(releaseWords(live({ step: "completion_approved" }), {})[1]).toBe("Write down when it runs for real.");
   });
+});
+
+test("one missing fact can settle many rules and only a non-strict owner gets a reason field", async () => {
+  const { nextMove } = await import("../../../src/console/assets/a4Start.js");
+  const { dress } = await import("../../../src/console/assets/make/plan.js");
+  const draw = (owner: boolean, strict: boolean, edit = true) => {
+    const allowed = { ask: { allowed: edit }, acknowledge: { allowed: owner }, requestGate: { allowed: false, reasonCodes: ["plan_unresolved"] } };
+    const ctx = base({ stage: "adapt", step: "proposed" }, { allowed, readiness: { allowed, items: [
+      { id: "plan_no_missing_facts", reasonCodes: ["ANSWER_NEEDED:useCases"] },
+      { id: "plan_unresolved", status: "WAITING", mandatory: true, acknowledged: null,
+        reasonCodes: [...Array.from({ length: 10 }, (_, i) => `UNRESOLVED:${i}`), ...(strict ? ["REGULATED_READY_PLAN_ONLY"] : [])] }
+    ] } });
+    return dress(ctx, { move: nextMove(ctx), state: "todo", html: {} });
+  };
+  expect(draw(true, false)).toContain("Some rules need one more answer");
+  expect(draw(true, false)).toContain("10 rules depend on something AMC does not know yet: What does it do?");
+  expect(draw(true, false)).toContain("&amp;part=rules&amp;ask=useCases");
+  expect(draw(true, false)).toContain("Go on without the answer");
+  expect(draw(true, true)).toContain("This plan is strict, so AMC needs the answer.");
+  expect(draw(true, true)).not.toContain("Go on without the answer");
+  expect(draw(false, false)).toContain("Only a project owner");
+  expect(draw(false, false, false)).not.toContain("&amp;ask=");
 });

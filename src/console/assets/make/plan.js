@@ -11,6 +11,7 @@ import { backTo, briefAddress, lead } from "./briefView.js";
 import { listed, named } from "./needs.js";
 import { QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan } from "./planWords.js";
 import { pic } from "./pics.js";
+import { partAddress, partOf } from "./partQuestions.js";
 import { dressRelease } from "./release.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -139,11 +140,24 @@ const SECOND = { ask: "Ask them once more", vote: "Say yes once more", done: "Yo
 /** An owner has to stand for something that AMC cannot see, before the request goes out. */
 const oneMore = (ctx, { also }) => (also !== "#a4Missing" ? null : codesOf(ctx.readiness, "sod.self_provisioned").includes("SOD_DEGRADED_SELF_PROVISIONED") && !codesOf(ctx.readiness, "sod.self_provisioned").includes("OWNER_ACKNOWLEDGED")
   ? ["Do you know these people?", "Every account here was made in this one workspace. AMC cannot check that two names are two different people. You say that they are. Your word stays in the record for 90 days."] : ["One more thing before you ask", undefined]);
+function questionBox(move) {
+  return html`${question(move.title, move.now, move.why && html`<p>${move.why}</p>`,
+    move.act && btn(move.act.label, { to: move.act.href, go: true }))}
+    ${move.acknowledge && html`<details class="m-fold" data-a4-open="open-rules"><summary>Go on without the answer</summary>
+      <p>The rules stay marked as open in the record.</p>${votePlace()}</details>`}`;
+}
+function editPart(ctx) {
+  const { project, stage, allowed } = ctx;
+  if (!partOf(stage) || project.hold || project.stage === "retired" || !ctx.stageRevision ||
+      allowed?.[stage === project.stage ? "ask" : "reopen"]?.allowed !== true) return "";
+  return btn("Change my answers", { to: partAddress(project.projectId, stage), quiet: true });
+}
 /** Everything that is not one of the three checks: what the next step is, who decides, and the press. */
 function step(ctx, { move, plain }) {
+  if (move.questions) return questionBox(move);
   if (tryAgain(ctx)) return html`<h2 id="a4StartTitle" tabindex="-1">Switch the rules on</h2><p class="a4-now">${move.now}</p>${slot("people")}<div class="actions">${slot("buttons")}</div>${slot("folds")}`;
   if (ctx.stage !== ctx.project.stage && ctx.project.stage !== "retired") return question(`Viewing ${QUARTERS[ctx.stage]}`, `The agent itself stands at ${QUARTERS[ctx.project.stage]}.`, "",
-    btn(`Go to ${QUARTERS[ctx.project.stage]}`, { to: `./a4Project?project=${encodeURIComponent(ctx.project.projectId)}`, go: true }));
+    html`${btn(`Go to ${QUARTERS[ctx.project.stage]}`, { to: `./a4Project?project=${encodeURIComponent(ctx.project.projectId)}`, go: true })}${editPart(ctx)}`);
   const gate = openGate(ctx), closed = !["PENDING", "QUORUM_MET"].includes(gate?.status) && lastClosed(ctx), press = pressOf(ctx, move), gaps = missing(ctx);
   const here = ctx.stage === ctx.project.stage && !ctx.project.hold && ctx.project.stage !== "retired";
   const second = here && secondAsk(ctx, move), run = here && runWords(move), own = oneMore(ctx, move);
@@ -163,7 +177,7 @@ function step(ctx, { move, plain }) {
     ${slot("saved")}${slot("access")}${slot("people")}
     ${asks && html`<p class="m-msg" dir="auto">${message(ctx)}</p><p class="tiny">AMC cannot send plan requests to Teams or by mail yet. Send this yourself.</p>`}
     ${votes ? votePlace(second && move.act.focus) : run ? runActs(move) : html`<div class="actions">${gaps.brief || again ? btn(again ? "Change my answers" : "Answer them", { to: briefOf(ctx), go: true }) : press && here ? chainButton(press)
-      : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}</div>`}
+      : asks ? btn("Copy the message", { act: "m-copy", go: true }) : slot("buttons")}${editPart(ctx)}</div>`}
     ${slot("invite")}${!own && slot("folds")}`;
 }
 
@@ -275,13 +289,14 @@ export function placeVotes(app) {
   if (!place || !card) return;
   place.append(card);
   const field = card.querySelector('[name="reason"]'), row = html`<div class="actions m-votes"></div>`;
-  const sure = app.querySelector('#a4Missing [data-a4-action="acknowledge"]');
-  field.closest("label").firstChild.data = sure ? "How do you know that? " : "Why? One sentence is enough. ";
+  const rules = place.closest('[data-a4-open="open-rules"]');
+  const sure = app.querySelector('#a4Missing [data-a4-action="acknowledge"]' + (rules ? '[data-item="plan_unresolved"]' : ''));
+  field.closest("label").firstChild.data = rules ? "Why is that all right here? " : sure ? "How do you know that? " : "Why? One sentence is enough. ";
   field.closest("label").insertAdjacentHTML("afterend", String(row));
   const votes = card.querySelector(".m-votes");
   for (const button of [sure, ...["approve", "deny", "request-changes"].map((name) => card.querySelector(`[data-a4-action="${name}"]`))]) {
     if (!button || button.disabled) continue;
-    button.textContent = button === sure && button.dataset.item !== "sod.self_provisioned" ? "Accept it" : ANSWERS[button.dataset.a4Action];
+    button.textContent = rules && button === sure ? "Go on without it" : button === sure && button.dataset.item !== "sod.self_provisioned" ? "Accept it" : ANSWERS[button.dataset.a4Action];
     votes.append(button);
   }
 }

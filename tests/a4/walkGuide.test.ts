@@ -383,9 +383,10 @@ test("a one-approval step says that later steps need two such people", () => {
 test("a regulated plan with unknown facts sends the person to the first fact to answer, in words", () => {
   const items = [{ id: "plan_unresolved", status: "WAITING", mandatory: true, reasonCodes: ["PLAN_MISSING_FACTS", "REGULATED_READY_PLAN_ONLY"], acknowledged: null, nextAction: { label: "A regulated project activates only a ready plan: answer the missing facts" } },
     { id: "plan_no_missing_facts", status: "WAITING", mandatory: false, reasonCodes: ["PLAN_MISSING_FACTS", "ANSWER_NEEDED:jurisdictions", "ANSWER_NEEDED:useCases"], acknowledged: null, nextAction: null }];
-  const m = move(ctx({ stage: "adapt", project: project({ stage: "adapt", step: "proposed" }) }, { items }));
-  expect(m.now).toContain('"Where does it operate, legally?"');
-  expect(m.act).toEqual({ label: "Answer the missing facts", focus: 'form[data-a4-answers] [name="jurisdictions"]' });
+  const m = move(ctx({ stage: "adapt", project: project({ stage: "adapt", step: "proposed" }), allowed: { ask: { allowed: true } } }, { items }));
+  expect(m.now).toContain("What does it do? Where does it work?");
+  expect(m.why).toContain("This plan is strict");
+  expect(m.act).toEqual({ label: "Answer", href: "./a4?new=1&project=a4p_1&part=rules&ask=useCases,jurisdictions" });
 });
 
 test("the signed plan, the workspace decision and the switch are three different steps", () => {

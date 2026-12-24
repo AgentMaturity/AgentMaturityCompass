@@ -2,6 +2,7 @@
 // and one primary action), who must approve a gate, errors in sentences, the preview-off and demo pages, and example
 // answers. Pure: data in, HTML or plain values out; every server string goes through esc(). Studio re-checks every
 // action, so the primary action only points at the page's own buttons and never decides anything itself.
+import { partMove } from "./make/partQuestions.js";
 import { buildAccess } from "./a4Choices.js";
 import { projectTools } from "./a4ProjectTools.js";
 import { desktopPreview, windowsPreview } from "./a4Html.js";
@@ -54,6 +55,7 @@ export function projectCardsToKeep(card, stage, step) {
  */
 export function nextMove(ctx) {
   const move = rawMove(ctx);
+  if (move.questions) return move;
   if (move.act?.press === "complete" && planDecision(ctx.readiness, ctx)?.mode === "apply") {
     const offer = gateOffer(ctx, liveGate(ctx, "completion"), ctx.allowed?.progress);
     if (offer?.allowed !== true) return { now: offer?.note ?? "A project owner can check the approvals before applying this plan.", waits: true };
@@ -220,12 +222,14 @@ function askMove(ctx) {
     act: { label: "Change that answer", focus: `form[data-a4-answers] [name="${esc(invalid)}"]` } };
   }
   const missing = prefixed(codes, "ANSWER_MISSING:");
+  const guided = missing.length && partMove(ctx, missing);
+  if (guided) return guided;
   const fillable = missing.find((id) => list(ctx.questions).some((question) => question.id === id && id !== "expertise"));
   if (fillable) return { now: `Answer the questions marked (required) under Ask, then press Save answers. ${missing.length} still need an answer.`,
     act: { label: "Answer the first question", focus: `form[data-a4-answers] [name="${esc(fillable)}"]` } };
   if (ctx.reflection || ctx.understandingCurrent) return { now: "Read the summary before you confirm it. If anything is wrong, change your answers first.",
     act: { label: "Confirm summary", press: "confirm" },
-    other: ctx.allowed?.ask?.allowed && ctx.questions?.some(q => ctx.answers?.some(answer => answer.questionId === q.id))
+    other: ctx.stage === "aspire" && ctx.allowed?.ask?.allowed && ctx.questions?.some(q => ctx.answers?.some(answer => answer.questionId === q.id))
       ? { label: "Change my answers", focus: '[data-a4-open="change-answers"] > summary' } : null };
   return { now: "AMC will summarize your saved answers. You can check the summary and make changes before drafting the plan.", act: { label: "Summarize my answers", press: "understand" } };
 }
@@ -363,6 +367,8 @@ function gateMove(ctx, kind) {
     return addReviewer(ctx);
   }
   const ack = toAcknowledge(readiness);
+  const questions = partMove(ctx);
+  if (questions) return questions;
   if (ack.length) return { now: `Before asking for approval, a project owner acknowledges ${ack.map((item) => `"${itemTitle(item.id)}"`).join(", ")}: ${ACK_PLAIN[ack[0].id] ?? ack[0].nextAction?.label ?? "see Missing requirements"}.`,
     why: "Write a short reason in the Approvals card, then press Acknowledge beside the item under What this step still needs (shown below). Acknowledging after the request would cancel it.",
     act: { label: "Write the reason", focus: '.a4-approvals [name="reason"]' }, also: "#a4Missing" };
@@ -374,14 +380,6 @@ function gateMove(ctx, kind) {
   const sodHeld = codesOf(readiness, "sod").some((value) => ["SOD_VIOLATION", "QUORUM_UNREACHABLE"].includes(String(value)));
   const later = [sodHeld ? itemOf(readiness, "sod") : null, itemOf(readiness, "plan_unresolved")]
     .find((entry) => entry && entry.mandatory && entry.status !== "READY" && entry.status !== "COMPLETE" && entry.acknowledged == null);
-  // A regulated plan settles every requirement from facts: the guide names the facts still unknown and goes to the first one.
-  const facts = later?.id === "plan_unresolved" ? prefixed(codesOf(readiness, "plan_no_missing_facts"), "ANSWER_NEEDED:") : [];
-  if (facts.length) {
-    return { now: `Before asking for approval: the rules this plan checks depend on facts nobody has given yet: ${facts.map((id) => `"${QUESTION_LABELS[id]?.[0] ?? id}"`).join(", ")}. `
-      + "Answer them under Ask, choosing from the terms each question lists, and press Save answers. AMC then runs Understand, Explain and Propose again with you.",
-    why: "A regulated project's plan must settle every requirement before it is approved; an unknown fact leaves the requirements it decides unresolved.",
-    act: { label: "Answer the missing facts", focus: `form[data-a4-answers] [name="${esc(facts[0])}"]` } };
-  }
   if (later) {
     return { now: `Before asking for approval: ${later.nextAction?.label ?? reasonsText([later.id])}`,
       why: "Do this first. Fixing it after the approval would cancel the approvals already given.",
