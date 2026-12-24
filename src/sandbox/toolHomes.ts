@@ -13,7 +13,8 @@ import { within } from "./writeGrant.js";
 const KNOWN: readonly { readonly name?: string; readonly usual?: string }[] = [
   { name: "RUSTUP_HOME", usual: ".rustup" }, { usual: ".cargo/bin" }, { name: "PYENV_ROOT", usual: ".pyenv" }, { name: "RBENV_ROOT", usual: ".rbenv" },
   { name: "VOLTA_HOME", usual: ".volta" }, { name: "ASDF_DATA_DIR", usual: ".asdf" }, { name: "MISE_DATA_DIR", usual: ".local/share/mise" },
-  { name: "NVM_DIR", usual: ".nvm" }, { name: "JAVA_HOME" }
+  { name: "NVM_DIR", usual: ".nvm" }, { name: "JAVA_HOME" },
+  { usual: ".local/share/uv" }, { usual: ".local/share/pipx" }, { usual: ".local/share/pypoetry" }
 ];
 
 export type ToolHomes = Required<Pick<SandboxPolicy, "readAlso" | "toolNames">>;

@@ -13,7 +13,8 @@ import { credentialsFile, legacyCredentialsFile } from "../vault/passphraseFileS
 
 /** Home-relative credential stores. */
 export const HOME_SECRET_PATHS = [".ssh", ".aws", ".config/gcloud", ".azure", ".gnupg", ".kube", ".docker",
-  ".netrc", ".npmrc", "Library/Keychains", ".amc"] as const;
+  ".netrc", ".npmrc", "Library/Keychains", ".amc", ".okta", ".vault-token", ".terraform.d", ".terraformrc", ".config/gh", ".git-credentials",
+  ".config/git/credentials", ".pypirc", ".cargo/credentials.toml"] as const;
 
 const sessionSecretPaths = new Set<string>();
 

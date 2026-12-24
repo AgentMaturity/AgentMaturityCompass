@@ -53,9 +53,11 @@ export function nativeShellSandboxPolicy(workspace: string, timeoutMs: number, s
     return real;
   });
   const sandbox = definition.nativeSandbox;
+  if (sandbox?.homeReading === "closed" && within(root, home)) throw new Error("This folder is your home folder, so AMC cannot close it for commands. Work in a folder of its own.");
   return { writableRoots: [...new Set(writableRoots)], timeoutMs, network: "deny", signal, scrubValues,
     sourcePolicySha256: snapshot.digestSha256,
     readDeny: (sandbox?.readDeny ?? []).map(path => readDenyPath(root, path)),
+    ...(sandbox?.homeReading === undefined ? {} : { homeReading: sandbox.homeReading }),
     maxProcesses: sandbox?.maxProcesses ?? DEFAULT_MAX_PROCESSES,
     ...shellAllowHosts(sandbox?.egress?.allowHosts) };
 }

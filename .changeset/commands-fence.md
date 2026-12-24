@@ -22,6 +22,8 @@ In a new folder AMC refuses when an AI wants to write what looks like a key of a
 
 You choose from which risk the filter warns and refuses, and which kinds of risk it looks for: on the page Firewall under Pro, or with `amc settings set filter.refuse-from 60`. Five example texts show what would happen before you save. Your levels stay when you change between Observe, Warn and Block.
 
+On a Mac, commands in a new coding folder read this folder and your tools, and nothing else of your home folder. In an older folder an owner adds `homeReading: closed` under `nativeSandbox` in `.amc/tools.yaml` and signs it. On both systems more places with keys are closed for commands, among them those of `gh`, Terraform, Okta and PyPI. Programs from uv, pipx and Poetry are found.
+
 freeze-exception: SH-UI - `amc sandbox try` Try the fence around commands: three fixed tries, or a command of your own after --.
 freeze-exception: SH-UI - `amc sandbox downloads` Show how much space the downloads of commands take, such as packages of a build.
 freeze-exception: SH-UI - `amc sandbox downloads empty` Delete the downloads of commands of this folder. The next build downloads what it needs again.

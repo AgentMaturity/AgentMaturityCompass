@@ -47,6 +47,8 @@ export interface SandboxPolicy {
   readonly sourcePolicySha256?: string;
   /** Exact paths the command may neither read nor write; real paths where they exist. */
   readonly readDeny?: readonly string[];
+  /** On a Mac: the command reads nothing else of the home folder (homeReading.ts). */
+  readonly homeReading?: "closed";
   /** Folders that the command may only read, although they lie in a writable one (closedPlaces.ts). Real paths. */
   readonly readOnly?: readonly string[];
   /** Names of files and folders in the workspace that the command may neither read nor write (hiddenNames.ts). */
@@ -114,7 +116,7 @@ export interface SandboxOutcome {
   readonly enforcement?: {
     readonly boundary: "linux-bwrap" | "macos-seatbelt";
     readonly hostWrites: "declared-roots-only";
-    readonly reads: "workspace-ro-and-runtime" | "open-except-denylist";
+    readonly reads: "workspace-ro-and-runtime" | "open-except-denylist" | "home-closed";
     readonly network: "denied" | "proxy-allowlist";
     readonly allowHosts: readonly string[];
     readonly processLimit: { readonly mechanism: "rlimit-nproc"; readonly max: number } | null;

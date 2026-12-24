@@ -128,6 +128,7 @@ const TOOLS_RULES: Rules = [
   [/\]\.deny\.\w+$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],
+  [/\]\.nativeSandbox\.homeReading$/, REMOVED_WEAKER],
   [/^contentGuard$/, REMOVED_WEAKER], // HL-06: a profile that drops the write-content guard weakens; one that adds it does not
   // HL-09: dropping checks, the watch block or a watch entry weakens (an edited check reads as one dropped); adding does not.
   [/^afterEdits(\.checks|\.watch(\.(paths|tests))?)?$/, REMOVED_WEAKER],

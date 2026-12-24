@@ -7,6 +7,7 @@ import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
 import { PROCESS_LIMIT_LIMITATION, ProcessCapUnavailable, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
 import { afterCommand, closedInside, placesForRecord, placesNote } from "./closedPlaces.js";
 import { seatbeltHiddenNames } from "./hiddenNames.js";
+import { closedHomes, homeNote, openInHome } from "./homeReading.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, sbplString, seatbeltNetworkRules, seatbeltOwnSocketRules, seatbeltSocketFileRules } from "./seatbeltRules.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
@@ -71,6 +72,8 @@ export interface SeatbeltShellProfileInput {
   /** What a command may read and not change (closedPlaces.ts), and names that it may do neither with (hiddenNames.ts). */
   readonly places?: readonly string[];
   readonly names?: readonly string[];
+  /** The home folders that are closed for reading, and what is open in them (homeReading.ts); left out, they are open. */
+  readonly homeReading?: { readonly closed: readonly string[]; readonly open: readonly string[] } | undefined;
 }
 
 export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): string {
@@ -90,6 +93,9 @@ export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): str
     "(version 1)",
     ";; Reads stay open except the deny-list below.",
     "(allow default)",
+    // Before every other rule about reading, because the last one counts: what is closed below stays closed here too.
+    ...(input.homeReading === undefined ? [] : [`(deny file-read-data file-read-xattr ${subpaths(input.homeReading.closed)})`,
+      `(allow file-read-data file-read-xattr ${subpaths([...input.homeReading.open, input.privateTmp, ...homes])})`]),
     "(deny file-write*)",
     `(allow file-write* ${subpaths([...input.writableRoots, input.privateTmp, ...homes])} (literal "/dev/null"))`,
     `(deny file-read* file-write* ${subpaths(denied)})`,
@@ -120,8 +126,9 @@ export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): str
   ].join("\n");
 }
 
+const READS_OPEN = "Reads outside the deny-list stay open: the command can read any other file your user can.";
+const READS_HOME_CLOSED = "The command reads nothing in the home folders of this Mac except the workspace, its own home and the person's tools. It can still learn that a file with an exact name exists there. Places outside the home folders, such as another disk, stay open for reading.";
 const LIMITATIONS = [
-  "Reads outside the deny-list stay open: the command can read any other file your user can.",
   "Mach lookups are limited to the temp-directory helper, logging, notifications and user and group lookups; tools that need another system service fail closed: keychain lookups (`security`, keychain credential helpers), Security.framework certificate trust through trustd, and LaunchServices.",
   "Named POSIX shared memory cannot be created or written and IOKit user clients cannot be opened. System V shared memory segments can still be created, empty, but not attached, written or removed from inside; POSIX semaphores and IOKit registry reads stay available.",
   "sandbox-exec is deprecated by Apple; the profile is checked on the macOS versions AMC's CI runs, not on every release.",
@@ -177,8 +184,9 @@ export function seatbeltNativeShell(): SandboxBackend {
         try { proxy = await startPolicyEgress(policy) ?? undefined; }
         catch (error) { return declined(error instanceof EgressUnavailable ? error.message : "AMC's network filter could not start; nothing was run."); }
         if (proxy?.url) Object.assign(env, proxyEnvironment(proxy.url));
+        const homeReading = policy.homeReading === undefined ? undefined : { closed: closedHomes(), open: openInHome({ workspace, writable: writableRoots, also: policy.readAlso }) };
         const profilePath = join(launcher, "profile.sb");
-        writeFileSync(profilePath, buildSeatbeltShellProfile({ workspace, writableRoots, privateTmp, home: policy.home, denied, proxyPort: proxy?.port ?? null, grant, places: closed.places, names: closed.names }), { mode: 0o600 });
+        writeFileSync(profilePath, buildSeatbeltShellProfile({ workspace, writableRoots, privateTmp, home: policy.home, denied, proxyPort: proxy?.port ?? null, grant, places: closed.places, names: closed.names, homeReading }), { mode: 0o600 });
         // The kernel exempts root from RLIMIT_NPROC, so a root shell gets no cap and no calibration (which would find none).
         const capped = policy.maxProcesses === undefined || process.geteuid?.() === 0 ? null : processLimit(policy.maxProcesses);
         const probe = join(launcher, "probe");
@@ -200,14 +208,14 @@ export function seatbeltNativeShell(): SandboxBackend {
           failure: !applied ? { kind: "runner-failure", reason: "Seatbelt did not confirm the profile before the command; the command did not run under it and no unconfined fallback was attempted." }
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? outcome.exitCode : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
-          stdout: outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, withRefusals(outcome.stderr.text, proxy ?? null)), after), writableRoots: applied ? writableRoots : [],
+          stdout: outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, withRefusals(homeReading === undefined ? outcome.stderr.text : homeNote(failed, outcome.stderr.text), proxy ?? null)), after), writableRoots: applied ? writableRoots : [],
           treeExitProven: outcome.treeExitProven, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {
-            boundary: "macos-seatbelt" as const, hostWrites: "declared-roots-only" as const, reads: "open-except-denylist" as const,
+            boundary: "macos-seatbelt" as const, hostWrites: "declared-roots-only" as const, reads: homeReading === undefined ? "open-except-denylist" as const : "home-closed" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: [...(policy.allowHosts ?? [])],
             processLimit: capped === null ? null : { mechanism: "rlimit-nproc" as const, max: capped },
             ...closedForRecord(grant, workspace), ...placesForRecord(closed, after), ...homeForRecord(policy), readonlyRoots: ["/"], privateWritableRoots: [privateTmp, ...(policy.home ? [policy.home] : []), "/dev/null"], launcherStatus: "command-exited" as const,
-            sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [...LIMITATIONS, ...(policy.maxProcesses === undefined ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
+            sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [homeReading === undefined ? READS_OPEN : READS_HOME_CLOSED, ...LIMITATIONS, ...(policy.maxProcesses === undefined ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
           } } : {})
         };
       } catch (error) {

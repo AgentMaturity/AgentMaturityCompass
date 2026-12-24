@@ -102,7 +102,7 @@ function starterTools(webHosts: readonly string[] = [], spillRead = false): stri
   const tool = (name: string): ToolDefinition => defaults.allowedTools.find((t) => t.name === name)!;
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const config = toolsConfigSchema.parse({ tools: { ...defaults, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(),
-    { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
+    { ...tool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."], homeReading: "closed" } },
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
@@ -112,6 +112,7 @@ function starterTools(webHosts: readonly string[] = [], spillRead = false): stri
     "#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }",
     "# then run: amc tools sign",
     "# Note: each entry covers ports 443 and 80 only; write host:port for another port.",
+    "# homeReading: on a Mac, commands read this folder and your tools, and nothing else of your home folder.",
     "# contentGuard: AMC refuses to write what looks like a key of a known service into a file. Commands are not checked.",
     YAML.stringify(config)
   ].join("\n");

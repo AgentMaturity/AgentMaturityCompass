@@ -87,7 +87,7 @@ records `boundary`, `hostWrites`, `reads`, `network` (`denied` or
 | | Linux (`linux-bwrap`) | macOS (`macos-seatbelt`) |
 |---|---|---|
 | Writes | Signed `writableDirectories`; private `/tmp` and `/dev`; the home folder of commands | Signed `writableDirectories`, a private per-call `TMPDIR`, the home folder of commands, `/dev/null` |
-| Reads (`reads`) | Runtime roots and the workspace, read-only; `.amc`, workspace `readDeny` paths and the deny-list's paths inside the workspace masked (`workspace-ro-and-runtime`) | Everything your user can read, except the deny-list below (`open-except-denylist`) |
+| Reads (`reads`) | Runtime roots and the workspace, read-only; `.amc`, workspace `readDeny` paths and the deny-list's paths inside the workspace masked (`workspace-ro-and-runtime`) | Everything your user can read, except the deny-list below (`open-except-denylist`). With `homeReading: closed`, nothing in the home folders except this folder, the home of commands and your tools (`home-closed`) |
 | Network | Denied: separate network namespace and a seccomp socket filter; with a signed egress allowlist, only AMC's per-call proxy, through a relay inside the namespace (not yet run on Linux) | Denied, Unix sockets included, except socket files in the command's own `TMPDIR` and AMC's per-call proxy, which lets through only what the signed egress allowlist names |
 | Processes | RLIMIT_NPROC of your process count at launch (from `/proc`) plus `maxProcesses` (default 256) | RLIMIT_NPROC of the count the kernel charges to your user at launch (measured from the kernel, not `ps`) plus `maxProcesses`; the shell refuses to run if the kernel does not enforce it |
 | Process cleanup | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Bubblewrap uses a private PID namespace. | Process-group kill at the deadline or on cancel. AMC also stops survivors in the launch group when the command exits. Processes outside the group are undetected. |
@@ -155,6 +155,7 @@ nativeSandbox:
     - workspace/output
   readDeny:              # optional: exact paths the shell may neither read nor write
     - ~/.config/my-tool
+  homeReading: closed    # optional: on a Mac, close the rest of your home folder for reading
   maxProcesses: 256      # optional: processes the shell may add to your charged count at launch
 ```
 
@@ -165,6 +166,26 @@ The explicit requirement refuses use by legacy ToolHub, non-Linux composition
 or a replacement tool body that cannot supply the bound native implementation.
 Without the field, the native Linux shell remains confined with no writable
 host directories; it does not impose that new requirement on other runtimes.
+
+### Your home folder
+
+On Linux a command sees nothing of your home folder but this workspace and your
+tools. On a Mac, `homeReading: closed` does the same, and `amc init --coding` and
+`amc init --regulated` put it into new folders. In an older folder an owner adds the
+line under `nativeSandbox` and signs the file with `amc tools sign`.
+
+What a command can still read in your home folder:
+
+- this workspace, and its Git folder when the workspace is a linked copy or a module of Git
+- the home folder that commands have for themselves
+- each folder in your `PATH`, but never the folder above it
+- the folders of nvm, Volta, pyenv, rbenv, Rust, asdf, mise, uv, pipx and Poetry, and the one that `JAVA_HOME` names
+
+A program that lies somewhere else in your home folder stops with "Operation not
+permitted", and AMC says under the output what may be the reason. A folder in a larger project cannot read
+the Git folder of that project, so work at its top. A command can still learn that a
+file with an exact name exists. Other disks stay open for reading. A workspace that
+is your home folder itself is refused.
 
 The old `bash.allow.paths` mount recipe was incompatible with the command-only
 shell interface. Those `allow.paths` and `deny.paths` fields remain ordinary
@@ -429,7 +450,9 @@ profile AMC writes per call. Writes are allowed only to the signed
 `writableDirectories`, a private per-call temporary directory (the shell's
 `TMPDIR`), the home folder of commands (above) and `/dev/null`. Reads and writes are denied for `~/.ssh`,
 `~/.aws`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg`, `~/.kube`, `~/.docker`,
-`~/.netrc`, `~/.npmrc`, `~/Library/Keychains`, `~/.amc`, AMC's own home
+`~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.config/gh`,
+`~/.cargo/credentials.toml`, `~/.terraform.d`, `~/.terraformrc`, `~/.vault-token`, `~/.okta`,
+`~/Library/Keychains`, `~/.amc`, AMC's own home
 (`AMC_HOME`: provider credentials, high-water marks, workspace trust; and always
 `~/.config/amc`, where the vault passphrase file store kept its entries before
 it moved under `AMC_HOME`), the remembered vault passphrase file wherever the
