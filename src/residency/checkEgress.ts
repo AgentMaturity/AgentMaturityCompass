@@ -181,15 +181,27 @@ export function checkEgress(input: CheckEgressInput, transport?: HttpTransport):
 }
 /** Read-only comparison for the AI list. No transport runs and no guard event is created. */
 export function compareProvider(workspace: string, providerId: string, chatUrl?: string): boolean {
-  const url = providerId === "stub" ? STUB_DISPATCH_URL : providerId === "ondevice" ? ON_DEVICE_ORIGIN + ON_DEVICE_PATH
-    : chatUrl ?? aiRoute(providerId)?.origin ?? "https://unbound.invalid";
-  const input = { workspace: resolve(workspace), channel: "provider" as const, url, providerId, [heldComparison]: true };
-  try {
-    const state = context(input, false);
-    if (state.registry && (providerId === "chatgpt" || providerId === "codex")) return false;
-    evaluate(input, state, providerId === "stub" ? stubProviderTransport() : undefined);
-    return true;
-  } catch (error) { return error instanceof KillSwitchDenied; }
+  return !refusedProviders(workspace, [{ providerId, chatUrl }]).has(providerId);
+}
+
+/** One verified context per answer. An actual send always opens its own current context. */
+export function refusedProviders(workspace: string, routes: readonly { providerId: string; chatUrl?: string }[]): Set<string> {
+  const refused = new Set<string>();
+  let state: Context | undefined;
+  for (const { providerId, chatUrl } of routes) {
+    const url = providerId === "stub" ? STUB_DISPATCH_URL : providerId === "ondevice" ? ON_DEVICE_ORIGIN + ON_DEVICE_PATH
+      : chatUrl ?? aiRoute(providerId)?.origin ?? "https://unbound.invalid";
+    const input = { workspace: resolve(workspace), channel: "provider" as const, url, providerId, [heldComparison]: true };
+    try {
+      state ??= context(input, false);
+      if (state.registry && (providerId === "chatgpt" || providerId === "codex")) refused.add(providerId);
+      else evaluate(input, state, providerId === "stub" ? stubProviderTransport() : undefined);
+    } catch (error) {
+      if (!state) return new Set(routes.map(row => row.providerId));
+      if (!(error instanceof KillSwitchDenied)) refused.add(providerId);
+    }
+  }
+  return refused;
 }
 
 /** Shared preflight for transports; only unregulated workspaces with no registry permit an unscoped cwd fallback. */
