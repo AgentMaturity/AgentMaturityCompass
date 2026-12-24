@@ -7,11 +7,13 @@ const KEEP_MS = 10 * 60_000;
 
 /**
  * In the program that waits: comes back when the question is there, or false when none came. It stands before the program
- * reads anything of the folder, so what changed in the meantime counts for the question.
+ * reads anything of the folder, so what changed in the meantime counts for the question. Only the command that answers a
+ * question waits; for every other one the variable says nothing.
  */
-export async function questionHasCome(input: Readable = process.stdin): Promise<boolean> {
-  if (process.env[CHAT_NEXT_RUN_ENV] !== "1") return true;
+export async function questionHasCome(command: string, input: Readable = process.stdin): Promise<boolean> {
+  const early = process.env[CHAT_NEXT_RUN_ENV] === "1";
   delete process.env[CHAT_NEXT_RUN_ENV]; // for this program only, not for those that it starts
+  if (!early || command !== "agent-loop run") return true;
   if (input.readableLength === 0 && !input.readableEnded) {
     await new Promise<void>(come => { for (const event of ["readable", "end", "error", "close"]) input.once(event, () => { come(); }); });
   }

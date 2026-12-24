@@ -54,15 +54,17 @@ test("a program that ended, could not start or waited ten minutes is not used", 
 });
 
 test("a program waits for its question only when the chat asks for it", async () => {
-  expect(await questionHasCome(new PassThrough())).toBe(true);
+  expect(await questionHasCome("agent-loop run", new PassThrough())).toBe(true);
   vi.stubEnv(CHAT_NEXT_RUN_ENV, "1");
-  const words = new PassThrough(), come = questionHasCome(words);
+  expect(await questionHasCome("verify", new PassThrough())).toBe(true); // a check never waits and never ends early
+  vi.stubEnv(CHAT_NEXT_RUN_ENV, "1");
+  const words = new PassThrough(), come = questionHasCome("agent-loop run", words);
   expect(process.env[CHAT_NEXT_RUN_ENV]).toBeUndefined(); // the programs that it starts do not wait
   words.end("What is missing?");
   expect(await come).toBe(true);
   expect(String(words.read())).toBe("What is missing?");
   vi.stubEnv(CHAT_NEXT_RUN_ENV, "1");
-  const nothing = new PassThrough(), left = questionHasCome(nothing);
+  const nothing = new PassThrough(), left = questionHasCome("agent-loop run", nothing);
   nothing.end();
   expect(await left).toBe(false);
 });
@@ -97,7 +99,7 @@ test.skipIf(process.platform === "win32")("a program that gets no question leave
   await pause(LOADED_MS);
   expect(left.exitCode).toBeNull();
   expect(files(root)).toEqual(before);
-  expect(await ending(left, "")).toEqual({ code: 0, out: "", err: "" });
+  expect(await ending(left, "")).toEqual({ code: 1, out: "", err: "" });
   expect(files(root)).toEqual(before);
 }, 60_000);
 
