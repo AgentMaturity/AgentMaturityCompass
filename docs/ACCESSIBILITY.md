@@ -26,12 +26,12 @@ External standards used for this review:
 
 Open your picture menu, choose **Settings**, then **Look and reading**. Your choices count at once. They stay with your account, or in this browser when you have no account. Nothing of the look goes into a record.
 
-A page that you print or keep as a PDF has dark words on white, also when AMC is dark. Boxes that scroll are open, and the bars are gone. Warnings stay. A printed page is not the record. The file for an auditor comes from the case file on the page **Evidence**.
+A page that you print or keep as a PDF has dark words on white, also when AMC is dark. Parts that scroll are open, and the bars are gone. When a box is open, only that box is printed. Warnings stay. A printed page is not the record. The file for an auditor comes from the case file on the page **Evidence**.
 
 - **Text size** makes every page of the console larger or smaller, in five steps from 90 to 150 per cent. AMC also follows the standard text size of your browser. In a narrow window the text grows less, so that nothing is cut. The zoom keys of the browser still work, and both count together.
 - **Colour of AMC** gives the console another colour: teal, blue, violet, pink or grey. Amber still means that something waits, and red still means stop. The sign and the seal of AMC stay green.
 - **Stronger contrast** (Pro) makes words and lines stand out more in AMC alone. **Like your computer** follows the wish that you set for the whole computer.
-- **Letters** (Pro) are the ones of your computer, or letters with serifs. In **A font of your own** you write the name of a font that is on your computer, for example OpenDyslexic. AMC says below the field whether your browser has it. Some browsers hide the fonts that you installed yourself. AMC never loads a font from the web.
+- **Letters** (Pro) are the ones of your computer, or letters with serifs. In **A font of your own** you write the name of a font that is on your computer, for example OpenDyslexic. The name can have letters, digits, spaces, dots and hyphens. AMC says below the field whether your browser has it. Some browsers hide the fonts that you installed yourself. AMC never loads a font from the web.
 - **Width of an answer** (Pro) makes a chat wide, for tables and code, or narrow, for short lines.
 - **Lists and tables** (Pro) can be tight, so that more lines stand on the screen. Buttons keep their size.
 - **What a screen reader says of an answer** (Pro) is the whole answer when it is complete, **Each part as it comes**, or **Only that it is there** with the number of paragraphs. When you hear parts, code is named with its number of lines and a table is read row by row. A stop and a mistake are always said.

@@ -25,7 +25,7 @@ The menu shows your name, roles and workspace. Open **Your profile**, **About yo
 
 Before you share your screen, open the same menu and choose **I am showing my screen**, or type "screen" in **Find**. For one hour the pages of this browser show `[name]` in place of your name, of mail addresses and of the workspace, and `~` in place of a home folder. A field with such a word shows dots. The bar says until when. A press there ends it, and every open tab follows.
 
-While names are covered nobody can answer a question or change anything, because nobody could read what the yes is for. You can still start a chat without a folder, write in an open one, stop an answer, stop agents, change your own settings, and sign in or out. Look before you share: names of other people, pictures, files that you open, the address line, the pages about traces, the terminal and other programs are not covered. What you copy with a button in a chat has the true words. No record changes.
+While names are covered nobody can answer a question or change anything, because nobody could read what the yes is for. You can still start a chat without a folder, write in an open one, search and sort your chats, stop an answer, stop agents, change your own settings, and sign in or out. Look before you share: names of other people, pictures, files that you open, the address line, the pages about traces, the terminal and other programs are not covered. The pages about traces show true names, but they send no answer either until you uncover. What you copy with a button in a chat has the true words. No record changes.
 
 ## Which AIs may answer
 
