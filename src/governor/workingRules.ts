@@ -124,7 +124,7 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
   words.push(...aboutTheirScore(set, now, then, kinds.filter((row) => ruleChanges(now, then, row.actionClass)).map((row) => row.actionClass)));
   if (now.toolsDigest !== then.toolsDigest) {
     words.push(set === "previous" ? `The earlier list of tools comes back.${added.length > 0 ? ` Offered again: ${added.join(", ")}.` : ""}`
-      : `AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed.${removed.length > 0 ? ` No longer offered: ${removed.join(", ")}.` : ""}`,
+      : `AMC replaces the list of tools with its newest one, because nobody had changed the old one. Files that usually hold secrets are closed.${removed.length > 0 ? ` No longer offered: ${removed.join(", ")}.` : ""}${added.length > 0 ? ` New: ${added.join(", ")}.` : ""}`,
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
   if (set === "previous" && opened) words.push("Tools that only read go on working, and the list of tools stays. AMC cannot go back to a workspace where no tool works.");

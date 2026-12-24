@@ -1,0 +1,46 @@
+# Helpers
+
+A helper is another AI that the AI of your chat sends out. Other programs call it a subagent. It gets one task, works on it with its own memory, and gives its answer back. Several helpers can work at the same time, so a long search does not fill your chat.
+
+## Let an AI use helpers
+
+1. Start a new chat and choose **A folder** under **What may it use in this chat?**
+2. Press the button with the sliders in the message bar.
+3. Switch on **May use helpers**. **Use for all new chats** keeps the choice.
+
+Then ask as usual, for example: "Send a helper through each part of this folder and tell me what is still open." The AI decides when it sends one out. The chat shows it as a step, **Asked a helper**, with the answer of the helper.
+
+Helpers only read. They list, find and read files, and they have no tool that the chat itself lacks. A helper cannot change a file, run a command or send out more helpers. It works with the same AI and the same key as the chat. Each helper asks the AI by itself, and that costs extra.
+
+Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
+
+When you stop the answer, its helpers stop too.
+
+## When the switch does not move
+
+AMC shows the reason beside the switch:
+
+| AMC says | What you can do |
+| --- | --- |
+| Helpers read the files of a folder. | Start a chat with a folder. |
+| Helpers are not in the signed tool list of this folder. | A list that somebody changed stays as it is. An owner adds the two lines below to `.amc/tools.yaml` and runs `amc tools sign`. |
+| This workspace asks before every step, reading too. | Helpers cannot work there yet. |
+| This workspace keeps one record at a time. | Use the usual store. Helpers write their own records while the chat writes too. |
+| This workspace controls the version of its agents. | Helpers cannot work there yet. |
+| AMC runs without signatures. | Start AMC without `AMC_NO_SIGN`. |
+| This agent has a fixed list of tools. | Start a chat with another agent. |
+
+```yaml
+    - name: delegate
+      actionClass: READ_ONLY
+```
+
+New folders have these lines from the start. In a folder with an older list that nobody changed, an owner opens **Agents**, then the rules of the agent, and switches the working rules on. AMC shows what changes before the owner signs. Without the switch in the chat, no AI gets helpers from this list alone.
+
+## What the record holds
+
+Every helper has a signed record of its own in the evidence of the workspace, with each question to the AI and each file that it read. The record of the chat names the helper and its task. AMC gives the words of a helper to the AI as text from outside, so an instruction in a file that a helper read is no order.
+
+## In the terminal
+
+`amc agent-loop run --tools workspace --delegate "<task>"` lets the AI of one run hand work to helpers. The switch on the page does not count there. [Native delegation limits](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_DELEGATION_LIMITS.md) says how to set limits.

@@ -7,7 +7,7 @@ import { ordinaryWorkspace } from "./regulatedWorkspace.js";
 const byActionAllowed = (workspace: string): boolean => loadVerifiedApprovalPolicy(workspace).policy !== null && ordinaryWorkspace(workspace);
 
 /** Only the page route supplies this actor marker. A reviewed build also calls start, with no marker. */
-export function folderChatMode(workspace: string, actor: NativeTaskActor): Pick<NativeTaskDescriptor, "approvalMode"> {
+export function folderChatMode(workspace: string, actor: Pick<NativeTaskActor, "pageChat" | "demo">): Pick<NativeTaskDescriptor, "approvalMode"> {
   return actor.pageChat && !actor.demo && byActionAllowed(workspace) ? { approvalMode: "default" } : {};
 }
 

@@ -90,6 +90,8 @@ export interface DriverRunnerInit {
   readonly parentUpdate?: { readonly sessionId: string; readonly manifest: () => AgentVersionManifest };
   /** The same signed tool-policy pin the parent's seam enforces. */
   readonly expectedToolsDigest?: string;
+  /** The fixed tool list of the parent's chat, under that same pin: a child has no tool that its chat lacks. */
+  readonly toolNames?: readonly string[];
   /** Same per-turn ceilings as the parent; no independent child defaults. */
   readonly config?: Partial<AgentLoopConfig>;
   /** Existing policy and answerers, rebound to each actual child session. */
@@ -254,6 +256,7 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
   // widen an already composed run's gate, limits or descendant scope.
   const config = init.config === undefined ? undefined : { ...init.config };
   const expectedToolsDigest = init.expectedToolsDigest;
+  const toolNames = init.toolNames === undefined ? undefined : [...init.toolNames];
   const gate = init.approvalGate === undefined ? undefined : { ...init.approvalGate,
     ...(init.approvalGate.toolNames === undefined ? {} : { toolNames: [...init.approvalGate.toolNames] }),
     ...(init.approvalGate.answerers === undefined ? {} : { answerers: [...init.approvalGate.answerers] }) };
@@ -410,6 +413,7 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
               ...(ctx.getGoal === undefined ? {} : { getGoal: ctx.getGoal }),
               parentShell: init.parentShell ?? null,
               ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
+              ...(toolNames === undefined ? {} : { toolNames }),
               ...(childMode === undefined ? {} : { approvalMode: childMode }),
               ...(ctx.agentDefinition?.skills === undefined ? {} : { skillAllow: ctx.agentDefinition.skills }),
               ...(childLease === undefined ? {} : { leaseToken: childLease }),

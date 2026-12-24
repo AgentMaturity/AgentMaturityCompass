@@ -113,7 +113,7 @@ export interface NativeAgentInit {
   readonly cleanup?: () => Promise<boolean>;
   readonly hasOwnedWork?: () => boolean;
   /** Runs after the prompt row and before the driver: admission checks and control rows. A throw fails composition. */
-  readonly admit?: (composed: { readonly systemPrompt: string; readonly tools: AgentToolSeam; readonly harnessDigest: () => string | null }) => void;
+  readonly admit?: (composed: { readonly systemPrompt: string; readonly tools: AgentToolSeam; readonly hooks: LoopHooks; readonly harnessDigest: () => string | null }) => void;
   readonly driver?: Pick<AgentDriverInit, "validation" | "verifyOnStop" | "config" | "compactionRule">;
   readonly resourceStatus?: () => NativeResourceStatus;
   readonly compositionSources?: readonly CompositionSource[];
@@ -180,7 +180,7 @@ export function composeNativeAgent(init: NativeAgentInit): NativeAgent {
     const evidence = prepareCompositionEvidence(session, () => recordNativeComposition(session, promptAssembly, tools, init.route, init.compositionSources, undefined,
       { settings: { ...init.approvalSettings, ...(init.driver?.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }) },
         ...(init.harness === undefined ? {} : { caller: init.harness }) }));
-    init.admit?.({ systemPrompt, tools, harnessDigest: evidence.harnessDigest });
+    init.admit?.({ systemPrompt, tools, hooks, harnessDigest: evidence.harnessDigest });
     evidence.record();
     const driver = new AgentDriver({ session, llm, route, systemPromptEventId, tools, hooks,
       ...(init.driver?.validation === undefined ? {} : { validation: init.driver.validation }),

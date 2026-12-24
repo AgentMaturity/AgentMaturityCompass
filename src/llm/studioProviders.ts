@@ -37,6 +37,6 @@ export function supportsTrialPractice(provider: TrialProvider, connection: Trial
 export function isTrialOnlyProvider(provider: typeof STUDIO_TRIAL_PROVIDERS[number]): boolean {
   return provider === "codex";
 }
-export function isPersonOnlyProvider(provider: TrialProvider): boolean {
+export function isPersonOnlyProvider(provider: string): boolean {
   return interactive.some(id => id === provider);
 }
