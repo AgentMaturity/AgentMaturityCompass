@@ -14,9 +14,12 @@ const HERE: Partial<Record<AiCode, string>> = {
 };
 const field = (row: unknown, name: string): unknown => row !== null && typeof row === "object" && Object.hasOwn(row, name) ? (row as Record<string, unknown>)[name] : undefined;
 
-/** Two or three sentences from the fixed codes of the record, never the words of the AI company. Null when the record names no reason. */
-export function whyNoAnswer(summary: NativeChatChildSummary, turn: number | undefined): string | null {
-  const row = Array.isArray(summary.diagnostics) ? (summary.diagnostics as unknown[]).filter(one => field(one, "turn") === turn).at(-1) : undefined;
+/**
+ * Two or three sentences from the fixed codes of the record, never the words of the AI company. Null when the record names
+ * no reason. The record keeps every failed try, also one before the fault that ended the turn, so `ended` counts more.
+ */
+export function whyNoAnswer(summary: NativeChatChildSummary, turn: number | undefined, ended: string | null): string | null {
+  const row = Array.isArray(summary.diagnostics) ? (summary.diagnostics as unknown[]).filter(one => field(one, "turn") === turn && (ended === null || field(field(one, "guidance"), "code") === ended)).at(-1) : undefined;
   if (row === undefined) return null;
   const named = field(row, "guidance"), { code, summary: what, nextAction } = nativeFailureGuidance(field(named, "code"), field(named, "httpStatus"));
   if (code === "UNKNOWN" || code === "METADATA_UNAVAILABLE") return null;

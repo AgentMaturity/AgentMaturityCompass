@@ -35,6 +35,8 @@ export interface ChatDisplay {
   beginTurn(): void;
   /** The live reply text streamed in this turn, unrendered. */
   liveText(): string;
+  /** The code of the fault that ended this turn, as the child named it, or null. */
+  failure(): string | null;
   /** The last context reading the child reported in this turn. */
   context(): ChatContextReading | null;
   /** The steps whose end the person saw in this turn, by the number of their call. */
@@ -137,6 +139,7 @@ export function createChatDisplay(options: {
   // Steps that began and did not end yet, each with its words, and the ones that ended.
   const open = new Map<string, string>();
   let failing = false; // the line behind it says what to do, and belongs to it
+  let failure: string | null = null;
   let ended = new Set<string>(), record: string | null = null;
   // It has to stay one line, or the next drawing would leave the first half behind.
   const short = () => { const room = Math.max(12, (options.columns() ?? 200) - 24); return label.length <= room ? label : `${label.slice(0, room - 1)}…`; };
@@ -184,7 +187,8 @@ export function createChatDisplay(options: {
     // The chat says the reason in its own words when the answer ended.
     const tried = /^ {2}step \S+ attempt (\d+) failed; (not )?retrying/.exec(text);
     if (tried && options.spinner) { if (tried[2] === undefined) busy(`The AI did not answer. AMC asks again, try ${Number(tried[1]) + 1}`); return; }
-    if (text.startsWith("  native error at turn ")) { failing = true; return; }
+    const fault = /^ {2}native error at turn \d+, step \d+: (\w+)/.exec(text);
+    if (fault) { failing = true; failure = fault[1]!; return; }
     if (failing && text.startsWith("  Next: ")) { failing = false; return; }
     const context = /^step \d+\.\d+ context: prompt (\d+|unmeasured) tokens(?: of (\d+))?/.exec(text.trim());
     if (context) { reading = { promptTokens: context[1] === "unmeasured" ? null : Number(context[1]), windowTokens: context[2] === undefined ? null : Number(context[2]) }; return; }
@@ -261,8 +265,9 @@ export function createChatDisplay(options: {
       if (typing) kept = "";
     },
     busy, clear: endLine,
-    beginTurn: () => { live = ""; reading = null; record = null; ended = new Set(); open.clear(); },
+    beginTurn: () => { live = ""; reading = null; record = null; failure = null; failing = false; ended = new Set(); open.clear(); },
     liveText: () => live,
+    failure: () => failure,
     context: () => reading,
     steps: () => ended,
     record: () => record

@@ -1,6 +1,7 @@
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { renderMarkdown } from "../../utils/terminalMarkdown.js";
 import { chatCopyFor, type ChatCopy } from "../nativeChatCopies.js";
+import { whyNoAnswer } from "../nativeChatFailure.js";
 import { attachMentionedFiles } from "../nativeChatInput.js";
 import { parseNativeChatResult } from "../nativeChatResult.js";
 import { usageInWords } from "../nativeChatSummary.js";
@@ -36,7 +37,10 @@ async function ask(chat: ChatCommandView, sessionId: string, words: string): Pro
   if (ran.cancelRequested) { say(`Stopped. ${AS_IT_WAS}`); return; }
   const result = parseNativeChatResult({ stdout: ran.stdout, truncated: ran.truncated, requestedSessionId: null, forkFrom: sessionId });
   const answer = ran.code === 0 && result.ok ? answerText(workspace, result.summary.sessionId) : null;
-  if (!result.ok || answer === null) throw new Error(`The side question got no answer. ${AS_IT_WAS}`);
+  if (!result.ok || answer === null) {
+    const why = result.ok ? whyNoAnswer(result.summary, result.summary.endings.at(-1)?.turn, null) : null;
+    throw new Error(`The side question got no answer. ${why === null ? "" : `${why} `}${AS_IT_WAS}`);
+  }
   const line = "─".repeat(Math.min(process.stdout.columns ?? 60, 60));
   log(line);
   renderMarkdown(answer, process.stdout.columns ?? null).forEach(log);

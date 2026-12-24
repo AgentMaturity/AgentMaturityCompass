@@ -682,7 +682,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.
       const seen = outcome.code === 6 && ending?.reason === "complete" && !outcome.cancelRequested && !outcome.truncated && summary.driverStatus !== "failed" && chatDisplay.record() !== null;
       // An AI that did not answer has a reason in the record, and that is one sentence.
-      const noReply = ending?.reason === "error" && !outcome.cancelRequested && !outcome.truncated ? whyNoAnswer(summary, ending.turn) : null;
+      const noReply = ending?.reason === "error" && !outcome.cancelRequested && !outcome.truncated ? whyNoAnswer(summary, ending.turn, chatDisplay.failure()) : null;
       if (!stopped && !seen && noReply === null && !(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
       if (route.tools === "workspace" && chatDisplay.record() === null) for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
       // Exit codes 3-6 (cancelled, bounded, blocked, side effects unsettled; src/cli/agentLoopOutputOptions.ts) are
@@ -733,7 +733,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (read.kind === "command" && read.command?.name !== "steer") {
         const { name, command, words } = read;
         if (command?.whileWorking !== true) { wait(sent, `/${escapeTerminalControls(name)} cannot run while the AI works.`); return; }
-        runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(sent.whole(words), commandView)).catch((error: unknown) => { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.")); });
+        runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(sent.whole(words), commandView)).catch((error: unknown) => {
+          const refused = escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.");
+          (refused.includes(": amc ") ? io.error : prose(io.error))(refused); // a command stays in one piece, so that it can be copied
+        });
         return;
       }
       const said = (text: string) => read.kind === "command" ? text.replace(/^\/steer\s*/, "") : text;
