@@ -82,6 +82,7 @@ test("an owner sees Put back, and everybody else reads whom to ask and the comma
   expect(other).toContain("amc session rewind s-1 --to-turn 2 --file &#39;it&#39;\\&#39;&#39;s.txt&#39;");
   expect(other).not.toContain('data-act="h-back"');
   expect(String(changesView({ ...state, scope: "git" }))).not.toContain("h-back");
+  for (const [data, there] of [[state.data, true], [{ ...state.data, files: [] }, false], [{ ...state.data, working: true }, false]] as const) expect(String(changesView({ ...state, owner: false, data })).includes("Let an AI review this")).toBe(there);
 });
 
 test("the box says what happens to each file before it asks for the password, and asks for none when nothing can go back", () => {
@@ -129,6 +130,27 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
       expect(said).toEqual(["chats", "release quiet-chat-0001", "plan", sent, sent]);
       expect(await page.evaluate(() => Object.values(sessionStorage).join("|"))).toContain("I put this file back to the state before your answer 3: notes/a.txt.");
       expect(trouble.filter((line) => !line.includes("403"))).toEqual([]);
+    });
+  });
+
+  test("a press sends the changes to the AI as the next question of this chat, and opens the chat", { timeout: BUSY_MAC }, async () => {
+    const asked: object[] = [], task = { taskId: state.chat, sessionId: "s-1", state: "idle", revision: 4, tools: "none", agentId: "default", history: {} };
+    await withLook(browser, async ({ page, console: base }) => {
+      await page.route(/\/api\/v1\/changes(\/git)?\?/, (route) => route.fulfill({ json: { ok: true, data: state.data } }));
+      await page.route(new RegExp(`/api/v1/native-tasks/${state.chat}(/turn)?\\?`), (route) => {
+        if (route.request().method() === "POST") asked.push(route.request().postDataJSON());
+        return route.fulfill({ json: { ok: true, data: route.request().method() === "POST" ? task : { task, events: [] } } });
+      });
+      for (const [scope, address] of [["All open changes", ""], ["", "&answer=3"]]) {
+        await page.goto(`${base}/changes?chat=${state.chat}${address}`);
+        await page.getByRole("button", { name: "Let an AI review this" }).waitFor();
+        await page.evaluate(() => { document.documentElement.dataset.depth = "pro"; });
+        if (scope) { await page.getByRole("button", { name: scope }).click(); await page.getByRole("heading", { name: /All open changes in/ }).waitFor(); }
+        await page.getByRole("button", { name: "Let an AI review this" }).click();
+        await page.waitForURL(`**/chat?chat=${state.chat}`);
+      }
+      const id = expect.stringMatching(/^[-0-9a-f]{36}$/);
+      expect(asked).toEqual([{ expectedRevision: 4, clientRequestId: id, prompt: "/review git" }, { expectedRevision: 4, clientRequestId: id, prompt: "/review 3" }]);
     });
   });
 

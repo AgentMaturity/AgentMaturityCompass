@@ -1,5 +1,8 @@
 // The page Changes: what an answer or a chat changed in the files of this folder (src/api/changesRouter.ts), and putting them back.
 import { apiNativeRequest } from "./api.js";
+import { newNumber } from "./chat/ask.js";
+import { deliver } from "./chat/send.js";
+import { read as readChat } from "./chat/server.js";
 import { putBackActs, wordsOf } from "./changes/putBack.js";
 import { changesView } from "./changes/view.js";
 import { start } from "./look/frame.js";
@@ -25,6 +28,25 @@ const pro = () => document.documentElement.dataset.depth === "pro";
 const wide = matchMedia("(min-width: 1000px)");
 let scopeNow = answer ? "answer" : "chat", asks = query.get("back") === "1"; // the menu of the chat leads straight to the question
 const show = (scope) => read(scopeNow = scope);
+
+/** The page counts the answer as the chat does. AMC adds the change to the question (src/skills/ready/change.ts). */
+let sending = false;
+async function review(scope, button, api) {
+  if (sending) return;
+  sending = true;
+  api.say("One moment.");
+  try {
+    const { task } = await readChat(chat);
+    if (!["idle", "failed"].includes(task.state) && !task.canResume) return api.toast("This chat takes no question now. Open it to see why.", { stay: true });
+    await deliver({ id: newNumber(), words: { prompt: `/review${scope === "chat" ? "" : ` ${scope === "git" ? "git" : answer}`}` }, ai: task }, task);
+    location.assign(`./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat })}`);
+  } catch (error) {
+    if (error.status === 401) throw error;
+    api.toast(wordsOf(error), { stay: true });
+  } finally {
+    sending = false;
+  }
+}
 const back = putBackActs({ chat, agent, reload: () => show(scopeNow) });
 
 void start({
@@ -33,6 +55,7 @@ void start({
   acts: {
     "h-scope": async (scope, _, api) => { api.draw({ ...await show(scope), done: null }); api.say(document.querySelector(".lede h1")?.innerText ?? ""); },
     "h-side": (side, _, api) => api.draw({ side: side === "two" }),
+    "h-review": review,
     ...back
   },
   // Two columns belong to Pro. Whoever goes back to Simple gets one column again.

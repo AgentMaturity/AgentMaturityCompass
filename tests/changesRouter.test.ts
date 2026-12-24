@@ -140,6 +140,8 @@ test("the same answers from the source, and the checked record behind them", asy
   const task = new NativeTaskDescriptors(f.workspace).read(chat)!;
   expect(chatChanges(f.workspace, task, 2)).toMatchObject({ answer: 2, files: [{ path: "workspace/output/b.txt", answers: [2] }], facts: [{ answer: 2, provider: "stub" }] });
   expect(chatChanges(f.workspace, { ...task, sessionId: null, pendingTurn: true })).toEqual({ answer: null, files: [], otherSteps: 0, facts: [], working: true, head: null, back: null });
+  const refused = { kind: "hook", revision: 1, code: "AMC_NO_CHANGE_TO_SHOW" } as const;
+  expect(chatChanges(f.workspace, { ...task, sessionId: null, pendingTurn: true, revision: 1, lastFailure: refused }).working, "nobody works on a refused question").toBe(false);
   expect(() => chatChanges(f.workspace, { ...task, sessionId: "gone" })).toThrow("AMC has no chat with this number in this folder.");
   expect(changesOperations()).toHaveProperty(["/api/v1/changes/git", "get"]);
   expect(readFileSync(join(f.workspace, "workspace", "output", "a.txt"), "utf8")).toBe("one\n<script>x</script>\n");

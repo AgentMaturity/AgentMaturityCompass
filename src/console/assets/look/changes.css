@@ -7,7 +7,7 @@
 .h-tools + p[role="alert"] { margin-block: 14px 18px; }
 .h-note { margin-block: 14px; max-width: 44em; color: var(--ink-2); }
 
-.h-all { margin-block: 18px; }
+.h-all { display: flex; flex-wrap: wrap; gap: 10px; margin-block: 18px 10px; }
 .h-note .cmd { margin-top: 10px; }
 .h-do { padding: 14px 20px; border-top: 1px solid var(--line); }
 .h-fates { display: grid; gap: 12px; max-height: 34vh; margin: 14px 0 0; padding: 0; overflow: auto; list-style: none; }

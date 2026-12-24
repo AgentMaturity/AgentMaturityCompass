@@ -6,7 +6,7 @@
 import { getMode } from "../mode/mode.js";
 import { planSessionRewind, SessionRewindRefused, type RewindConflictReason, type RewindPlan } from "../session/sessionRewind.js";
 import { executeSessionRewindBesideOthers } from "../session/sessionRewindApply.js";
-import { filesToPutBack } from "./chatChanges.js";
+import { filesToPutBack, stillWorking } from "./chatChanges.js";
 import { changedMeanwhile, StepRefusal, type LocalOwner } from "./localOwner.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 
@@ -51,7 +51,7 @@ const WHAT = { restore: "back", recreate: "again", remove: "gone", already: "alr
 
 function planFor(workspace: string, chat: NativeTaskDescriptor, message: number | undefined, chosen?: readonly string[]): { plan: RewindPlan; later: ReadonlyMap<string, readonly number[]> } {
   if (getMode(workspace) === "agent") throw new StepRefusal(403, "CHANGES_AGENT_MODE", `This folder is in agent mode, so nobody puts files back here. ${NOTHING}`);
-  if (chat.pendingTurn) throw new StepRefusal(409, "CHANGES_WORKING", "The AI is still working. Stop it first.");
+  if (stillWorking(chat)) throw new StepRefusal(409, "CHANGES_WORKING", "The AI is still working. Stop it first.");
   const { toTurn, files } = filesToPutBack(workspace, chat, message), later = new Map(files.map((file) => [file.path, file.later]));
   if (files.length === 0) throw new StepRefusal(409, "CHANGES_NONE", "This answer changed no file with the file tools of AMC.");
   if (chosen?.some((path) => !later.has(path))) throw changedMeanwhile("CHANGES_MOVED");

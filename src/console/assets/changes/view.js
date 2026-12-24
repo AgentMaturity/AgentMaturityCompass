@@ -75,13 +75,17 @@ const quoted = (path) => `'${path.replaceAll("'", "'\\''")}'`;
 /** For an owner in a terminal: the same files, back to the same point. */
 export const command = ({ back, files }) => `amc session rewind ${back.session} --to-turn ${back.toTurn}${files.map(({ path }) => ` --file ${quoted(path)}`).join("")}`;
 
-/** Who may put files back sees the button. Everybody else reads whom to ask. */
-function putBack({ scope, data, owner, done }) {
-  if (scope === "git" || !data?.files.length || !data.back) return "";
-  return html`${done && html`<p class="h-note" data-result role="status">${done.back.length > 0 && html`${done.back.length === 1 ? "This file is" : "These files are"} back: ${done.back.join(", ")}. The message field of your chat holds a sentence that tells the AI. `}${
+/** What to do with these files. The review is a normal question: `/review` with the number of the answer, or with the word git.
+ *  Who may put files back sees that button too. Everybody else reads whom to ask. */
+function doing({ scope, data, owner, done }) {
+  if (!data?.files.length) return "";
+  const canGoBack = scope !== "git" && data.back;
+  return html`${done && canGoBack && html`<p class="h-note" data-result role="status">${done.back.length > 0 && html`${done.back.length === 1 ? "This file is" : "These files are"} back: ${done.back.join(", ")}. The message field of your chat holds a sentence that tells the AI. `}${
     done.left.length > 0 && `AMC could not put back ${done.left.join(", ")}, because it changed at that moment.`}</p>`}
-    ${owner ? html`<div class="h-all">${btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}</div>`
-    : html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command.</p>${cmd(command(data), null)}</div>`}`;
+    <div class="h-all">${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
+      canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}</div>
+    ${!data.working && html`<p class="soft h-hint">AMC sends these changes to the AI of this chat as your next question.</p>`}
+    ${canGoBack && !owner && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command.</p>${cmd(command(data), null)}</div>`}`;
 }
 
 export function changesView(state) {
@@ -95,6 +99,6 @@ export function changesView(state) {
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-scope", val: scope })}</div>`}
     ${data?.working && html`<p class="h-note">The AI still works in this chat, so more can come. ${btn("Look again", { act: "h-scope", val: scope, quiet: true })}</p>`}
     ${data && others(data)}
-    ${putBack(state)}
+    ${doing(state)}
     <ol class="h-files">${data?.files.map((file, at) => fileView(file, at, state))}</ol>`;
 }

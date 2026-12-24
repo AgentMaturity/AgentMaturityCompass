@@ -62,6 +62,13 @@ function messagesOf(workspace: string, rows: readonly EvidenceEvent[]): Readonly
   return turns;
 }
 
+/** An answer that AMC refused or that failed keeps `pendingTurn`, but nobody works any more. */
+export const stillWorking = (chat: NativeTaskDescriptor): boolean => chat.pendingTurn && chat.lastFailure?.revision !== chat.revision;
+
+/** The turn behind the message with this number, as the page counts them. Undefined when no message has it. */
+export const turnOfMessage = (workspace: string, sessionId: string, message: number): number | undefined =>
+  messagesOf(workspace, chatHistory(workspace, sessionId)).get(message);
+
 function saidYes(workspace: string, agentId: string, rows: readonly EvidenceEvent[]): (file: ChangedFile) => readonly Yes[] {
   const asked = new Map<string, string>(), given = new Map<string, string>();
   for (const row of rows) {
@@ -92,7 +99,7 @@ export function filesToPutBack(workspace: string, chat: NativeTaskDescriptor, me
 }
 
 export function chatChanges(workspace: string, chat: NativeTaskDescriptor, message?: number): ChatChanges {
-  const working = chat.pendingTurn;
+  const working = stillWorking(chat);
   if (chat.sessionId === null) return { answer: message ?? null, files: [], otherSteps: 0, facts: [], working, head: null, back: null };
   const rows = chatHistory(workspace, chat.sessionId), messages = messagesOf(workspace, rows);
   const turn = message === undefined ? undefined : messages.get(message);

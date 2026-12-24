@@ -8,4 +8,6 @@ You can put your files back. An owner presses "Put back" beside a file, or "Put 
 
 The AI can search the text of your files. A new folder offers `grep`, and `amc init --coding` offers `ls`, `glob` and `grep`. The search runs without a question, opens no file that the AI may not read, and says how many files it left out. An existing folder with an unchanged list of tools gets an offer that an owner signs. The search of another program through hooks stays refused, because that program opens every file.
 
+Four tasks come with AMC. Type `/review`, `/security-review`, `/simplify` or `/init` in a chat. The first three send the lines that this chat changed along with the question; `/review 3` sends one answer and `/review git` all open changes of a Git folder. On the page "Changes", press "Let an AI review this". Keys are hidden, a file that the rules close is named without its text, and when nothing changed AMC asks the AI nothing. A skill of your own with the same name takes their place.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.

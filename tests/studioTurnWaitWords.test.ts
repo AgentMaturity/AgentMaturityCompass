@@ -50,6 +50,8 @@ describe("turn failures in Studio's words", () => {
     // A chat with lines about a person that one of its AIs may not get stops at the same place (docs/ABOUT_YOU.md).
     expect(turnFailureSchema.parse(nativeTurnFailure(hookRefusal("AMC_ABOUT_YOU_REFUSED"), 3))).toEqual({ kind: "hook", revision: 3, code: "AMC_ABOUT_YOU_REFUSED" });
     expect(nativeTurnFailureWords(hookRefusal("AMC_ABOUT_YOU_REFUSED"))).toContain("so AMC sent nothing. Start a new chat.");
+    // `/review` in a chat that changed no file (docs/NATIVE_SKILLS.md).
+    expect(nativeTurnFailureWords(hookRefusal("AMC_NO_CHANGE_TO_SHOW"))).toContain("There is no change to look at, so AMC asked the AI nothing.");
   });
 
   test("any other failure keeps the general sentence", () => {

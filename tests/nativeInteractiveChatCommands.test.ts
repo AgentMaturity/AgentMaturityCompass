@@ -56,3 +56,9 @@ test("the commands of the program itself take no words, and /help names all of t
   expect(problems).toEqual(["/verify prompts for its inputs; use /help."]);
   for (const name of ["/cost", "/withdraw", "/bookmark", "/bookmarks", "/explain"]) expect(said).toContain(`${name} `);
 }, 60_000);
+
+test("a ready task with nothing to look at says so and asks the AI nothing", async () => {
+  const { questions, problems } = await chat("/review", "/init", "Thanks");
+  expect(problems).toEqual(["Nothing changed in this chat yet. For all open changes of a Git folder, write git behind the name of the task."]);
+  expect(questions).toEqual(["/init", "Thanks"]);
+}, 60_000);

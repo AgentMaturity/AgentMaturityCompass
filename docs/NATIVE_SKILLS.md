@@ -25,6 +25,30 @@ Filesystem access reuses AMC's contained, nonblocking, no-follow reader and chec
 
 Shared native sessions used by ACP, Studio and the SDK also resolve `/name` before enqueueing a turn. In ordered image or audio input, a command in the first text part replaces only that part; every later part retains its position and bytes. Input beginning with media remains literal. The selected skill contributes only during that turn. A later ordinary turn has no active skill context; previously committed snapshots remain signed history.
 
+## Ready tasks that come with AMC
+
+Type one of these in `amc chat`, in the chat on the page, or behind `amc agent-loop run`:
+
+- `/review`: the AI reviews your change and tells you what is wrong with it.
+- `/security-review`: the AI looks for security faults in your change.
+- `/simplify`: the AI tidies up your change without changing what it does.
+- `/init`: the AI looks at the folder and writes `AGENTS.md`, the first instruction file for AIs.
+
+The first three look at everything this chat changed. Write `/review 3` for answer 3, `/review last` for the last answer,
+or `/review git` for all open changes of a Git folder. More words are your own wish: `/review git Look at the names`. On
+the page "Changes", the button "Let an AI review this" sends the changes that you see as your next question.
+
+AMC puts the changed lines into the question, so the AI needs no tool to see them. Keys are hidden, and the signed rules
+of the folder still count: a file that they close to `fs.read`, and a file that usually holds keys, is named without its
+text. At most 100,000 characters go along. When a file is missing or cut, the question names it. When nothing changed,
+AMC says so and asks the AI nothing. The lines go to the AI company that answers this chat.
+
+A review is the opinion of an AI. It can miss faults, and it is no yes of a person. `/simplify` and `/init` change files
+only as every other answer does: AMC asks you first.
+
+An AI cannot start these tasks by itself. Their texts are a part of AMC, so nobody has to accept them. A skill of your
+own with the same name takes their place, and then AMC adds no change to the question.
+
 ## Skills from other programs, tiers and reviews
 
 AMC also reads the skills other programs use, where they are: `~/.agents/skills` (the home folder that Codex, Cursor,
@@ -42,7 +66,8 @@ Every skill now has a tier:
   `release` purpose by this machine's signed trust list (see TRUST_LIST.md). A key the file carries, a workspace key or
   `--pubkey` never makes a skill signed. `amc skills sign <name> --key <private.pem> --pubkey <public.pem>` writes the file.
 - **reviewed**: a person accepted this exact version on this machine with `amc skills review`.
-- **unreviewed**: neither. (No skills ship with AMC yet, so there is no built-in tier in practice.)
+- **unreviewed**: neither.
+- **builtin**: one of the four ready tasks that come with AMC, compared with the text in the program at each use.
 
 The digest covers every file in the skill's folder, not only `SKILL.md`: the model can read the others too.
 Changing any byte makes a new digest, so a review or a signature no longer applies. A skill folder with a symbolic link
