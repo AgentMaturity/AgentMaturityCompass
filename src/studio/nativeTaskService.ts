@@ -268,7 +268,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
-    const providers = webOptions(workspace, actor, await describeProviders(actor.demo, actor.plan)), { through, words } = proxyHere(workspace, environment);
+    const providers = webOptions(workspace, actor, await describeProviders(actor)), { through, words } = proxyHere(workspace, environment);
     return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: { ...LIMITS, ...chatTimes(workspace) }, ...chatStart(actor), ...(words === null || actor.demo ? {} : { proxy: { through, words } }),
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
@@ -295,7 +295,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (!trial && d.provider === "ondevice" && offered?.models?.[0]?.id !== d.model)
       throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Select the small AI installed on this Mac.");
     if (!trial && !offered && d.provider === "chatgpt") throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Sign in to ChatGPT again.");
-    if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret))) throw await keyRefusal();
+    if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret))) throw await keyRefusal({ provider: d.provider, agentId: actor.agentId });
     return config;
   }
   async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | CopyMode, input?: PreparedNativeTaskInput, trial?: TrialLaunch): Promise<void> {
@@ -317,7 +317,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: !!d.detached || regulatedLeaseProfile(workspace).regulated });
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
       throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
-    const childEnv = childEnvironment(d.provider), credential = placeForStart(workspace, entry);
+    const childEnv = childEnvironment(d.provider, d.agentId), credential = placeForStart(workspace, entry);
     const secret = trial?.secret ?? await personalLaunch(actor, entry);
     checkStart(entry);
     if (secret && credential) childEnv[credential] = secret;

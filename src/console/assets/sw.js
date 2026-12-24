@@ -527,6 +527,7 @@ function staticAssets() {
     assetPath("assets/agentPage.js"),
     assetPath("assets/agentPage/actions.js"),
     assetPath("assets/agentPage/facts.js"),
+    assetPath("assets/agentPage/keys.js"),
     assetPath("assets/agentPage/score.js"),
     assetPath("assets/agentPage/scoreActions.js"),
     assetPath("assets/agentPage/scoreFacts.js"),

@@ -9,11 +9,12 @@ import { aiName, mainAi } from "../you/aboutYouCompanies.js";
 export interface AddressOptions { readonly key?: string; readonly remove?: boolean; readonly reset?: boolean; readonly test?: boolean; readonly yes?: boolean }
 const SETTING = "ai.addresses";
 
-async function change(workspace: string, provider: string, line: string | null): Promise<void> {
-  const { files, settings } = keptView(workspace), now = settings.find(({ id }) => id === SETTING)!.value as Readonly<Record<string, string>>;
-  const addresses = Object.fromEntries([...Object.entries(now).filter(([id]) => id !== provider), ...(line === null ? [] : [[provider, line]])]);
+/** Signs one line of a setting of `.amc/ais.yaml`: the owner said yes in the command. */
+export async function changeAis(workspace: string, setting: "ai.addresses" | "ai.agent-keys", key: string, line: string | null): Promise<void> {
+  const { files, settings } = keptView(workspace), now = settings.find(({ id }) => id === setting)!.value as Readonly<Record<string, string>>;
+  const lines = Object.fromEntries([...Object.entries(now).filter(([id]) => id !== key), ...(line === null ? [] : [[key, line]])]);
   try {
-    await changeKept({ workspace, ownerId: null, checkOwner: () => undefined, values: { [SETTING]: addresses }, seen: files.find(({ file }) => file === AIS_FILE)!.seen, confirmed: true });
+    await changeKept({ workspace, ownerId: null, checkOwner: () => undefined, values: { [setting]: lines }, seen: files.find(({ file }) => file === AIS_FILE)!.seen, confirmed: true });
   } catch (error) {
     if (error instanceof SettingsError && error.code === "VAULT_LOCKED") throw new Error(VAULT_LOCKED_MESSAGE, { cause: error });
     throw error;
@@ -57,7 +58,7 @@ export async function addressAction(workspace: string, written: string | undefin
   if (options.remove) {
     if (own === null) return [`Questions for ${name} go to the usual address already.`];
     if (!options.yes) throw new Error(`Questions for ${name} then go to the usual address again, with the usual key. To do it, add --yes.`);
-    await change(workspace, provider, null);
+    await changeAis(workspace, SETTING, provider, null);
     return [`Questions for ${name} go to the usual address again.${own.keyName === null ? "" : ` The key ${own.keyName} is still saved. Take it out: amc credentials unset ${own.keyName}`}`];
   }
   if (typed === undefined) return [own === null ? `Questions for ${name} go to the usual address.` : `Questions for ${name} go to ${own.baseUrl}${own.keyName === null ? ", without a key" : `, with the key ${own.keyName}`}.`];
@@ -65,7 +66,7 @@ export async function addressAction(workspace: string, written: string | undefin
   if (options.key === undefined && !keyOptional(provider, address)) throw new Error("Name the key for this address too, for example: --key FIRM_AI_KEY");
   const keyName = options.key === undefined ? null : checkedKeyName(options.key);
   if (!options.yes) throw new Error(`Questions for ${name} then go to ${address}, for everybody in this workspace. Whoever runs that address can read them. To do it, add --yes.`);
-  await change(workspace, provider, addressLine(address, keyName));
+  await changeAis(workspace, SETTING, provider, addressLine(address, keyName));
   return [`Questions for ${name} go to ${address} now.`,
     ...(keyName === null ? [] : [`Save its key, if it is not saved yet: amc credentials set ${keyName}`]), `Then test it: amc models address ${provider} --test`];
 }

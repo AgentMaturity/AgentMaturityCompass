@@ -4,7 +4,7 @@ import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
 import { closedToolsRow } from "../skills/skillEvidence.js";
 import { personTask, personTransport, webAsking } from "./acpPersonChat.js";
-import { notThereYet, ownPlace } from "../llm/workspaceAis.js";
+import { keyForAgent, notThereYet, ownPlace } from "../llm/workspaceAis.js";
 import type { WebRules } from "../llm/web/webLimits.js";
 import { webAtOwnAddress } from "../studio/nativeWeb.js";
 import { aiName } from "../you/aboutYouCompanies.js";
@@ -390,7 +390,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(init.credentialsHome === undefined ? {} : { homeDir: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
   // A locked key file stops only a chat whose key may be in it: not the stand-in, a model on this computer or a key from the environment.
-  if (credentials.locked !== null && route.credentialRef !== null && credentials.resolve(route.credentialRef) === null) throw credentials.locked;
+  const key = keyForAgent(init.workspace, init.agentId, route);
+  if (credentials.locked !== null && key !== null && credentials.resolve(credentialRef(key)) === null) throw credentials.locked;
 
   // The stub route answers in-process and has no server behind its base URL, so
   // it needs its own transport. Without one the default fetch transport tries to

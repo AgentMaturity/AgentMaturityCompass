@@ -70,6 +70,29 @@ AMC names the address wherever it would name the company: in the menu of the cha
 
 `--base-url` counts for one chat in the terminal only. A workspace with an own address for that company refuses another one. The gateway for other programs (`.amc/gateway.yaml`) keeps addresses of its own.
 
+## A key of its own for an agent
+
+An AI company counts the cost for each key. Give an agent a key that nobody else uses, and the page of the company shows what this agent costs.
+
+Make a new key at the company first. Then choose "Pro" in the browser, open the page of the agent and look for **A key of its own**. Paste the key there. Only an owner sees this part, on the computer that runs AMC. In the terminal:
+
+```bash
+amc credentials set SHOP_CLAUDE_KEY
+amc credentials agent shop anthropic SHOP_CLAUDE_KEY --yes
+amc credentials agent
+```
+
+The second line needs the passphrase of the vault in the shell, like every command that signs something. The third line shows which agent has which key. AMC never shows a key itself.
+
+- AMC tests the key first, at the address where the questions of this company go now. A key that is refused there changes nothing.
+- The agent then uses only this key for this company: in chats, in `amc ask` and `amc agent-loop run`, and in examples and tests that ask the company directly. Another key in `--credential` is refused.
+- When the key is missing, the agent asks nothing and AMC says which key it is. AMC never takes the usual key in its place, because the bill would then be wrong.
+- No other agent can use the key by its name.
+- A key belongs to one address. When an owner moves the company to a server of the firm, the agent waits until an owner names a key for that server.
+- `amc credentials agent shop anthropic --remove --yes` goes back to the usual key. The own key stays saved until you take it out: `amc credentials unset SHOP_CLAUDE_KEY`.
+
+The names of the keys stand in `.amc/ais.yaml`, signed by the workspace. They are also a setting, `ai.agent-keys`. Two things still use other keys: the lists of models, which cost nothing, use the usual key, and the gateway for other programs keeps the keys of `.amc/gateway.yaml`. `amc usage --left` asks for the usual keys only.
+
 ## Pages that you paste into a chat
 
 When a message holds an address such as `https://example.org/news`, the chat offers **Read this page?** AMC then reads the page on the computer that runs it and puts its words beside your message. **Read what the AI gets** shows them, and you can take them out again. They go to the AI only when you send. It works with every AI, in a chat without a folder.

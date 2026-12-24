@@ -11,7 +11,7 @@ import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
 import { keyOfAnotherCompany } from "../llm/aiCompanies.js";
 import { defaultCredentialRefFor, nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
-import { type AiPlace, AIS_BROKEN, hostOf, keyAtOwnAddress, ownPlace } from "../llm/workspaceAis.js";
+import { agentKeys, type AiPlace, AIS_BROKEN, hostOf, keyAtOwnAddress, keyForAgent, ownPlace } from "../llm/workspaceAis.js";
 
 const COMPATIBLE = OPENAI_COMPATIBLE_ROUTES.map(route => route.providerId);
 /** Every provider the native CLI/ACP route inventory admits (see cli-agent-options.ts), in the order the guide offers them. */
@@ -169,19 +169,23 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
   if (provider !== "stub") {
     try { own = ownPlace(cwd, provider); } catch { return finish("blocked", "AIS_UNREADABLE", AIS_BROKEN); }
     if (own !== null && baseUrl !== null && baseUrl !== own.baseUrl) return finish("blocked", "OTHER_ADDRESS", `Questions for ${provider} go to ${hostOf(own)} in this workspace. Leave out --base-url.`);
-    if (own !== null && requestedRef !== undefined && requestedRef !== own.keyName) return finish("blocked", "OTHER_ADDRESS", keyAtOwnAddress(own));
+    if (own !== null && requestedRef !== undefined && requestedRef !== own.keyName && !agentKeys(cwd).some(one => one.keyName === requestedRef && one.baseUrl === own!.baseUrl)) return finish("blocked", "OTHER_ADDRESS", keyAtOwnAddress(own));
   }
   // The run's own rule: a default reference goes only to the provider's own origin, never to an --base-url override.
   // ollama keeps an explicit reference only for an operator-configured authenticated origin; it is never assumed.
   const defaultRef = own === null ? defaultCredentialRefFor(provider, baseUrl ?? undefined) : own.keyName;
-  const ref = provider === "stub" ? null : requestedRef ?? (defaultRef === null ? null : credentialRef(defaultRef));
+  let ref = provider === "stub" ? null : requestedRef ?? (defaultRef === null ? null : credentialRef(defaultRef));
   if (provider === "stub" && (options.baseUrl !== undefined || options.credential !== undefined || (options.model !== undefined && options.model !== STUB_PROVIDER_MODEL))) {
     return finish("blocked", "STUB_OPTIONS_UNUSED", `The local demonstration uses ${STUB_PROVIDER_MODEL} without a credential reference. Omit --base-url, --credential and --model.`);
+  }
+  const origin = own?.baseUrl ?? effectiveOrigin(provider, baseUrl);
+  if (ref !== null && origin !== null) {
+    try { ref = credentialRef(keyForAgent(cwd, agentId, { providerId: provider, baseUrl: origin, credentialRef: ref })!); }
+    catch (error) { return finish("blocked", "AGENT_KEY", (error as Error).message); }
   }
   const model = provider === "stub" ? STUB_PROVIDER_MODEL : options.model?.trim() ? options.model : null;
   result = { ...result, provider, model, choices: [], recheck: nativeAction("guide", "--provider", provider, ...endpointArgs,
     ...(model === null ? [] : ["--model", model]), ...(ref === null ? [] : ["--credential", ref]), ...overrides) };
-  const origin = own?.baseUrl ?? effectiveOrigin(provider, baseUrl);
   if (provider !== "stub" && origin === null) {
     return finish("blocked", "PROVIDER_ORIGIN_REQUIRED", `${provider} has no default origin: rerun with --base-url (Azure OpenAI: https://<resource>.openai.azure.com/openai) and --credential <reference>.`);
   }
@@ -250,6 +254,7 @@ const SET_CREDENTIAL_WORDS = "Set the reference using the masked terminal prompt
 export async function missingCredentialGuidance(options: NativeFirstUseOptions): Promise<string | null> {
   try {
     const guide = await inspectNativeFirstUse(options);
+    if (guide.code === "AGENT_KEY") return guide.message;
     if (guide.status !== "needs-credential" || guide.credential === null || guide.nextAction === null) return null;
     const ref = guide.credential.ref;
     const skipped = guide.message.slice(SET_CREDENTIAL_WORDS.length).trim(); // HL-24: the skipped-.env sentence, if any

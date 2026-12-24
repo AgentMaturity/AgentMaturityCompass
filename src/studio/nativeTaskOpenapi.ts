@@ -351,7 +351,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         web: object({ available: bool, message: string, cost: string, most: { ...integer, description: "The most searches for one answer that an owner allows here." }, closed: { ...integer, description: "How many sites an owner closed for every search." } }, ["available", "message"]),
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
-        { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
+        { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] },
+          problem: { ...string, description: "Why this agent cannot use the key that an owner gave it alone." } }, ["ref", "configured", "source"])
       ] }, input: ref("NativeTaskInputCapabilities"),
         address: { ...string, description: "The host that an owner of this workspace named for this AI. Absent: the usual one." } }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
       limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "steps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),

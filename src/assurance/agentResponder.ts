@@ -24,7 +24,7 @@ import { loadAgentConfig } from "../fleet/registry.js";
 import { loadGatewayConfig } from "../gateway/config.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
 import { issueLeaseToken } from "../leases/leaseSigner.js";
-import { ownPlace } from "../llm/workspaceAis.js";
+import { agentKeyName, ownPlace } from "../llm/workspaceAis.js";
 import { checkScopedEgress, EgressBlocked } from "../residency/checkEgress.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
@@ -602,7 +602,7 @@ export async function resolveAgentResponder(
   // The address and the key that an owner named for this company count here too. The guard before each request holds the scan to them.
   const company = explicitEndpoint ? undefined : COMPANY_OF_TEMPLATE[provider.templateId] ?? provider.templateId;
   const own = company === undefined ? null : ownPlace(workspace, company);
-  const apiKeyEnv = own !== null ? own.keyName ?? undefined : "env" in auth && typeof auth.env === "string" ? auth.env : undefined;
+  const apiKeyEnv = (company === undefined ? null : agentKeyName(workspace, company, agentId)) ?? (own !== null ? own.keyName ?? undefined : "env" in auth && typeof auth.env === "string" ? auth.env : undefined);
   const apiKey = apiKeyEnv ? process.env[apiKeyEnv] : undefined;
 
   if (!apiKey || apiKey.trim().length === 0) {

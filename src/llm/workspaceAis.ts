@@ -13,7 +13,7 @@ import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { siteName } from "../utils/siteName.js";
 import { aiWords } from "./aiFailures.js";
-import { AI_COMPANIES, companyKeyName } from "./aiCompanies.js";
+import { AI_COMPANIES, companyKeyName, type AiCompanyId } from "./aiCompanies.js";
 import { isLoopbackHttp } from "./loopbackHttp.js";
 import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "./providers/ollamaContract.js";
@@ -33,6 +33,8 @@ export class AisUnreadable extends Error {
 /** An address or a key name that AMC does not take, in words for the owner. */
 export class AisRefused extends Error {}
 
+/** Never asks an AI over the network. */
+const NO_NETWORK = "stub";
 /** Two ways to ask the same company share one address and one key. */
 const familyOf = (providerId: string): string => providerId.replace(/-(?:responses|audio)$/, "");
 const isLocal = (id: string): boolean => (STUDIO_LOCAL_PROVIDERS as readonly string[]).includes(id);
@@ -76,6 +78,7 @@ export function checkedKeyName(name: string): string {
   if (other !== undefined) throw new AisRefused(`Save a key for this under a name of its own first. The key of ${other.name} goes only to ${other.name}.`);
   if (!/^[A-Z][A-Z0-9_]{0,57}(?:KEY|TOKEN)$/.test(name) || /^(?:AMC|CHATGPT|CODEX)_/.test(name)) // never the name of another setting of the shell
     throw new AisRefused("Write the name of the key in capital letters, with KEY at the end, like FIRM_AI_KEY. Names that begin with AMC_ belong to AMC.");
+  if (/^(?:GITHUB|GH|GITLAB|NPM|SLACK)_(?:\w+_)?TOKEN$|^AWS_/.test(name)) throw new AisRefused(`${name} is the usual name of a key for another service. Save the key for the AI under a name of its own, like FIRM_AI_KEY.`);
   return name;
 }
 
@@ -94,10 +97,35 @@ function readLine(provider: string, line: string): AiPlace {
   return { baseUrl, keyName: key === undefined ? null : checkedKeyName(key), own: true };
 }
 
+/** One line of the file for one agent: the name of its key, and behind it the address where the key counts. */
+export const agentKeyLine = (keyName: string, baseUrl: string): string => `${keyName} ${baseUrl}`;
+/** Which agent and which company a line belongs to, as it stands before the "=". */
+export const agentKeyId = (agentId: string, providerId: string): string => `${agentId}/${familyOf(providerId)}`;
+export interface AgentKey { readonly agentId: string; readonly provider: AiCompanyId; readonly keyName: string; readonly baseUrl: string }
+function readAgentLine(id: string, line: string): AgentKey {
+  const [, agentId = "", company] = /^([a-z0-9_-]+)\/([a-z0-9-]+)$/.exec(id) ?? [], provider = AI_COMPANIES.find(one => one.id === company)?.id;
+  if (provider === undefined) throw new AisRefused("Begin the line with the agent and the company, like: shop/anthropic=SHOP_CLAUDE_KEY https://api.anthropic.com");
+  const [keyName = "", typed = "", ...more] = line.trim().split(/\s+/);
+  if (typed === "" || more.length > 0) throw new AisRefused("Write the name of the key, a space, and the address where the key counts.");
+  return { agentId, provider, keyName: checkedKeyName(keyName), baseUrl: typed === usualBase(provider) ? typed : checkedAddress(provider, typed) };
+}
+/** A key goes to one address only, whoever uses it. Throws in words. */
+function assertOneAddressEach(file: AisFile): void {
+  const at = new Map<string, string>();
+  const claim = (keyName: string, baseUrl: string): void => {
+    if ((at.get(keyName) ?? baseUrl) !== baseUrl) throw new AisRefused(`The key ${keyName} belongs to ${new URL(at.get(keyName)!).host} already. Save the other key under a name of its own.`);
+    at.set(keyName, baseUrl);
+  };
+  for (const [provider, line] of Object.entries(file.ais.addresses)) { const { keyName, baseUrl } = readLine(provider, line); if (keyName !== null) claim(keyName, baseUrl); }
+  for (const [id, line] of Object.entries(file.ais.agentKeys)) { const { keyName, baseUrl } = readAgentLine(id, line); claim(keyName, baseUrl); }
+}
+
 const fileSchema = z.strictObject({ ais: z.strictObject({
   version: z.literal(1),
   /** For a company: the address, a space, and the name of its key. */
   addresses: z.record(z.string(), z.string().max(400)).default({}),
+  /** For an agent and a company: the name of the key that only this agent uses, and the address where it counts. */
+  agentKeys: z.record(z.string(), z.string().max(400)).default({}),
   /** Whether AMC may open pages that people paste into a chat (src/studio/openPage.ts). */
   pages: z.boolean().default(false),
   /** For the web search of a chat (src/llm/web/webRequestRules.ts): the most searches for one answer, and sites that no search and no pasted page reaches. */
@@ -111,7 +139,7 @@ export type AisFile = z.output<typeof fileSchema>;
 /** Throws where the file says something that AMC does not take. */
 export function parseAis(bytes: Buffer): AisFile {
   const file = fileSchema.parse(YAML.parse(bytes.toString("utf8")));
-  for (const [provider, line] of Object.entries(file.ais.addresses)) readLine(provider, line);
+  assertOneAddressEach(file);
   return file;
 }
 
@@ -144,6 +172,40 @@ export function placeOf(workspace: string, providerId: string): AiPlace | null {
   return own ?? (usual === null ? null : { baseUrl: usual, keyName: nativeRouteDefaults(providerId)?.defaultCredentialRef ?? null, own: false });
 }
 
+const sameOrigin = (one: string, other: string): boolean => URL.canParse(one) && new URL(one).origin === new URL(other).origin;
+/** The keys that belong to one agent each. Throws `AisUnreadable`. */
+export const agentKeys = (workspace: string): readonly AgentKey[] => Object.entries(readAis(workspace).file.ais.agentKeys).map(([id, line]) => readAgentLine(id, line));
+
+/** The key of this agent does not fit where its questions go now. AMC never takes the usual key in its place. */
+export class AgentKeyRefused extends Error { override readonly name = "AgentKeyRefused"; }
+
+/**
+ * The name of the key that this agent has of its own for this company, or null: the usual one counts. Throws
+ * `AgentKeyRefused` when an owner moved the company to another address since: the key belongs to the old one.
+ */
+export function agentKeyName(workspace: string, providerId: string, agentId: string | undefined, baseUrl?: string): string | null {
+  const place = agentId === undefined ? null : placeOf(workspace, providerId);
+  if (place !== null && baseUrl !== undefined && !sameOrigin(baseUrl, place.baseUrl)) return null; // an address that somebody typed at the terminal gets no key by itself
+  const mine = place === null || place.keyName === null ? undefined : agentKeys(workspace).find(one => one.agentId === agentId && one.provider === familyOf(providerId));
+  if (mine === undefined) return null;
+  if (mine.baseUrl !== place!.baseUrl) throw new AgentKeyRefused(`The key ${mine.keyName} of the agent ${agentId} belongs to ${mine.baseUrl}, and questions go to ${place!.baseUrl} now. Nothing was sent. An owner names another key for this agent: amc credentials agent ${agentId} ${mine.provider} <NAME>`);
+  return mine.keyName;
+}
+
+/**
+ * The key that counts for a question of this agent, when the route names `ref`. Every request asks this right before it
+ * takes a key, so a part of AMC that knows only the usual key cannot spend another agent's money. Throws in words.
+ */
+export function keyForAgent(workspace: string, agentId: string | undefined, { providerId, baseUrl, credentialRef: ref }: { readonly providerId: string; readonly baseUrl: string; readonly credentialRef: string | null }): string | null {
+  if (ref === null || providerId === NO_NETWORK) return ref;
+  const mine = agentKeyName(workspace, providerId, agentId, baseUrl), usual = placeOf(workspace, providerId)?.keyName ?? null;
+  if (mine !== null && ref !== mine && ref !== usual) throw new AgentKeyRefused(`The agent ${agentId} uses only the key ${mine} here. Leave out --credential.`);
+  if (mine !== null) return mine;
+  const other = agentKeys(workspace).find(one => one.keyName === ref && ref !== usual);
+  if (other !== undefined) throw new AgentKeyRefused(`The key ${ref} belongs to the agent ${other.agentId}. An owner names the key of another agent: amc credentials agent`);
+  return ref;
+}
+
 /** The host that a person reads, for example "ai.example.org". */
 export const hostOf = (place: Pick<AiPlace, "baseUrl">): string => new URL(place.baseUrl).host;
 
@@ -167,8 +229,6 @@ export function ownAddresses(workspace: string): readonly { readonly provider: s
   });
 }
 
-/** Never asks an AI over the network. */
-const NO_NETWORK = "stub";
 /**
  * Why this question may not go to this address, or null. `checkEgress` asks it before every request, so a part of AMC that
  * looked up the address earlier, or by itself, is stopped here.

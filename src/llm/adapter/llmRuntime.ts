@@ -42,7 +42,7 @@ import { assertTrialDispatchAuthority, TrialDispatchRefused } from "../../experi
 import { MANAGED_MODEL_REFUSED, MANAGED_MODEL_REFUSED_AUDIT, ManagedModelRefused, managedModelRefusal } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
 import type { CredentialsService } from "../../credentials/credentialsService.js";
-import { credentialRefName } from "../../credentials/credentialRef.js";
+import { credentialRef, credentialRefName } from "../../credentials/credentialRef.js";
 import type { RecordedCredential, RecordedResidency } from "../../session/requestOutcomeMeta.js";
 import type { PreparedRequest, SessionService } from "../../session/sessionService.js";
 import { LLM_FAILURE_CODE, LlmError, isLlmError, normalizeLlmFailure } from "../llmFailure.js";
@@ -55,6 +55,7 @@ import type { ToolSchema } from "../request/requestSpec.js";
 import { LlmRouteError, type AdapterRegistry, type PinnedRoute, type VirtualRouteSelection } from "./adapterRegistry.js";
 import { classifyResponseFailure } from "./responseFailure.js";
 import { StreamRecorder } from "./streamRecorder.js";
+import { AisUnreadable, keyForAgent } from "../workspaceAis.js";
 import type { SettledStream } from "./streamRecorder.js";
 import { fetchTransport, readBodyText } from "./transport.js";
 import { dispatchWithTimeouts } from "./streamTimeouts.js";
@@ -239,7 +240,7 @@ export class LlmRuntime {
     if (spec.pinned !== undefined && (spec.pinned.providerId !== spec.providerId || spec.pinned.model !== spec.model)) {
       throw new LlmRouteError("AMC_LLM_ROUTE_UNKNOWN", `the step pinned ${spec.pinned.providerId}/${spec.pinned.model}, not ${spec.providerId}/${spec.model}`);
     }
-    const route = spec.pinned ?? this.init.registry.pin({ providerId: spec.providerId, model: spec.model });
+    const route = this.withKeyOfAgent(spec.pinned ?? this.init.registry.pin({ providerId: spec.providerId, model: spec.model }));
     // HP-22: the organisation floor's model list, on the request's resolved origin, before any signed header row.
     const floor = managedRouteRefusal(route);
     if (floor !== null) {
@@ -295,6 +296,15 @@ export class LlmRuntime {
       ...(this.init.encoders !== undefined ? { encoders: this.init.encoders } : {})
     });
     return new PreparedCall(this, route, prepared, spec, toolNames);
+  }
+
+  /** An agent with a key of its own never spends the usual one, whichever part of AMC built the route (src/llm/workspaceAis.ts). */
+  private withKeyOfAgent(route: PinnedRoute): PinnedRoute {
+    const { workspace, agentForEgress } = this.init.session, ref = route.credentialRef;
+    let mine: string | null;
+    // `checkEgress` stops the request when the signed file does not check out, and records why.
+    try { mine = keyForAgent(workspace, agentForEgress.agentId, route); } catch (error) { if (error instanceof AisUnreadable) return route; throw error; }
+    return mine === null || mine === ref ? route : { ...route, credentialRef: credentialRef(mine) };
   }
 
   /** Prepare and dispatch in one call — the direct `ctx.llm.stream()` path. */

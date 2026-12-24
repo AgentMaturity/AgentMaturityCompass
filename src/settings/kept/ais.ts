@@ -1,4 +1,4 @@
-/** `.amc/ais.yaml`: where questions for the AI companies go (src/llm/workspaceAis.ts), whether AMC opens pages that people paste, and what a web search may reach. */
+/** `.amc/ais.yaml`: where questions for the AI companies go (src/llm/workspaceAis.ts), which agent has a key of its own, whether AMC opens pages that people paste, and what a web search may reach. */
 import { join } from "node:path";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { AIS_FILE, AIS_SIGNATURE, AIS_START, AisRefused, aisPair, parseAis, readAis, type AisFile } from "../../llm/workspaceAis.js";
@@ -33,7 +33,10 @@ async function write(workspace: string, bytes: Buffer, stillSame: () => void, ch
 /** Every company whose questions would go somewhere else than now: also back to the company itself. The owner says yes to that. */
 const moved = (before: AisFile, after: AisFile): string[] => [...new Set([...Object.keys(before.ais.addresses), ...Object.keys(after.ais.addresses)])]
   .filter(company => before.ais.addresses[company] !== after.ais.addresses[company]);
-const weaker = (before: AisFile, after: AisFile): string[] => [...moved(before, after), ...(after.ais.pages && !before.ais.pages ? ["pages"] : []),
+/** Every agent whose questions somebody else would pay for than now. */
+const paid = (before: AisFile, after: AisFile): string[] => [...new Set([...Object.keys(before.ais.agentKeys), ...Object.keys(after.ais.agentKeys)])]
+  .filter(id => before.ais.agentKeys[id] !== after.ais.agentKeys[id]);
+const weaker = (before: AisFile, after: AisFile): string[] => [...moved(before, after), ...paid(before, after), ...(after.ais.pages && !before.ais.pages ? ["pages"] : []),
   ...(after.ais.search.most > before.ais.search.most ? ["most"] : []), ...before.ais.search.never.filter(site => !after.ais.search.never.includes(site))];
 
 export const aisKeeper = keeper<AisFile>({
@@ -45,6 +48,13 @@ export const aisKeeper = keeper<AisFile>({
       careful: "Your firm gets the words of every chat with this company. AMC says so wherever the name of the AI stands.",
       find: "base url gateway proxy endpoint azure server own address firm", takesEffect: "now",
       control: { kind: "map", most: 20, longest: 400, default: {} }
+    },
+    "ai.agent-keys": {
+      at: "ais.agentKeys", group: "ai", title: "A key of its own for an agent", pro: true,
+      help: "The AI company bills each key for itself, so you see there what an agent costs. One line for each agent and company: shop/anthropic=SHOP_CLAUDE_KEY https://api.anthropic.com",
+      careful: "The agent then never uses the usual key. When its own key is gone, its questions wait until an owner puts it right.",
+      find: "api key per agent bill cost separate project spend", takesEffect: "now",
+      control: { kind: "map", most: 200, longest: 400, default: {} }
     },
     "web.open-pages": {
       at: "ais.pages", group: "workspace", title: "AMC opens pages that people paste",

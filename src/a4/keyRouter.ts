@@ -15,8 +15,8 @@ import { beginOpenRouterSignIn, KEY_DAYS, KEY_LIMITS_USD, openRouterSignIn } fro
 import { AI_COMPANIES, AI_COMPANY_IDS, aiCompany, companyKeyName, type AiCompanyId } from "../llm/aiCompanies.js";
 import { companyLeft } from "../llm/companyBalance.js";
 import { placedKey } from "../llm/companyRequest.js";
-import { hostOf, ownAddresses, ownPlace } from "../llm/workspaceAis.js";
-import { assertKeyCanBeKept, CompanyKeyRefused, keepCompanyKey, keyPlaceFor, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
+import { agentKeys, AisRefused, hostOf, ownAddresses, ownPlace } from "../llm/workspaceAis.js";
+import { assertKeyCanBeKept, CompanyKeyRefused, keepAgentKey, keepCompanyKey, keyPlaceFor, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
 import { companyListFor } from "../llm/companyModels.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
@@ -27,8 +27,11 @@ import { localChatPerson, localPerson, ownerScope, type KeptConnection } from ".
 
 const provider = z.enum(AI_COMPANY_IDS);
 const isCompany = (id: string): id is AiCompanyId => provider.safeParse(id).success;
+const agent = z.string().regex(/^[a-z0-9_-]{1,128}$/);
 const keyBody = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("status") }),
+  z.strictObject({ action: z.literal("status"), /** The keys of this agent stand beside the usual ones then. */ agent: agent.optional() }),
+  /** A key for one agent alone. Without `key`, the one that is saved under this name is tested. The page signs the line that comes back. */
+  z.strictObject({ action: z.literal("agent-key"), provider, keyName: z.string().max(64), key: z.string().max(16_384).optional(), confirmed: z.literal(true).optional() }),
   z.strictObject({ action: z.literal("save"), provider, key: z.string().max(16_384), confirmed: z.literal(true).optional(),
     /** The address of this workspace that the person read on the page, for a key that goes there. */
     address: z.string().max(300).optional() }),
@@ -49,6 +52,7 @@ function inWords(error: unknown): A4StoreError {
   if (error instanceof ShadowedWriteError) return a4Fail(409, "A4_KEY_FROM_ENVIRONMENT", `This key comes from the environment variable ${error.ref}, which AMC was started with. `
     + "It is used first and cannot be changed here. To change it, set or remove that variable where AMC is started, then start AMC again.");
   if (error instanceof CompanyKeyRefused) return a4Fail(error.status, error.code, error.message);
+  if (error instanceof AisRefused) return a4Fail(422, "A4_KEY_NAME", error.message);
   return error instanceof CredentialVaultLockedError ? a4Fail(423, "A4_KEY_STORE_LOCKED", error.words) : a4Fail(409, "A4_KEY_STORE_UNUSABLE", keyStoreWords(error));
 }
 
@@ -61,14 +65,16 @@ async function withStore<T>(route: A4Route, work: (store: LocalCredentialsServic
 }
 
 /** Every company and whether its key is saved; `saved` is null where a store that does not open hides the answer. It also ends a sign-in with OpenRouter. */
-async function status(route: A4Route) {
+async function status(route: A4Route, agentId?: string) {
   const signIn = await openRouterSignIn(ownerScope(route, localPerson(route)), (key, confirmed) => save(route, "openrouter", key, confirmed));
   const { closed, keys } = await localPerson(route).native.service.describeKeys();
-  let own: ReturnType<typeof ownAddresses> = [];
-  try { own = ownAddresses(route.workspace); } catch { /* `closed` says it */ }
+  let own: ReturnType<typeof ownAddresses> = [], mine: ReturnType<typeof agentKeys> = [];
+  try { own = ownAddresses(route.workspace); mine = agentKeys(route.workspace).filter(one => one.agentId === agentId); } catch { /* `closed` says it */ }
+  const ofAgent = mine.length === 0 ? [] : (await localPerson(route).native.service.describeKeys(agentId)).keys;
   return { ...(closed === null ? { store: "open" } : { store: "locked", reason: closed.words }), companies: AI_COMPANIES.map((company) => {
     const at = own.find(({ provider: id }) => id === company.id), { ref, configured, source } = keys.find((key) => key.id === company.id)!;
-    return { ...company, saved: configured, from: source, ...(source === "env" ? { variable: ref } : {}), canList: companyListFor(company.id) !== null,
+    const alone = mine.find(one => one.provider === company.id), now = ofAgent.find(key => key.id === company.id);
+    return { ...company, saved: configured, ...(alone === undefined ? {} : { agentKey: { name: alone.keyName, saved: now?.configured ?? null, ...(now?.problem === undefined ? {} : { problem: now.problem }) } }), from: source, ...(source === "env" ? { variable: ref } : {}), canList: companyListFor(company.id) !== null,
       ...(at === undefined ? {} : { address: at.address, host: at.host, keyName: at.keyName, tellsLeft: false }),
       // "connected" goes with its key: not after the person removed it.
       ...(company.id === "openrouter" && signIn !== null && (signIn.state !== "connected" || configured === true) ? { signIn } : {}) };
@@ -98,6 +104,11 @@ const save = (route: A4Route, id: AiCompanyId, key: string, confirmed = false, a
     remember(value);
   }, address);
   return { saved: true, ...tested };
+});
+
+const agentKey = (route: A4Route, { provider: id, keyName, key, confirmed }: Extract<z.output<typeof keyBody>, { action: "agent-key" }>) => withStore(route, store => {
+  if (localPerson(route).native.admissionActor?.thisComputer) throw a4Fail(403, "ACCOUNT_NEEDED", "Only an owner gives an agent a key of its own. Make an account first.");
+  return keepAgentKey(store, route.workspace, id, keyName, key ?? null, confirmed === true);
 });
 
 const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson) => withStore(route, (store) => {
@@ -131,7 +142,8 @@ async function begin(route: A4Route, wish: Parameters<typeof beginOpenRouterSign
 
 async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<unknown> {
   switch (body.action) {
-    case "status": return status(route);
+    case "status": return status(route, body.agent);
+    case "agent-key": return agentKey(route, body);
     case "save": return save(route, body.provider, body.key, body.confirmed, body.address);
     case "test": return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
     case "left": return companyLeft(route.workspace, body.provider, await savedKey(route, body.provider));

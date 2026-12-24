@@ -86,7 +86,7 @@ export function setupProblem(view) {
       return "The checks changed. Review them in a new chat.";
   }
   if (!task && settings?.detached && (!can.detachedAvailable || files.length)) return "Background work takes text only.";
-  if (offer?.credential?.configured === false && !offer.local) return `Configure ${offer.credential.ref || "the key"} in Connections.`;
+  if (offer?.credential?.configured === false && !offer.local) return offer.credential.problem ?? `Configure ${offer.credential.ref || "the key"} in Connections.`;
   return "";
 }
 
@@ -150,7 +150,7 @@ export function taskSetup({ can, ai, tune = undefined, agent: id, agents = /** @
       ${can.providers.map(p => html`<option value="${p.id}"${p.refused && html` disabled`}${offer?.id === p.id && html` selected`}>${providerLabel(p.id)}${p.refused && " · " + refused}</option>`)}
     </select></label><label>Model name<input id="nativeTaskModel" name="model" value="${ai?.model}" maxlength="200"
       ${(!offer || offer.model === "fixed") && html` disabled`}></label>
-    <p id="nativeTaskCredential">${offer?.credential?.configured === false && `Configure ${offer.credential.ref} in Connections.`}</p>
+    <p id="nativeTaskCredential">${offer?.credential?.configured === false && (offer.credential.problem ?? `Configure ${offer.credential.ref} in Connections.`)}</p>
     <p>${can.scope.message} ${can.shell?.reason}</p></div></details>`;
 }
 

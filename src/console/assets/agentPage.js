@@ -3,6 +3,7 @@ import { load, watch } from "./home/read.js";
 import { agentUrl, owner } from "./home/facts.js";
 import { view } from "./agentPage/view.js";
 import { stopActs } from "./agentPage/actions.js";
+import { keyActs, readKeys } from "./agentPage/keys.js";
 import { scoreView } from "./agentPage/score.js";
 import { scoreActs } from "./agentPage/scoreActions.js";
 import { mountLifecycle } from "./lifecycle.js";
@@ -16,10 +17,11 @@ const more = tab ? ["config", "sets", "options"] : ["config", "waiting", "option
 void start({
   page: "agent", title: tab ? "Agent score" : "My agent", place: "agents",
   load: api => load(api, tab ? "score" : "agent", tab ? [...main, "assessment"] : main),
-  render: tab ? scoreView : view, acts: { ...stopActs, ...scoreActs },
+  render: tab ? scoreView : view, acts: { ...stopActs, ...keyActs, ...scoreActs },
   mount(root, api) {
     const picker = root.querySelector("#agentPicker");
     if (picker) picker.onchange = () => location.assign(agentUrl(picker.value) + (tab ? "&tab=score" : ""));
+    if (!tab) void readKeys(api);
     const tools = root.querySelector("#agentTools");
     if (tools) tools.ontoggle = () => {
       if (!tools.open || tools.dataset.loaded) return;

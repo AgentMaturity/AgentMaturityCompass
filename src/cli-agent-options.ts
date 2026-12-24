@@ -32,7 +32,7 @@ import type { CompactionConfig, LoopNotification } from "./agent/loopTypes.js";
 import { compactionFromFlags } from "./agent/compaction/promptPressure.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "./agent/nativeFailureGuidance.js";
 import { isActionClass } from "./governor/actionCatalog.js";
-import { hostOf, keyAtOwnAddress, ownPlace } from "./llm/workspaceAis.js";
+import { agentKeys, hostOf, keyAtOwnAddress, ownPlace } from "./llm/workspaceAis.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import type { ActionClass } from "./types.js";
 import { liveWords, startLiveSteps } from "./cli-agent-live-steps.js";
@@ -508,9 +508,12 @@ function atOwnAddress(workspace: string, providerId: string, options: RouteOptio
   const own = ownPlace(workspace, providerId);
   if (own === null) return options;
   if (options.baseUrl !== undefined && options.baseUrl.replace(/\/+$/, "") !== own.baseUrl) throw new Error(`Questions for ${providerId} go to ${hostOf(own)} in this workspace. Leave out --base-url.`);
-  if (options.credential !== undefined && options.credential !== own.keyName) throw new Error(keyAtOwnAddress(own));
-  const { credential: _key, ...rest } = options;
-  return { ...rest, baseUrl: own.baseUrl, ...(own.keyName === null ? {} : { credential: own.keyName }) };
+  const { credential, ...rest } = options;
+  // The key of one agent counts here too. `keyForAgent` checks whose it is before each request.
+  const ofAgent = agentKeys(workspace).some(one => one.keyName === credential && one.baseUrl === own.baseUrl);
+  if (credential !== undefined && credential !== own.keyName && !ofAgent) throw new Error(keyAtOwnAddress(own));
+  const key = ofAgent ? credential! : own.keyName;
+  return { ...rest, baseUrl: own.baseUrl, ...(key === null ? {} : { credential: key }) };
 }
 
 export function nativeRouteFor(
