@@ -1,14 +1,10 @@
 import { z } from "zod";
 import { defineTool } from "../tools/toolRegistry.js";
+import { LONGEST_BACKGROUND_MS as LONGEST_MS, backgroundArgs } from "./backgroundCommand.js";
 import { DefiniteFailureError, type ToolBodyResult, type ToolDefinition, type ToolExecution } from "../tools/toolTypes.js";
 import type { JobRegistry } from "./jobRegistry.js";
 import type { JobOwnerStep, JobResult, JobSnapshot } from "./jobTypes.js";
 
-/** A background command: the time when the AI names none, and the longest one. */
-const USUAL_MS = 30 * 60_000;
-const LONGEST_MS = 2 * 60 * 60_000;
-const startArgs = z.object({ command: z.string().min(1).max(64_000), workdir: z.string().min(1).max(4_096).optional(),
-  description: z.string().min(1).max(200).optional(), timeoutMs: z.number().int().positive().max(LONGEST_MS).default(USUAL_MS) }).strict();
 const outputArgs = z.object({ job_id: z.string().min(1).max(256), cursor: z.number().int().nonnegative().default(0),
   max_bytes: z.number().int().min(4).max(64_000).default(8_192), wait: z.boolean().default(false),
   timeout_ms: z.number().int().nonnegative().max(30_000).default(1_000) }).strict();
@@ -19,8 +15,8 @@ export interface JobToolsOptions {
   readonly registry: JobRegistry;
   readonly sessionId: () => string;
   readonly ownerStep: (execution: ToolExecution) => JobOwnerStep | undefined;
-  /** The owning composition dispatches the existing confined bash through the same ToolPipeline. No shell fallback. */
-  readonly run: (execution: ToolExecution, signal: AbortSignal, output: (text: string) => void, timeoutMs: number) => Promise<JobResult>;
+  /** The owning composition dispatches the existing confined bash through the same ToolPipeline. No shell fallback. `began`: the command started. */
+  readonly run: (execution: ToolExecution, signal: AbortSignal, output: (text: string) => void, began: () => void) => Promise<JobResult>;
   /** Whether a person is asked about the command before it runs. */
   readonly asksFirst?: (execution: ToolExecution) => boolean;
 }
@@ -44,25 +40,27 @@ export function jobTools(options: JobToolsOptions): readonly ToolDefinition[] {
         workdir: { type: "string", minLength: 1, maxLength: 4_096 }, description: { type: "string", minLength: 1, maxLength: 200 },
         timeoutMs: { type: "integer", minimum: 1, maximum: LONGEST_MS, description: "milliseconds before the command is stopped; 30 minutes when left out, 2 hours at most" } }, required: ["command"], additionalProperties: false },
       body: execution => {
-        const args = parse(startArgs, execution.arguments);
+        const args = parse(backgroundArgs, execution.arguments);
         const owner = options.sessionId();
         const ownerStep = options.ownerStep(execution);
         if (!ownerStep || ownerStep.sessionId !== owner) throw new DefiniteFailureError("Background jobs require the starting session step's trusted ownership.");
         if (execution.effectiveMode === "SIMULATE") return { ok: true, output: "SIMULATE job_start", effect: "not_applied" };
         if (execution.signal?.aborted) return { ok: false, output: "Background job cancelled before admission.", effect: "not_applied" };
         let id: string;
+        const waitsForYes = options.asksFirst?.(execution) === true;
         try {
-          id = registry.start({ kind: "bash", owner, ownerStep, label: args.description ?? "background shell", timeoutMs: args.timeoutMs,
+          // No deadline here: the time belongs to the command, so it does not run while the question waits (bashTool.ts).
+          id = registry.start({ kind: "bash", owner, ownerStep, label: args.description ?? "background shell", waitsForYes,
             // Let job_start release its journal and its turn to change files before the nested bash enters that pipeline.
-            run: (signal, emit) => new Promise<JobResult>((resolve, reject) => setImmediate(() => {
+            run: (signal, emit, began) => new Promise<JobResult>((resolve, reject) => setImmediate(() => {
               if (signal.aborted) { resolve({ ok: false, summary: "cancelled before dispatch", cleanupConfirmed: true, effect: "not_applied" }); return; }
-              void options.run(execution, signal, emit, args.timeoutMs).then(resolve, reject);
+              void options.run(execution, signal, emit, began).then(resolve, reject);
             })) });
         } catch (error) {
           throw new DefiniteFailureError(error instanceof Error ? error.message : "Job admission refused", { cause: error });
         }
         return { ok: true, output: JSON.stringify({ ...registry.get(id, owner),
-          ...(options.asksFirst?.(execution) === true ? { note: "This command runs as soon as a person says yes to it." } : {}) }), effect: "applied" };
+          ...(waitsForYes ? { note: "This command runs as soon as a person says yes to it." } : {}) }), effect: "applied" };
       } }),
     defineTool({ name: "job_list", actionClass: "READ_ONLY", description: "List this session's background jobs, including stop requests and observed cleanup state.",
       parameters: { type: "object", properties: {}, additionalProperties: false }, body: execution => {

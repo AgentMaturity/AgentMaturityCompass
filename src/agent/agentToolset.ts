@@ -438,7 +438,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const shellCleanup = new Map<ShellProcessCleanup, ReturnType<typeof cleanupCall>>();
   const activeShells = new Map<ToolExecution, Promise<unknown>>();
   const onShellRun = (execution: ToolExecution, result: Promise<unknown>): void => {
-    if (background.ownsShell(execution)) return;
+    if (background.beganShell(execution)) return;
     activeShells.set(execution, result);
     const settled = (): void => { activeShells.delete(execution); };
     void result.then(settled, settled);
