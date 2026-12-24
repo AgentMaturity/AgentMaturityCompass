@@ -1,6 +1,7 @@
 import inquirer from "inquirer";
 import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { handoffDraftPrompt } from "../session/handoffDraft.js";
 import { readLoopInboxMeta } from "../session/loopEventMeta.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { extractSpillRef } from "../session/spill/spillTypes.js";
@@ -20,14 +21,19 @@ export function seesEveryChat(workspace: string): boolean {
   } catch { return false; }
 }
 
-/** What the person sent with this row of a chat's signed queue, or null for any other row. */
+/** The question for a short form of a chat is AMC's own. */
+const [SHORT_FORM] = handoffDraftPrompt().split("\n");
+
+/** What the person sent with this row of a chat's signed queue: empty when AMC wrote the question itself, and null for any other row. */
 export function sentWords(workspace: string, row: EvidenceEvent): string | null {
   if (row.event_type !== "loop/inbox") return null;
   const queued = readLoopInboxMeta(row.meta_json);
   if (queued?.op !== "insert" || (queued.origin !== "followup" && queued.origin !== "steer") || queued.payloadFormat !== undefined || extractSpillRef(row.meta_json) !== null) return null;
   const words = readEventPayload(workspace, row);
   // The text of an attached file stands behind the question (attachMentionedFiles).
-  return words.status === "ok" ? words.bytes.toString("utf8").split("\n\nAttached file ", 1)[0]!.trimEnd() : null;
+  if (words.status !== "ok") return null;
+  const text = words.bytes.toString("utf8");
+  return text.startsWith(SHORT_FORM!) ? "" : text.split("\n\nAttached file ", 1)[0]!.trimEnd();
 }
 
 /** The recorded chats of this agent, without the chats of its helpers. */

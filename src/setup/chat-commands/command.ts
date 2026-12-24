@@ -35,8 +35,8 @@ export interface ChatCommandView {
   readonly error: (line: string) => void;
   /** Asks the person for one line. Null when the chat closes. */
   readonly question: (prompt: string) => Promise<string | null>;
-  /** Runs another AMC command in this folder, as this agent, and gives back what it printed. */
-  readonly amc: (words: readonly string[]) => Promise<{ readonly code: number | null; readonly stdout: string; readonly truncated: boolean; readonly cancelRequested: boolean }>;
+  /** Runs another AMC command in this folder, as this agent, and gives back what it printed. `input` is what it reads. */
+  readonly amc: (words: readonly string[], input?: string) => Promise<{ readonly code: number | null; readonly stdout: string; readonly truncated: boolean; readonly cancelRequested: boolean }>;
   /** The switches that the next question gets: the AI, the tools, the limits, what asks first. */
   readonly switches: () => readonly string[];
   /** Changes what counts from the next question on, and says nothing. Throws when AMC refuses it. */

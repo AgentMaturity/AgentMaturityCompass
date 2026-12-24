@@ -2,6 +2,7 @@ import { bookmark, bookmarks } from "./bookmarks.js";
 import { clear } from "./clear.js";
 import type { ChatCommand } from "./command.js";
 import { compact } from "./compact.js";
+import { context } from "./context.js";
 import { cost } from "./cost.js";
 import { effort } from "./effort.js";
 import { exit } from "./exit.js";
@@ -21,5 +22,5 @@ import { steer } from "./steer.js";
 import { withdraw } from "./withdraw.js";
 
 /** The commands of the terminal chat, in the order of /help. */
-export const CHAT_COMMANDS: readonly ChatCommand[] = [help, status, model, effort, mode, plan, steer, queue, clear, show, inspect, verify, compact, fork, resume, mcp,
+export const CHAT_COMMANDS: readonly ChatCommand[] = [help, status, model, effort, mode, plan, steer, queue, clear, show, inspect, verify, context, compact, fork, resume, mcp,
   extensions, load, unload, cost, withdraw, bookmark, bookmarks, exit];

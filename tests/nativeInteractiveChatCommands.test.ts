@@ -128,11 +128,11 @@ test("/inspect and /verify show the colours of AMC and no other control sign", a
 
 test("/compact shows the plan, takes three answers and records them; a plan that AMC refuses is said", async () => {
   amcPrints(argv => argv.includes("--list") ? JSON.stringify({ ok: true, headEventHash: "head-1", entries: [{ id: "a" }] }) : argv.includes("compact") ? "receipt" : undefined);
-  const { said, problems } = await chat("One", "/compact", "a, b", "short.txt", "too long", "/compact", "");
+  const { said, problems } = await chat("One", "/compact parts", "a, b", "short.txt", "too long", "/compact parts", "");
   expect(said).toContain("receipt Compaction recorded");
   expect(problems).toEqual([]);
   amcPrints(argv => argv.includes("--list") ? "not a plan" : undefined);
-  expect((await chat("One", "/compact")).problems).toEqual(["Could not read a valid compaction plan. The session was not changed."]);
+  expect((await chat("One", "/compact parts")).problems).toEqual(["Could not read a valid compaction plan. The session was not changed."]);
 }, 60_000);
 
 test("/extensions, /load, /unload, /sessions, /mcp, /plan, /status and /steer answer without a question to the AI", async () => {

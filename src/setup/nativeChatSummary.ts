@@ -52,7 +52,9 @@ function renderChatUsage(totals: ChatUsageTotals): string {
 
 function renderContext(reading: ChatContextReading | null): string | null {
   if (reading === null || reading.promptTokens === null || reading.windowTokens === null || reading.windowTokens <= 0) return null;
-  return `context ${Math.round(reading.promptTokens / reading.windowTokens * 100)}% of ${tokens(reading.windowTokens)} (estimated)`;
+  const full = Math.round(reading.promptTokens / reading.windowTokens * 100);
+  // AMC shortens by itself at 80 percent at the latest, so the hint comes earlier.
+  return `context ${full}% of ${tokens(reading.windowTokens)} (estimated)${full >= 60 ? " · /compact makes it shorter" : ""}`;
 }
 
 /** The dim line under each reply: recorded or not, the turn's ending, session usage so far, and context fill. */

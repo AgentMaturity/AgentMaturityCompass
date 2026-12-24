@@ -97,7 +97,8 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/status` | Shows the chat, its settings, the workspace's limits (write scope, policy, shell sandbox), full usage and diagnostics, and the full resume command. |
 | `/inspect` | Shows the current chat's transcript (what the model saw), usage and diagnostics. It is not a verification verdict. |
 | `/verify` | Runs the native evidence verifier for the selected chat. |
-| `/compact` | Lists current context origins, then asks for a reviewed range, your UTF-8 summary file and a reason. Records compaction while retaining raw evidence. |
+| `/context` | Shows what fills this chat: instructions, your messages, answers, steps and pictures in percent, and the three largest results. |
+| `/compact` | Makes a long chat short. The AI of the chat writes a short form, you read it, and after your y the next question goes on from it in a new chat. `/compact keep the numbers` says what has to stay, `/compact @short.md` takes a short form that you wrote, `/compact parts` shortens single parts by their ids. |
 | `/extensions`, `/load`, `/unload` | List the add-ons of this chat, add an already signed one by its file, or take one out. This changes future answers; existing history remains. |
 | `/exit`, `/quit` | Leaves the chat; a successfully released, unsealed chat can be resumed later. |
 | Esc | Stops the AI while it works. |
@@ -106,6 +107,8 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 A message can have several lines. Ctrl+J, Alt+Enter, or `\` and then Enter start a new line; Shift+Enter does too in a terminal that sends it. A pasted text is one message. When it has more than ten lines or more than 1,000 letters, the box shows a short form such as `[pasted text 1, 48 lines]`, and AMC sends the whole text. A pasted text is never a command, an `@path` in it attaches no file, and control signs are left out. The up arrow brings back your earlier questions to this agent in this folder, also those of earlier chats, and Ctrl+R searches them. AMC reads them from the signed record. When a folder has several accounts, only an owner gets the questions of other chats. A message that you did not send is not kept. With `TERM=dumb` the box takes single lines.
 
 When a folder has several accounts, only an owner sees the words of other chats. An earlier chat of another AI company needs the saved key of that company; its address is the usual one, not the `--base-url` of the chat you are in. When the program of a chat ended in the middle of an answer, `/resume` names the command that repairs it.
+
+`/compact` asks the AI of the chat one question, in a copy of the chat, and AMC writes the answer to a private file in `.amc/handoff/`. AMC shows the short form first. y goes on from it, n changes nothing, and with e you change the file in an editor and AMC reads it again. The chat until now stays as it is, and `/resume` finds it. The new chat names it and signs the fingerprint of the short form. The question for the short form is recorded as a chat of its own, which the list of `/resume` leaves out. When AMC cannot copy the chat, write the short form yourself and use `/compact @short.md`; that also works after a long result and with every AI. From 60 percent of what the AI can read at once, the line under an answer names `/compact`.
 
 In the menu of `amc`, **Go on with your last chat** starts `amc agent-loop chat --continue`. It stands there when this folder has a chat that can go on.
 
@@ -198,7 +201,7 @@ Verification checks the recorded evidence and its trust anchor. It does not judg
 
 ## Compact context without erasing evidence
 
-Between turns, use `/compact` in chat. Review the listed origin event IDs, choose a contiguous range, write the replacement summary to a local UTF-8 file, and provide its path and your reason when prompted. This manual path does not send the conversation to any summarizer. The next native turn reads the compacted surface; original signed rows remain available for reconstruction and verification.
+Between turns, use `/compact parts` in chat. Review the listed origin event IDs, choose a contiguous range, write the replacement summary to a local UTF-8 file, and provide its path and your reason when prompted. This manual path does not send the conversation to any summarizer. The next native turn reads the compacted surface; original signed rows remain available for reconstruction and verification.
 
 Outside chat, `amc session compact SESSION_ID --list --json` returns stable origin IDs and `headEventHash`. Apply a reviewed change with `session compact` using `--origins` for the ordered comma-separated IDs, `--summary-file` for your file, `--reason` for the rationale, and `--expect-head` for that exact listed hash. The command must acquire and release an eligible existing writer. A changed head, live owner, closed or interrupted session, reordered/foreign origins or a growing summary refuses the edit.
 

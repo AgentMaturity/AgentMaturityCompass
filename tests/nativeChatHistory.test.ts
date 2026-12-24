@@ -6,8 +6,10 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { LoopInbox } from "../src/agent/inbox.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
+import { handoffDraftPrompt } from "../src/session/handoffDraft.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { earlierQuestions, searchQuestions } from "../src/setup/nativeChatHistory.js";
+import { listChats } from "../src/setup/nativeInteractiveNavigation.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { initWorkspace } from "../src/workspace.js";
 
@@ -42,6 +44,13 @@ function chat(questions: readonly string[], agentId = "default"): string {
 test("the newest question stands first, each one once, without what AMC adds and without other agents", () => {
   chat(["one", "two\nlines"]); chat(["of another agent"], "other"); chat(["three", "one", "look at @a.txt\n\nAttached file a.txt:\n```\nx\n```"]);
   expect(earlierQuestions(root, "default", null)).toEqual(["look at @a.txt", "one", "three", "two\nlines"]);
+}, 60_000);
+
+test("the question for a short form is AMC's own, so it stands neither among the questions nor among the chats", () => {
+  chat(["one"]); const short = chat([handoffDraftPrompt("the numbers")]);
+  expect(earlierQuestions(root, "default", null)).toEqual(["one"]);
+  expect(listChats(root, "default").map(row => row.name)).toEqual(["one"]);
+  expect(listChats(root, "default").some(row => row.chat.sessionId === short)).toBe(false);
 }, 60_000);
 
 test("with several accounts only an owner gets the questions of other chats", () => {

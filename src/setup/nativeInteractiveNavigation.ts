@@ -32,7 +32,7 @@ export interface NativeChatRow {
 }
 
 /**
- * The chats of this agent with an answer in them, newest first. When this folder has several accounts, only an owner sees
+ * The chats of this agent with an answer in them, newest first, without those in which AMC asked for a short form. When this folder has several accounts, only an owner sees
  * the words of a chat (nativeChatHistory.ts). Reads only.
  */
 export function listChats(workspace: string, agentId: string): NativeChatRow[] {
@@ -44,10 +44,12 @@ export function listChats(workspace: string, agentId: string): NativeChatRow[] {
       const asked = parseRequestHeaderMeta(row.meta_json);
       if (asked !== null) ais.set(row.session_id, { provider: asked.providerId, model: asked.model });
     }
-    if (named && !names.has(row.session_id)) { const words = sentWords(workspace, row); if (words) names.set(row.session_id, firstWordsOf(words)); }
+    if (names.has(row.session_id)) continue;
+    const words = sentWords(workspace, row);
+    if (words !== null) names.set(row.session_id, words === "" ? "" : firstWordsOf(words));
   }
-  return listNativeInteractiveSessions(workspace, agentId, history).filter(chat => mine.has(chat.sessionId) && chat.turns > 0)
-    .map(chat => ({ chat, name: names.get(chat.sessionId) ?? null, ai: ais.get(chat.sessionId) ?? null }));
+  return listNativeInteractiveSessions(workspace, agentId, history).filter(chat => mine.has(chat.sessionId) && chat.turns > 0 && names.get(chat.sessionId) !== "")
+    .map(chat => ({ chat, name: named ? names.get(chat.sessionId) ?? null : null, ai: ais.get(chat.sessionId) ?? null }));
 }
 
 /** The first words of the chat that `amc chat --continue` takes, empty when AMC cannot show them, null when there is no such chat. */

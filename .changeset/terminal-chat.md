@@ -17,3 +17,5 @@ The terminal chat shows each step of the AI while it happens: the file it reads,
 `/model` shows a list of the AIs you can use, also those of other companies, and the chat goes on with the one you choose. Before another company gets the chat, AMC asks you once. `/effort` says how hard the AI thinks, and `/mode` how often AMC asks you: as usual, plan first, or before everything. When a copy of a chat is refused before anything was sent, the chat before it goes on.
 
 freeze-exception: SH-UI - `amc agent-loop run --fork-words` Copy only the words of a chat, so that another AI can go on.
+
+`/context` shows what fills a chat, and `/compact` makes a long chat short: the AI writes a short form, you read it, and after your yes the next question goes on from it in a new chat. `/compact keep the numbers` says what has to stay, `/compact @short.md` takes a short form that you wrote, and `/compact parts` is the way with single ids. From 60 percent on, the line under an answer names `/compact`.

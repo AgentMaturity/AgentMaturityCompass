@@ -1,6 +1,7 @@
 import type { NativeExtensionManager } from "../../extensions/nativeExtensionRuntime.js";
 import { toErrorMessage } from "../../utils/errors.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import type { ChatContextReading } from "../nativeChatDisplay.js";
 import type { NativeChatRow } from "../nativeInteractiveNavigation.js";
 import type { ChatCommand } from "./command.js";
 
@@ -36,5 +37,9 @@ export interface ChatOwn {
   readonly asking: { readonly mode: string | null; readonly refusal: string | null };
   /** Another AI, another level of thinking or another way of asking, from the next question on. A recorded chat goes on in a copy. `agree` is asked when nothing else is in the way. Throws when AMC refuses it. */
   readonly goOnWith: (next: ChatAiChange, agree?: () => Promise<boolean>) => Promise<boolean>;
+  /** How much the AI read with the last question, when the program that answered said it. */
+  readonly fill: () => ChatContextReading | null;
+  /** From the next question on a new chat, which begins with the short form in this file. */
+  readonly goOnFrom: (note: string) => void;
   readonly leave: () => void;
 }
