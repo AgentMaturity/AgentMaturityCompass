@@ -7,7 +7,7 @@ import { InvalidArgumentError } from "commander";
 
 export const LONGEST_COMMAND_MINUTES = 10;
 /** What the AI sees of each of the two outputs of a command, in KB. */
-export const OUTPUT_KB = ["16", "32", "64"] as const;
+const OUTPUT_KB = ["16", "32", "64"] as const;
 
 export interface CommandLimits { readonly minutes: number; readonly outputKb: number }
 /** As typed at a terminal. */
