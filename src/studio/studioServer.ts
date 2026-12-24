@@ -277,6 +277,7 @@ import { orgCommitmentPath } from "../org/orgCommitments.js";
 import { prepareOrgConfigUpdateLog } from "../org/orgPublication.js";
 import { listOrgRuns, loadOrgRun, orgRunRoleDefinitions, orgRunSummaryForUi, parseOrgRoleList, runOrg } from "../org/orgRun.js";
 import { scheduleRecordCheck, watchRecords } from "./recordChecks.js";
+import { watchCopyPlan } from "../ops/backup/copyPlan.js";
 import { followHouse, writesHouseRule } from "../org/houseEvents.js";
 import { OrgSseHub } from "../org/orgSse.js";
 import {
@@ -8519,6 +8520,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       drainIntegrationQueue();
       schedulerTimer = setInterval(scheduledWork, 60_000);
       server.once("close", scheduleRecordCheck(options.workspace));
+      server.once("close", watchCopyPlan(options.workspace, () => !shuttingDown && !requiresReadOnlyMode(options.workspace)));
       server.once("close", watchRecords(options.workspace, orgSse));
     }
     started = true;
