@@ -188,7 +188,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       const before = lastKey;
       lastKey = Date.now();
       if (searching !== null) { if (key.name === "escape") searching.abort(); return; }
-      if (writing() === null) { paste = null; base(text, key); return; }
+      if (writing() === null) { paste = null; if (key.name === "escape") stop(); base(text, key); return; }
       if (paste !== null) {
         // The end of a paste can get lost. Then Ctrl+C is the person's key again, not a pasted sign.
         if (key.name === "paste-end" || (key.ctrl === true && key.name === "c" && lastKey - before > 1000)) { const all = paste; paste = null; insertPasted(all); }

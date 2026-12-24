@@ -364,3 +364,18 @@ test.skipIf(process.platform === "win32")("while the AI works, Enter tells it so
     expect(causes).toContain("user");
   } finally { server.closeAllConnections(); server.close(); }
 }, 220_000);
+
+test.skipIf(process.platform === "win32")("Esc at a question for a yes allows nothing and stops the AI", async () => {
+  const root = workspace();
+  const result = await terminal(root, [...route(root), "--approval-mode", "default"], [
+    { waitFor: "you> ", send: "repeat this\r" },
+    { waitFor: "cancel this turn \\(no default\\): ", send: "\u001b" },
+    { waitFor: "Stopped\\. What was done until here is recorded" },
+    { waitFor: "you> ", send: "/exit\r" }
+  ], { term: "xterm-256color", person: true });
+  expect(result.code, result.output).toBe(0);
+  expect(result.output).toMatch(/✗ echo · denied/);
+  const rows = loadSessionEventHistory({ workspace: root }).events;
+  expect(rows.some(row => row.event_type === "turn/end" && row.meta_json.includes('"cancelled"'))).toBe(true);
+  expect(rows.some(row => row.meta_json.includes('"APPROVED"'))).toBe(false);
+}, 110_000);
