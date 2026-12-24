@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { ownSentence } from "./utils/terminalMarkdown.js";
 import { amcVersion } from "./version.js";
 
 interface News { readonly version: string; readonly changes: readonly { readonly title: string; readonly text: string }[]; readonly before: readonly string[] }
@@ -15,7 +16,7 @@ export function registerComputerCommands(program: Command): void {
         const found = await newerVersion(process.cwd());
         if (json) return console.log(JSON.stringify(found, null, 2));
         if (!found.newer) return console.log(`You have AMC ${found.here}. There is no newer one.`);
-        console.log(`AMC ${found.newest} is out. You have ${found.here}.\nMake a copy of your workspace first: amc backup create --help\n${found.get.says}${found.get.run ? `\n\n  ${found.get.run}\n` : ""}`);
+        console.log(`AMC ${found.newest} is out. You have ${found.here}.\nMake a copy of your workspace first: amc backup create --help\n${ownSentence(found.get.says)}${found.get.run ? `\n\n  ${found.get.run}\n` : ""}`);
       } catch (error) {
         console.error(toErrorMessage(error));
         process.exitCode = 1;
@@ -28,8 +29,8 @@ export function registerComputerCommands(program: Command): void {
       const { NEWS } = await import(new URL("./console/assets/look/news.js", import.meta.url).href) as { NEWS: readonly News[] };
       for (const { version, changes, before } of NEWS) {
         console.log(`AMC ${version}${version === amcVersion ? " (you have this one)" : ""}\n`);
-        for (const { title, text } of changes) console.log(`- ${title}. ${text}`);
-        if (before.length > 0) console.log(`\nWhen you come from an earlier version:\n${before.map((text) => `- ${text}`).join("\n")}`);
+        for (const { title, text } of changes) console.log(ownSentence(`- ${title}. ${text}`));
+        if (before.length > 0) console.log(`\nWhen you come from an earlier version:\n${before.map((text) => ownSentence(`- ${text}`)).join("\n")}`);
       }
     });
 
@@ -37,7 +38,7 @@ export function registerComputerCommands(program: Command): void {
     .action(async () => {
       const { inMegabytes, leaving } = await import("./computer/leaving.js"), { steps, folders } = leaving(process.cwd());
       console.log("AMC removes nothing by itself. These are the steps:\n");
-      steps.forEach(({ title, text, run }, at) => console.log(`${at + 1}. ${title}. ${text}${run ? `\n     ${run}` : ""}`));
+      steps.forEach(({ title, text, run }, at) => console.log(`${ownSentence(`${at + 1}. ${title}. ${text}`)}${run ? `\n     ${run}` : ""}`));
       console.log(folders.length === 0 ? "\nThere is no workspace in this folder." : `\nYour folders:\n${folders.map((one) => `- ${one.what}, ${inMegabytes(one)}\n     ${escapeTerminalControls(one.path)}`).join("\n")}`);
     });
 }
