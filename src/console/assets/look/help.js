@@ -1,0 +1,31 @@
+// Help, for everybody and on every page: how AMC works, its words, what is new, and the way to somebody who helps.
+import { apiGet } from "../api.js";
+import { show } from "./boxes.js";
+import { html } from "./html.js";
+import { btn, line } from "./kit.js";
+import { openNews } from "./news.js";
+
+/** Who has an account here. The page Settings has a part for this computer only then. */
+const account = (me) => Boolean(me) && !me.thisComputer && me.userId !== "local-demo";
+
+function openHelp(me) {
+  show(html`${line("book", "How AMC works", { to: "./home?guide=1", text: "In three steps" })}
+    ${line("list", "Words in AMC", { act: "help-words", text: "What evidence, lease and the others mean" })}
+    ${line("file", "What is new", { act: "help-news", text: "What each version brought" })}
+    ${account(me) && line("computer", "Something is wrong", { to: "./settings#computer", text: "Check this AMC, repair it, make a report" })}
+    ${line("open", "Ask or report a fault", { to: "https://github.com/AgentMaturity/AgentMaturityCompass/issues", text: "Opens a public page on GitHub" })}`,
+  { label: "Help", look: "menu" });
+}
+
+async function openWords() {
+  const { GLOSSARY } = await import("../welcomeGuide.js");
+  show(html`<h2 tabindex="-1">Words in AMC</h2><ul>${GLOSSARY.map(([name, text]) => html`<li><strong>${name}.</strong> ${text}</li>`)}</ul>
+    <div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`, { label: "Words in AMC", look: "news" });
+}
+
+export const helpActs = {
+  "amc-help": (_, __, api) => openHelp(api.me),
+  "help-words": openWords,
+  // Without an answer the box still says what is new. It only does not know which version runs here.
+  "help-news": async () => openNews(await apiGet("/api/v1/health").then(({ version }) => version, () => undefined))
+};
