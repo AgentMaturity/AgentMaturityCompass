@@ -27,7 +27,7 @@ import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type N
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
 import type { ChatAiChange } from "./chat-commands/own.js";
 import { chatCopyFor, nothingWasSent, recordGone, type ChatCopy } from "./nativeChatCopies.js";
-import { readLine, unknownCommand } from "./chat-commands/find.js";
+import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { hasAnswer } from "./chat-commands/copy.js";
 import { companyName } from "./chat-commands/model.js";
@@ -261,11 +261,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (!stopping) wrapLine(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`, process.stdout.columns ?? null).forEach(io.log);
   };
 
-  const programFor = (args: readonly string[], display: ChatProgramDisplay): { readonly key: readonly string[]; readonly start: (early?: boolean) => ChildProcess } => {
-    const needs = display.stream === true && mcpNow()?.needs ? JSON.stringify(mcpNow()!.needs) : null;
-    const { command, start } = chatProgram(args, display, { workspace: cwd, entry, agentId: selectedAgentId, passphrase: vaultPassphrase, needs });
-    return { key: [...command, ...(needs === null ? [] : [needs])], start };
-  };
+  const programFor = (args: readonly string[], display: ChatProgramDisplay) => chatProgram(args, display, { workspace: cwd, entry, agentId: selectedAgentId, passphrase: vaultPassphrase,
+    needs: display.stream === true && mcpNow()?.needs ? JSON.stringify(mcpNow()!.needs) : null });
   const nextRun = createNextRun();
   // `display.stdin` is written to the child's stdin and closed (the turn prompt: `run -` reads it, so the entered text
   // is never an argv word and a bare "-" is a prompt, not a flag); without it the child's stdin is closed from the start.
@@ -701,10 +698,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (usageNotice !== null) io.error(`The next model request may be refused: ${usageNotice}`);
     };
     const typedCommands = chatOwnCommands({ workspace: cwd, agentId: guide.agentId }, { say, log: io.log, error: io.error }, stop => { cancelActiveCommand = stop; });
-    const refuse = (error: unknown): void => {
-      const refused = escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.");
-      io.error(refused.includes(": amc ") ? refused : ownSentence(refused)); // a command stays in one piece, so that it can be copied
-    };
+    const refuse = (error: unknown): void => io.error(refusedWords(error));
     /** One line of the person: a command, or words for the AI. */
     const hear = async (line: string, sent: Sent): Promise<void> => {
       if (line.trim() === "") return;
