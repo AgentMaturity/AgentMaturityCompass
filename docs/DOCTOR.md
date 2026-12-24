@@ -73,7 +73,9 @@ is not a governed-turn receipt, complete platform acceptance or release gate.
    - `control-review-overdue` (WARN): controls whose `reviewBy` date has passed, the first five by name with their dates. Review each one, then change or remove its `reviewBy` and sign or trust the file again (`amc fix-signatures`, `amc tools sign`, `amc native-extension hooks trust --sha256 <value>`).
    - `control-reasons` (INFO): how many controls record no reason (`why`). It has no fix hint, because no control AMC ships records a reason. The notes themselves change no allow or deny decision.
 
-Doctor prints PASS/FAIL/WARN plus direct fix hints.
+Doctor prints what needs a look first: one plain sentence for each problem, and the command that helps. The PASS/FAIL/WARN rows with their direct fix hints follow.
+
+In the browser, open **Settings**, choose **This computer** and press **Check this AMC**. The same sentences stand under the result, each with its command to copy. Choose Pro to see every row.
 
 ## Diagnostic output boundaries
 

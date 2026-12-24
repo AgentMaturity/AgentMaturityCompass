@@ -1,5 +1,6 @@
 import { success, warning } from "../cliFormat.js";
 import type { DoctorReport } from "./doctorRules.js";
+import { doctorNeeds } from "./doctorWords.js";
 
 export function renderDoctorText(report: DoctorReport): string {
   const lines: string[] = [];
@@ -9,6 +10,7 @@ export function renderDoctorText(report: DoctorReport): string {
   const infoCount = report.checks.filter(c => c.status === "INFO").length;
   lines.push(failCount ? warning("Some checks failed. See the fixes below.") :
     warnCount ? warning("Review the warnings before you start.") : success("AMC is ready for the checks listed here."));
+  for (const need of doctorNeeds(report.checks)) lines.push(`- ${need.says}${need.run ? `\n    ${need.run}` : ""}`);
   const label = report.mode === "INSTALL" && report.ok
     ? "INSTALL READY"
     : report.ok
