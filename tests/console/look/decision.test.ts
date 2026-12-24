@@ -135,3 +135,28 @@ test("a closed answer retains only the paper for the matching request", () => {
     { status: "PENDING" }, { call: { withheld: ["secret"] } }])
     expect(reviewedRecord(record, { ...closed, ...patch }).call).not.toEqual(call);
 });
+
+test("a command says in words what it does, with the AI's purpose and its time limit, and every word is text", () => {
+  const plain = ["Runs the tests of this project.", "package.json says: <img src=x onerror=alert(1)>", "Careful: It deletes something.", "It cannot reach the internet."];
+  const paper = { kind: "command", line: "npm test", folder: ".", said: "Run <b>all</b> tests", stopsAfterMs: 120000 };
+  const shown = (more: object) => String(decisionView({ ...state, record: { ...record, request: { ...record.request, toolName: "bash" }, call: { ...call, plain, paper, ...more } } }));
+  const page = shown({});
+  expect(page).toContain("<strong>In this folder</strong></header>");
+  expect(page).toContain("<li>Runs the tests of this project.</li>");
+  expect(page).toContain("<li>package.json says: &lt;img src=x onerror=alert(1)&gt;</li>");
+  expect(page).toContain("<li><strong>Careful: It deletes something.</strong></li>");
+  expect(page).toContain("The AI wrote: Run &lt;b&gt;all&lt;/b&gt; tests");
+  expect(page).toContain("AMC stops it after 2 minutes.");
+  expect(shown({ paper: { ...paper, stopsAfterMs: 1000 } })).toContain("AMC stops it after 1 second.");
+  expect(shown({ paper: { ...paper, stopsAfterMs: 90500 } })).toContain("AMC stops it after 91 seconds.");
+  // A call without these sentences looks as before, and a call that AMC withholds shows none.
+  expect(shown({ plain: undefined })).not.toContain("d-plain");
+  expect(shown({ withheld: ["secret"] })).not.toContain("d-plain");
+});
+
+test("a web page has its whole address on the paper", () => {
+  const address = "https://example.test/search?q=" + "words%20".repeat(30);
+  const page = String(decisionView({ ...state, record: { ...record, call: { ...call, paper: { kind: "web", method: "GET", address, text: "", reads: "AMC reads this page." } } } }));
+  expect(page).toContain(`<span>Web page</span>\n    <strong>${address}</strong></header>`);
+  expect(page).toContain("<p>AMC reads this page.</p>");
+});

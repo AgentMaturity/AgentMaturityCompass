@@ -119,19 +119,31 @@ export function callFacts(s) {
     required: record.quorum?.required, received: record.quorum?.received, created: r.createdTs, end: r.expiresTs };
 }
 
+const span = ms => ms < 1000 ? "less than a second" : ms % 60000 || ms < 120000 ? count(Math.ceil(ms / 1000), "second") : count(ms / 60000, "minute");
+const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+
+/** What the call does, in AMC's own sentences. A line of package.json in it is text of the project and stays text. */
+function inWords(call) {
+  if (!Array.isArray(call?.plain) || !call.plain.length || !call.plain.every(hasText)) return "";
+  return html`<ul class="d-plain">${call.plain.map(words => html`<li>${words.startsWith("Careful: ") ? html`<strong>${words}</strong>` : words}</li>`)}</ul>`;
+}
+
 function paper(p, i, all) {
   if (!p || !["message", "file", "change", "command", "web"].includes(p.kind)) return "";
   const head = {
     message: ["Message", p.to, p.subject], file: ["New file", p.path], change: ["Change to", p.path],
-    command: ["Command", p.folder], web: [p.method, p.address]
+    command: ["Command", p.folder === "." ? "In this folder" : p.folder], web: [p.reads ? "Web page" : p.method, p.address]
   }[p.kind];
   if (!head.every(hasText)) return "";
   if (p.kind === "change" ? ![p.removed, p.added].every(lines => Array.isArray(lines) && lines.every(visible))
-    : !hasText(p.line ?? p.text)) return "";
-  return html`<article class="paper"><header class="d-to d-text"><span>${head[0]} ${i + 1} of ${all.length}</span>
+    : p.kind === "web" ? !visible(p.text) : !hasText(p.line ?? p.text)) return "";
+  if (p.said !== undefined && !hasText(p.said) || p.reads !== undefined && !hasText(p.reads)) return "";
+  return html`<article class="paper"><header class="d-to d-text"><span>${head[0]}${all.length > 1 && ` ${i + 1} of ${all.length}`}</span>
     <strong>${head[1]}</strong>${head[2]}</header>
     ${p.kind === "change" ? html`<pre><del>${p.removed.join("\n")}</del></pre><pre><ins>${p.added.join("\n")}</ins></pre>`
-      : html`<div class="d-text">${p.line ?? p.text}</div>`}</article>`;
+      : (p.line ?? p.text) && html`<div class="d-text">${p.line ?? p.text}</div>`}
+    ${p.said && html`<p>The AI wrote: ${p.said}</p>`}${p.reads && html`<p>${p.reads}</p>`}
+    ${Number.isInteger(p.stopsAfterMs) && html`<p>AMC stops it after ${span(p.stopsAfterMs)}.</p>`}</article>`;
 }
 
 export function callPaper(s, facts, fold = false) {
@@ -154,6 +166,7 @@ export function callPaper(s, facts, fold = false) {
       ${facts.missing && html`<p>${facts.missing}</p>`}
     </article>`;
   return html`<div class="approval-call d-letters">
+    ${shown && inWords(call)}
     ${papers.length > 1 && html`<p>Read all ${papers.length} parts before you answer.</p>`}
     ${readablePapers}
     ${s.result?.step === "yes" && s.result.happened === "waiting" && s.record.status === "PENDING" && html`<p>Another reviewer needs to decide.</p>`}

@@ -15,6 +15,17 @@ Open **Approvals** and choose **For you**. Open a request and read the exact act
 
 In a terminal, start with `amc approvals list --agent <agentId> --status pending`. Follow the [CLI steps](#cli) to inspect the request and sign in as the reviewer.
 
+### What a question tells you
+
+A question about a command says first what the command does, in plain words, for example "Runs the tests of this project." The words are AMC's own. AMC makes them from the signed call each time. They stand in Chat, in Approvals and in the terminal chat.
+
+- For `npm test` and `npm run build`, the line of `package.json` follows, as text. When the command changes the folder first, AMC says that it did not look the line up.
+- A line that begins with "Careful:" names a word that deletes, overwrites, sends or skips a check, such as `-r`, `--force`, `--hard` or `--no-verify`.
+- The last line says what the command can reach: the internet, or only the sites that an owner allowed, and which files it can change. It comes from the signed rules that AMC reads when the command starts.
+- "The AI wrote:" marks what the AI says about its own command. AMC does not check it.
+
+AMC never says that a command is safe. When it has no words for a program, or cannot read the whole command, it says so. For a web page, the question shows the whole address, because an address can carry words out of the folder.
+
 ### Say no, and what the AI should do instead
 
 In **Chat**, **No, because …** stands beside **Yes, once** and **No**. Write one sentence, for example "Use pnpm here, not npm", and press Enter. In **Approvals**, choose **No** and write into the same field. In the terminal chat, type `n` and Enter; the next line asks for your words, and Enter alone adds none.

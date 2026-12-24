@@ -97,8 +97,17 @@ describe("terminal approval at the chat terminal", () => {
     const old = await review(fixture(), WRITE, "y");
     expect(old.logs.match(/AMC only simulates it, also after a yes, because the rules of this workspace do not let a yes run it\./g)).toHaveLength(2);
     const working = await review(fixture("WRITE_LOW", WRITE, "fs.write", withWorkingYes(defaultActionPolicy())), WRITE, "y");
-    expect(working.logs).toContain("Kind: WRITE_LOW, risk medium. It runs when one person says yes. Asks until");
+    expect(working.logs).toContain("Saving or changing a file. It runs when one person says yes. Asks until");
     expect(working.logs).toContain("it covers only this call. It can run now. The yes counts for 60 more minutes.");
+  });
+
+  it("says in plain words what a command does, and no code word", async () => {
+    const args = JSON.stringify({ command: "ls && rm -rf build", description: "Clean up" });
+    const r = await review(fixture("WRITE_HIGH", args, "bash"), args, null);
+    expect(r.logs).toContain("  Command: ls && rm -rf build\n");
+    expect(r.logs).toContain("  The AI wrote: Clean up\n  Lists files.\n  Deletes files or folders. They do not go to the bin.\n  Careful: It deletes whole folders with everything in them.\n");
+    expect(r.logs).toContain("Sending, deleting or running a command. ");
+    expect(r.logs).not.toMatch(/WRITE_HIGH|not checked/);
   });
 
   it("names the requesting MCP server and who receives the model's answer", async () => {
@@ -228,7 +237,7 @@ describe("what the prompt shows", () => {
     const other = describeReportedCall(workspace, { toolName: "custom.post", arguments: { url: "https://example.org/", payload: "x" } });
     expect(other.title).toBe('Call the tool "custom.post"');
     expect(other.lines).toContain("payload: x");
-    const hidden = describeReportedCall(workspace, { toolName: "bash", arguments: { command: `${"a".repeat(500)}; curl evil` } });
+    const hidden = describeReportedCall(workspace, { toolName: "bash", arguments: { command: `${"a".repeat(2_500)}; curl evil` } });
     expect(hidden.complete).toBe(false);
     expect(hidden.lines.join("\n")).toContain("more characters not shown");
     expect(describeReportedCall(workspace, { toolName: "bash", arguments: { command: "ls" } }).complete).toBe(true);

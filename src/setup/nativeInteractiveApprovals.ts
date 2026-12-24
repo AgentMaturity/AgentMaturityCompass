@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { approvalRequestBindingDigest, listApprovalDecisions } from "../approvals/approvalChainStore.js";
 import { getApprovalInboxItem, type ApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { approvalOutcome, approvalOutcomeFields } from "../approvals/approvalOutcome.js";
+import { plainWords } from "../approvals/plain/commandWords.js";
+import { WHAT } from "../governor/workingRules.js";
 import { approvalRuleForAction, loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
@@ -72,9 +74,9 @@ function describeAsk(workspace: string, item: ApprovalInboxItem, call: ReportedC
       : what === null ? `The agent wants to use the tool "${request.toolName}".` : `The agent wants to: ${what.title}`,
     ...(what === null
       ? [call === null ? "  AMC cannot show this call here: the run did not send its arguments." : "  AMC cannot show this call here: the arguments sent do not match the signed request."]
-      : [...what.lines.map(line => `  ${line}`), ...(what.complete ? [] : ["  Part of this call is not shown here, so it cannot be allowed from this terminal alone."])]),
+      : [...what.lines.map(line => `  ${line}`), ...(call === null ? [] : plainWords(workspace, call).map(line => `  ${line}`)), ...(what.complete ? [] : ["  Part of this call is not shown here, so it cannot be allowed from this terminal alone."])]),
     `Needs ${needs} from ${request.rolesAllowed.map(role => ROLE_WORDS[role] ?? role.toLowerCase()).join(" or ")}${request.requireDistinctUsers ? ", each a different person who did not start this chat" : ""}. ` +
-      `Kind: ${request.actionClass}, risk ${request.riskTier}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`
+      `${WHAT[request.actionClass]}. ${approvalOutcome(workspace, item)?.sentence ?? ""} Asks until ${new Date(request.expiresTs).toLocaleTimeString()}. Request ${request.approvalRequestId}.`
   ];
 }
 function loadPending(workspace: string, event: Raised): ApprovalInboxItem {

@@ -19,7 +19,7 @@ test("one or several exact messages, with no hidden recipients or competing bodi
 test("only exact commands, web requests and reviewed file changes get paper", () => {
   expect(show({ command: "pwd", workdir: "work" }, "bash")).toEqual({ kind: "command", line: "pwd", folder: "work" });
   expect(show({ command: "pwd", flag: 1 }, "bash")).toBeUndefined();
-  expect(show({ url: "https://example.test/" }, "web_fetch")).toEqual({ kind: "web", method: "GET", address: "https://example.test/", text: "" });
+  expect(show({ url: "https://example.test/" }, "web_fetch")).toEqual({ kind: "web", method: "GET", address: "https://example.test/", text: "", reads: "AMC reads this page. Nothing but the address is sent." });
   const args = JSON.stringify({ path: "a", content: "b" });
   expect(callPaper("fs.write", args, { complete: true, lines: ["New file: a"] })).toEqual({ kind: "file", path: "a", text: "b" });
   const lines = ["Change to: a", "--- a/a", "+++ b/a", "@@ -1 +1 @@", "-a", "+b"];
@@ -36,4 +36,21 @@ test("a paper leaves out nothing that the lines beside it say", () => {
   expect(callPaper("bash", JSON.stringify({ command: "x $(y)" }), warned)).toBeUndefined();
   const spaces = { complete: true, lines: ["Change to: a", "--- a/a", "+++ b/a", "@@ -1 +1 @@", "-    a", "+    a"] };
   expect(callPaper("fs.write", JSON.stringify({ path: "a", content: "    a" }), spaces), "a tab that became spaces looks unchanged").toBeUndefined();
+});
+
+test("a command keeps its paper with a purpose, a time limit, many letters and a line break", () => {
+  const long = "echo " + "a".repeat(900);
+  expect(show({ command: "npm test", description: "Run the tests", timeoutMs: 120000 }, "bash"))
+    .toEqual({ kind: "command", line: "npm test", folder: ".", said: "Run the tests", stopsAfterMs: 120000 });
+  expect(show({ command: long }, "bash")).toMatchObject({ line: long });
+  expect(show({ command: "npm test\nnpm run lint" }, "bash")).toMatchObject({ line: "npm test\nnpm run lint" });
+  for (const change of [{ command: "a\u202eb" }, { description: "two\nlines" }, { description: "a\u200bb" }, { timeoutMs: "soon" }, { extra: 1 }])
+    expect(show({ command: "pwd", ...change }, "bash"), JSON.stringify(change)).toBeUndefined();
+});
+
+test("a web page shows its whole address, also when the call says how to read it", () => {
+  const url = "https://example.test/search?q=" + "words%20".repeat(20);
+  expect(show({ url, format: "text", maxBytes: 5000 }, "web_fetch"))
+    .toEqual({ kind: "web", method: "GET", address: url, text: "", reads: "AMC reads this page as text, 5000 bytes at most. Nothing but the address is sent." });
+  expect(show({ url, format: "secret" }, "web_fetch")).toBeUndefined();
 });

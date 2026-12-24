@@ -17,6 +17,7 @@ import { isApprovalInitiator } from "../approvals/approvalQuorum.js";
 import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArguments.js";
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
+import { plainWords } from "../approvals/plain/commandWords.js";
 import { chatYesRefusal, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, lstatSync } from "node:fs";
@@ -383,7 +384,7 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     if (kinds.length > 0) return { withheld: kinds, digest, approveHere: false };
     const preview = describeReportedCall(workspace, call);
     const paper = callPaper(call.toolName, call.rawArguments, preview);
-    const shown = shareable(workspace, preview, paper);
+    const shown = shareable(workspace, preview, paper, plainWords(workspace, call));
     // Everything the card would carry is scanned too (M1): a secret the arguments hid in a key or a derived line withholds.
     const derived = secretKinds(JSON.stringify(shown), "");
     if (derived.length > 0) return { withheld: derived, digest, approveHere: false };
@@ -395,7 +396,9 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
   }
 }
 
-type ShownCall = { readonly aiReview?: string; readonly paper?: ReturnType<typeof callPaper>; readonly title: string; readonly lines: readonly string[]; readonly complete: boolean; readonly folder: string;
+type ShownCall = { readonly aiReview?: string; readonly paper?: ReturnType<typeof callPaper>;
+  /** What the call does, in sentences for a person. They stand beside the call and never replace it. */
+  readonly plain?: readonly string[]; readonly title: string; readonly lines: readonly string[]; readonly complete: boolean; readonly folder: string;
   /** The digest of the exact arguments the signed request binds: what the approval covers, not this rendering. */
   readonly digest?: string;
   /** Whether a console card may offer Approve: only for a call shown whole and with nothing secret-shaped in it. */
@@ -407,13 +410,13 @@ type ShownCall = { readonly aiReview?: string; readonly paper?: ReturnType<typeo
  * The call as it may leave this machine's process for a browser: host paths (the workspace, the home folder) written
  * relative. Nothing is hidden: a call with anything secret-shaped in it is withheld whole instead (`secretKinds`).
  */
-function shareable(workspace: string, call: { title: string; lines: readonly string[]; complete: boolean }, paper?: ReturnType<typeof callPaper>): ShownCall {
+function shareable(workspace: string, call: { title: string; lines: readonly string[]; complete: boolean }, paper?: ReturnType<typeof callPaper>, plain: readonly string[] = []): ShownCall {
   let real = workspace;
   try { real = realpathSync(workspace); } catch { /* the given path is all there is */ }
   const hosts: Array<[string, string]> = [[real, "."], [workspace, "."], [homedir(), "~"]];
   const clean = (text: string): string => hosts.reduce((out, [host, shown]) => (host.length > 1 ? out.split(host).join(shown) : out), text);
   const safe = paper && clean(JSON.stringify(paper)) === JSON.stringify(paper);
-  return { ...(safe ? { paper } : {}), title: clean(call.title), lines: call.lines.map(clean), complete: call.complete, folder: "." };
+  return { ...(safe ? { paper } : {}), ...(plain.length > 0 ? { plain: plain.map(clean) } : {}), title: clean(call.title), lines: call.lines.map(clean), complete: call.complete, folder: "." };
 }
 
 type CommandSource = Pick<ToolHubService, "pendingCommand">;

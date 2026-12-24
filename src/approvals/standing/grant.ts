@@ -52,7 +52,7 @@ const WITH_WORD: Readonly<Record<string, ReadonlySet<string>>> = {
 };
 const PUBLISHES = new Set(["publish", "unpublish", "deprecate", "deploy", "release", "push", "upload", "clean", "prune", "rmi", "rm"]);
 
-function deletesOrSends(words: readonly string[]): boolean {
+export function deletesOrSends(words: readonly string[]): boolean {
   const [program = "", ...rest] = words.slice(words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))), name = basename(program).toLowerCase();
   // `npm run release:all` names what it does in the same way as `npm publish`.
   return ALWAYS.has(name) || rest.some((word) => WITH_WORD[name]?.has(word) || (name !== "git" && word.toLowerCase().split(/[^a-z]+/).some((part) => PUBLISHES.has(part))));
