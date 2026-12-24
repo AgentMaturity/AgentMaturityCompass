@@ -41,7 +41,7 @@ An action already running may finish. Close programs AMC only watches where they
 
 Press **Command+K** on Mac or **Ctrl+K** elsewhere to find a page. Type its name, move with **↑** or **↓** and press **Enter**. **Escape** closes Find. **Tab** and **Shift+Tab** move between controls.
 
-In Chat, **Enter** sends and **Shift+Enter** starts a line.
+In Chat, **Enter** sends and **Shift+Enter** starts a line. Under **Settings**, **Keyboard** you can let Enter send only a text of one line, or let it always start a new line. Then **Command+Enter** or **Ctrl+Enter** sends, and the line under the field says so. A word that you are still composing is never sent.
 
 **Command+/** or **Ctrl+/** shows all shortcuts. They are also under your picture, **Keyboard shortcuts**. A shortcut that belongs to another page is grey there and names the page.
 
