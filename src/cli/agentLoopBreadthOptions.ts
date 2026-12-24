@@ -53,6 +53,7 @@ export function withBreadthRunOptions(command: Command): Command {
     .option("--web-search-searxng <origin>", WEB_SEARCH_SEARXNG_HELP)
     .option("--goal-rounds <n>", "run the prompt as a goal for up to N rounds of in-process delegated children (requires --delegate and --tools workspace)")
     .option("--goal-hands-off <path>", "with --goal-rounds: a workspace file the rounds must leave unchanged; a change stops the run as failed (repeatable; detection only)", collectOption)
+    .option("--goal-hands-off-taken <path=fingerprint>", "with --goal-hands-off: you take this file as it is now, although it had this fingerprint at the start of an earlier goal; the record names both (repeatable)", collectOption)
     .option("--workflow-plan <file>", "run this reviewed workflow plan (JSON, inside the workspace) headless as in-process delegated children, with no model turn; requires --delegate and --tools workspace, takes no prompt")
     .option("--workflow-plan-sha256 <hex>", "pin the exact reviewed plan bytes: refuse when the file's sha256 differs (use it for every unattended --workflow-plan run)")
     .option("--workflow-run-id <id>", "with --workflow-plan and --session: resume that durable workflow run in the session a --keep-open run left unsealed; an id the session never created is refused");
@@ -62,7 +63,7 @@ export interface BreadthRun {
   /** Spread into `agentToolset`. */
   readonly toolset: Pick<AgentToolsetOptions, "askUser" | "webSearchProvider" | "skillRoots">;
   /** Spread into `runComposedTurn`. */
-  readonly turn: { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[]; readonly onRound: (round: number) => void }; readonly workflowPass?: WorkflowPassOptions };
+  readonly turn: { readonly goalRounds?: { readonly maxRounds: number; readonly signal: AbortSignal; readonly handsOff?: readonly string[]; readonly handsOffTaken?: Readonly<Record<string, string>>; readonly onRound: (round: number) => void }; readonly workflowPass?: WorkflowPassOptions };
   /** Goal rounds run no root turn, so the turn's Ctrl-C never arms; this stops the rounds instead. */
   armCancel(): void;
   dispose(): void;
@@ -95,6 +96,10 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
   const handsOff = opts.goalHandsOff ?? [];
   if (handsOff.length > 0 && maxRounds === undefined) return refuse("--goal-hands-off needs --goal-rounds: it names files a goal run must leave unchanged.");
   for (const path of handsOff) { const problem = handsOffPathProblem(process.cwd(), path); if (problem !== null) return refuse(escapeTerminalControls(problem)); }
+  const taken = (opts.goalHandsOffTaken ?? []).map(one => one.split("="));
+  if (taken.some(([path, earlier, ...more]) => more.length > 0 || !handsOff.includes(path!) || !/^(?:[0-9a-f]{64}|missing|not-a-regular-file)$/.test(earlier ?? ""))) {
+    return refuse("--goal-hands-off-taken takes a file that --goal-hands-off names, then = and its earlier fingerprint: 64 hex digits, missing or not-a-regular-file.");
+  }
   // HL-10: a goal run stops on evidence, so it needs a check plan: the --validate selection, else the signed afterEdits checks.
   if (maxRounds !== undefined && context.hasValidation !== true && opts.verifyOnStop !== false && goalCheckPlan({ workspace: process.cwd() }) === null) {
     return refuse("--goal-rounds needs a check to stop on: select checks with --validate, or sign tools.afterEdits.checks in .amc/tools.yaml. "
@@ -130,7 +135,7 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
     toolset: { ...(opts.interactiveAskUser ? { askUser: ipcAskUserAnswerer() } : {}), ...(webSearchProvider === undefined ? {} : { webSearchProvider }),
       skillRoots: workspaceSkillRoots(process.cwd(), opts.credentialsHome) },
     turn: workflowPass !== undefined ? { workflowPass: { ...workflowPass, signal: abort.signal } }
-      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, onRound: round => { io.error(chalk.dim(`Round ${round} of ${maxRounds}`)); }, ...(handsOff.length === 0 ? {} : { handsOff }) } },
+      : maxRounds === undefined ? {} : { goalRounds: { maxRounds, signal: abort.signal, onRound: round => { io.error(chalk.dim(`Round ${round} of ${maxRounds}`)); }, ...(handsOff.length === 0 ? {} : { handsOff }), ...(taken.length === 0 ? {} : { handsOffTaken: Object.fromEntries(taken) as Record<string, string> }) } },
     armCancel: () => {
       if (maxRounds === undefined && workflowPass === undefined) return;
       process.on("SIGINT", onSigint);

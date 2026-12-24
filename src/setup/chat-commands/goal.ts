@@ -3,7 +3,7 @@
  * starts `agent-loop run --goal-rounds`, so the rounds, the checks and the record are the ones of that command
  * (src/autonomy). Only a check that passed makes a goal reached. What the AI says about it never does.
  */
-import { handsOffPathProblem } from "../../autonomy/goalChecks.js";
+import { handsOffPathProblem, SAME_FAILURE_REASON, snapshotHandsOff } from "../../autonomy/goalChecks.js";
 import type { GoalRoundsResult } from "../../autonomy/goalRounds.js";
 import { evidenceWithOpenedMetadata } from "../../ledger/encryption/ledgerCipher.js";
 import { isContextSnapshot } from "../../prompt/assembly/interpolate.js";
@@ -21,7 +21,8 @@ const NO_COMMANDS = "A check is a command, and commands are not in the signed to
 interface LastGoal {
   readonly sessionId: string;
   readonly text: string;
-  readonly handsOff: readonly string[];
+  /** The files that had to stay as they are, each with its fingerprint at the start. */
+  readonly handsOff: Readonly<Record<string, string>>;
   readonly rounds: number;
   /** What AMC wrote after the last check, or null when none ran. */
   readonly decision: { readonly round: number; readonly decision: string; readonly reason: string | null } | null;
@@ -55,13 +56,16 @@ export function lastGoal(workspace: string, agentId: string): LastGoal | null {
   }
   const checks = own.filter(row => row.event_type === "audit").map(metaOf).filter(({ kind }) => kind === "native-goal-check");
   const kept = checks.find(({ phase }) => phase === "hands-off-snapshot")?.paths, last = checks.filter(({ phase }) => phase === "round-decision").at(-1);
-  return { sessionId, text, handsOff: Object.keys((kept ?? {}) as object),
+  return { sessionId, text, handsOff: (kept ?? {}) as Record<string, string>,
     rounds: own.filter(row => row.event_type === "agent_delegation_started").length,
     decision: last === undefined ? null : { round: Number(last.round), decision: String(last.decision), reason: typeof last.reason === "string" ? last.reason : null },
     startedAt: own[0]!.ts, endedAt: own.at(-1)!.ts };
 }
 
-const plain = (reason: string): string => reason.replace("(execution-denied)", "because a rule or a person did not allow it");
+const SAME_FAILURE = "the checks failed in the same way three times";
+/** The record keeps the words of the program. A person reads these. */
+const plain = (reason: string): string => reason.replace("(execution-denied)", "because a rule or a person did not allow it").replace(SAME_FAILURE_REASON, SAME_FAILURE)
+  .replace(/^hands-off path "(.*)" changed in round (\d+)$/, "$1 changed in round $2, and it had to stay as it was");
 const rounds = (count: number): string => count === 1 ? "1 round" : `${count} rounds`;
 
 function show({ say }: ChatCommandView, goal: LastGoal): void {
@@ -70,7 +74,7 @@ function show({ say }: ChatCommandView, goal: LastGoal): void {
   say(escapeTerminalControls(`Last goal: ${goal.text}`));
   say(escapeTerminalControls(`${rounds(goal.rounds)} in ${minutes < 1 ? "under a minute" : minutes === 1 ? "1 minute" : `${minutes} minutes`}. ${
     decision === "complete" ? "Reached: the checks passed." : decision === "continue" ? "Not reached: the checks did not pass."
-      : `Not reached: ${reason !== null ? plain(reason) : (decision === "cancelled" ? "you stopped it" : "no check ran to its end")}.`}`));
+      : `Not reached: ${reason !== null ? plain(reason) : (decision === "cancelled" ? "you stopped it" : decision === "failed" ? SAME_FAILURE : "no check ran to its end")}.`}`));
   say(`Its record: ${goal.sessionId}. /goal again starts it once more.`);
 }
 
@@ -79,14 +83,30 @@ const WHY: Partial<Record<GoalRoundsResult["stoppedBy"], string>> = {
   "max-rounds": "all rounds are used", blocked: "three rounds in a row gave the same answer", cancelled: "you stopped it"
 };
 
-async function work(chat: ChatCommandView, text: string, before: readonly string[] | null): Promise<void> {
+/** Files that are not as they were at the start of the last goal. Null: the person does not take one of them, so nothing starts. */
+async function taken({ workspace, question, say }: ChatCommandView, before: Readonly<Record<string, string>>): Promise<string[] | null> {
+  const now = snapshotHandsOff(workspace, Object.keys(before)), flags: string[] = [];
+  for (const [file, earlier] of Object.entries(before)) {
+    if (now.get(file) === earlier) continue;
+    const answer = await question(escapeTerminalControls(now.get(file) === "missing" ? `${file} was there at the start of the last goal, and now it is gone. Go on without it? (no) `
+      : `${file} is not the same any more as at the start of the last goal. Take it as it is now? (no) `));
+    if (!/^y(?:es)?$/i.test(answer?.trim() ?? "")) {
+      if (answer !== null) say(escapeTerminalControls(`Nothing was started. Bring the old ${file} back, for example with Git, and type /goal again.`));
+      return null;
+    }
+    flags.push("--goal-hands-off-taken", `${file}=${earlier}`);
+  }
+  return flags;
+}
+
+async function work(chat: ChatCommandView, text: string, before: Readonly<Record<string, string>> | null): Promise<void> {
   const { workspace, say, error } = chat;
   const many = await chat.question(`How many rounds at most? (${USUAL_ROUNDS}) `);
   if (many === null) return;
   const most = many.trim() === "" ? USUAL_ROUNDS : Number(many);
   if (!Number.isSafeInteger(most) || most < 1 || most > MOST_ROUNDS) throw new Error(`Type a number from 1 to ${MOST_ROUNDS}. Nothing was started.`);
-  let handsOff = before;
-  if (handsOff === null) {
+  let handsOff = Object.keys(before ?? {});
+  if (before === null) {
     const files = await chat.question("Which files must stay as they are? Put commas between them. (none) ");
     if (files === null) return;
     handsOff = files.split(",").map(file => file.trim()).filter(Boolean);
@@ -95,8 +115,10 @@ async function work(chat: ChatCommandView, text: string, before: readonly string
     const problem = handsOffPathProblem(workspace, file);
     if (problem !== null) throw new Error(`${problem.replace("--goal-hands-off ", "")}. Nothing was started.`);
   }
+  const took = await taken(chat, before ?? {});
+  if (took === null) return;
   say(`AMC works on it now, ${rounds(most)} at most. After each round it runs the checks: ${chat.checks()!.checks.map(({ title }) => title).join(", ")}. Ctrl+C stops it.`);
-  const run = await chat.run(["--delegate", "--goal-rounds", String(most), ...handsOff.flatMap(file => ["--goal-hands-off", file])], text);
+  const run = await chat.run(["--delegate", "--goal-rounds", String(most), ...handsOff.flatMap(file => ["--goal-hands-off", file]), ...took], text);
   let result: { readonly sessionId: string; readonly goalRounds: GoalRoundsResult };
   try { result = JSON.parse(run.stdout) as typeof result; if (!result.goalRounds) throw new Error(); }
   // The command has said why on its own line.
@@ -128,7 +150,8 @@ export const goal: ChatCommand = {
     if (text !== "again") return work(chat, text, null);
     const last = lastGoal(workspace, agentId);
     if (last === null) throw new Error("There is no goal to start again. Type /goal and what should be true at the end.");
-    chat.say(escapeTerminalControls(`Again: ${last.text}${last.handsOff.length > 0 ? ` These files must stay as they are: ${last.handsOff.join(", ")}.` : ""}`));
+    const files = Object.keys(last.handsOff);
+    chat.say(escapeTerminalControls(`Again: ${last.text}${files.length > 0 ? ` These files must stay as they are: ${files.join(", ")}.` : ""}`));
     return work(chat, last.text, last.handsOff);
   }
 };

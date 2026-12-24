@@ -274,7 +274,7 @@ In `amc chat`, type `/goal` and what should be true at the end:
 AMC asks how many rounds it may use (5, at most 50) and which files must stay as they are. Then it works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
 
 - `/goal` alone shows the last goal: its rounds, its last check and its time.
-- `/goal again` starts the last goal once more, with the same words and the same files that must stay. The other files are as the last round left them.
+- `/goal again` starts the last goal once more, with the same words and the same files that must stay. When one of these is not as it was at the start of that goal, AMC asks first. Nothing starts without your yes, and the new record names both fingerprints. The other files are as the last round left them.
 - **Ctrl+C** stops it.
 
 AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. In a new workspace the signed approval rules ask two other people before a command. If you work there alone, the check cannot run and the goal is not reached. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay.

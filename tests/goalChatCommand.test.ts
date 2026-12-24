@@ -66,7 +66,7 @@ test("rounds go on until the signed check passes, and /goal shows it from the re
   expect(said).toContain("Round 2 of 5");
   expect(said).toContain("The goal is reached after 2 rounds. The checks passed.");
   const last = lastGoal(workspace, "default")!;
-  expect(last).toMatchObject({ text: "all tests in src/a pass", handsOff: ["README.md", "notes/a.txt"], rounds: 2, decision: { round: 2, decision: "complete" } });
+  expect(last).toMatchObject({ text: "all tests in src/a pass", handsOff: { "README.md": expect.any(String), "notes/a.txt": expect.any(String) }, rounds: 2, decision: { round: 2, decision: "complete" } });
   expect(said).toContain(last.sessionId);
   expect((await type("")).said).toContain("2 rounds in under a minute. Reached: the checks passed.");
   expect(lastGoal(workspace, "another-agent")).toBeNull();
@@ -75,7 +75,7 @@ test("rounds go on until the signed check passes, and /goal shows it from the re
 test("the same failure three times ends it, and /goal again takes the same words and the same files", async () => {
   sign("false");
   const first = await type("the page is green", ["4", "README.md"]);
-  expect(first.said).toContain("The goal is not reached after 3 rounds: the failing checks");
+  expect(first.said).toContain("The goal is not reached after 3 rounds: the checks failed in the same way three times.");
   expect(first.said).not.toContain("The goal is reached");
   sign("true");
   const again = await type("again", ["2"]);
@@ -87,7 +87,7 @@ test("the same failure three times ends it, and /goal again takes the same words
 test("a file that must stay ends the goal when it changes", async () => {
   sign("false");
   const { said } = await type("the page is green", ["5", "README.md"], {}, () => { writeFileSync(join(workspace, "README.md"), "changed"); });
-  expect(said).toContain('The goal is not reached after 2 rounds: hands-off path "README.md" changed in round 2.');
+  expect(said).toContain('The goal is not reached after 2 rounds: README.md changed in round 2, and it had to stay as it was.');
 }, 120_000);
 
 test("a check that nobody allowed is said in words", async () => {
