@@ -379,6 +379,7 @@
       "session back",
       "session compact",
       "session export",
+      "session find",
       "session latest",
       "session note-draft",
       "session open",
