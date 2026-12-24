@@ -176,6 +176,8 @@ export const used = (id, turn) => maybe("about", async () => {
 }, []);
 /** Tells AMC which button was pressed. It can answer with one question. A press is never worth an error message. */
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);
+/** The AIs of the person, first one first. `was`: the order that this page has read. */
+export const saveOrder = (was, is) => change(ABOUT, { order: { was, is } }, "PATCH");
 export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
 export const skills = async () => !owner(getCurrentUser()) ? [] : maybe("skills", async () =>

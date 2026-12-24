@@ -96,6 +96,8 @@ export class ChatStandIn {
   /** What the AI says. The test puts its own function here. */
   say: (question: string, view: ChatView) => Say = () => ({ text: "This is a made-up answer." });
   about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
+  /** The AIs that the person put in order, or null: nobody with an account. */
+  order: { provider: string; model: string }[] | null = null;
   skills: Json[] | null = null;
   /** Answers one request in place of the stand-in. "gone": the line is cut before AMC took it. "lost": after it took it. */
   instead: (action: string, body: Body, chat?: Chat) => { status: number; body: unknown } | "gone" | "lost" | undefined = () => undefined;
@@ -290,7 +292,7 @@ export class ChatStandIn {
     });
     const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];
     return {
-      schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
+      schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in", ...(this.order && { start: { ais: this.order } }),
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
       limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
       validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",
@@ -440,6 +442,12 @@ export class ChatStandIn {
     if (path === "/api/v1/skills") return this.skills ? ok({ skills: this.skills }) : missing();
     const about = this.about;
     if (!about) return missing();
+    if (path === "/api/v1/about-you" && method === "PATCH" && this.order) {
+      const { was, is } = (body as { order: { was: unknown; is: { provider: string; model: string }[] } }).order;
+      if (JSON.stringify(was) !== JSON.stringify(this.order)) return give(409, { ok: false, error: "It changed while you were reading. Open it again.", code: "LIST_CHANGED" });
+      this.order = is;
+      return ok({ order: is });
+    }
     if (path === "/api/v1/about-you/used") {
       return ok({ turns: about.used.filter(({ chat }) => chat === url.searchParams.get("chat")).map(({ turn, lines }) => ({ turn, lines })) });
     }

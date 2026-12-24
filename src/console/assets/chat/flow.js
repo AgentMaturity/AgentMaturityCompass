@@ -2,7 +2,7 @@
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
 import { grow } from "../look/words.js";
-import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
+import { COMPANIES, PLAN, keepNext, known, madeUp, nameOf, nextOne, offerOf, ordered, recall, same } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
 import { follow, pour, tail, writing } from "./live.js";
@@ -44,21 +44,33 @@ export function now(state) {
   };
 }
 
-/** The AIs that this browser knows and that can answer now, the last chosen one first. */
 function available(can, ai) {
   const offer = offerOf(can, ai);
   return offer && !offer.refused && (offer.local || offer.credential?.configured !== false)
     && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
 }
 
-export const usable = can => recall().filter(ai => available(can, ai));
+/** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
+export const usable = can => [...recall(), ...ordered(can).filter(ai => !recall().some(one => same(one, ai)))].filter(ai => available(can, ai));
 
-/** This browser's choice first, then the AI of the newest chat, then a configured one. Made-up answers are always a choice. */
+/** The AI just chosen for this chat, then the person's usual one, then this browser's last one, the AI of the newest chat,
+ *  and a configured one. Made-up answers are always a choice. */
 export function aiFor(can, newest) {
   if (can.demo) return known({ provider: "stub" }); // the example has no other AI, so nobody has to choose
   const company = can.providers.find(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
-  const ready = company?.id ?? can.providers.find(p => p.id === PLAN && !p.refused)?.id;
-  return usable(can)[0] ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
+  const ready = company?.id ?? can.providers.find(p => p.id === PLAN && !p.refused)?.id, next = nextOne();
+  return (next && available(can, next) ? next : null) ?? ordered(can).find(ai => available(can, ai)) ?? usable(can)[0]
+    ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
+}
+
+/** Why a new chat does not begin with the usual AI of this person, or "". */
+export function whyNot(can, ai) {
+  if (can.start?.damaged) return `AMC cannot read what you saved about yourself, so ${ai ? `${nameOf(ai)} answers` : "choose an AI"}.`;
+  const usual = ordered(can)[0];
+  if (!usual || available(can, usual)) return "";
+  const offer = offerOf(can, usual), reason = offer?.refused ? "The rules here do not allow it"
+    : offer?.credential?.configured === false ? "AMC has no key for it now" : "It is not available here now";
+  return `${nameOf(usual)} is your usual AI. ${reason}, so ${ai ? `${nameOf(ai)} answers` : "choose another one"}.`;
 }
 
 /** Puts a chat into the list. `old`: the chat that it takes the place of. */
@@ -97,7 +109,10 @@ export function stateFor(state, chat) {
 
 /* ---- opening a chat ---- */
 
-export const address = (id, how) => history[how]({ chat: id }, "", chatLocation(rawId(id)));
+export const address = (id, how) => {
+  if (id !== "new") keepNext(null); // the chat that the choice was for has begun
+  history[how]({ chat: id }, "", chatLocation(rawId(id)));
+};
 
 let opening = 0;
 let following = null; // { id, stop, look, broke }: the answer that this page follows. broke: its stream ended too early
@@ -148,6 +163,7 @@ export async function openChat(api, id, how = "pushState") {
   const chat = id === "new" ? null : await read(id);
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
+  keepNext(null);
   const next = stateFor(api.state, chat);
   if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId) next.work = true;
   leave();

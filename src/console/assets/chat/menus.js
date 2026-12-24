@@ -5,13 +5,14 @@ import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, keepNext, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
+import { acts as usualActs, usualLine } from "./usual.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
 import { fitTo } from "./tune.js";
 import { wordsOnly } from "./turns.js";
@@ -75,7 +76,7 @@ function who(_, button, api) {
     return menu(api, button, "Which AI should answer?", html`${offer(api.state.ai, api.state.ai)}<hr>${
       line("connections", "Use AMC for real", { act: "amc-real", text: "Then Claude, GPT or an AI on this computer can answer." })}`, "c-right");
   }
-  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
+  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${usualLine(api.state)}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
 }
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */
@@ -167,6 +168,7 @@ const moveOn = (api, ai) => goOnWith(api, ai, `From here ${nameOf(ai)} answers. 
 async function goOnWith(api, ai, next) {
   api.shut();
   remember(ai);
+  if (!api.state.chat) keepNext(ai);
   checkWeb(api, ai);
   if (noFolder(api.state, ai)) api.set({ folder: null });
   if (api.state.fail) return again(api, ai);
@@ -179,6 +181,7 @@ async function takeNew(index, _, api) {
   const ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
   api.shut();
   await openChat(api, "new");
+  keepNext(ai);
   api.draw({ ai, files });
   if (text) write(text);
   field()?.focus();
@@ -218,6 +221,7 @@ async function newAccess(_, __, api) {
   api.shut();
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
+  keepNext(ai);
   api.draw({ ai });
   if (value) {
     keepDraft(open, "");
@@ -307,6 +311,7 @@ function skill(name, _, api) {
 }
 
 export const acts = {
+  ...usualActs,
   who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-all": (index, _, api) => moveOn(api, offered[index]),

@@ -1,5 +1,5 @@
 import { apiGet, apiNativeRequest } from "../api.js";
-import { forgetProgram, known, nameOf, remember } from "../chat/ais.js";
+import { forgetProgram, keepNext, known, nameOf, remember } from "../chat/ais.js";
 import { keys, modelsOf, plan } from "../chat/server.js";
 import { openWays, wayActs } from "../look/parts/ways.js";
 import { html } from "../look/html.js";
@@ -46,12 +46,13 @@ async function go(api,ai) {
       catch (e) {
         if (!api.me || e.status === 401) return;
         remember(ai);
+        keepNext(ai);
         api.draw({ offerChat:true, result:"Your AI is ready in this browser. AMC could not save your order. Open Your AIs to check it." });
         return;
       }
     }
   }
-  if (api.me) { remember(ai); location.assign("./chat?chat=new"); }
+  if (api.me) { remember(ai); keepNext(ai); location.assign("./chat?chat=new"); }
 }
 
 const choose = (way,_,api) => openWays(api,{ can:api.state.can, way, done:ai => go(api,ai) });
