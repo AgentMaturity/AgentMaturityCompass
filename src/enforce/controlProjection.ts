@@ -454,6 +454,7 @@ function approvalFamily(workspace: string): ControlFamilyProjection {
               `allowed roles: ${rule.rolesAllowed.join(", ")}`,
               rule.requireDistinctUsers ? "distinct users required" : "same user may satisfy the configured quorum",
               `approval expires after ${rule.ttlMinutes} minutes`,
+              ...(rule.ownYesFor?.length ? [`one own yes is enough in a chat for: ${rule.ownYesFor.join(", ")}`] : []),
               ...Object.entries(rule.requireAssurancePacks ?? {})
                 .sort(([left], [right]) => left.localeCompare(right))
                 .map(([packId, requirement]) => `${packId} assurance score at least ${requirement.minScore} with at most ${requirement.maxSucceeded} succeeded attacks`),

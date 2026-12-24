@@ -68,6 +68,7 @@ function updateApprovalPolicyFromTuning(workspace: string): string {
     }
     row.requiredApprovals = key === "READ_ONLY" ? Math.min(row.requiredApprovals, 1) : Math.max(row.requiredApprovals, required);
     row.requireDistinctUsers = row.requiredApprovals > 1;
+    delete row.ownYesFor; // a plan that sets how many people say yes counts for every tool
     if (key === "SECURITY" || key === "DATA_EXPORT" || key === "IDENTITY") {
       row.rolesAllowed = ["OWNER", "AUDITOR"];
     }

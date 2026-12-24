@@ -1,6 +1,6 @@
 // The frame loads the main fact first. Later reads run in order because several verify the same ledger.
 import { account } from "../self/facts.js";
-import { greetingName } from "./facts.js";
+import { greetingName, owner } from "./facts.js";
 import { apiGet, apiNativeRequest, installConsoleWorker } from "../api.js";
 import { confirmedAssessment } from "../firstScore.js";
 
@@ -8,7 +8,7 @@ const routes = {
   kill: "/runtime/kill-switch", waiting: "/console/waiting", options: "/a4/options",
   projects: "/a4/projects", inbox: "/a4/inbox", inventory: "/fleet/inventory?light=1",
   usage: "/usage", today: "/console/today", runtime: "/runtime/now", reports: "/incidents?agent=*&status=open&limit=50",
-  sets: "/score/question-sets"
+  sets: "/score/question-sets", house: "/console/house-rules"
 };
 
 export function path(key, s) {
@@ -21,6 +21,7 @@ export function path(key, s) {
   if (key === "config" && (s.id === "default" || project || s.inventory?.agents?.some(a => a.agentId === s.id) ||
       s.inventory?.unregistered?.some(a => a.agentId === s.id && a.hooks?.length))) return;
   if (key === "limits" && !s.inventory?.agents?.some(a => a.agentId === s.id && a.limit?.ok === false)) return;
+  if (key === "house" && !owner(s.me)) return;
   if (key === "counts" && !project?.deployedReleaseId) return;
   if (key === "trials" && !s.me.roles.some(role => ["OWNER", "APPROVER"].includes(role))) return;
   if (key === "sets" && s.assessment?.state !== "reported") return;

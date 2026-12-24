@@ -43,6 +43,8 @@ export const approvalRequestSchema = z.object({
   agentId: z.string().min(1),
   intentId: z.string().min(1),
   toolName: z.string().min(1),
+  /** For the question how an action ended: the tool of that action. */
+  settles: z.string().min(1).optional(),
   actionClass: actionClassSchema,
   workOrderId: z.string().min(1).nullable().optional(),
   requestedMode: modeSchema,

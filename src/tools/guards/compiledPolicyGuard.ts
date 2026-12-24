@@ -1,5 +1,6 @@
 import type { CompiledPolicyFacts } from "../../actions/authorize.js";
-import { loadVerifiedApprovalPolicy, approvalRuleForAction } from "../../approvals/approvalPolicyEngine.js";
+import { loadVerifiedApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
+import { approvalRuleForCall } from "../../rules/callRule.js";
 import { activeControlPlanHead, loadActiveCompiledPolicy, type ActiveCompiledPolicy } from "../../catalog/compiler/activate.js";
 import type { ApprovalRule, ParamValue } from "../../catalog/compiler/types.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
@@ -57,11 +58,11 @@ export function planRequiresPrincipal(workspace: string): boolean {
 }
 
 /** The live signed approval policy must be at least as strict as the compiled rule; read and verified in one read. */
-function approvalDenial(workspace: string, actionClass: ActionClass, rule: ApprovalRule): string | null {
+function approvalDenial(workspace: string, { name: toolName, actionClass }: Pick<ToolExecution, "name" | "actionClass">, rule: ApprovalRule): string | null {
   try {
     const verified = loadVerifiedApprovalPolicy(workspace);
     if (verified.verdict !== "valid" || verified.policy === null) return "the signed approval policy does not verify";
-    const live = approvalRuleForAction(verified.policy, actionClass);
+    const live = approvalRuleForCall(verified.policy, { toolName, actionClass });
     const weaker = [
       live.requiredApprovals < rule.requiredApprovals ? `requiredApprovals ${live.requiredApprovals} < ${rule.requiredApprovals}` : "",
       rule.requireDistinctUsers && !live.requireDistinctUsers ? "requireDistinctUsers is off" : "",
@@ -146,7 +147,7 @@ export function compiledPolicyDenial(policy: ActiveCompiledPolicy, workspace: st
     if (why && !waived(guard.controlIds)) return deny(guard.controlIds, why);
   }
   const rule = policy.runtimePolicy.approvals[execution.actionClass];
-  const why = rule ? approvalDenial(workspace, execution.actionClass, rule) : null;
+  const why = rule ? approvalDenial(workspace, execution, rule) : null;
   return why && rule && !waived(rule.controlIds) ? deny(rule.controlIds, why) : undefined;
 }
 

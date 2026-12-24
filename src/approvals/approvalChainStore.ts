@@ -149,6 +149,7 @@ export function createApprovalRequestRecord(input: {
   agentId?: string;
   intentId: string;
   toolName: string;
+  settles?: string;
   actionClass: ActionClass;
   workOrderId?: string | null;
   requestedMode: ExecutionMode;
@@ -197,6 +198,7 @@ export function prepareApprovalRequestRecord(input: ApprovalRequestRecordInput, 
     agentId,
     intentId: input.intentId,
     toolName: input.toolName,
+    ...(input.settles === undefined ? {} : { settles: input.settles }),
     actionClass: input.actionClass,
     workOrderId: input.workOrderId ?? null,
     requestedMode: input.requestedMode,

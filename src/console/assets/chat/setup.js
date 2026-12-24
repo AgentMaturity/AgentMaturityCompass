@@ -90,6 +90,7 @@ function permissions({ scope, limits, shell }, folder, task, settings) {
   const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
   return html`<p>${folderRule}</p>
     ${actions.length > 0 && html`<ul>${actions.map(([label]) => html`<li>${label}</li>`)}</ul>`}
+    ${!scope.tools.some(t => t.name === "bash") && html`<p>Commands are off in this folder. <a class="link" href="./ai-rules">Switch them on</a></p>`}
     ${shell?.unconfined && html`<p>Commands can also reach files outside this folder.</p>`}
     <p>${steps && `Up to ${steps} ${steps === 1 ? "step" : "steps"} per answer.`}
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
