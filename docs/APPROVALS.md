@@ -114,6 +114,18 @@ Type `amc approvals` in the folder of the workspace. AMC asks for your name and 
 
 You see the yeses that you gave and those in your own chats. Owners see all of them. A script or an AI cannot use the command. Programs with a sign-in use `GET /api/v1/approvals/standing`.
 
+### Choose whether a yes runs it for real
+
+In **House rules**, choose **Pro** and look at **What a yes can do**. It names nine kinds of action and what a yes leads to in this workspace: **For real after a yes**, **Only tried out**, **Runs on its own** or **Does not run**.
+
+A new workspace only tries out calls that reach the network, so a web page does not open even after a yes. An owner changes that at **Reaching the network** with **Change this**: choose **For real**, write why, choose a day to look at it again, and read **Preview change** before **Sign this change**. The same form closes it again.
+
+- The rule counts for every agent and for the whole kind, so tools of other services that reach the internet then run for real as well.
+- It does not change who has to say yes. The preview says how many people that are.
+- When the day in **Look again on** has passed, the page says so. The note changes nothing by itself.
+- Going live, security settings, money, taking data out and access have no button here. They change in the signed file only, and AMC refuses them over the API as well.
+- A kind that your organisation forbids on this computer stays closed.
+
 ### Choose who can decide
 
 An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. What you do not change stays as it is: a new time leaves the number and the people alone.

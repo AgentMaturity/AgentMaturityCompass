@@ -17,8 +17,9 @@ import { canonicalize } from "../utils/json.js";
 const SECRET_PATHS: readonly string[] = ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ed25519*",
   "**/.ssh/**", "**/.aws/**", "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/secrets/**"];
 
-/** The kinds for which a yes can make the call run: a change to a file, and an action such as sending or deleting. */
-export type WorkingKind = Extract<ActionClass, "WRITE_LOW" | "WRITE_HIGH">;
+/** The kinds for which a yes can make the call run: a change to a file, an action such as sending or deleting, and a web page. */
+export type WorkingKind = Extract<ActionClass, "WRITE_LOW" | "WRITE_HIGH" | "NETWORK_EXTERNAL">;
+/** What every new folder starts with. An owner switches the network on by itself, in House rules. */
 const WORKING_KINDS: readonly WorkingKind[] = ["WRITE_LOW", "WRITE_HIGH"];
 
 const defaultTool = (name: string): ToolDefinition => defaultToolsConfig().tools.allowedTools.find((tool) => tool.name === name)!;
@@ -34,11 +35,13 @@ export function fileToolRows(): ToolDefinition[] {
 /**
  * The same policy, except that a call of these kinds runs for real once people approved exactly that call
  * (`executeOnApproval`); without their yes it stays SIMULATE. For WRITE_HIGH the approval stands in for the owner's
- * execution ticket. A rule that may not execute, or that is sensitive, cannot run on a yes and stays as it is.
+ * execution ticket. A rule that may not execute, or that is sensitive, cannot run on a yes and stays as it is. The network
+ * is the exception: its rule starts closed, so naming that kind opens it, for calls with a yes only.
  */
 export function withWorkingYes(policy: ActionPolicy, kinds: readonly WorkingKind[] = WORKING_KINDS): ActionPolicy {
   return { ...policy, actions: policy.actions.map((rule) =>
-    !kinds.some((kind) => kind === rule.actionClass) || !rule.allowExecute || rule.sensitive ? rule
+    !kinds.some((kind) => kind === rule.actionClass) || rule.sensitive || (!rule.allowExecute && rule.actionClass !== "NETWORK_EXTERNAL") ? rule
+      : rule.actionClass === "NETWORK_EXTERNAL" ? { ...rule, allowExecute: true, executeOnApproval: true, requireExecTicket: false }
       : rule.actionClass === "WRITE_HIGH" ? { ...rule, executeOnApproval: true, requireExecTicket: false } : { ...rule, executeOnApproval: true }) };
 }
 

@@ -22,6 +22,8 @@ In House rules, an owner who changes how long a question waits changes nothing e
 
 **Runs without a question** in Approvals, and `amc approvals allowed` in a terminal, show in one list what no longer asks in this folder: the yeses for a chat, signed exceptions from a rule and notes that work was started with. Each line says until when and can be ended there; a note ends with its work.
 
+**What a yes can do**, in House rules under Pro, shows for nine kinds of action whether a yes runs them for real or whether AMC only tries them out. An owner can let web pages and other calls to the network run after a yes, with a note why and a day to look again. AMC shows each change before the owner signs it.
+
 freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one question after the other.
 
 freeze-exception: SH-UI - `amc approvals allowed` See what runs without a question in this folder, and end it.

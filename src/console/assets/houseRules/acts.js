@@ -9,6 +9,7 @@ import { clock, owner } from "../self/facts.js";
 import { actions, editor, review } from "../self/policy.js";
 import { close } from "../self/parts.js";
 import { issue, houseRules, stillHere, workspace } from "../self/reads.js";
+import { previewKind, signKind } from "./kinds.js";
 import { change, limits, rules, validDiff } from "./facts.js";
 
 
@@ -80,7 +81,7 @@ const write = action => async (value, control, api) => {
     api.shut();
     const message = error.code === "SAVE_INCOMPLETE" ? error.message :
       error.code === "RULES_CHANGED" || error.code === "AI_LIST_CHANGED" ? changed :
-      ["AI_REVIEW_OPEN", "AI_REVIEW_REQUIRED"].includes(error.code) ? error.message :
+      ["AI_REVIEW_OPEN", "AI_REVIEW_REQUIRED", "NOTHING_TO_CHANGE", "NO_SWITCH_HERE", "RULES_NOT_TRUSTED", "SWITCH_STOPPED"].includes(error.code) ? error.message :
       error.status === 400 ? "This number does not work here." :
       action === apply && (!error.status || error.status >= 500) ? "AMC may have changed part of the rules. Check the files before trying again." :
       error.code === "APPROVAL_SETUP_CONFLICT" ? "There are approval rules already." : issue(error);
@@ -151,6 +152,8 @@ export const acts = {
   },
   previewRule: write(previewRule),
   saveRule: write(saveRule),
+  previewKind: write(previewKind),
+  signKind: write(async (_, api) => { const message = await signKind(api); if (message) api.draw({ ...await load(api), message }); }),
   allowSmall: write(async (_, api, form) => { const message = await allowSmall(form); if (message) api.draw({ ...await load(api), message }); }),
   endSmall: write(async (id, api) => { const message = await endSmall(id); api.draw({ ...await load(api), message }); }),
   async pill(key, _, api) {

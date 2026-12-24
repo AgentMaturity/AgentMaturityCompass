@@ -108,7 +108,8 @@ function askingSentence(rule: ApprovalClassPolicy, here: number | null): string 
   return parts.join(" ");
 }
 
-const organisationRefuses = ({ organisation }: RulesInForce, actionClass: ActionClass): boolean =>
+export const ORGANISATION_REFUSES = "Your organisation does not allow this kind of action on this computer.";
+export const organisationRefuses = ({ organisation }: RulesInForce, actionClass: ActionClass): boolean =>
   organisation.state === "active" && organisation.policy.floor.execute?.denyClasses?.includes(actionClass) === true;
 
 /** The signed rule runs this kind only after a yes, and the approval rule asks nobody for one. */
@@ -133,7 +134,7 @@ function verdict(rules: RulesInForce, row: PolicyOutcome, rule: ApprovalClassPol
   if (failed.has("incident-freeze")) return refused("It does not run now, because work is stopped.");
   if (rules.firewall === "missing") return refused("It does not run. No tool works here until an owner switches the working rules on.");
   if (row.outcome === "no signed policy") return { afterYes: "unknown", sentence: "AMC cannot say what happens. This workspace has no signed rules." };
-  if (organisationRefuses(rules, row.actionClass)) return refused("It does not run. Your organisation does not allow this kind of action on this computer.");
+  if (organisationRefuses(rules, row.actionClass)) return refused(`It does not run. ${ORGANISATION_REFUSES}`);
   const stopped = stopOf(rules.own);
   if (stopped !== null) return refused(stopped);
   if (refusalOf(rules.own, row.actionClass) !== null) return refused("It does not run. The rules of this agent say never.");

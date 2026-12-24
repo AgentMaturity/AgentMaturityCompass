@@ -45,6 +45,8 @@ In a workspace that an earlier version of AMC made, a yes only leads to a simula
 1. Send `{"set":"working"}`. AMC writes nothing. It answers with everything that would change, in full sentences (`words`) and for each kind of action (`kinds`), and with a `digest`.
 2. Send `{"set":"working","approve":"<digest>"}`. AMC signs exactly those changes. If anything changed in between, it refuses, and the owner looks again.
 
+`{"set":{"kind":"NETWORK_EXTERNAL","forReal":true,"why":"…","reviewBy":"2027-01-15"}}` lets a yes run calls that reach the network, with a note, and `"forReal":false` closes them again. No other kind is accepted. In **House rules** the same choice stands under **What a yes can do**. A `previous` after it goes back to the rules just before that choice.
+
 `{"set":"previous"}` goes back to the earlier rules in the same two steps. On the agent’s **Rules** page, an owner can choose **Review working rules**, read the changes for the whole workspace, then choose **Sign and switch on**. Use the two requests above to go back. The **House rules** page also lets an owner change daily limits and who must approve.
 
 - Every value that is stricter stays, and so does a list of tools that somebody wrote. Only a default list that nobody changed gives way to the safer one.
