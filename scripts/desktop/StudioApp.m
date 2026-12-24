@@ -26,7 +26,7 @@ static NSString * const AMCAppName = @"AMC";
 static NSString * const AMCWebDataDigestKey = @"AMCWebDataPackageDigest";
 static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AMC, 2 keep it running
 
-@interface AMCStudioDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
+@interface AMCStudioDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate>
 @property (strong) NSWindow *window;
 @property (strong) NSStatusItem *statusItem;
 @property (strong) NSTextField *stopLabel;
@@ -62,6 +62,9 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)clearStatus;
 - (void)refreshStatus;
 - (void)openAMC:(id)sender;
+@end
+@interface AMCStudioDelegate (Files) <WKDownloadDelegate>
+- (BOOL)isEvidenceURL:(NSURL *)url;
 @end
 
 @implementation AMCStudioDelegate
@@ -347,37 +350,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   }];
 }
 
-// WebKit on macOS requires its delegate to offer the chooser. The checker reads a
-// single record or text file locally. Only the task editor accepts multiple attachments.
-- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
-  NSOpenPanel *panel = [NSOpenPanel openPanel];
-  panel.canChooseDirectories = NO;
-  panel.canChooseFiles = YES;
-  panel.allowsMultipleSelection = multiple;
-  panel.canCreateDirectories = NO;
-  if (check) panel.allowedContentTypes = @[UTTypeJSON, UTTypePlainText];
-  panel.message = check ? @"Choose the saved file to check on this Mac." :
-    @"Choose files to include in your task. Review them before sending.";
-  [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
-    finish(result == NSModalResponseOK ? panel.URLs : nil);
-  }];
-}
-
-- (void)webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
-  initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))finish {
-  NSURL *page = webView.URL;
-  BOOL check = [page.path isEqualToString:@"/console/assets/desktop-check.html"];
-  BOOL task = [page.path isEqualToString:@"/console/native-tasks"] || [page.path isEqualToString:@"/console/native-tasks.html"];
-  if (webView != self.webView || !frame.isMainFrame || ![self isConsoleURL:page] || (!check && !task) ||
-      parameters.allowsDirectories || self.window.attachedSheet != nil) {
-    finish(nil);
-    return;
-  }
-  [self chooseFilesForCheck:check multiple:(task && parameters.allowsMultipleSelection) completion:^(NSArray<NSURL *> *files) {
-    finish([self isConsoleURL:page] && [webView.URL isEqual:page] && webView == self.webView ? files : nil);
-  }];
-}
-
 - (void)openOutside:(NSURL *)url {
   if (AMCBrowserLink(url)) [[NSWorkspace sharedWorkspace] openURL:url];
 }
@@ -419,48 +391,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   NSURL *url = response.response.URL;
   BOOL local = [self isConsoleURL:url] || [url.absoluteString isEqual:@"about:blank"];
   decide(webView == self.webView && local && response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
-}
-
-// Saving is always a user choice. Only a local Studio export or AMC's offline checker can prompt for a destination.
-- (BOOL)isEvidenceURL:(NSURL *)url {
-  if ([url.scheme isEqualToString:@"blob"]) {
-    return [self isConsoleURL:[NSURL URLWithString:[url.absoluteString substringFromIndex:5]]];
-  }
-  return [self isConsoleURL:url] && !url.query && !url.fragment && [url.path isEqualToString:@"/console/assets/check-evidence.html"];
-}
-
-- (void)webView:(WKWebView *)webView navigationAction:(WKNavigationAction *)action didBecomeDownload:(WKDownload *)download {
-  download.delegate = self;
-}
-
-- (void)download:(WKDownload *)download willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request decisionHandler:(void (^)(WKDownloadRedirectPolicy))decisionHandler {
-  decisionHandler(WKDownloadRedirectPolicyCancel);
-}
-
-- (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response suggestedFilename:(NSString *)filename completionHandler:(void (^)(NSURL *))finish {
-  if (![self isConsoleURL:self.webView.URL] || ![self isEvidenceURL:response.URL] || self.window.attachedSheet != nil) {
-    finish(nil);
-    return;
-  }
-  NSString *name = [response.URL.scheme isEqualToString:@"blob"] ? AMCBlobFilename(filename) : @"Check AMC evidence.html";
-  if (name == nil) { finish(nil); return; }
-  NSSavePanel *panel = [NSSavePanel savePanel];
-  panel.nameFieldStringValue = name;
-  panel.message = @"Choose a new file. AMC keeps existing files unchanged.";
-  [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
-    NSURL *target = panel.URL;
-    if (result != NSModalResponseOK || !target.isFileURL) { finish(nil); return; }
-    if (![target.pathExtension.lowercaseString isEqualToString:name.pathExtension] || [[NSFileManager defaultManager] fileExistsAtPath:target.path]) {
-      finish(nil);
-      [self tell:@"Choose a new file name" detail:@"Try again with a new name and the original file extension."];
-      return;
-    }
-    finish(target);
-  }];
-}
-
-- (void)download:(WKDownload *)download didFailWithError:(NSError *)error resumeData:(NSData *)resumeData {
-  if (error.code != NSURLErrorCancelled) [self tell:@"Could not save the file" detail:@"Try again in a folder where you can save new files."];
 }
 
 - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
@@ -787,6 +717,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @end
 
 #import "StudioMenu.h"
+#import "StudioFiles.h"
 
 int main(int argc, const char * argv[]) {
   @autoreleasepool {

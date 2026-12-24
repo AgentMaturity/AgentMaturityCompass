@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // The loader appends a channel name for preview builds. Use the installed
@@ -36,12 +37,12 @@ func providerSignIn(address string, clicked bool) bool {
 
 // Keep the same evidence formats as the Mac preview's StudioDownloads.h.
 // WebView2 handles the file picker and chooses the destination on this PC.
-var exportName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_. +()-]*\.(json|csv|txt|pdf|md|zip|jsonl|yaml|yml)$`)
+var exportName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{M}\p{N}_. +()-]*\.(json|csv|txt|pdf|md|zip|jsonl|yaml|yml|amcaudit)$`)
 
 func workspaceDownload(address, name string) bool {
 	root := "http://" + studioHost()
 	if address == root+"/console/assets/check-evidence.html" {
 		return strings.EqualFold(name, "Check AMC evidence.html") || strings.EqualFold(name, "check-evidence.html")
 	}
-	return strings.HasPrefix(address, "blob:"+root+"/") && len(name) <= 180 && exportName.MatchString(name)
+	return strings.HasPrefix(address, "blob:"+root+"/") && utf8.RuneCountInString(name) <= 180 && exportName.MatchString(name)
 }

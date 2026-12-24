@@ -175,19 +175,20 @@ int main(void) { @autoreleasepool {
   expect(start(minimum!)).toBe("window\n");
 }, 45_000);
 
-test.skipIf(process.platform !== "darwin")("the Mac file chooser serves the local checker and task attachments only", () => {
+test.skipIf(process.platform !== "darwin")("every page of the Mac app may ask for files, and nothing else may", () => {
   execFileSync(compileMacFixture(testHome(), "FilePicker"));
 }, 45_000);
 
-test.skipIf(process.platform !== "darwin")("native Save preserves CSV, TXT and JSON and rejects unsafe names", () => {
+test.skipIf(process.platform !== "darwin")("the Mac app saves names in every language and rejects unsafe ones", () => {
   const home = testHome(), program = join(home, "check");
   const source = `#import "scripts/desktop/StudioDownloads.h"
 int main(void) { @autoreleasepool {
   for (NSString *name in @[@"AMC-run-123456789abc.json", @"fleet.csv", @"candidate-123.txt", @"amc-review-digital-health-record-linked.txt", @"report.pdf",
-      @"plan.md", @"history.zip", @"stream.jsonl", @"pack.yml", @"policy.yaml"]) {
+      @"plan.md", @"history.zip", @"stream.jsonl", @"pack.yml", @"policy.yaml",
+      @"Größe.md", @"résumé.txt", @"re\u0301sume\u0301.txt", @"見積もり.csv", @"case-0123456789abcdef.amcaudit", @"north-clinic.amcaudit"]) {
     if (![AMCBlobFilename(name) isEqualToString:name]) return 1;
   }
-  for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"amc-review-digital-health-record-linked.html", @"name\\n.csv", @"x.svg", @".hidden.txt"]) {
+  for (NSString *bad in @[@"../fleet.csv", @"bad.command", @"bad.html", @"amc-review-digital-health-record-linked.html", @"name\\n.csv", @"x.svg", @".hidden.txt", @"../x.md", @"x.command", @"a/b.md", @"good\u202Etxt.md"]) {
     if (AMCBlobFilename(bad) != nil) return 2;
   }
   return 0;

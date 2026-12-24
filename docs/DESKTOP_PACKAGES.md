@@ -43,7 +43,9 @@ To keep everything for one draft, choose **Save with reply** and keep its code s
 
 ### Save files
 
-The native save panel supports Studio exports with simple filenames ending in `.csv`, `.txt`, `.json`, `.jsonl`, `.md`, `.pdf`, `.yaml`, `.yml` or `.zip`. The offline checker has its own fixed HTML download. Inspect exports before sharing or opening them.
+Every page of AMC can ask you for files in the Mac app: a picture or a document for a chat, a saved case for **Check a file**. AMC opens the usual file window of the Mac. The page gets only the files that you choose there, and never a whole folder.
+
+The app saves files ending in `.csv`, `.txt`, `.json`, `.jsonl`, `.md`, `.pdf`, `.yaml`, `.yml`, `.zip` or `.amcaudit`. Names can have letters of every language, such as `Größe.md`. AMC keeps files that exist. For any other file the app says that it did not save it and offers **Open in Browser**. The offline checker has its own fixed HTML download. Inspect exports before sharing or opening them.
 
 ### Build and verify the local preview
 
