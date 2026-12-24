@@ -519,7 +519,8 @@ export function renderStartHere(ctx, dress = null) {
           <span class="muted">Reviewer names are unavailable until AMC checks this request.</span>
         </div></div>`
       : second ? `<div class="a4-second-people" data-a4-second="${esc(second)}"><div hidden data-a4-second-fallback>${firstPeople}</div></div>` : firstPeople,
-    buttons: `${primary(move.act, move.also, "a4-primary", hold)}${primary(move.other, null, "secondary")}`,
+    buttons: `${primary(dress && move.act?.press === "complete" && planDecision(ctx.readiness, ctx)?.approved
+      ? { ...move.act, label: "Switch the rules on for every agent" } : move.act, move.also, "a4-primary", hold)}${primary(move.other, null, "secondary")}`,
     invite: move.people ? inviteForm(ctx, "people", move.known, move.audit) : "",
     folds: `${move.how ? fold("How to release it", `<p class="muted">${esc(move.how).replace(/`([^`]+)`/g, "<code>$1</code>")}</p>`, "how") : ""}
       ${move.why ? fold("Tell me more", `<p class="muted">${esc(move.why)}</p>`, "why") : ""}

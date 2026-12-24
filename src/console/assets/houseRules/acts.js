@@ -1,5 +1,7 @@
 import { apiGet, apiNativeRequest, apiPost } from "../api.js";
 
+import { changeList, switchActs } from "../make/switchBox.js";
+import { listPath } from "../make/switchOn.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { clock, owner } from "../self/facts.js";
@@ -14,11 +16,11 @@ const compare = (id, agentId = "default") => apiPost(`/policy-packs/${encodeURIC
 const changed = "It changed while you were reading. Open it again.";
 
 export async function load({ me }) {
-  const [house, file, settings] = await Promise.all([
-    houseRules(), owner(me) ? apiGet("/budgets?agentId=default").catch(() => null) : null, workspace()
+  const [house, file, settings, allowedAis] = await Promise.all([
+    houseRules(), owner(me) ? apiGet("/budgets?agentId=default").catch(() => null) : null, workspace(), apiNativeRequest(listPath).catch(() => null)
   ]);
   const digest = house?.limits?.state === "signed" && file?.digest && file.digest === house.limits.digest ? file.digest : null;
-  return { me, house, digest, config: digest ? file.config : null, readOnly: Boolean(settings?.readOnly || settings?.denied),
+  return { me, house, digest, allowedAis, config: digest ? file.config : null, readOnly: Boolean(settings?.readOnly || settings?.denied),
     problem: settings?.denied ? "AMC cannot check your access. Open this page again." : "",
     open: "", undo: null, draft: null, message: "", review: null, at: Date.now() };
 }
@@ -125,6 +127,9 @@ async function saveRule(_, api, form) {
 }
 
 export const acts = {
+  ...switchActs,
+  "change-ais": (_value, _button, api) => changeList(api, async () =>
+    api.draw({ ...await load(api), message: "The list of AIs has changed for every agent." })),
   editRule(key, _, api) {
     if (!owner(api.me) || api.state.readOnly || api.state.busy) return;
     api.set({ review: null });

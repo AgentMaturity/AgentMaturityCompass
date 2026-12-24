@@ -6,7 +6,7 @@ import { owner } from "../self/facts.js";
 import { approvals } from "../self/policy.js";
 import { lead, waiting } from "../self/parts.js";
 import { locked } from "../self/reads.js";
-import { common, destinations, integrity, lastSet, limitRows, priceWarning, rules, toolsText, traffic } from "./facts.js";
+import { aiStatus, common, destinations, integrity, lastSet, limitRows, priceWarning, rules, toolsText, traffic } from "./facts.js";
 
 const edit = s => owner(s.me) && !s.readOnly;
 const number = n => n.toLocaleString("en-GB");
@@ -86,7 +86,12 @@ export function view(s) {
     ${s.undo && edit(s) && btn("Put it back", { act: "undo" })}</div>`}
     <p>${toolsText(s.house?.tools)} <a class="link" href="./toolhub">See tools</a></p>
     <p>${destinations(s.house?.places)} ${traffic(s.house?.filter)} AMC hides the keys and passwords it recognises. It can miss a name. <a class="link" href="./firewall">Traffic filter</a></p>
-    <p>A chat can use AI accounts connected in AMC.</p>
+    <section class="block" id="allowed-ais"><h2>AIs that may be asked</h2>
+      ${s.allowedAis?.ais?.length > 0 && html`<ul>${s.allowedAis.ais.map(row => html`<li dir="auto">${row.name} · ${row.place || "Place not named"}</li>`)}</ul>`}
+      ${s.allowedAis?.practice && html`<p>AMC’s practice AI answers on this computer.</p>`}
+      ${s.allowedAis?.deviceModel && html`<p>The built-in model may answer reviewed examples on this Mac.</p>`}
+      <p>${aiStatus(s.allowedAis)}</p>
+      ${canEdit && s.allowedAis?.canChange && btn("Change", { act: "change-ais" })}</section>
     <p>${lastSet(s.house?.ruleSet)} ${pill(s,"sets","See rule sets")}</p>
     ${s.open === "sets" && drawer(s)}</div>
     <div class="actions">${btn("See who decides what", { to: "./users", go: true })}${btn("See all agents", { to: "./fleet" })}

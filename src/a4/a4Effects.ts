@@ -276,7 +276,7 @@ function sweepGateAttempts(store: A4Store, projectId: string, gateId: string, ef
  * fails stays PENDING until it expires and is never consumed.
  */
 export function openEffectGate(store: A4Store, projectId: string, input: A4Call & { stage: A4Stage; effectId: string; gateId: string;
-  expectedHeadSeq: number }): A4TransitionResult {
+  expectedHeadSeq: number; expectedRegistrySha256?: string }): A4TransitionResult {
   const def = effectDef(input.effectId);
   const principal = livePrincipal(store, input);
   assertOwnerMode(store.workspace, "a4 complete");
@@ -292,6 +292,7 @@ export function openEffectGate(store: A4Store, projectId: string, input: A4Call 
   const regulated0 = isRegulated(state0, signedA4Floor(store.workspace));
   assertReopenable(store, state0, gate0, def, regulated0);
   const intentPayload = effectIntent(def, state0, gate0, store.workspace);
+  if (input.expectedRegistrySha256 && input.expectedRegistrySha256 !== intentPayload.storageRegistrySha256) throw fail(409, "A4_STORAGE_CHANGED", "It changed while you were reading. Open it again.");
   const quorumFloor = regulated0 ? { requiredApprovals: 2, requireDistinctUsers: true } : undefined;
   const approvalRequestId = def.openRequest?.({ workspace: store.workspace, state: state0, gate: gate0, intentPayload, quorumFloor })
     ?? createApprovalForIntent({ workspace: store.workspace, agentId: state0.project.agent_id, intentId: `a4-${projectId}-${def.id}-${gate0.gate_id}`,

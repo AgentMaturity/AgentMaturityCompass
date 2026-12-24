@@ -88,3 +88,10 @@ export function priceWarning(dollars, policy, now) {
   const any = bounds.some(b => counts.get(key(b)) === 1 && Date.parse(b.expiresAt) > now);
   return rule + (any ? "." : ", and none has a usable price in these limits.");
 }
+
+export function aiStatus(list) {
+  if (list?.state === "none") return "Every connected AI may be asked. A plan that is switched on limits this.";
+  if (list?.state === "byHand") return "An operator wrote this list. Change it with amc residency init.";
+  if (list?.state !== "ready") return "AMC could not check this list. Ask the operator to check the signed settings.";
+  return [!list.ais.length && "No company or local program is allowed yet.", !list.canChange && "Only an owner can change this."].filter(Boolean).join(" ");
+}

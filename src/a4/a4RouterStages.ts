@@ -596,9 +596,10 @@ export async function handleA4StageRoute(route: A4Route, projectId: string, tail
     const stage = stageInput(effect[1]);
     const effectId = effect[2]!;
     if (effect[3] === "open") {
-      const { body, request } = await readJson(route, z.strictObject({ ...base, gateId: gateIdSchema }));
+      const { body, request } = await readJson(route, z.strictObject({ ...base, gateId: gateIdSchema,
+        expectedRegistrySha256: z.string().regex(/^[a-f0-9]{64}$/).optional() }));
       return respond(route, projectId, request, () => openEffectGate(store, projectId, { ...callOf(route, request), stage, effectId, gateId: body.gateId,
-        expectedHeadSeq: body.expectedHeadSeq }), 201);
+        expectedRegistrySha256: body.expectedRegistrySha256, expectedHeadSeq: body.expectedHeadSeq }), 201);
     }
     const { body, request } = await readJson(route, z.strictObject({ ...base, attemptId: z.string().regex(/^a4e_[0-9a-f]{32}$/) }));
     const replay = priorReplay(store, request, projectId);
