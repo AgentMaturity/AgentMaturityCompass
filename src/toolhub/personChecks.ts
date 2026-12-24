@@ -42,7 +42,7 @@ export interface PersonChecks {
   readonly problem: string | null;
 }
 
-const NO_SHELL = "The rules of this folder have no shell, so AMC cannot run checks here.";
+const NO_SHELL = "Checks are commands, and the rules of this folder allow none. An owner can allow them: add bash to .amc/tools.yaml, as docs/TOOLHUB.md shows, and type: amc tools sign";
 const NOT_SIGNED = "The rules of this folder were changed and nobody signed them, so AMC starts no checks here. Look at .amc/tools.yaml. If it is right, sign it in a terminal: amc tools sign";
 const ELSEWHERE = "The rules of this folder send commands to another computer. AMC does not do that from here. Ask the AI to run the checks.";
 

@@ -81,6 +81,10 @@ function headline({ scope, answer, data }) {
 const others = ({ otherSteps }) => otherSteps > 0 && html`<p class="h-note">The AI also took ${many(otherSteps, "other step")}, such as a command. What a command changed is not in this list.${
   html`<span class="pro"> All open changes shows that too, if this is a Git folder.</span>`}</p>`;
 
+/** The steps of a copied chat came along, but the record of its changes belongs to the first chat. */
+const before = ({ scope, data, agent }) => scope !== "git" && data?.copyOf && html`<p class="h-note">This chat is a copy. What changed before the copy stands <a href="./changes?${
+  new URLSearchParams({ ...(agent !== "default" && { agent }), chat: data.copyOf })}">in the chat it comes from</a>.</p>`;
+
 const quoted = (path) => `'${path.replaceAll("'", "'\\''")}'`;
 /** For an owner in a terminal: the same files, back to the same point. */
 export const command = ({ back, files }) => `amc session rewind ${back.session} --to-turn ${back.toTurn}${files.map(({ path }) => ` --file ${quoted(path)}`).join("")}`;
@@ -94,9 +98,8 @@ function doing({ scope, data, owner, done }) {
     done.left.length > 0 && `AMC could not put back ${done.left.join(", ")}, because it changed at that moment.`}</p>`}
     <div class="h-all">${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
       canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}${
-      !data.working && owner && btn("Run my checks", { act: "h-checks" })}${
-      !data.working && owner && html`<span class="pro">${btn("Commit these files…", { act: "h-commit" })}</span><span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span>`}</div>
-    ${!data.working && html`<p class="soft h-hint">AMC sends these changes to the AI of this chat as your next question.</p>`}
+      !data.working && owner && html`<span class="pro">${btn("Run my checks", { act: "h-checks" })}</span><span class="pro">${btn("Commit these files…", { act: "h-commit" })}</span><span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span>`}</div>
+    ${!data.working && html`<p class="soft h-hint">“Let an AI review this” sends these changes to the AI of this chat as your next question.</p>`}
     ${data.files.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
     ${canGoBack && !owner && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command in the folder of this chat.</p><div class="cmd"><code>${command(data)}</code><button type="button" class="icon-btn"
       data-act="h-back-copy" data-val="${command(data)}" aria-label="Copy the command">${ico("copy", 18)}</button></div></div>`}`;
@@ -123,6 +126,7 @@ function changesPart(state) {
       ${!data?.files.length && html`<p class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</p>`}`}
     <div id="h-gone"></div>
     ${data && others(data)}
+    ${before(state)}
     ${doing(state)}
     ${checksView(state.checks)}
     <ol class="h-files">${data?.files.map((file, at) => fileView(file, at, state))}</ol>

@@ -83,7 +83,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
   try {
     if (pathname === "/api/v1/changes" && method === "GET") {
       const { answer, ...which } = question(req, asked), chat = chatOf(req, context, which, true);
-      apiSuccess(res, chatChanges(context.workspace, chat, answer));
+      apiSuccess(res, { ...chatChanges(context.workspace, chat, answer), copyOf: chat.forkedFrom?.taskId ?? null });
       return true;
     }
     if (pathname === "/api/v1/changes/git" && method === "GET") {

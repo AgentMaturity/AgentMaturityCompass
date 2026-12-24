@@ -311,11 +311,11 @@ AMC reads the address of `origin` and says in words where the branch goes: the s
 
 ### Run your checks yourself
 
-On the page "Changes", an owner presses "Run my checks". In `amc chat`, type `/checks`; outside the chat, run `amc session checks [chat]`. AMC runs the checks of the signed list (`tools.afterEdits.checks` in `.amc/tools.yaml`) one after the other and shows which pass and the end of what they printed, without keys. When one fails, the checks of a later stage are left out, as after an answer. On the page, "Stop the checks" ends them.
+On the page "Changes", an owner presses "Run my checks" in Pro. The checks are commands, so the signed list of the folder has to hold `bash`; a folder that bare `amc` made has none until an owner adds it. In `amc chat`, type `/checks`; outside the chat, run `amc session checks [chat]`. AMC runs the checks of the signed list (`tools.afterEdits.checks` in `.amc/tools.yaml`) one after the other and shows which pass and the end of what they printed, without keys. When one fails, the checks of a later stage are left out, as after an answer. On the page, "Stop the checks" ends them.
 
 Each check runs inside the fence with the folders and closed files of the AI's own shell. The internet stays closed, also where the AI may reach a host. AMC reads the signed list again before every check, so a changed list starts nothing. A folder without a shell in its rules, a list that nobody signed, a command that the rules refuse, a computer without the fence and a program that is not a person at a terminal get a refusal that says why.
 
-When the folder has no checks, the page shows the ones that `amc tools checks suggest` finds. An owner picks some and gives the password; then they stand in the signed list, and AMC also runs them after an answer that changed files. The rules of the folder change with that, so a chat that is open takes no more questions: start a new one.
+When the folder has no checks, the page shows the ones that `amc tools checks suggest` finds. An owner picks some and gives the password; then they stand in the signed list, and AMC also runs them after an answer that changed files. The rules of the folder change with that, so a chat that is open goes on in a copy ("Go on under the new rules"). What it changed before stays in the list of the first chat, and the page "Changes" of the copy links to it.
 
 AMC signs `CHECK_STARTED_BY_PERSON` before a check and `CHECK_RUN_BY_PERSON` with its result. The rows name the person and the check, and hold digests of the command, the rules, the output and the files that the chat changed. The text of the output is not kept. A new list has the row `CHECKS_ADDED_BY_PERSON`.
 

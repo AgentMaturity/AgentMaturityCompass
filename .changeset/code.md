@@ -22,7 +22,7 @@ AMC asks before a folder brings its own things. When a folder holds instruction 
 
 You go to another folder without looking for its address. "Folders" in your menu says which of your trusted folders run and opens them; for the others it shows the line to type. In a terminal, `amc folders` lists them and `amc folders open 2` starts AMC in the second one.
 
-You can run your checks yourself. On the page "Changes", an owner presses "Run my checks" and sees which pass and what they printed. In `amc chat`, type `/checks`; `amc session checks` does the same outside the chat. The checks are the signed ones of the folder. They run inside the fence and without the internet. When a folder has none, the page shows the ones it finds in the project, and an owner adds them with the password.
+You can run your checks yourself. On the page "Changes", an owner presses "Run my checks" in Pro and sees which pass and what they printed. In `amc chat`, type `/checks`; `amc session checks` does the same outside the chat. The checks are the signed ones of the folder. They run inside the fence and without the internet. When a folder has none, the page shows the ones it finds in the project, and an owner adds them with the password.
 
 AMC prepares a pull request. After a commit, an owner presses "Prepare a pull request…" in Pro, or types `/pr` in `amc chat`. AMC writes title and text from the commits, shows where the branch goes and the command that sends it, and links the right page of GitHub or GitLab. You type the command and open the page; AMC sends nothing.
 
