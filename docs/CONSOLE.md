@@ -41,7 +41,7 @@ An action already running may finish. Close programs AMC only watches where they
 
 Press **Command+K** on Mac or **Ctrl+K** elsewhere to open Find. Type a word: a page, the name of a chat or an agent, a setting, or something to do, such as "new chat" or "dark". Move with **↑** or **↓** and press **Enter**. **Escape** closes Find. The search runs in the page, so what you type is not sent. No row says yes for you. **Tab** and **Shift+Tab** move between controls.
 
-In Chat, **Enter** sends and **Shift+Enter** starts a line. Under **Settings**, **Keyboard** you can let Enter send only a text of one line, or let it always start a new line. Then **Command+Enter** or **Ctrl+Enter** sends, and the line under the field says so. A word that you are still composing is never sent.
+In Chat, **Enter** sends and **Shift+Enter** starts a line. Under **Settings**, **Keyboard** you can let Enter send only a text of one line, or let it always start a new line. Then **Command+Enter** or **Ctrl+Enter** sends, and the line under the field says so. A word that you are still composing is never sent. Under Pro, **Mark spelling mistakes** switches the marks of your browser in that field on or off (`keys.spelling`).
 
 **Command+/** or **Ctrl+/** shows all shortcuts. They are also under your picture, **Keyboard shortcuts**. A shortcut that belongs to another page is grey there and names the page.
 
