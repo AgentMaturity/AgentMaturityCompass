@@ -50,7 +50,7 @@ export const NATIVE_COMMAND_HOOK_LIMITS = Object.freeze({
   referenceBytes: 4_194_304, referenceFiles: 256
 });
 /** The only workspace directory a hook may load code from: AMC's tools never write under .amc/. */
-const NATIVE_COMMAND_HOOKS_DIR = ".amc/hooks";
+export const NATIVE_COMMAND_HOOKS_DIR = ".amc/hooks";
 
 export class NativeCommandHookError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = "NativeCommandHookError"; }
@@ -141,7 +141,7 @@ function hookListOf(text: string): HookList {
 export interface NativeCommandHookReference { readonly rel: string; readonly sha256: string }
 
 /** Every regular file under .amc/hooks/ with its digest. A symlink, special file or over-cap file throws: it cannot be bound. */
-function hooksTreeReferences(root: string): readonly NativeCommandHookReference[] {
+export function hooksTreeReferences(root: string): readonly NativeCommandHookReference[] {
   const refs: NativeCommandHookReference[] = [];
   const walk = (rel: string): void => {
     for (const name of listContainedDir(root, rel).sort()) {
@@ -174,7 +174,7 @@ function commandHookReferences(root: string, handlers: readonly NativeCommandHoo
  * What the operator types and the high-water store records: the file digest alone when nothing under .amc/hooks/ is
  * bound, otherwise the file digest bound to every bound file's digest. `hooks inspect` prints it with its parts.
  */
-function commandHookTrustMark(sha256: string, references: readonly NativeCommandHookReference[]): string {
+export function commandHookTrustMark(sha256: string, references: readonly NativeCommandHookReference[]): string {
   return references.length === 0 ? sha256 : sha256Hex(JSON.stringify([sha256, references.map(reference => [reference.rel, reference.sha256])]));
 }
 

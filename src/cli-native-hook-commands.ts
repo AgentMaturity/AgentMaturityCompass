@@ -8,7 +8,7 @@ import {
   NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
 } from "./extensions/nativeCommandHookConfig.js";
 import { personConfirms, type PersonCheck } from "./cli-skills-commands.js";
-import { hookExample } from "./extensions/hookTry.js";
+import { exampleFiles, hookExample } from "./extensions/hookTry.js";
 import { planHookSwitching } from "./extensions/hookSteps.js";
 import { appendOpsAuditEvent } from "./ops/audit.js";
 import { runNativeCommandHook } from "./extensions/nativeCommandHooks.js";
@@ -172,7 +172,7 @@ export function registerNativeHookCommands(extension: Command, person: PersonChe
         for (const handler of matching) {
           const stale = staleCommandHookReferences(process.cwd(), load); // before every spawn, as the loop does
           if (stale !== undefined) throw new NativeCommandHookError("HOOKS_UNTRUSTED", stale);
-          const run = await runNativeCommandHook(handler, input, process.cwd(), load.references);
+          const run = await runNativeCommandHook(handler, input, process.cwd(), load.references, undefined, exampleFiles(event, process.cwd(), tool));
           runs.push({ index: handler.index, matcher: handler.matcher || "*", argv: handler.argv, decision: run.decision, ...(run.reason === undefined ? {} : { reason: run.reason }), exitCode: run.exitCode, terminatedBy: run.terminatedBy, stderr: run.stderr });
         }
         const denied = NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event) ? runs.find(run => run.decision === "deny") : undefined;

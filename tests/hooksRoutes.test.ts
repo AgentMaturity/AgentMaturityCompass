@@ -163,3 +163,24 @@ it("says that AMC runs without signing, and changes nothing", async () => {
   expect(await send("POST", "/decision", { decision: "trust", mark, password: RIGHT })).toMatchObject({ status: 409, code: "HOOKS_NO_SIGNING" });
   expect((await send("GET")).data.state).toBe("waiting");
 });
+
+it("shows a new hook without writing it, then writes exactly that with the password", async () => {
+  await send("POST", "/decision", { decision: "trust", mark: await markNow(), password: RIGHT });
+  const form = { kind: "keep", names: ["letters/private"] }, had = readFileSync(join(workspace, ".amc", "hooks.json"), "utf8");
+  expect(await send("GET", "/form", undefined, null)).toMatchObject({ status: 403 });
+  expect((await send("GET", "/form")).data).toMatchObject({ not: null, formatters: expect.any(Array) });
+  const shown = (await send("POST", "/form", { form })).data;
+  expect([readFileSync(join(workspace, ".amc", "hooks.json"), "utf8"), existsSync(join(workspace, ".amc", "hooks", "keep-away.sh")), rows().length]).toEqual([had, false, 1]);
+  tries = 0;
+  expect(await send("POST", "/add", { form: { ...form, names: ["other"] }, mark: shown.mark, password: RIGHT })).toMatchObject({ status: 409, code: "HOOKS_CHANGED" });
+  expect(await send("POST", "/form", { form: { kind: "keep", names: ["../x"] } })).toMatchObject({ status: 409, code: "HOOKS_FORM", error: "Write each name as it stands in this folder, such as .env or letters/private. Nothing was changed." });
+  expect(tries).toBe(0);
+  expect(await send("POST", "/add", { form, mark: shown.mark, password: "another-word" })).toMatchObject({ status: 403 });
+  expect((await send("POST", "/add", { form, mark: shown.mark, password: RIGHT })).data).toMatchObject({ state: "works", mark: shown.mark, hooks: [{}, { file: ".amc/hooks/keep-away.sh" }] });
+  expect(rows().at(-1)).toMatchObject({ auditType: "HOOKS_DECIDED", decision: "trust", madeBy: "form", kind: "keep", mark: shown.mark, files: [{ path: ".amc/hooks.json" }, { path: ".amc/hooks/guard.js" }, { path: ".amc/hooks/keep-away.sh" }] });
+  expect(JSON.stringify(rows())).not.toContain("private");
+  mkdirSync(join(workspace, ".amc", "hooks", "keep-away-2.sh"));
+  const next = (await send("POST", "/form", { form })).data;
+  expect(await send("POST", "/add", { form, mark: next.mark, password: RIGHT })).toMatchObject({ status: 409, code: "HOOKS_NOT_SAVED" });
+  expect(rows().slice(-2)).toMatchObject([{ auditType: "HOOKS_DECIDED" }, { auditType: "HOOKS_DECISION_FAILED", step: "HOOKS_DECIDED" }]);
+});

@@ -6,6 +6,7 @@ import type { NativeCommandHookEvent, NativeCommandHookHandler } from "./nativeC
 const DOES: Readonly<Record<string, string>> = {
   "fs.read": "reads a file", "fs.write": "writes a file", "fs.edit": "changes a file", apply_patch: "changes files with a patch",
   ls: "lists a folder", glob: "looks for files", grep: "searches in files", bash: "runs a command", job_start: "starts a command in the background",
+  terminal_open: "opens a terminal", terminal_send: "types into a terminal",
   web_fetch: "opens a web page", web_search: "searches the web", ask_user: "asks you something", "skill.load": "starts a skill",
   delegate: "gives work to a helper", workflow: "gives work to several helpers", acp_delegate: "gives work to another program"
 };
@@ -14,6 +15,7 @@ function does(matcher: string): string {
   const ways = [...new Set(tokensOf(matcher).map(token => Object.hasOwn(DOES, token) ? DOES[token]!
     : token.endsWith("*") ? `uses a tool whose name begins with ${token.slice(0, -1)}` : `uses the tool ${token}`))];
   if (ways.length === 0) return "uses a tool";
+  if (ways.length > 5) return `uses one of ${ways.length} tools`; // the page names them under Pro
   return ways.length === 1 ? ways[0]! : `${ways.slice(0, -1).join(", ")} or ${ways.at(-1)}`;
 }
 
@@ -31,7 +33,7 @@ export function hookSentence(handler: Pick<NativeCommandHookHandler, "event" | "
   const { event, matcher } = handler, program = programOf(handler);
   switch (event) {
     case "PreToolUse": return `Before the AI ${does(matcher)}, AMC runs ${program}. It may refuse.`;
-    case "PostToolUse": return `After the AI ${does(matcher)}, AMC runs ${program}. It only watches.`;
+    case "PostToolUse": return `After the AI ${does(matcher)}, AMC runs ${program}. It cannot refuse.`;
     case "PermissionRequest": return `When AMC checks whether a person has to say yes, it runs ${program}. It may refuse, or ask a person.${tokensOf(matcher).length === 0 ? "" : ` Only when the AI ${does(matcher)}.`}`;
     default: return `${WHEN[event]!} AMC runs ${program}. ${event === "UserPromptSubmit" ? "It may refuse." : "It only watches."}${IGNORES.includes(event) || tokensOf(matcher).length === 0 ? "" : ` Only for ${tokensOf(matcher).join(", ")}.`}`;
   }

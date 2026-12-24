@@ -1,4 +1,5 @@
 /** /api/v1/hooks in Studio's API description. hooksRouter.ts answers it and docs/NATIVE_HOOKS.md explains it. */
+import { NATIVE_COMMAND_HOOK_EVENTS } from "./nativeCommandHookConfig.js";
 import { flag, full, integer, list, object, only, protectedEndpoints, stringList, text, type Paths } from "../studio/protectedOpenapi.js";
 
 const orNull = (description: string) => ({ type: ["string", "null"], description });
@@ -19,6 +20,17 @@ const hooks = full({
 });
 const tried = full({ answer: { ...text, enum: ["refused", "asks", "lets-through", "watched", "failed"] }, reason: text, milliseconds: integer, exitCode: { type: ["integer", "null"] },
   messages: { ...text, description: "The first 256 characters of what it wrote to its error output, without keys." }, tool: orNull("The made-up tool it was tried with.") });
+const formatter = full({ name: text, path: text, endings: stringList, note: orNull("What to know before choosing it.") });
+const choice = (kind: string, properties: Record<string, Record<string, unknown>>) => only({ kind: { ...text, enum: [kind] }, ...properties });
+const form = { oneOf: [
+  choice("format", { formatter: { ...text, description: "One of the names that `GET /hooks/form` returned." } }),
+  choice("keep", { names: { ...stringList, minItems: 1, maxItems: 20, description: "Files and folders, such as `.env`, `*.pem` or `letters/private`." } }),
+  choice("own", { event: { ...text, enum: [...NATIVE_COMMAND_HOOK_EVENTS] }, tools: { ...text, description: "Exact names, or the start of a name with `*`. Empty for every tool." }, seconds: { ...integer, minimum: 1, maximum: 60 },
+    runs: { oneOf: [only({ by: { ...text, enum: ["program"] }, path: { ...text, description: "The whole path of a program outside the folder." } }),
+      only({ by: { ...text, enum: ["script"] }, language: { ...text, enum: ["sh", "node", "python3"] }, text })] } })
+] };
+const newHook = full({ sentence: text, why: orNull("What a ready hook is for."), writes: list(full({ path: text, text })), beside: list(full({ path: text, text: orNull("Null when AMC does not show it.") })), warnings: stringList,
+  counts: { ...text, description: "When it counts, and what happens to the chats that are open." }, mark: { ...text, description: "The fingerprint of the version that comes out, with every file." } });
 const refused = {
   "400": { description: "AMC did not understand the request." },
   "403": { description: "Not an owner with an account at this computer, an AI's process, a wrong password, or records that do not verify." },
@@ -36,6 +48,12 @@ export function hooksOperations(): Paths {
     { method: "POST", path: "/hooks/switch", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Switch one hook off or on, or all of them for now",
       description: "Only in a version that somebody trusts. AMC writes the word into the hooks file and trusts the new version. Without `hook` it counts for all of them.",
       body: object({ hook: { ...text, description: "Its id, such as `PreToolUse:1`." }, off: flag, mark: version, password }, ["off", "mark", "password"]), responses: { ...refused, "409": { description: changed } } },
+    { method: "GET", path: "/hooks/form", sessionOnly: true, summary: "Read what a new hook can start from", data: full({ not: orNull("Why nobody can add a hook here now."), formatters: list(formatter) }),
+      description: "The programs that put files in order and stand on this computer, outside the folder." },
+    { method: "POST", path: "/hooks/form", sessionOnly: true, nativeIntent: true, data: newHook, summary: "Show the hook that a form makes",
+      description: "Writes nothing. The answer holds exactly the files that `POST /hooks/add` writes for the same form.", body: only({ form }), responses: { "400": refused["400"], "403": refused["403"], "409": { description: "AMC cannot make this hook. The answer says why." } } },
+    { method: "POST", path: "/hooks/add", sessionOnly: true, nativeIntent: true, data: hooks, summary: "Write a new hook and trust exactly that version",
+      description: "AMC makes the files once more from the form. Their fingerprint has to be the one that the person read.", body: only({ form, mark: version, password }), responses: { ...refused, "409": { description: changed } } },
     { method: "POST", path: "/hooks/try", sessionOnly: true, nativeIntent: true, data: tried, summary: "Try one trusted hook with a made-up action",
       description: "The program really runs. A signed row is written before it starts.", body: only({ hook: text, mark: version }), responses: { "400": refused["400"], "403": refused["403"], "409": { description: changed } } }
   ]);

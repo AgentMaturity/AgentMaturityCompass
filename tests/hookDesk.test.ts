@@ -36,7 +36,7 @@ describe("a hook as a sentence", () => {
     const say = (event: NativeCommandHookEvent, matcher = ""): string => hookSentence({ event, matcher, argv: ["node", ".amc/hooks/guard.js"] });
     expect(say("PreToolUse", "fs.write")).toBe("Before the AI writes a file, AMC runs guard.js. It may refuse.");
     expect(say("PreToolUse", "fs.write|fs.edit|bash")).toBe("Before the AI writes a file, changes a file or runs a command, AMC runs guard.js. It may refuse.");
-    expect(say("PostToolUse", "mcp_*")).toBe("After the AI uses a tool whose name begins with mcp_, AMC runs guard.js. It only watches.");
+    expect(say("PostToolUse", "mcp_*")).toBe("After the AI uses a tool whose name begins with mcp_, AMC runs guard.js. It cannot refuse.");
     expect(say("PreToolUse", "*")).toBe("Before the AI uses a tool, AMC runs guard.js. It may refuse.");
     expect(say("UserPromptSubmit")).toBe("Before your words go to the AI, AMC runs guard.js. It may refuse.");
     expect(say("SubagentStart", "reader")).toBe("When a helper starts, AMC runs guard.js. It only watches. Only for reader.");

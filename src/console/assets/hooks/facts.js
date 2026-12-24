@@ -39,3 +39,9 @@ export const EXAMPLE = `{
     ]
   }
 }`;
+
+/** The moments of a hook, for the form. The words of a hook that stands there come from AMC (src/extensions/hookWords.ts). */
+export const MOMENTS = [["PreToolUse", "Before the AI uses a tool (may refuse)"], ["PostToolUse", "After the AI used a tool"], ["PermissionRequest", "When AMC checks whether a person has to say yes (may refuse)"],
+  ["UserPromptSubmit", "Before your words go to the AI (may refuse)"], ["Stop", "When the AI has answered"], ["SessionStart", "When a chat starts"], ["SessionEnd", "When a chat ends"],
+  ["SubagentStart", "When a helper starts"], ["SubagentStop", "When a helper is done"], ["PreCompact", "Before AMC shortens a long chat"], ["PostCompact", "After AMC shortened a long chat"], ["Notification", "When AMC asks you for a yes"]];
+export const TOOL_MOMENTS = ["PreToolUse", "PostToolUse", "PermissionRequest"];

@@ -37,6 +37,16 @@ body[data-page=hooks] [data-result] { margin-bottom: 14px; }
 .k-decide h2 { font-size: 22px; }
 .k-decide p { max-width: 60ch; margin-top: 6px; color: var(--ink-2); }
 .k-decide .btn { flex: none; }
+/* The form for a new hook (assets/hooks/form.js). */
+.lede + :is(.k-cards, .points) { margin-top: 32px; }
+.k-card h2 { font-size: 22px; }
+.k-card form { display: flex; flex-direction: column; flex: 1; gap: 16px; }
+.k-own { display: grid; gap: 18px; max-width: 760px; margin-top: 18px; }
+body[data-page=hooks] main .field-in { display: grid; gap: 6px; font-weight: 600; }
+body[data-page=hooks] main .field-in small { font-size: 15px; font-weight: 400; color: var(--ink-2); }
+body[data-page=hooks] main .field-in :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 50px; padding: 0 14px; border: 1.5px solid var(--edge); border-radius: var(--r-ctl); background-color: var(--sunk); color: var(--ink); font-weight: 400; }
+body[data-page=hooks] main .field-in textarea { padding-block: 12px; font: 400 15px/1.6 var(--mono); resize: vertical; }
+.k-own:has(#n-runs option[value=program]:checked) .k-by-script, .k-own:not(:has(#n-runs option[value=program]:checked)) .k-by-program { display: none; }
 @media (max-width: 860px) {
   .k-card, .k-decide { padding: 20px; }
   .k-decide { flex-direction: column; align-items: stretch; }

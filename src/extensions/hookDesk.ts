@@ -64,7 +64,7 @@ export interface HooksList {
 
 const REFUSES = "Until somebody does, AMC refuses every action of an AI in this folder.";
 const WHY: Readonly<Record<Exclude<HooksState, "invalid">, string>> = {
-  none: "A hook is a small program of yours. AMC runs it at a fixed moment, such as before the AI writes a file, and it may refuse. Write hooks into the file .amc/hooks.json, then look at them here.",
+  none: "A hook is a small program of yours. AMC runs it at a fixed moment, such as before the AI writes a file, and it may refuse.",
   works: "These hooks run in every chat that uses this folder. A change to any of their files stops them until somebody looks again.",
   off: "Every hook of this folder is switched off, so AMC runs none of them. You still trust them.",
   "folder-not-trusted": "Nobody has trusted this folder on this computer, so its hooks do not run. This command in a terminal trusts it: amc trust workspace",

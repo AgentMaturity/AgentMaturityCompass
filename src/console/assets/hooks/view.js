@@ -30,8 +30,8 @@ function card(hook, s, { locked = false } = {}) {
 
 const lines = text => text.replace(/\n$/, "").split("\n").map(line => html`<i>${line || " "}</i>`);
 /** One file whole, by its lines. */
-const program = (file, open) => html`<details class="k-file" id="${fileId(file.path)}"${open && html` open`}><summary>${ico("file")}
-  <span><strong>${file.path}</strong><small>${file.bytes} bytes</small></span>${ico("down", 20)}</summary>
+export const program = (file, open) => html`<details class="k-file" id="${fileId(file.path)}"${open && html` open`}><summary>${ico("file")}
+  <span><strong>${file.path}</strong>${file.bytes !== undefined && html`<small>${file.bytes} bytes</small>`}</span>${ico("down", 20)}</summary>
   ${file.text === null ? html`<p>AMC cannot show this file. Look at it yourself before you decide.</p>`
     : html`<pre tabindex="0" aria-label="${file.path}"><code>${lines(file.text)}</code></pre>`}</details>`;
 
@@ -56,9 +56,10 @@ function decision(s) {
     ${btn("Stop trusting it", { act: "k-untrust", go: s.state === "gone" })}</section>`;
 }
 
+const mayAdd = s => !s.readOnly && ["none", "works", "off"].includes(s.state);
 function first() {
-  return html`<section><h2>Your first hook</h2><p class="soft">This one asks your own program before an AI writes a file. Put it into .amc/hooks.json, and the program into .amc/hooks/guard.js.</p>
-    <pre class="k-out"><code>${EXAMPLE}</code></pre><div class="actions">${btn("Copy it", { act: "amc-copy", val: EXAMPLE, go: true })}</div>
+  return html`<section class="pro"><h2>By hand</h2><p class="soft">This one asks your own program before an AI writes a file. Put it into .amc/hooks.json, and the program into .amc/hooks/guard.js.</p>
+    <pre class="k-out"><code>${EXAMPLE}</code></pre><div class="actions">${btn("Copy it", { act: "amc-copy", val: EXAMPLE })}</div>
     <p class="soft">The program reads the action as JSON. When it ends with code 2, AMC refuses the action and shows the first line of its error output.</p></section>`;
 }
 
@@ -71,6 +72,7 @@ export function hooksView(s) {
   const [known, fresh] = heading(s), open = toRead(s.state);
   return html`${notice(s)}${lede(known, fresh, s.state === "folder-not-trusted" ? s.why.replace(/: amc trust workspace$/, ".") : s.why)}
     ${s.state === "folder-not-trusted" && cmd("amc trust workspace", null)}
+    ${mayAdd(s) && html`<div class="actions"${s.state === "none" && html` data-lamp`}>${btn("New hook", { to: "./hooks?new=1", icon: "plus", go: s.state === "none" })}</div>`}
     ${s.state === "none" && first()}
     ${s.hooks.length > 0 && html`<section><h2 class="sr">Your hooks</h2><ul class="k-cards">${s.hooks.map(hook => card(hook, s))}</ul></section>`}
     ${allOff(s)}

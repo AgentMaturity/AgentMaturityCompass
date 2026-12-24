@@ -65,4 +65,36 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") {
     await main.getByRole("button", { name: "Stop trusting it" }).click();
     await page.getByText("Then AMC refuses every action of an AI in this folder").waitFor();
   });
+
+  mineBrowser("Make a hook by the form, read what AMC writes, and add it", async ({ page, console: base }) => {
+    const sent: unknown[] = [], shown = { sentence: "Before the AI reads a file, AMC runs keep-away.sh. It may refuse.", writes: [{ path: ".amc/hooks/keep-away.sh", text: "# <img src=x>\nexit 0\n" }, { path: ".amc/hooks.json", text: "{}\n" }],
+      beside: [{ path: ".amc/hooks/old.sh", text: "exit 0\n" }], warnings: ["It looks at the names in the action."], counts: "The next chat has it.", mark };
+    await page.route("**/api/v1/hooks**", async route => {
+      const request = route.request(), path = new URL(request.url()).pathname;
+      if (request.method() !== "POST") return route.fulfill({ json: { ok: true, data: path.endsWith("/form") ? { not: null, formatters: [{ name: "gofmt", path: "/opt/bin/gofmt", endings: ["go"], note: null }] } : { ...list, state: "none", hooks: [], files: [], changed: null, trustedBefore: false, mark: null } } });
+      const { password, ...body } = request.postDataJSON() as Record<string, unknown>;
+      sent.push([path.split("/").at(-1), body, typeof password]);
+      await route.fulfill({ json: { ok: true, data: path.endsWith("/add") ? list : shown } });
+    });
+    await page.goto(base + "/hooks");
+    const main = page.locator("#main");
+    await main.getByRole("link", { name: "New hook" }).click();
+    await main.getByText("What should it do?").waitFor();
+    await fits(page);
+    await main.getByLabel("Files and folders").fill(".env\n\n letters/private ");
+    await main.locator("form[data-val=keep]").getByRole("button", { name: "Look at it" }).click();
+    await main.getByText("This is what AMC writes.").waitFor();
+    expect(await main.locator(".k-file[open]").count()).toBe(2);
+    expect(await main.locator("img").count()).toBe(0);
+    await fits(page);
+    await main.getByRole("button", { name: "Change it" }).click();
+    expect(await main.getByLabel("Files and folders").inputValue()).toContain("letters/private");
+    await main.locator("form[data-val=format]").getByRole("button", { name: "Look at it" }).click();
+    await main.getByRole("button", { name: "Add it" }).click();
+    await page.locator("#q-word").fill(randomUUID());
+    await page.locator("#q-word").press("Enter");
+    await main.getByText("Your hook is here.").waitFor();
+    const format = { kind: "format", formatter: "gofmt" };
+    expect(sent).toEqual([["form", { form: { kind: "keep", names: [".env", "letters/private"] } }, "undefined"], ["form", { form: format }, "undefined"], ["add", { form: format, mark }, "string"]]);
+  });
 }

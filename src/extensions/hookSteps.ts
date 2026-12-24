@@ -5,7 +5,7 @@ import { StepRefusal } from "../studio/localOwner.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { readHooks, type HooksState } from "./hookDesk.js";
 import { planHookSwitch, trustedHooksNow, type HookChoice } from "./hookSwitch.js";
-import { hookExample, toolFor } from "./hookTry.js";
+import { exampleFiles, hookExample, toolFor } from "./hookTry.js";
 import { organisationHookSetup } from "./managedRequiredHooks.js";
 import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
 import { NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks } from "./nativeCommandHookConfig.js";
@@ -21,7 +21,7 @@ export interface HookStep<T> {
   readonly run: () => T;
 }
 export const NOTHING = "Nothing was changed.";
-const refuse = (code: string, words: string): StepRefusal => new StepRefusal(409, code, `${words} ${NOTHING}`);
+export const refuse = (code: string, words: string): StepRefusal => new StepRefusal(409, code, `${words} ${NOTHING}`);
 
 export function refuseHookDecisions(workspace: string): void {
   if (agentMarker() !== null) throw new StepRefusal(403, "AGENT_REFUSED", `An AI agent started AMC here, and an agent cannot decide about hooks. Start AMC yourself, in your own terminal. ${NOTHING}`);
@@ -29,13 +29,13 @@ export function refuseHookDecisions(workspace: string): void {
   if (process.env.AMC_NO_SIGN === "1") throw refuse("HOOKS_NO_SIGNING", "AMC runs without signing here.");
 }
 
-const NOT_NOW: Readonly<Partial<Record<HooksState, string>>> = {
+export const NOT_NOW: Readonly<Partial<Record<HooksState, string>>> = {
   none: "There are no hooks in this folder.", works: "These hooks are trusted already.", off: "These hooks are trusted already, and switched off.", gone: "The file with the hooks is gone.", invalid: "AMC cannot use the file with the hooks. Repair it first.",
-  "folder-not-trusted": "Trust this folder first. In a terminal, run: amc trust workspace", "turned-off": "Your organisation switched the hooks of folders off."
+  "folder-not-trusted": "Trust this folder first, with amc trust workspace in a terminal.", "turned-off": "Your organisation switched the hooks of folders off."
 };
-const changed = (): StepRefusal => refuse("HOOKS_CHANGED", "The file changed. Look at it again.");
+export const changed = (): StepRefusal => refuse("HOOKS_CHANGED", "The file changed. Look at it again.");
 /** The store's own reasons name values that no person typed on the page. */
-function asSteps<T>(work: () => T): T {
+export function asSteps<T>(work: () => T): T {
   try { return work(); } catch (error) {
     if (!(error instanceof NativeCommandHookError)) throw error;
     throw error.code === "HOOKS_DIGEST_MISMATCH" || error.code === "HOOKS_ABSENT" || error.code === "HOOK_UNKNOWN" ? changed()
@@ -104,7 +104,7 @@ export function planHookTry(workspace: string, id: string, mark: string): HookSt
   const byTool = ["PreToolUse", "PostToolUse", "PermissionRequest"].includes(handler.event), tool = byTool ? toolFor(handler.matcher) : null;
   return { row: { auditType: "HOOK_TRIED", payload: { hook: id, mark, tool } }, run: async () => {
     if (staleCommandHookReferences(workspace, load) !== undefined) throw changed();
-    const { decision, reason, exitCode, durationMs, stderr } = await runNativeCommandHook(handler, hookExample(handler.event, workspace, tool ?? ""), workspace, load.references);
+    const { decision, reason, exitCode, durationMs, stderr } = await runNativeCommandHook(handler, hookExample(handler.event, workspace, tool ?? ""), workspace, load.references, undefined, exampleFiles(handler.event, workspace, tool ?? ""));
     const decides = NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event);
     return { answer: decision === "deny" ? decides ? "refused" : "failed" : decision === "ask" ? "asks" : decides ? "lets-through" : "watched",
       reason: reason ?? "", milliseconds: durationMs, exitCode, messages: stderr, tool };

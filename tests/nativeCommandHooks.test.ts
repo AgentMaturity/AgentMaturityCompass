@@ -329,7 +329,7 @@ describe("decisions", () => {
     expect(i).toMatchObject({ hook_event_name: "PreToolUse", session_id: "session-1", cwd: root, tool_name: "fs.write", tool_use_id: "call-1",
       action_class: "WRITE_LOW", requested_mode: "EXECUTE", tool_input: call.arguments, tool_input_truncated: false, tool_input_bytes: Buffer.byteLength(JSON.stringify(call.arguments)) });
     // macOS injects __CF_USER_TEXT_ENCODING into every child; nothing else reaches the hook.
-    expect(env.filter((name: string) => !name.startsWith("__CF_"))).toEqual(["AMC_HOOK_EVENT", "AMC_STARTED_BY_AI", "AMC_WORKSPACE", "HOME", "PATH"]);
+    expect(env.filter((name: string) => !name.startsWith("__CF_"))).toEqual(["AMC_HOOK_EVENT", "AMC_HOOK_FILES", "AMC_STARTED_BY_AI", "AMC_WORKSPACE", "HOME", "PATH"]);
   });
   it.each([
     ["exit 2 with a stderr reason", "process.stderr.write('no writes on Friday');process.exit(2)", "no writes on Friday"],
