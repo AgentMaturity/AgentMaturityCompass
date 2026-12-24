@@ -8,7 +8,7 @@ vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpe
 
 import { initUsersConfig, usersConfigPath } from "../../src/auth/authApi.js";
 import { registerSettingsCommands, shown, typed } from "../../src/cli-settings-commands.js";
-import { SETTING_IDS } from "../../src/settings/register.js";
+import { SETTING_IDS as EVERY } from "../../src/settings/register.js";
 import { settingsOf } from "../../src/settings/settingsStore.js";
 import type { SettingControl, SettingValue } from "../../src/settings/settingTypes.js";
 import { initWorkspace } from "../../src/workspace.js";
@@ -16,6 +16,8 @@ import { THIS_COMPUTER } from "../../src/you/personalFile.js";
 import { installLayer } from "../helpers/managedLayer.js";
 import { at, file, leave, ownHome, stored } from "./home.js";
 
+/** A private chat is a choice for one chat, so no list of settings has it. */
+const SETTING_IDS = EVERY.filter(id => id !== "chat.private");
 ownHome();
 beforeEach(() => { vi.spyOn(process, "cwd").mockImplementation(() => at.project); });
 afterEach(() => { process.exitCode = undefined; });

@@ -16,6 +16,9 @@ import { lockVault } from "../../src/vault/vault.js";
 import { at, PERSON } from "./home.js";
 import { ownWorkspace } from "./workspace.js";
 
+/** A private chat is a choice for one chat, so no list of settings has it. */
+const OWN_IDS = SETTING_IDS.filter(id => id !== "chat.private");
+
 ownWorkspace();
 const bytes = (): string => readFileSync(opsPolicyPath(at.project), "utf8") + readFileSync(opsPolicySigPath(at.project), "utf8");
 const days = (): number => loadOpsPolicy(at.project).opsPolicy.backups.maxBackupAgeDaysWarning;
@@ -112,12 +115,12 @@ describe("amc settings in the folder of the workspace", () => {
 
   test("shows them beside the person's own, and only there", async () => {
     const all = JSON.parse(await amcSettings("list", "--json")) as { id: string }[];
-    expect(all.map(({ id }) => id)).toEqual([...SETTING_IDS, ...kept]);
+    expect(all.map(({ id }) => id)).toEqual([...OWN_IDS, ...kept]);
     expect(await amcSettings("get", "records.copy-locked")).toBe(["records.copy-locked  on", "   Copies need a password. AMC makes no copy that anybody could open.", "   Without your choice: on", "   Counts: at once",
       "   For everybody in this workspace. It stands in .amc/ops-policy.yaml under opsPolicy.backups.requireEncryptedBackups, and only an owner changes it.",
       "   Before you change it: Without the password nobody can open a copy, also not you."].join("\n"));
     vi.spyOn(process, "cwd").mockImplementation(() => at.home);
-    expect((JSON.parse(await amcSettings("list", "--json")) as { id: string }[]).map(({ id }) => id)).toEqual(SETTING_IDS);
+    expect((JSON.parse(await amcSettings("list", "--json")) as { id: string }[]).map(({ id }) => id)).toEqual(OWN_IDS);
     for (const words of [["get", "records.copy-locked"], ["set", "records.copy-locked", "off", "--yes"], ["reset", "records.copy-locked"]]) {
       expect(await amcSettings(...words)).toBe("refused: records.copy-locked belongs to a workspace. Go to the folder of the workspace first.");
     }

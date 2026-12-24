@@ -69,7 +69,7 @@ export function settingsFrom(values: Readonly<Record<string, SettingValue>>, fix
 export function settingsOf(person: string | null, options: PersonalFileOptions = {}): Settings {
   const kept = person === null ? NOTHING_CHANGED : file.read(person, options);
   return {
-    ...settingsFrom(kept === "damaged" ? {} : kept.values),
+    ...settingsFrom(kept === "damaged" ? {} : Object.fromEntries(Object.entries(kept.values).filter(([id]) => !isSettingId(id) || !settingAt(id).once))),
     kept: kept !== NOTHING_CHANGED,
     problem: kept !== "damaged" ? null
       : person !== null && file.trouble(person, options) === "newer" ? "A newer AMC wrote the file with your settings. Use the newer AMC, or put everything back." : REFUSED.DAMAGED[1]

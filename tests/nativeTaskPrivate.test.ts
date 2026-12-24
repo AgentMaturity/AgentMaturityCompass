@@ -7,8 +7,11 @@ import { NATIVE_PRIVATE_CHAT_ENV } from "../src/acp/acpRuntimeContracts.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import * as regulated from "../src/leases/regulatedProfile.js";
+import { signOpsPolicy } from "../src/ops/policy.js";
 import * as regimes from "../src/ops/retention/regimeRetention.js";
 import { NATIVE_ORDERED_INPUT_FORMAT } from "../src/attachments/nativeOrderedInput.js";
+import { registerTenant } from "../src/compliance/dataResidency.js";
+import { initLegalHoldRegistry, issueScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { changeSettings, settingsOf } from "../src/settings/settingsStore.js";
@@ -21,7 +24,7 @@ import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { paddedPng } from "./helpers/paddedPng.js";
-import { at, ownHome, PERSON } from "./settings/home.js";
+import { at, leave, ownHome, PERSON } from "./settings/home.js";
 
 ownHome();
 const me: NativeTaskActor = { principalId: `session:LOCAL_USER:${PERSON}`, agentId: "default", demo: false, pageChat: true };
@@ -75,6 +78,8 @@ test("a private chat says so in its signed record, its program gives the AI no l
   const chat = await start();
   expect(chat.settings).toEqual(PRIVATE);
   expect(vi.mocked(AMCNativeClient.start).mock.lastCall![0].env).toMatchObject({ [NATIVE_PRIVATE_CHAT_ENV]: "1" });
+  // The page finds a private chat that nobody ended by these fields of the list.
+  expect(await service.list(me, false)).toEqual([expect.objectContaining({ taskId: chat.taskId, settings: PRIVATE, sessionId: chat.sessionId, archived: false })]);
   sessions.get(chat.sessionId!)!.close({ reason: "finished" });
   const descriptors = new NativeTaskDescriptors(at.project);
   expect(await deleteChatWords(at.project, { number: chat.taskId, agentId: "default", sessionId: chat.sessionId!, earlier: [] }, { account: PERSON, descriptors })).toEqual({ messages: 1 });
@@ -89,6 +94,7 @@ test("an ordinary chat is not private, also not by a usual choice", async () => 
   expect((await start({ settings: {} })).settings).toBeUndefined();
   expect(vi.mocked(AMCNativeClient.start).mock.lastCall![0].env).not.toHaveProperty(NATIVE_PRIVATE_CHAT_ENV);
   expect(() => changeSettings(PERSON, PRIVATE)).toThrow("AMC has no setting chat.private.");
+  leave({ ...PRIVATE }); // a file that another program wrote
   expect(settingsOf(PERSON).get("chat.private")).toBe(false);
   for (const { settings } of [settingsView(PERSON), chatView(PERSON, { ...CLAUDE, tools: "none" })]) expect(settings.map(({ id }) => id)).not.toContain("chat.private");
 });
@@ -128,7 +134,11 @@ test("a folder, files without a lock, and a person without an account have no pr
   expect(check("none", "session:LOCAL_USER:this-computer")).toThrow("needs an account of your own");
   const policy = join(at.project, ".amc", "ops-policy.yaml");
   writeFileSync(policy, readFileSync(policy, "utf8").replace(/blobEncryptionEnabled: true/, "blobEncryptionEnabled: false"));
-  expect(check("none")).toThrow(/without a lock|cannot read how long/);
+  signOpsPolicy(at.project);
+  expect(check("none")).toThrow("This folder keeps the words of its chats in files without a lock");
+  registerTenant({ tenantId: "tenant", workspaceId: "folder", region: "eu-west-1" }, at.project); initLegalHoldRegistry(at.project);
+  issueScopedLegalHold({ workspace: at.project, scope: { tenantId: "tenant", workspaceIds: ["folder"], sessionIds: [], dataKinds: ["evidence-payloads"] }, issuedBy: "owner", reason: "A case" });
+  expect(check("none")).toThrow("The rules of this folder keep every chat");
   vi.stubEnv("AMC_NO_SIGN", "1");
   expect(check("none")).toThrow("AMC cannot sign in this folder now");
 });
