@@ -1,5 +1,5 @@
 // The bare frame has no navigation, stop stream or signed-in page loader.
-import { apiGet, checkOwner, firstOwnerStatus, whoami, withBase } from "./api.js";
+import { apiGet, checkOwner, firstOwnerStatus, lockedPerson, whoami, withBase } from "./api.js";
 import { startReady, takeOwnerCode } from "./startCode.js";
 import { drawOwnerQr } from "./ownerCheck.js";
 import { BOXES, startBoxes } from "./look/boxes.js";
@@ -7,6 +7,7 @@ import { fill } from "./look/html.js";
 import { lightUp } from "./look/light.js";
 import { macApp } from "./look/parts/account.js";
 import { loginState, problem, remaining } from "./login/facts.js";
+import { lockedProblem } from "./login/locked.js";
 import { view } from "./login/view.js";
 import { acts } from "./login/actions.js";
 
@@ -31,9 +32,9 @@ function draw(patch) {
   const address = document.getElementById("pairQr");
   if (address) address.textContent = location.origin + withBase("/console/login");
   const heading = main.querySelector("h1");
-  document.title = (state.step === "workspaces" ? "Workspaces" : "Sign in") + " · AMC";
+  document.title = ({ workspaces: "Workspaces", locked: "Locked" }[state.step] ?? "Sign in") + " · AMC";
   if (state.step === "unavailable") main.querySelector(".w-lock").classList.add("w-unavailable");
-  heading.focus({ preventScroll: true });
+  (state.step === "locked" ? document.getElementById("loginPass") : heading).focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
 
@@ -52,6 +53,7 @@ async function start() {
   if (failed) return draw({ step: failed });
   const code = takeOwnerCode(), company = ofCompany();
   const me = await whoami();
+  if (lockedPerson()) return draw({ step: "locked", locked: lockedPerson() });
   const full = me && !me.thisComputer;
   const prompt = demo || full || code ? null : await checkOwner();
   const setup = demo || host || full || prompt?.step ? "closed" : await firstOwnerStatus();
@@ -74,7 +76,7 @@ async function press(control) {
   } catch (error) {
     if (state.owner && state.step === "first" && error?.status === 403) return draw({ step: "linkDone" });
     const message = control.dataset.act === "cancel" ? "AMC could not sign you out. Try again." :
-      problem(state.step, error, !!document.getElementById("loginForgot"));
+      state.step === "locked" ? lockedProblem(error) : problem(state.step, error, !!document.getElementById("loginForgot"));
     if (alert) {
       alert.hidden = false;
       alert.textContent = message;

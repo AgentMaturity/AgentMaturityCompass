@@ -13,6 +13,7 @@ import { createPasswordSession, setUserPasswordAsync } from "./authApi.js";
 import { giveSignIn, seenFrom } from "./browserSignIn.js";
 import { checkOwnerCode, factorConfigured } from "./ownerFactor.js";
 import { passwordPolicyProblem } from "./passwordHash.js";
+import { ownSignInMs } from "./signInTime.js";
 import { sessionActor } from "./userAudit.js";
 import type { UserRecord } from "./userSchema.js";
 
@@ -67,7 +68,7 @@ async function signInAgain(ctx: SigningRequest, res: ServerResponse, user: UserR
   try {
     await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW",
       payload: { userId, username, roles, method: "password", stage: "credentials-verified", reason: "password changed" } });
-    const { token, payload } = await createPasswordSession({ workspace, user, ownerGeneration, seen: seenFrom(req) });
+    const { token, payload } = await createPasswordSession({ workspace, user, ownerGeneration, seen: seenFrom(req), ttlMs: ownSignInMs(workspace, userId) });
     giveSignIn(workspace, req, res, token, Math.floor((payload.expiresTs - Date.now()) / 1_000), requestUsesHttps(req, ctx.trustForwarded));
     return true;
   } catch (error) {

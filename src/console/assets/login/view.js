@@ -6,13 +6,14 @@ import { dial, startView } from "../look/parts/start.js";
 import { owner } from "../self/facts.js";
 import { loginHelp } from "../loginView.js";
 import { codesAdvice } from "../ownerCheck.js";
+import { lockedView } from "./locked.js";
 import { accountName, recoveryCode, remaining, setupCommand } from "./facts.js";
 
 const error = html`<p id="ownerError" role="alert" hidden></p>`;
 const retry = btn("Reload", { act: "reload", go: true });
 const back = html`<button class="btn quiet" type="button" id="ownerCancel" data-act="cancel">Start sign-in again</button>`;
 
-function lock(title, body, name = "", lit = 0) {
+export function lock(title, body, name = "", lit = 0) {
   return html`<div class="w-lock auth-card"><div class="w-ring" data-lamp="2" aria-hidden="true">${dial(lit)}</div>
     <section class="w-lens">${face(name, 72)}<h1 tabindex="-1">${title}</h1>${body}</section></div>`;
 }
@@ -143,6 +144,7 @@ export function view(data) {
     case "workspaces": return spaces(data);
     case "limited": case "loading": case "requestFailed": case "linkDone": case "offline": return startView(step, mac);
     case "password": case "command": return password(data);
+    case "locked": return lockedView(data.locked);
     case "first": case "enroll": case "backup": return protect(data);
     case "code": case "recovery": case "link":
       return lock(step === "link" ? "Link your authenticator" : step === "code" ? "Six numbers" : "One spare code",

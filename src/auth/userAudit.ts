@@ -6,17 +6,20 @@
 import { houseChanged } from "../org/houseEvents.js";
 import { userInfo } from "node:os";
 import type { UserRole } from "./roles.js";
+import type { SignInRule } from "./userSchema.js";
 
 /** `by` in a terminal: the account whose session or password proved the right to this change, when the command asks for one. */
 export type UserChangeActor = { kind: "cli"; osUser: string; by?: { userId: string; username: string } } | { kind: "session"; userId: string; username: string } | { kind: "terminal-code" }
   /** The person typed a spare code of the account in a terminal (`amc user password --spare-code`). */
   | { kind: "spare-code"; osUser: string; codesLeft: number };
 export interface UserChange {
-  action: "first-person" | "named" | "init" | "add" | "revoke" | "roles" | "password" | "full-name" | "signed-out";
+  action: "first-person" | "named" | "init" | "add" | "revoke" | "roles" | "password" | "full-name" | "signed-out" | "sign-in-rules";
   fullName?: string;
   username: string;
   userId: string;
   roles?: UserRole[];
+  /** The rules for signing in, as they count from now on. */
+  signIn?: SignInRule;
   actor: UserChangeActor;
 }
 

@@ -6,17 +6,19 @@ import { passwordSavedText } from "../ownerNotices.js";
 import { owner, rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
 import { issue, houseRules, stale, stillHere, workspace } from "../self/reads.js";
-import { password, signInName } from "./facts.js";
+import { lasting, password, signInName } from "./facts.js";
 import { editRoles, instructions, invite, reset, ticket } from "./forms.js";
 
 const show = (api, label, content) => api.show(content, { label, look: "ask" });
 const person = (api, name) => api.state.users.find(p => p.username === name);
 const tried = new WeakMap();
+const SIGN_IN_RULES = "/api/v1/account/sign-in-rules";
 
 export async function refresh(api, me = api.state.me, safe = () => true) {
   const see = api.me.roles.includes("OWNER");
-  const [response, settings, report] = await Promise.all([
-    see ? apiGet("/users").catch(error => ({ status: error.status })) : null, workspace(), houseRules()
+  const [response, settings, report, signIn] = await Promise.all([
+    see ? apiGet("/users").catch(error => ({ status: error.status })) : null, workspace(), houseRules(),
+    see && !api.state.shared ? apiNativeRequest(SIGN_IN_RULES).catch(() => null) : null
   ]);
   if (api.state.signedOut || !safe()) return;
   if ([401, 403].includes(response?.status)) {
@@ -27,7 +29,7 @@ export async function refresh(api, me = api.state.me, safe = () => true) {
   const valid = Array.isArray(response?.users) && response.users.every(p => typeof p?.username === "string" &&
     Array.isArray(p.roles) && ["ACTIVE", "REVOKED"].includes(p.status));
   if (see && !valid && api.state.users) return api.draw({ stale: stale(api.state.at), readOnly: true, problem: "Open this page again before making changes." });
-  api.draw({ me, loading: false, at: Date.now(), users: valid ? response.users : null, count: settings?.start?.people,
+  api.draw({ me, signIn, loading: false, at: Date.now(), users: valid ? response.users : null, count: settings?.start?.people,
     disabled: settings?.unavailable, policy: report?.approvals, readOnly: Boolean(settings?.readOnly || settings?.denied),
     problem: settings?.denied ? "AMC cannot check your access. Open this page again." : "", stale: "" });
 }
@@ -140,6 +142,10 @@ export const acts = {
   saveName(next, form, api) {
     return signature.saveName(next, form, api, () => acts.openInvite(null, null, api));
   },
+  hours: write(async (hours, _, api) => {
+    const signIn = await apiNativeRequest(SIGN_IN_RULES, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { hours: Number(hours) } });
+    api.draw({ signIn, message: `From the next sign-in, nobody stays signed in longer than ${lasting(signIn.hours)}.` });
+  }),
   invite(_, button, api) {
     if (canName(api.state.me) && api.state.users.filter(row => row.status === "ACTIVE").length === 1) return askName(api, true);
     acts.openInvite(null, button, api);

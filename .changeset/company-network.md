@@ -11,3 +11,5 @@ Commands of an AI in the fence, such as `npm`, `git` and `pip`, reach the sites 
 Where a company opens encrypted traffic, AMC trusts the certificates that the computer trusts, as a browser does, and the file that `NODE_EXTRA_CA_CERTS` names. The usual public certificates go on counting beside them, also for messages to services. An unknown, ended or wrong certificate gets a sentence that says what to do.
 
 Settings, This computer, has "Company network" for people who start AMC without a shell. An owner types the proxy, chooses the certificate file, presses "Try it" and reads what works. The settings are signed. Connections can say who opens the traffic to an AI company on its way.
+
+"Lock AMC" in the menu locks every window of the browser until you type your password, and your AIs go on working. "Lock after" in the settings does it by itself after 5 minutes, 15 minutes or 1 hour. "Stay signed in" makes your sign-in shorter, and an owner sets the most hours for everybody in People: 1 hour, 8 hours or 1 day.

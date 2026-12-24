@@ -35,10 +35,18 @@ const ownerNoticeSchema = z.object({
   unread: z.array(z.string().min(1))
 });
 
+/** What an owner decided about signing in with a password. An older AMC does not know it and drops it when it saves the list. */
+const signInRuleSchema = z.object({
+  /** At most so many hours. Absent: eight. */
+  hours: z.number().int().min(1).max(24).optional()
+});
+export type SignInRule = z.infer<typeof signInRuleSchema>;
+
 export const usersFileSchema = z.object({
   v: z.literal(1),
   updatedTs: z.number().int(),
   users: z.array(userRecordSchema),
+  signIn: signInRuleSchema.optional(),
   ownerNotices: z.array(ownerNoticeSchema).optional()
 });
 

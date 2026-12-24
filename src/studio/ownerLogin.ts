@@ -14,6 +14,7 @@ import { secretEquals } from "../utils/secretEquals.js";
 import { createLoginThrottle, admitLoginAttempt } from "./loginThrottle.js";
 import { recordRecoveryLogin } from "./catalogRecovery.js";
 import { writeStudioAuditEventAsync } from "./studioAudit.js";
+import { ownSignInMs } from "../auth/signInTime.js";
 import { publishWithRetirement, SignInActivationFailed, SignInChanged, SignInRestoreFailed } from "../auth/sessionRecords.js";
 
 function previousBrowserSignIn(workspace: string, cookies?: string): string | null {
@@ -114,7 +115,7 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
       }
     }
     if (!prior) pending.clear(req);
-    const session = await createPasswordSession({ workspace, user, ownerGeneration, waitForAudit: true, seen: seenFrom(req) });
+    const session = await createPasswordSession({ workspace, user, ownerGeneration, waitForAudit: true, seen: seenFrom(req), ttlMs: ownSignInMs(workspace, user.userId) });
     const maxAgeSec = Math.max(60, Math.floor((session.payload.expiresTs - Date.now()) / 1000));
     const assertCurrent = (priorToken?: string | null) => {
       if (res.destroyed || res.headersSent || req.aborted) throw new SignInChanged();

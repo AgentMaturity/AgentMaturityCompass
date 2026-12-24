@@ -26,6 +26,7 @@ const devices = full({
   app: { ...flag, description: "The AMC app. It opens for its own computer only." }
 });
 const organisationLine = { ...orNull({ type: "object" }, "The line of the organisation and whom to ask. Plain text, never a link."), properties: { text, contact: orNull(text, "Whom to ask.") } };
+const signInRules = full({ hours: { type: "integer", enum: [1, 8, 24], description: "Nobody stays signed in longer than so many hours. Without a rule: 8." } });
 const refused = { "400": { description: "VALUE_REFUSED: the error says which value does not fit. Nothing changed." }, "403": { description: "Not an owner who signed in at this computer, or an AI started AMC." } };
 
 export function accountOperations(): Paths {
@@ -49,6 +50,10 @@ export function accountOperations(): Paths {
         rules: list(full({ setting: text, words: text, note: orNull(text, "What the rule rests on.") })),
         policy: { ...orNull({ type: "object" }, "Which rules, from when to when, and the keys that signed them."), properties: { label: text, issuedAt: text, expiresAt: orNull(text, "Null: no end."), signers: stringList } } }) }
   ]), ...protectedEndpoints("Your account", [
+    { method: "GET", path: "/account/sign-in-rules", sessionOnly: true, summary: "Read the rules for signing in", data: signInRules },
+    { method: "POST", path: "/account/sign-in-rules", sessionOnly: true, nativeIntent: true, summary: "Change the rules for signing in",
+      description: "They stand in the signed list of accounts and count from the next sign-in with a password. An AMC of an older version drops them when it saves the list. A signed row says who changed them.",
+      body: signInRules, data: signInRules, responses: { "403": { description: "Not an owner who signed in with a password. Nothing changed." }, "409": { description: "The accounts changed meanwhile. Nothing changed." }, "423": { description: "VAULT_LOCKED: AMC cannot sign now. Unlock its key store, then try again." } } },
     { method: "POST", path: "/account/password", sessionOnly: true, nativeIntent: true, summary: "Change your own password",
       description: "Ends every sign-in of the account and gives this window a new one. An owner who linked a phone sends its six numbers too. A signed row says that the password changed, never the password.",
       body: { ...only({ password: { ...text, description: "The password you have now." }, newPassword: { ...text, minLength: 12 }, oneTimeCode: text }), required: ["password", "newPassword"] },

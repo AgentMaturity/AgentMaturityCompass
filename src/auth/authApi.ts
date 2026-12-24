@@ -14,7 +14,7 @@ import { currentRequestSession } from "./sessionAuthority.js";
 import { ofThisFolder, OLD_SESSION_COOKIE, parseCookieHeader, sessionCookie, issueSessionToken, issueSessionTokenAsync, verifySessionToken, type SessionPayload } from "./sessionTokens.js";
 import { hashPassword, padFailedVerify, passwordHashNeedsUpgrade, PasswordPolicyError, rehashPassword, verifyPassword } from "./passwordHash.js";
 import { vaultStatus } from "../vault/vault.js";
-import { createUserRecord, normalizeUsername, UsernamePolicyError, usersFileSchema, type UserRecord, type UsersFile } from "./userSchema.js";
+import { createUserRecord, normalizeUsername, UsernamePolicyError, usersFileSchema, type SignInRule, type UserRecord, type UsersFile } from "./userSchema.js";
 import type { UserRole } from "./roles.js";
 import { enforceRoleOrAdmin, type AccessContext } from "./rbac.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
@@ -27,7 +27,8 @@ import { KeyProviderError, KEY_PROVIDER_ERRORS } from "../keys/provider.js";
 import { KeyRevokedError } from "../keys/keyRevocations.js";
 import { cliActor, recordUserChange, type UserChange, type UserChangeActor } from "./userAudit.js";
 import { pruneSessions } from "./sessionPrune.js";
-import { endThisComputerSessions, matchingSessions, pendingLogin, revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
+import { withinRule } from "./signInTime.js";
+import { endThisComputerSessions, lockedNow, matchingSessions, pendingLogin, SIGN_IN_LOCKED, revokeUserSessions, sessionsDir, type SessionStoreRecord } from "./sessionRecords.js";
 export { forEachSessionRecord, revokeSessionByToken, type SessionStoreRecord } from "./sessionRecords.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { replaceSignedList } from "./signedListFiles.js";
@@ -121,6 +122,9 @@ function signatureFile(digestSha256: string, signature: string): Buffer {
 function loadUsersConfig(workspace: string, options?: { requireValidSignature?: boolean }): UsersFile {
   return loadSignedUsersConfig(workspace, options).config;
 }
+
+/** What an owner decided about signing in (signInTime.ts). Throws when the list of accounts is missing or does not verify. */
+export const signInRule = (workspace: string): SignInRule | undefined => loadUsersConfig(workspace).signIn;
 
 /** users.yaml parsed from the bytes its signature was verified over, in the same read, and the verifying auditor key. */
 function loadSignedUsersConfig(workspace: string, options?: { requireValidSignature?: boolean }, captured?: UsersPublicationSnapshot): { config: UsersFile; signerPem: string | null } {
@@ -301,7 +305,7 @@ export function respondUsersMutationError(request: Pick<IncomingMessage, "method
   if (request.method !== "POST") return false;
   let path: string;
   try { path = new URL(request.url ?? "/", "http://local.invalid").pathname; } catch { return false; }
-  if (!["/users/add", "/users/revoke", "/users/roles", "/users/password", "/users/notices/read", "/users/full-name", "/api/v1/account/password"].includes(path)) return false;
+  if (!["/users/add", "/users/revoke", "/users/roles", "/users/password", "/users/notices/read", "/users/full-name"].includes(path) && !path.startsWith("/api/v1/account/")) return false;
   if (error instanceof UsersAuthorizationChangedError || error instanceof UsersAdminTokenRefusedError) {
     send(403, { error: error.message }); return true;
   }
@@ -349,7 +353,7 @@ export function publicUsersMutationRecord({ passwordHash: _passwordHash, ...user
   return user;
 }
 
-async function mutateUsersConfigAsync<T>(workspace: string, change: (current: UsersFile | null) => { config: UsersFile; result: T },
+export async function mutateUsersConfigAsync<T>(workspace: string, change: (current: UsersFile | null) => { config: UsersFile; result: T },
   opts: UsersMutationOptions = {}, replace = false): Promise<T> {
   const assertAuthorized = opts.assertAuthorized;
   assertAuthorized?.();
@@ -638,7 +642,7 @@ export async function createPasswordSession(params: Parameters<typeof createSess
   const { workspace, user, ttlMs, scope, ownerGeneration } = params;
   if (user.roles.includes("OWNER") && !ownerGeneration) throw new Error("A current authenticator code is required.");
   return createTrackedSessionAsync({ workspace, userId: user.userId, username: user.username, roles: user.roles,
-    ttlMs, scope, authSource: "LOCAL_USER", passwordChangedTs: user.passwordChangedTs, ownerGeneration,
+    ttlMs: withinRule(ttlMs, signInRule(workspace)), scope, authSource: "LOCAL_USER", passwordChangedTs: user.passwordChangedTs, ownerGeneration,
     seen: params.seen, waitForAudit: params.waitForAudit, authentication: ownerGeneration ? "totp" : "password" });
 }
 
@@ -738,6 +742,8 @@ function verifyStoredSession(params: {
       return { ok: false, payload: null, error: "password changed" };
     }
   }
+  // Last, so that a locked sign-in is one that would count without the lock.
+  if (lockedNow(session)) return { ok: false, payload: verified.payload, error: SIGN_IN_LOCKED };
 
   return {
     ...verified,
@@ -749,7 +755,10 @@ export function signInFrom(workspace: string, cookies: string | undefined): stri
   const own = parseCookieHeader(cookies, sessionCookie(workspace)), old = parseCookieHeader(cookies, OLD_SESSION_COOKIE);
   const before = old && ofThisFolder(workspace, old) ? old : null;
   if (!own || !before) return own || before;
-  const live = (token: string) => verifyTrackedSessionToken({ workspace, token, acceptScope: ["this_computer", "a4_comment"] }).ok;
+  const live = (token: string) => {
+    const { ok, error } = verifyTrackedSessionToken({ workspace, token, acceptScope: ["this_computer", "a4_comment"] });
+    return ok || error === SIGN_IN_LOCKED;
+  };
   return !live(own) && live(before) ? before : own;
 }
 

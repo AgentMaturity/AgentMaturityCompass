@@ -18,6 +18,18 @@ AMC Studio enforces local-first role-based access control using signed `/.amc/us
 - Admin bootstrap token remains available for CLI/emergency operations.
 - Internal `/api/v1` routes reject agent and lease credentials even when those credentials carry gateway or ToolHub scopes.
 
+## Stay signed in, and lock AMC
+
+A sign-in with a password lasts eight hours. In **Settings**, **Your account**, **Stay signed in** makes it shorter for you. A change counts from your next sign-in.
+
+An owner sets the most hours for everybody in **People and roles**, **Rules for signing in**: 1 hour, 8 hours or 1 day. The rule stands in the signed list of accounts, and a signed row says who changed it. When you choose more than the rule allows, AMC saves nothing and says so. Every AMC that opens this folder must have this version. An older one drops the rule when it saves the list.
+
+**Lock AMC** in the menu under your letters locks every window of this browser. Only your password opens it again, and you go on where you were. Your AIs, chats and handed-over work go on meanwhile. **Settings**, **Your account**, **Lock after** does it by itself when nobody types or moves the mouse for 5 minutes, 15 minutes or 1 hour. It is off until you choose a time. Five wrong passwords make the lock wait 15 minutes. **Sign in as somebody else** signs you out.
+
+While AMC is locked, every request of this sign-in gets 401 with the code `LOCKED`. `POST /auth/lock` locks, `POST /auth/unlock` with the password opens, and `POST /auth/here` says that somebody is there. A page of AMC sends the last one at most once a minute. AMC keeps only the last moment. Signed rows say when AMC was locked and opened.
+
+What a lock does not do: somebody who can open the files of this computer can still read them, so use the lock of your computer too. Whoever types `amc` in a terminal here can still open the chats by a link. A sign-in by a link, by a company or in a hosted workspace has no password here, so it cannot be locked. Sign out instead.
+
 ## Module API least-privilege policy
 
 Studio authorizes protected `/api/v1` requests before dispatching them to a module router.

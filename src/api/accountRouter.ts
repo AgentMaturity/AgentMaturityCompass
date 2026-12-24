@@ -1,12 +1,13 @@
 /**
  * This computer and its people. The way out through the network of a company (docs/COMPANY_NETWORK.md), and who gets in
  * from another computer (docs/PAIRING.md): only the owner who signed in at this computer reads and changes them, and "Try it"
- * saves nothing. The own password: everybody changes theirs. The rules of the organisation: everybody reads them.
+ * saves nothing. The own password: everybody changes theirs. The rules for signing in: an owner. The rules of the organisation: everybody reads them.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { respondUsersMutationError } from "../auth/authApi.js";
 import { changeOwnPassword, ownPasswordSchema } from "../auth/ownPassword.js";
+import { changeSignInRules, readSignInRules, signInRulesSchema } from "../auth/signInRules.js";
 import { AI_COMPANY_IDS, aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { loadIntegrationsConfig } from "../integrations/integrationStore.js";
 import { trustThisComputer } from "../net/certificates.js";
@@ -95,6 +96,13 @@ async function password(req: IncomingMessage, res: ServerResponse, context: Owne
   apiSuccess(res, await changeOwnPassword(passwords, res, input, executionAllowed));
 }
 
+/** Reads or changes the rules for signing in. Any owner may, also from another computer of the network, as with roles. */
+async function signInRules(method: string, req: IncomingMessage, context: OwnerRouteContext) {
+  const { passwords, executionAllowed } = context.nativeTasks ?? {};
+  if (!passwords || !executionAllowed) throw notUnderstood();
+  return method === "GET" ? readSignInRules(passwords) : changeSignInRules(passwords, await ownerInput(req, context, signInRulesSchema, NOTHING), executionAllowed);
+}
+
 export async function handleAccountRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   try {
@@ -105,6 +113,7 @@ export async function handleAccountRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/account/network/devices" && method === "POST") { await openTo(req, context); apiSuccess(res, otherDevices(context.workspace)); return true; }
     if (pathname === "/api/v1/account/organisation" && method === "GET") { apiSuccess(res, organisationView()); return true; }
     if (pathname === "/api/v1/account/password" && method === "POST") { await password(req, res, context); return true; }
+    if (pathname === "/api/v1/account/sign-in-rules" && (method === "GET" || method === "POST")) { apiSuccess(res, await signInRules(method, req, context)); return true; }
     return false;
   } catch (error) {
     if (res.headersSent) return true; // the check of the sign-in has answered

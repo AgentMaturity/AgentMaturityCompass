@@ -6,6 +6,8 @@ export function population(users, count) {
   return `${["", "", "Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten"][n] ?? n} people.`;
 }
 
+export const lasting = hours => hours === 24 ? "1 day" : hours === 1 ? "1 hour" : `${hours} hours`;
+
 export const signInName = text => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9]+/g, ".").replace(/^\.|\.$/g, "");
 

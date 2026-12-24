@@ -1,11 +1,11 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { btn, cmd, face } from "../look/kit.js";
+import { btn, cmd, face, seg } from "../look/kit.js";
 import { account, owner, rolesOf } from "../self/facts.js";
 import { duration, who } from "../self/policy.js";
 import { lead, waiting } from "../self/parts.js";
 import { locked } from "../self/reads.js";
-import { biggerChanges, population, tables } from "./facts.js";
+import { biggerChanges, lasting, population, tables } from "./facts.js";
 
 function chairs(active, selected, invite, votes = 0, project = false) {
   const chosen = active.findIndex(row => row.username === selected);
@@ -60,6 +60,12 @@ function roster(s, active, chosen) {
     </div></section>`;
 }
 
+/** What an owner decides about signing in, for everybody. */
+const signingIn = ({ signIn }) => html`<section class="block"><h2>Rules for signing in</h2><ul class="card"><li class="y-session">
+    <div><strong>Stay signed in at most</strong><p>After this time everybody types the password again. It counts from the next sign-in. People can choose less in their settings.</p>
+    <p>Every AMC that opens this folder must have this version. An older one drops this rule.</p></div>
+    ${seg("hours", String(signIn.hours), [1, 8, 24].map(hours => [String(hours), lasting(hours)]), "Stay signed in at most")}</li></ul></section>`;
+
 export function view(s) {
   const pending = waiting(s, "People and roles");
   if (pending) return pending;
@@ -85,7 +91,7 @@ export function view(s) {
       ${chosen && html`<div class="y-one" data-lamp="1.1">${chairs(active, chosen.username, invite)}</div>`}</div>`}
     ${groups.length > 0 && room(groups, chosen.username, invite)}
     ${s.message && html`<p data-result>${s.message}</p>`}${s.stale && html`<p role="status">${s.stale}</p>`}
-    ${see && s.users && roster(s, active, chosen)}
+    ${see && s.users && roster(s, active, chosen)}${write && s.signIn && signingIn(s)}
     <section class="y-foot"><div class="note"><h2>Nobody approves their own plan</h2><p>In a regulated job, nobody can approve a plan they wrote.</p></div>
     <div class="note"><h2>There can be a second owner</h2><p>An owner can add one. Linking a phone needs a step in the terminal.</p></div>
     <div class="note"><h2>House rules</h2><p>${biggerChanges(s.policy)}</p><a class="link" href="./house-rules">Open the house rules</a></div></section>
