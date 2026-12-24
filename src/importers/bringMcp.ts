@@ -46,7 +46,7 @@ export function toolNamesTaken(dirs: McpScopeDirs): Set<string> {
 export const toolId = (name: string): string | null =>
   name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").slice(0, 32).replace(/^[-_]+|[-_]+$/g, "") || null;
 
-const KEY_HERE = "There may be a key in its start command or address, so AMC leaves it there.";
+export const KEY_HERE = "There may be a key in its start command or address, so AMC leaves it there.";
 /** A long run of letters and digits together, as tokens are, or a UUID. The fingerprint of a container image is none. */
 const LONG_RUN = /(?<!sha256:|[A-Za-z0-9])(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{20,}|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i;
 /** In an address ten signs are enough, when letters and digits take turns in them. */
