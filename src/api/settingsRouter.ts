@@ -48,7 +48,7 @@ export async function handleSettingsRoute(
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
       const { provider, model = null, tools, agentId } = ai.data;
-      apiSuccess(res, chatView(person, { provider, model, tools, ownInstruction: agentId !== undefined && keepsOwnInstruction(context.workspace, { agentId }) }));
+      apiSuccess(res, chatView(person, { provider, model, tools, ownInstruction: agentId !== undefined && keepsOwnInstruction(context.workspace, { agentId }) }, context.workspace));
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));

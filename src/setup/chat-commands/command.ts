@@ -16,6 +16,8 @@ export interface ChatCommandView {
   readonly tools: string;
   /** How the AI answers. Null: this agent keeps its own instruction. */
   readonly style: string | null;
+  /** Whether the AI gets what AMC knows about the person. */
+  readonly aboutMe: boolean;
   /** The recorded chat; null before the first answer. */
   readonly sessionId: string | null;
   /** The next question goes on in a copy, so `sessionId` is the chat before it. */

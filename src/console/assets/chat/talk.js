@@ -22,7 +22,8 @@ const WISH_LABELS = { shorter: "Shorter", simpler: "Simpler", steps: "As steps" 
 export const GO_ON = "Go on where you stopped.";
 /** What AMC knew about the person, in the order of its kinds. */
 const KINDS = {
-  name: "your name", work: "your work", answers: "how you like answers", language: "your language", tools: "which AI for what", text: "your text for every AI"
+  name: "your name", work: "your work", answers: "how you like answers", language: "your language", tools: "which AI for what", text: "your text for every AI",
+  way: "your own way of answering"
 };
 
 /** What a chosen way of answering asked for (src/prompt/answerStyles.ts). */

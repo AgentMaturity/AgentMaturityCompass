@@ -102,7 +102,7 @@ function toldLine(api) {
 }
 const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, kind, text }) =>
   html`<div class="c-line"><span>${text ?? "The words of this line were deleted."}</span>${
-    kind === "text" ? btn("Change it", { to: "./about-you", quiet: true }) : btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}${styleLine(api.state.chat?.task.settings?.["chat.style"])}${toldLine(api)}`);
+    ["text", "way"].includes(kind) ? btn("Change it", { to: kind === "way" ? "./about-you#v-way" : "./about-you", quiet: true }) : btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}${styleLine(api.state.chat?.task.settings?.["chat.style"])}${toldLine(api)}`);
 
 async function forget(id, _, api) {
   await forgetLine(id);

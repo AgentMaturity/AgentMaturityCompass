@@ -41,7 +41,8 @@ import { chatVaultPassphrase } from "./nativeChatVault.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
-import { CHAT_ABOUT_YOU_ENV } from "../you/aboutYouChat.js";
+import { chatAboutYouEnv } from "../you/aboutYouChat.js";
+import { OWN_WAY } from "../you/ownWay.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
 import { chatApprovalMode, chatDefaults, toldInChat, usualThinking, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
@@ -234,7 +235,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
       // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
       const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
-        ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}), ...(told.aboutMe ? {} : { [CHAT_ABOUT_YOU_ENV]: "none" }) };
+        ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}), ...chatAboutYouEnv(told.aboutMe, told.style === OWN_WAY) };
       if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
       const command = steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args;
       running = spawn(process.execPath, [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...command], {
@@ -618,7 +619,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       return false;
     };
-    const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, style: told.style, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
+    const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, style: told.style, aboutMe: told.aboutMe, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
       say, log: io.log, error: io.error, question, amc: execute, change: next => { told = { ...told, ...next }; } });
     while (!closed) {
       const typedLine = await question("you> ");
