@@ -41,6 +41,6 @@ export const tipActs = {
   async "tips-off"(_, __, api) {
     await keepChoices({ "start.tips": false });
     api.draw();
-    api.toast("No more tips. You can switch them on again in Settings, under Look and reading.");
+    api.toast("No more tips. You can switch them on again in Settings, under Look and reading, with Pro.");
   }
 };

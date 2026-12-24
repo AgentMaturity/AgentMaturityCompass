@@ -17,7 +17,7 @@ export const MESSAGE_SETTINGS = {
     group: "messages", title: "Show the name of the chat",
     help: "Only a name that you gave the chat. What you wrote and what the AI answered never stands in a notice.",
     careful: "Your computer keeps notices in a list. Others can read them there.",
-    find: "notification notice title private hide", page: true, takesEffect: "now",
+    find: "notification notice title private hide", page: true, takesEffect: "now", pro: true,
     control: { kind: "switch", default: false }
   },
   "messages.progress": {
@@ -29,7 +29,7 @@ export const MESSAGE_SETTINGS = {
   "messages.sound": {
     group: "messages", title: "A sound with each notice",
     help: "Your computer makes the sound. So its volume counts, and its silent mode.",
-    find: "sound bell ring silent mute volume notification", page: true, takesEffect: "now",
+    find: "sound bell ring silent mute volume notification", page: true, takesEffect: "now", pro: true,
     control: { kind: "switch", default: false }
   },
   "messages.quiet": {
@@ -43,7 +43,7 @@ export const MESSAGE_SETTINGS = {
   "start.tips": {
     group: "look", title: "Tips on Home",
     help: "One small tip a day at the end of Home, when nothing needs you.",
-    find: "tip hint help learn beginner", page: true, takesEffect: "now",
+    find: "tip hint help learn beginner", page: true, takesEffect: "now", pro: true,
     control: { kind: "switch", default: true }
   },
   "start.page": {
