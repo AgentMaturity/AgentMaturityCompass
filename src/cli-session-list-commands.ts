@@ -1,6 +1,6 @@
 /**
- * The chats of a person at the terminal: `amc sessions list`, and `amc session open`, `rename`, `away`, `back`, `find` and
- * `delete`. The rows come from src/session/chatRows.ts; docs/CHATS.md explains the commands. `open` starts `amc chat`, which checks the
+ * The chats of a person at the terminal: `amc sessions list`, and `amc session open`, `rename`, `away`, `back`, `find`,
+ * `plan` and `delete`. The rows come from src/session/chatRows.ts; docs/CHATS.md explains the commands. `open` starts `amc chat`, which checks the
  * chat itself before it writes in it.
  */
 import { randomUUID } from "node:crypto";
@@ -8,6 +8,7 @@ import { hostname } from "node:os";
 import { createInterface } from "node:readline/promises";
 import type { Command } from "commander";
 import chalk from "chalk";
+import { sayKeptToPlan } from "./cli-session-plan-command.js";
 import { resolveAgentId } from "./fleet/paths.js";
 import { assertChatPerson, chatBy, chatsNamed, listChats, renameChat, shortNumbers, type ChatList, type ChatRow } from "./session/chatRows.js";
 import { prepareForkConversation } from "./session/forkConversation.js";
@@ -203,6 +204,8 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
     say(project === undefined ? `This chat has no project now: “${row.name}”` : `“${row.name}” belongs to “${project}” now. To see what your projects cost, type: amc usage --by project`);
   });
   person(session.command("delete <chat>").description("Delete the words of one of your chats, after a question. A signed note stays."), (list, row, workspace) => deleteHere(workspace, list, row, ask));
+  const plan = session.command("plan <chat>").description("Compare the files that a chat changed with the files that its plan named.").option("--json", "Output as JSON");
+  person(plan, (_list, row, workspace) => { sayKeptToPlan(workspace, row.sessionId, plan.opts<{ json?: boolean }>().json === true); });
   session.command("find <words...>").description("Find the chats in which you or the AI said these words.")
     .option("--agent <id>", "Choose which agent's chats to use.")
     .action((words: string[], _options: unknown, command: Command) => withList(command, async (list, workspace) => {
