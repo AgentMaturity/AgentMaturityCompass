@@ -76,9 +76,10 @@ async function desktopMenu(origin, reason) {
       if (chats.get(agent) || (!chats.has(agent) && sure.has(agent))) result.agents.push(agent);
     });
     // The number in the menu: everything that runs is known, or the list of my chats says it. A step that waits for a yes has not started.
+    // A chat that looks unknown while the list knows no work stays unknown, so AMC asks before it stops.
     if (now.complete === true && now.unknownEnds === 0 && Array.isArray(now.actions) &&
         now.tasks.every(t => typeof t?.agentId === "string" && t.agentId && (["idle","released"].includes(t.state) ||
-          (t.state === "running" && t.alive === true) || (t.mine === true && ["starting","unknown"].includes(t.state) && chats.has(t.agentId)))) &&
+          (t.state === "running" && t.alive === true) || (t.mine === true && ["starting","unknown"].includes(t.state) && chats.get(t.agentId) > 0))) &&
         now.actions.every(a => typeof a?.agentId === "string" && a.agentId && (a.state === "started" || chats.get(a.agentId) > 0)))
       result.working = new Set([...now.tasks.filter(t => t.state === "running"),...now.actions].map(row => row.agentId)
         .concat([...chats].filter(([,busy]) => busy).map(([agent]) => agent))).size;

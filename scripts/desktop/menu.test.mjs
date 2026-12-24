@@ -225,7 +225,7 @@ test("the Mac stays awake for each chat of mine that is being answered, also whi
   assert.deepEqual(await see([task("a","unknown",{mine:false})],at("a","running")),[0,null,[]]);
   assert.deepEqual(await see([task("a","running"),{agentId:"w",state:"watched",mine:false,alive:"unknown"}],at("a","running")),[1,null,["a"]]);
   // An open chat at rest looks unknown there. An agent that runs outside a chat, as one from a terminal, counts too.
-  assert.deepEqual(await see([task("a","unknown")],at("a","idle")),[0,0,[]]);
+  assert.deepEqual(await see([task("a","unknown")],at("a","idle")),[0,null,[]]);
   assert.deepEqual(await see([task("a","running",{mine:false})],{}),[1,1,[]]);
   // Nobody could say it.
   assert.deepEqual(await see([task("a","running")],{},[{agentId:"a",state:"requested"}]),[null,null,["a"]]);
