@@ -732,6 +732,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 #import "StudioPageDialogs.h"
 #import "StudioNotices.h"
 #import "StudioQuickAsk.h"
+#import "StudioLinks.h"
 #import "StudioChoices.h"
 
 int main(int argc, const char * argv[]) {

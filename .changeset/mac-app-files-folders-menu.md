@@ -17,3 +17,5 @@ The Mac app can tell you when an answer is ready or when an agent needs you: **A
 The menu **AMC**, **This Mac** and the settings page of the app now hold how the app behaves on this Mac: start with the Mac, what happens when you quit, keep the Mac awake while an agent works, and the sign in the menu bar. The start with the Mac and the keeping awake are off until you choose them.
 
 Ask from any program: choose a key in **AMC**, **This Mac**, **Quick Question Key**, or mark text and choose **Ask AMC** in the Services menu. The words stand in a new chat and wait there until you send them. AMC takes no key until you choose one.
+
+Links open the Mac app at one place: `amc://chat/new`, `amc://chat/<number>`, `amc://approvals`, `amc://evidence` and `amc://settings`. A link can bring words for a new chat. AMC shows you all of them first and sends nothing.

@@ -178,6 +178,21 @@ Press a notice to open the chat or **Approvals**. Three or more new things come 
 
 AMC opens a new chat and puts the words into its field, after anything that stands there already. It sends nothing. You see which AI gets the words, and you press Return yourself. AMC takes up to 5,000 characters this way and leaves out signs that you cannot see. If another program uses the key already, AMC says so and keeps the key from before. macOS asks for no permission, because AMC hears only this one key.
 
+### Links that open AMC
+
+Put a link into a ticket, a note or a script. A click opens AMC at that place, and starts AMC first when it is closed:
+
+| Link | Opens |
+| --- | --- |
+| `amc://chat/new` | A new chat |
+| `amc://chat/new?text=Is%20it%20open%3F` | A new chat with these words in its field |
+| `amc://chat/<number>` | One chat. Its number stands after `chat=` in the address of the page |
+| `amc://approvals`, `amc://evidence`, `amc://settings` | That page |
+
+Words from a link go in only after AMC showed you all of them and you pressed **Put Them In**. AMC sends nothing. A link can hold up to 5,000 characters. Write a space as `%20`.
+
+A link opens your own workspace or the folder that is open. It cannot choose a folder, an AI or a rule, and it cannot say yes to anything. AMC refuses every other link with "AMC does not know this link." You see only what you may see: AMC asks you to sign in first when you are signed out. AMC Preview takes `amc-preview://` instead, so the two apps do not take each other's links.
+
 ### Ports
 
 The app runs Studio on its own ports so a terminal `amc up` elsewhere keeps the defaults (3210 to 3212, 4173, 9464): the console on 127.0.0.1:3232, the gateway on 3230 and 3231, the dashboard on 4193 and metrics on 9484. The app opens the console on the port Studio actually bound. If one of these ports is taken, the window says by whom: another AMC Studio (told by its `_studio-daemon` process), or another program by its process name, and asks you to stop it, then click Retry. The Windows and Linux launchers use the same ports.

@@ -10,7 +10,7 @@ function read(path: string): string {
 /** The packager and the launcher files it fills (scripts/desktop). */
 function desktopSources(): string {
   return ["scripts/package-desktop-installers.mjs", "scripts/desktop/StudioApp.m", "scripts/desktop/StudioFiles.h", "scripts/desktop/StudioMainMenu.h", "scripts/desktop/StudioFolders.h", "scripts/desktop/StudioPageDialogs.h",
-    "scripts/desktop/StudioChoices.h", "scripts/desktop/StudioNotices.h", "scripts/desktop/StudioQuickAsk.h",
+    "scripts/desktop/StudioChoices.h", "scripts/desktop/StudioNotices.h", "scripts/desktop/StudioQuickAsk.h", "scripts/desktop/StudioLinks.h",
     "scripts/desktop/launch-studio.sh",
     "scripts/desktop/studio-windows.ps1", "scripts/desktop/amc-studio-linux.sh"].map(read).join("\n");
 }
@@ -18,11 +18,18 @@ function desktopSources(): string {
 /** What the Info.plist of the app says to macOS. */
 function macInfo(name: string): Record<string, unknown> {
   const text = /"Info\.plist"\), `([^`]+)`/.exec(read("scripts/package-desktop-installers.mjs"))![1]!;
-  const filled = text.replaceAll("${studioAppName}", name).replaceAll(/\$\{\w+(?:\.\w+)?\}/g, "x");
+  const filled = text.replaceAll("${studioAppName}", name).replaceAll("${studioMacLinkScheme}", name === "AMC" ? "amc" : "amc-preview").replaceAll(/\$\{\w+(?:\.\w+)?\}/g, "x");
   return JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", "-"], { input: filled, encoding: "utf8" })) as Record<string, unknown>;
 }
 
 describe("desktop app packaging and visual identity", () => {
+  test.skipIf(process.platform !== "darwin")("each of the two Mac apps has a link name of its own, and its code knows the same one", () => {
+    expect(read("scripts/package-desktop-installers.mjs")).toContain('const studioMacLinkScheme = preview ? "amc-preview" : "amc";');
+    expect(read("scripts/desktop/StudioLinks.h")).toMatch(/#ifdef AMC_PREVIEW\n.*AMCLinkScheme = @"amc-preview";\n#else\n.*AMCLinkScheme = @"amc";/);
+    for (const [name, scheme] of [["AMC", "amc"], ["AMC Preview", "amc-preview"]] as const)
+      expect(macInfo(name).CFBundleURLTypes).toEqual([{ CFBundleTypeRole: "Viewer", CFBundleURLName: "x", CFBundleURLSchemes: [scheme] }]);
+  });
+
   test.skipIf(process.platform !== "darwin")("the Services menu offers marked text to the app by its own name", () => {
     for (const name of ["AMC", "AMC Preview"]) expect(macInfo(name).NSServices).toEqual([
       { NSMenuItem: { default: `Ask ${name}` }, NSMessage: "askAMC", NSPortName: name, NSSendTypes: ["NSStringPboardType", "public.utf8-plain-text"] }

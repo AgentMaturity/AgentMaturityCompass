@@ -2,7 +2,7 @@
 
 // The pages that a menu, a notice or a link may open: a fixed list, and one chat by its number.
 static BOOL AMCKnownPage(NSString *page) {
-  return [@[@"chat?chat=new", @"approvals", @"settings"] containsObject:page] || ([page isKindOfClass:NSString.class] &&
+  return [@[@"chat?chat=new", @"approvals", @"evidence", @"settings"] containsObject:page] || ([page isKindOfClass:NSString.class] &&
     [[NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"chat[?](agent=[a-z0-9][a-z0-9_-]{0,127}&)?chat=[a-zA-Z0-9_-]{8,128}"] evaluateWithObject:page]);
 }
 

@@ -84,6 +84,8 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
   if ([info[@"folder"] isEqual:self.folder ?: @""]) [self goTo:info[@"page"]];
 }
 
+static BOOL AMCStillWaits(void) { return AMCWaitingPage && AMCWaitingSince.timeIntervalSinceNow > -600; }
+
 // Opens a page of the list now, or as soon as AMC runs and the person is signed in.
 - (void)goTo:(NSString *)page { [self goTo:page words:nil]; }
 - (void)goTo:(NSString *)page words:(NSString *)words {
@@ -97,9 +99,10 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
 - (void)openWaitingPage {
   if (!self.pageReady) return;
   if (!AMCWaitingPage) { [self putWaitingWords]; return; }
+  BOOL fresh = AMCStillWaits();
   NSString *page = AMCWaitingPage;
   AMCWaitingPage = nil;
-  if (AMCWaitingSince.timeIntervalSinceNow > -600) [self loadPage:page];
+  if (fresh) [self loadPage:page];
   else AMCWaitingWords = nil;
 }
 
@@ -122,7 +125,7 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
 - (void)startClock {
   __block NSUInteger tick = 0;
   [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *timer) {
-    if (AMCReadAt(++tick, AMCWaitingPage || (self.watches && self.working.integerValue > 0), self.pendingPoll != 0)) [self refreshStatus];
+    if (AMCReadAt(++tick, AMCStillWaits() || (self.watches && self.working.integerValue > 0), self.pendingPoll != 0)) [self refreshStatus];
   }];
 }
 @end

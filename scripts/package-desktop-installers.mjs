@@ -25,6 +25,8 @@ const archivesRoot = join(outRoot, "archives");
 const studioAppName = preview ? "AMC Preview" : "AMC";
 const studioMacAppBundleName = preview ? "AMC Preview.app" : "AMC.app";
 const studioMacIconName = "amc-studio.icns";
+// StudioLinks.h knows the same two names.
+const studioMacLinkScheme = preview ? "amc-preview" : "amc";
 const studioWindowsCmdName = "Open AMC.cmd";
 const studioWindowsPs1Name = "Open AMC.ps1";
 // The one Node.js rule (package.json engines.node) every installer and launcher states and checks.
@@ -288,6 +290,19 @@ function writeMacStudioApp(targetDir, tarballName, tarballDigest) {
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>${pkg.version}</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleURLName</key>
+      <string>${studioMacBundleId}</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>${studioMacLinkScheme}</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleVersion</key>
   <string>${pkg.version}</string>
   <key>LSMinimumSystemVersion</key>
