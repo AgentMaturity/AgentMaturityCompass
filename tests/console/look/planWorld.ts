@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { A4Project, a4, aspireAnswers, settled, type Reply, type Who } from "../../a4/a4Harness.js";
-import { ACTIVATE_ANSWERS, Journey, team, type Team } from "../../a4/a4Journey.js";
+import { handleAllowedAisRoute } from "../../../src/api/allowedAisRouter.js";
+import { ACTIVATE_ANSWERS, ADAPT_ANSWERS, ASSEMBLE_ANSWERS, Journey, team, type Team } from "../../a4/a4Journey.js";
 import type { Answers } from "./standIn.js";
 
 /**
@@ -141,5 +142,50 @@ export async function partWorlds(): Promise<Worlds> {
   await way.build("adapt");
   await way.complete("adapt", await way.approve("adapt", "completion"));
   worlds.live = await look(way, "alice");
+  return worlds;
+}
+
+export async function signedRules(strict: boolean): Promise<Journey> {
+  const j = await Journey.start();
+  await j.p.proposeAspire(aspireAnswers({ markets: ["US"], stations: ["wealth", "technology"],
+    ...(strict ? { riskTier: "high", governance: "regulated" } : {}) }));
+  if (strict) await j.acknowledge("aspire", "sod.self_provisioned");
+  await j.complete("aspire", await j.approve("aspire", "direction"));
+  await j.build("aspire");
+  await j.complete("aspire", await j.approve("aspire", "completion"));
+  await j.stage("assemble", { ...ASSEMBLE_ANSWERS, providers: "anthropic:example" });
+  await j.propose("adapt", { ...ADAPT_ANSWERS, primaryStation: "wealth", domains: ["technology.platforms-data"],
+    jurisdictions: ["US"], roles: ["deployer"], entityTypes: ["non_bank_financial_institution"],
+    dataClasses: ["customer_financial"], useCases: ["reconciliation"] }, {}, []);
+  await j.complete("adapt", await j.approve("adapt", "direction"));
+  await j.build("adapt", []);
+  await j.approve("adapt", "completion");
+  return j;
+}
+
+export async function switchWorlds(): Promise<Worlds> {
+  const worlds: Worlds = {};
+  for (const strict of [true, false]) {
+    const j = await signedRules(strict), { alice, bob, owner, workspace } = j.t;
+    const signed = await look(j, "alice");
+    const policy = "/api/v1/policy/allowed-ais";
+    signed.replies[policy] = await a4(workspace, alice, "GET", policy + "?project=" + signed.id, undefined, { local: true,
+      router: (p, m, req, res, ctx) => handleAllowedAisRoute(p, m, req, res, { ...ctx, roles: new Set(["OWNER"]) }) });
+    worlds[strict ? "strict" : "optional"] = signed;
+    if (!strict) continue;
+    const path = "/stages/adapt/storage";
+    const input = { jurisdiction: "US", ais: [{ provider: "anthropic", jurisdiction: "US" }], allowOfflineProbe: true };
+    const review = await j.p.ok(alice, path, { ...input, action: "inspect" });
+    const saved = await j.p.ok(alice, path, { ...input, action: "prepare", reviewDigest: review.body.data!.reviewDigest, confirmLocalStorage: true });
+    const gate = (await j.p.get(alice)).body.data!.gates as { completion: Parameters<Journey["complete"]>[1] };
+    await j.p.ok(alice, "/stages/adapt/effects/a4.adapt.activate_plan/open",
+      { gateId: gate.completion.gateId, expectedRegistrySha256: saved.body.data!.registrySha256 });
+    worlds.approver = await look(j, "bob");
+    const opened = (await j.transitions()).filter(link => link.kind === "EFFECT_GATE_OPENED").at(-1)!.body;
+    for (const who of [bob, owner]) await j.engineDecide(who, opened);
+    worlds.agreed = await look(j, "alice");
+    await j.complete("adapt", gate.completion);
+    worlds.switched = await look(j, "alice");
+  }
   return worlds;
 }

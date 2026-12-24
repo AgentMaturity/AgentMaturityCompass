@@ -11,8 +11,16 @@ test("changing the questions limit preserves the token limit", () => {
 screen("house-rules", ".y-pill", () => {
   let config = { budgets }, digest = "a".repeat(64), edits = 0;
   const ruleDigest = "b".repeat(64);
+  let allowed = true;
   const before = { requiredApprovals: 2, ttlMinutes: 15, rolesAllowed: ["OWNER","APPROVER"], requireDistinctUsers: true };
   return { instead(path, method) {
+    if (path === "/api/v1/policy/allowed-ais") {
+      if (method === "POST") allowed = false;
+      const choice = { provider: "ollama", name: "Ollama", onThisComputer: true };
+      return data({ state: "ready", place: "US", registrySha256: (allowed ? "f" : "d").repeat(64), practice: true,
+        canChange: true, deviceModel: null, vocabulary: ["US"], choices: [{ ...choice, project: false, allowed }],
+        ais: allowed ? [{ ...choice, place: "US", id: "a4-ai-ollama", basisKind: null }] : [] });
+    }
     if (path === "/budgets") return ok({ config, digest, agentId: "default" });
     if (path === "/api/v1/console/house-rules") return data({
       limits: { state: "signed", digest, ownNumbers: [], everyAgent: { questionsPerDay: config.budgets.perAgent.default.daily.maxLlmRequests,
@@ -65,6 +73,13 @@ screen("house-rules", ".y-pill", () => {
   expect(save.postDataJSON()).toEqual({ expectedDigest: "b".repeat(64), actionClass: "WRITE_HIGH", requiredApprovals: 2, ttlMinutes: 30,
     rolesAllowed: ["OWNER","APPROVER","AUDITOR"], confirmWeaker: true, confirmDigest: "d".repeat(64) });
   await page.getByText("waits 30 minutes").waitFor();
+  await page.locator("#allowed-ais").getByRole("button", { name: "Change" }).click();
+  await page.uncheck("#sw-ollama");
+  await press(page, "Next");
+  const [list] = await Promise.all([page.waitForRequest(r => r.url().endsWith("/allowed-ais") && r.method() === "POST"),
+    press(page, "I checked this. Save it")]);
+  expect(list.postDataJSON()).toEqual({ expectedRegistrySha256: "f".repeat(64), ais: [], clientRequestId: expect.any(String) });
+  await page.getByText("No company or local program is allowed yet.").waitFor();
 }, async page => {
   await page.locator('[data-val="asks"]').first().click();
   await page.getByRole("heading", { name: "How often may one agent ask an AI in one day?" }).waitFor();
