@@ -16,6 +16,7 @@ function block(selector: string): Names {
 const dark = block(":root");
 const light = block("[data-theme=light]");
 const auto = block(":root:not([data-theme])");
+const paper = block(".paper");
 
 type Rgb = [number, number, number];
 /** A colour with its transparency laid over a ground. */
@@ -48,15 +49,16 @@ describe("the names of the new look", () => {
     expect(dark["--compass-light-bg"]).toBe(light["--ground"]);
   });
 
-  test.each([["dark", dark], ["light", { ...dark, ...light }]] as const)("words and edges can be seen: %s", (_look, names) => {
+  test.each([["dark", dark], ["light", { ...dark, ...light }], ["paper in the dark look", { ...dark, ...paper }]] as const)("words and edges can be seen: %s", (look, names) => {
     const faint: string[] = [];
     const check = (front: string, back: string, need: number) => {
       const ground = over(names[back]!);
       const ratio = contrast(over(names[front]!, ground), ground);
       if (ratio < need) faint.push(`${front} on ${back}: ${ratio.toFixed(2)}, needs ${need}`);
     };
-    for (const back of ["--ground", "--solid", "--sunk"]) {
-      for (const words of ["--ink", "--ink-2", "--ink-3", "--stop", "--wait"]) check(words, back, 4.5);
+    // Paper is one white ground. Its fields and its blocks of code are the only other one.
+    for (const back of look === "paper in the dark look" ? ["--ground", "--sunk"] : ["--ground", "--solid", "--sunk"]) {
+      for (const words of ["--ink", "--ink-2", "--ink-3", "--stop", "--wait", "--code-word", "--code-text", "--code-number", "--code-mark"]) check(words, back, 4.5);
       for (const mark of ["--edge", "--focus"]) check(mark, back, 3);
     }
     check("--ground", "--ink", 4.5); // the marked place in the bar
