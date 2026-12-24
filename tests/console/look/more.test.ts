@@ -105,6 +105,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     }, { chats });
   });
 
+  test("Change goes away while an answer is written, and nothing jumps then", () => withChat(browser, async ({ page }) => {
+    const place = () => page.locator(".c-text").last().evaluate((answer) => (answer as HTMLElement).offsetTop);
+    await page.getByRole("button", { name: /^Change question/ }).first().waitFor();
+    const before = await place();
+    await page.locator(".c-change").evaluateAll((all) => { for (const one of all) one.remove(); });
+    expect(await place()).toBe(before);
+  }, { chats: clinic() }));
+
   /* ---- after a break, and after a reload ---- */
 
   test("after eight hours one press asks for a recap, once, and not before", () => {

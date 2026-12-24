@@ -145,8 +145,13 @@
   background: var(--sunk);
 }
 
-.w-sheet:has(> .icon-btn) th:last-child {
+.w-sheet:has(> .icon-btn):not(.c-two *) th:last-child {
   padding-right: 52px;
+}
+
+/* Two answers side by side are narrow, and the person only takes one. The button comes with the one that is taken. */
+.c-two .w-sheet > .icon-btn {
+  display: none;
 }
 
 .w-table .w-right {

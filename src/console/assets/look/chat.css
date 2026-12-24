@@ -255,9 +255,16 @@
   white-space: pre-wrap;
 }
 
+/* It takes no height of its own: it goes away while an answer is written, and nothing below may jump then. */
 .c-change {
+  position: relative;
+  z-index: 1;
   justify-self: end;
-  margin: -20px 0 -14px;
+  margin: 2px 0 -46px;
+}
+
+.c-turn > :has(+ .c-change) {
+  margin-bottom: -22px; /* the gap of the row that Change adds */
 }
 
 .c-long > p {

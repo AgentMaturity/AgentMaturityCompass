@@ -13,7 +13,7 @@ import { now } from "./flow.js";
 import { steer } from "./steer.js";
 import { over } from "./turns.js";
 
-const MOST = 10, KIND = "amc-chat-waiting", NEXT = Symbol("the question that goes out now");
+const MOST = 10, SEEN = 120, KIND = "amc-chat-waiting", NEXT = Symbol("the question that goes out now");
 const PLACE = "Not sent yet. Only this window has these words.";
 
 /* ---- the list of a chat: { items: [{ text, files, lost }], after }. after: the question whose answer it waits for ---- */
@@ -118,7 +118,7 @@ export function sendNext(api) {
 
 /* ---- drawing ---- */
 
-const wait = ({ text, files, lost }, index, all) => html`<li><p>${text}</p>${files.length + lost.length > 0 && html`<p class="tiny">${
+const wait = ({ text, files, lost }, index, all) => html`<li><p>${text.length > SEEN ? `${text.slice(0, SEEN)}…` : text}</p>${files.length + lost.length > 0 && html`<p class="tiny">${
   lost.length > 0 ? `Add this again: ${lost.join(", ")}` : `With ${files.map(({ name }) => name).join(", ")}`}</p>`}
   <div><button type="button" class="c-act" data-act="wait-change" data-val="${index}" aria-label="Change waiting message ${index + 1}">Change</button>${
   all.length > 1 && index > 0 && html`<button type="button" class="c-act" data-act="wait-up" data-val="${index}" aria-label="Move up waiting message ${index + 1}">Move up</button>`}<button

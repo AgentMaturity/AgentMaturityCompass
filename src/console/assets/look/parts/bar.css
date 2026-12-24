@@ -188,9 +188,7 @@
 }
 
 .c-waiting li p:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .c-waiting li .tiny {
