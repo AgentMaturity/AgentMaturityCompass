@@ -7,7 +7,7 @@ import { WHAT } from "../governor/workingRules.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalSchemas.js";
 import { esignRequiredFor } from "../esign/esignQuorum.js";
 import { approvalCallFor } from "../evidence/sessionAudit.js";
-import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
+import { escapeTerminalControls } from "../utils/terminalEscape.js";
 
 /** The no that ends the turn keeps the id that clients know. */
 const STOP = "reject_once";
@@ -31,13 +31,8 @@ function titleOf(request: ApprovalRequestRecord, call: Shown): string {
   const paper = call.paper !== undefined && "kind" in call.paper ? call.paper : null;
   const line = paper?.kind === "command" ? `Run a command: ${paper.line}` : paper?.kind === "file" ? `Write a file: ${paper.path}`
     : paper?.kind === "change" ? `Change a file: ${paper.path}` : paper?.kind === "web" ? `Open a page: ${paper.address}` : call.title;
-  return line.length > MAX_TITLE ? `${oneLineText(line, MAX_TITLE)}…` : oneLineText(line, MAX_TITLE);
-}
-
-/** For a list of questions: the same line, and what AMC says about the step in plain words. */
-export function askedWords(workspace: string, request: ApprovalRequestRecord, status: string): { title: string; plain: string } {
-  const call = approvalCallFor(workspace, request, status);
-  return { title: titleOf(request, call), plain: isShown(call) ? (call.plain ?? []).map((line) => escapeTerminalControls(line)).join(" ") : "" };
+  const one = escapeTerminalControls(line.replace(/\s+/g, " "));
+  return one.length > MAX_TITLE ? `${one.slice(0, MAX_TITLE)}…` : one;
 }
 
 const plainLines = (lines: readonly string[]): string => lines.map((line) => escapeTerminalControls(line)).join("\n");
@@ -52,7 +47,7 @@ function fenced(lines: readonly string[]): string {
 /** `signIn`: AMC was started with the sign-in of somebody who may answer. `reason`: and with the reason that a yes is recorded with. */
 export function acpAsk(workspace: string, request: ApprovalRequestRecord, signIn: boolean, reason: boolean): AcpAsk {
   const call = approvalCallFor(workspace, request, "PENDING"), whole = call.approveHere === true && isShown(call) && plainLines(call.lines).length <= MAX_TEXT;
-  const signature = esignRequiredFor(request, "APPROVE_EXECUTE"), mayAllow = signIn && whole && !signature;
+  const signature = esignRequiredFor(request, request.effectiveMode === "EXECUTE" ? "APPROVE_EXECUTE" : "APPROVE_SIMULATE"), mayAllow = signIn && whole && !signature;
   const why = signature ? "To say yes, sign this step with your password in Approvals." : !signIn ? "To say yes here, start AMC with your sign-in file. Or answer in Approvals."
     : !whole ? "The whole step is not shown here, so you cannot say yes here. Read it in Approvals." : reason ? null
     : "A yes needs a reason. If this editor sends none, the yes does not count and the turn ends. Start AMC with --reviewer-reason to set one.";
@@ -63,5 +58,6 @@ export function acpAsk(workspace: string, request: ApprovalRequestRecord, signIn
   ];
   return { title: titleOf(request, call), content: parts.map((text) => ({ type: "content", content: { type: "text", text } })), mayAllow,
     options: [...(mayAllow ? [{ optionId: ALLOW, name: "Yes, once", kind: "allow_once" as const }] : []),
-      { optionId: GO_ON, name: "No, go on", kind: "reject_once" }, { optionId: STOP, name: "No, and stop", kind: "reject_once" }] };
+      // "Stop" first: a program that picks a no by its kind takes the first one, and it ends the turn as it always did.
+      { optionId: STOP, name: "No, and stop", kind: "reject_once" }, { optionId: GO_ON, name: "No, go on", kind: "reject_once" }] };
 }

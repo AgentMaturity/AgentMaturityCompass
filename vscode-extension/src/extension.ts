@@ -229,7 +229,7 @@ const shownText = (value: string): string => plainText(value).replace(/\$\(/g, "
 
 function approvalChoices(data: unknown, agent: string) {
   const report = object(data);
-  const words = object(report.words);
+  const kinds = object(report.kinds);
   if (object(report.integrity).valid !== true || !Array.isArray(report.requests)) {
     throw new Error("AMC returned an invalid approval inventory.");
   }
@@ -240,13 +240,10 @@ function approvalChoices(data: unknown, agent: string) {
       throw new Error("AMC returned an invalid pending approval.");
     }
     // An AMC from before these words sends none. Then the number and the kind of action stand here as before.
-    const { title, plain } = object(words[approvalRequestId]);
-    const known = typeof title === "string" && title !== "";
-    return {
-      label: known ? shownText(title) : approvalRequestId,
-      description: known ? "" : shownText(`${actionClass} · ${riskTier}`),
-      detail: typeof plain === "string" ? shownText(plain) : "",
-    };
+    const kind = kinds[approvalRequestId];
+    if (typeof kind !== "string" || kind === "") return { label: approvalRequestId, description: shownText(`${actionClass} · ${riskTier}`) };
+    const { createdTs } = object(value);
+    return { label: shownText(kind), description: typeof createdTs === "number" ? `asked at ${new Date(createdTs).toLocaleTimeString()}` : "" };
   });
 }
 

@@ -65,10 +65,11 @@ sent to the editor: the question gives only its kind. There is no `diff` block, 
 
 These options follow, with the words the editor shows:
 
+- `reject_once`, "No, and stop" (always): cancels the turn, cause `user`, by `acp-client`. No decision is recorded. It stands
+  before the other no, so a program that picks a no by its kind ends the turn.
 - `reject_go_on`, "No, go on" (always): records a signed no and leaves the turn open. The AI reads that the step was not
   approved and goes on. With a pinned login the no carries that name, and a reason from the client goes to the AI. Without
   one the record says that nobody signed in. When the no cannot be recorded, the turn is cancelled.
-- `reject_once`, "No, and stop" (always): cancels the turn, cause `user`, by `acp-client`. No decision is recorded.
 - `allow_once`, "Yes, once" (only with `--reviewer-session-token-file <path>`, for a step that is shown whole and needs no
   signature; otherwise the question says where to answer): the operator pinned an active tracked workspace login
   (a private 0600 file) at launch. Selecting it re-checks the inbox item's integrity, that it is still `PENDING` with the
