@@ -128,7 +128,8 @@ export function registerAccountCommand(program: Command): void {
         say("Your account exists. Link your phone now:");
         await protectCommand().parseAsync(["--", owner.username], {from:"user"});
       }
-      const person = accountHere(workspace);
+      let person: UserRecord | undefined;
+      try { person = accountHere(workspace); } catch { /* The list of accounts does not verify. The sign-in page says what to do. */ }
       say(person ? `You are ${person.username}, ${person.roles.includes("OWNER") ? "an owner of" : "a person in"} this folder. You have ${signIns(countSignIns(workspace, person.userId))} open.`
         : "This folder has an account.");
       say("Sign in at " + base + "/console/login");
