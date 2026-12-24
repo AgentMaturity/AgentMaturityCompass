@@ -16,8 +16,9 @@ export function accountEvent(type: string): boolean {
   return type === "USER_CHANGE" || type === "PASSWORD_RESET" || type.startsWith("HUMAN_LOGIN_");
 }
 
-const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE"]);
-const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
+const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
+  "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE"]);
+const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
@@ -63,7 +64,7 @@ export function subjectOf(type: string, meta: Fields, agentId: string | null): {
 }
 
 export function whoOf(type: string, meta: Fields, owner: boolean): string | null {
-  if (skillChanges.has(type)) return owner ? name(meta.username) : null;
+  if (namedChanges.has(type)) return owner ? name(meta.username) : null;
   if (accountEvent(type)) {
     if (!owner) return null;
     const actor = object(meta.actor);

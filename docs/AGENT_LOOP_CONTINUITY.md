@@ -295,6 +295,16 @@ In `amc chat`, type `/rewind` for the last answer, `/rewind 2` for answer 2, or 
 
 Both ways, and `--file`, put back chosen files. The signed rows then carry `chosen`, and a copy of the chat does not say that it goes on from that turn. The row of the page names the account of the owner (`signed-in-owner`). Each file goes through the same helper process as AMC's file tools, so Studio keeps its own working folder. The page lets go of the quiet chats of this person first, because an open chat stops the step; the next question opens the chat again. Only an owner who signed in at this computer can do this on the page. An agent, a program that an agent started and a folder in agent mode are refused. On Windows nothing is put back yet.
 
+### Make a commit of your change
+
+On the page "Changes", an owner who chose Pro presses "Commit…". In `amc chat`, type `/commit`; outside the chat, run `amc session commit [chat]`. AMC lists the open files of the Git folder, with the ones of this chat chosen. You choose the files and write the words. On the page AMC asks for your password, in a terminal for the word `commit`. The commit holds only the chosen files, in your name. What you added to the next commit before stays there. Nothing is sent anywhere.
+
+Two settings add something at the end of the words: `code.commit-line` holds a line of your own, for example "An AI helped with this change.", and `code.commit-record` adds `AMC-Record:` with the number of the chat. A line that says that a person reviewed, checked, approved, tested or signed off the change is refused.
+
+Git runs inside AMC's fence and writes only in this folder. One call stands outside it: after your click AMC asks Git for your own name, your address, whether you sign your commits and where your hooks lie, because the fence has a home folder of its own. The name in the settings of the folder comes first. AMC does not start checks of the project (hooks) and does not touch your key for signing. It says so and offers the command to copy. It also stops during a merge, when the Git folder begins above the folder of AMC, when a file changed since you saw the list, in a folder in agent mode, and for a program that an AI started. A file that usually holds keys stays out.
+
+The record gets a signed row before Git starts and one with the result. They hold the name of the person, the number of files, whether a line was added, and the number of the commit. They hold no words of the commit, no file name and no mail address.
+
 Limits, stated:
 
 - A rewind never undoes changes made by shell commands, background jobs, terminals, child agents, workflows, MCP tools or code runs, files outside the workspace, anything sent or done elsewhere (network calls, messages sent), files too large to keep a copy of, and folders the session created. The command prints this every time, with the number of such calls after turn N.

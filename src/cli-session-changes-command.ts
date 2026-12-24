@@ -1,4 +1,4 @@
-/** `amc session changes [chat]`: what a chat changed in the files, line by line. It reads and changes nothing. */
+/** `amc session changes [chat]`: what a chat changed in the files, line by line. `amc session commit [chat]`: a commit of them. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -33,6 +33,25 @@ export function registerSessionChangesCommand(session: Command): void {
         print(changesView(changes, "amc session changes --git", `amc session changes ${id}`), changes);
       } catch (error) {
         console.error(chalk.red(escapeTerminalControls(error instanceof Error ? error.message : "AMC could not read the changes.")));
+        process.exitCode = 1;
+      }
+    });
+}
+
+/** `amc session commit [chat]`: the same questions as `/commit` in the chat. */
+export function registerSessionCommitCommand(session: Command, readLine?: (prompt: string) => Promise<string | null>): void {
+  session
+    .command("commit")
+    .description("Make a Git commit of the files a chat changed; you choose the files and the words")
+    .argument("[chat]", "the number of the chat; without it, your newest chat in this folder")
+    .option("-m, --message <words>", "the words of the commit; without it, AMC asks")
+    .action(async (chat: string | undefined, opts: { readonly message?: string }) => {
+      try {
+        const { commitInTerminal } = await import("./setup/chat-commands/commit.js");
+        const say = (line: string): void => { console.log(escapeTerminalControls(line)); };
+        await commitInTerminal(opts.message ?? "", { workspace: process.cwd(), sessionId: chat ?? await newestChat(process.cwd()), say, log: say, question: readLine ?? (await import("./setup/codingAdoption.js")).readTypedLine });
+      } catch (error) {
+        console.error(chalk.red(escapeTerminalControls(error instanceof Error ? error.message : "No commit was made.")));
         process.exitCode = 1;
       }
     });

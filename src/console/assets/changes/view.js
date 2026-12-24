@@ -87,14 +87,15 @@ function doing({ scope, data, owner, done }) {
   return html`${done && canGoBack && html`<p class="h-note" data-result role="status">${done.back.length > 0 && html`${done.back.length === 1 ? "This file is" : "These files are"} back: ${done.back.join(", ")}. The message field of your chat holds a sentence that tells the AI. `}${
     done.left.length > 0 && `AMC could not put back ${done.left.join(", ")}, because it changed at that moment.`}</p>`}
     <div class="h-all">${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
-      canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}</div>
+      canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}${
+      !data.working && owner && html`<span class="pro">${btn("Commit…", { act: "h-commit" })}</span>`}</div>
     ${!data.working && html`<p class="soft h-hint">AMC sends these changes to the AI of this chat as your next question.</p>`}
     ${data.files.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
     ${canGoBack && !owner && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command.</p>${cmd(command(data), null)}</div>`}`;
 }
 
 export function changesView(state) {
-  const { chat, agent, answer, scope, side, data, failure } = state;
+  const { chat, agent, answer, scope, side, data, failure, made } = state;
   const scopes = [answer && ["answer", `Answer ${answer}`], ["chat", "Whole chat"], ["git", "All open changes"]].filter(Boolean);
   return html`${back(`./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat })}`, "Back to the chat")}
     ${headline(state)}
@@ -103,6 +104,7 @@ export function changesView(state) {
       ${data?.files.length > 0 && html`<div class="pro h-side">${seg("h-side", side ? "two" : "one", [["one", "One column"], ["two", "Two columns"]], "How to show it")}</div>`}</div>
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-scope", val: scope })}</div>`}
     ${data?.working && html`<p class="h-note">The AI still works in this chat, so more can come. ${btn("Look again", { act: "h-scope", val: scope, quiet: true })}</p>`}
+    ${made && html`<p class="h-note" data-result role="status">Commit ${made.commit.slice(0, 10)} is made. Nothing was sent anywhere.${made.record === null && " AMC could not write the last row of its record about it."}</p>`}
     <div id="h-gone"></div>
     ${data && others(data)}
     ${doing(state)}

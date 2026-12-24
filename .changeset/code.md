@@ -12,4 +12,7 @@ Four tasks come with AMC. Type `/review`, `/security-review`, `/simplify` or `/i
 
 You can write remarks on single lines. On the page "Changes", press the number of a line, by mouse or by keyboard, and write what the AI should know. "Put 3 remarks into the chat" collects them in the message field, each with its file and its line. When a line changed in the meantime, AMC keeps that remark back and says so.
 
+You can make a commit of your change. On the page "Changes", an owner presses "Commit…" in Pro, chooses files, writes the words and gives the password. In `amc chat`, type `/commit`. Only the chosen files go in, in your own name, and nothing is sent anywhere. AMC does not start the checks of your project and does not touch your key for signing; it says so and gives you the command to copy. The settings `code.commit-line` and `code.commit-record` add a line of your own and the number of the chat. A line that claims that a person checked the change is refused.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.
+freeze-exception: SH-UI - `amc session commit` Make a Git commit of the files a chat changed; you choose the files and the words.

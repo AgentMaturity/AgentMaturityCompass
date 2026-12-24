@@ -67,12 +67,12 @@ export function putBackList(workspace: string, chat: NativeTaskDescriptor, messa
 export interface PutBackChoice { readonly answer?: number | undefined; readonly files: readonly string[]; readonly head: string; readonly password: string }
 export interface PutBackDone { readonly files: readonly { readonly path: string; readonly done: boolean }[]; readonly record: string }
 
-/** One at a time in a folder: two of them would each find the other's files changed. */
-const busy = new Set<string>();
+/** One at a time in a folder: two of them would each find the other's files changed. A commit from the page waits too. */
+export const busy = new Set<string>();
 
 /** The yes counts for the list that the person saw. Planned first, so what stands in the way costs no try; then the password, the signed row and the files. */
 export async function putFilesBack(workspace: string, chat: () => NativeTaskDescriptor, choice: PutBackChoice, owner: LocalOwner, current: () => boolean): Promise<PutBackDone | null> {
-  if (busy.has(workspace)) throw new StepRefusal(409, "CHANGES_BUSY", `AMC puts files back already. Wait a moment. ${NOTHING}`);
+  if (busy.has(workspace)) throw new StepRefusal(409, "CHANGES_BUSY", `AMC works on these files already. Wait a moment. ${NOTHING}`);
   busy.add(workspace);
   try {
     const plan = (): RewindPlan => {

@@ -3,8 +3,9 @@ import { flag, full, integer, list, only, protectedEndpoints, text, type Paths }
 
 const orNull = (type: string, description: string) => ({ type: [type, "null"], description });
 const chat = { ...text, pattern: "^[a-f0-9]{64}$", description: "The number of the chat." };
+const kind = { ...text, enum: ["new", "changed", "removed"] };
 const file = full({
-  path: text, kind: { ...text, enum: ["new", "changed", "removed"] },
+  path: text, kind,
   added: orNull("integer", "How many lines came. Null when AMC does not know it."), removed: orNull("integer", "How many lines went."),
   text: orNull("string", "The changed lines as a unified diff without its two file lines. Keys are hidden. Null when there are none to show."),
   cut: { ...flag, description: "More lines changed than text holds." }, edits: { ...flag, description: "text holds the single changes one after the other." },
@@ -41,6 +42,18 @@ export function changesOperations(): Paths {
       description: "Only for an owner who signed in at this computer, with the password. AMC signs a row before the first file and one after the last.",
       nativeIntent: true, body: { ...only({ chat, answer: { ...integer, minimum: 1 }, agentId: text, files: { ...list(text), minItems: 1, maxItems: 300 }, head: text, password: { ...text, writeOnly: true } }), required: ["chat", "files", "head", "password"] },
       data: full({ files: list(full({ path: text, done: flag })), record: { ...text, description: "The signed row with the result." } }),
-      responses: { ...refused, "409": { description: "Something changed since the list was read, or a chat works. No file was changed." }, "429": { description: "Too many wrong passwords." } } }
+      responses: { ...refused, "409": { description: "Something changed since the list was read, or a chat works. No file was changed." }, "429": { description: "Too many wrong passwords." } } },
+    { method: "GET", path: "/changes/commit", sessionOnly: true, summary: "Read what a commit of the open changes would hold",
+      description: "Only for an owner who signed in at this computer. It names the person as Git knows them here, and changes nothing.",
+      query: { chat, agentId: text }, requiredQuery: ["chat"],
+      data: full({ files: list(full({ path: text, kind, mark: { ...text, description: "Stands for this state of the file. The next request names it." }, closed: { ...flag, description: "Usually holds keys, so it cannot go into the commit." }, mine: { ...flag, description: "This chat changed it." } })),
+        more: flag, who: { ...full({ name: text, address: text }), type: ["object", "null"] }, hooks: { ...flag, description: "The project has checks that AMC does not start." },
+        problem: { ...full({ words: text, commands: list(text), byHand: flag }), type: ["object", "null"], description: "What stands in the way." }, first: { ...text, description: "A first line for the message." }, end: { ...text, description: "What AMC puts at the end, by the settings of the person." } }),
+      responses: { ...refused, "409": { description: "The chat has no folder or works, the folder is no Git folder, or this computer has no fence." } } },
+    { method: "POST", path: "/changes/commit", sessionOnly: true, summary: "Make a Git commit of chosen files",
+      description: "Only for an owner who signed in at this computer, with the password. AMC signs a row before Git starts and one with the result. Checks of the project are not started.",
+      nativeIntent: true, body: { ...only({ chat, agentId: text, message: text, password: { ...text, writeOnly: true }, files: { ...list(full({ path: text, mark: text })), minItems: 1, maxItems: 300 } }), required: ["chat", "files", "message", "password"] },
+      data: full({ commit: { ...text, description: "The number that Git gave." }, files: integer, record: orNull("string", "The signed row with the result. Null when AMC could not write it.") }),
+      responses: { ...refused, "409": { description: "A file changed since the list was read, or something stands in the way. No commit was made." }, "429": { description: "Too many wrong passwords." } } }
   ]);
 }

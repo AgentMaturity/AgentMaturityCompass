@@ -47,7 +47,7 @@ export interface RewindOutcome {
 export interface SignedInOwner { readonly userId: string; readonly username: string }
 
 /** Who ran the rewind: as this machine names them, a local fact and no sign-in, or the owner who signed in on the page. */
-function rewindActor(owner?: SignedInOwner): { readonly user: string; readonly host: string; readonly how: "terminal-no-sign-in" | "signed-in-owner"; readonly userId?: string } {
+export function rewindActor(owner?: SignedInOwner): { readonly user: string; readonly host: string; readonly how: "terminal-no-sign-in" | "signed-in-owner"; readonly userId?: string } {
   return owner === undefined ? { user: userInfo().username, host: hostname(), how: "terminal-no-sign-in" }
     : { user: owner.username, userId: owner.userId, host: hostname(), how: "signed-in-owner" };
 }

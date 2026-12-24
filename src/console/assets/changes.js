@@ -3,6 +3,7 @@ import { apiNativeRequest } from "./api.js";
 import { newNumber } from "./chat/ask.js";
 import { deliver } from "./chat/send.js";
 import { read as readChat } from "./chat/server.js";
+import { commitActs } from "./changes/commit.js";
 import { putBackActs, wordsOf } from "./changes/putBack.js";
 import { remarks } from "./changes/remarks.js";
 import { changesView } from "./changes/view.js";
@@ -50,17 +51,18 @@ async function review(scope, button, api) {
   }
 }
 const notes = remarks({ chat, read });
-const back = putBackActs({ chat, agent, reload: () => show(scopeNow) });
+const steps = { chat, agent, reload: () => show(scopeNow) }, back = putBackActs(steps);
 
 void start({
   page: "changes", title: "Changes", place: "chat", render: changesView,
-  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), side: pro() && wide.matches, done: null, ...await show(scopeNow) }),
+  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), side: pro() && wide.matches, done: null, made: null, ...await show(scopeNow) }),
   acts: {
-    "h-scope": async (scope, _, api) => { api.draw({ ...await show(scope), done: null }); api.say(document.querySelector(".lede h1")?.innerText ?? ""); },
+    "h-scope": async (scope, _, api) => { api.draw({ ...await show(scope), done: null, made: null }); api.say(document.querySelector(".lede h1")?.innerText ?? ""); },
     "h-side": (side, _, api) => api.draw({ side: side === "two" }),
     "h-review": review,
     ...notes.acts,
-    ...back
+    ...back,
+    ...commitActs(steps)
   },
   // Two columns belong to Pro. Whoever goes back to Simple gets one column again.
   mount: (main, api) => {

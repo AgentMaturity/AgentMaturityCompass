@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -8,6 +9,8 @@ import { executeSessionRewindBesideOthers } from "../src/session/sessionRewindAp
 import { describeSessionRewinds, rewindForFork, rewindVerificationErrors } from "../src/session/sessionRewindEvidence.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import { StepRefusal } from "../src/studio/localOwner.js";
+import { bwrapBackend } from "../src/sandbox/bwrapBackend.js";
+import { seatbeltNativeShell } from "../src/sandbox/seatbeltNativeShell.js";
 import { putBackList, putFilesBack } from "../src/studio/putFilesBack.js";
 import { NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
 import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
@@ -127,6 +130,33 @@ test("the owner puts one file back, the others stay, and the signed record says 
   expect(describeSessionRewinds(f.workspace, session(), rows).join("\n")).toMatch(/Chosen files rewound to turn 1 on .* by fixture-owner on .* \(signed in as an owner, with the password\): 1 put back/);
   expect(rewindForFork(f.workspace, session(), rows), "a copy of the chat must not claim the state after turn 1").toBeNull();
   expect((await list(2)).body.data.files).toEqual([{ path: NOTE, what: "already", later: [4] }]);
+}, 120_000);
+
+const FENCE = (process.platform === "darwin" ? seatbeltNativeShell() : bwrapBackend()).available().ok;
+test.runIf(FENCE)("an owner makes a commit of the chosen files, with the password, and nobody else does", async () => {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: f.workspace, encoding: "utf8" }).trim(), COMMIT = "/api/v1/changes/commit";
+  const plan = (options = {}) => f.request(`${COMMIT}?chat=${chat}`, options);
+  const commit = (body: object, options = {}) => f.request(COMMIT, { body: { chat, message: "Write two notes", password: f.identities.owner!.password, ...body }, ...options });
+  expect(await plan()).toMatchObject({ status: 409, body: { code: "CHANGES_NO_COMMIT", error: "This folder is not a Git folder, or Git is not installed. No commit was made." } });
+  git("init", "-q", "."); git("config", "user.name", "Meera Shah"); git("config", "user.email", "meera@example.test"); git("config", "commit.gpgsign", "false");
+  const { status, body } = await plan();
+  expect(status, JSON.stringify(body)).toBe(200);
+  expect(body.data).toMatchObject({ who: { name: "Meera Shah", address: "meera@example.test" }, hooks: false, problem: null, end: "" });
+  const files = body.data.files.filter((file: { mine: boolean }) => file.mine).map(({ path, mark }: { path: string; mark: string }) => ({ path, mark }));
+  expect(files.map(({ path }: { path: string }) => path)).toEqual([NEW, NOTE]);
+  for (const identity of ["grace", "viewer"]) {
+    expect((await plan({ identity })).status, identity).toBe(403);
+    expect((await commit({ files, password: f.identities[identity]!.password }, { identity })).status, identity).toBe(403);
+  }
+  expect(await commit({ files, password: "not it" })).toMatchObject({ status: 403, body: { error: "That is not your password. No commit was made." } });
+  process.env.CLAUDECODE = "1";
+  try { expect((await commit({ files })).status).toBe(403); } finally { delete process.env.CLAUDECODE; }
+  expect((await commit({ files: [] })).status).toBe(400);
+  expect(await commit({ files: [{ path: NEW, mark: "0".repeat(32) }] })).toMatchObject({ status: 409, body: { error: `${NEW} changed while you were reading. Open the list again. No commit was made.` } });
+  const done = await commit({ files });
+  expect(done.status, JSON.stringify(done.body)).toBe(200);
+  expect(done.body.data).toEqual({ commit: git("rev-parse", "HEAD"), files: 2, record: expect.any(String) });
+  expect(git("log", "--format=%an <%ae> %s", "--name-only").split("\n").filter(Boolean)).toEqual(["Meera Shah <meera@example.test> Write two notes", NEW, NOTE]);
 }, 120_000);
 
 // The server above is the built program. These run the source.

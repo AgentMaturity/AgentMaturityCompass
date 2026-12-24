@@ -5,19 +5,21 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { pathsDeniedByPolicy } from "../session/sessionRewind.js";
 import { ChangesRefused } from "../session/sessionRewindChanges.js";
 import { directChatPerson, personalChat } from "../studio/chatDraft.js";
-import { chatChanges, forPage } from "../studio/chatChanges.js";
-import { StepRefusal } from "../studio/localOwner.js";
+import { chatChanges, forPage, stillWorking } from "../studio/chatChanges.js";
+import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { NativeTaskServiceError } from "../studio/nativeTaskTypes.js";
-import { putBackList, putFilesBack } from "../studio/putFilesBack.js";
+import { busy, putBackList, putFilesBack } from "../studio/putFilesBack.js";
 import type { NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
+import { commitChange, commitPlan, type CommitPlace } from "../toolhub/commitChange.js";
 import { GitRefused, SHOWN_ANYWAY } from "../toolhub/fencedGit.js";
 import { openGitChanges } from "../toolhub/gitChanges.js";
+import { LONGEST_MESSAGE, NO_COMMIT } from "../toolhub/personCommit.js";
 import { apiSuccess } from "./apiHelpers.js";
 import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
 /**
  * What a chat changed in the files of this folder (docs/AGENT_LOOP_CONTINUITY.md). Only the person of the chat reads it, and
- * only at this computer, because the answer holds the text of files. An owner can also put the files back.
+ * only at this computer, because the answer holds the text of files. An owner can also put the files back, or make a commit of them.
  */
 const asked = z.strictObject({
   chat: z.string().regex(/^[a-f0-9]{64}$/),
@@ -27,6 +29,10 @@ const asked = z.strictObject({
 const putBack = z.strictObject({
   chat: asked.shape.chat, agentId: asked.shape.agentId, answer: z.number().int().min(1).max(999_999).optional(),
   files: z.array(z.string().min(1).max(4_096)).min(1).max(300), head: z.string().regex(/^[a-f0-9]{64}$/), password: z.string().min(1).max(1_024)
+});
+const commit = z.strictObject({
+  chat: asked.shape.chat, agentId: asked.shape.agentId, message: z.string().min(1).max(LONGEST_MESSAGE), password: putBack.shape.password,
+  files: z.array(z.strictObject({ path: z.string().min(1).max(4_096), mark: z.string().regex(/^[a-f0-9]{32}$/) })).min(1).max(300)
 });
 const STATUS = { UNKNOWN: 404, ANSWER_UNKNOWN: 404, UNREADABLE: 409, CHANGED: 409 } as const;
 
@@ -42,6 +48,14 @@ function chatOf(req: IncomingMessage, { workspace, nativeTasks }: OwnerRouteCont
   const found = personalChat(workspace, chat, { principalId, demo, agentId: resolveAgentId(workspace, agentId), ...(admissionActor.thisComputer ? { thisComputer: true } : {}) });
   if (found === null) throw new StepRefusal(404, "CHAT_UNKNOWN", "AMC could not find this chat. Open the chat list again.");
   return found;
+}
+
+/** The folder of the chat, for a commit in the name of the person who runs this computer. */
+function commitPlace(workspace: string, chat: NativeTaskDescriptor, owner: LocalOwner): CommitPlace {
+  if (chat.tools !== "workspace") throw new StepRefusal(409, "CHAT_NO_FOLDER", "This chat does not work in the folder.");
+  if (chat.sessionId === null) throw new StepRefusal(409, "CHANGES_NONE", "This chat has no answer yet.");
+  if (stillWorking(chat)) throw new StepRefusal(409, "CHANGES_WORKING", `The AI is still working. Stop it first. ${NO_COMMIT}`);
+  return { workspace, sessionId: chat.sessionId, person: owner.userId };
 }
 
 export async function handleChangesRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
@@ -75,9 +89,31 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
       } finally { input.password = ""; }
       return true;
     }
+    if (pathname === "/api/v1/changes/commit" && method === "GET") {
+      const owner = ownerOf(context), which = question(req), plan = await commitPlan(commitPlace(context.workspace, chatOf(req, context, which), owner));
+      if (context.revalidateAuthority?.() !== false) apiSuccess(res, plan);
+      return true;
+    }
+    if (pathname === "/api/v1/changes/commit" && method === "POST") {
+      const owner = ownerOf(context), input = await ownerInput(req, context, commit, NO_COMMIT);
+      if (busy.has(context.workspace)) throw new StepRefusal(409, "CHANGES_BUSY", `AMC works on these files already. Wait a moment. ${NO_COMMIT}`);
+      busy.add(context.workspace);
+      try {
+        const place = commitPlace(context.workspace, chatOf(req, context, input), owner);
+        const done = await commitChange(place, input, owner, async () => {
+          await owner.confirm(input.password, { about: "a commit", nothing: NO_COMMIT });
+          if (context.revalidateAuthority?.() === false) return false;
+          commitPlace(context.workspace, chatOf(req, context, input), owner); // an AI may have begun to work meanwhile
+          return true;
+        });
+        if (done !== null) apiSuccess(res, done);
+      } finally { input.password = ""; busy.delete(context.workspace); }
+      return true;
+    }
     return false;
   } catch (error) {
     answerRefusal(res, error instanceof ChangesRefused ? new StepRefusal(STATUS[error.code], `CHANGES_${error.code}`, error.message)
+      : error instanceof GitRefused ? new StepRefusal(409, "CHANGES_NO_COMMIT", error.message)
       : error instanceof NativeTaskServiceError ? new StepRefusal(409, "CHAT_UNREADABLE", "AMC could not check this chat. Open the chat again.") : error);
     return true;
   }
