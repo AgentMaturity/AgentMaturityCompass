@@ -24,6 +24,14 @@ function withoutSummary(_, __, api) {
   return again(api, api.state.ai, true);
 }
 
+/** The same question at the usual speed. A chat keeps the speed it started with, so it goes on in a copy or in a new chat. */
+function slower(_, __, api) {
+  const { task, folder } = now(api.state), { fast: _fast, ...tune } = api.state.tune ?? {};
+  if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, { ...task.settings, ...tune });
+  api.set({ tune });
+  return again(api, api.state.ai, true);
+}
+
 /** The words go back into the field, so that the person can change them. */
 function back(_, __, api) {
   const { text, files } = question(api);
@@ -71,5 +79,6 @@ export const acts = {
   "ask-other": (_, __, api) => take(api, api.state.fail.other),
   "ask-new": (_, __, api) => inNewChat(api, now(api.state).folder ? api.state.can.scope.digest : null),
   "ask-bare": withoutSummary,
+  "ask-slow": slower,
   "ask-plain": (_, __, api) => inNewChat(api, null)
 };

@@ -60,7 +60,7 @@ export async function fallbackRoutesFor(input: FallbackInput): Promise<FallbackS
     try {
       route = nativeRouteFor(fallback.providerId, { ...retry, patience: input.options.patience ?? "auto", effort: input.options.effort, reasoningEffort: input.options.reasoningEffort, ...(fallback.baseUrl === undefined ? {} : { baseUrl: fallback.baseUrl }),
         ...(fallback.credential === undefined ? {} : { credential: fallback.credential }) }, fallback.model);
-      params = paramsFor(fallback.providerId, input.maxTokens, { ...input.options, baseUrl: route.baseUrl, model: fallback.model });
+      params = paramsFor(fallback.providerId, input.maxTokens, { ...input.options, fast: undefined, baseUrl: route.baseUrl, model: fallback.model });
     } catch (error) { throw new Error(`${where}: ${error instanceof Error ? error.message : "it cannot be built"}`); }
     const missing = route.credentialRef === null ? null : await input.missingCredential(fallback);
     if (missing !== null) throw new Error(`${where}: ${missing}`);

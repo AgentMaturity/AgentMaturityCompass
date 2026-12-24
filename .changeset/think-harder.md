@@ -27,3 +27,5 @@ An owner can set the highest level of thinking for everybody in a workspace ("Hi
 You can ask the same AI the last question again with more thinking (**More**, **Ask another AI**, **The same AI, thinking harder**). Both answers stand side by side with their levels, and you take one. The record of a chat shows how many tokens Claude used for thinking. The menu opens beside its button.
 
 "Keep the beginning of a chat ready" (Pro, `chat.cache`) keeps it for an hour with Claude and for a day with GPT 4.1 and GPT 5 to 5.5, so a person who thinks for half an hour between two questions pays less.
+
+"Faster, for more money" (Pro, `amc chat --fast`) lets one chat with Claude Opus 5.5 or most GPT models answer sooner, for two times the usual price or more. The record says at which speed each answer ran, and the estimated cost follows it. An owner can switch it off (`amc settings set ai.fast-way off`).

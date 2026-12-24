@@ -147,7 +147,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." },
-      settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." }
+      settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." },
+      fast: { type: "boolean", const: true, description: "The faster way of this AI for this one chat, at a higher price. GET /settings/chat says whether the AI has it and what it costs. Not with the web and not for detached work." }
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       anyOf: [{ properties: { tools: { enum: ["none", "workspace"] } } }, {
         properties: { tools: { const: "web" }, provider: { enum: ["anthropic", "openai-responses"] } }, required: ["model"],
@@ -218,6 +219,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       plans: { type: "array", maxItems: 2, items: ref("NativeTaskPlan") },
       usage: { type: "object", description: "Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is never filled from configured limits." },
       maxSteps: integer, maxTokens: integer, settings: { ...chatSettings, description: "The settings the chat started with. One that has its default is not here." },
+      fast: { type: "boolean", const: true, description: "The chat asks for the faster way, at a higher price. The record of each answer says which speed ran." },
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
       pendingLeaseRetirement: { type: "boolean", const: true, description: "Release can end a provisional permission after an interrupted start without sending the prompt." },
       pendingExampleStart: { type: "boolean", const: true, description: "This approved example is pending with no model session attached." },
@@ -237,7 +239,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "waiting", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "fast", "failure", "waiting", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

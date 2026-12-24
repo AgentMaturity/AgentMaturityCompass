@@ -16,6 +16,12 @@ export const opsKeeper = keeper<OpsPolicy>({
       find: "effort thinking reasoning level limit maximum cost", pro: true, takesEffect: "now",
       control: { kind: "choice", values: { any: "Any level", low: "A little", medium: "Medium", high: "Hard", xhigh: "Very hard" }, default: "any" }
     },
+    "ai.fast-way": {
+      at: "opsPolicy.ais.fastWay", group: "ai", title: "Faster, for more money",
+      help: "Some companies answer faster for two times the usual price or more. While this is on, a person can choose that for one chat.",
+      find: "fast mode speed priority service tier price cost", pro: true, takesEffect: "now",
+      control: { kind: "switch", default: true }
+    },
     "records.copy-warning": {
       at: "opsPolicy.backups.maxBackupAgeDaysWarning", group: "records", title: "When a copy is too old",
       help: "AMC says so when the last copy of this workspace is older than this.", find: "backup copy old warning remind age", takesEffect: "now",

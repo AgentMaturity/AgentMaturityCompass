@@ -27,6 +27,7 @@ import { STUDIO_LOCAL_PROVIDERS } from "./llm/studioProviders.js";
 import { reasoningParamsFor } from "./llm/reasoningParams.js";
 import { assertNamedLevel } from "./llm/providers/compatibleLevels.js";
 import { assertOpenaiRequest, isOpenai } from "./llm/providers/openaiLevels.js";
+import { fastByFlag } from "./llm/fastRules.js";
 import { withinHighest } from "./llm/highestEffort.js";
 import { isCacheRetention } from "./llm/request/cacheRetentionEncoders.js";
 import { DEFAULT_INITIAL_DELAY_MS, DEFAULT_MAX_DELAY_MS, MAX_RETRY_DELAY_MS, type RetryPolicyConfig } from "./llm/retryPolicy.js";
@@ -134,6 +135,8 @@ export interface RunOptions {
   retryMaxProviderDelay?: string;
   /** Minutes AMC waits for a silent AI (src/llm/patience.ts), or "auto". */
   patience?: string;
+  /** The faster way of the AI, at a higher price (src/llm/fastRules.ts). */
+  fast?: boolean;
   maxSteps?: string;
   contextWindow?: string;
   compactThreshold?: string;
@@ -383,9 +386,11 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads. */
-export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools" | "model"> & {
+export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools" | "model" | "fast"> & {
   /** Where the run is, for the highest level of thinking there. */
   readonly workspace?: string | undefined;
+  /** Whose signed limits count there. */
+  readonly agentId?: string | undefined;
 };
 
 /**
@@ -397,11 +402,12 @@ const GROQ_THINKS_ALOUD = /^(?:qwen\/qwen3|minimaxai\/minimax-m|meta-models\/mus
 /** The default wire params for each supported adapter, and why each one is there. */
 export function paramsFor(providerId: string, maxTokens: number, options: ParamsOptions = {}): Record<string, unknown> {
   // SH-PROVIDERS-02: one provider-honest mapping; unused reasoning options are refused, never ignored.
-  const reasoning = reasoningParamsFor(providerId, options, { maxTokens, ...(options.tools === undefined ? {} : { tools: options.tools }) });
+  let reasoning = reasoningParamsFor(providerId, options, { maxTokens, ...(options.tools === undefined ? {} : { tools: options.tools }) });
   // In words, before a session exists. The runtime checks every request again.
   if (isOpenai(providerId) && options.model) assertOpenaiRequest(providerId, options.model, reasoning, options.tools === "workspace");
   if (options.model && (providerId === "ollama" || openaiCompatibleRouteFor(providerId) !== null)) assertNamedLevel(providerId, options.model, reasoning);
   if (options.workspace !== undefined && options.model) withinHighest(options.workspace, providerId, options.model, reasoning);
+  if (options.fast === true) reasoning = fastByFlag(providerId, options, reasoning);
   // P1-38: pi-ai encoders own stream and stream_options; only the output bound is passed.
   if (providerId.startsWith(PI_AI_ROUTE_PREFIX)) return { max_tokens: maxTokens };
   if (providerId === "groq" && GROQ_THINKS_ALOUD.test(options.model ?? "")) return { max_tokens: maxTokens, reasoning_format: "parsed", ...reasoning };
@@ -477,7 +483,8 @@ export function withReasoningAndRouteOptions(command: Command, thinkingHelp: str
     .option("--max-retries <n>", "model-request retries after the first attempt (default 5; 0 gives up on the first failure)")
     .option("--retry-max-delay <ms>", "local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")
     .option("--retry-max-provider-delay <ms>", "ceiling on a provider-requested wait (Retry-After, reset headers), default 60000; never below --retry-max-delay")
-    .option("--patience <minutes>", "how long to wait for a silent AI: 1 to 60 minutes (default 5, and 15 for a local AI or from --effort high on)");
+    .option("--patience <minutes>", "how long to wait for a silent AI: 1 to 60 minutes (default 5, and 15 for a local AI or from --effort high on)")
+    .option("--fast", "the faster way of this AI, for two times its usual price or more (Claude Opus 5.5, Fable 5.2 and Mythos 5.2, and most GPT models)");
 }
 
 /** A flag's integer, or a refusal naming the flag; the bounds are the ones resolveRetryPolicy enforces, checked here so the operator reads the flag's name, not a config path. */

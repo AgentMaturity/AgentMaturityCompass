@@ -77,6 +77,8 @@ export interface RecordedUsage {
   readonly cacheReadTokens: number | null;
   readonly cacheWriteTokens: number | null;
   readonly reasoningTokens: number | null;
+  /** Which speed the company says it answered with. Omitted when it said nothing. */
+  readonly speed?: "fast" | "standard";
 }
 
 /** What was known about the credential the dispatch used. Never its value. */

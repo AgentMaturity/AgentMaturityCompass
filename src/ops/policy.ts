@@ -63,7 +63,9 @@ export const opsPolicySchema = z.object({
     }),
     /** What every AI may do here at most (src/llm/highestEffort.ts). Optional: a policy signed before stays valid, and absent means no limit. */
     ais: z.object({
-      highestThinking: z.enum(["any", "low", "medium", "high", "xhigh"]).optional()
+      highestThinking: z.enum(["any", "low", "medium", "high", "xhigh"]).optional(),
+      /** false: nobody here pays more for a faster answer (src/llm/fastRules.ts). */
+      fastWay: z.boolean().optional()
     }).optional()
   })
 });

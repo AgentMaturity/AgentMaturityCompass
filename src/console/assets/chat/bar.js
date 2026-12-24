@@ -57,7 +57,7 @@ const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="b
 
 /** The way to the settings of the chat. It says the level that somebody chose, and carries a dot for another choice.
  *  No aria-label: the open box finds its button again by that (look/boxes.js), and the level changes under it. */
-const tuneButton = ({ tune, level = "" }) => html`<button type="button" class="${level ? "c-pill" : `c-round${Object.keys(tune ?? {}).length > 0 ? " on" : ""}`}" data-act="tune">${ico("sliders", level ? 20 : 22)}<span class="sr">How the AI works in this chat${level && ". Thinking:"}</span>${level && html`<span>${level}</span>`}</button>`;
+const tuneButton = ({ tune, level = "" }) => html`<button type="button" class="${level ? "c-pill" : `c-round${Object.keys(tune ?? {}).length > 0 ? " on" : ""}`}" data-act="tune">${ico("sliders", level ? 20 : 22)}<span class="sr">How the AI works in this chat${level && ":"}</span>${level && html`<span>${level}</span>`}</button>`;
 
 const round = (busy, stopping, blocked) => (busy
   ? html`<button type="button" id="nativeTaskCancel" class="c-send stop" data-act="stop" aria-label="Stop"${stopping && html` disabled`}><i></i></button>`

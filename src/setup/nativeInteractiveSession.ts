@@ -43,6 +43,7 @@ import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
 import { learnLocalModel } from "../llm/companyRequest.js";
+import { fastTimes } from "../llm/providers/fastWays.js";
 import { chatApprovalMode, chatDefaults, chatRoom, usualAnswers, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
@@ -82,6 +83,7 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly retryMaxDelay?: string;
   readonly retryMaxProviderDelay?: string;
   readonly patience?: string;
+  readonly fast?: boolean;
   readonly maxSteps?: string;
   readonly contextWindow?: string;
   readonly compactThreshold?: string;
@@ -404,7 +406,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]),
       ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
         ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
-        ["--retry-max-provider-delay", options.retryMaxProviderDelay], ["--patience", options.patience]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
+        ["--retry-max-provider-delay", options.retryMaxProviderDelay], ["--patience", options.patience]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]), ...(options.fast === true ? ["--fast"] : []),
       // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
       ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
       ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
@@ -497,6 +499,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         await learnLocalModel(cwd, provider!, next);
         const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools, agentId: selectedAgentId ?? "default" });
         options = { ...options, effort: typed.effort, ...fitting.flags };
+        if (options.fast === true && fastTimes(provider!, next) === null) { options = { ...options, fast: undefined }; say("This model has no faster way that AMC can use, so it answers at its usual speed and price."); }
         maxTokens = roomNow();
         // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
         if (sessionId !== null && forkFrom === null) forkFrom = sessionId;

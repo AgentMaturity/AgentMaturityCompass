@@ -11,6 +11,7 @@ import { reasoningItem } from "../../session/openaiItemMeta.js";
 import { parseProviderFrame } from "../../utils/json.js";
 import { aiWords, planFailure } from "../aiFailures.js";
 import { LLM_FAILURE_CODE, LlmError, parseProviderRetryAfterMs } from "../llmFailure.js";
+import { speedOf } from "./fastWays.js";
 import { toolCallId, type StreamChunk, type StreamTokenUsage } from "../streamChunk.js";
 import type { LlmAdapter } from "../adapter/adapterTypes.js";
 import { OPENAI_RESPONSES_REASONING_CAPABILITIES } from "../adapter/providerCapabilities.js";
@@ -222,7 +223,7 @@ export async function* decodeResponses(response: HttpResponse, plan = false, web
       const value = object(frame.response); if (!value) return fail("terminal event has no response");
       string(value.id, "terminal response ID", true);
       if (responseId !== null && value.id !== responseId) return fail("terminal response identity mismatch");
-      const reported = responseUsage(value.usage); if (reported !== null) yield { type: "usage", usage: reported };
+      const reported = responseUsage(value.usage); if (reported !== null) yield { type: "usage", usage: { ...reported, ...speedOf(value.service_tier) } };
       if (type === "response.failed") {
         if (plan) {
           yield { type: "finish", reason: { kind: "error", failure: streamedFailure(object(value.error)?.code) } };

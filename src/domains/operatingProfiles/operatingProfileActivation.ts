@@ -153,6 +153,7 @@ const OPS_RULES: Rules = [
   // Tidying up deletes what is older or bigger.
   [/^maintenance\.(rotateLogsDays|maxLogFileMb|pruneConsoleSnapshotsDays|pruneTransformSnapshotsDays)$/, FLOOR],
   [/^ais\.highestThinking$/, { kind: "order", weakestFirst: ["any", "xhigh", "high", "medium", "low"], absentIsWeakest: true }],
+  [/^ais\.fastWay$/, { kind: "order", weakestFirst: ["true", "false"], absentIsWeakest: true }],
   [/^ais$/, REMOVED_WEAKER]
 ];
 const FIREWALL_RULES: Rules = [

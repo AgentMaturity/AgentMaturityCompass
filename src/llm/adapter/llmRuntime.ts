@@ -70,6 +70,7 @@ import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
 import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
 import { assertOpenaiRequest, isOpenai } from "../providers/openaiLevels.js";
+import { withinFast } from "../fastRules.js";
 import { withinHighest } from "../highestEffort.js";
 import { assertAnthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
 import { protectedRequestAdmission } from "../../dataflow/providerAdmission.js";
@@ -112,7 +113,7 @@ export interface LlmRuntimeInit {
   readonly encoders?: RequestEncoderRegistry;
   readonly now?: () => number;
   readonly onLiveText?: (event: LiveTextPreviewEvent) => void;
-  /** The level of thinking comes from the signed record of a chat (src/llm/highestEffort.ts). */
+  /** The level of thinking and the speed come from the signed record of a chat (src/llm/{highestEffort,fastRules}.ts). */
   readonly levelFromRecord?: boolean;
 }
 
@@ -260,7 +261,10 @@ export class LlmRuntime {
       throw new LlmRouteError("AMC_LLM_ROUTE_INVALID", "cacheRetention is a route setting; it cannot be passed as a request param");
     }
     // The highest level of thinking here, also for a typed flag. Where nobody chose a level, the request may get one.
-    spec = { ...spec, params: withinHighest(this.init.session.workspace ?? undefined, route.providerId, spec.model, spec.params, this.init.levelFromRecord) };
+    const workspace = this.init.session.workspace ?? undefined;
+    spec = { ...spec, params: withinHighest(workspace, route.providerId, spec.model, spec.params, this.init.levelFromRecord) };
+    // The faster way costs more, and the owner can switch it off. The limit in dollars checks the request on its own.
+    spec = { ...spec, params: withinFast(workspace, undefined, route.providerId, spec.model, spec.params, this.init.levelFromRecord) };
     // Review M6: a thinking or effort setting Anthropic documents as a 400 for this model is refused before any row.
     if (route.providerId === "anthropic") assertAnthropicThinkingParams(spec.model, spec.params);
     if (isOpenai(route.providerId)) assertOpenaiRequest(route.providerId, spec.model, spec.params, (spec.tools ?? []).length > 0);

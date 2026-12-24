@@ -405,7 +405,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         images = loadNativeImageFiles(opts.image);
       } catch (error) { io.error(error instanceof Error ? error.message : "Native image input refused."); io.fail(); return; }
       let requestParams: Record<string, unknown>;
-      try { requestParams = paramsFor(providerId, maxTokens, { ...opts, model: route.models?.[0], workspace: process.cwd() }); }
+      try { requestParams = paramsFor(providerId, maxTokens, { ...opts, model: route.models?.[0], workspace: process.cwd(), agentId }); }
       catch (error) { io.error(error instanceof Error ? error.message : "Invalid provider parameters."); io.fail(); return; }
       // SH-EXT-02: scoped ids become explicit paths plus exact-bytes pins before the unchanged review below.
       try { opts = mergeScopedMcpSelection(opts, process.cwd()); }

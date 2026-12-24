@@ -49,6 +49,7 @@ import type {
 import { sseEvents } from "../adapter/sse.js";
 import type { HttpRequest, HttpResponse } from "../adapter/transport.js";
 import { ANTHROPIC_MESSAGES_ENCODER_ID } from "../request/anthropicMessagesEncoder.js";
+import { speedOf } from "./fastWays.js";
 
 export const ANTHROPIC_ADAPTER_ID = "anthropic-messages";
 
@@ -153,6 +154,7 @@ function usageChunk(counts: {
   cacheRead: number | undefined;
   cacheWrite: number | undefined;
   thinking: number | undefined;
+  speed: unknown;
 }): StreamChunk | null {
   if (counts.input === undefined || counts.output === undefined) return null;
   const usage: StreamTokenUsage = {
@@ -161,7 +163,8 @@ function usageChunk(counts: {
     ...(counts.cacheRead === undefined ? {} : { cacheReadTokens: counts.cacheRead }),
     ...(counts.cacheWrite === undefined ? {} : { cacheWriteTokens: counts.cacheWrite }),
     // A part of the output count. One that is larger than the whole cannot be right, so it stays out.
-    ...(counts.thinking === undefined || counts.thinking > counts.output ? {} : { reasoningTokens: counts.thinking })
+    ...(counts.thinking === undefined || counts.thinking > counts.output ? {} : { reasoningTokens: counts.thinking }),
+    ...speedOf(counts.speed)
   };
   return { type: "usage", usage };
 }
@@ -173,7 +176,8 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
     output: undefined as number | undefined,
     cacheRead: undefined as number | undefined,
     cacheWrite: undefined as number | undefined,
-    thinking: undefined as number | undefined // only the last message_delta has it
+    thinking: undefined as number | undefined, // only the last message_delta has it
+    speed: undefined as unknown
   };
   let stopReason: string | null = null;
   let terminated = false, usagePublished = false;
@@ -224,6 +228,7 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
       prefixOutput = reportedInteger(usage?.output_tokens);
       counts.cacheRead = reportedInteger(usage?.cache_read_input_tokens);
       counts.cacheWrite = reportedInteger(usage?.cache_creation_input_tokens);
+      counts.speed = usage?.speed;
       continue;
     }
 
@@ -330,6 +335,7 @@ async function* decodeAnthropic(response: HttpResponse): AsyncIterable<StreamChu
       counts.cacheRead = reportedInteger(usage?.cache_read_input_tokens ?? undefined) ?? counts.cacheRead;
       counts.cacheWrite = reportedInteger(usage?.cache_creation_input_tokens ?? undefined) ?? counts.cacheWrite;
       counts.thinking = reportedInteger(record(usage?.output_tokens_details)?.thinking_tokens ?? undefined) ?? counts.thinking;
+      counts.speed = usage?.speed ?? counts.speed;
       continue;
     }
 

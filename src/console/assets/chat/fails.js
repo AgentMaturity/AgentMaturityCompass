@@ -51,6 +51,8 @@ const FAILS = {
   off: ({ ai }) => [`${companyOf(ai)} does not answer.`, `${KEPT} Start ${companyOf(ai)} on this computer, then try again.`, AGAIN],
   fault: ({ ai, returnsAt }) => [`${nameOf(ai)} cannot answer right now.`,
     `${KEPT} ${returnsAt ? `Try again ${moment(returnsAt)}.` : "Try again in a minute."}`, AGAIN],
+  slow: ({ ai, why }) => [why || `${nameOf(ai)} could not answer the faster way.`, `${KEPT} ${why ? "" : "The AI company may have no room there right now. "}You can ask at the usual speed and price.`,
+    ["Ask at the usual speed", { act: "ask-slow" }]],
   cannot: (at) => [`${nameOf(at.ai)} does not take this question.`,
     `${KEPT} ${at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
@@ -108,7 +110,7 @@ const KINDS = {
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
   NATIVE_TASK_CONTINUED: "window", NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
-  NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", WEB_REFUSED: "webRefused",
+  NATIVE_FAST_UNAVAILABLE: "slow", NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", WEB_REFUSED: "webRefused",
   NATIVE_SCOPE_CHANGED: "folder", NATIVE_WORKSPACE_NOT_TRUSTED: "folder", NATIVE_RESIDENCY_REFUSED: "rules",
   NATIVE_NOT_RESUMABLE: "closed", NATIVE_RECOVERY_REFUSED: "closed", NATIVE_RESUME_REFUSED: "closed", NATIVE_TASK_CLOSED: "closed",
   NATIVE_TASK_ARCHIVED: "closed", NATIVE_TASK_DESCRIPTOR_UNTRUSTED: "closed", NATIVE_ALREADY_ACTIVE: "window",
@@ -149,7 +151,10 @@ export function kindOf(error, ai) {
 export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
-  if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
+  if (failure) {
+    if (task.fast && ["AI_BUSY", "AI_CANNOT"].includes(failure.code)) return "slow";
+    return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
+  }
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
   if (end === "blocked") return "rule";
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off

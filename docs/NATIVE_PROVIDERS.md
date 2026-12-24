@@ -189,6 +189,22 @@ The limits above still hold: on Anthropic, `off` is `thinking: {type: "disabled"
 
 Per-request cache reads, the request hit rate and the token read share are reported by the run report, `amc session show` and chat (`docs/NATIVE_PROVIDER_CACHE_REPORT.md`).
 
+## Faster answers for more money
+
+Two companies sell a faster way of the same model. In a new chat choose "Faster, for more money" (the button with the sliders, Pro), or start with `amc chat --fast` or `amc agent-loop run --fast`. It counts for that one chat, it cannot be kept for all new chats, and a copy of the chat answers at the usual speed. A program that an AI runs cannot choose it.
+
+| Company | Models | What AMC sends | Price |
+| --- | --- | --- | --- |
+| Anthropic | Claude Opus 5.5, Fable 5.2, Mythos 5.2 | `speed: "fast"` | 2 times the usual price |
+| OpenAI | GPT 5.1, 5.2, 5.4, 5.4 mini, 5.6, 6, 6.1, 6.2 and 6.3 | `service_tier: "fast"` | 2 times the usual price |
+| OpenAI | GPT 5.5 | `service_tier: "fast"` | 2.5 times the usual price |
+
+The models and prices come from the pages of both companies ([Anthropic](https://platform.claude.com/docs/en/build-with-claude/fast-mode), [OpenAI](https://developers.openai.com/api/docs/guides/fast-mode)), read on 2026-12-25. AMC has not tried either way with a real key.
+
+The answer says at which speed it ran, and the signed record keeps that as `usage.speed`. The estimated cost is multiplied only when the company says that the faster way ran. When it says nothing, the cost stays unknown. When the company has no room for faster answers, AMC says so and offers the usual speed. It never changes the speed by itself, except where a rule of the workspace came after the chat: then the chat goes on at the usual speed.
+
+An owner can switch it off for everybody with `amc settings set ai.fast-way off`. The value stands in the signed `.amc/ops-policy.yaml` under `opsPolicy.ais.fastWay`. A workspace with a signed limit in dollars does not use it, because AMC does not know the price well enough for that.
+
 ## Retries and provider delays
 
 A reply the provider's own field marks as refused or filtered fails the request with code `REFUSAL`, which the default retry policy does not retry (HL-49): Anthropic `stop_reason: "refusal"`; on the `openai-chat` decoder a `content_filter` finish or a `refusal` delta; DeepSeek `content_filter` and a `refusal` delta; Gemini finishes `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII` and `IMAGE_SAFETY`, a blocked prompt and a blocked safety rating; Responses ended incomplete with reason `content_filter`, and a Responses refusal content part. Other unsupported finishes keep `INVALID_REQUEST`. On the Anthropic route, `agent-loop run` with such a reply now ends the turn as an error, prints the `REFUSAL` guidance and exits 1; before, the reply counted as a normal answer and the run exited 0. A 404 is `MODEL_UNAVAILABLE`, also not retried, when its body is the provider's missing-model error: OpenAI (chat and Responses) `error.code` `model_not_found`; Anthropic `not_found_error` whose message is `model: <id>`; Gemini `error.status` `NOT_FOUND` with a message starting `models/<id> is not found`; DeepSeek `error.message` `Model Not Exist`. A 404 that only mentions a model stays `HTTP_404`. These wordings are taken from the providers' documented fields and were not checked against live replies.

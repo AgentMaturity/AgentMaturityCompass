@@ -111,8 +111,8 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
   return null;
 }
 
-export function aiView(d: NativeTaskDescriptor): { failure?: AiFailure } & Pick<NativeTaskDescriptor, "settings"> {
+export function aiView(d: NativeTaskDescriptor): { failure?: AiFailure } & Pick<NativeTaskDescriptor, "settings" | "fast"> {
   const f = d.lastFailure;
-  return { ...(d.settings === undefined ? {} : { settings: d.settings }),
+  return { ...(d.settings === undefined ? {} : { settings: d.settings }), ...(d.fast ? { fast: true } : {}),
     ...(f?.kind === "ai" && f.revision === d.revision ? { failure: { code: f.code, ...(f.returnsAt === undefined ? {} : { returnsAt: f.returnsAt }) } } : {}) };
 }

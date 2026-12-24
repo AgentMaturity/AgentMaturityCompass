@@ -50,6 +50,7 @@ import { aiWords } from "../aiFailures.js";
 import type { HttpRequest, HttpResponse } from "../adapter/transport.js";
 import { OPENAI_CHAT_ENCODER_ID } from "../request/openaiChatEncoder.js";
 import { chatPieces, type ChatPiece } from "./chatThinking.js";
+import { speedOf } from "./fastWays.js";
 import { OPENAI_CHAT_CAPABILITIES } from "../adapter/providerCapabilities.js";
 
 export const OPENAI_ADAPTER_ID = "openai-chat";
@@ -214,7 +215,7 @@ async function* decodeOpenai(response: HttpResponse): AsyncIterable<StreamChunk>
       const next = toUsage(reportedUsage);
       if (next !== null) {
         if (usage !== null) throw protocolFailure("repeated usage");
-        usage = next;
+        usage = { ...next, ...speedOf(frame.service_tier) };
         yield { type: "usage", usage };
       }
     }

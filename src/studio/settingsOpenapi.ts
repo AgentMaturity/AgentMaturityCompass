@@ -64,7 +64,7 @@ export function settingsOperations(): Paths {
   return protectedEndpoints("Settings", [
     { method: "GET", path: "/settings", summary: "Read the signed-in person's settings", data: view,
       description: "Every personal setting with its words, its value and where the value comes from. Without an account the answer holds the defaults." },
-    { method: "GET", path: "/settings/chat", summary: "Read what a new chat with one AI can choose", data: full({ settings: list(chatSetting) }),
+    { method: "GET", path: "/settings/chat", summary: "Read what a new chat with one AI can choose", data: object({ settings: list(chatSetting), fast: { ...object({ times: { type: "number", description: "How many times the usual price." }, why: { ...text, description: "Why it cannot be chosen here." } }, ["times"]), description: "The faster way of this AI. Send fast: true when you start the chat. Missing for an AI that has none." } }, ["settings"]),
       query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] }, agentId: text }, requiredQuery: ["provider", "tools"],
       description: "Every chat setting with the values this AI takes, and the value that a new chat starts with. Send another one in settings when you start the chat." },
     { method: "PATCH", path: "/settings", ...write, summary: "Change some of the signed-in person's settings",

@@ -26,11 +26,21 @@ const ownLevel = (ai) => (chosenHere()[EACH] ?? []).filter((line) => line.starts
 const withUsual = (one) => { const { control, usual } = one, { values, default: first } = control;
   return usual === undefined ? one : { ...one, control: { ...control, values: { ...values, [first]: `${values[first]} (${values[usual]})` } } }; };
 
+/** The faster way of an AI (src/llm/fastRules.ts). It costs more, so it is no setting that somebody could keep: it counts for one new chat. */
+const FAST = "fast";
+const fastRow = (fast) => (fast ? [{ id: FAST, title: "Faster, for more money", pro: true, takesEffect: "At once", control: { kind: "switch", default: false }, value: false,
+  help: `The same AI answers sooner. Its company takes ${fast.times} times the usual price in this chat.`, from: fast.why ? "ai" : "default", note: fast.why ?? "" }] : []);
+const fastNow = (one, task) => ({ ...one, value: task.fast === true, from: "ai",
+  note: task.fast ? "This chat keeps its speed. A copy of it answers at the usual speed and price." : "Choose this before the first question of a new chat." });
+
 /** What the AI takes, and what a new chat with it starts with. Without an account this browser keeps the usual choices. */
 let last = { of: "", rows: [] };
 async function rowsFor(ai, tools) {
   const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools, agentId: agent() })), of = query + JSON.stringify(chosenHere());
-  if (last.of !== of) last = { of, rows: (await apiNativeRequest(`/api/v1/settings/chat?${query}`)).settings.map(withUsual) };
+  if (last.of !== of) {
+    const { settings, fast } = await apiNativeRequest(`/api/v1/settings/chat?${query}`);
+    last = { of, rows: [...settings.map(withUsual), ...fastRow(fast)] };
+  }
   return !withoutAccount() ? last.rows : last.rows.map((one) => {
     const own = one.id === "chat.effort" ? ownLevel(ai) : undefined, value = own ?? chosenHere()[one.id], takes = own ? one.offered : one.known;
     return value === undefined || one.from !== "default" || (takes && value !== one.control.default && !takes.includes(value)) ? one : { ...one, value, from: "you", ...(own && { own: true }) };
@@ -50,6 +60,7 @@ export async function fitTo(api, ai) {
   if (!Object.keys(tune ?? {}).length) return;
   const rows = await rowsFor(ai, toolsOf(now(api.state)));
   const lost = rows.filter(({ id, offered, control }) => id in tune && offered && tune[id] !== control.default && !offered.includes(tune[id]));
+  if (tune[FAST] && isFixed(rows.find(({ id }) => id === FAST) ?? { from: "ai" })) lost.push({ ...fastRow({})[0], value: true });
   if (!lost.length || api.state.tune !== tune) return;
   api.draw({ tune: Object.fromEntries(Object.entries(tune).filter(([id]) => !lost.some((one) => one.id === id))) });
   api.toast(`${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
@@ -87,7 +98,7 @@ function fixed(view) {
 }
 
 function content(view, rows) {
-  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(view.tune ?? {}).length > 0;
+  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(view.tune ?? {}).some((id) => id !== FAST);
   if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
   return html`<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
@@ -98,7 +109,7 @@ function content(view, rows) {
 /** The rows for the chat that stands there: with what it holds, or with what a new one starts with. */
 async function rowsHere(state) {
   const { ai, task, ...view } = now(state), rows = await rowsFor(ai, toolsOf(view)), has = task && await carried(task, ai);
-  return has ? rows.map((one) => recorded(one, has)) : rows;
+  return has ? rows.map((one) => one.id === FAST ? fastNow(one, task) : recorded(one, has)) : rows;
 }
 
 /**
@@ -121,7 +132,8 @@ export async function showLevel(api) {
   if (!ai || ai.helperId || api.state.readOnly || api.state.stale) return;
   const rows = await rowsHere(api.state).catch(() => null); // when AMC is away, the page says so in another place
   if (!rows || api.state.signedOut || !same(api.state.ai, ai)) return;
-  const one = shown(now(api.state), rows).find(({ id }) => id === "chat.effort"), level = !one || one.value === one.control.default ? "" : valueWords(one);
+  const all = shown(now(api.state), rows), one = all.find(({ id }) => id === "chat.effort"), fast = all.some(({ id, value }) => id === FAST && value);
+  const level = [one && one.value !== one.control.default && valueWords(one), fast && "Faster"].filter(Boolean).join(", ");
   if ((api.state.level ?? "") !== level) api.draw({ level });
 }
 
@@ -154,11 +166,12 @@ function use(api, id, value) {
 export const tuneActs = {
   tune,
   "tune-choice": (named, _, api) => use(api, named.split("=", 1)[0], named.slice(named.indexOf("=") + 1)),
-  "tune-switch": (id, _, api) => use(api, id, !shown(now(api.state), open).find((one) => one.id === id).value),
+  "tune-switch": (id, _, api) => use(api, id, !shown(now(api.state), open).find((one) => one.id === id).value || (id === FAST ? undefined : false)),
   "tune-words": (id, form, api) => use(api, id, typedValue(open.find((one) => one.id === id), form.elements.words.value)),
   "tune-back": (id, _, api) => use(api, id, undefined),
   async "tune-keep"(_, __, api) {
-    await keepChoices(api.state.tune);
+    const { [FAST]: _fast, ...kept } = api.state.tune;
+    await keepChoices(kept);
     last = { of: "", rows: [] };
     api.shut();
     api.toast("New chats start with these settings now.");

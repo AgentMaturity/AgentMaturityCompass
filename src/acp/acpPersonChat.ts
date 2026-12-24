@@ -24,11 +24,11 @@ export function personTask(init: AcpStdioInit, sessionId?: string): boolean {
 }
 
 /** What the signed record of a chat says about its answers. Null outside a chat of AMC: there nobody chose anything. */
-export function chatAnswers(init: Pick<AcpStdioInit, "workspace" | "steeringTaskId" | "trialReview">): Answers | null {
+export function chatAnswers(init: Pick<AcpStdioInit, "workspace" | "steeringTaskId" | "trialReview">): (Answers & { readonly fast: boolean }) | null {
   if (!init.steeringTaskId || init.trialReview !== undefined) return null;
   try {
     const task = new NativeTaskDescriptors(init.workspace).read(init.steeringTaskId);
-    return task && !task.trial ? answersOf(task.settings ?? {}) : null;
+    return task && !task.trial ? { ...answersOf(task.settings ?? {}), fast: task.fast === true } : null;
   } catch { return null; } // Without a record that verifies the chat itself does not start.
 }
 

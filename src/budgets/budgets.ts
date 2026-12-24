@@ -301,7 +301,9 @@ const CEILING_FIELDS = new Set(["model", "messages", "system", "tools", "tool_ch
   "input", "instructions", "store", "text", "reasoning", "reasoning_effort", "reasoning_format", "thinking", "output_config", "contents", "systemInstruction", "generationConfig",
   "toolConfig", "options", "think", "format", "keep_alive", "temperature", "top_p", "top_k", "stop", "seed", "response_format",
   "presence_penalty", "frequency_penalty", "prompt_cache_key", "prompt_cache_retention",
-  "max_tokens", "max_completion_tokens", "max_output_tokens", "n", "best_of"]);
+  "max_tokens", "max_completion_tokens", "max_output_tokens", "n", "best_of",
+  // The faster way costs more dollars and not more tokens. The limit in dollars does not take it.
+  "speed", "service_tier"]);
 const GEMINI_CONFIG_FIELDS = new Set(["maxOutputTokens", "temperature", "topP", "topK", "stopSequences", "candidateCount", "thinkingConfig", "responseMimeType"]);
 const OLLAMA_OPTION_FIELDS = new Set(["num_predict", "num_ctx", "seed", "temperature", "top_k", "top_p", "min_p", "typical_p",
   "repeat_last_n", "repeat_penalty", "presence_penalty", "frequency_penalty", "stop"]);
