@@ -12,7 +12,8 @@
  */
 import type { IncomingHttpHeaders } from "node:http";
 import { isIP } from "node:net";
-import { canonicalAddress, canonicalHost, isNonPublicAddress, resolveAddresses, resolveAndCheck, type EgressCheck } from "../enforce/egressAllowlist.js";
+import { canonicalAddress, canonicalHost, isNonPublicAddress, resolveAddresses, type EgressCheck } from "../enforce/egressAllowlist.js";
+import { checkWayOut } from "../net/outgoing.js";
 import type { GatewayConfig } from "./config.js";
 import { plainUtf8 } from "./redaction.js";
 
@@ -108,12 +109,12 @@ type Upstream = GatewayConfig["upstreams"][string];
  * signature does not cover, so it opts nothing in.
  */
 export async function checkUpstreamEgress(configured: Upstream, resolved: Upstream, signed: boolean, resolve: HostResolver = resolveAddresses): Promise<EgressCheck> {
-  const name = canonicalHost(new URL(resolved.baseUrl).hostname);
+  const url = new URL(resolved.baseUrl), name = canonicalHost(url.hostname);
   const passesByName = isIP(name) === 0 || configured.baseUrl === resolved.baseUrl || !isNonPublicAddress(name);
   // The gateway still runs on an unsigned or invalid gateway.yaml (CONFIG_UNSIGNED); the allowNonPublicAddresses list opts nothing in then.
   const listed = configured.allowNonPublicAddresses ?? [];
   const optIn = [...(signed ? listed : []), ...(configured.allowLocalhost === true ? ["127.0.0.1", "::1"] : [])];
-  const check = await resolveAndCheck(name, { allowHosts: [...(passesByName ? [name] : []), ...optIn] }, resolve);
+  const check = await checkWayOut(name, url.port || (url.protocol === "https:" ? 443 : 80), { allowHosts: [...(passesByName ? [name] : []), ...optIn] }, resolve);
   return check.decision.allowed || check.unresolved === true || signed || listed.length === 0 ? check
     : { ...check, decision: { allowed: false, reason: `${check.decision.reason}; allowNonPublicAddresses is ignored because the gateway.yaml signature is not valid` } };
 }

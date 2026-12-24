@@ -3,7 +3,8 @@ import { z } from "zod";
 import { a4Fail } from "../a4/a4RouterError.js";
 import { A4StoreError } from "../a4/a4Store.js";
 import { archive, changed, fileState, incomplete, invalid, type ChangePlan } from "../a4/reviewedChange.js";
-import { resolveAndCheck, isNonPublicAddress } from "../enforce/egressAllowlist.js";
+import { isNonPublicAddress } from "../enforce/egressAllowlist.js";
+import { checkWayOut } from "../net/outgoing.js";
 import { getVaultSecret, setVaultSecret } from "../vault/vault.js";
 import { connectorChannelSchema, integrationsConfigSchema, type IntegrationsConfig } from "./integrationSchema.js";
 import { connectorEventNames } from "./connectorAdapters.js";
@@ -112,9 +113,9 @@ export function planChannel(workspace: string, input: unknown, reviewId: string)
   return { display, identities, async publish(check) {
     check(); current();
     if (credential) {
-      const resolved = await resolveAndCheck(host, { allowHosts: [host] });
+      const resolved = await checkWayOut(host, 443, { allowHosts: [host] });
       check(); current();
-      if (!resolved.decision.allowed || !resolved.addresses.length || resolved.addresses.some(isNonPublicAddress)) return invalid();
+      if (!resolved.decision.allowed || (!resolved.addresses.length && !resolved.throughProxy) || resolved.addresses.some(isNonPublicAddress)) return invalid();
     }
     archive(workspace, reviewId, originals);
     check(); current();
