@@ -61,21 +61,30 @@ function selectedSettings(input: Partial<CompactionConfig>, route: Selection): P
 export type CompactionRule = "reserve" | "smaller-of";
 const DEFAULT_RESERVE_TOKENS = 16384;
 
+/** The answer limit in a request's params, by the name each provider gives it. */
+function answerLimit(params: Record<string, unknown> | undefined): number {
+  const config = params?.generationConfig as Record<string, unknown> | undefined;
+  return Math.max(0, ...[params?.max_tokens, params?.max_completion_tokens, params?.max_output_tokens, config?.maxOutputTokens].filter(value => typeof value === "number"));
+}
+
 /**
  * Capture defaults only from this selected route's immutable snapshot, never from a model-name guess. Under `smaller-of`
  * the default reserve is kept only when it fires no later than the threshold ratio (W - 16384 <= threshold * W);
  * otherwise no reserve is set and the ratio decides, so the receipt records the condition that fired.
+ * A run that lets one answer take more than 16384 tokens keeps that much free, up to half of the window: without it the
+ * provider would refuse the question before the compaction comes.
  */
-export function resolveRouteCompaction(input: Partial<CompactionConfig> | undefined, route: Selection, metadata: unknown, rule: CompactionRule = "reserve"): CompactionConfig {
+export function resolveRouteCompaction(input: Partial<CompactionConfig> | undefined, route: Selection & { readonly params?: Record<string, unknown> }, metadata: unknown, rule: CompactionRule = "reserve"): CompactionConfig {
   if (input !== undefined) resolveCompactionConfig(input);
   const selected = selectedSettings(input ?? {}, route), snapshot = parseModelMetadataSnapshot(metadata);
   const window = snapshot?.providerId === route.providerId && snapshot.model === route.model ? snapshot.contextWindowTokens : null;
   const effectiveWindow = selected.contextWindowTokens === undefined ? window : selected.contextWindowTokens;
   const threshold = selected.threshold ?? DEFAULT_COMPACTION.threshold;
-  const reserveFits = effectiveWindow !== null && effectiveWindow > DEFAULT_RESERVE_TOKENS
-    && (rule === "reserve" || effectiveWindow - DEFAULT_RESERVE_TOKENS <= threshold * effectiveWindow);
+  const reserve = Math.max(DEFAULT_RESERVE_TOKENS, Math.min(answerLimit(route.params), Math.floor((effectiveWindow ?? 0) / 2)));
+  const reserveFits = effectiveWindow !== null && effectiveWindow > reserve
+    && (rule === "reserve" || effectiveWindow - reserve <= threshold * effectiveWindow);
   return resolveCompactionConfig({
-    ...(window === null ? {} : { contextWindowTokens: window, reserveTokens: reserveFits ? DEFAULT_RESERVE_TOKENS : null }),
+    ...(window === null ? {} : { contextWindowTokens: window, reserveTokens: reserveFits ? reserve : null }),
     ...selected,
     ...(selected.threshold !== undefined && selected.reserveTokens === undefined ? { reserveTokens: null } : {})
   });

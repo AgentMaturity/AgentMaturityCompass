@@ -42,7 +42,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatDefaults, chatRoom, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -328,10 +328,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const planStart = initialPlanMode(cwd, options, planRefusal);
     let planMode = planStart.on;
     if (options.plan === true && planRefusal !== null) { io.error(planRefusal); io.fail(); return; }
-    let maxTokens = options.maxTokens ?? defaults.maxTokens;
     let model = guide.model!;
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
     options = { ...options, ...usual.flags };
+    const roomNow = (): string => chatRoom(cwd, selectedAgentId, { provider: provider!, model }, options);
+    let maxTokens = roomNow();
     const defaultedMode = chatApprovalMode(options, defaults);
     if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
     const maxSteps = options.maxSteps ?? (provider === "stub" ? "2" : "8");
@@ -495,7 +496,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         model = next;
         const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools });
         options = { ...options, effort: typed.effort, ...fitting.flags };
-        if (options.maxTokens === undefined) maxTokens = chatDefaults(cwd, provider!, next).maxTokens;
+        maxTokens = roomNow();
         // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
         if (sessionId !== null && forkFrom === null) forkFrom = sessionId;
         say(`Model set to ${escapeTerminalControls(next)}.${forkFrom === null ? "" : ` Your next task continues this conversation in a new session that uses it; session ${forkFrom} is kept as it is.`}`);
@@ -507,6 +508,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         const earlier = sessionId;
         sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
         options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
+        maxTokens = roomNow();
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
       }
@@ -531,6 +533,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
           sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
           options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
+          maxTokens = roomNow();
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
         return false;

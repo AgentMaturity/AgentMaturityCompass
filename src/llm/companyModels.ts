@@ -8,6 +8,8 @@
  * xAI docs.grok.com/developers/rest-api-reference/inference/models; Ollama docs.ollama.com/api/tags.
  */
 import { z } from "zod";
+import type { ModelAbilities } from "./modelAbilities.js";
+import { EFFORT_LEVELS } from "./reasoningParams.js";
 
 type Row = Readonly<Record<string, unknown>>;
 type Query = Readonly<Record<string, string>>;
@@ -27,6 +29,9 @@ interface Facts {
   readonly name: string | null;
   readonly pictures: boolean | null;
   readonly maxOutput: number | null;
+  /** How hard it can think, and whether it can answer without thinking. */
+  readonly levels: ModelAbilities["levels"];
+  readonly stops: boolean | null;
   readonly leaves: boolean | null;
   /** The higher, the newer: the day it came out, or the number in its name where the company gives no day. */
   readonly rank: number;
@@ -67,6 +72,12 @@ const day = (value: unknown): number => { const ms = Date.parse(text(value) ?? "
 const numberIn = (name: unknown): number => Number(/\d+(?:\.\d+)?/.exec(text(name) ?? "")?.[0] ?? 0);
 
 const bearer = (key: string): Record<string, string> => ({ authorization: `Bearer ${key}` });
+/** `capabilities.effort` of Anthropic: one entry with `supported` for each level, and null where a model has no such level. */
+const claudeEffort = (row: Row): ModelAbilities["levels"] => {
+  const effort = at(row, "capabilities", "effort");
+  if (!isRow(effort) || flag(effort.supported) === null) return null;
+  return effort.supported === true ? EFFORT_LEVELS.filter((level) => at(effort, level, "supported") === true) : [];
+};
 /** `has_more` with the last row's name, under the parameter the company calls it by; null: its list has one page. */
 const after = (parameter: string | null) => (answer: Row): Query | null => {
   if (answer.has_more !== true) return null;
@@ -96,7 +107,8 @@ const COMPANY_LISTS: Readonly<Record<string, CompanyList>> = {
   anthropic: { protocols: ["anthropic-messages"], path: "/v1/models", query: { limit: "1000" }, rows: "data", next: after("after_id"),
     headers: (key) => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }),
     facts: (row) => ({ name: text(row.display_name), rank: day(row.created_at), maxOutput: count(row.max_tokens),
-      pictures: flag(at(row, "capabilities", "image_input", "supported")), passing: (text(row.lifecycle) ?? "active") !== "active", line: text(row.line) }),
+      pictures: flag(at(row, "capabilities", "image_input", "supported")), passing: (text(row.lifecycle) ?? "active") !== "active", line: text(row.line),
+      levels: claudeEffort(row), stops: flag(at(row, "capabilities", "thinking", "types", "disabled", "supported")) }),
     strongest: [/^opus$/, /^sonnet$/] },
   openai: { protocols: [...chatDialect, "openai-responses"], path: "/v1/models", query: {}, headers: bearer, rows: "data", next: after("after"),
     facts: (row) => ({ rank: count(row.created) ?? 0, passing: text(row.shutdown_date) !== null,
@@ -158,10 +170,12 @@ const NO_CHAT = new RegExp("embed|minilm|whisper|moderation|transcri|(?:^|[-_./:
 const PREVIEW = /(?:^|[-_./:])(?:preview|exp|experimental|alpha|beta|free)(?:$|[-_./:\d])/i;
 
 /** The models of a list that can chat, newest first, and the one AMC suggests: never a preview, never one that is about to end. */
-export function chatModels(list: CompanyList, listed: readonly { readonly id: string; readonly row: Row }[]): { readonly models: readonly CompanyModel[]; readonly suggested: string | null } {
-  const models = listed.map(({ id, row }) => ({ id, rank: 0, pictures: null, maxOutput: null, chats: true, passing: false, line: null, ...list.facts(row) }))
+export function chatModels(list: CompanyList, listed: readonly { readonly id: string; readonly row: Row }[]): { readonly models: readonly CompanyModel[]; readonly suggested: string | null;
+  readonly abilities: readonly (ModelAbilities & { readonly id: string })[] } {
+  const models = listed.map(({ id, row }) => ({ id, rank: 0, pictures: null, maxOutput: null, levels: null, stops: null, chats: true, passing: false, line: null, ...list.facts(row) }))
     .filter((model) => model.chats && !NO_CHAT.test(model.id)).sort((left, right) => right.rank - left.rank);
   const settled = models.filter((model) => !model.passing && !PREVIEW.test(model.id));
   const suggested = list.strongest.map((line) => settled.find((model) => line.test(model.line ?? model.id))).find((model) => model !== undefined);
-  return { models: models.map(({ id, name, pictures, maxOutput, leaves }) => ({ id, name: name ?? id, pictures, maxOutput, leaves })), suggested: suggested?.id ?? null };
+  return { models: models.map(({ id, name, pictures, maxOutput, leaves }) => ({ id, name: name ?? id, pictures, maxOutput, leaves })), suggested: suggested?.id ?? null,
+    abilities: models.map(({ id, levels, stops, maxOutput }) => ({ id, levels, stops, longest: maxOutput })) };
 }

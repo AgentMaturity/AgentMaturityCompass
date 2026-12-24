@@ -298,7 +298,7 @@ const PROVIDER_WRAPPING_ALLOWANCE = 4096; // ponytail: fixed allowance; a per-pr
 // Top-level fields AMC's native encoders write that do not let a request spend past its output limit. Any other field
 // (a count such as `n`, stored state such as `previous_response_id` or `cachedContent`, a server tool) means no estimate.
 const CEILING_FIELDS = new Set(["model", "messages", "system", "tools", "tool_choice", "parallel_tool_calls", "stream", "stream_options",
-  "input", "instructions", "store", "text", "reasoning", "reasoning_effort", "thinking", "contents", "systemInstruction", "generationConfig",
+  "input", "instructions", "store", "text", "reasoning", "reasoning_effort", "thinking", "output_config", "contents", "systemInstruction", "generationConfig",
   "toolConfig", "options", "think", "format", "keep_alive", "temperature", "top_p", "top_k", "stop", "seed", "response_format",
   "presence_penalty", "frequency_penalty", "prompt_cache_key", "prompt_cache_retention",
   "max_tokens", "max_completion_tokens", "max_output_tokens", "n", "best_of"]);

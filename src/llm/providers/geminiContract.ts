@@ -49,7 +49,7 @@ export function geminiParams(value: Record<string, unknown>): Record<string, unk
     geminiKeys(thinking, ["includeThoughts", "thinkingBudget", "thinkingLevel"], "thinkingConfig");
     if (thinking.includeThoughts !== undefined && typeof thinking.includeThoughts !== "boolean") return geminiFail("invalid includeThoughts");
     if (thinking.thinkingBudget !== undefined && (!Number.isSafeInteger(thinking.thinkingBudget) || (thinking.thinkingBudget as number) < -1 || (thinking.thinkingBudget as number) > 1_000_000)) return geminiFail("invalid thinkingBudget");
-    if (thinking.thinkingLevel !== undefined && (typeof thinking.thinkingLevel !== "string" || !["MINIMAL", "LOW", "MEDIUM", "HIGH"].includes(thinking.thinkingLevel))) return geminiFail("unsupported thinkingLevel");
+    if (thinking.thinkingLevel !== undefined && (typeof thinking.thinkingLevel !== "string" || !["MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"].includes(thinking.thinkingLevel))) return geminiFail("unsupported thinkingLevel");
     if (thinking.thinkingBudget !== undefined && thinking.thinkingLevel !== undefined) return geminiFail("choose thinkingBudget or thinkingLevel, not both");
   }
   if (value.toolConfig !== undefined) {

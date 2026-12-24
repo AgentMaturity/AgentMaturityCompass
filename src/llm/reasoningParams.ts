@@ -14,7 +14,7 @@
  *     `output_config.effort`; whether the model then thinks depends on the model (src/llm/providers/
  *     anthropicThinkingDefaults.ts refuses the settings Anthropic documents as a 400, per model).
  *
- * HP-10 adds `--effort` (off, low, medium, high, max) as one scale over the same rule: each level becomes the provider's
+ * HP-10 adds `--effort` (off, low, medium, high, xhigh, max) as one scale over the same rule: each level becomes the provider's
  * own flag through {@link EFFORT_TABLE}, only where the provider has a value of that name, so the table is one-to-one per
  * provider and the signed header's wire value names the level asked for. A level a provider lacks is refused in words
  * before any row exists; nothing is dropped or moved to a neighbouring level. The OpenAI refusal above stands: its
@@ -42,11 +42,11 @@ export interface ReasoningContext {
 const ANTHROPIC_MIN_BUDGET = 1024;
 /** `output_config.effort` as Anthropic documents it; sent verbatim, never mapped from another provider's levels. */
 const ANTHROPIC_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
-const GEMINI_LEVELS = ["MINIMAL", "LOW", "MEDIUM", "HIGH"] as const;
+const GEMINI_LEVELS = ["MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"] as const;
 const OLLAMA_LEVELS = ["low", "medium", "high", "max"] as const;
 
 /** HP-10: the one effort scale `--effort` takes. */
-export const EFFORT_LEVELS = ["off", "low", "medium", "high", "max"] as const;
+export const EFFORT_LEVELS = ["off", "low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORT_LEVELS)[number];
 export interface Translation { readonly thinking?: "disabled"; readonly reasoningEffort?: string }
 
@@ -58,9 +58,11 @@ export interface Translation { readonly thinking?: "disabled"; readonly reasonin
 const EFFORT_TABLE: Readonly<Record<string, Partial<Record<Effort, Translation>>>> = Object.freeze({
   deepseek: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } },
   anthropic: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" },
-    high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } },
-  gemini: { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" }, high: { reasoningEffort: "HIGH" } },
-  "gemini-audio": { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" }, high: { reasoningEffort: "HIGH" } },
+    high: { reasoningEffort: "high" }, xhigh: { reasoningEffort: "xhigh" }, max: { reasoningEffort: "max" } },
+  gemini: { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" },
+    high: { reasoningEffort: "HIGH" }, xhigh: { reasoningEffort: "XHIGH" } },
+  "gemini-audio": { off: { thinking: "disabled" }, low: { reasoningEffort: "LOW" }, medium: { reasoningEffort: "MEDIUM" },
+    high: { reasoningEffort: "HIGH" }, xhigh: { reasoningEffort: "XHIGH" } },
   ollama: { off: { thinking: "disabled" }, low: { reasoningEffort: "low" }, medium: { reasoningEffort: "medium" },
     high: { reasoningEffort: "high" }, max: { reasoningEffort: "max" } }
 });

@@ -23,6 +23,11 @@ export function chatDefaults(workspace: string, provider: string, model: string 
   };
 }
 
+/** The output tokens one answer gets in the terminal when nobody typed a number: more for an AI that thinks hard. */
+export function chatRoom(workspace: string, agentId: string | null, ai: Pick<ChatAi, "provider" | "model">, options: Pick<NativeChatOptions, "maxTokens" | "effort" | "reasoningEffort">): string {
+  return options.maxTokens ?? String(chatMaxTokens(ai.provider, ai.model, { effort: options.effort ?? options.reasoningEffort, workspace, agentId: agentId ?? "default" }));
+}
+
 /**
  * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
  * about thinking leaves all of it to the person. A chat that goes on keeps what it started with, so there only the needs
