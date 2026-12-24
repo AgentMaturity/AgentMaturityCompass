@@ -435,6 +435,7 @@ function staticAssets() {
     assetPath("assets/preferences/parts/copies.js"),
     assetPath("assets/preferences/parts/here.js"),
     assetPath("assets/preferences/parts/holds.js"),
+    assetPath("assets/preferences/parts/locks.js"),
     assetPath("assets/preferences/parts/mac.js"),
     assetPath("assets/preferences/parts/note.js"),
     assetPath("assets/preferences/parts/places.js"),
