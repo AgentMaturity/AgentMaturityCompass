@@ -49,6 +49,9 @@ export const neverRule = (step) => /^\[amc\] guard denied: [^\n]*?blocked by den
 /** Whether a command stopped because it is none of the only commands that may run here. */
 export const outsideList = (step) => /^\[amc\] guard denied: [^\n]*?a command in this line is not one of the allowed commands/.test(step.output || "");
 
+/** The signed rule in whose place nobody was asked before a command, or "". The engine writes it first and lets no output begin that way. */
+export const byRule = (step) => /^\[amc\] Ran without a question\. Rule: ([^\n]{1,1024})\.(?:\n|$)/.exec(step.output || "")?.[1] ?? "";
+
 /** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
 export function stopped(step) {
   const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];

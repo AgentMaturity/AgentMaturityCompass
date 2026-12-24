@@ -63,6 +63,7 @@ function factsFor(reader: RecordReader, row: StoredRow, record: Description, met
     add("Mode", meta.effectiveMode ?? meta.mode);
     add("Request", meta.approvalRequestId);
     add("Rule", meta.denialGuard);
+    add("Ran without a question", meta.signedRule);
     add("Refused at", meta.denialStage);
     const approvalRequestId = name(meta.approvalRequestId);
     if (approvalRequestId && record.agentId) {
