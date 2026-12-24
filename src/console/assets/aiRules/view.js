@@ -2,7 +2,7 @@
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
-import { owner } from "../self/facts.js";
+import { account, owner, time } from "../self/facts.js";
 import { close, lead, waiting } from "../self/parts.js";
 
 const mayChange = s => owner(s.me) && !!s.me.nativeCsrfToken && !s.readOnly;
@@ -23,6 +23,19 @@ function ownYes(s, one) {
   if (one.id !== "commands" || state !== "on" || !mayChange(s)) return "";
   if (rule.on) return btn("Ask two people again", { act: "switch", val: '{"ownYes":"two"}' });
   return rule.refusal === null ? btn("Make my own yes enough", { act: "switch", val: '{"ownYes":"on"}' }) : "";
+}
+
+export const mayReadEarlier = me => account(me) && me.roles?.some(role => ["OWNER", "AUDITOR"].includes(role));
+
+/** Who changed the rules when, and the way back to the list after a change. */
+function earlierLists(s) {
+  if (!mayReadEarlier(s.me)) return "";
+  const lists = s.earlier;
+  return html`<section class="block"><h2>Earlier rules</h2>
+    ${!lists ? html`<p role="alert">AMC could not read the earlier rules. Open the page again.</p>` : lists.length === 0 ? html`<p>Nobody has changed these rules yet.</p>`
+      : html`<ul class="card i-rows">${lists.map(({ digest, at, who, words, why }) => html`<li class="i-row"><div>${at !== null && html`<h3>${time(at)}${who && html` · <bdi>${who}</bdi>`}</h3>`}
+        ${words.map(text => html`<p dir="auto">${text}</p>`)}${why && html`<p><small>${why}</small></p>`}</div>
+        ${!why && !s.rules.problem && mayChange(s) && html`<button type="button" class="btn" data-act="switch" data-val="${JSON.stringify({ back: digest })}" aria-label="Put this one back: ${at === null ? words[0] : time(at)}">Put this one back</button>`}</li>`)}</ul>`}</section>`;
 }
 
 const LISTS = { never: "Never", starts: "Only commands that begin with this", exact: "Only exactly this command" };
@@ -70,7 +83,8 @@ export function view(s) {
       <p>These rules also count for Claude Code, Gemini CLI, pi and DeepSeek Harness, when AMC's hooks control them here.</p>
       <p>Private chats: ${rules.privateChats ? "allowed" : "not allowed"}. <a class="link" href="./settings#rules">Change this in Settings</a></p>
       <p>Fingerprint of the list: <code class="i-print">${rules.digest}</code></p>
-      ${cmd("amc tools list", "The same list in a terminal.")}${cmd("amc tools sign", "Sign the list after you changed the file yourself.")}</div>`}`;
+      ${cmd("amc tools list", "The same list in a terminal.")}${cmd("amc tools sign", "Sign the list after you changed the file yourself.")}
+      ${earlierLists(s)}</div>`}`;
 }
 
 /** What a command can reach, before the owner decides. The tick is off at first. */
@@ -79,7 +93,7 @@ export const commandsForm = ({ about, ownYes: { on, refusal } }) => html`<form c
   ${!on && (refusal === null ? html`<label class="y-pick"><input type="checkbox" id="ownYes" name="ownYes" value="1">My own yes is enough to run a command</label>` : html`<p>${refusal}</p>`)}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 
-const question = ({ on, commands, rule, ownYes: own }) => rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const question = ({ on, commands, rule, back, ownYes: own }) => back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 /** What the owner reads before signing. Every point that is less strict has its own tick. */
 export const review = ({ words, weaker, also }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}

@@ -86,7 +86,7 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   const [, id, side, key] = POINT.exec(point) ?? [], name = (id ?? "").replace(/^mcp:[^/]+\//, "");
   const old = byName(before).get(name), now = byName(after).get(name);
   if (now === undefined) return point;
-  if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.`;
+  if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.${now.nativeSandbox?.egress ? ` It reaches: ${now.nativeSandbox.egress.allowHosts.join(", ")}.` : ""}`;
   if (side === undefined || key === undefined) return point;
   const does = LISTS.find(([one, list]) => one === side && list === key)?.[2];
   if (does === undefined) return point;

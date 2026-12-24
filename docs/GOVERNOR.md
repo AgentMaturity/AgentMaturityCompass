@@ -65,6 +65,11 @@ chats end. Nothing is written until the owner confirms each less strict point an
 `.amc/tools.yaml` stay. A tool that comes back has its last limits again. The page refuses to change a list that somebody
 edited without signing it, and a list that a signed plan fixes. Two signed records name the owner and both lists.
 
+With **Pro** on, owners and auditors find **Earlier rules** at the end of the page: the newest 50 changes with the time, the
+owner and the words. An owner chooses **Put this one back** to sign an earlier list again, exactly as it was, with the same
+questions as for any change. AMC does not offer that for a list whose copy in `.amc/rule-copies/` is gone or changed, or
+that names a tool AMC does not have now. Tools of a connected program come back only through **Connections**.
+
 The same list counts for Claude Code, Gemini CLI, pi and DeepSeek Harness when AMC's hooks control them in this folder.
 
 ## Let agents run commands

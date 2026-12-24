@@ -9,3 +9,5 @@ Commands have a button there too: an owner lets agents run commands inside the f
 After somebody stops a command, the next one runs. When AMC does not know how a command ended, the chat says how to go on.
 
 An owner names commands that never run, or the only commands that may run, in plain words on the same page. The refused step in a chat names the rule.
+
+Owners and auditors see who changed these rules when, and an owner puts an earlier list back.

@@ -1,9 +1,10 @@
 import { readApi } from "../hpKit.js";
 import { stillHere } from "../self/reads.js";
 import { ask, PATH, why } from "./ownYes.js";
-import { commandsForm, review } from "./view.js";
+import { commandsForm, mayReadEarlier, review } from "./view.js";
 
-export const load = async ({ me }) => ({ me, rules: await readApi(PATH).catch(() => null), message: "", readOnly: false, asked: null, which: false, at: Date.now() });
+export const load = async ({ me }) => ({ me, rules: await readApi(PATH).catch(() => null),
+  earlier: mayReadEarlier(me) ? await readApi(`${PATH}/earlier`).then(({ lists }) => lists, () => null) : [], message: "", readOnly: false, asked: null, which: false, at: Date.now() });
 
 /** One at a time, for the person who opened the page. After a refusal the page shows what counts now. */
 const write = act => async (value, target, api) => {

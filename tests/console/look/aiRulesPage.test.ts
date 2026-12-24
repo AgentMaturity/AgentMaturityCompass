@@ -64,6 +64,19 @@ test("which commands: Never stands in the simple view, only these commands and p
   expect(page("VIEWER")).not.toMatch(/data-act="addRule"|>Remove</);
 });
 
+test("earlier rules: owners and auditors read them under Pro, and only an owner puts one back", () => {
+  const earlier = [{ digest, at: 1_766_000_000_000, who: "a<b>na", words: ["Switched off: List files."], why: "This list counts now." }, { digest: "b".repeat(64), at: null, who: null, words: ["The list before these changes."], why: null }];
+  const page = (role: string, more: object = {}) => { const all = draw({ me: me(role), earlier, ...more }), at = all.indexOf("Earlier rules"); expect(at === -1 || at > all.indexOf('<div class="pro">')).toBe(true); return at === -1 ? "" : all.slice(at); };
+  const owner = page("OWNER");
+  for (const words of ["a&lt;b&gt;na", "Switched off: List files.", "This list counts now.", 'aria-label="Put this one back: The list before these changes."']) expect(owner).toContain(words);
+  expect(owner.match(/>Put this one back</g)).toHaveLength(1);
+  expect(page("AUDITOR")).toContain("Switched off: List files.");
+  expect(page("AUDITOR")).not.toContain(">Put this one back<");
+  expect(page("VIEWER")).toBe("");
+  expect(page("OWNER", { earlier: null })).toContain("AMC could not read the earlier rules.");
+  expect(page("OWNER", { earlier: [] })).toContain("Nobody has changed these rules yet.");
+});
+
 test("House rules and Home ask an owner whether it should be two people again", () => {
   const house = { approvals: { state: "signed", kinds: {}, askTwoAgain: true } }, words = "Your own yes is enough to run a command here. Should it be two again?";
   expect(String(ownYesQuestion())).toContain(words);

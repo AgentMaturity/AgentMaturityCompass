@@ -15,8 +15,8 @@ it("a signed-in person reads, and only an owner writes", async () => {
   const ana = initUsersConfig({ workspace: dir, username: "ana", password }).owner;
   const others = (["AUDITOR", "APPROVER", "OPERATOR", "VIEWER"] as const).map((role) => addUser({ workspace: dir, username: role.toLowerCase(), password, roles: [role] }));
   const api = await startStudioApiServer({ workspace: dir, host: "127.0.0.1", port: 0, token: admin });
-  const send = async <T>(headers: Record<string, string>, body?: unknown): Promise<Answer<T>> => {
-    const response = await fetch(`${api.url}/api/v1/policy/ai-rules`, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json", ...headers },
+  const send = async <T>(headers: Record<string, string>, body?: unknown, more = ""): Promise<Answer<T>> => {
+    const response = await fetch(`${api.url}/api/v1/policy/ai-rules${more}`, { method: body === undefined ? "GET" : "POST", headers: { "content-type": "application/json", ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const text = await response.text();
     return { status: response.status, ...(text.startsWith("{") ? JSON.parse(text) as object : {}) } as Answer<T>;
@@ -38,6 +38,9 @@ it("a signed-in person reads, and only an owner writes", async () => {
     expect(listText(dir)).toBe(before);
     expect((await send(as(ana), approve)).status).toBe(201);
     expect(listText(dir)).not.toBe(before);
+    const earlier = async (user: typeof ana) => await send<{ lists: { who: string | null }[] }>(as(user), undefined, "/earlier");
+    for (const user of [ana, others[0]!]) expect((await earlier(user)).data?.lists.map(({ who }) => who), user.username).toEqual(["ana", null]);
+    for (const user of others.slice(1)) expect((await earlier(user)).status, user.username).toBe(403);
   } finally { await api.close(); }
 }, 240_000);
 
