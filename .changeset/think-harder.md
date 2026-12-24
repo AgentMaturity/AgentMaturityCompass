@@ -7,3 +7,5 @@ The newest Claude models take every level of "How hard the AI thinks", and there
 An answer has more room when the AI thinks harder: up to 32,768 tokens from "Hard" on, and up to 64,000 at the highest level, as far as the model and the signed numbers of the folder allow. A signed limit in dollars covers a Claude that thinks and works with tools. Stopping an answer of a thinking Claude or Gemini lets the next question through.
 
 AMC gives the whole answer of a thinking AI from every company it knows: Mistral, Groq, Fireworks, Together, OpenRouter, and the programs vLLM, llama.cpp and LM Studio on your own computer. The thinking stands apart from the answer in the signed record and is not sent again. DeepSeek can think in a chat that uses no folder.
+
+You can choose how hard GPT thinks with an OpenAI key, in the chat, as the usual choice and with `amc chat --effort`. A new chat with GPT 5.4 or later takes OpenAI's newer way by itself, so the newest GPT can use a folder and the web. An open chat stays as it is.

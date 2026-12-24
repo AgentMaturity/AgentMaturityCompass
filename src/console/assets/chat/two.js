@@ -75,7 +75,7 @@ async function askBoth(api) {
   api.draw({ two: { id, ai: wanted, task: null, say: "", busy: true, fail: "" }, fresh: false, ask: null });
   api.say(`${nameOf(wanted)} is writing.`);
   try {
-    const ai = await withModel(wanted), upTo = turns.at(-1).n - 1;
+    const ai = await withModel(wanted, api.state.can), upTo = turns.at(-1).n - 1;
     // A copy takes its choices along (nativeTaskSettings.ts). A first question starts a new chat, so they go with it.
     const tune = turns.length === 1 ? await carried(task, ai) : undefined;
     const other = await deliver({ id: newNumber(), copy: newNumber(), upTo, beside: true, words: body, ai, tune }, turns.length === 1 ? null : task);

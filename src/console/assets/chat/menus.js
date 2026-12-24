@@ -5,7 +5,7 @@ import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, forNew, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, question } from "./ask.js";
@@ -58,7 +58,7 @@ const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : company
 export function choices({ can, ai: now }, { without, pick = take } = {}) {
   offered = [];
   picked = pick;
-  const known = usable(can), own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
+  const known = usable(can, without ?? now), own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
   const ais = [...known.slice(0, 6), ...own].filter((ai) => !without || !same(ai, without));
   const more = can.providers.filter(p => !p.refused).filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
     || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
@@ -94,7 +94,7 @@ async function models(provider, _, api) {
   const { ai } = api.state, first = ({ id }) => id !== found.suggested;
   const all = [...found.models].sort((one, two) => first(one) - first(two));
   api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, name, leaves = null, pictures = null }) =>
-    offer({ provider, model: id, name, leaves, pictures }, ai))}`, look);
+    offer(forNew(api.state.can, { provider, model: id, name, leaves, pictures }, ai), ai))}`, look);
 }
 
 /** Filters the lines below it (`seek` in chat.js). `skill`: the letters after a slash. */
@@ -109,7 +109,8 @@ const nameField = (provider) => html`<form class="c-name" data-act="named" data-
 function named(provider, _, api) {
   const box = document.getElementById("c-model");
   if (!box.reportValidity()) return undefined;
-  return picked(api, known({ provider, model: box.value.trim() }));
+  const ai = forNew(api.state.can, known({ provider, model: box.value.trim() }), api.state.ai);
+  return picked(api, known(ai));
 }
 
 /** True when every answer so far came from a program on this computer. */

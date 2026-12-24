@@ -69,6 +69,7 @@ import { ProviderToolBinding } from "./providerToolBinding.js";
 import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
 import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
+import { assertOpenaiRequest, isOpenai } from "../providers/openaiLevels.js";
 import { assertAnthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
 import { protectedRequestAdmission } from "../../dataflow/providerAdmission.js";
 import { decodeResponses } from "../providers/openaiResponsesAdapter.js";
@@ -256,6 +257,7 @@ export class LlmRuntime {
     }
     // Review M6: a thinking or effort setting Anthropic documents as a 400 for this model is refused before any row.
     if (route.providerId === "anthropic") assertAnthropicThinkingParams(spec.model, spec.params);
+    if (isOpenai(route.providerId)) assertOpenaiRequest(route.providerId, spec.model, spec.params, (spec.tools ?? []).length > 0);
     // Before anything durable: an adapter that cannot carry these params says so
     // now, rather than after a signed header row commits to bytes it will refuse.
     route.adapter.assertParams?.(spec.params);

@@ -22,6 +22,7 @@ import { createOllamaRoute } from "./llm/providers/ollamaRoute.js";
 import { ollamaParams } from "./llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "./llm/providers/openaiCompatibleRoutes.js";
 import { reasoningParamsFor } from "./llm/reasoningParams.js";
+import { assertOpenaiRequest, isOpenai } from "./llm/providers/openaiLevels.js";
 import { isCacheRetention } from "./llm/request/cacheRetentionEncoders.js";
 import { DEFAULT_INITIAL_DELAY_MS, DEFAULT_MAX_DELAY_MS, MAX_RETRY_DELAY_MS, type RetryPolicyConfig } from "./llm/retryPolicy.js";
 import { credentialRef } from "./credentials/credentialRef.js";
@@ -387,6 +388,8 @@ const GROQ_THINKS_ALOUD = /^(?:qwen\/qwen3|minimaxai\/minimax-m|meta-models\/mus
 export function paramsFor(providerId: string, maxTokens: number, options: ParamsOptions = {}): Record<string, unknown> {
   // SH-PROVIDERS-02: one provider-honest mapping; unused reasoning options are refused, never ignored.
   const reasoning = reasoningParamsFor(providerId, options, { maxTokens, ...(options.tools === undefined ? {} : { tools: options.tools }) });
+  // In words, before a session exists. The runtime checks every request again.
+  if (isOpenai(providerId) && options.model) assertOpenaiRequest(providerId, options.model, reasoning, options.tools === "workspace");
   // P1-38: pi-ai encoders own stream and stream_options; only the output bound is passed.
   if (providerId.startsWith(PI_AI_ROUTE_PREFIX)) return { max_tokens: maxTokens };
   if (providerId === "groq" && GROQ_THINKS_ALOUD.test(options.model ?? "")) return { max_tokens: maxTokens, reasoning_format: "parsed" };
@@ -409,12 +412,12 @@ export function paramsFor(providerId: string, maxTokens: number, options: Params
       return {}; // The plan endpoint does not accept max_output_tokens.
     case "openai-responses":
       // The Responses encoder owns stream; its output bound has a different name.
-      return { max_output_tokens: maxTokens };
+      return { max_output_tokens: maxTokens, ...reasoning };
     case "openai":
       // The Chat encoder owns stream/include_usage and rejects collisions.
       // Keeping those fields there also guarantees usage on every native surface.
       return options.baseUrl === undefined || new URL(options.baseUrl).origin === "https://api.openai.com"
-        ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens };
+        ? { max_completion_tokens: maxTokens, ...reasoning } : { max_tokens: maxTokens, ...reasoning };
     default:
       // `anthropic-messages@1` does not own `stream`, so the caller supplies it;
       // the stub route shares the encoder and is happy with the same shape.

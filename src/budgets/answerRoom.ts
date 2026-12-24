@@ -27,3 +27,14 @@ export function roomInFolder(workspace: string, agentId: string, ai: { readonly 
   const priced = prices(budget, ai.model)?.filter(bound => bound.providerId === ai.provider).map(bound => bound.maxOutputTokens) ?? [];
   return Math.min(Math.max(usual, Math.floor(budget.perMinute.maxLlmTokens / ANSWERS_AT_ONCE)), ...priced);
 }
+
+/** The models whose signed price in this folder names only OpenAI's older way. A new chat with one of them stays with it. */
+export function pricedOlderWay(workspace: string, agentId: string): string[] {
+  const budget = budgetHere(workspace, agentId);
+  if (budget === null || budget.daily.maxCostUsd === null) return [];
+  const here = [...new Set((budget.nativeUsdBounds ?? []).map(bound => bound.model))];
+  return here.filter(model => {
+    const ways = prices(budget, model)?.map(bound => bound.providerId) ?? [];
+    return ways.includes("openai") && !ways.includes("openai-responses");
+  });
+}

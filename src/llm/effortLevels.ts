@@ -1,5 +1,6 @@
 /** Which levels of thinking an AI takes in a chat, from the rules its requests have to pass (./reasoningParams.ts). */
 import { claudeLevels } from "./providers/anthropicThinkingDefaults.js";
+import { gptLevels, isOpenai } from "./providers/openaiLevels.js";
 import { EFFORT_LEVELS, reasoningParamsFor, type Effort } from "./reasoningParams.js";
 
 export interface EffortLevels {
@@ -27,6 +28,7 @@ export function effortLevels(provider: string, model: string | null): EffortLeve
   // The levels of Claude differ from model to model, so without its name none of them is sure.
   if (provider === "anthropic") return model === null ? { offered: EFFORT_LEVELS, known: [] } : claudeLevels(model);
   const offered = EFFORT_LEVELS.filter(effort => takes(provider, effort));
+  if (isOpenai(provider)) return model === null ? { offered, known: [] } : gptLevels(provider, model);
   // Ollama says itself what a model can do (`thinking.values` in /api/show). AMC does not ask it yet.
   if (provider === "ollama") return { offered, known: [] };
   if (provider !== "gemini" && provider !== "gemini-audio") return { offered, known: offered };

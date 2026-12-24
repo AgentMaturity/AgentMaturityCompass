@@ -302,6 +302,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       }) }, message: string }),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
       providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" },
+        olderOnly: { ...strings, description: "The models whose signed price names only the older of OpenAI's two ways. A new chat with one of them takes openai and not openai-responses." },
         web: object({ available: bool, message: string, cost: string }, ["available", "message"]),
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [

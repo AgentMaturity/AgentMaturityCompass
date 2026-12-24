@@ -2,6 +2,9 @@
 import inquirer from "inquirer";
 import { openStore, readSecretFromStdinOrPrompt } from "../cli-credentials-commands.js";
 import { credentialRef } from "../credentials/credentialRef.js";
+import { pricedOlderWay } from "../budgets/answerRoom.js";
+import { newChatWay } from "../llm/providers/openaiLevels.js";
+import { refusedChatRoutes } from "../studio/chatNext.js";
 import { keepNamedKey } from "../llm/companyKeys.js";
 import { inspectNativeFirstUse } from "./nativeFirstUseGuide.js";
 import { workspaceModelFamilies, type ChatSetupDeps } from "./nativeChatSetup.js";
@@ -28,6 +31,9 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
         await store.close();
       }
     },
-    modelFamilies: workspaceModelFamilies
+    modelFamilies: workspaceModelFamilies,
+    openaiWay: async ({ workspace, agentId }, model) => newChatWay(model, {
+      refused: refusedChatRoutes(workspace, ["openai-responses"]).size > 0, priced: pricedOlderWay(workspace, agentId ?? "default").includes(model)
+    })
   };
 }

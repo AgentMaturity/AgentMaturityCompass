@@ -99,6 +99,10 @@ export const OLLAMA_CAPABILITIES: ProviderCapabilities = Object.freeze({
   toolReplay: "native-call-key-and-ordered-results"
 });
 
+/** How hard the AI thinks, and whether a summary comes along. Any other field of `reasoning` changes what AMC has to keep. */
+const onlyHowHard = (reasoning: unknown): boolean => typeof reasoning === "object" && reasoning !== null
+  && Object.keys(reasoning).every(key => key === "effort" || key === "summary");
+
 export class LlmCapabilityError extends LlmError {
   readonly capability: string;
   readonly support: CapabilitySupport;
@@ -202,7 +206,7 @@ export function assertRequestCapabilities(capabilities: ProviderCapabilities | n
   }
   const p = request.params;
   if (capabilities?.protocol === "openai-responses" && capabilities.thinking === "signed-parts-replay"
-      && (p.reasoning !== undefined || p.reasoning_effort !== undefined || p.think !== undefined || p.thinking !== undefined))
+      && ((p.reasoning !== undefined && !onlyHowHard(p.reasoning)) || p.reasoning_effort !== undefined || p.think !== undefined || p.thinking !== undefined))
     throw new LlmCapabilityError("thinking-output", "unsupported");
   if (p.think !== undefined && p.think !== false) required.add("thinking-output");
   if ((p.thinking !== undefined && (p.thinking as { type?: string })?.type !== "disabled")

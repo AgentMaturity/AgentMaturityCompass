@@ -3,7 +3,7 @@
 import { composeNativeTaskInput } from "../nativeTaskSubmission.js";
 import { admit, capture, reconcile } from "./admission.js";
 import { RESTS, setupProblem, withWork } from "./setup.js";
-import { madeUp, nameOf, offerOf, remember, same, sees } from "./ais.js";
+import { forNew, madeUp, nameOf, offerOf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
@@ -37,11 +37,11 @@ export function pack({ can }, text, files, ai) {
 }
 
 /** The usual AI of a company, when a person never chose one. Only an owner may ask for the list. */
-export async function withModel(ai) {
+export async function withModel(ai, can) {
   if (ai.model || madeUp(ai)) return ai;
   const { models, suggested } = await modelsOf(ai.provider);
   const { id: model, name, leaves, pictures } = models.find(({ id }) => id === suggested) ?? models[0];
-  return remember({ provider: ai.provider, model, name, leaves, pictures });
+  return remember(forNew(can, { provider: ai.provider, model, name, leaves, pictures }));
 }
 
 export function refuse(api, why) {
@@ -97,7 +97,7 @@ export async function ask(api, words, files = [], upTo, wish = false) {
 async function go(api, sent) {
   leave();
   try {
-    const ai = await withModel(sent.ai);
+    const ai = await withModel(sent.ai, api.state.can);
     if (!stillHere(api, sent)) return;
     if (api.state.sent.stop) {
       const typed = [sent.text, field()?.value].filter(Boolean).join("\n\n");

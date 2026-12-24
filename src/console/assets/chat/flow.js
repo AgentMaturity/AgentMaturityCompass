@@ -2,7 +2,7 @@
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
 import { grow } from "../look/words.js";
-import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
+import { COMPANIES, PLAN, forNew, known, madeUp, offerOf, recall, same } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
 import { follow, pour, tail, writing } from "./live.js";
@@ -51,14 +51,16 @@ function available(can, ai) {
     && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
 }
 
-export const usable = can => recall().filter(ai => available(can, ai));
+/** `now`: the AI of the open chat, which keeps its way to OpenAI. */
+export const usable = (can, now) => recall().map(ai => forNew(can, ai, now)).filter((ai, index, all) =>
+  available(can, ai) && all.findIndex(one => same(one, ai)) === index);
 
 /** This browser's choice first, then the AI of the newest chat, then a configured one. Made-up answers are always a choice. */
 export function aiFor(can, newest) {
   if (can.demo) return known({ provider: "stub" }); // the example has no other AI, so nobody has to choose
   const company = can.providers.find(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   const ready = company?.id ?? can.providers.find(p => p.id === PLAN && !p.refused)?.id;
-  return usable(can)[0] ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
+  return usable(can)[0] ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? forNew(can, known(newest)) : null) ?? (ready ? known({ provider: ready }) : null);
 }
 
 /** Puts a chat into the list. `old`: the chat that it takes the place of. */
@@ -66,7 +68,7 @@ export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => task
   .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
 
 export const failOf = ({ can }, kind, ai, more) => ({
-  kind, ai, owner: can.owner, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
+  kind, ai, owner: can.owner, other: usable(can).find((one) => one.provider !== ai.provider && one.provider !== forNew(can, ai).provider && !madeUp(one)), ...more
 });
 
 /** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the

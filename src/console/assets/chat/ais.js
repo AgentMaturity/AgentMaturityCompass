@@ -39,6 +39,25 @@ export const offerOf = (can, ai) => can.providers.find(({ id }) => id === ai?.pr
 /** The picture types that an AI takes, or an empty list. */
 export const sees = (can, ai) => (ai && ai.pictures !== false && offerOf(can, ai)?.input?.imageMimeTypes) || [];
 
+/** OpenAI has two ways in. From GPT 5.4 on a new chat takes the newer one ("openai-responses"): there the newest GPT uses a
+ *  folder and the web. openaiLevels.ts holds the same rule for the terminal, and a test keeps the two alike. */
+function takesNewer({ provider, model }) {
+  const [, major, minor = 0] = /^gpt-(\d+)(?:\.(\d+))?(?:-|$)/.exec(model ?? "") ?? [];
+  return provider === "openai" && (major > 5 || (Number(major) === 5 && minor >= 4));
+}
+/** Why a new chat with this AI has to take the older way here, or "". */
+export function whyOlder(can, ai) {
+  if (!ai || !takesNewer(ai)) return "";
+  const by = offerOf(can, { provider: "openai-responses" })?.refused ? "The rules here allow"
+    : offerOf(can, ai)?.olderOnly?.includes(ai.model) ? "The spending limit here names" : "";
+  return by && `${by} only OpenAI's older way. Some of the newest GPT models cannot use a folder there.`;
+}
+/** The AI of a new chat. A chat that is open keeps its way (`now`: the AI that answers there), or it would be copied. */
+export const forNew = (can, ai, now) => ai && takesNewer(ai) && !(now && same(ai, now)) && !whyOlder(can, ai)
+  && offerOf(can, { provider: "openai-responses" }) ? { ...ai, provider: "openai-responses" } : ai;
+/** OpenAI: "Chat Completions does not support function calling" with these two. openaiLevels.ts names them too. */
+export const noFolderHere = ({ provider, model }) => provider === "openai" && /^gpt-6(?:-astra|\.1-sol)(?:-\d{4}-\d\d-\d\d)?$/.test(model ?? "");
+
 /** One honest sentence: where the words of the next question go. */
 export function goesTo(ai) {
   if (madeUp(ai)) return `No AI reads your words. They stay on ${HERE}.`;
@@ -88,4 +107,4 @@ export function remember(chosen) {
  */
 export const known = ({ provider, model = null, helperId }) => helperId ? { helperId, name: helperId === "codex" ? "Codex" : helperId }
   : recall().find((ai) => same(ai, { provider, model }))
-  ?? { provider, model, name: "", leaves: null, pictures: null };
+  ?? { ...recall().find((ai) => model && ai.model === model && family(ai.provider) === family(provider)) ?? { model, name: "", leaves: null, pictures: null }, provider };
