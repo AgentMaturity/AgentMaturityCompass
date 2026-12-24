@@ -24,6 +24,7 @@ import { loadAgentConfig } from "../fleet/registry.js";
 import { loadGatewayConfig } from "../gateway/config.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
 import { issueLeaseToken } from "../leases/leaseSigner.js";
+import { ownPlace } from "../llm/workspaceAis.js";
 import { checkScopedEgress, EgressBlocked } from "../residency/checkEgress.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
@@ -352,6 +353,8 @@ class HttpAgentResponder implements AgentResponder {
   readonly target: AgentResponderTarget;
   private readonly workspace: string;
   private readonly auditAgentId: string | undefined;
+  /** The company that a direct request is for, so that another address for it counts. */
+  private readonly company: string | undefined;
   private readonly channel: "provider" | "bridge";
   private readonly headers: Record<string, string>;
   private readonly body: (prompt: string, options?: AgentRespondOptions) => Record<string, unknown>;
@@ -362,6 +365,7 @@ class HttpAgentResponder implements AgentResponder {
     target: AgentResponderTarget;
     workspace: string;
     agentId: string | undefined;
+    company?: string | undefined;
     headers: Record<string, string>;
     openaiCompatible: boolean;
     timeoutMs: number;
@@ -370,6 +374,7 @@ class HttpAgentResponder implements AgentResponder {
     this.target = params.target;
     this.workspace = params.workspace;
     this.auditAgentId = params.agentId;
+    this.company = params.company;
     this.channel = params.target.transport === "direct" ? "provider" : "bridge";
     this.headers = params.headers;
     this.timeoutMs = params.timeoutMs;
@@ -400,7 +405,7 @@ class HttpAgentResponder implements AgentResponder {
         };
         // Opaque prompts remain unclassified; the verified profile supplies jurisdiction facts.
         checkScopedEgress(this.workspace, this.channel, endpoint, {
-          agentId: this.auditAgentId, dataClasses: null, purpose: null
+          agentId: this.auditAgentId, dataClasses: null, purpose: null, ...(this.company === undefined ? {} : { company: this.company })
         });
         return this.fetchImpl(endpoint, init);
       });
@@ -479,6 +484,9 @@ async function gatewayReachable(endpoint: string, fetchImpl: typeof fetch, works
     return false;
   }
 }
+
+/** Fleet templates that AMC's own list of companies calls something else. */
+const COMPANY_OF_TEMPLATE: Readonly<Record<string, string>> = { xai_grok: "xai" };
 
 /**
  * Builds a responder that invokes the real agent under test.
@@ -591,7 +599,10 @@ export async function resolveAgentResponder(
 
   // Fallback: straight to the provider, without the gateway's signed capture.
   const auth = provider.auth;
-  const apiKeyEnv = "env" in auth && typeof auth.env === "string" ? auth.env : undefined;
+  // The address and the key that an owner named for this company count here too. The guard before each request holds the scan to them.
+  const company = explicitEndpoint ? undefined : COMPANY_OF_TEMPLATE[provider.templateId] ?? provider.templateId;
+  const own = company === undefined ? null : ownPlace(workspace, company);
+  const apiKeyEnv = own !== null ? own.keyName ?? undefined : "env" in auth && typeof auth.env === "string" ? auth.env : undefined;
   const apiKey = apiKeyEnv ? process.env[apiKeyEnv] : undefined;
 
   if (!apiKey || apiKey.trim().length === 0) {
@@ -612,7 +623,7 @@ export async function resolveAgentResponder(
   // Operators may point a scan at a staging or self-hosted endpoint that speaks
   // the same dialect as the configured provider. This still requires a real,
   // reachable endpoint — it is an address override, not a stub.
-  const effectiveBaseUrl = explicitEndpoint || provider.baseUrl;
+  const effectiveBaseUrl = explicitEndpoint || (own?.baseUrl ?? provider.baseUrl);
 
   if (!provider.openaiCompatible) {
     headers["anthropic-version"] = process.env.ANTHROPIC_VERSION ?? "2023-06-01";
@@ -621,6 +632,7 @@ export async function resolveAgentResponder(
   return new HttpAgentResponder({
     workspace,
     agentId,
+    company,
     target: {
       agentId: agentConfig.id,
       transport: "direct",

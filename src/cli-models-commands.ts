@@ -1,5 +1,6 @@
 /**
- * `amc models`: the AIs this computer can use (`list`, over myAis), and the one that new chats begin with (`first`). With a
+ * `amc models`: the AIs this computer can use (`list`, over myAis), the one that new chats begin with (`first`), and
+ * where the questions for a company go (`address`). With a
  * protocol, an address or a key name of your own, `list` prints a provider's own list instead (`trust: "advisory"`,
  * `modelSupport: "not-probed"`). The names, addresses and forms of the lists are the ones the Studio page uses.
  */
@@ -16,6 +17,7 @@ import { aiName, mainAi } from "./you/aboutYouCompanies.js";
 import { terminalPerson } from "./you/aboutYouPerson.js";
 import { changeAboutYou, choiceSchema } from "./you/aboutYouStore.js";
 import { THIS_COMPUTER } from "./you/personalFile.js";
+import type { AddressOptions } from "./cli/modelsAddress.js";
 import { ranThroughProxy } from "./cli/throughProxy.js";
 import { toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
@@ -94,7 +96,7 @@ function listLines(ais: readonly MyAis[], words: readonly string[]): string[] {
   const priced = all.flatMap(({ cost }) => cost !== null && cost !== "old" ? [cost] : []);
   const silent = ais.filter((one) => one.silent).map(({ name }) => name);
   return [
-    ...shown.flatMap(({ name, local, models, complete }) => ["", chalk.bold(local ? `${name}, on this computer` : name),
+    ...shown.flatMap(({ name, local, address, models, complete }) => ["", chalk.bold(`${name}${address === null ? local ? ", on this computer" : "" : `, at ${show(address)}`}`),
       ...models.map((model) => `  ${show(model.id)}${facts(model) === "" ? "" : chalk.gray(`  ${facts(model)}`)}`),
       ...(complete ? [] : [chalk.gray(`  ${name} has more models than AMC read.`)])]),
     ...(all.length > 0 ? [""] : [sought.length > 0 && ais.some(({ models }) => models.length > 0) ? `No AI here fits "${show(words.join(" "))}".`
@@ -142,6 +144,24 @@ export function registerModelsCommands(program: Command): void {
         await (technical ? listAction(opts) : myAisAction(words, opts));
       } catch (error) {
         console.error(chalk.red(`models list failed: ${escapeTerminalControls(toErrorMessage(error))}`));
+        process.exitCode = 1;
+      }
+    });
+  models
+    .command("address [company] [address]")
+    .description("Show or change where questions for an AI company go, for example to a server of your firm")
+    .option("--key <name>", "the name of the key for this address, as in: amc credentials set FIRM_AI_KEY")
+    .option("--remove", "go back to the usual address of this company")
+    .option("--test", "ask the address whether it takes the key; no AI gets a question")
+    .option("--reset", "start again with the usual addresses when AMC cannot check the file")
+    .option("--yes", "change it without asking again")
+    .action(async (company: string | undefined, address: string | undefined, options: AddressOptions) => {
+      try {
+        if (options.test && ranThroughProxy(process.cwd())) return;
+        const { addressAction } = await import("./cli/modelsAddress.js");
+        for (const line of await addressAction(process.cwd(), company, address, options, companyId)) console.log(escapeTerminalControls(line));
+      } catch (error) {
+        console.error(chalk.red(escapeTerminalControls(toErrorMessage(error))));
         process.exitCode = 1;
       }
     });

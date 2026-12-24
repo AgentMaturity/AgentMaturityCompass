@@ -43,6 +43,31 @@ A chat never goes around a proxy that is set. When AMC cannot use it, nothing is
 
 `amc chat`, `amc ask`, `amc review`, `amc models list`, `amc usage --left` and `amc credentials set` use the proxy in the same way. A key that you paste into `amc chat` is kept there without a test: `amc models list` shows whether it works. `amc studio start` and the other commands run in your own shell as it is. Set these two names there too: `NODE_USE_ENV_PROXY=1`, so that Node uses the proxy, and `NO_PROXY=localhost,127.0.0.1,::1` together with what you have there already, so that the questions for an AI on this computer do not go to the proxy. Do not set `NODE_TLS_REJECT_UNAUTHORIZED` there: Node would accept every certificate. Tools that open web pages do not use the proxy yet.
 
+## A server of your firm instead of an AI company
+
+Some firms run a server of their own that passes questions on to Claude, GPT or another AI, or that holds an AI itself. An owner can tell AMC to ask that server. It counts for everybody in the workspace.
+
+```bash
+amc models address anthropic https://ai.example.org/claude --key FIRM_AI_KEY --yes
+amc credentials set FIRM_AI_KEY
+amc models address anthropic --test
+```
+
+In the browser, choose "Pro" and open **Connections**, then **Your AIs**. **A server of your firm** stands at the end of that page, and the page of each AI has **Another address**. Only an owner sees them, on the computer that runs AMC.
+
+- The company says how AMC asks. A server that speaks the way of OpenAI goes under OpenAI, a server for Claude under Anthropic. For Gemini and DeepSeek AMC takes an address without a path. Azure works only where it offers an address that speaks the way of OpenAI with an ordinary key. Nobody has tried AMC with Azure yet.
+- Such a server has a key of its own, with a name of its own. AMC never sends it the usual key of a company, and never sends the key of the server to the company.
+- The address must begin with `https://`. Only a program on this computer may use `http://127.0.0.1`. Such a program can work without a key when it speaks the way of OpenAI.
+- AMC takes no list of models from a server that has none. Type the name of the model then.
+- Web search, reviewed examples and tests of an agent do not work with another address yet. AMC says so and sends nothing.
+- When the workspace has a signed list of the AIs that may be asked, the new address must stand there too. AMC does not add it.
+
+The address and the name of the key stand in `.amc/ais.yaml`, signed by the workspace. They are also a setting, `ai.addresses`. When the signature does not check out, AMC asks no AI at all, because it cannot know where the words were meant to go. An owner can then put both files back from a copy, or start again with the usual addresses: `amc models address --reset --yes`. `amc models address anthropic --remove --yes` takes one address away.
+
+AMC names the address wherever it would name the company: in the menu of the chat, on Connections and in error messages. The record of a chat holds the address of every question. `/receipt` in `amc chat`, "Record details" in the browser and an exported session show it.
+
+`--base-url` counts for one chat in the terminal only. A workspace with an own address for that company refuses another one. The gateway for other programs (`.amc/gateway.yaml`) keeps addresses of its own.
+
 ## Local API
 
 Studio host/port come from runtime config (`AMC_BIND`, `AMC_STUDIO_PORT`). The dashboard port is `AMC_DASHBOARD_PORT` (default 4173); `amc dashboard build` writes `.amc/agents/<agent>/dashboard`, the directory Studio serves.

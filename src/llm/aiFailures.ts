@@ -19,6 +19,8 @@ const words = {
   OLD_SPENDING_LIMIT: "Your spending limit was signed for an older form of this request. Look at it and sign it again: amc budgets sign.",
   DEVICE_LENGTH: "This is too long for the small AI. Ask in fewer words or choose another AI.",
   DEVICE_MARK: "The small AI cannot read the signs <| . Take them out and send it again.",
+  AIS_BROKEN: "AMC cannot check the file .amc/ais.yaml, which says where questions for the AI companies go. So it asks no AI. An owner can put the signed file back from a copy, or type amc models address --reset to start it again.",
+  OTHER_ADDRESS: "The owner of this workspace gave this AI company another address, so nothing went to the old one. Send it again: AMC then uses the new address.",
   THINKING_LIMIT: "The AI used the whole length for thinking. Ask a smaller question."
 } as const;
 export type AiCode = keyof typeof words;
@@ -69,6 +71,7 @@ export function recordedAiFailure(plan: boolean, code: string, message: string):
     case "INVALID_REQUEST": return message?.endsWith(words.DEVICE_LENGTH) ? "DEVICE_LENGTH" : message === words.THINKING_LIMIT ? "THINKING_LIMIT" : "AI_CANNOT";
     case "TRANSPORT": case "TIMEOUT": return "NO_CONTACT";
     case "RATE_LIMIT": case "SERVER": return "AI_BUSY";
+    case "AMC_RESIDENCY_EGRESS_BLOCKED": return message?.includes(words.AIS_BROKEN) ? "AIS_BROKEN" : message?.includes(words.OTHER_ADDRESS) ? "OTHER_ADDRESS" : null;
     default: return null;
   }
 }

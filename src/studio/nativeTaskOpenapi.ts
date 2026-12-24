@@ -246,11 +246,12 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       nextCursor: integer, firstCursor: integer, droppedEvents: integer, canResume: bool,
       failure: object({ code: { type: "string", enum: aiCodes }, returnsAt: integer }, ["code"]),
       leftOut: { type: "integer", minimum: 1, description: "Messages omitted from the latest request to the small AI." },
+      hosts: { type: "array", items: string, description: "Every host that got a question of this chat, from its signed record." },
       resumeBlockedReason: nullableString, runtimeStopsAt: { type: ["integer", "null"] }, history: ref("NativeTaskHistory"),
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
+    }, undefined, ["settings", "failure", "leftOut", "hosts", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -324,7 +325,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
-      ] }, input: ref("NativeTaskInputCapabilities") }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
+      ] }, input: ref("NativeTaskInputCapabilities"),
+        address: { ...string, description: "The host that an owner of this workspace named for this AI. Absent: the usual one." } }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
       limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
       boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool,
       start: { ...object({ ais: { type: "array", items: object({ provider: string, model: string, called: string }, ["provider", "model"]) }, work: object(Object.fromEntries(WORK_KINDS.map(kind => [kind, object({ provider: string, model: string })])), []),

@@ -4,6 +4,9 @@ import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
 import { closedToolsRow } from "../skills/skillEvidence.js";
 import { personTask, personTransport } from "./acpPersonChat.js";
+import { notThereYet, ownPlace } from "../llm/workspaceAis.js";
+import { webAtOwnAddress } from "../studio/nativeWeb.js";
+import { aiName } from "../you/aboutYouCompanies.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
@@ -266,7 +269,10 @@ function providerRoute(init: AcpStdioInit): LlmRouteConfig | { readonly error: s
   }
   const retryMaxProviderDelay = init.retryMaxProviderDelay ?? init.retryMaxDelay ?? String(DEFAULT_MAX_DELAY_MS);
   try {
-    const route = nativeRouteFor(init.providerId, { ...init, retryMaxProviderDelay }, init.model);
+    const route = nativeRouteFor(init.providerId, { ...init, retryMaxProviderDelay }, init.model, init.workspace);
+    const own = init.providerId === "stub" ? null : ownPlace(init.workspace, init.providerId);
+    if (own !== null && init.trialReview) return { error: notThereYet(aiName(init.providerId), own) };
+    if (own !== null && init.tools === "web") return { error: webAtOwnAddress(init.providerId) };
     if (init.trialReview && STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId)) {
       if (!init.model) return { error: "A local trial requires the exact model name." };
       return { ...route, adapter: checkedResponse(route.adapter, init.model) };

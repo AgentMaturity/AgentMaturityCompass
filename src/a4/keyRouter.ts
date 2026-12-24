@@ -14,7 +14,9 @@ import type { LocalCredentialsService } from "../credentials/localCredentialsSer
 import { beginOpenRouterSignIn, KEY_DAYS, KEY_LIMITS_USD, openRouterSignIn } from "../identity/openRouterSignIn.js";
 import { AI_COMPANIES, AI_COMPANY_IDS, aiCompany, companyKeyName, type AiCompanyId } from "../llm/aiCompanies.js";
 import { companyLeft } from "../llm/companyBalance.js";
-import { assertKeyCanBeKept, CompanyKeyRefused, keepCompanyKey, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
+import { placedKey } from "../llm/companyRequest.js";
+import { hostOf, ownAddresses, ownPlace } from "../llm/workspaceAis.js";
+import { assertKeyCanBeKept, CompanyKeyRefused, keepCompanyKey, keyPlaceFor, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
 import { companyListFor } from "../llm/companyModels.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
@@ -27,7 +29,9 @@ const provider = z.enum(AI_COMPANY_IDS);
 const isCompany = (id: string): id is AiCompanyId => provider.safeParse(id).success;
 const keyBody = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("status") }),
-  z.strictObject({ action: z.literal("save"), provider, key: z.string().max(16_384), confirmed: z.literal(true).optional() }),
+  z.strictObject({ action: z.literal("save"), provider, key: z.string().max(16_384), confirmed: z.literal(true).optional(),
+    /** The address of this workspace that the person read on the page, for a key that goes there. */
+    address: z.string().max(300).optional() }),
   z.strictObject({ action: z.literal("test"), provider }),
   z.strictObject({ action: z.literal("left"), provider }),
   z.strictObject({ action: z.literal("models"), provider: z.enum([...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS]) }),
@@ -60,9 +64,12 @@ async function withStore<T>(route: A4Route, work: (store: LocalCredentialsServic
 async function status(route: A4Route) {
   const signIn = await openRouterSignIn(ownerScope(route, localPerson(route)), (key, confirmed) => save(route, "openrouter", key, confirmed));
   const { closed, keys } = await localPerson(route).native.service.describeKeys();
+  let own: ReturnType<typeof ownAddresses> = [];
+  try { own = ownAddresses(route.workspace); } catch { /* `closed` says it */ }
   return { ...(closed === null ? { store: "open" } : { store: "locked", reason: closed.words }), companies: AI_COMPANIES.map((company) => {
-    const { ref, configured, source } = keys.find((key) => key.id === company.id)!;
+    const at = own.find(({ provider: id }) => id === company.id), { ref, configured, source } = keys.find((key) => key.id === company.id)!;
     return { ...company, saved: configured, from: source, ...(source === "env" ? { variable: ref } : {}), canList: companyListFor(company.id) !== null,
+      ...(at === undefined ? {} : { address: at.address, host: at.host, keyName: at.keyName, tellsLeft: false }),
       // "connected" goes with its key: not after the person removed it.
       ...(company.id === "openrouter" && signIn !== null && (signIn.state !== "connected" || configured === true) ? { signIn } : {}) };
   }) };
@@ -70,36 +77,38 @@ async function status(route: A4Route) {
 
 // One entry per company per running Studio. A later terminal write also ends this permission.
 const savedHere = new WeakMap<object, Map<AiCompanyId, string>>();
-function change(route: A4Route, id: AiCompanyId, current: string | null, confirmed: boolean, removing = false) {
+function change(route: A4Route, id: AiCompanyId, current: string | null, confirmed: boolean, removing = false, what = `A key from ${aiCompany(id).name}`) {
   const { native } = localPerson(route);
   const marked = native.admissionActor?.thisComputer;
   const saved = savedHere.get(native.service) ?? new Map<AiCompanyId, string>();
   savedHere.set(native.service, saved);
   const stamp = (key: string) => sha256Hex(JSON.stringify([native.nativeCsrfToken, key]));
   if (marked && (!native.nativeCsrfToken || (current !== null && saved.get(id) !== stamp(current)) || (removing && current === null)))
-    throw a4Fail(403, "ACCOUNT_NEEDED", "A key from " + aiCompany(id).name + " is saved already. To replace it, make an account.");
-  if (current !== null && !confirmed) throw a4Fail(409, "A4_KEY_REPLACE", "A key from " + aiCompany(id).name + " is saved. Replace it?");
+    throw a4Fail(403, "ACCOUNT_NEEDED", `${what} is saved already. To replace it, make an account.`);
+  if (current !== null && !confirmed) throw a4Fail(409, "A4_KEY_REPLACE", `${what} is saved. Replace it?`);
   return (value: string | null) => { if (marked && value !== null) saved.set(id, stamp(value)); else saved.delete(id); };
 }
 
-const save = (route: A4Route, id: AiCompanyId, key: string, confirmed = false) => withStore(route, async store => {
-  const ref = credentialRef(companyKeyName(id));
-  assertKeyCanBeKept(store, id);
-  change(route, id, store.resolve(ref), confirmed);
+const save = (route: A4Route, id: AiCompanyId, key: string, confirmed = false, address?: string) => withStore(route, async store => {
+  const { keyName: name } = keyPlaceFor(route.workspace, id, address), ref = credentialRef(name), what = address === undefined ? undefined : `The key ${name}`;
+  assertKeyCanBeKept(store, id, name);
+  change(route, id, store.resolve(ref), confirmed, false, what);
   const tested = await keepCompanyKey(store, route.workspace, id, key, async value => {
-    const remember = await store.modify(ref, async current => ({ value, result: change(route, id, current, confirmed) }));
+    const remember = await store.modify(ref, async current => ({ value, result: change(route, id, current, confirmed, false, what) }));
     remember(value);
-  });
+  }, address);
   return { saved: true, ...tested };
 });
 
 const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson) => withStore(route, (store) => {
-  const key = store.resolve(credentialRef(companyKeyName(id)));
+  const key = placedKey(route.workspace, id, (name) => store.resolve(credentialRef(name)));
   if (key === null) throw a4Fail(409, "A4_KEY_MISSING", `No key from ${aiCompany(id).name} is saved yet. Paste one first.`);
   return key;
 }, person);
 
 const remove = (route: A4Route, id: AiCompanyId) => withStore(route, async (store) => {
+  const own = ownPlace(route.workspace, id);
+  if (own !== null) throw a4Fail(409, "A4_KEY_OTHER_ADDRESS", `Questions for ${aiCompany(id).name} go to ${hostOf(own)} here. Take that address away first. Nothing changed.`);
   const { native } = localPerson(route);
   if (native.admissionActor?.thisComputer) {
     if (!native.service.removeChatKey) throw a4Fail(403, "ACCOUNT_NEEDED", "Make an account first.");
@@ -123,7 +132,7 @@ async function begin(route: A4Route, wish: Parameters<typeof beginOpenRouterSign
 async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<unknown> {
   switch (body.action) {
     case "status": return status(route);
-    case "save": return save(route, body.provider, body.key, body.confirmed);
+    case "save": return save(route, body.provider, body.key, body.confirmed, body.address);
     case "test": return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
     case "left": return companyLeft(route.workspace, body.provider, await savedKey(route, body.provider));
     case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider, localChatPerson) : null);

@@ -18,7 +18,7 @@ export interface ChatProgram extends Pick<AMCNativeClientOptions, "command" | "l
 }
 
 export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, validationConfig, leaseToken, ...setup }: ChatProgram): AMCNativeClientOptions {
-  const credential = operatorRef(d.provider);
+  const credential = operatorRef(setup.workspace, d.provider);
   return {
     ...setup, ...(leaseToken === undefined ? {} : { leaseToken }), env: { ...environment,
       ...(systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: systemPrompt }),

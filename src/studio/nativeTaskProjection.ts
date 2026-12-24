@@ -1,3 +1,4 @@
+import { askedHosts } from "../session/askedHosts.js";
 import { webAnswers, type WebRecord } from "../llm/web/webEvidence.js";
 import { readSessionWriter } from "../session/sessionOwnership.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -118,6 +119,8 @@ export interface NativeTaskProjection {
   readonly messages: ReadonlyMap<string, number | null>;
   readonly droppedEvents: number; readonly ending: string | null; readonly closed: boolean;
   readonly leftOut?: number;
+  /** Every host that got a question of this chat. */
+  readonly hosts: readonly string[];
   readonly endingId: string | null;
   readonly endingTurn: number | null;
   readonly lastCheck: TurnCheckRow | undefined;
@@ -248,7 +251,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs: readNativeTaskValidationOutputs(workspace, rows, validation),
-    ...(leftOut ? { leftOut } : {}), events, messages, web, writers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
+    ...(leftOut ? { leftOut } : {}), hosts: askedHosts(rows), events, messages, web, writers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 

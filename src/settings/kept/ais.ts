@@ -1,0 +1,63 @@
+/** `.amc/ais.yaml`: where questions for the AI companies go (src/llm/workspaceAis.ts). */
+import { join } from "node:path";
+import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
+import { AIS_FILE, AIS_SIGNATURE, AIS_START, AisRefused, aisPair, parseAis, readAis, type AisFile } from "../../llm/workspaceAis.js";
+import { assertOwnerMode } from "../../mode/mode.js";
+import { appendOpsAuditEvent } from "../../ops/audit.js";
+import { prepareFileSignatureWithAuditor } from "../../org/orgSigner.js";
+import { replaceSignedList } from "../../auth/signedListFiles.js";
+import { sha256Hex } from "../../utils/hash.js";
+import { agentMarker } from "../../vault/operatorContext.js";
+import { keeper } from "./keeper.js";
+
+const CHANGE = "models address";
+const changedMeanwhile = (): AisRefused => new AisRefused("Somebody changed this while you read it. Look at it again.");
+
+/** Signs and writes both files, or leaves both as they were. `stillSame` throws when the files are not the ones the owner saw. */
+async function write(workspace: string, bytes: Buffer, stillSame: () => void, checkOwner: () => void, note: () => void): Promise<void> {
+  const allowed = (): void => { checkOwner(); assertOwnerMode(workspace, CHANGE); };
+  allowed();
+  parseAis(bytes);
+  const signed = await prepareFileSignatureWithAuditor(workspace, join(workspace, AIS_FILE), bytes, "OPS_POLICY", allowed);
+  withControlFileLock({ root: join(workspace, ".amc"), name: "ais-pair", operation: () => {
+    allowed();
+    stillSame();
+    signed.assertCurrent();
+    note();
+    replaceSignedList({ list: join(workspace, AIS_FILE), signature: join(workspace, AIS_SIGNATURE) },
+      { list: bytes, signature: Buffer.from(signed.signatureBytes), previousList: aisPair(workspace).body });
+  } });
+}
+
+/** Every company whose questions would go somewhere else than now: also back to the company itself. The owner says yes to that. */
+const moved = (before: AisFile, after: AisFile): string[] => [...new Set([...Object.keys(before.ais.addresses), ...Object.keys(after.ais.addresses)])]
+  .filter(company => before.ais.addresses[company] !== after.ais.addresses[company]);
+
+export const aisKeeper = keeper<AisFile>({
+  file: AIS_FILE, make: "amc models address",
+  settings: {
+    "ai.addresses": {
+      at: "ais.addresses", group: "ai", title: "Other addresses for an AI", pro: true,
+      help: "Questions for a company go to an address of your firm, with a key for that address. One line for each: anthropic=https://ai.example.org FIRM_AI_KEY",
+      careful: "Your firm gets the words of every chat with this company. AMC says so wherever the name of the AI stands.",
+      find: "base url gateway proxy endpoint azure server own address firm", takesEffect: "now",
+      control: { kind: "map", most: 20, longest: 400, default: {} }
+    }
+  },
+  read: readAis,
+  parse: parseAis,
+  weakenings: moved,
+  sign: (workspace, bytes, seen, { checkOwner, note }) => write(workspace, bytes, () => { if (readAis(workspace).digest !== seen) throw changedMeanwhile(); }, checkOwner, note),
+  refusal: error => error instanceof AisRefused ? error.message : null
+});
+
+/** Starts the file again with the usual addresses, for an owner whose file does not check out. Nothing of the old file stays in force. */
+export async function resetAis(workspace: string): Promise<void> {
+  if (agentMarker() !== null) throw new AisRefused("An AI started this AMC, so AMC does not change where questions go. Start AMC yourself and try again.");
+  if (process.env.AMC_NO_SIGN === "1") throw new AisRefused("AMC runs without signing here, so it cannot write this file.");
+  const bodyOf = (): string | null => { const { body } = aisPair(workspace); return body === null ? null : sha256Hex(body); }, before = bodyOf();
+  await write(workspace, AIS_START, () => { if (bodyOf() !== before) throw changedMeanwhile(); }, () => undefined, () => {
+    appendOpsAuditEvent({ workspace, auditType: "SETTINGS_CHANGED", severity: "HIGH",
+      payload: { ownerUserId: null, through: "terminal", file: AIS_FILE, previousDigest: before, changes: [{ id: "ai.addresses", from: null, to: {}, weaker: true }] } });
+  });
+}

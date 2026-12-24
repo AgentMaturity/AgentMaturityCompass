@@ -1,0 +1,175 @@
+/**
+ * Where this workspace sends the questions for an AI company, and with which key (docs/STUDIO.md). An owner may
+ * name an address of the own firm in the signed file `.amc/ais.yaml`. Address and name of the key always come from here
+ * together, so a usual key never goes to another address and the key of an own address never goes to the company.
+ *
+ * No file means the usual addresses. A file that does not check out means that AMC asks no AI: it cannot know where the
+ * words were meant to go. `checkEgress` holds every request against this file again, right before it is sent.
+ */
+import YAML from "yaml";
+import { z } from "zod";
+import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
+import { readContainedOrNull } from "../utils/containedFs.js";
+import { sha256Hex } from "../utils/hash.js";
+import { aiWords } from "./aiFailures.js";
+import { AI_COMPANIES, companyKeyName } from "./aiCompanies.js";
+import { isLoopbackHttp } from "./loopbackHttp.js";
+import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
+import { OLLAMA_DEFAULT_BASE_URL } from "./providers/ollamaContract.js";
+import { openaiCompatibleRouteFor } from "./providers/openaiCompatibleRoutes.js";
+import { STUDIO_LOCAL_PROVIDERS } from "./studioProviders.js";
+
+export const AIS_FILE = ".amc/ais.yaml", AIS_SIGNATURE = `${AIS_FILE}.sig`;
+const MAX_BYTES = 64 * 1024;
+
+export const AIS_BROKEN = aiWords({ code: "AIS_BROKEN" }, false), OTHER_ADDRESS = aiWords({ code: "OTHER_ADDRESS" }, false);
+/** The signed file is there and does not check out. */
+export class AisUnreadable extends Error {
+  readonly code = "AIS_UNREADABLE";
+  constructor(cause?: unknown) { super(AIS_BROKEN, { cause }); this.name = "AisUnreadable"; }
+}
+/** An address or a key name that AMC does not take, in words for the owner. */
+export class AisRefused extends Error {}
+
+/** Two ways to ask the same company share one address and one key. */
+const familyOf = (providerId: string): string => providerId.replace(/-(?:responses|audio)$/, "");
+const isLocal = (id: string): boolean => (STUDIO_LOCAL_PROVIDERS as readonly string[]).includes(id);
+/** The address that AMC came with. */
+export const usualBase = (id: string): string | null => id === "ollama" ? OLLAMA_DEFAULT_BASE_URL : nativeRouteDefaults(id)?.defaultBaseUrl ?? null;
+/** The programs that ask these take a plain address, without a path behind it. */
+const PLAIN: readonly string[] = ["gemini", "deepseek", "ollama"];
+
+export interface AiPlace {
+  /** Without a slash at the end and without `/v1`, as every adapter takes it. */
+  readonly baseUrl: string;
+  /** The name of the key in the key store; null where a program on this computer needs none. */
+  readonly keyName: string | null;
+  /** An owner of this workspace named it. False: the usual address of the company or program. */
+  readonly own: boolean;
+}
+
+/** `https://ai.example.org/claude/v1/` and `https://ai.example.org/claude` are one address. */
+const tidy = (address: string): string => address.trim().replace(/\/+$/, "").replace(/\/v1$/, "").replace(/\/+$/, "");
+
+/** An address that an owner typed, as AMC keeps it. Throws in words. */
+export function checkedAddress(provider: string, typed: string): string {
+  const address = tidy(typed);
+  let url: URL;
+  try { url = new URL(address); } catch { throw new AisRefused("This is not a whole address. Write it like https://ai.example.org."); }
+  if (url.username || url.password || /[?#\\\s]/.test(address) || address.length > 300)
+    throw new AisRefused("Leave out names, passwords, question marks and # signs. A key has a place of its own.");
+  if (url.protocol !== "https:" && !isLoopbackHttp(url))
+    throw new AisRefused("Use an address that begins with https://. Only a program on this computer may use http://, and then as http://127.0.0.1.");
+  if (isLocal(provider) && !isLoopbackHttp(url))
+    throw new AisRefused("This program runs on this computer, so its address begins with http://127.0.0.1. For a server elsewhere, give the address to OpenAI or another company whose way of asking it speaks.");
+  if (PLAIN.includes(provider) && url.pathname !== "/") throw new AisRefused("For this company AMC takes an address without a path, like https://ai.example.org.");
+  const usual = usualBase(provider);
+  if (usual !== null && new URL(usual).origin === url.origin) throw new AisRefused("This is the usual address already. Take the other address away instead.");
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+}
+
+/** Whether the owner may name this key for an address, or for one agent. Throws in words. */
+export function checkedKeyName(name: string): string {
+  const other = AI_COMPANIES.find(({ id }) => companyKeyName(id) === name);
+  if (other !== undefined) throw new AisRefused(`Save a key for this under a name of its own first. The key of ${other.name} goes only to ${other.name}.`);
+  if (!/^[A-Z][A-Z0-9_]{0,57}(?:KEY|TOKEN)$/.test(name) || /^(?:AMC|CHATGPT|CODEX)_/.test(name)) // never the name of another setting of the shell
+    throw new AisRefused("Write the name of the key in capital letters, with KEY at the end, like FIRM_AI_KEY. Names that begin with AMC_ belong to AMC.");
+  return name;
+}
+
+/** A program on this computer that speaks OpenAI's way needs no key there. */
+export const keyOptional = (provider: string, address: string): boolean =>
+  isLoopbackHttp(new URL(address)) && (provider === "ollama" || openaiCompatibleRouteFor(provider) !== null);
+
+/** One line of the file: the address, and behind it the name of the key. */
+export const addressLine = (address: string, keyName: string | null): string => keyName === null ? address : `${address} ${keyName}`;
+function readLine(provider: string, line: string): AiPlace {
+  if (familyOf(provider) !== provider || usualBase(provider) === null) throw new AisRefused(`AMC does not know the company ${provider}.`);
+  const [typed = "", key, ...more] = line.trim().split(/\s+/);
+  if (more.length > 0) throw new AisRefused("Write the address, a space, and the name of the key.");
+  const baseUrl = checkedAddress(provider, typed);
+  if (key === undefined && !keyOptional(provider, baseUrl)) throw new AisRefused("Name the key for this address too, like: https://ai.example.org FIRM_AI_KEY");
+  return { baseUrl, keyName: key === undefined ? null : checkedKeyName(key), own: true };
+}
+
+const fileSchema = z.strictObject({ ais: z.strictObject({
+  version: z.literal(1),
+  /** For a company: the address, a space, and the name of its key. */
+  addresses: z.record(z.string(), z.string().max(400)).default({})
+}) });
+export type AisFile = z.output<typeof fileSchema>;
+
+/** Throws where the file says something that AMC does not take. */
+export function parseAis(bytes: Buffer): AisFile {
+  const file = fileSchema.parse(YAML.parse(bytes.toString("utf8")));
+  for (const [provider, line] of Object.entries(file.ais.addresses)) readLine(provider, line);
+  return file;
+}
+
+/** What counts while there is no file. */
+export const AIS_START = Buffer.from("# Where AMC sends questions for AI companies. An owner changes it: amc models address\nais:\n  version: 1\n");
+export const aisPair = (workspace: string): { readonly body: Buffer | null; readonly signature: Buffer | null } =>
+  ({ body: readContainedOrNull(workspace, AIS_FILE, MAX_BYTES), signature: readContainedOrNull(workspace, AIS_SIGNATURE, MAX_BYTES) });
+
+/** The settings whose signature AMC checked. Throws `AisUnreadable`. */
+export function readAis(workspace: string): { readonly bytes: Buffer; readonly digest: string; readonly file: AisFile } {
+  try {
+    const { body, signature } = aisPair(workspace);
+    if (body === null && signature === null) return { bytes: AIS_START, digest: sha256Hex(AIS_START), file: parseAis(AIS_START) };
+    if (body === null || signature === null) throw new Error("half of the signed pair is missing");
+    const check = verifyAuditorSignatureBytes(workspace, "OPS_POLICY", body, signature);
+    if (!check.valid) throw new Error(check.reason ?? "signature verification failed");
+    return { bytes: body, digest: sha256Hex(body), file: parseAis(body) };
+  } catch (error) { throw new AisUnreadable(error); }
+}
+
+/** The address that an owner of this workspace gave this company, or null: the usual one counts. Throws `AisUnreadable`. */
+export function ownPlace(workspace: string, providerId: string): AiPlace | null {
+  const provider = familyOf(providerId), { addresses } = readAis(workspace).file.ais;
+  return Object.hasOwn(addresses, provider) ? readLine(provider, addresses[provider]!) : null;
+}
+
+/** Address and name of the key for this company or program, together; null: AMC knows no address for it. Throws `AisUnreadable`. */
+export function placeOf(workspace: string, providerId: string): AiPlace | null {
+  const own = ownPlace(workspace, providerId), usual = usualBase(providerId);
+  return own ?? (usual === null ? null : { baseUrl: usual, keyName: nativeRouteDefaults(providerId)?.defaultCredentialRef ?? null, own: false });
+}
+
+/** The host that a person reads, for example "ai.example.org". */
+export const hostOf = (place: Pick<AiPlace, "baseUrl">): string => new URL(place.baseUrl).host;
+
+/** Every part of AMC that cannot go to another address yet says so before it starts. */
+export const notThereYet = (provider: string, place: AiPlace): string => `Questions for ${provider} go to ${hostOf(place)} in this workspace. An example or a test cannot use another address yet. Nothing was sent.`;
+
+/** Why another key stays here. */
+export const keyAtOwnAddress = (place: AiPlace): string => place.keyName === null ? `Questions go to ${hostOf(place)} in this workspace, and no key goes there. Leave out --credential.`
+  : `Questions go to ${hostOf(place)} in this workspace, and only the key ${place.keyName} goes there. Leave out --credential, or ask an owner to name another key: amc models address`;
+
+/** The other host for this AI, or undefined: the usual one, or AMC cannot tell. For a page only; it opens nothing. */
+export function shownHost(workspace: string, providerId: string): string | undefined {
+  try { const own = ownPlace(workspace, providerId); return own === null ? undefined : hostOf(own); } catch { return undefined; }
+}
+
+/** Every own address of this workspace, for the pages that say where words go. Throws `AisUnreadable`. */
+export function ownAddresses(workspace: string): readonly { readonly provider: string; readonly host: string; readonly address: string; readonly keyName: string | null }[] {
+  return Object.entries(readAis(workspace).file.ais.addresses).map(([provider, line]) => {
+    const place = readLine(provider, line);
+    return { provider, host: hostOf(place), address: place.baseUrl, keyName: place.keyName };
+  });
+}
+
+/** Never asks an AI over the network. */
+const NO_NETWORK = "stub";
+/**
+ * Why this question may not go to this address, or null. `checkEgress` asks it before every request, so a part of AMC that
+ * looked up the address earlier, or by itself, is stopped here.
+ */
+export function addressRefusal(workspace: string, providerId: string | undefined, url: URL): "ai_addresses_unverifiable" | "ai_has_another_address" | null {
+  if (providerId === NO_NETWORK) return null;
+  try {
+    const own = providerId === undefined ? (readAis(workspace), null) : ownPlace(workspace, providerId);
+    if (own === null) return null;
+    const base = new URL(own.baseUrl), path = base.pathname.replace(/\/$/, "");
+    return url.origin === base.origin && (path === "" || url.pathname.startsWith(`${path}/`)) ? null : "ai_has_another_address";
+  } catch { return "ai_addresses_unverifiable"; }
+}

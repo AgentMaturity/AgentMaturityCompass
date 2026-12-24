@@ -109,7 +109,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. A local operator may ask for the models only. The companies and whether a key is saved, a test result, what is left, the models, or the page to open. No answer holds a key.",
     conflict: "A4_KEY_REPLACE (confirm replacement), A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE." });
   keys.responses = { ...keys.responses,
-    "422": json("A4_KEY_REFUSED or A4_KEY_OTHER_COMPANY: the company does not take this key. Nothing was saved, and an older key stays.", ref("A4Error")),
+    "422": json("A4_KEY_REFUSED, A4_KEY_OTHER_COMPANY or A4_KEY_OTHER_ADDRESS: this key does not go there. Nothing was saved, and an older key stays.", ref("A4Error")),
     "423": json("A4_KEY_STORE_LOCKED: this AMC cannot open the key store. The sentence says how to start AMC so that it opens.", ref("A4Error")) };
   const connection = (body: string, summary: string) => {
     const post = operation(summary, "A4Response", {write:true, body,
@@ -402,7 +402,8 @@ export function a4Schemas(): Record<string, unknown> {
         agentId:string,mode:{enum:["observe","control"]},programDir:string})})] },
     A4CompanyKeys: { oneOf: [
       object({ action: { const: "status" } }),
-      object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." }, confirmed: { const: true } }, ["action", "provider", "key"]),
+      object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." }, confirmed: { const: true },
+        address: { type: "string", maxLength: 300, description: "The own address that the person read, for a key that goes there. Refused when another address counts." } }, ["action", "provider", "key"]),
       object({ action: { const: "test" }, provider: company }),
       object({ action: { const: "left" }, provider: company }),
       object({ action: { const: "models" }, provider: { type: "string", enum: [...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS] } }),

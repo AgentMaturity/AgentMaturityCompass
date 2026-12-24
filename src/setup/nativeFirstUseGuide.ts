@@ -11,6 +11,7 @@ import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
 import { keyOfAnotherCompany } from "../llm/aiCompanies.js";
 import { defaultCredentialRefFor, nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
+import { type AiPlace, AIS_BROKEN, hostOf, keyAtOwnAddress, ownPlace } from "../llm/workspaceAis.js";
 
 const COMPATIBLE = OPENAI_COMPATIBLE_ROUTES.map(route => route.providerId);
 /** Every provider the native CLI/ACP route inventory admits (see cli-agent-options.ts), in the order the guide offers them. */
@@ -163,9 +164,16 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
     }))
   };
   const provider = options.provider as NativeFirstUseProvider;
+  // An owner may have given this company another address, with a key of its own. Both count together (src/llm/workspaceAis.ts).
+  let own: AiPlace | null = null;
+  if (provider !== "stub") {
+    try { own = ownPlace(cwd, provider); } catch { return finish("blocked", "AIS_UNREADABLE", AIS_BROKEN); }
+    if (own !== null && baseUrl !== null && baseUrl !== own.baseUrl) return finish("blocked", "OTHER_ADDRESS", `Questions for ${provider} go to ${hostOf(own)} in this workspace. Leave out --base-url.`);
+    if (own !== null && requestedRef !== undefined && requestedRef !== own.keyName) return finish("blocked", "OTHER_ADDRESS", keyAtOwnAddress(own));
+  }
   // The run's own rule: a default reference goes only to the provider's own origin, never to an --base-url override.
   // ollama keeps an explicit reference only for an operator-configured authenticated origin; it is never assumed.
-  const defaultRef = defaultCredentialRefFor(provider, baseUrl ?? undefined);
+  const defaultRef = own === null ? defaultCredentialRefFor(provider, baseUrl ?? undefined) : own.keyName;
   const ref = provider === "stub" ? null : requestedRef ?? (defaultRef === null ? null : credentialRef(defaultRef));
   if (provider === "stub" && (options.baseUrl !== undefined || options.credential !== undefined || (options.model !== undefined && options.model !== STUB_PROVIDER_MODEL))) {
     return finish("blocked", "STUB_OPTIONS_UNUSED", `The local demonstration uses ${STUB_PROVIDER_MODEL} without a credential reference. Omit --base-url, --credential and --model.`);
@@ -173,17 +181,17 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
   const model = provider === "stub" ? STUB_PROVIDER_MODEL : options.model?.trim() ? options.model : null;
   result = { ...result, provider, model, choices: [], recheck: nativeAction("guide", "--provider", provider, ...endpointArgs,
     ...(model === null ? [] : ["--model", model]), ...(ref === null ? [] : ["--credential", ref]), ...overrides) };
-  const origin = effectiveOrigin(provider, baseUrl);
+  const origin = own?.baseUrl ?? effectiveOrigin(provider, baseUrl);
   if (provider !== "stub" && origin === null) {
     return finish("blocked", "PROVIDER_ORIGIN_REQUIRED", `${provider} has no default origin: rerun with --base-url (Azure OpenAI: https://<resource>.openai.azure.com/openai) and --credential <reference>.`);
   }
   if (ref === null && !credentialOptional(provider, origin)) {
-    const own = nativeRouteDefaults(provider);
-    return finish("blocked", "CREDENTIAL_REF_REQUIRED", own?.defaultCredentialRef && own.defaultBaseUrl
-      ? `${provider} uses its default reference ${own.defaultCredentialRef} only against its own origin (${own.defaultBaseUrl}). Name the reference for ${origin} explicitly with --credential.`
+    const usual = nativeRouteDefaults(provider);
+    return finish("blocked", "CREDENTIAL_REF_REQUIRED", usual?.defaultCredentialRef && usual.defaultBaseUrl
+      ? `${provider} uses its default reference ${usual.defaultCredentialRef} only against its own origin (${usual.defaultBaseUrl}). Name the reference for ${origin} explicitly with --credential.`
       : `${provider} has no default credential reference for ${origin}; rerun with --credential <reference>.`);
   }
-  const foreign = requestedRef === undefined || provider === "stub" ? null : keyOfAnotherCompany(provider, baseUrl ?? undefined, requestedRef);
+  const foreign = requestedRef === undefined || provider === "stub" || own !== null ? null : keyOfAnotherCompany(provider, baseUrl ?? undefined, requestedRef);
   if (foreign !== null) return finish("blocked", "CREDENTIAL_OF_ANOTHER_COMPANY", foreign);
   let store: LocalCredentialsService | undefined;
   try {

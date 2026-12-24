@@ -254,6 +254,7 @@
       "memory show",
       "memory writeback",
       "models",
+      "models address",
       "models first",
       "models list",
       "native-schedule",

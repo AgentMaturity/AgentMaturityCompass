@@ -5,7 +5,7 @@ import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, pickName, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, houseName, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, pickName, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
@@ -59,7 +59,7 @@ function whereTo(ai) {
 /** The small AI of the Mac app. It needs no choice of a model, so it stands in the list by itself. */
 const small = (can) => (offerOf(can, { provider: SMALL })?.models ?? []).map(({ id, name }) =>
   ({ provider: SMALL, model: id, name, leaves: false, pictures: false }));
-const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : companyOf({ provider }));
+const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : houseName({ provider }));
 
 /** The AIs of the menu, then a way to the others of the same companies. The one that answers now has a mark. */
 export function choices({ can, ai: now }, { without, pick = take } = {}) {

@@ -83,7 +83,7 @@ function howItEnded(answer: AgentPromptResult, record: string): { readonly exitC
 export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
   const { folder, agentId, ai, shape } = input, registry = new AdapterRegistry();
   let route: ReturnType<typeof nativeRouteFor>;
-  try { route = nativeRouteFor(ai.provider, input.route, ai.model ?? undefined); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
+  try { route = nativeRouteFor(ai.provider, input.route, ai.model ?? undefined, folder); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
   registry.register(route);
   const model = route.models?.[0] ?? "", can = registry.pin({ providerId: route.providerId, model }).capabilities;
   if (can?.usage !== "reported-required" || can.features["tool-calls"] !== "supported") throw new AskRefusal(NO_SHAPES);

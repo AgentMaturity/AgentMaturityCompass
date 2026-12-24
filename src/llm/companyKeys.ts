@@ -10,7 +10,8 @@ import type { LocalCredentialsService } from "../credentials/localCredentialsSer
 import { ManagedModelRefused } from "../managed/managedFloor.js";
 import { EgressBlocked, isEgressRefusal } from "../residency/checkEgress.js";
 import { AI_COMPANY_IDS, aiCompany, companyKeyName, guessCompany, type AiCompanyId } from "./aiCompanies.js";
-import { askWithKey, BrokenKeyError, ProxyUnusable } from "./companyRequest.js";
+import { askWithKey, BrokenKeyError, ProxyUnusable, type CompanyKey } from "./companyRequest.js";
+import { type AiPlace, AIS_BROKEN, AisUnreadable, hostOf, OTHER_ADDRESS, ownPlace } from "./workspaceAis.js";
 
 export interface KeyTest {
   readonly test: "accepted" | "refused" | "not-tested";
@@ -20,7 +21,7 @@ export interface KeyTest {
 
 /** A key AMC does not keep, and why. */
 export class CompanyKeyRefused extends Error {
-  constructor(readonly status: 400 | 422, readonly code: "A4_KEY_FORM" | "A4_KEY_OTHER_COMPANY" | "A4_KEY_REFUSED", message: string) {
+  constructor(readonly status: 400 | 422, readonly code: "A4_KEY_FORM" | "A4_KEY_OTHER_COMPANY" | "A4_KEY_REFUSED" | "A4_KEY_OTHER_ADDRESS", message: string) {
     super(message);
     this.name = "CompanyKeyRefused";
   }
@@ -33,8 +34,11 @@ const noRulesHere = (name: string): string =>
 export function notAllowed(error: unknown, name: string): { readonly code: string; readonly words: string } | null {
   if (error instanceof ManagedModelRefused) return { code: error.code, words: `The rules your organization set for AMC do not allow ${name}, so nothing was sent.` };
   if (error instanceof ProxyUnusable) return { code: "PROXY_UNUSABLE", words: error.message };
+  if (error instanceof AisUnreadable) return { code: error.code, words: AIS_BROKEN };
   if (!isEgressRefusal(error)) return null;
   if (!(error instanceof EgressBlocked)) return { code: error.code, words: `An emergency stop (kill switch) is on in this workspace, so nothing was sent to ${name}.` };
+  if (error.decision.detail === "ai_addresses_unverifiable") return { code: "AIS_UNREADABLE", words: AIS_BROKEN };
+  if (error.decision.detail === "ai_has_another_address") return { code: "AMC_RESIDENCY_EGRESS_BLOCKED", words: OTHER_ADDRESS };
   return { code: "AMC_RESIDENCY_EGRESS_BLOCKED", words: error.decision.detail === "control_checkpoint_root_in_workspace"
     ? noRulesHere(name)
     : `The rules of this workspace for where data may go do not allow ${name}, so nothing was sent. To see them, run: amc residency status` };
@@ -55,8 +59,18 @@ function holdsOwnFiles(workspace: string): boolean {
   try { return checkpointRootInWorkspace(workspace); } catch { return false; } // the guard then says what is wrong
 }
 
-export async function testCompanyKey(workspace: string, id: AiCompanyId, key: string): Promise<KeyTest> {
-  const { name } = aiCompany(id);
+/** The test at an address that an owner named: what the company itself means with an answer says nothing about a server of the firm. */
+function ownAddressSays(host: string, status: number | null): KeyTest {
+  if (status === null) return { test: "not-tested", reason: `AMC has no test for a key at ${host}. Your first chat shows whether it works.` };
+  if (status >= 200 && status < 300) return { test: "accepted", reason: `${host} answers and accepts this key.` };
+  if (status === 401 || status === 403) return { test: "refused", reason: `${host} did not accept this key.` };
+  return { test: "not-tested", reason: status === 404 ? `${host} answers, but it gives no list of models there. Look at the address. If it is right, your first chat shows whether it works.`
+    : `${host} answered with ${status}, so the key is not tested. Try again in a few minutes.` };
+}
+
+/** Tests a saved key at the one address it belongs to. A key alone, as text, is tested at the company. */
+export async function testCompanyKey(workspace: string, id: AiCompanyId, key: CompanyKey): Promise<KeyTest> {
+  const host = typeof key === "object" && key?.place.own ? hostOf(key.place) : null, name = host ?? aiCompany(id).name;
   if (holdsOwnFiles(workspace)) return { test: "not-tested", reason: noRulesHere(name) };
   let answer: Awaited<ReturnType<typeof askWithKey>>;
   try { answer = await askWithKey(workspace, id, key); }
@@ -66,6 +80,7 @@ export async function testCompanyKey(workspace: string, id: AiCompanyId, key: st
     return { test: "not-tested", reason: notAllowed(error, name)?.words
       ?? `AMC could not reach ${name}, so the key is not tested yet. Check your internet connection, then test the key again.` };
   }
+  if (host !== null) return ownAddressSays(host, answer?.status ?? null);
   if (answer === null) return { test: "not-tested", reason: `AMC has no test for a key from ${name}. Your first chat shows whether the key works.` };
   const { status, says } = answer;
   if (status >= 200 && status < 300) return { test: "accepted", reason: `${name} accepts this key.` };
@@ -84,10 +99,20 @@ export async function testCompanyKey(workspace: string, id: AiCompanyId, key: st
 const KEY_FORM = /^[!-~]{8,4096}$/;
 
 /** Throws the store's own errors when it can take no key for this company: one in the environment wins, or the store is closed. */
-export function assertKeyCanBeKept(store: LocalCredentialsService, id: AiCompanyId): void {
-  const ref = credentialRef(companyKeyName(id)), { source } = store.describe(ref);
+export function assertKeyCanBeKept(store: LocalCredentialsService, id: AiCompanyId, name = companyKeyName(id)): void {
+  const ref = credentialRef(name), { source } = store.describe(ref);
   if (source === "env") throw new ShadowedWriteError(ref, source);
   store.assertPassphrase();
+}
+
+/** The name that a new key for this company gets: its usual one, or the one of the address that an owner named. `seen` is the address the person looked at; a key goes nowhere else. */
+export function keyPlaceFor(workspace: string, id: AiCompanyId, seen?: string): { readonly keyName: string; readonly place: AiPlace | null } {
+  const { name } = aiCompany(id), own = ownPlace(workspace, id);
+  if (own?.baseUrl === seen && own?.keyName !== null) return { keyName: own?.keyName ?? companyKeyName(id), place: own };
+  throw new CompanyKeyRefused(422, "A4_KEY_OTHER_ADDRESS", `${own === null ? `Questions for ${name} go to ${name} again, so AMC does not take a key for another address.`
+    : own.keyName === null ? `Questions for ${name} go to ${hostOf(own)} in this workspace, and no key goes there.`
+    : seen !== undefined ? "An owner changed this address while you read it. Look at the page again."
+      : `Questions for ${name} go to ${hostOf(own)} in this workspace, with a key of its own. So AMC needs no key from ${name}.`} Nothing was sent and nothing was saved.`);
 }
 
 /**
@@ -95,16 +120,18 @@ export function assertKeyCanBeKept(store: LocalCredentialsService, id: AiCompany
  * answered: it looks up again whether this person may still do it.
  */
 export async function keepCompanyKey(store: LocalCredentialsService, workspace: string, id: AiCompanyId, typed: string,
-  save?: (key: string) => Promise<void>): Promise<KeyTest> {
-  assertKeyCanBeKept(store, id);
-  const { name } = aiCompany(id), ref = credentialRef(companyKeyName(id)), key = typed.trim(), before = store.describe(ref);
+  save?: (key: string) => Promise<void>, seen?: string): Promise<KeyTest> {
+  const { keyName, place } = keyPlaceFor(workspace, id, seen);
+  assertKeyCanBeKept(store, id, keyName);
+  const { name } = aiCompany(id), ref = credentialRef(keyName), key = typed.trim(), before = store.describe(ref);
   if (!KEY_FORM.test(key)) throw new CompanyKeyRefused(400, "A4_KEY_FORM", `This is not a whole key. A key is one long word without spaces. Copy it again from your ${name} account. Nothing was sent and nothing was saved.`);
   const other = guessCompany(key.slice(0, 8));
+  if (other !== null && place !== null) throw new CompanyKeyRefused(422, "A4_KEY_OTHER_COMPANY", `This looks like a key from ${aiCompany(other).name}, and such a key goes only to ${aiCompany(other).name}. Ask the people who run ${hostOf(place)} for a key of theirs. Nothing was sent and nothing was saved.`);
   if (other !== null && other !== id) {
     const maker = aiCompany(other).name;
     throw new CompanyKeyRefused(422, "A4_KEY_OTHER_COMPANY", `This looks like a key from ${maker}, not from ${name}. Nothing was sent and nothing was saved. Choose ${maker}, or paste your key from ${name}.`);
   }
-  const tested = await testCompanyKey(workspace, id, key);
+  const tested = await testCompanyKey(workspace, id, place === null ? key : { place, value: key });
   if (tested.test === "refused") throw new CompanyKeyRefused(422, "A4_KEY_REFUSED", `${tested.reason} ${before.configured ? "The key you saved before is still in use." : "Nothing was saved."}`);
   if (save) await save(key); else await store.set(ref, key);
   return tested;

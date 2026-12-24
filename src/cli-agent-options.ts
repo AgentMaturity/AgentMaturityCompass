@@ -32,6 +32,7 @@ import type { CompactionConfig, LoopNotification } from "./agent/loopTypes.js";
 import { compactionFromFlags } from "./agent/compaction/promptPressure.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "./agent/nativeFailureGuidance.js";
 import { isActionClass } from "./governor/actionCatalog.js";
+import { hostOf, keyAtOwnAddress, ownPlace } from "./llm/workspaceAis.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import type { ActionClass } from "./types.js";
 import { liveWords, startLiveSteps } from "./cli-agent-live-steps.js";
@@ -501,14 +502,27 @@ function routeExtras(providerId: string, options: RouteOptions): Pick<LlmRouteCo
 /** Pure operator selection shared with ACP. It never resolves a credential,
  * probes a server, pulls a model or falls back to a different protocol.
  */
+/** Address and key of the workspace in place of the usual ones. Nobody at the terminal can send the words past them. */
+function atOwnAddress(workspace: string, providerId: string, options: RouteOptions): RouteOptions {
+  const own = ownPlace(workspace, providerId);
+  if (own === null) return options;
+  if (options.baseUrl !== undefined && options.baseUrl.replace(/\/+$/, "") !== own.baseUrl) throw new Error(`Questions for ${providerId} go to ${hostOf(own)} in this workspace. Leave out --base-url.`);
+  if (options.credential !== undefined && options.credential !== own.keyName) throw new Error(keyAtOwnAddress(own));
+  const { credential: _key, ...rest } = options;
+  return { ...rest, baseUrl: own.baseUrl, ...(own.keyName === null ? {} : { credential: own.keyName }) };
+}
+
 export function nativeRouteFor(
   providerId: string,
-  options: RouteOptions,
-  model: string | undefined
+  given: RouteOptions,
+  model: string | undefined,
+  /** The workspace whose signed file may name another address (src/llm/workspaceAis.ts). `checkEgress` stops a route that was built without it. */
+  workspace?: string
 ): LlmRouteConfig {
   const adapter = nativeAdapterFor(providerId);
-  const extras = routeExtras(providerId, options);
+  const extras = routeExtras(providerId, given);
   if (providerId === STUB_PROVIDER_ID) return { ...stubProviderRoute(), ...extras };
+  const options = workspace === undefined ? given : atOwnAddress(workspace, providerId, given);
   if (model === undefined || model.trim().length === 0) {
     throw new Error(`--model is required for provider ${providerId}`);
   }
@@ -683,7 +697,7 @@ export function routeFor(
   options: RunOptions,
   model: string | undefined
 ): LlmRouteConfig | null {
-  try { return nativeRouteFor(providerId, options, model); }
+  try { return nativeRouteFor(providerId, options, model, process.cwd()); }
   catch (error) {
     io.error(chalk.red(error instanceof Error ? error.message : "Native provider selection failed."));
     io.fail();

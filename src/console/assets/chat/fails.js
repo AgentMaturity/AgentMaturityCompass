@@ -89,6 +89,9 @@ const FAILS = {
     ["Open the record", { to: "./evidence?agent=default" }]],
   rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
     `${KEPT} Another AI can answer them.`, other(at)],
+  addresses: ({ owner }) => ["AMC cannot check where questions for an AI go.", html`${KEPT} Nothing was sent. The signed file with the addresses does not check out. An owner
+    can put it back from a copy, or start again with the usual addresses in the terminal: <code>amc models address --reset</code>`, owner ? AGAIN : CHOOSE],
+  moved: () => ["An owner gave this AI another address.", `${KEPT} Nothing went to the old address. Send them again: AMC then uses the new one.`, AGAIN],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
   untrusted: () => ["This computer does not trust this folder yet.",
     html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
@@ -117,6 +120,7 @@ const KINDS = {
   NATIVE_OPERATION_BUSY: "window", NATIVE_INPUT_UNSUPPORTED: "cannot", NATIVE_INPUT_NOT_NEGOTIATED: "cannot",
   NATIVE_SHUTTING_DOWN: "amc",
   NATIVE_CHATGPT_SIGN_IN: "signin", NATIVE_CHATGPT_LATER: "fault", A4_CHATGPT_SIGN_IN: "signin", A4_CHATGPT_LATER: "fault",
+  AIS_BROKEN: "addresses", AIS_UNREADABLE: "addresses", NATIVE_AIS_UNREADABLE: "addresses", OTHER_ADDRESS: "moved", NATIVE_OTHER_ADDRESS: "moved",
   A4_KEY_MISSING: "missing", A4_KEY_REFUSED: "refused", A4_KEY_STORE_LOCKED: "locked", A4_KEY_STORE_UNUSABLE: "locked",
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
@@ -137,9 +141,13 @@ const NEVER_BEGAN = [
   [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"], [/ proxy .*Nothing was sent\.$|kind of proxy/, "proxy"]
 ];
 
+/** The sentence of AMC about the signed file with the addresses stands inside others, for example when a chat cannot start again. */
+const noAddresses = (words) => typeof words === "string" && words.includes("cannot check the file .amc/ais.yaml");
+
 /** What a refused request means. AMC gave no answer at all when there is no status. */
 export function kindOf(error, ai) {
   if (error?.message?.startsWith?.(rulesNotice)) return "aiRules";
+  if (noAddresses(error?.message)) return "addresses";
   if (!error?.status && !error?.code) return "amc";
   if (error.status === 401) return "out";
   if (NO_LIST.includes(error.code) && !onThisComputer(ai)) return "nameless";
@@ -152,6 +160,7 @@ export function kindOf(error, ai) {
 export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
+  if (noAddresses(error)) return "addresses";
   if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
   if (end === "blocked") return "rule";

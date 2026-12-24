@@ -5,6 +5,7 @@ import { managedApprovalRequirement, managedFloorDenial } from "../managed/manag
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { killSwitchDenial } from "../runtime/killSwitch.js";
 import { actionPolicyOutcomes, actionPolicyState } from "../tools/guards/actionPolicyGuard.js";
+import { ownPlace } from "../llm/workspaceAis.js";
 import { ordinaryWorkspace } from "./regulatedWorkspace.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration } from "./nativeTaskTypes.js";
 
@@ -15,6 +16,15 @@ const unsupported = "This AI cannot look things up from AMC yet.";
 
 export function webCompany(id: string): "Anthropic" | "OpenAI" | null {
   return id === "anthropic" ? "Anthropic" : id === "openai-responses" ? "OpenAI" : null;
+}
+
+/** The search is a service of the company itself. A server of the firm may not have it, and AMC cannot tell. */
+export const webAtOwnAddress = (id: string): string =>
+  `Questions for ${webCompany(id) ?? "this company"} go to another address in this workspace. AMC does not know if a web search works there, so the web stays off.`;
+
+/** Address and key come from one file. A file that does not check out closes the web too. */
+function atOwnAddress(workspace: string, id: string): string | null {
+  try { return webCompany(id) !== null && ownPlace(workspace, id) !== null ? webAtOwnAddress(id) : null; } catch { return unchecked; }
 }
 
 function unavailable(id: string): string {
@@ -57,7 +67,7 @@ export function requireWeb(workspace: string, actor: NativeTaskActor, request: {
   if (request.tools !== "web") return;
   if (!signedIn(actor)) throw new NativeTaskServiceError("WEB_BLOCKED", 403, account);
   if (!webCompany(request.provider)) throw new NativeTaskServiceError("WEB_UNAVAILABLE", 400, unavailable(request.provider));
-  const refused = webRefusal(workspace, actor.agentId);
+  const refused = atOwnAddress(workspace, request.provider) ?? webRefusal(workspace, actor.agentId);
   if (refused) throw new NativeTaskServiceError("WEB_BLOCKED", 403, refused);
 }
 
@@ -68,6 +78,7 @@ export function webOptions(workspace: string, actor: NativeTaskActor, providers:
   return providers.map(provider => {
     const company = webCompany(provider.id);
     const reason = !person ? account : !company ? unavailable(provider.id)
+      : atOwnAddress(workspace, provider.id) ? atOwnAddress(workspace, provider.id)!
       : !provider.credential?.configured ? "Add a key for " + company + " to use the web."
       : refused === undefined ? refused = webRefusal(workspace, actor.agentId) : refused;
     return { ...provider, web: reason ? { available: false, message: reason } : {

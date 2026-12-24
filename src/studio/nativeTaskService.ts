@@ -3,7 +3,7 @@ import { aiView, assertPersonal, endPlanChats, lastAiFailure, personalLaunch, ru
 import type { Entry } from "./nativeTaskEntry.js";
 import { nativeTaskLeases } from "./nativeTaskLeases.js";
 import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupervisor.js";
-import { assertChosenAi, taskConnections, operatorRef } from "./nativeTaskConnections.js";
+import { assertChosenAi, taskConnections, operatorRef, placeStamp } from "./nativeTaskConnections.js";
 import { nativeTaskFork, type CopyMode } from "./nativeTaskFork.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
 import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError,
@@ -229,7 +229,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -287,6 +287,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
     const offered = config.providers.find(p => p.id === d.provider);
     if (!trial) assertPersonal(actor, d);
+    else if (offered?.address) throw new NativeTaskServiceError("OTHER_ADDRESS", 409, `Questions for this AI go to ${offered.address} in this workspace. An example cannot use another address yet. Nothing was sent.`);
     if (!trial && d.provider === "ondevice" && offered?.models?.[0]?.id !== d.model)
       throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Select the small AI installed on this Mac.");
     if (!trial && !offered && d.provider === "chatgpt") throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Sign in to ChatGPT again.");
@@ -312,7 +313,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: !!d.detached || regulatedLeaseProfile(workspace).regulated });
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
       throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
-    const childEnv = childEnvironment(d.provider), credential = operatorRef(d.provider);
+    const childEnv = childEnvironment(d.provider), credential = operatorRef(workspace, d.provider);
+    entry.place = placeStamp(workspace, d.provider);
     const secret = trial?.secret ?? await personalLaunch(actor, entry);
     checkStart(entry);
     if (secret && credential) childEnv[credential] = secret;
@@ -428,7 +430,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         entry.state = "failed";
         // Review M1-4: every failed turn (a crash, a protocol failure, a refusal, a forced close) withdraws from a fresh read.
         const { failure: known, ...outcome } = failedTurnOutcome({ workspace, ...entry.descriptor }, error, revision);
-        const failure = known && known.kind !== "budget" ? known : lastAiFailure(workspace, entry, precedingEndingId, revision) ?? known;
+        const failure = known && known.kind !== "budget" && known.kind !== "residency" ? known : lastAiFailure(workspace, entry, precedingEndingId, revision) ?? known;
         Object.assign(entry, outcome);
         // Kept on the descriptor so a restarted Studio says the same; if the task changed meanwhile (TASK_CHANGED), in memory only.
         if (failure) try { persist(entry, { lastFailure: { ...failure, ...outcome.withdrawal } }); entry.error = entry.silence ?? keptFailureWords(entry.descriptor, workspace); } catch (kept) {
@@ -448,7 +450,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     })();
   }
   const { startAgain, wake } = nativeTaskWake({ workspace, turnTimeoutMs: LIMITS.turnTimeoutMs, capacity, settledRefresh, persist, stop,
-    timeLeft: entry => entry.runtimeStartedAt + LIMITS.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume") });
+    timeLeft: entry => entry.runtimeStartedAt + LIMITS.lifetimeMs - SWEEP_MS - Date.now(), prepare: (actor, entry) => prepare(actor, entry, "resume"),
+    samePlace: entry => entry.place === placeStamp(workspace, entry.descriptor.provider) });
   const sweep = setInterval(() => {
     // One sweep early on lifetime, so a runtime never outlives its lease (minted with the full lifetime).
     for (const entry of entries.values()) if (entry.client && !entry.finishing

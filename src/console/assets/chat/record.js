@@ -46,6 +46,7 @@ function detail(t) {
   return html`<details class="c-work pro"><summary>Record details</summary>
     ${taskRouteSteps(t).map(s => html`<p>${s.label} · ${s.state} ${s.hint}</p>`)}
     <p>${t.agentId} · ${t.provider} ${t.model} · Chat ${t.taskId} · Revision ${t.revision}</p>
+    ${t.hosts?.length > 0 && html`<p>Your questions went to ${t.hosts.join(", ")}</p>`}
     <p>Session ${t.sessionId || "None"} · ${date(t.createdAt)} to ${date(t.updatedAt)}</p>
     <p>Limits · ${t.maxSteps} steps · ${t.maxTokens} output tokens</p>
     <p>Tools · ${t.toolNames?.join(", ") || t.tools} · ${t.toolsDigest}</p>

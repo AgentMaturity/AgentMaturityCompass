@@ -106,7 +106,9 @@ export interface NativeTaskConfiguration {
     readonly web?: import("./nativeWeb.js").WebOption;
     readonly plan?: true; readonly tools?: false; readonly models?: readonly { id: string; name: string }[];
     readonly input?: NativeTaskInputCapabilities;
-    readonly credential: { readonly ref: string; readonly configured: boolean; readonly source: "env" | "file" | null } | null }[];
+    readonly credential: { readonly ref: string; readonly configured: boolean; readonly source: "env" | "file" | null } | null;
+    /** The host that an owner of this workspace named for this AI. Absent: the usual one. */
+    readonly address?: string }[];
   readonly scope: NativeTaskToolScope; readonly limits: NativeTaskLimits;
   readonly validation: NativeTaskValidationConfiguration;
   readonly boundary: string;
@@ -157,6 +159,8 @@ export interface NativeTaskHistory {
 }
 export interface NativeTaskView {
   readonly leftOut?: number;
+  /** Every host that got a question of this chat, from its signed record. Absent before the first question and for made-up answers. */
+  readonly hosts?: readonly string[];
   readonly failure?: import("../llm/aiFailures.js").AiFailure;
   readonly queue?: import("./taskQueueStore.js").QueueView;
   readonly trial?: TrialBinding;
@@ -225,7 +229,7 @@ type NativeTaskFork = z.infer<typeof nativeTaskForkSchema>;
  * `exposed` is there when other people can read the store. */
 export interface NativeTaskKeys {
   readonly closed: { readonly words: string; readonly exposed?: Error } | null;
-  readonly keys: readonly { readonly id: typeof STUDIO_KEY_PROVIDERS[number]; readonly ref: string; readonly configured: boolean | null; readonly source: "env" | "file" | null }[];
+  readonly keys: readonly { readonly id: typeof STUDIO_KEY_PROVIDERS[number]; readonly ref: string; readonly configured: boolean | null; readonly source: "env" | "file" | null; readonly address?: string }[];
 }
 
 export interface NativeTaskService {

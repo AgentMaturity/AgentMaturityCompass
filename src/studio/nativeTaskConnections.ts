@@ -1,5 +1,6 @@
-import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
+import { placeOf, shownHost } from "../llm/workspaceAis.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
+import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
 import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
@@ -25,12 +26,23 @@ export function assertChosenAi(actor: NativeTaskActor, chosen: { readonly provid
   if (!reviewed && isTrialOnlyProvider(provider)) throw new NativeTaskServiceError("REVIEW_REQUIRED", 403, "Open the draft in A4 and review the example before using this AI.");
 }
 
-export function operatorRef(provider: NativeTaskDescriptor["provider"]): string | null {
+/** The place that counts for this AI, or the reason in words. */
+function placeFor(workspace: string, provider: NativeTaskDescriptor["provider"]): ReturnType<typeof placeOf> {
+  try { return placeOf(workspace, provider); }
+  catch (error) { throw new NativeTaskServiceError("AIS_UNREADABLE", 409, (error as Error).message); }
+}
+/** The name of the key for this AI: the one of the company, or the one of the address that an owner named. */
+export function operatorRef(workspace: string, provider: NativeTaskDescriptor["provider"]): string | null {
   if (provider === "chatgpt") return CHATGPT_ACCESS_REF;
-  if (!(STUDIO_KEY_PROVIDERS as readonly string[]).includes(provider)) return null;
-  const ref = defaultCredentialRefFor(provider, undefined);
-  if (!ref) throw new NativeTaskServiceError("PROVIDER_DEFAULT", 409, "This provider has no approved default credential.");
-  return ref;
+  const local = (STUDIO_LOCAL_PROVIDERS as readonly string[]).includes(provider);
+  if (!local && !(STUDIO_KEY_PROVIDERS as readonly string[]).includes(provider)) return null;
+  const place = placeFor(workspace, provider);
+  if (place === null || (place.keyName === null && !local && !place.own)) throw new NativeTaskServiceError("PROVIDER_DEFAULT", 409, "This provider has no approved default credential.");
+  return place.own || !local ? place.keyName : null;
+}
+/** Address and key together, to see whether a program that runs still has the ones that count. */
+export function placeStamp(workspace: string, provider: NativeTaskDescriptor["provider"]): string {
+  try { const place = placeOf(workspace, provider); return `${place?.baseUrl ?? ""} ${place?.keyName ?? ""}`; } catch { return "unreadable"; }
 }
 
 /** Configuration and runtime dispatch share one credential home, provider reference and environment allowlist. */
@@ -45,7 +57,7 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
       "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_CONTROL_CHECKPOINT_DIR",
       // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the AMC home below.
       TRUST_WORKSPACE_ENV];
-    const ref = operatorRef(provider);
+    const ref = operatorRef(workspace, provider);
     if (ref && provider !== "chatgpt") permitted.push(ref);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
     env.AMC_HOME = paths.amcHome; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
@@ -57,8 +69,8 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
   function keyEnvironment(): NodeJS.ProcessEnv {
     const env = childEnvironment("stub");
     for (const id of STUDIO_KEY_PROVIDERS) {
-      const ref = operatorRef(id)!;
-      env[ref] = childEnvironment(id)[ref];
+      const ref = operatorRef(workspace, id);
+      if (ref !== null) env[ref] = childEnvironment(id)[ref];
     }
     return env;
   }
@@ -67,17 +79,24 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     new LocalCredentialsService({ homeDir: paths.amcHome, path: paths.file, env, projectDir: null, includeDotenv: false, watch: false });
   /** Read afresh each time, so a key saved a moment ago already counts. A store that stays closed never stops the page. */
   async function describeKeys(): Promise<NativeTaskKeys> {
-    const env = keyEnvironment();
-    let store: LocalCredentialsService | null = null, closed: NativeTaskKeys["closed"] = null;
+    let store: LocalCredentialsService | null = null, closed: NativeTaskKeys["closed"] = null, env: NodeJS.ProcessEnv;
+    try { env = keyEnvironment(); } catch (error) {
+      // AMC cannot know where questions go. Every company stands there without a key, with the reason.
+      if (!(error instanceof NativeTaskServiceError)) throw error;
+      return { closed: { words: error.message }, keys: STUDIO_KEY_PROVIDERS.map(id => ({ id, ref: defaultCredentialRefFor(id, undefined)!, configured: null, source: null })) };
+    }
     try {
       store = openKeyStore(env);
       store.assertPassphrase();
     } catch (error) { closed = { words: keyStoreWords(error), ...(error instanceof CredentialsFilePermissionsError ? { exposed: error } : {}) }; }
     try {
       return { closed, keys: STUDIO_KEY_PROVIDERS.map(id => {
-        const ref = operatorRef(id)!, inEnvironment = isCredentialValuePresent(env[ref]);
+        const address = shownHost(workspace, id), ref = operatorRef(workspace, id), at = address === undefined ? {} : { address };
+        // A program on this computer that speaks this company's way and wants no key: nothing is missing, and there is no name.
+        if (ref === null) return { id, ref: "", configured: true, source: null, ...at };
+        const inEnvironment = isCredentialValuePresent(env[ref]);
         const { configured, source } = store?.describe(credentialRef(ref)) ?? { configured: inEnvironment || null, source: inEnvironment ? "env" : null };
-        return { id, ref, configured, source: source === "env" || source === "file" ? source : null };
+        return { id, ref, configured, source: source === "env" || source === "file" ? source : null, ...at };
       }) };
     } finally { await store?.close(); }
   }
@@ -93,11 +112,14 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
       const { closed, keys } = await describeKeys();
       // The keys count as exposed until the person puts the rights right: no chat starts, not even one that needs no key.
       if (closed?.exposed) throw closed.exposed;
-      for (const { id, ref, configured, source } of keys)
-        providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref, configured: configured === true, source } });
+      for (const { id, ref, configured, source, address } of keys)
+        providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref, configured: configured === true, source }, ...(address === undefined ? {} : { address }) });
     }
     // A local model server on the Studio host: no credential, but the operator still names the model; nothing is probed here.
-    if (!demo) for (const id of STUDIO_LOCAL_PROVIDERS) providers.push({ id, local: true, model: "required", credential: null, input: inputCapabilities(id) });
+    if (!demo) for (const id of STUDIO_LOCAL_PROVIDERS) {
+      const address = shownHost(workspace, id);
+      providers.push({ id, local: true, model: "required", credential: null, input: inputCapabilities(id), ...(address === undefined ? {} : { address }) });
+    }
     const device = !demo && plan ? onDeviceModel() : null;
     if (device) providers.push({ id: "ondevice", local: true, tools: false, credential: null, model: "fixed",
       input: inputCapabilities("ondevice"), models: [{ id: device, name: "Small AI on this Mac" }] });

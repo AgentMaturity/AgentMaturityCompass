@@ -11,6 +11,7 @@ import { getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
+import { aisKeeper } from "./kept/ais.js";
 import type { Keeper, KeptFile, KeptSetting, KeptValues } from "./kept/keeper.js";
 import { firewallKeeper } from "./kept/firewall.js";
 import { opsKeeper } from "./kept/ops.js";
@@ -18,7 +19,7 @@ import { assertFits, SettingsError } from "./settingsStore.js";
 import { inWords, TAKES_EFFECT, type SettingValue } from "./settingTypes.js";
 
 /** Every signed file whose settings AMC shows. */
-export const KEEPERS: readonly Keeper[] = [opsKeeper, firewallKeeper];
+export const KEEPERS: readonly Keeper[] = [opsKeeper, firewallKeeper, aisKeeper];
 const SETTINGS_CHANGED = "SETTINGS_CHANGED", SETTINGS_NOT_CHANGED = "SETTINGS_NOT_CHANGED";
 
 export interface KeptSettingView extends Omit<KeptSetting, "takesEffect"> {

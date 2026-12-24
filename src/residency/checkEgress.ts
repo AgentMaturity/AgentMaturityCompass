@@ -12,6 +12,7 @@ import type { DeploymentProfile } from "../catalog/compiler/types.js";
 import { isReviewedDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../llm/providers/onDevice.js";
 import { aiRoute, declaredAiMatches, ownerAi } from "./allowedAis.js";
 import { isDeviceDestination } from "./deviceDestination.js";
+import { addressRefusal, AIS_BROKEN, OTHER_ADDRESS, placeOf } from "../llm/workspaceAis.js";
 import { stubProviderTransport, isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { OFFLINE_REHEARSAL, EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
@@ -138,6 +139,12 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
   assertEgressNotKilled(input); // P2-26: every residency-gated egress meets the kill switch, before any route decision.
   const url = destinationUrl(input);
   if (!EGRESS_CHANNELS.includes(input.channel)) return block(input, "registry_unverifiable", "invalid_channel");
+  // An owner may give a company another address. A part of AMC that looked the address up by itself, or earlier, stops here.
+  if (input.channel === "provider") {
+    const other = addressRefusal(input.workspace, input.providerId ?? input.company, url);
+    if (other !== null) return block(input, other === "ai_has_another_address" ? "destination_unregistered" : "registry_unverifiable", other, [], undefined,
+      other === "ai_has_another_address" ? OTHER_ADDRESS : AIS_BROKEN);
+  }
   // The installed CLI chooses its own network path. Its local routing label
   // can never satisfy an organisation or workspace destination restriction.
   if (input.channel === "provider" && input.providerId === "codex" && (state.registry || loadManagedState().state !== "none"))
@@ -190,13 +197,19 @@ export function networkToolRefused(workspace: string, url: string): boolean {
   try { evaluate(input, context(input, false)); return false; } catch { return true; }
 }
 
+/** Without the exact address of the chat: the one that counts here. `evaluate` refuses all of them while the file does not check out. */
+function usualUrl(workspace: string, providerId: string): string {
+  const fallback = aiRoute(providerId)?.origin ?? "https://unbound.invalid";
+  try { return aiRoute(providerId) === null ? fallback : placeOf(workspace, providerId)?.baseUrl ?? fallback; } catch { return fallback; }
+}
+
 /** One verified context per answer. An actual send always opens its own current context. */
 export function refusedProviders(workspace: string, routes: readonly { providerId: string; chatUrl?: string }[]): Set<string> {
   const refused = new Set<string>();
   let state: Context | undefined;
   for (const { providerId, chatUrl } of routes) {
     const url = providerId === "stub" ? STUB_DISPATCH_URL : providerId === "ondevice" ? ON_DEVICE_ORIGIN + ON_DEVICE_PATH
-      : chatUrl ?? aiRoute(providerId)?.origin ?? "https://unbound.invalid";
+      : chatUrl ?? usualUrl(workspace, providerId);
     const input = { workspace: resolve(workspace), channel: "provider" as const, url, providerId, [heldComparison]: true };
     try {
       state ??= context(input, false);
@@ -212,7 +225,7 @@ export function refusedProviders(workspace: string, routes: readonly { providerI
 
 /** Shared preflight for transports; only unregulated workspaces with no registry permit an unscoped cwd fallback. */
 export function checkScopedEgress(workspace: string | undefined, channel: EgressChannel, url: string,
-  details: Pick<CheckEgressInput, "dataClasses" | "purpose" | "agentId" | "providerId"> = {}): Accepted {
+  details: Pick<CheckEgressInput, "dataClasses" | "purpose" | "agentId" | "providerId" | "company"> = {}): Accepted {
   if (workspace !== undefined && (typeof workspace !== "string" || !workspace.trim())) return block({ workspace, channel, url }, "registry_unverifiable", "workspace_scope_required");
   const scoped = workspace ?? getWorkspaceScope();
   const input: CheckEgressInput = { ...details, workspace: resolve(scoped ?? process.cwd()), channel, url };
