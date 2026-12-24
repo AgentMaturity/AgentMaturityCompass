@@ -67,6 +67,7 @@ import { handleExampleRoute } from '../studio/exampleRuns.js';
 import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
 import { handleBringRoute } from './bringRouter.js';
+import { handleHelperKindsRoute } from './helperKindsRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
 export type ApiAuthPolicy = 'public' | 'protected';
@@ -180,6 +181,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleSkillsRoute
+  },
+  {
+    id: 'helper-kinds',
+    description: "The kinds of helper of this folder: which there are, a new or changed one, off and on again (docs/HELPERS.md)",
+    prefixes: ['/api/v1/helper-kinds'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleHelperKindsRoute
   },
   {
     id: 'bring',
