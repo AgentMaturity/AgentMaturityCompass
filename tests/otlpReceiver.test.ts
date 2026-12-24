@@ -425,6 +425,22 @@ describe("strict, opt-in project trace projections", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  test("keeps an archived span whose content is still there", async () => {
+    const {projectionLeaseRoute,listProjectedSpans,resolveProjectedSpan} = await import("../src/watch/traceProjection.js");
+    const {runRetention} = await import("../src/ops/retention/retentionEngine.js");
+    const {loadOpsPolicy} = await import("../src/ops/policy.js");
+    const scope = {agentId,projectId:"archive-check"};
+    const old = Date.now() - (loadOpsPolicy(workspace).opsPolicy.retention.archivePayloadsAfterDays + 2) * 86_400_000;
+    const clock = vi.spyOn(Date,"now").mockReturnValue(old);
+    try { expect((await send(lease("hook:observe", "/hooks/otlp," + projectionLeaseRoute(scope.projectId)), [span(parent)])).status).toBe(200); }
+    finally { clock.mockRestore(); }
+    const before = listProjectedSpans(workspace,scope).spans;
+    expect(before).toHaveLength(1);
+    expect(runRetention({workspace,dryRun:false})).toMatchObject({prunedEventCount:0});
+    expect(listProjectedSpans(workspace,scope).spans).toEqual(before);
+    expect(resolveProjectedSpan(workspace,{...scope,leaseId:before[0]!.leaseId,eventId:before[0]!.eventId})).toMatchObject({eventId:before[0]!.eventId});
+  });
+
   test("withdraws retained trace content from projection and saved view after the workspace retention workflow", async () => {
     const {projectionLeaseRoute,listProjectedSpans,resolveProjectedSpan} = await import("../src/watch/traceProjection.js");
     const {runRetention} = await import("../src/ops/retention/retentionEngine.js");

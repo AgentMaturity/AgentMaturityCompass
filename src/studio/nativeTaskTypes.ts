@@ -164,6 +164,8 @@ export interface NativeTaskView {
   readonly taskId: string; readonly sessionId: string | null; readonly agentId: string;
   /** The name that its person gave, or the first words of the first message (src/studio/nativeTaskNames.ts). */
   readonly title: string;
+  /** Only there when the person gave the name. */
+  readonly named?: true;
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace" | "web";
   readonly toolsDigest: string | null;
@@ -251,6 +253,9 @@ export interface NativeTaskService {
   verify(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   /** fork (P2-13): the child task's own request ID, and the parent's current revision. */
   fork(actor: NativeTaskActor, taskId: string, input: NativeTaskFork): Promise<NativeTaskView>;
+  /** A chat of the terminal goes on in a new chat. `chat` finds it in the person's own list, `admit` checks who may use this AI. */
+  fromTerminal(actor: NativeTaskActor, sessionId: string, clientRequestId: string, checks: { readonly chat: () => Pick<import("../session/chatRows.js").ChatRow, "ai" | "state">;
+    readonly admit: (ai: Pick<NativeTaskView, "provider" | "tools">) => void }): Promise<NativeTaskView>;
   archive(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   close(): Promise<void>;
 }

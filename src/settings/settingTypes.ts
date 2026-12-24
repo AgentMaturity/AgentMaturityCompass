@@ -50,6 +50,8 @@ export interface Setting {
   readonly page?: true;
   /** One chat can have its own value. */
   readonly chat?: true;
+  /** A person takes it anew for each chat. It is never a usual choice, so no list of settings has it. */
+  readonly once?: true;
   readonly takesEffect: keyof typeof TAKES_EFFECT;
   readonly control: SettingControl;
 }

@@ -92,6 +92,7 @@ async function runLocalSmoke(params: SmokeParams): Promise<SmokeReport> {
         } catch (error) {
           throw new Error(error instanceof Error && error.stack ? error.stack : String(error));
         }
+        if (boot === null) throw new Error("the new workspace was not set up");
         artifacts.bootstrapReport = boot.reportPath;
         artifacts.workspace = workspace;
         process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = sha256Hex(readFileSync(keyPaths(workspace).monitorPublic));

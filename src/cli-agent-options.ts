@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import type { LlmRouteConfig, ProviderDescription } from "./llm/adapter/adapterRegistry.js";
 import type { LlmAdapter } from "./llm/adapter/adapterTypes.js";
 import { snapshotCapabilities } from "./llm/adapter/providerCapabilities.js";
+import { keyOfAnotherCompany } from "./llm/aiCompanies.js";
 import { defaultCredentialRefFor, nativeRouteDefaults } from "./llm/nativeRouteDefaults.js";
 import { listModelMetadata, type ModelMetadataSnapshot } from "./llm/modelCatalog.js";
 import { anthropicAdapter } from "./llm/providers/anthropicAdapter.js";
@@ -21,18 +22,14 @@ import { ollamaAdapter } from "./llm/providers/ollamaAdapter.js";
 import { createOllamaRoute } from "./llm/providers/ollamaRoute.js";
 import { ollamaParams } from "./llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "./llm/providers/openaiCompatibleRoutes.js";
-import { LONGEST_PATIENCE_MINUTES, waitsFor } from "./llm/patience.js";
-import type { LlmStreamTimeouts } from "./llm/adapter/streamTimeouts.js";
-import { STUDIO_LOCAL_PROVIDERS } from "./llm/studioProviders.js";
 import { reasoningParamsFor } from "./llm/reasoningParams.js";
 import { assertNamedLevel } from "./llm/providers/compatibleLevels.js";
 import { assertOpenaiRequest, isOpenai } from "./llm/providers/openaiLevels.js";
 import { fastByFlag } from "./llm/fastRules.js";
 import { withFineFlags, type FineFlags } from "./llm/fineValues.js";
 import { withFineOptions } from "./cli/fineFlags.js";
+import { routeExtras } from "./cli/routeExtras.js";
 import { withinHighest } from "./llm/highestEffort.js";
-import { isCacheRetention } from "./llm/request/cacheRetentionEncoders.js";
-import { DEFAULT_INITIAL_DELAY_MS, DEFAULT_MAX_DELAY_MS, MAX_RETRY_DELAY_MS, type RetryPolicyConfig } from "./llm/retryPolicy.js";
 import { credentialRef } from "./credentials/credentialRef.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderAdapter, stubProviderRoute } from "./agent/stubProvider.js";
 import type { CompactionConfig, LoopNotification } from "./agent/loopTypes.js";
@@ -41,6 +38,7 @@ import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "./agent/
 import { isActionClass } from "./governor/actionCatalog.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import type { ActionClass } from "./types.js";
+import { liveWords, startLiveSteps } from "./cli-agent-live-steps.js";
 import { LIVE_FRAME, LIVE_FRAME_ENV, type LiveTextPreviewEvent } from "./llm/adapter/liveTextPreview.js";
 import { LIVE_TEXT_MISMATCH_WORDS } from "./session/liveTextCommitRule.js";
 import type { ComposedTurnHandle } from "./kernel/agentLoopRunner.js";
@@ -64,8 +62,9 @@ export interface AgentLoopCliIo {
   readonly fail: () => void;
   /** Reports a non-failure exit code from the run table (3–6, src/cli/agentLoopOutputOptions.ts). Absent: the code is not observable. */
   readonly exit?: (code: number) => void;
-  /** The prompt on stdin (SH-UI-01): null when stdin is a terminal and `-` was not given. Absent: this invocation has no stdin. */
-  readonly readStdin?: (options: { readonly explicit: boolean }) => Promise<string | null>;
+  /** The prompt on stdin (SH-UI-01): null when stdin is a terminal and `-` was not given. Absent: this invocation has no stdin.
+   * `besideQuestion`: a question was typed as well, so an input that says nothing is not waited for. */
+  readonly readStdin?: (options: { readonly explicit: boolean; readonly besideQuestion?: boolean }) => Promise<string | null>;
 }
 
 export const defaultAgentLoopIo: AgentLoopCliIo = {
@@ -153,6 +152,7 @@ export interface RunOptions extends FineFlags {
   steer?: string;
   session?: string;
   forkFrom?: string;
+  forkWords?: boolean;
   keepOpen?: boolean;
   /** P2-12: claim a lapsed remote or unresponsive writer of `--session`; the reason is recorded in the claim row. */
   takeoverExpiredWriter?: string;
@@ -490,43 +490,6 @@ export function withReasoningAndRouteOptions(command: Command, thinkingHelp: str
     .option("--fast", "the faster way of this AI, for two times its usual price or more (Claude Opus 5.5, Fable 5.2 and Mythos 5.2, and most GPT models)");
 }
 
-/** A flag's integer, or a refusal naming the flag; the bounds are the ones resolveRetryPolicy enforces, checked here so the operator reads the flag's name, not a config path. */
-function flagInteger(flag: string, raw: string | undefined, min: number, max: number, bound: string): number | undefined {
-  if (raw === undefined) return undefined;
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`${flag} must be an integer ${bound}.`);
-  return value;
-}
-
-function retryFromFlags(options: RouteOptions): RetryPolicyConfig | undefined {
-  if (options.maxRetries === undefined && options.retryMaxDelay === undefined && options.retryMaxProviderDelay === undefined) return undefined;
-  const maxRetries = flagInteger("--max-retries", options.maxRetries, 0, Number.MAX_SAFE_INTEGER, "of 0 or more");
-  const maxDelayMs = flagInteger("--retry-max-delay", options.retryMaxDelay, DEFAULT_INITIAL_DELAY_MS, MAX_RETRY_DELAY_MS,
-    `of milliseconds from ${DEFAULT_INITIAL_DELAY_MS} (the initial delay) through ${MAX_RETRY_DELAY_MS}`);
-  // Never below the local ceiling, which is the default when --retry-max-delay is absent.
-  const localCeiling = maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
-  const maxProviderDelayMs = flagInteger("--retry-max-provider-delay", options.retryMaxProviderDelay, localCeiling, MAX_RETRY_DELAY_MS,
-    `of milliseconds from the local ceiling (${localCeiling}, --retry-max-delay) through ${MAX_RETRY_DELAY_MS}`);
-  const backoff = { ...(maxDelayMs === undefined ? {} : { maxDelayMs }), ...(maxProviderDelayMs === undefined ? {} : { maxProviderDelayMs }) };
-  return { mode: "normal", ...(maxRetries === undefined ? {} : { maxRetries }), ...(Object.keys(backoff).length === 0 ? {} : { backoff }) };
-}
-
-/** Providers whose adapter has a reviewed retention wire (the registry enforces the same set by adapter id). */
-const RETENTION_PROVIDERS: readonly string[] = ["anthropic", "openai", "openai-responses"];
-
-function routeExtras(providerId: string, options: RouteOptions): Pick<LlmRouteConfig, "retry" | "cacheRetention"> & Partial<LlmStreamTimeouts> {
-  const retry = retryFromFlags(options);
-  const waits = options.patience === undefined ? {} : waitsFor({
-    minutes: options.patience === "auto" ? null : flagInteger("--patience", options.patience, 1, LONGEST_PATIENCE_MINUTES, `of minutes from 1 through ${LONGEST_PATIENCE_MINUTES}`) ?? null,
-    effort: options.effort ?? options.reasoningEffort,
-    local: STUDIO_LOCAL_PROVIDERS.some(id => id === providerId) || (options.baseUrl !== undefined && credentialOptionalOrigin(options.baseUrl)) });
-  if (options.cacheRetention !== undefined && !isCacheRetention(options.cacheRetention)) throw new Error("--cache-retention must be short or long.");
-  if (options.cacheRetention !== undefined && !RETENTION_PROVIDERS.includes(providerId)) {
-    throw new Error(`--cache-retention is not admitted for provider ${providerId}: only ${RETENTION_PROVIDERS.join(", ")} have a reviewed retention wire.`);
-  }
-  return { ...waits, ...(retry === undefined ? {} : { retry }), ...(options.cacheRetention === undefined ? {} : { cacheRetention: options.cacheRetention }) };
-}
-
 /** Pure operator selection shared with ACP. It never resolves a credential,
  * probes a server, pulls a model or falls back to a different protocol.
  */
@@ -559,6 +522,8 @@ export function nativeRouteFor(
     if (compat !== null && credentialOptionalOrigin(baseUrl)) return { providerId, adapter, baseUrl, credentialRef: null, models: [model], ...extras };
     throw new Error(`--credential is required for provider ${providerId}`);
   }
+  const foreign = keyOfAnotherCompany(providerId, options.baseUrl, credential);
+  if (foreign !== null) throw new Error(foreign);
   return { providerId, adapter, baseUrl,
     credentialRef: credentialRef(credential),
     models: [model], ...extras };
@@ -759,6 +724,7 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
   return event => {
     if (event.kind === "text") {
       if (previewRequest !== event.headerEventId) {
+        liveWords(true);
         process.stderr.write(`\n${frame}Live reply · session ${event.sessionId} · provisional until recorded settlement\n`);
         previewRequest = event.headerEventId;
       }
@@ -768,6 +734,7 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
         : `\n${frame}[Live preview ended; read the recorded result for the outcome.]\n`);
       if (event.mismatch) process.stderr.write(`${LIVE_TEXT_MISMATCH_WORDS} See: amc session show ${event.sessionId}\n`);
       previewRequest = null;
+      liveWords(false);
     }
   };
 }
@@ -775,19 +742,24 @@ export function liveTextPreviewPrinter(): (event: LiveTextPreviewEvent) => void 
 /**
  * Ctrl-C is the operator's stop button and SIGTERM a parent stop: each produces the same signed cancellation
  * `--cancel-after` does, not a killed process whose turn a later recovery has to close as `interrupted`.
- * @returns the disposer that removes both listeners.
+ * A chat in the terminal also sees the steps of the answer from here on.
+ * @returns the disposer that removes both listeners and shows the last steps.
  */
 export function armTurnSignals(handle: ComposedTurnHandle, io: AgentLoopCliIo): () => void {
+  // The chat says this itself. Here it would stand in the middle of the answer that it shows.
+  const chat = process.env[LIVE_FRAME_ENV] === "1";
+  const say = chat ? () => {} : (line: string) => { io.error(chalk.yellow(line)); };
+  const stopSteps = chat ? startLiveSteps(handle) : () => {};
   const onSigint = (): void => {
-    io.error(chalk.yellow("\ncancelling the turn (cause: user)…"));
+    say("\ncancelling the turn (cause: user)…");
     handle.cancel({ kind: "user" });
   };
   const onSigterm = (): void => {
-    io.error(chalk.yellow("\ncancelling the turn (signal: SIGTERM)…"));
+    say("\ncancelling the turn (signal: SIGTERM)…");
     handle.cancel({ kind: "parent" }, { by: "signal:SIGTERM" });
     void handle.shutdown();
   };
   process.on("SIGINT", onSigint);
   process.on("SIGTERM", onSigterm);
-  return () => { process.removeListener("SIGINT", onSigint); process.removeListener("SIGTERM", onSigterm); };
+  return () => { process.removeListener("SIGINT", onSigint); process.removeListener("SIGTERM", onSigterm); stopSteps(); };
 }

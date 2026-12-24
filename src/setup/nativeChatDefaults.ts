@@ -1,13 +1,26 @@
-import { fineFlags } from "../cli/fineFlags.js";
-import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
-import { fineValues } from "../settings/chat/fine.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
+import { forOneStart } from "../cli/ask/forOneStart.js";
+import { withoutUnfit } from "../cli/fineFlags.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
-import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
-import { settingsOf } from "../settings/settingsStore.js";
+import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
+import { fastTimes } from "../llm/providers/fastWays.js";
+import { FINE_IDS } from "../settings/chat/fine.js";
+import { chatChoices, type ChatAi, type Choices } from "../settings/chatSettings.js";
+import type { SettingId } from "../settings/register.js";
+import { settingsFrom, settingsOf, type Settings } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
+
+/** How an AI answers in a chat, beside its level of thinking. */
+export interface AnswerFlags extends FineFlags {
+  readonly cacheRetention?: string;
+  readonly maxRetries?: string;
+  readonly retryMaxDelay?: string;
+  readonly retryMaxProviderDelay?: string;
+  readonly patience?: string;
+  readonly fast?: boolean;
+}
 
 /**
  * Chat defaults: the workspace tools when this workspace is ready for them (signed allowlist, firewall, a verifying
@@ -31,50 +44,53 @@ export function chatRoom(workspace: string, agentId: string | null, ai: Pick<Cha
   return options.maxTokens ?? String(chatMaxTokens(ai.provider, ai.model, { effort: options.effort ?? options.reasoningEffort, workspace, agentId: agentId ?? "default" }));
 }
 
-/** How long this AI keeps the beginning of a new chat ready, as the person usually wants it. undefined takes back what the AI before had. */
-function usualCache(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "cacheRetention">, ai: ChatAi): string | undefined {
-  if (typed.cacheRetention !== undefined || typed.session !== undefined || typed.forkFrom !== undefined) return typed.cacheRetention;
-  const mine = settingsOf(terminalPerson(workspace), { workspace });
-  return chatChoices({ ...ai, workspace }, mine).find(choice => choice.id === "chat.cache")!.value === "longer" ? "long" : undefined;
-}
-
-/** The fine values that the person usually wants and that this AI uses. A typed flag wins. */
-function usualFine(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | keyof FineFlags>, ai: ChatAi): FineFlags {
-  if (typed.session !== undefined || typed.forkFrom !== undefined) return fineFlags(typed);
-  const effort = typed.effort ?? (typed.thinking === "disabled" ? "off" : typed.thinking);
-  const choices = chatChoices({ ...ai, workspace, ...(effort === undefined ? {} : { effort }) }, settingsOf(terminalPerson(workspace), { workspace }));
-  const mine = fineValues(id => choices.find(choice => choice.id === id)?.value ?? null);
-  return Object.fromEntries(FINE_NAMES.map(name => [name, typed[name] ?? mine[name]?.toString()]));
+/** What the person keeps, with the settings typed for this start (`--set`) over it. A level typed there also comes before the kept level of this one AI. */
+function keptWith(workspace: string, asked: Choices): Pick<Settings, "get" | "source"> {
+  const kept = settingsOf(terminalPerson(workspace), { workspace }), given = settingsFrom(asked);
+  const from = (id: SettingId) => id in asked || (id === "ai.effort" && "chat.effort" in asked) ? given : kept;
+  return { get: id => from(id).get(id), source: id => from(id).source(id) };
 }
 
 /**
- * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
- * about thinking leaves all of it to the person. A chat that goes on keeps what it started with, so there only the needs
- * of the AI count.
+ * How the AI thinks and answers in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A
+ * typed flag wins, and a flag about thinking leaves all of it to the person. A chat that goes on keeps what it started with,
+ * so there only the needs of the AI count. A setting typed for this start (`--set`) comes before the kept ones, and before
+ * the chat of a copy.
  */
-export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "cacheRetention" | keyof FineFlags>, ai: ChatAi):
-  { readonly flags: Pick<NativeChatOptions, "effort" | "cacheRetention" | keyof FineFlags>; readonly note?: string } {
-  const rest = { cacheRetention: usualCache(workspace, typed, ai), ...usualFine(workspace, typed, ai) };
+export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget"> & AnswerFlags, chosen: ChatAi):
+  { readonly flags: Pick<NativeChatOptions, "effort"> & AnswerFlags; readonly note?: string } {
+  const asked = typed.session === undefined ? forOneStart(typed.set) : {}, level = asked["chat.effort"], mine = keptWith(workspace, asked);
+  const thinks = typed.effort ?? (typed.thinking === "disabled" ? "off" : typed.thinking);
+  const choices = chatChoices({ ...chosen, workspace, ...(thinks === undefined ? {} : { effort: thinks }) }, mine, {}, level !== undefined);
+  const counts = (id: SettingId): boolean => typed.session === undefined && (typed.forkFrom === undefined || id in asked);
+  /** The value that somebody chose and that this AI takes. */
+  const value = (id: SettingId): string | undefined => {
+    const one = choices.find(choice => choice.id === id)!;
+    return counts(id) && one.from !== "default" && one.value !== null && one.value !== "auto" ? String(one.value) : undefined;
+  };
+  // A typed limit for AMC's own pauses can be higher than the kept one, so it leaves both to the flags.
+  const pause = typed.retryMaxDelay === undefined ? value("chat.longest-pause") : undefined;
+  const rest: AnswerFlags = {
+    cacheRetention: typed.cacheRetention ?? (value("chat.cache") === "longer" ? "long" : undefined),
+    patience: typed.patience ?? value("chat.patience"),
+    maxRetries: typed.maxRetries ?? value("chat.retries"),
+    retryMaxProviderDelay: typed.retryMaxProviderDelay ?? (pause === undefined ? undefined : String(Number(pause) * 1000)),
+    ...Object.fromEntries(Object.entries(FINE_IDS).map(([id, name]) => [name, typed[name] ?? value(id as keyof typeof FINE_IDS)]))
+  };
   if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: rest };
-  const mine = settingsOf(terminalPerson(workspace), { workspace });
-  const { value, from, note } = chatChoices({ ...ai, workspace }, mine).find(choice => choice.id === "chat.effort")!;
-  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: rest };
+  const { value: effort, from, note } = choices.find(choice => choice.id === "chat.effort")!;
+  if (from !== "ai" && !counts("chat.effort")) return { flags: rest };
   // The note matters where the AI decides, or where the person's own choice does not count.
-  return { flags: { ...rest, ...(value === "auto" ? {} : { effort: String(value) }) }, ...(note !== undefined && (from === "ai" || (from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default"))) ? { note } : {}) };
+  const stepsAside = from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default");
+  return { flags: { ...rest, ...(effort === "auto" ? {} : { effort: String(effort) }) },
+    ...(note !== undefined && (from === "ai" || stepsAside) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
 }
 
-/** The usual choices of the person beside the level. A typed flag wins, and a chat that goes on keeps what it started with. */
-export function usualAnswers(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "patience" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay">):
-  Pick<NativeChatOptions, "patience" | "maxRetries" | "retryMaxProviderDelay"> {
-  if (typed.session !== undefined || typed.forkFrom !== undefined) return {};
-  const mine = settingsOf(terminalPerson(workspace), { workspace }), patience = mine.get("chat.patience");
-  const chosen = (id: "chat.retries" | "chat.longest-pause"): boolean => mine.source(id) !== "default";
-  return {
-    ...(typed.patience !== undefined || patience === "auto" ? {} : { patience }),
-    ...(typed.maxRetries !== undefined || !chosen("chat.retries") ? {} : { maxRetries: String(mine.get("chat.retries")) }),
-    // A typed limit for AMC's own pauses can be higher than the kept one, so it leaves both to the flags.
-    ...(typed.retryMaxDelay !== undefined || typed.retryMaxProviderDelay !== undefined || !chosen("chat.longest-pause") ? {} : { retryMaxProviderDelay: String(mine.get("chat.longest-pause") * 1000) })
-  };
+/** The typed choices that this other AI can take, for `/model` in a chat, and a sentence for each one that goes. */
+export function leaveUnfit<T extends AnswerFlags>(options: T, provider: string, model: string): { readonly options: T; readonly notes: readonly string[] } {
+  const { flags, lost } = withoutUnfit(provider, model, options), slower = options.fast === true && fastTimes(provider, model) === null;
+  return { options: { ...options, ...flags, ...(slower ? { fast: undefined } : {}) },
+    notes: [...(slower ? ["This AI has no faster way that AMC can use, so it answers at its usual speed and price."] : []), ...(lost === "" ? [] : [`This AI takes no ${lost}, so AMC leaves that out.`])] };
 }
 
 /**

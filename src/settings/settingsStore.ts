@@ -58,8 +58,8 @@ function fixedValues(): Readonly<Record<string, SettingValue>> {
 /** Default, then these values, then the organisation's. A value that does not fit its setting counts as not there. */
 export function settingsFrom(values: Readonly<Record<string, SettingValue>>, fixed: Readonly<Record<string, SettingValue>> = fixedValues()): Pick<Settings, "get" | "source"> {
   const find = (id: SettingId): readonly [SettingSource, SettingValue | null] => {
-    const { control } = SETTINGS[id];
-    if (fits(control, fixed[id])) return ["organisation", fixed[id]];
+    const { control, once }: Setting = SETTINGS[id];
+    if (!once && fits(control, fixed[id])) return ["organisation", fixed[id]];
     return fits(control, values[id]) ? ["you", values[id]] : ["default", control.default];
   };
   return { get: <K extends SettingId>(id: K) => find(id)[1] as ValueOf<K>, source: id => find(id)[0] };
@@ -69,7 +69,7 @@ export function settingsFrom(values: Readonly<Record<string, SettingValue>>, fix
 export function settingsOf(person: string | null, options: PersonalFileOptions = {}): Settings {
   const kept = person === null ? NOTHING_CHANGED : file.read(person, options);
   return {
-    ...settingsFrom(kept === "damaged" ? {} : kept.values),
+    ...settingsFrom(kept === "damaged" ? {} : Object.fromEntries(Object.entries(kept.values).filter(([id]) => !isSettingId(id) || !settingAt(id).once))),
     kept: kept !== NOTHING_CHANGED,
     problem: kept !== "damaged" ? null
       : person !== null && file.trouble(person, options) === "newer" ? "A newer AMC wrote the file with your settings. Use the newer AMC, or put everything back." : REFUSED.DAMAGED[1]
@@ -78,7 +78,7 @@ export function settingsOf(person: string | null, options: PersonalFileOptions =
 
 /** The setting behind a name a person typed or a page sent. */
 export function knownSetting(id: string): SettingId {
-  if (!isSettingId(id)) throw new SettingsError("SETTING_UNKNOWN", 404, `AMC has no setting ${id}.`);
+  if (!isSettingId(id) || settingAt(id).once) throw new SettingsError("SETTING_UNKNOWN", 404, `AMC has no setting ${id}.`);
   return id;
 }
 

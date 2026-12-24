@@ -28,7 +28,7 @@ import type { ToolExecution } from "../src/tools/toolTypes.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
 import { createWorkOrder } from "../src/workorders/workorderEngine.js";
-import { initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { defaultActionPolicy, initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { permitAgentActions } from "./helpers/actionPolicyFixtures.js";
 
 const agentId = "working-folder-agent";
@@ -423,7 +423,7 @@ describe("the ToolHub request validator on arguments that a check reads", () => 
     const { intentId, effectiveMode } = service.createIntent({ initiator: "fixture-operator", agentId, toolName: "git.commit",
       args: { message: "review" }, requestedMode: "EXECUTE", workOrderId });
     expect(effectiveMode).toBe("EXECUTE");
-    initActionPolicy(workspace);
+    initActionPolicy(workspace, defaultActionPolicy());
     const refused = await service.executeIntent({ intentId, execTicket });
     expect(refused.allowed).toBe(false);
     initActionPolicy(workspace, original);

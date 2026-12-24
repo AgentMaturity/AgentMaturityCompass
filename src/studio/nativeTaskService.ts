@@ -4,18 +4,17 @@ import type { Entry } from "./nativeTaskEntry.js";
 import { nativeTaskLeases } from "./nativeTaskLeases.js";
 import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupervisor.js";
 import { assertChosenAi, taskConnections, operatorRef } from "./nativeTaskConnections.js";
-import { nativeTaskFork } from "./nativeTaskFork.js";
+import { nativeTaskFork, type CopyMode } from "./nativeTaskFork.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
 import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError,
   stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
-import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput,
+import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, inputBytes, dispatchNativeTaskInput,
   nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES } from "./nativeTaskInput.js";
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError } from "../sdk/nativeAgentClient.js";
-import type { ForkWords } from "../session/forkWords.js";
 import { bindStudioSteeringLaunch, bindStudioTurn } from "../sdk/nativeSdkLaunch.js";
 import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { whyNotFast } from "../llm/fastRules.js";
@@ -30,6 +29,7 @@ import { verificationNotice } from "./nativeTaskVerdict.js";
 import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
+import { assertPrivateInput, checkedPrivate } from "./nativeTaskPrivate.js";
 import { settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
@@ -151,6 +151,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   function offeredTools(snapshot: ReturnType<typeof loadVerifiedToolsConfigSnapshot>, shell = nativeShellReadiness(workspace, shellOptIn)) {
     return eligibleStudioTools(selectSupportedNativeTools(snapshot), shell.decision);
   }
+  function toolsNow(): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> {
+    const snapshot = loadVerifiedToolsConfigSnapshot(workspace), names = snapshot.signatureValid ? offeredTools(snapshot).map(tool => tool.name).sort() : [];
+    if (!names.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
+    return { toolsDigest: snapshot.digestSha256, toolNames: names };
+  }
   function assertToolPin(d: NativeTaskDescriptor): void {
     const needed = assertNativeTaskValidationPin(validationConfig, d.validation);
     if (d.tools === "workspace") {
@@ -223,7 +228,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(running && p?.waiting ? { waiting: p.waiting } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(running && p?.waiting ? { waiting: p.waiting } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -285,7 +290,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret))) throw await keyRefusal();
     return config;
   }
-  async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | { readonly forkFrom: string; readonly words?: ForkWords; readonly replaces?: Entry }, input?: PreparedNativeTaskInput, trial?: TrialLaunch): Promise<void> {
+  async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | CopyMode, input?: PreparedNativeTaskInput, trial?: TrialLaunch): Promise<void> {
     const resume = mode === "resume", d = entry.descriptor;
     assertToolPin(d);
     const config = await assertOffered(actor, d, trial, !!trial && isPersonOnlyProvider(d.provider) && mode === "new");
@@ -334,7 +339,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     checkStart(entry);
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     // Once the writer is opening, wait for its handle. Closing its pipe here could seal a resumable chat.
-    try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom) : await entry.client.newSession(); }
+    try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom, mode.whole) : await entry.client.newSession(); }
     catch (error) { throw nativeUpdateStartupRefusal(error); }
     checkStart(entry);
     // Only the successful writer may replace the lease. Sign the outstanding IDs with its new
@@ -522,7 +527,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
         const slow = input.fast ? whyNotFast(input.provider, input.model ?? "", workspace, actor.agentId) : null;
         if (slow !== null) throw new NativeTaskServiceError("FAST_UNAVAILABLE", 409, slow);
-        const chosen = actor.pageChat ? settingsForChat(actor.principalId, { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true, workspace, agentId: actor.agentId }, input.settings) : {};
+        const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true, workspace, agentId: actor.agentId };
+        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, ai, input.settings)) : {};
+        assertPrivateInput(workspace, chosen, inputBytes(preparedInput));
         const now = Date.now();
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
@@ -628,6 +635,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertToolPin(entry.descriptor);
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
+        assertPrivateInput(workspace, entry.descriptor, inputBytes(preparedInput));
         const signal = await wake(actor, entry);
         checkStart(entry, signal);
       }
@@ -690,7 +698,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
      * parent's pinned tools digest, checks and limits (equal grants, re-checked at start), with its own runtime lease and
      * limits, and starts with nothing or with the words so far (nativeTaskFork.ts). A parent that does not verify is refused.
      */
-    fork: nativeTaskFork({ workspace, descriptors, control, assertOwner, assertUniqueSubmission, assertOffered, assertToolPin, capacity, remember, prepare, stop, endFor, carryName: names.carry, view }),
+    ...nativeTaskFork({ workspace, maxSteps: LIMITS.maxSteps, descriptors, control, assertOwner, assertUniqueSubmission, assertOffered, assertToolPin, toolsNow, capacity, remember, prepare, stop, endFor, carryName: names.carry, view }),
     archive(actor, taskId, expectedRevision) {
       owned(actor, taskId);
       return descriptors.lock(() => {

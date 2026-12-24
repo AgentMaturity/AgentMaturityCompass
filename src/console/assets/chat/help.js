@@ -2,18 +2,18 @@
 // to another AI, in a new chat, or changed by the person.
 import { deliver } from "./send.js";
 import { nextAi } from "./server.js";
-import { again, ask, newNumber, question } from "./ask.js";
+import { again, ask, newNumber, question, refuse } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
-import { take } from "./menus.js";
+import { plainChat, take } from "./menus.js";
 import { withWork } from "./setup.js";
+import { moveList } from "./waiting.js";
 
 /** The question begins a new chat, with the same AI. */
 async function inNewChat(api, folder, tune = {}) {
-  const { text, files } = question(api), { ai } = api.state;
-  await openChat(api, "new");
-  api.draw({ ai, folder, tune });
-  return ask(api, text, files);
+  const { text, files, lost } = question(api), { ai } = api.state;
+  if (!await plainChat(api, { ai, folder, work: Boolean(folder), tune }, lost ? text : "")) return undefined;
+  return lost ? refuse(api, "Add the file again, then send your words. AMC does not keep files for a second try.") : ask(api, text, files);
 }
 
 /** The same question without the wish for a summary, which OpenAI refused. A chat that keeps its settings cannot go on so. */
@@ -64,6 +64,7 @@ async function askNext(_, button, api) {
   api.set({ changing: true, fail: { ...fail, attempt } });
   try {
     const child = await deliver(attempt, chat.task);
+    moveList(chat.task.taskId, child.taskId);
     if (api.state.open !== chat.task.taskId || api.state.signedOut) return;
     api.set({ changing: false, chats: put(api.state.chats, child, chat.task.taskId) });
     await openChat(api, child.taskId, "replaceState");

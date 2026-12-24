@@ -1,4 +1,5 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import YAML from "yaml";
 import { describePolicySigner, assertPolicySignerCurrent } from "../crypto/signing/signer.js";
 import { capturePurposePublication } from "../keys/purposePublication.js";
 import { assertKeysetComplete, boundProviderKey } from "../keys/keyset.js";
@@ -12,14 +13,14 @@ import { sha256Hex } from "../utils/hash.js";
 import { readUtf8 } from "../utils/fs.js";
 import { unlockVault, vaultStatus, getVaultSecret, getVaultSecretReadOnly, setVaultSecret } from "../vault/vault.js";
 import { recordDirectory } from "../utils/containedFs.js";
-import { valueContractTemplate, valueContractSchema, type ValueContract } from "./valueContracts.js";
+import { valueAgentTypeSchema, valueContractTemplate, valueContractSchema, type ValueContract } from "./valueContracts.js";
 import { valuePolicySchema, defaultValuePolicy, type ValuePolicy } from "./valuePolicySchema.js";
 import { valueWebhookPayloadSchema, valueEventSchema, type ValueEvent } from "./valueEventSchema.js";
 import { assertNoSuspiciousStrings } from "./valueRedaction.js";
 import {
   appendValueEvents, appendValueEventsAsync,
   initValuePolicy,
-  captureValueContract, valueEventsDir, captureValueSnapshot,
+  captureValueContract, valueContractPath, valueEventsDir, captureValueSnapshot,
   loadValuePolicy,
   loadValueSchedulerState,
   saveValueContract,
@@ -33,6 +34,7 @@ import { createValueReport, createValueReportRun, createValueSnapshot, ValueOutp
 import { appendTransparencyEntryAsync } from "../transparency/asyncWorkspaceAppend.js";
 import { captureOrgPairsAuthority, captureOrgPairs, assertOrgPairsCurrent, prepareOrgPairsAsync, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
 import { pathExists } from "../utils/fs.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { initValueFilesRunAsync, loadValuePolicyAsync, loadValuePolicyAttemptAsync, loadValuePolicyReadOnly, prepareValuePolicyAsync, prepareValueContractAsync, valueSchedulerPath } from "./valueStore.js";
 import { valueSchedulerStateSchema } from "./valuePolicySchema.js";
 
@@ -101,11 +103,28 @@ export function verifyValueWebhookToken(workspace: string, provided: string | nu
   return timingSafeEqual(left, right);
 }
 
+type StartingContract = Parameters<typeof valueContractTemplate>[0];
+function assertContractStart(workspace: string, start: StartingContract, own: readonly string[] = []): void {
+  const scope = scopeNormalized(start.scopeType, start.scopeId);
+  const named = scope.type === "WORKSPACE" ? "" : ` --scope ${scope.type.toLowerCase()} --id ${scope.id}`;
+  assertStartingFile(workspace, valueContractPath(workspace, scope), YAML.stringify(valueContractTemplate(start)), `amc value contract apply --file <file>${named}`, own);
+}
+/** `amc value init` starts the policy and the contract of the workspace together, so it asks about both before it writes. */
+function assertValueStart(workspace: string): void {
+  assertStartingFile(workspace, valuePolicyPath(workspace), YAML.stringify(defaultValuePolicy()), "amc value policy apply --file .amc/value/policy.yaml");
+  assertContractStart(workspace, { scopeType: "WORKSPACE", scopeId: "workspace", type: "other" });
+}
+/** A contract that `amc value contract init` made for another kind of agent or place holds no words of the owner yet. */
+function assertChosenContractStart({ workspace, ...start }: StartingContract & { workspace: string }): void {
+  assertContractStart(workspace, start, valueAgentTypeSchema.options.flatMap((type) => (["single", "host", "k8s", "compose"] as const)
+    .map((deployment) => YAML.stringify(valueContractTemplate({ ...start, type, deployment })))));
+}
 export function valueInitForApi(workspace: string): {
   policy: ReturnType<typeof initValuePolicy>;
   workspaceContract: ReturnType<typeof saveValueContract>;
   scheduler: ReturnType<typeof saveValueSchedulerState>;
 } {
+  assertValueStart(workspace);
   const policy = initValuePolicy(workspace);
   const workspaceContract = saveValueContract({
     workspace,
@@ -170,6 +189,7 @@ export function valueContractInitForApi(params: {
     type: params.type,
     deployment: params.deployment
   });
+  assertChosenContractStart(params);
   const saved = saveValueContract({
     workspace: params.workspace,
     contract,
@@ -242,6 +262,13 @@ export function valueContractApplyForApi(params: {
  * not that a third party vouches for them, and nothing verifies a signature here (P0-18 follow-up).
  */
 const IMPORTED_VALUE_TRUST = "SELF_REPORTED" as const;
+
+/** What is wrong with a webhook body, in words for its sender, or null. */
+export function valueWebhookProblem(payload: unknown): string | null {
+  const checked = valueWebhookPayloadSchema.safeParse(payload);
+  if (!checked.success) return `The body does not fit: ${checked.error.issues[0]?.path.join(".") || "it has to be an object"}. It needs v (1), sourceId, scope (type and id) and at least one event (kpiId and value).`;
+  try { assertNoSuspiciousStrings(checked.data, "The body"); return null; } catch (error) { return error instanceof Error ? error.message : String(error); }
+}
 
 function prepareValueWebhookInput(params: Parameters<typeof ingestValueWebhookForApi>[0]) {
   const parsed = valueWebhookPayloadSchema.parse(params.payload);
@@ -516,6 +543,7 @@ export function valuePolicyFileForApi(workspace: string): string {
 }
 
 export async function valueInitForApiAsync(workspace: string, options: OrgPairsOptions = {}) {
+  assertValueStart(workspace);
   const original = captureOrgPairsAuthority(workspace, options.beforePublish);
   const attempt = await initValueFilesRunAsync(workspace, valueContractTemplate({ scopeType: "WORKSPACE", scopeId: "workspace", type: "other" }), { ...options, beforePublish: original }), saved = attempt.result;
   try { attempt.assertCurrent(); recordDirectory(workspace, valueEventsDir(workspace), true); ensureValueWebhookSecret(workspace); return saved; }
@@ -535,6 +563,7 @@ export async function valuePolicyApplyForApiAsync(params: { workspace: string; p
 }
 export async function valueContractInitForApiAsync(params: Parameters<typeof valueContractInitForApi>[0], options: OrgPairsOptions = {}) {
   const own = { ...params }, contract = valueContractTemplate({ scopeType: own.scopeType, scopeId: own.scopeId, type: own.type, deployment: own.deployment });
+  assertChosenContractStart(own);
   return valueContractApplyForApiAsync({ workspace: own.workspace, contract, scopeType: own.scopeType, scopeId: own.scopeId }, options);
 }
 export async function valueContractApplyForApiAsync(params: Parameters<typeof valueContractApplyForApi>[0], options: OrgPairsOptions = {}) {

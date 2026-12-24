@@ -2,11 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import chalk from "chalk";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { stripVTControlCharacters } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings } from "../src/setup/nativeChatInput.js";
 import { chatUsageTotals, renderExitSummary, renderTurnFooter } from "../src/setup/nativeChatSummary.js";
 import { renderMarkdown, wrapLine } from "../src/utils/terminalMarkdown.js";
+import { colourCode } from "../src/utils/terminalCode.js";
 import { toolsetConfinementNotice } from "../src/agent/agentToolset.js";
 import { LIVE_FRAME, LiveTextPreview, type LiveTextPreviewEvent } from "../src/llm/adapter/liveTextPreview.js";
 
@@ -24,6 +26,49 @@ function display(columns: number | null = 80) {
 const HEADER = "\n\x1eLive reply · session s-1 · provisional until recorded settlement\n";
 const END = "\n\x1e[Live preview ended; read the recorded result for the outcome.]\n";
 
+describe("tables, links and code", () => {
+  const table = (rows: number) => ["| Day | Hours |", "|---|---:|", ...Array.from({ length: rows }, (_none, at) => `| Day ${at + 1} | ${at} |`)].join("\n");
+
+  it("sets a table in columns, also with signs that take two, a pipe in a cell and a cell too many", () => {
+    expect(renderMarkdown("| Name | n |\n|:-:|--:|\n| 日本 | 5 |\n| a \\| b | 10 | more |\n| | 7 |\n", 80)).toEqual([
+      "  Name  │  n │", "  ──────┼────┼─────", "  日本  │  5 │", "  a | b │ 10 │ more", "        │  7 │", ""]);
+  });
+
+  it("writes one line for each cell when the window is too narrow, or when a screen reader reads it", () => {
+    const text = "| Day | What you did |\n|---|---|\n| Monday | Wrote the long letter to the office |\n| Tuesday | Nothing |";
+    const cells = ["Day: Monday", "What you did: Wrote the long letter to", "  the office", "", "Day: Tuesday", "What you did: Nothing"];
+    expect(renderMarkdown(text, 40)).toEqual(cells);
+    vi.stubEnv("SCREEN_READER", "1");
+    try { expect(renderMarkdown(text, 120).slice(0, 2)).toEqual(["Day: Monday", "What you did: Wrote the long letter to the office"]); } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("leaves a table of more than 200 rows as it came, and goes on behind it", () => {
+    expect(renderMarkdown(table(200), 80)).toHaveLength(202);
+    expect(renderMarkdown(table(200), 80)[0]).toBe("  Day     │ Hours");
+    expect(renderMarkdown(`${table(201)}\nDone **now**.`, 80)).toEqual([...table(201).split("\n"), "Done now."]);
+  });
+
+  it("always shows where a link goes, and never the signs that could draw on the terminal", () => {
+    expect(renderMarkdown("[https://bank.example](https://other.example/x) and ![a chart](chart.png) and [](https://a.example) and [https://a.example](https://a.example)", null))
+      .toEqual(["https://bank.example (https://other.example/x) and a chart (chart.png) and https://a.example and https://a.example"]);
+    expect(renderMarkdown("`[a](b)` [**x**](https://a.example/\u001b]8;;y)", null)).toEqual(["[a](b) x (https://a.example/\\u001b]8;;y)"]);
+    expect(renderMarkdown("| a |\n|---|\n| \u001b[2J |", 80)[2]).toBe("  \\u001b[2J");
+  });
+
+  it("gives code four colours and never another letter", () => {
+    const code = ["const a = \"it's\" + `x` + 'y'; // 12 \"no\"", "  * a remark of several lines", "def f(x): return 0x1F + 3.5e-2 # None", "SELECT name FROM t WHERE id = 7 -- all",
+      "let s: &'a str = \"open", "echo \"$HOME\" #x", "\\\"\\\"", "constant x1 = y2", "x".repeat(3000)];
+    chalk.level = 1;
+    for (const label of ["ts", "python title=\"a\"", "sql", "sh", "rust,ignore", "", "klingon"]) {
+      const shown = renderMarkdown([`\`\`\`${label}`, ...code, "```"].join("\n"), 80).slice(label === "" ? 0 : 1);
+      expect(shown.map(line => stripVTControlCharacters(line))).toEqual(code.map(line => `  ${line}`));
+    }
+    expect(colourCode("const a = \"b\" + 1; // c", "ts")).toBe(`${chalk.magenta("const")} a = ${chalk.green("\"b\"")} + ${chalk.yellow("1")}; ${chalk.gray("// c")}`);
+    expect(colourCode("select 1", "SQL")).toBe(`${chalk.magenta("select")} ${chalk.yellow("1")}`);
+    expect(colourCode("const constant", "js")).toBe(`${chalk.magenta("const")} constant`);
+  });
+});
+
 describe("chat display of a turn child's stderr", () => {
   it("renders the streamed reply as Markdown, in any chunking, and drops the child's setup lines", () => {
     const reply = "# Plan\n\n- first `item`\n1. step one\n\n```ts\nconst x = 1;\n```\nDone **now**.";
@@ -40,6 +85,104 @@ describe("chat display of a turn child's stderr", () => {
       // Chat says the setup and confinement lines from its own readiness check; progress lines and the ending are not shown.
       expect(err()).toBe("");
     }
+  });
+
+  const live = (reply: string, columns: number, size: number) => {
+    const { view, out } = display(columns), stream = `${HEADER}${reply}${END}`;
+    for (let at = 0; at < stream.length; at += size) view.child(stream.slice(at, at + size));
+    view.end();
+    expect(view.liveText()).toBe(reply);
+    return out();
+  };
+
+  it.each([
+    ["a table", "Hours:\n\n| Day | Hours |\n|:--|--:|\n| Monday | 8 |\n| Tuesday | 10 |\nThat is all.", 80],
+    ["a table in a narrow window", "| Day | What **you** did that day |\n|---|---|\n| Monday | Wrote the long letter to the tax office |\n| Tuesday | |", 40],
+    ["a table that never ends", "Look:\n| Day | Hours |\n| --- | --- |\n| Mon", 80],
+    ["lines that only look like a table", "| no table\n| at all\nWords.", 80],
+    ["links and bold words over several words", "See [the long page](https://example.org/a_(b) \"A title\") and **these three words**, or `one two`, 2 ** 3 and a [box] now.", 40],
+    ["code", "```ts\nconst x = 1; // one\n```", 80]
+  ])("shows %s live, in any chunking, as it shows it at once", (_what, reply, columns) => {
+    for (const colour of [0, 1] as const) {
+      chalk.level = colour;
+      const once = `${renderMarkdown(reply, columns).join("\n")}\n`;
+      for (const size of [1, 2, 3, 7, reply.length + 200]) expect(live(reply, columns, size)).toBe(once);
+    }
+  });
+
+  it("keeps new text back while the person types, starts it on a line of its own, and loses no word", () => {
+    const { view, out } = display();
+    view.child(`${HEADER}One two three`);
+    view.hold(true);
+    const shown = out();
+    expect(shown).toBe("One two\n");
+    view.child(" four five");
+    expect(out()).toBe(shown);
+    expect(view.held()).toBe(true);
+    view.flush();
+    expect(out()).toBe("One two\nthree four\n");
+    view.child(" six");
+    view.hold(false);
+    expect(view.held()).toBe(false);
+    view.child(` seven${END}`);
+    view.end();
+    expect(out()).toBe("One two\nthree four\nfive six seven\n");
+    expect(view.liveText()).toBe("One two three four five six seven");
+  });
+
+  it("a line of AMC stands below what the AI wrote before it, and what is new stays back while a question of AMC is open", () => {
+    const { view, out } = display();
+    view.child(`${HEADER}One `); view.hold(true); view.child("two "); 
+    view.aside(() => { view.child("three "); });
+    expect(out()).toBe("One\ntwo\n");
+    view.hold(true, "question"); view.hold(false);
+    view.aside(() => {});
+    expect(out()).toBe("One\ntwo\n");
+    view.hold(false, "question");
+    expect(out()).toBe("One\ntwo\nthree");
+    view.end();
+  });
+
+  it("goes on turning below a line of AMC, with the seconds that it had", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const out: string[] = [];
+      const view = createChatDisplay({ write: text => out.push(text), writeError: () => {}, columns: () => 80, spinner: true });
+      view.busy("Working");
+      vi.advanceTimersByTime(7000);
+      view.aside(() => { out.push("said\n"); });
+      expect(out.slice(-3)[1]).toBe("said\n");
+      vi.advanceTimersByTime(1000);
+      expect(out.at(-1)).toContain("Working · 8s · Esc stops");
+      view.clear(); out.length = 0;
+      view.aside(() => {}); vi.advanceTimersByTime(1000);
+      expect(out).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("shows what was kept back when the answer ends while the person types, and ends a half line before something else", () => {
+    const { view, out } = display();
+    view.child(`${HEADER}One two`);
+    view.clear();
+    view.child(" three four ");
+    view.hold(true);
+    view.child(`five${END}`);
+    view.end();
+    expect(out()).toBe("One\ntwo three four\nfive\n");
+    view.child("turn 2 started\n");
+    view.hold(false);
+  });
+
+  it("shows what it waits for again after the person has typed", () => {
+    const out: string[] = [];
+    const view = createChatDisplay({ write: text => out.push(text), writeError: () => {}, columns: () => 80, spinner: true });
+    view.busy("Working");
+    view.hold(true); out.length = 0;
+    view.busy("step 2.1");
+    expect(out).toEqual([]);
+    view.hold(false);
+    expect(out.join("")).toContain("step 2.1");
+    view.clear();
   });
 
   it("passes through what it does not recognise and a turn that did not complete, colour kept and other controls shown", () => {
@@ -159,6 +302,9 @@ describe("chat footer, exit summary and confinement notice", () => {
     expect(chatUsageTotals(usage)).toMatchObject({ inputTokens: 1200, outputTokens: 50, costUsd: 0.0123, costComplete: false });
     expect(renderTurnFooter({ recorded: true, turn: 2, ending: "complete", usage, context: { promptTokens: 1200, windowTokens: 200000 } }))
       .toBe("reply recorded · turn 2 complete · 1,200 tokens in, 50 out · cost about $0.01 or more (estimated) · context 1% of 200,000 (estimated)");
+    const filled = (promptTokens: number) => renderTurnFooter({ recorded: true, turn: 2, ending: "complete", usage, context: { promptTokens, windowTokens: 1000 } });
+    expect(filled(590)).toMatch(/context 59% of 1,000 \(estimated\)$/);
+    expect(filled(600)).toMatch(/context 60% of 1,000 \(estimated\) · \/compact makes it shorter$/);
     // HP-08: a vetoed turn (after plan_exit) says who ended it, not only the code.
     expect(renderTurnFooter({ recorded: false, turn: 3, ending: "blocked", usage: { requests: 1, syntheticRequests: 1 }, context: null }))
       .toContain("turn 3 ended by AMC before its next step (blocked)");

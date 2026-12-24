@@ -10,6 +10,8 @@ export interface ChatAi {
   readonly tools: string;
   /** Work in the background. */
   readonly background?: boolean;
+  /** Its words have to go when the person ends it. */
+  readonly private?: boolean;
   /** Where the chat is. Its owner may allow less there than the AI can do. */
   readonly workspace?: string;
   /** The level of thinking, where another setting depends on it. Left out: the one that the chat gets. */

@@ -973,12 +973,26 @@ def _route_flag_argv(cache_retention: Optional[str], max_retries: Optional[int],
     return [item for flag, value in pairs if value is not None for item in (flag, str(value))]
 
 
+def _launch_command(amc_bin: Optional[str | list[str]]) -> list[str]:
+    """The executable and its first arguments: the caller's, else ``AMC_BIN``, else ``amc``."""
+    resolved = amc_bin if amc_bin is not None else os.environ.get("AMC_BIN", "amc")
+    if not isinstance(resolved, (str, list)) or not resolved:
+        raise ValueError("amc_bin must name an executable and optional arguments")
+    command = list(resolved) if isinstance(resolved, list) else (["node", resolved] if resolved.endswith(".js") else [resolved])
+    if any(not isinstance(arg, str) or not arg or "\0" in arg for arg in command):
+        raise ValueError("amc_bin must name an executable and optional arguments")
+    return command
+
+
 class AmcAgent:
     """Own one ``amc acp`` child. Workspace, provider and credentials are fixed at launch.
 
     ``stub`` remains the compatibility default and is only a local demonstration.
     Explicitly select a real provider and model for model work. No fallback is used.
     """
+    #: What a subclass asks the runtime for beside the plan updates.
+    _ASKS_FOR: dict[str, Any] = {}
+
     def __init__(self, workspace: str = ".", *, provider: str = "stub", model: Optional[str] = None,
                  credential: Optional[str] = None, base_url: Optional[str] = None, agent_id: str = "default",
                  tools: str = "none", approve_tools: Optional[str] = None, approve_risk: Optional[str] = None,
@@ -1065,13 +1079,7 @@ class AmcAgent:
         # Match the child's physical cwd, including macOS /var and other aliases.
         # A caller cannot reassign the root after the process has been launched.
         self._workspace, self.timeout = os.path.realpath(os.path.abspath(workspace)), timeout
-        resolved = amc_bin if amc_bin is not None else os.environ.get("AMC_BIN", "amc")
-        if not isinstance(resolved, (str, list)):
-            raise ValueError("amc_bin must name an executable and optional arguments")
-        self._bin = list(resolved) if isinstance(resolved, list) else (["node", resolved] if resolved.endswith(".js") else [resolved])
-        self._agent_id = agent_id
-        if not self._bin or any(not isinstance(arg, str) or not arg or "\0" in arg for arg in self._bin):
-            raise ValueError("amc_bin must name an executable and optional arguments")
+        self._bin, self._agent_id = _launch_command(amc_bin), agent_id
         if env is not None and (not isinstance(env, dict) or any(
                 not isinstance(key, str) or not key or "=" in key or "\0" in key
                 or not isinstance(value, str) or "\0" in value for key, value in env.items())):
@@ -1126,7 +1134,7 @@ class AmcAgent:
             for thread in [self._writer, self._reader, self._errors]:
                 thread.start()
             try:
-                result = self._call("initialize", {"protocolVersion": 1, "clientCapabilities": {"_meta": {"dev.agentmaturity.amc": {"currentPlanUpdates": "amc-current-plan-v1"}}}})
+                result = self._call("initialize", {"protocolVersion": 1, "clientCapabilities": {"_meta": {"dev.agentmaturity.amc": {"currentPlanUpdates": "amc-current-plan-v1", **self._ASKS_FOR}}}})
             except AmcRefusedError as error:
                 raise _startup_refusal(error) from None
             if type(result.get("protocolVersion")) is not int or result["protocolVersion"] != 1:
@@ -1575,6 +1583,15 @@ class AmcAgent:
         """
         args = approval_args(approval_request_id, self._agent_id, reason=reason, username=username, roles=roles, user_id=user_id,
                              mode=mode, session_token_file=session_token_file, expect_request_digest=expect_request_digest)
+        self._decide(args)
+
+    def deny(self, approval_request_id: str, *, reason: str, username: str, roles: list[str], user_id: Optional[str] = None,
+             session_token_file: Optional[str] = None, expect_request_digest: Optional[str] = None) -> None:
+        """The no of a person, through `amc approvals deny`. The step is refused and the agent goes on without it."""
+        self._decide(approval_args(approval_request_id, self._agent_id, reason=reason, username=username, roles=roles, user_id=user_id,
+                                   mode="", session_token_file=session_token_file, expect_request_digest=expect_request_digest, decision="deny"))
+
+    def _decide(self, args: list[str]) -> None:
         completed = run_cli(self._bin, args, cwd=self.workspace, env=self._env, timeout=self.timeout)
         if completed.returncode != 0:
             lines = completed.stderr.strip().splitlines()

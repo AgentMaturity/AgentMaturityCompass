@@ -70,6 +70,10 @@ project MCP servers and its project `.env`. A folder `amc init` set up here befo
 committed here and its signed `amc.config.yaml` verifies). A folder is judged by its real path, so naming it through a
 symlink changes nothing.
 
+Programs and environment values that the folder names in its own `.amc/amc.config.yaml` need one thing more: the file must
+be signed as it stands (`amc verify --sign-config`). Otherwise AMC starts its own programs and says why. See
+[RUNTIMES.md](RUNTIMES.md).
+
 A `.env` in a folder this machine has not trusted is no longer read into credential lookup, so a key kept there is not
 used and lookup falls through to your user `.env`. In a folder that has an AMC workspace (`amc init`, by a person or
 headless), when `amc agent-loop run` then refuses with `MISSING_CREDENTIAL` and when the first-use guide (which
@@ -94,6 +98,33 @@ trusted (`amc trust workspace` refuses it), so its `.env` is not read; the missi
 initialised, the folder line beside it) still names `amc trust workspace` in that case. The trust record itself is not watched: a long-running process that watches the credentials file
 picks up trust granted later only at its next reload, not when the trust record changes. The same holds for trust
 that is revoked: such a process keeps the values it read from the `.env` until its next reload.
+
+## On the page
+
+At this computer, Home and Chat show a note while the open folder brings things that nobody trusted yet: "This folder
+brings 1 instruction file, 2 skills and 1 program that starts by itself." The note counts instruction files, skills,
+commands, programs in `.amc/hooks.json`, tool servers and a `.env` file. It shows names and never the text of a file.
+
+- **Trust it** shows each name and what it does, then asks an owner for the password. The yes counts for exactly the
+  list that was shown: when a name, or the text of an instruction file, a skill, the hooks file or a server file changed
+  in the meantime, AMC asks to look again. Afterwards the yes covers later changes too, as `amc trust workspace` does. The next answer reads the
+  instructions of the folder, also in a chat that is open. The rest counts in new chats. Skills still need a review of their
+  own. Programs in `.amc/hooks.json` too: until a person accepted them (`amc native-extension hooks inspect` shows them and
+  the next command), a chat in a trusted folder refuses each message and says why.
+- **Look only** leaves these things out and closes the note in this browser until the folder brings something else. It
+  does not close the folder: an AI in a folder chat reads its files under the rules of the folder as before.
+- When the folder's signed rules or keys are new to this computer, or changed since the yes, no chat starts there. The
+  note says so and has no Look only.
+
+**Settings, This computer, Folders** (`/console/folders`) lists the folders that this computer trusts, for an owner. "Stop
+trusting it" asks for the password, removes the record and keeps the folder out also when AMC was set up in it. No file
+changes. What an open chat has read stays in that chat. A folder that is gone can leave the list the same way.
+
+Each decision has a signed row: `FOLDER_TRUSTED`, `FOLDER_TRUST_ENDED`, and `FOLDER_TRUST_NOT_CHANGED` when the list could not
+be written. The row names the person, a digest of what was shown and a digest of the folder's place, and no path. A
+program that an AI started, a request from another computer and a person who is no owner are refused. A list that AMC
+cannot read is never written over: `amc trust workspace --repair-store` moves it aside. While AMC runs with
+`AMC_TRUST_WORKSPACE=1`, the page cannot end the trust in its own folder, because the next chat would write it again.
 
 ## A floor above the workspace
 
@@ -124,7 +155,14 @@ agent mode) cannot record consent, through `amc trust workspace` or any other en
   A prompt that any terminal can answer would give an agent driving a terminal on
   this machine a way to consent; the explicit forms leave a command in the
   operator's own history.
-- The verdict is not written to the evidence ledger; the consent record is
+- The verdict of a check, and a yes from the terminal, are not written to the evidence ledger; the consent record is
   machine-local state in the AMC home, like the anti-rollback marks.
 - An existing workspace whose keys were created before anti-rollback marks
   existed on this machine reads as adopted, not committed, and is asked once.
+
+**Going to another folder.** The same page, also in the menu of the person under "Folders", says for each folder whether its
+own AMC runs. If it runs, "Open it" leads there; AMC checks first that this program holds the keys of that folder. If it does
+not run, the page shows the line for a terminal, because the page does not handle the password of another folder. In a
+terminal, `amc folders` lists the same folders with a number, and `amc folders open 2` starts AMC in the second one. Each
+folder keeps its own records, people and rules. A browser keeps one sign-in for all folders of one computer: signing in at
+the second folder ends the sign-in at the first.

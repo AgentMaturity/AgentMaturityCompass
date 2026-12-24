@@ -1,0 +1,30 @@
+import { findClosest } from "../../repl/replParser.js";
+import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import type { ChatCommand } from "./command.js";
+
+const COMMAND = /^\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,63}(?::[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})?)(?:\s+([\s\S]*))?$/;
+
+export type TypedLine =
+  | { readonly kind: "message" }
+  /** `command` is undefined for the name of a skill or an add-on, or for a name that nobody has. */
+  | { readonly kind: "command"; readonly name: string; readonly words: string; readonly command: ChatCommand | undefined }
+  | { readonly kind: "refused"; readonly why: string };
+
+/** What a line of the person is: words for the AI, or a command. A path such as /Users/me/notes.txt is words. */
+export function readLine(line: string, commands: readonly ChatCommand[]): TypedLine {
+  const text = line.trim();
+  if (text === "?") return readLine("/help", commands);
+  if (!text.startsWith("/") || /^\/\S*\//.test(text)) return { kind: "message" };
+  const typed = COMMAND.exec(text);
+  if (typed === null) return { kind: "refused", why: unknownCommand(/^\/(\S*)/.exec(text)![1]!, commands.map(one => one.name)) };
+  if (!line.startsWith("/")) return { kind: "refused", why: "Write the / of a command as the first character. /help shows the commands." };
+  const name = typed[1]!;
+  return { kind: "command", name, words: (typed[2] ?? "").trim(), command: commands.find(one => one.name === name || one.also?.includes(name)) };
+}
+
+/** Says that nobody has this name, and which name is near. */
+export function unknownCommand(name: string, names: readonly string[]): string {
+  const letters = (word: string) => [...word.toLowerCase()].sort().join(""); // two swapped letters are the usual slip
+  const near = names.find(one => letters(one) === letters(name)) ?? findClosest(name, [...names], name.length < 4 ? 1 : 2)[0];
+  return `AMC has no command /${escapeTerminalControls(name.slice(0, 64))}. ${near === undefined ? "/help all shows every command." : `Did you mean /${near}?`}`;
+}

@@ -8,6 +8,7 @@ import { controlOf, row, typedValue, valueWords } from "../preferences/rows.js";
 import { nameOf, same } from "./ais.js";
 import { now } from "./flow.js";
 import { menu } from "./menus.js";
+import { withoutPrivate } from "./private.js";
 import { canMove } from "./server.js";
 import { withWork } from "./setup.js";
 import { agent } from "./taskAddress.js";
@@ -83,6 +84,7 @@ export async function carried(task, ai) {
   const before = await rowsFor(task, task.tools), after = await rowsFor(ai, task.tools), at = (rows, id) => rows.find((one) => one.id === id);
   const owns = after.filter(({ own }) => own).map(({ id, value }) => [id, value]); // a level that the person keeps for this AI
   return Object.fromEntries([...chosen.filter(([id, value]) => {
+    if (id === "chat.private") return true; // the copy of a private chat is private too
     const to = at(after, id);
     return to && at(before, id)?.from !== "ai" && (!to.known || to.known.includes(value) || value === to.control.default);
   }), ...owns]);
@@ -104,7 +106,7 @@ function fixed(view) {
 }
 
 function content(view, rows) {
-  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(view.tune ?? {}).some((id) => id !== FAST);
+  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(withoutPrivate(view.tune)).some((id) => id !== FAST);
   if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
   const fine = all.filter(isFine), used = document.querySelector("#c-tune details")?.open || fine.some(({ id, value }) => value !== null || id in (view.tune ?? {}));
@@ -185,7 +187,7 @@ export const tuneActs = {
   "tune-words": (id, form, api) => use(api, id, typedValue(open.find((one) => one.id === id), form.elements.words.value)),
   "tune-back": (id, _, api) => use(api, id, undefined),
   async "tune-keep"(_, __, api) {
-    const { [FAST]: _fast, ...kept } = api.state.tune;
+    const { [FAST]: _fast, ...kept } = withoutPrivate(api.state.tune);
     await keepChoices(kept);
     last = { of: "", rows: [] };
     api.shut();

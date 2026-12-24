@@ -53,7 +53,9 @@ function keepingLonger(ai: ChatAi): { readonly values: readonly string[]; readon
 
 export const ANSWERS: ChatOptions = {
   "chat.summary": {
-    takes: ({ provider, model }) => {
+    takes: ({ provider, model, private: secret }) => {
+      // OpenAI sends its summary inside the item that goes back with the next question. That stands in a signed row, which nobody can take out.
+      if (secret && /^openai(?:-responses)?$/.test(provider)) return { values: [], known: [], why: "A private chat has no summary from GPT, because AMC could not delete it with the chat." };
       const values = model === null || canSummarise(provider, model) ? ["always", "never"] : [];
       return { values, known: values, why: "AMC cannot ask this AI for a summary." };
     },

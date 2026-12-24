@@ -1,0 +1,269 @@
+/* The list of chats: the pin, copies below the chat that they come from. The column itself stands in chat.css. */
+.c-days li {
+  position: relative;
+}
+
+/* The handle at the edge of the list hides it. The two widths are for a window that has the column. */
+.c-list {
+  position: relative;
+}
+
+.c-hide {
+  position: absolute;
+  top: 12px;
+  right: -40px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--ink-3);
+}
+
+.c-hide:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+@media (min-width: 981px) and (min-height: 561px) {
+  .c-room[data-list-width=narrow] {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
+
+  .c-room[data-list-width=wide] {
+    grid-template-columns: 348px minmax(0, 1fr);
+  }
+
+  .c-room[data-list=hidden] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .c-room[data-list=hidden] > .c-list {
+    display: none;
+  }
+
+  .c-room[data-list=hidden] .c-act.c-all {
+    display: inline-flex;
+  }
+}
+
+/* With a mouse the pin shows on the row under it. With the keyboard it shows when it has the focus. */
+.c-pin {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--ink-2);
+  opacity: 0;
+}
+
+.c-pin:hover {
+  color: var(--ink);
+}
+
+.c-pin[aria-pressed=true] {
+  color: var(--ink);
+}
+
+.c-days li:hover > .c-pin,
+.c-pin:focus-visible,
+.c-pin[aria-pressed=true] {
+  opacity: 1;
+}
+
+.c-days li:is(:hover, :focus-within) > .c-open,
+.c-days li:has(> .c-pin[aria-pressed=true]) > .c-open {
+  padding-right: 46px;
+}
+
+/* A finger has no mouse above a row. The menu of the chat has the pin too. */
+@media (hover: none) {
+  .c-pin:not([aria-pressed=true]) {
+    display: none;
+  }
+}
+
+.c-days li[data-below] {
+  margin-left: 16px;
+  border-left: 1px solid var(--line-2);
+}
+
+.c-days li[data-below="2"] {
+  margin-left: 32px;
+}
+
+.c-days li[data-below="3"] {
+  margin-left: 48px;
+}
+
+/* One line for who answers and when: a long name of an AI ends early, the time never does. */
+.c-one {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.c-one > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.c-one > :last-child {
+  flex: none;
+}
+
+/* An answer that the person has not read yet. */
+.c-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  background: var(--lume);
+  vertical-align: 1px;
+}
+
+@media (forced-colors: active) {
+  .c-dot {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+/* Tidy: a tick on every row, and below the list what can be done with the ticked chats. */
+.c-tick {
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.c-tick input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--lume);
+}
+
+.c-tick > span {
+  display: grid;
+  min-width: 0;
+}
+
+.c-tick:has(:checked) {
+  background: var(--hover);
+}
+
+.c-ticked {
+  padding: 14px 6px 20px;
+  border-top: 1px solid var(--line-2);
+}
+
+.c-ticked p {
+  margin: 0 8px;
+}
+
+.c-ticked .actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.c-ticked .btn {
+  justify-content: flex-start;
+}
+
+.c-kept {
+  display: block;
+  margin-top: 8px;
+}
+
+.c-kept strong {
+  display: block;
+}
+
+/* A whole chat as a page, to print. */
+.c-whole h1 {
+  margin: 0 0 20px;
+  font-size: 26px;
+}
+
+.c-whole section {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.c-whole section + section {
+  margin-top: 26px;
+}
+
+.c-whole h2 {
+  margin: 18px 0 6px;
+  color: var(--ink-3);
+  font-size: 15px;
+  break-after: avoid;
+}
+
+.c-whole section > h2:first-child {
+  margin-top: 0;
+}
+
+/* The line for the person who checks a saved file. */
+.c-hand {
+  margin: 14px 0;
+}
+
+/* A private chat: what happens with its words, and the line that says that one is still open. */
+.c-private {
+  display: flex;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 14px 18px;
+  text-align: left;
+}
+
+.c-private p {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.c-private .btn {
+  margin-top: 12px;
+}
+
+.c-private > svg,
+.c-still > svg {
+  flex: none;
+}
+
+.c-still {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: min(100%, 820px);
+  margin: 0 auto;
+  padding: 4px 20px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.c-still p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

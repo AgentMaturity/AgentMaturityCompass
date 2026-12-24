@@ -12,6 +12,11 @@ export function escapeTerminalControls(text: string): string {
   return text.replace(new RegExp(`${TERMINAL_CONTROLS.source.slice(0, -1)}${BIDI_CONTROLS}]`, "g"), (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
+/** The same for text that AMC itself coloured: colours stay, every other control character is shown. */
+export function escapeExceptColour(text: string): string {
+  return text.split(/(\x1b\[[0-9;]*m)/).map((part, at) => at % 2 === 1 ? part : escapeTerminalControls(part)).join("");
+}
+
 /** One line of text for a harness note: newlines and every other control shown as escapes, bidi marks too, capped. */
 export function oneLineText(text: string, max = 256): string {
   return escapeTerminalControls(JSON.stringify(text.slice(0, max)).slice(1, -1));

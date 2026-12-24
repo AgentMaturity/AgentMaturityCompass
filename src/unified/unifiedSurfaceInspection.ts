@@ -234,14 +234,17 @@ function inspectWatch(workspace: string, agentId: string): UnifiedSurfaceModuleR
 function inspectComply(workspace: string, agentId: string): UnifiedSurfaceModuleResult {
   const signature = verifyComplianceMapsSignature(workspace), report = `amc comply report --framework EU_AI_ACT --agent ${agentId}`;
   if (!signature.valid) {
+    const changed = pathExists(signature.path);
     return result({
       name: "Comply",
       status: "failed",
       score: 0,
       summary: "Compliance maps are missing or fail signature verification.",
       issues: [`compliance maps: ${signature.reason ?? "invalid"}`],
-      upgradePath: "Run `amc comply init --merge`. It writes the maps where there are none, and it leaves maps that changed after signing as they are and says so. Then capture qualifying evidence.",
-      nextCommand: "amc comply init --merge",
+      upgradePath: changed
+        ? "Read `.amc/compliance-maps.yaml`, then sign it as it stands with `amc fix-signatures`. Then capture qualifying evidence."
+        : "Run `amc comply init --merge`. It writes the maps where there are none. Then capture qualifying evidence.",
+      nextCommand: changed ? "amc fix-signatures" : "amc comply init --merge",
       evidenceRefs: [signature.path, signature.sigPath],
     });
   }

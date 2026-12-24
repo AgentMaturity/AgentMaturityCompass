@@ -16,8 +16,10 @@ export function accountEvent(type: string): boolean {
   return type === "USER_CHANGE" || type === "PASSWORD_RESET" || type.startsWith("HUMAN_LOGIN_");
 }
 
-const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE"]);
-const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
+/** Who did it is for owners only. */
+const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
+  "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED", "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED"]);
+const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
 const requests = new Set(["APPROVAL_REQUEST_CREATED", "APPROVAL_REQUESTED", "approval/request"]);
@@ -40,7 +42,7 @@ export function kindOf(type: string, meta: Fields): RecordKind {
   if (changes.has(type) || type === "A4_STATE" || type === "PASSWORD_RESET" || type === "USER_CHANGE") return "change";
   if (meta.registration || meta.postExecutionSchemaVersion || meta.codexObservationSchemaVersion || meta.controlSchemaVersion
     || meta.approvalControlSchemaVersion || meta.turnEndSchemaVersion) return "action";
-  if (/^(tool[\/_]|TOOL_|agent_|ASSURANCE_|PRACTICE_|HOOK_|KILL_SWITCH_DENIED|ACTION_STATE|outcome$|NATIVE_STEP_TOOL_)/.test(type)) return "action";
+  if (/^(tool[\/_]|TOOL_|CHECK_(?:RUN|STARTED)_BY_PERSON$|agent_|ASSURANCE_|PRACTICE_|HOOK_|KILL_SWITCH_DENIED|ACTION_STATE|outcome$|NATIVE_STEP_TOOL_)/.test(type)) return "action";
   if (/^(session|turn|step|request|assistant|user|loop|system|sandbox)\//.test(type) || type.startsWith("llm_")) return "chat";
   return "other";
 }
@@ -63,7 +65,7 @@ export function subjectOf(type: string, meta: Fields, agentId: string | null): {
 }
 
 export function whoOf(type: string, meta: Fields, owner: boolean): string | null {
-  if (skillChanges.has(type)) return owner ? name(meta.username) : null;
+  if (namedChanges.has(type)) return owner ? name(meta.username) : null;
   if (accountEvent(type)) {
     if (!owner) return null;
     const actor = object(meta.actor);
@@ -109,9 +111,14 @@ export const sentences: Readonly<Record<string, string>> = {
   NATIVE_SKILL_TOOLS_CLOSED: "The tools that a skill closed stay closed in a chat that goes on.",
   SKILL_DECIDED: "An owner decided about a skill.",
   SKILL_DECISION_FAILED: "AMC could not carry out a decision about a skill.",
+  FOLDER_TRUSTED: "An owner trusted this folder.",
+  FOLDER_TRUST_ENDED: "An owner stopped trusting a folder.",
+  FOLDER_TRUST_NOT_CHANGED: "AMC could not write its list of trusted folders.",
   BRING_APPLIED: "An owner chose things to copy from another program.",
   BRING_UNDONE: "An owner chose to take a copy back.",
   BRING_INCOMPLETE: "AMC could not copy or take back everything.",
+  PROGRAM_PASS_MADE: "An owner gave a program a pass that can only read.",
+  PROGRAM_PASS_ENDED: "An owner ended the pass of a program.",
   USER_CHANGE: "An owner changed who may work here.",
   PASSWORD_RESET: "AMC recorded a password reset request.",
   HUMAN_LOGIN_SUCCESS: "A person signed in.",
