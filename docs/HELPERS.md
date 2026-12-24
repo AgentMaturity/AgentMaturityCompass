@@ -85,6 +85,37 @@ AMC shows the reason beside the switch:
 
 New folders have these lines from the start. In a folder with an older list that nobody changed, an owner opens **Agents**, then the rules of the agent, and switches the working rules on. AMC shows what changes before the owner signs. Without the switch in the chat, no AI gets helpers from this list alone.
 
+## Work towards a goal in the terminal
+
+In `amc chat`, type `/goal` and what should be true at the end:
+
+```text
+/goal all tests in src/a pass
+```
+
+AMC asks how many rounds it may use (5, at most 50) and which files must stay as they are. Then it works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
+
+- `/goal` alone shows the last goal: its rounds, its last check and its time.
+- `/goal again` starts the last goal once more, with the same words and the same files that must stay. The other files are as the last round left them.
+- **Ctrl+C** stops it.
+
+It also ends when the same check fails in the same way three times, or when a file changed that must stay.
+
+A goal needs a check. Either you start the chat with `--validation-config` and `--validate`, or an owner adds one to `.amc/tools.yaml` and runs `amc tools sign`:
+
+```yaml
+tools:
+  afterEdits:
+    checks:
+      - id: tests
+        title: All tests
+        command: npm test
+```
+
+`delegate` must be in the signed list too, as for helpers. The chat must have the tools of the folder (`--tools workspace`), and plan mode must be off.
+
+Unlike a helper in a chat on the page, a round can change files. The rules of the chat hold in every round, and AMC asks you wherever the chat would ask. A goal has a signed record of its own, and the chat shows its number. The AI of the chat sees the changed files, and not the talk of the rounds.
+
 ## What the record holds
 
 Every helper has a signed record of its own in the evidence of the workspace, with each question to the AI and each file that it read. The record of the chat names the helper and its task. AMC gives the words of a helper to the AI as text from outside, so an instruction in a file that a helper read is no order. When a person stops a helper, both records hold the end, and the record of the chat says who did it.

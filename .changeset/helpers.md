@@ -7,3 +7,5 @@ The AI of a chat with a folder can send out helpers. Switch on **May use helpers
 While helpers work, the chat shows a line such as **3 helpers work** under the running answer. It opens to each helper with its task, its last step and its time. **Open** shows its steps. **Stop** ends one helper, and the others and the answer go on.
 
 An owner can make kinds of helper under **Settings**, **Helpers and schedules**: a name, when to use it, and the words that say how it works. Three ready ones only read. Each kind is a text file in `.amc/agents`, and it can only take rights away.
+
+`/goal <what should be true>` in the terminal chat works in rounds until the checks of the folder pass. `/goal` alone shows the last goal, and `/goal again` starts it once more.
