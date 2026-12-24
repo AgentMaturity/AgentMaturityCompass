@@ -1,5 +1,11 @@
 import type { NativeChatChildSummary } from "../nativeChatResult.js";
 
+/** What counts from the next question on. A part that is left out stays as it is. */
+export interface ChatChange {
+  /** How the AI answers: a value of the setting `chat.style`. */
+  readonly style?: string;
+}
+
 /** What a command of the terminal chat sees, and how it speaks. */
 export interface ChatCommandView {
   readonly workspace: string;
@@ -8,12 +14,15 @@ export interface ChatCommandView {
   readonly model: string | null;
   /** `none`, `echo` or `workspace`. */
   readonly tools: string;
+  /** How the AI answers. Null: this agent keeps its own instruction. */
+  readonly style: string | null;
   /** The recorded chat; null before the first answer. */
   readonly sessionId: string | null;
   /** The next question goes on in a copy, so `sessionId` is the chat before it. */
   readonly copyWaits: boolean;
   /** The answers of this chat, what they used and how they ended. */
   readonly summary: NativeChatChildSummary | null;
+  readonly change: (next: ChatChange) => void;
   /** Words for the person, broken at the width of the window. */
   readonly say: (line: string) => void;
   /** A line as it is: an address, a command to copy, a table. */

@@ -42,7 +42,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatDefaults, usualStyle, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -332,6 +332,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let model = guide.model!;
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
     options = { ...options, ...usual.flags };
+    const styleOf = (goesOn: string | null): string | null => usualStyle(cwd, guide.agentId, goesOn, profile.presetSnapshot?.persona !== undefined);
+    let style = styleOf(sessionId ?? forkFrom);
     const defaultedMode = chatApprovalMode(options, defaults);
     if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
     const maxSteps = options.maxSteps ?? (provider === "stub" ? "2" : "8");
@@ -411,14 +413,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(approvalClass === undefined ? [] : ["--approve-tools", approvalClass, "--approve-risk", approvalRisk]),
       ...(approvalMode === undefined || !approvalMode.ok ? [] : ["--approval-mode", approvalMode.mode]), ...mcpArgs, ...validationArgs,
       ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
-    const routeArgs = () => [...routeBaseArgs(), ...nativeChatProfileArgv(profile)];
+    const routeArgs = () => [...routeBaseArgs(), ...nativeChatProfileArgv(profile, "run", style)];
     const chatProfileArgs = [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat")];
     // What `--session`/`--continue` restores from the saved settings (nativeChatInput.ts); the rest stays on the resume line.
     // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
     const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
       effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
       maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
-      contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
+      contextWindow: options.contextWindow, compactThreshold: options.compactThreshold, style: style ?? undefined,
       autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
     }).filter(([, value]) => value !== undefined)) as ChatSettings;
     const resumeCommand = (id: string, full = false) => renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat",
@@ -505,7 +507,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (text === "/clear") {
         if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
         const earlier = sessionId;
-        sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
+        sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null; style = styleOf(null);
         options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
@@ -529,7 +531,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           const confirm = await question("Type resume to select this session (blank cancels): ");
           if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
-          sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
+          sessionId = selected.sessionId; forkFrom = null; previousSummary = null; style = styleOf(sessionId);
           options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
@@ -613,8 +615,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       return false;
     };
-    const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
-      say, log: io.log, error: io.error, question, amc: execute });
+    const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, style, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
+      say, log: io.log, error: io.error, question, amc: execute, change: next => { style = next.style ?? style; } });
     while (!closed) {
       const typedLine = await question("you> ");
       if (typedLine === null) break;

@@ -1,9 +1,11 @@
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
+import { loadChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
 /**
@@ -36,6 +38,16 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
   // The note matters where the AI decides, or where the person's own choice does not count.
   return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
+}
+
+/**
+ * How the AI answers: in a chat that goes on as it did there, in a new one as the person usually wants it. Null when the
+ * agent keeps its own instruction, as one from a signed preset with a persona does.
+ */
+export function usualStyle(workspace: string, agentId: string, goesOn: string | null, presetPersona: boolean): string | null {
+  if (presetPersona || keepsOwnInstruction(workspace, { agentId })) return null;
+  if (goesOn !== null) return loadChatSettings(workspace, goesOn)?.style ?? "normal";
+  return settingsOf(terminalPerson(workspace), { workspace }).get("chat.style");
 }
 
 /**
