@@ -684,14 +684,14 @@ describe("P01 connected native chat behavior", () => {
 
   // M-02: chat's own commands answer without a turn child and never reach the skill lookup.
   it("answers /status, /cost, /model and /clear itself, and /clear starts the next task in a new session", async () => {
-    seam.answers = ["task", "/status", "/cost", "/model", "/model other-model", "/clear", "second task", "/exit"];
+    seam.answers = ["task", "/status", "/cost", "/model other-model", "/clear", "second task", "/exit"];
     seam.results = [{ code: 0, body: summary() }, { code: 0, body: summary({ sessionId: "second-session" }) }];
     await run();
     expect(seam.commands).toHaveLength(2);
     expect(errors.join("\n")).not.toContain("No synthetic skill");
     expect(logs.join("\n")).toContain("Continue in this folder:");
     expect(logs.join("\n")).toContain("This chat: no model requests yet.");
-    expect(logs.join("\n")).toContain("the stand-in model. It has no other models");
+    expect(errors.join("\n")).toContain("This chat uses made-up answers. Type /model to choose an AI");
     expect(logs.join("\n")).toContain("Cleared. Your next task starts a new conversation. The earlier session is kept: known-session");
     expect(seam.commands[1]).not.toContain("--session");
     expect(seam.commands[1]).not.toContain("--fork-from");

@@ -4,8 +4,6 @@ import type { ChatOwn } from "./own.js";
 
 /** What counts from the next question on. A part that is left out stays as it is. */
 export interface ChatChange {
-  /** Another AI of the same company. A recorded chat keeps the AI it began with, so it goes on in a copy. */
-  readonly model?: string;
   /** Planning: the AI only reads. */
   readonly plan?: boolean;
   /** The recorded chat to go on with; null for a new chat. */
@@ -41,7 +39,7 @@ export interface ChatCommandView {
   readonly amc: (words: readonly string[]) => Promise<{ readonly code: number | null; readonly stdout: string; readonly truncated: boolean; readonly cancelRequested: boolean }>;
   /** The switches that the next question gets: the AI, the tools, the limits, what asks first. */
   readonly switches: () => readonly string[];
-  /** Changes what counts from the next question on, and tells the person about the AI. Throws when AMC refuses it. */
+  /** Changes what counts from the next question on, and says nothing. Throws when AMC refuses it. */
   readonly change: (next: ChatChange) => void;
   /** Shows a numbered list and gives back what the person takes. Null when the person takes nothing. */
   readonly pick: <T>(message: string, rows: readonly { readonly name: string; readonly value: T }[]) => Promise<T | null>;

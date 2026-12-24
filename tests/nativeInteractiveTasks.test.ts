@@ -250,6 +250,23 @@ test.skipIf(process.platform === "win32")("creates and navigates a signed bookma
   expect(readNativeSessionEvents(root, id)).toEqual(before);
 }, 110_000);
 
+test("the program that answers copies the words of a chat, and wants to know of which one", () => {
+  const root = workspace();
+  const run = (...more: string[]) => spawnSync(process.execPath, [cli, "agent-loop", "run", ...route(root), "--tools", "none", "--keep-open", "--json", ...more, "--", "What is rust?"],
+    { cwd: root, env: environment(root), encoding: "utf8", timeout: 45_000, maxBuffer: 2 * 1024 * 1024 });
+  const { sessionId: id } = JSON.parse(run().stdout) as { sessionId: string }, before = readNativeSessionEvents(root, id);
+  const copy = run("--fork-from", id, "--fork-words");
+  expect(copy.status, copy.stderr).toBe(0);
+  const { sessionId } = JSON.parse(copy.stdout) as { sessionId: string };
+  expect(sessionId).not.toBe(id);
+  const copied = readNativeSessionEvents(root, sessionId).filter(row => row.event_type === "user/message").map(row => readEventPayload(root, row)).map(read => read.status === "ok" ? read.bytes.toString("utf8") : "");
+  expect(copied.filter(words => words === "What is rust?")).toHaveLength(2);
+  expect(readNativeSessionEvents(root, id)).toEqual(before);
+  const alone = run("--fork-words");
+  expect(alone.status).not.toBe(0);
+  expect(alone.stderr).toContain("--fork-words needs --fork-from <id>, the chat whose words are copied.");
+}, 180_000);
+
 test.skipIf(process.platform === "win32")("a chat that is shown again keeps its colours and shows no signs in place of them", async () => {
   const root = workspace(), id = seedSession(root);
   const result = await terminal(root, route(root), [

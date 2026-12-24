@@ -86,7 +86,9 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/clear`, `/new` | Clears the screen and starts a new chat with the next question. The earlier chat is kept and can be resumed. |
 | `/resume`, `/sessions` | Lists the earlier chats of this folder by their first words, with the time, the number of answers and the AI. Type a word and the list gets shorter. `/resume invoice` looks for a word at once, `/resume 2` takes the second chat, `/resume all` shows the ids. The chat goes on with the AI, the tools and the limits it was begun with, and its last question and answer appear. A chat that is open in another window goes on in a copy, after your yes. |
 | `/fork`, `/branch` | The next question goes on in a copy of this chat. This chat stays as it is. `/fork cancel` takes it back. |
-| `/model` | Shows the AI. `/model NAME` uses another AI of the same company from the next question, which goes on in a copy of the chat; the stand-in AI has no others. |
+| `/model` | Shows the AI and a list to choose another one: those of each company whose key AMC has, and those of the programs that run on this computer, the ones you used last first. AMC asks the companies only when you open the list. `/model NAME` takes another AI of the same company, `/model mistral mistral-large-latest` one of another company. |
+| `/effort` | Offers the levels of thinking that this AI has. `/effort high` takes one at once. |
+| `/mode` | Says how often AMC asks you. "Ask as usual" (`/mode usual`), "Plan first, change nothing" (`/mode plan`) and "Ask before everything" (`/mode everything`) come on top of the signed rules of the folder, which stay as they are. |
 | `/plan` | Switches planning on or off: the AI only reads and hands you a plan. |
 | `/steer MESSAGE` | Says something while the AI works, the same as Enter. |
 | `/queue` | Shows the messages that wait until the answer is there. |
@@ -106,6 +108,8 @@ A message can have several lines. Ctrl+J, Alt+Enter, or `\` and then Enter start
 When a folder has several accounts, only an owner sees the words of other chats. An earlier chat of another AI company needs the saved key of that company; its address is the usual one, not the `--base-url` of the chat you are in. When the program of a chat ended in the middle of an answer, `/resume` names the command that repairs it.
 
 In the menu of `amc`, **Go on with your last chat** starts `amc agent-loop chat --continue`. It stands there when this folder has a chat that can go on.
+
+A chat keeps the AI, the thinking and the way of asking that it was begun with. After `/model`, `/effort` or `/mode` the next question therefore goes on in a signed copy that names the chat before it. A chat without tools goes on in a copy of its words, without the thinking of the old AI. A chat with tools goes on in a whole copy. Before another company gets a chat, AMC asks you once. Some chats cannot be copied yet: those with a result over 32 KB, with sound, or with steps that only their own AI can read, and Ollama cannot take over the steps of another AI. AMC says so before anything changes. When the first question of a copy is refused all the same and nothing went to an AI, your words come back into the box and the chat before it goes on. `/fork cancel` takes a change back before the next question. What asks first stays as it is in a chat that was started with `--approve-tools` or with a preset. In a script, `amc agent-loop run --fork-from SESSION_ID --fork-words` makes the copy of the words.
 
 While chat waits for your question, it keeps one AMC program loaded, so the answer starts sooner. That program reads nothing of the folder and records nothing until your question is there, and a changed rule counts for that question. It ends when you choose another AI, after ten minutes, and when you leave.
 

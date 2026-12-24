@@ -13,10 +13,13 @@ import type { NativeChatOptions, runNativeInteractiveSession } from "../../src/s
 
 export interface EarlyProgram { readonly argv: readonly string[]; killed: boolean; asked: boolean }
 
-const seam = { early: null as EarlyProgram[] | null, answers: [] as string[], commands: [] as string[][], questions: [] as string[], prints: (_words: readonly string[]): string | undefined => undefined };
+const seam = { early: null as EarlyProgram[] | null, answers: [] as string[], commands: [] as string[][], questions: [] as string[], prints: (_words: readonly string[]): string | undefined => undefined, ends: (_words: readonly string[]): number | undefined => undefined };
 
 /** What another AMC command prints when the chat starts it; undefined leaves the usual answer. It counts for one test. */
 export function amcPrints(prints: (words: readonly string[]) => string | undefined): void { seam.prints = prints; }
+
+/** With which code another AMC command ends; undefined is 0. It counts for one test. */
+export function amcEnds(ends: (words: readonly string[]) => number | undefined): void { seam.ends = ends; }
 
 /** From now on the chat may start a program before its question, for one test. The list says what became of each. */
 export function earlyPrograms(): readonly EarlyProgram[] { return seam.early = []; }
@@ -41,7 +44,7 @@ export const silentAi = (original: typeof import("node:child_process")): object 
     if (argv.includes("run")) seam.questions.push(sent);
     child.stdout.end(seam.prints(argv) ?? JSON.stringify({ sessionId, driverStatus: "idle", assistantText: ["OK"], endings: [{ reason: "complete" }], validation: { status: "not-requested" } }));
     child.stderr.end();
-    queueMicrotask(() => { child.emit("close", 0); });
+    queueMicrotask(() => { child.emit("close", seam.ends(argv) ?? 0); });
   };
   child.stdin.on("data", (part: Buffer) => { sent += part.toString("utf8"); });
   if (stdio[0] === "ignore") setImmediate(end); else child.stdin.on("finish", end);
@@ -55,7 +58,7 @@ export function asTerminal(): void {
     for (const [stream] of screen) Object.defineProperty(stream, "isTTY", { configurable: true, value: true });
     vi.spyOn(process.stdout, "write").mockReturnValue(true); vi.spyOn(process.stderr, "write").mockReturnValue(true);
   });
-  afterEach(() => { seam.prints = () => undefined; seam.early = null; for (const [stream, before] of screen) if (before) Object.defineProperty(stream, "isTTY", before); else Reflect.deleteProperty(stream, "isTTY"); });
+  afterEach(() => { seam.prints = () => undefined; seam.ends = () => undefined; seam.early = null; for (const [stream, before] of screen) if (before) Object.defineProperty(stream, "isTTY", before); else Reflect.deleteProperty(stream, "isTTY"); });
 }
 
 export interface Talk {

@@ -65,7 +65,7 @@ test("a command that fails says why, and the chat goes on", async () => {
 test("/help shows ten commands in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
   const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "breaks"].includes(one.name));
   const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
-  expect(names(false)).toEqual(["clear", "fork", "resume", "exit", "model", "plan", "help", "inspect", "verify", "cost"]);
+  expect(names(false)).toEqual(["clear", "fork", "resume", "exit", "model", "mode", "help", "inspect", "verify", "cost"]);
   expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
   for (const line of helpLines(own, true).filter(one => one.startsWith("  "))) { expect(line.length, line).toBeLessThanOrEqual(60); expect(line).not.toMatch(/[—–]/); }
   expect(helpLines(own, true).at(-1)).toBe("Other names: /new is /clear, /branch is /fork, /sessions is /resume, /usage is /cost, /quit is /exit.");
@@ -77,9 +77,9 @@ test("/help shows ten commands in groups, /help all every one, and each line fit
 }, 60_000);
 
 test("a command answers to its other names, and a wrong name gets the nearest one", async () => {
-  const { said, problems, questions } = await chat("/usage", "/modle", "/EXIT", "/zzzzzz", " /help", "/Users/me/notes is a path", "/quit", "Never asked");
+  const { said, problems, questions } = await chat("/usage", "/resmue", "/EXIT", "/zzzzzz", " /help", "/Users/me/notes is a path", "/quit", "Never asked");
   expect(said).toContain("No task has run in this chat yet");
-  expect(problems).toEqual(["AMC has no command /modle. Did you mean /model?", "AMC has no command /EXIT. Did you mean /exit?",
+  expect(problems).toEqual(["AMC has no command /resmue. Did you mean /resume?", "AMC has no command /EXIT. Did you mean /exit?",
     "AMC has no command /zzzzzz. /help all shows every command.", "Write the / of a command as the first character. /help shows the commands."]);
   expect(questions).toEqual(["/Users/me/notes is a path"]);
 }, 60_000);

@@ -7,13 +7,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
 vi.mock("node:child_process", async original => (await import("./helpers/terminalChat.js")).silentAi(await original()));
 
-import { LoopInbox } from "../src/agent/inbox.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
-import { SessionService } from "../src/session/sessionService.js";
-import { saveChatSettings, type ChatSettings } from "../src/setup/nativeChatInput.js";
+import type { SessionService } from "../src/session/sessionService.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { lastChatName, listChats, renderChatRow } from "../src/setup/nativeInteractiveNavigation.js";
 import { initWorkspace } from "../src/workspace.js";
+import { seedChat, type RecordedChat } from "./helpers/recordedChat.js";
 import { asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
@@ -30,21 +29,9 @@ beforeEach(() => {
 });
 afterEach(() => { for (const one of open) one.releaseWithoutClosing(); rmSync(join(at.project, ".."), { recursive: true, force: true }); vi.unstubAllEnvs(); });
 
-/** A chat as the engine leaves it. */
-function seed(sessionId: string, question: string, answer: string, more: { readonly settings?: ChatSettings; readonly model?: string; readonly end?: "released" | "active" | "sealed" } = {}): void {
-  const session = new SessionService(at.project);
-  session.open({ sessionId, agentId: "default", harnessVersion: "resume", compositionDigest: "composition", policyDigest: "policy" });
-  new LoopInbox(session, () => {}).insert("next-turn", question, "followup", { wake: true, demotedFrom: null });
-  session.startTurn({ trigger: "user" }); session.startStep();
-  session.recordUserMessage(question);
-  session.recordRequestHeader({ providerId: "anthropic", model: more.model ?? "claude-opus-5", params: {}, encoderId: "anthropic-messages", encoderVersion: 1, systemPromptEventId: "prompt", toolSchema: null,
-    projectionCutoffEventId: "cutoff", projectionDigest: "projection", sourceEventIds: [], requestBytes: "bytes" });
-  session.recordAssistantBlock({ blockIndex: 0, blockKind: "text", stopReason: "end_turn", content: answer });
-  session.endStep({ stopReason: "end_turn", usage: null }); session.endTurn({ reason: "complete" }); session.sealTurn();
-  if (more.settings !== undefined) saveChatSettings(at.project, sessionId, more.settings);
+function seed(sessionId: string, question: string, answer: string, more: RecordedChat = {}): void {
+  const session = seedChat(at.project, sessionId, question, answer, more);
   if (more.end === "active") open.push(session);
-  else if (more.end === "sealed") { session.close({ reason: "completed" }); session.disposeWithoutClosing(); }
-  else session.releaseWithoutClosing();
 }
 const chat = (...lines: string[]) => talk(runNativeInteractiveSession, at, lines, { provider: "anthropic", model: "claude-opus-5" });
 
