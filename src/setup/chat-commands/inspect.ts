@@ -9,6 +9,7 @@ async function report({ sessionId, amc, log }: ChatCommandView, words: readonly 
 
 export const inspect: ChatCommand = {
   name: "inspect",
+  pro: true,
   group: "see",
   needsChat: true,
   description: "Show what AMC recorded of this chat",

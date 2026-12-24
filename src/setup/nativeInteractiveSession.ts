@@ -50,6 +50,7 @@ import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessa
 import { earlierQuestions, searchList, searchQuestions } from "./nativeChatHistory.js";
 import { editWords } from "./nativeChatEditor.js";
 import { droppedPicture, picturesRefusal } from "./nativeChatFiles.js";
+import { receiptOf } from "./nativeChatReceipt.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
@@ -728,8 +729,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     }
     if (sessionId !== null) {
       // A resume with no saved settings (an older session) needs every flag.
-      const resume = resumeCommand(sessionId, loadChatSettings(cwd, sessionId) === null);
-      for (const line of renderExitSummary({ sessionId, summary: previousSummary, resume, verify: renderNativeVerifyHint(cwd, sessionId) })) io.log(line);
+      const resume = resumeCommand(sessionId, loadChatSettings(cwd, sessionId) === null), done = route.tools === "none" ? null : receiptOf(cwd, sessionId);
+      for (const line of renderExitSummary({ sessionId, summary: previousSummary, resume, verify: renderNativeVerifyHint(cwd, sessionId),
+        receipt: done === null ? null : wrapLine(done, process.stdout.columns ?? null).join("\n") })) io.log(line);
     }
   } finally {
     nextRun.stop();

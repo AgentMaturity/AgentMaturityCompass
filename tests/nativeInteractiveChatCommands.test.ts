@@ -65,7 +65,7 @@ test("a command that fails says why, and the chat goes on", async () => {
 test("/help shows ten commands in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
   const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "breaks"].includes(one.name));
   const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
-  expect(names(false)).toEqual(["clear", "fork", "resume", "exit", "model", "mode", "help", "inspect", "verify", "cost"]);
+  expect(names(false)).toEqual(["clear", "fork", "resume", "exit", "model", "mode", "help", "copy", "export", "verify"]);
   expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
   for (const line of helpLines(own, true).filter(one => one.startsWith("  "))) { expect(line.length, line).toBeLessThanOrEqual(60); expect(line).not.toMatch(/[—–]/); }
   expect(helpLines(own, true).at(-1)).toBe("Other names: /new is /clear, /branch is /fork, /sessions is /resume, /usage is /cost, /quit is /exit.");

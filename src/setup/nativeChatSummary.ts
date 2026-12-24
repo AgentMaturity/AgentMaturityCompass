@@ -50,6 +50,9 @@ function renderChatUsage(totals: ChatUsageTotals): string {
   return `${counted} · ${cost}`;
 }
 
+/** The same phrase for the usage of an answer's summary. */
+export const usageInWords = (usage: unknown): string => renderChatUsage(chatUsageTotals(usage));
+
 function renderContext(reading: ChatContextReading | null): string | null {
   if (reading === null || reading.promptTokens === null || reading.windowTokens === null || reading.windowTokens <= 0) return null;
   const full = Math.round(reading.promptTokens / reading.windowTokens * 100);
@@ -65,9 +68,9 @@ export function renderTurnFooter(input: { readonly recorded: boolean; readonly t
   return chalk.dim(`${parts.filter(part => part !== null).join(" · ")}`);
 }
 
-/** At most six lines on leaving chat; the details are in /status. */
+/** At most six lines on leaving chat, the last one says what the AI did when it used tools; the details are in /status. */
 export function renderExitSummary(input: { readonly sessionId: string; readonly summary: NativeChatChildSummary | null;
-  readonly resume: string; readonly verify: string }): string[] {
+  readonly receipt?: string | null; readonly resume: string; readonly verify: string }): string[] {
   const ending = input.summary?.endings.at(-1);
   const turns = input.summary?.endings.length ?? 0;
   return [
@@ -75,7 +78,7 @@ export function renderExitSummary(input: { readonly sessionId: string; readonly 
     `Usage: ${renderChatUsage(chatUsageTotals(input.summary?.usage))}`,
     `Continue in this folder: ${input.resume}`,
     `Check the record: ${input.verify}`,
-    "Details: type /status during a chat, or run amc session show <session id>."
+    input.receipt ?? "Details: type /status during a chat, or run amc session show <session id>."
   ];
 }
 

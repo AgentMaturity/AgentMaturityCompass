@@ -94,6 +94,9 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/edit` | Opens your own editor (`VISUAL`, `EDITOR`, or `nano`). What you save stands in the box, and Enter sends it. Ctrl+G does the same with the words that stand in the box. |
 | `/queue` | Shows the messages that wait until the answer is there. |
 | `/show` | Opens the last step of the last answer, `/show 3` step 3, `/show all` every step, read again from the checked record. |
+| `/copy` | Copies the last answer as the AI wrote it, `/copy 2` the one before. |
+| `/export` | Writes this chat into a page (`/export report.html`) that a browser opens and that anybody with AMC can check. The page holds every word of the chat, so AMC asks you first. |
+| `/receipt` | Says in one line what the AI did: the files it changed, the commands that ran, how often a person said yes and no, and whether a check ran after the last change. The same line stands at the end when you leave a chat with tools. |
 | `/cost`, `/usage` | Shows the tokens used and the estimated cost of this chat. Estimates come from AMC's price list; the AI company's bill is what counts. |
 | `/status` | Shows the chat, its settings, the workspace's limits (write scope, policy, shell sandbox), full usage and diagnostics, and the full resume command. |
 | `/inspect` | Shows the current chat's transcript (what the model saw), usage and diagnostics. It is not a verification verdict. |
@@ -108,6 +111,12 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 A message can have several lines. Ctrl+J, Alt+Enter, or `\` and then Enter start a new line; Shift+Enter does too in a terminal that sends it. A pasted text is one message. When it has more than ten lines or more than 1,000 letters, the box shows a short form such as `[pasted text 1, 48 lines]`, and AMC sends the whole text. A pasted text is never a command, an `@path` in it attaches no file, and control signs are left out. The up arrow brings back your earlier questions to this agent in this folder, also those of earlier chats, and Ctrl+R searches them. AMC reads them from the signed record. When a folder has several accounts, only an owner gets the questions of other chats. A message that you did not send is not kept.
 
 The editor of `/edit` and Ctrl+G starts without a shell and gets neither your keys nor the password of the folder. Your words lie in a private file that AMC removes when the editor is closed. An editor with a window of its own needs a switch that makes it wait, as in `EDITOR="code --wait"`. When the editor ends with a fault, the words from before are still in the box. With `TERM=dumb` the box takes single lines.
+
+`/copy` takes the answer from the checked record. It uses `pbcopy`, `clip`, `wl-copy` or `xclip`; without one of them, and over ssh, it hands the text to your terminal, and some terminals do not take it.
+
+`/export` checks the page after it wrote it and shows the command and the code for whoever gets the page. Send the code on another way than the file: somebody who can change both can make them fit. A chat that can still go on is not closed, so the check does not notice when its last steps were cut off. Texts that AMC could not read are missing in the page, and AMC says how many. In a folder whose rules keep the words of its chats locked, AMC offers a page without them. `/export` never writes over a file.
+
+The receipt says what was recorded, never that the work is right. A command can change files that the receipt does not name. A copy of a chat tells only of its own steps.
 
 When a folder has several accounts, only an owner sees the words of other chats. An earlier chat of another AI company needs the saved key of that company; its address is the usual one, not the `--base-url` of the chat you are in. When the program of a chat ended in the middle of an answer, `/resume` names the command that repairs it.
 

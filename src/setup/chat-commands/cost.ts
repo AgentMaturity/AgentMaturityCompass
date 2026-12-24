@@ -3,6 +3,7 @@ import type { ChatCommand } from "./command.js";
 
 export const cost: ChatCommand = {
   name: "cost",
+  pro: true,
   also: ["usage"],
   group: "see",
   whileWorking: true,
