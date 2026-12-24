@@ -1275,6 +1275,8 @@
       "plugin keygen",
       "plugin limits",
       "plugin list",
+      "plugin off",
+      "plugin on",
       "plugin pack",
       "plugin print",
       "plugin registries",
