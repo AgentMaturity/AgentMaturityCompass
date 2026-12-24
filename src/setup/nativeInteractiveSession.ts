@@ -344,7 +344,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     }
     try {
       // Each turn's run child applies the same rules; checked here so a refusal comes before the first turn, not during it.
-      paramsFor(provider, Number(maxTokens), { ...options, tools, model: guide.model ?? undefined });
+      paramsFor(provider, Number(maxTokens), { ...options, tools, model: guide.model ?? undefined, workspace: cwd });
       nativeRouteFor(provider, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }),
         ...(guide.credential === null ? {} : { credential: guide.credential.ref }) }, guide.model ?? undefined);
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }

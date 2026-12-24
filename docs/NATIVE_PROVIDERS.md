@@ -132,6 +132,24 @@ Where nothing names a level, the chat offers a few to try, and your usual choice
 
 The first line of "How hard the AI thinks" names the level that the AI takes by itself, for example "The AI decides (Medium)", where its company says which. The button that opens the box says the level that you chose.
 
+### The highest level that an owner allows
+
+An owner can set the highest level for everybody in a workspace: Settings, **AIs and thinking**, Pro, "Highest level of thinking", or in a terminal:
+
+```bash
+amc settings set ai.highest-thinking medium
+```
+
+The value stands in the signed `.amc/ops-policy.yaml` under `opsPolicy.ais.highestThinking`. A higher one needs `--yes`. An organisation sets one for a whole computer with `thinking.highest` in its [managed policy](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/MANAGED_POLICY.md). The lower one of the two counts.
+
+- The chat offers only the levels up to this one and says who set it.
+- AMC checks every request of a model again before it records one. A higher `--effort` or `--reasoning-effort` is refused, and so is `--thinking-budget`, because a number of tokens cannot be compared with a level.
+- When nobody chooses a level, AMC asks for the highest one allowed, unless the AI stays below it by itself.
+- A chat that began with a higher level goes on with the highest one allowed. The signed request holds the level that was sent.
+- An AI whose lowest level is higher is refused.
+- AMC cannot limit an AI whose level it cannot set, for example with a ChatGPT plan, LM Studio or Azure. For a model of Ollama, vLLM or llama.cpp that says nothing about its levels, AMC sends none either. The list of allowed AIs decides whether such an AI may be used.
+- When the signature of the file does not check out and a level stands in it, AMC asks no AI whose level it can set until an owner signs the file again.
+
 ### A summary of the thinking
 
 In a chat of the console AMC can ask for a few lines about what the AI thought. The setting `chat.summary` says when: as usual, always or never.

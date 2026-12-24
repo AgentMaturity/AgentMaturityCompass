@@ -70,8 +70,10 @@ export async function carried(task, ai) {
   }), ...owns]);
 }
 
+/** The owner allows less now than this chat started with, so it goes on with the highest value allowed. */
+const over = ({ highest, offered, control }, value) => highest !== undefined && value !== undefined && value !== control.default && !offered.includes(value);
 /** What the open chat has. The note tells why a usual choice does not count, so it goes where the chat has a choice of its own. */
-const recorded = (one, has) => isFixed(one) ? one : { ...one, value: has[one.id] ?? one.control.default, from: "default", note: one.id in has ? "" : one.note };
+const recorded = (one, has) => isFixed(one) ? one : over(one, has[one.id]) ? { ...one, value: one.highest, from: "default" } : { ...one, value: has[one.id] ?? one.control.default, from: "default", note: one.id in has ? "" : one.note };
 /** The choice that waits for the next message stands over what the chat has. */
 const shown = ({ tune = {} }, rows) => rows.map((one) => one.id in tune && !isFixed(one) ? { ...one, value: tune[one.id], from: "chat", note: "" } : one);
 

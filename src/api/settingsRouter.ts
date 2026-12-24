@@ -51,7 +51,7 @@ export async function handleSettingsRoute(
       // Only a person who may chat makes AMC ask a program on this computer, and only at its fixed address.
       if (context.workspace !== undefined && context.nativeTasks.executionAllowed()) await learnLocalModel(context.workspace, provider, model);
       if (context.revalidateAuthority?.() === false) return true;
-      apiSuccess(res, chatView(person, { provider, model, tools }));
+      apiSuccess(res, chatView(person, { provider, model, tools, workspace: context.workspace }));
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));

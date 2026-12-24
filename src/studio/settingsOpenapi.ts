@@ -18,6 +18,7 @@ const chatSetting = object({ ...words,
   from: { ...text, enum: ["default", "you", "organisation", "ai"], description: "ai: this AI works no other way in this chat." },
   offered: { ...list(value), description: "The values this AI takes, for a setting that depends on the AI." },
   known: { ...list(value), description: "The ones among them that the person's usual choice may use. Another one counts only when it is chosen for the chat." },
+  highest: { ...value, description: "The highest value that the owner or the organisation allows, when that is less than the AI can do. A chat that holds more goes on with this one." },
   usual: { ...value, description: "The value the AI takes by itself when nobody chooses one, where its company names it." },
   own: { const: true, description: "The person keeps this value for this one AI (ai.effort)." },
   note: { ...text, description: "Why a value is missing, or why the usual choice does not count here." }

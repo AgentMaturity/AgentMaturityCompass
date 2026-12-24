@@ -9,6 +9,13 @@ import { keeper } from "./keeper.js";
 export const opsKeeper = keeper<OpsPolicy>({
   file: ".amc/ops-policy.yaml", make: "amc ops init",
   settings: {
+    "ai.highest-thinking": {
+      at: "opsPolicy.ais.highestThinking", group: "ai", title: "Highest level of thinking",
+      help: "Nobody here can ask an AI to think harder than this. When nobody chooses a level, AMC asks for this one where the AI would think harder by itself.",
+      careful: "AMC cannot limit how hard an AI thinks when it cannot set its level, for example with a ChatGPT plan. The list of allowed AIs decides whether such an AI may be used.",
+      find: "effort thinking reasoning level limit maximum cost", pro: true, takesEffect: "now",
+      control: { kind: "choice", values: { any: "Any level", low: "A little", medium: "Medium", high: "Hard", xhigh: "Very hard" }, default: "any" }
+    },
     "records.copy-warning": {
       at: "opsPolicy.backups.maxBackupAgeDaysWarning", group: "records", title: "When a copy is too old",
       help: "AMC says so when the last copy of this workspace is older than this.", find: "backup copy old warning remind age", takesEffect: "now",

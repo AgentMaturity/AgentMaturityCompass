@@ -21,3 +21,5 @@ AMC waits longer for a silent AI: 5 minutes, and 15 for one that thinks hard or 
 You can choose how often AMC asks again when a service is busy, from never to 10 times, and how long it waits at most before the next try (Pro, `chat.retries` and `chat.longest-pause`). Never means one question, also when the AI stays silent.
 
 You can keep a level for each AI, for example "Hard" for Claude and "A little" for GPT. Choose the level in a chat and press "Always with GPT", or write the list `ai.effort` in the settings (Pro) or in the terminal. It counts before your usual level.
+
+An owner can set the highest level of thinking for everybody in a workspace ("Highest level of thinking", Pro, `amc settings set ai.highest-thinking medium`), and an organisation for a whole computer. The chat then offers only the levels up to it, and AMC checks every request again.

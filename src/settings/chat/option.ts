@@ -10,6 +10,8 @@ export interface ChatAi {
   readonly tools: string;
   /** Work in the background. */
   readonly background?: boolean;
+  /** Where the chat is. Its owner may allow less there than the AI can do. */
+  readonly workspace?: string;
 }
 
 /** What one AI takes of a setting. */
@@ -21,6 +23,8 @@ interface Takes {
   readonly needs?: SettingValue;
   /** The value the AI takes when nobody chooses one, where its company names it. */
   readonly usual?: SettingValue;
+  /** The highest of `values`, where the owner or the organisation allows less than the AI can do. A chat that holds more goes on with this one. */
+  readonly highest?: SettingValue;
   /** Why a value is missing. */
   readonly why: string;
 }

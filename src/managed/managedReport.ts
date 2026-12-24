@@ -58,6 +58,7 @@ function settingRows(floor: ManagedFloor, view: WorkspaceView | null): ManagedSe
     row("models.allow", floor.models?.allow, undefined, false),
     row("models.nonModelPaths", floor.models?.nonModelPaths, undefined, false),
     row("models.proxyTraffic", floor.models?.proxyTraffic, undefined, false),
+    row("thinking.highest", floor.thinking?.highest, undefined, false),
     row("shell.allowUnconfined", floor.shell?.allowUnconfined, undefined, false),
     row("signing.required", floor.signing?.required, undefined, false),
     row("folderTrust.requirePersonConsent", floor.folderTrust?.requirePersonConsent, undefined, false),

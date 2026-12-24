@@ -70,6 +70,7 @@ import { checkEgress, EgressBlocked } from "../../residency/checkEgress.js";
 import { detectProtectedRequest } from "../../dataflow/detectors.js";
 import { DataFlowRefused } from "../../dataflow/purposePolicy.js";
 import { assertOpenaiRequest, isOpenai } from "../providers/openaiLevels.js";
+import { withinHighest } from "../highestEffort.js";
 import { assertAnthropicThinkingParams } from "../providers/anthropicThinkingDefaults.js";
 import { protectedRequestAdmission } from "../../dataflow/providerAdmission.js";
 import { decodeResponses } from "../providers/openaiResponsesAdapter.js";
@@ -111,6 +112,8 @@ export interface LlmRuntimeInit {
   readonly encoders?: RequestEncoderRegistry;
   readonly now?: () => number;
   readonly onLiveText?: (event: LiveTextPreviewEvent) => void;
+  /** The level of thinking comes from the signed record of a chat (src/llm/highestEffort.ts). */
+  readonly levelFromRecord?: boolean;
 }
 
 /** Thrown when a call cannot be prepared or dispatched twice. */
@@ -235,7 +238,8 @@ export class LlmRuntime {
    * way, which is correct: AMC decided to ask the model that, and a request
    * prepared and abandoned is a fact worth having.
    */
-  prepare(spec: LlmCallSpec): PreparedCall {
+  prepare(asked: LlmCallSpec): PreparedCall {
+    let spec = asked;
     if (spec.pinned !== undefined && (spec.pinned.providerId !== spec.providerId || spec.pinned.model !== spec.model)) {
       throw new LlmRouteError("AMC_LLM_ROUTE_UNKNOWN", `the step pinned ${spec.pinned.providerId}/${spec.pinned.model}, not ${spec.providerId}/${spec.model}`);
     }
@@ -255,6 +259,8 @@ export class LlmRuntime {
     if (Object.hasOwn(spec.params, "cacheRetention")) {
       throw new LlmRouteError("AMC_LLM_ROUTE_INVALID", "cacheRetention is a route setting; it cannot be passed as a request param");
     }
+    // The highest level of thinking here, also for a typed flag. Where nobody chose a level, the request may get one.
+    spec = { ...spec, params: withinHighest(this.init.session.workspace ?? undefined, route.providerId, spec.model, spec.params, this.init.levelFromRecord) };
     // Review M6: a thinking or effort setting Anthropic documents as a 400 for this model is refused before any row.
     if (route.providerId === "anthropic") assertAnthropicThinkingParams(spec.model, spec.params);
     if (isOpenai(route.providerId)) assertOpenaiRequest(route.providerId, spec.model, spec.params, (spec.tools ?? []).length > 0);

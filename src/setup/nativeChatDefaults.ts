@@ -37,7 +37,7 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   { readonly flags: Pick<NativeChatOptions, "effort">; readonly note?: string } {
   if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: {} };
   const mine = settingsOf(terminalPerson(workspace), { workspace });
-  const { value, from, note } = chatChoices(ai, mine).find(choice => choice.id === "chat.effort")!;
+  const { value, from, note } = chatChoices({ ...ai, workspace }, mine).find(choice => choice.id === "chat.effort")!;
   if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
   // The note matters where the AI decides, or where the person's own choice does not count.
   return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || (from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default"))) ? { note } : {}) };

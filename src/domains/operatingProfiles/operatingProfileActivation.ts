@@ -92,7 +92,7 @@ export type Rule =
   | { kind: "floor"; absent: number }
   | { kind: "ceiling"; absent: number }
   | { kind: "trueIsWeaker" | "falseIsWeaker" | "addedIsWeaker" | "removedIsWeaker" }
-  | { kind: "order"; weakestFirst: readonly string[] };
+  | { kind: "order"; weakestFirst: readonly string[]; /** Without it a missing value counts as the strictest. */ absentIsWeakest?: true };
 export type Rules = ReadonlyArray<readonly [RegExp, Rule]>;
 
 const FLOOR: Rule = { kind: "floor", absent: -Infinity }; // a minimum; lower or removed is weaker
@@ -151,7 +151,9 @@ const OPS_RULES: Rules = [
   [/^backups\.excludePaths$/, ADDED_WEAKER],
   [/^backups\.includePaths$/, REMOVED_WEAKER],
   // Tidying up deletes what is older or bigger.
-  [/^maintenance\.(rotateLogsDays|maxLogFileMb|pruneConsoleSnapshotsDays|pruneTransformSnapshotsDays)$/, FLOOR]
+  [/^maintenance\.(rotateLogsDays|maxLogFileMb|pruneConsoleSnapshotsDays|pruneTransformSnapshotsDays)$/, FLOOR],
+  [/^ais\.highestThinking$/, { kind: "order", weakestFirst: ["any", "xhigh", "high", "medium", "low"], absentIsWeakest: true }],
+  [/^ais$/, REMOVED_WEAKER]
 ];
 const FIREWALL_RULES: Rules = [
   [/^(updatedAt|schemaVersion)$/, { kind: "ignore" }],
@@ -198,7 +200,7 @@ export function weakenings(config: string, rules: Rules, before: unknown, after:
     case "falseIsWeaker":
       return before === true && after !== true ? weaker : [];
     case "order": {
-      const rank = (value: unknown): number => (value === undefined ? rule.weakestFirst.length - 1 : rule.weakestFirst.indexOf(String(value)));
+      const rank = (value: unknown): number => (value === undefined ? rule.absentIsWeakest ? 0 : rule.weakestFirst.length - 1 : rule.weakestFirst.indexOf(String(value)));
       return rank(after) < rank(before) ? weaker : [];
     }
     case "addedIsWeaker":

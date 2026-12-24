@@ -309,7 +309,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     init.compaction || init.unconfinedShell || init.askUser || init.webSearchSearxng || init.mcpConfig || init.mcp?.length)) {
     throw new Error("Detached execution needs a confined Studio task under its original owner.");
   }
-  const answers = chatAnswers(init), model = route.models?.[0], plainParams = paramsFor(route.providerId, maxTokens, { ...init, model });
+  const answers = chatAnswers(init), model = route.models?.[0], plainParams = paramsFor(route.providerId, maxTokens, { ...init, model,
+    workspace: answers === null ? init.workspace : undefined }); // the runtime lowers the recorded level of a chat of Studio
   const requestParams = answers === null || model === undefined ? plainParams : withSummary(route.providerId, model, plainParams, answers.summary);
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
@@ -407,7 +408,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
           : init.tools === "web" || route.providerId === "chatgpt" || route.providerId === "ondevice" ? personTransport(init, session.sessionId, transport ?? fetchTransport) : transport;
         // Every live piece signs a row, so only this chat's own answers have them, and only for a client that shows them.
         const live = agent.liveText && !init.trialReview && !init.detachedTask && session.sessionId === params.sessionId;
-        return new LlmRuntime({ session, credentials, registry, ...(guarded ? { transport: guarded } : {}),
+        return new LlmRuntime({ session, credentials, registry, levelFromRecord: answers !== null, ...(guarded ? { transport: guarded } : {}),
           ...(live ? { onLiveText: liveTextNotifier((method, notice) => agent.connection.notify(method, notice)) } : {}) });
       },
       route: {

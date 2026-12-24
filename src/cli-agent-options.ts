@@ -27,6 +27,7 @@ import { STUDIO_LOCAL_PROVIDERS } from "./llm/studioProviders.js";
 import { reasoningParamsFor } from "./llm/reasoningParams.js";
 import { assertNamedLevel } from "./llm/providers/compatibleLevels.js";
 import { assertOpenaiRequest, isOpenai } from "./llm/providers/openaiLevels.js";
+import { withinHighest } from "./llm/highestEffort.js";
 import { isCacheRetention } from "./llm/request/cacheRetentionEncoders.js";
 import { DEFAULT_INITIAL_DELAY_MS, DEFAULT_MAX_DELAY_MS, MAX_RETRY_DELAY_MS, type RetryPolicyConfig } from "./llm/retryPolicy.js";
 import { credentialRef } from "./credentials/credentialRef.js";
@@ -382,7 +383,10 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads. */
-export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools" | "model">;
+export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools" | "model"> & {
+  /** Where the run is, for the highest level of thinking there. */
+  readonly workspace?: string | undefined;
+};
 
 /**
  * Groq, "Reasoning" (console.groq.com/docs/reasoning, read 2026-12-24): these write their thinking into the words of the
@@ -397,6 +401,7 @@ export function paramsFor(providerId: string, maxTokens: number, options: Params
   // In words, before a session exists. The runtime checks every request again.
   if (isOpenai(providerId) && options.model) assertOpenaiRequest(providerId, options.model, reasoning, options.tools === "workspace");
   if (options.model && (providerId === "ollama" || openaiCompatibleRouteFor(providerId) !== null)) assertNamedLevel(providerId, options.model, reasoning);
+  if (options.workspace !== undefined && options.model) withinHighest(options.workspace, providerId, options.model, reasoning);
   // P1-38: pi-ai encoders own stream and stream_options; only the output bound is passed.
   if (providerId.startsWith(PI_AI_ROUTE_PREFIX)) return { max_tokens: maxTokens };
   if (providerId === "groq" && GROQ_THINKS_ALOUD.test(options.model ?? "")) return { max_tokens: maxTokens, reasoning_format: "parsed", ...reasoning };

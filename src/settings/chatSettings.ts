@@ -31,6 +31,8 @@ export interface ChatChoice {
   readonly known?: readonly SettingValue[];
   /** The value the AI takes when nobody chooses one, where its company names it. */
   readonly usual?: SettingValue;
+  /** The highest value allowed here. A chat that holds more goes on with this one. */
+  readonly highest?: SettingValue;
   /** The person keeps this value for this one AI. */
   readonly own?: true;
   /** Why a value is missing, or why the usual choice does not count here. */
@@ -50,7 +52,7 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
   }
   const mine: SettingValue | null = own ?? kept.get(id), from = own === undefined ? kept.source(id) : kept.source(option!.ownIn!);
   if (asked !== undefined && own !== undefined && from === "organisation" && asked !== own) throw new SettingsError("SET_BY_ORGANISATION", 403, `Your organisation set "${title}" for this AI.`);
-  const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known, ...(takes.usual === undefined ? {} : { usual: takes.usual }) };
+  const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known, ...(takes.usual === undefined ? {} : { usual: takes.usual }), ...(takes.highest === undefined ? {} : { highest: takes.highest }) };
   if (takes?.needs !== undefined) return { id, value: takes.needs, from: "ai", ...limits, note: takes.why };
   if (asked !== undefined) return { id, value: asked, from: "chat", ...limits };
   // Who names one AI has chosen for it, so the level may also be one that AMC only offers to try.
