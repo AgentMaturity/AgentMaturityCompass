@@ -45,7 +45,7 @@ test("commands have a form of their own: what they reach, and a tick for the own
   const form = String(commandsForm(off));
   for (const words of ["Commands run inside a fence.", "These never run: sudo.", "My own yes is enough to run a command", 'data-act="askCommands"']) expect(form).toContain(words);
   expect(form).not.toMatch(/checked/);
-  const two = String(commandsForm({ ...off, ownYes: { on: false, refusal: "Two people work here, so two have to say yes." } }));
+  const two = String(commandsForm({ ...off, ownYes: { refusal: "Two people work here, so two have to say yes." } }));
   expect([two.includes('type="checkbox"'), two.includes("Two people work here, so two have to say yes.")]).toEqual([false, true]);
   const later = (own: object) => draw({ rules: { ...rules, rows: [{ ...row, on: true }], commands: { ...off, state: "on", ownYes: { ...off.ownYes, ...own } } } });
   expect(later({ on: true })).toContain("Ask two people again");

@@ -211,7 +211,7 @@ describe("the words of a change", () => {
     const more = withTool({ ...bash, requireExecTicket: false, allow: { binariesAllowlist: ["node"] } }), was = withTool({ ...bash, requireExecTicket: true, allow: { binariesAllowlist: ["git"] } });
     expect(changes.lessStrict(was, more).map((point) => weakerWords(point, was, more))).toEqual(["Run a command: it may start more: node.", "tools: allowedTools[bash].requireExecTicket true -> false"]);
     const fence = { kind: "os-native" as const, writableDirectories: ["."] }, open = { ...fence, writableDirectories: [".", "out"], egress: { allowHosts: ["example.org"] }, maxProcesses: 512 };
-    const said = "Commands can change files in this folder.", all = `${said} They can also change files in: out. They can reach: example.org. The list also sets maxProcesses for them.`;
+    const said = "Commands can change files in this folder.", all = `${said} They can also change files in: out. They can start up to 512 programs at once. They can reach: example.org.`;
     for (const [nativeSandbox, words] of [[fence, said], [open, all]] as const) {
       const fenced = withTool({ ...bash, nativeSandbox: { ...nativeSandbox, writableDirectories: [...nativeSandbox.writableDirectories] } });
       expect(changes.lessStrict(withTool(bash), fenced).map((point) => weakerWords(point, withTool(bash), fenced))).toEqual([words]);
