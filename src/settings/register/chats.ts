@@ -6,5 +6,14 @@ export const CHATS_SETTINGS = {
     group: "chat", title: "Order of your chats", help: "How AMC sorts the list of your chats. Pinned chats stand at the top in every order.",
     find: "sort group list pin branches", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { days: "By day", name: "By name", ai: "By AI", copies: "Copies below their chat" }, default: "days" }
+  },
+  "list.hidden": {
+    group: "chat", title: "Hide the list of your chats", help: "The chat has the window for itself. The button Chats above it brings the list back.",
+    find: "sidebar column panel collapse", page: true, takesEffect: "now", control: { kind: "switch", default: false }
+  },
+  "list.width": {
+    group: "chat", title: "Width of the list", help: "How much room the list of your chats takes beside the chat.",
+    find: "sidebar column size", page: true, takesEffect: "now",
+    control: { kind: "choice", values: { narrow: "Narrow", normal: "Normal", wide: "Wide" }, default: "normal" }
   }
 } as const satisfies Record<string, Setting>;
