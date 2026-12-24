@@ -8,6 +8,7 @@ import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
 import type { ApprovalPolicy } from "./approvalPolicySchema.js";
 import type { ApprovalDecisionRecord, ApprovalRequestRecord } from "./approvalSchemas.js";
+import { approvalRuleForCall } from "../rules/callRule.js";
 import { isApprovalInitiator } from "./approvalQuorum.js";
 
 type Reviewer = { userId?: string; username: string };
@@ -15,15 +16,19 @@ type Reviewer = { userId?: string; username: string };
 export function studioRule(policy: ApprovalPolicy, request: ApprovalRequestRecord): {
   rolesAllowed: readonly UserRole[]; requireDistinctUsers: boolean;
 } {
-  const rule = policy.approvalPolicy.actionClasses[request.actionClass];
+  const rule = policy.approvalPolicy.actionClasses[request.actionClass] && approvalRuleForCall(policy, request);
   const allowed = rule?.rolesAllowed ?? ["APPROVER", "OWNER"];
   // An answer from a role outside the signed request would never count towards its quorum.
   const rolesAllowed = request.rolesAllowed.filter(role => ["APPROVER", "OWNER", "AUDITOR"].includes(role) && allowed.includes(role));
   return { rolesAllowed, requireDistinctUsers: request.requireDistinctUsers || !!rule?.requireDistinctUsers };
 }
 
-export function requesterExcluded(workspace: string, request: ApprovalRequestRecord, reviewer: Required<Reviewer>, distinct: () => boolean): boolean {
-  return isApprovalInitiator(request, reviewer) && (request.requireDistinctUsers || distinct() || onlyLent(workspace, reviewer.userId, request.rolesAllowed));
+/** `rule` is today's rule for this request: the one that also says who may answer it at all. */
+export function requesterExcluded(workspace: string, request: ApprovalRequestRecord, reviewer: Required<Reviewer>, rule: () => ReturnType<typeof studioRule>): boolean {
+  if (!isApprovalInitiator(request, reviewer)) return false;
+  if (request.requireDistinctUsers) return true;
+  const { requireDistinctUsers, rolesAllowed } = rule();
+  return requireDistinctUsers || onlyLent(workspace, reviewer.userId, rolesAllowed);
 }
 
 /** Whoever may say yes only because another person is away never says yes to an own question. */

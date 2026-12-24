@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import YAML from "yaml";
 import { z } from "zod";
 import { questionBank, questionIds } from "../diagnostic/questionBank.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { addSuites, openSettings, settingsText } from "../utils/yamlSettings.js";
 import { canonicalize } from "../utils/json.js";
 import { createSignedTargetProfile, saveTargetProfile } from "../targets/targetProfile.js";
 import { loadContextGraph, riskTierRank, type ContextGraph } from "../context/contextGraph.js";
@@ -747,25 +747,20 @@ export function mergeContextGraph(existing: ContextGraph, archetype: Archetype):
   return merged;
 }
 
-export function renderGuardrails(archetype: Archetype, existingYaml: string | null): string {
-  const existing = existingYaml ? ((YAML.parse(existingYaml) as Record<string, unknown> | null) ?? {}) : {};
-  const section = {
-    archetype: {
-      id: archetype.id,
-      name: archetype.name,
-      patterns: archetype.guardrailPatterns.map((pattern) => ({
-        id: pattern.id,
-        title: pattern.title,
-        ruleType: pattern.ruleType,
-        appliesToQuestions: pattern.appliesToQuestions,
-        deterministicTemplate: pattern.deterministicTemplate
-      }))
-    }
-  };
-  return YAML.stringify({
-    ...existing,
-    ...section
-  });
+export function renderGuardrails(archetype: Archetype, workspace: string, path: string): string {
+  const settings = openSettings(workspace, path);
+  settings.set("archetype", settings.createNode({
+    id: archetype.id,
+    name: archetype.name,
+    patterns: archetype.guardrailPatterns.map((pattern) => ({
+      id: pattern.id,
+      title: pattern.title,
+      ruleType: pattern.ruleType,
+      appliesToQuestions: pattern.appliesToQuestions,
+      deterministicTemplate: pattern.deterministicTemplate
+    }))
+  }));
+  return settingsText(settings);
 }
 
 export function renderPromptAddendum(archetype: Archetype, existingText: string | null): string {
@@ -787,26 +782,13 @@ export function renderPromptAddendum(archetype: Archetype, existingText: string 
   return existingText;
 }
 
-export function renderEvalHarness(archetype: Archetype, existingYaml: string | null): string {
-  const existing = existingYaml ? ((YAML.parse(existingYaml) as Record<string, unknown> | null) ?? {}) : {};
-  const suites = Array.isArray(existing.suites) ? [...(existing.suites as Array<Record<string, unknown>>)] : [];
-
-  for (const recipe of archetype.evalHarnessRecipes) {
-    const exists = suites.some((suite) => suite.id === recipe.id || suite.name === recipe.title);
-    if (!exists) {
-      suites.push({
-        id: recipe.id,
-        name: recipe.title,
-        steps: recipe.steps,
-        artifactsProduced: recipe.artifactsProduced
-      });
-    }
-  }
-
-  return YAML.stringify({
-    ...existing,
-    suites
-  });
+export function renderEvalHarness(archetype: Archetype, workspace: string, path: string): string {
+  return addSuites(workspace, path, archetype.evalHarnessRecipes.map((recipe) => ({
+    id: recipe.id,
+    name: recipe.title,
+    steps: recipe.steps,
+    artifactsProduced: recipe.artifactsProduced
+  })));
 }
 
 export function topLevelDiff(before: ContextGraph, after: ContextGraph): string[] {
@@ -959,15 +941,15 @@ export function applyArchetype(params: {
   const mergedContext = mergeContextGraph(existingContext, archetype);
   const contextDiff = topLevelDiff(existingContext, mergedContext);
 
+  // Every file is read before the first one is written.
+  const guardrails = renderGuardrails(archetype, params.workspace, agentPaths.guardrails);
+  const evalHarness = renderEvalHarness(archetype, params.workspace, agentPaths.evalHarness);
   writeFileAtomic(agentPaths.contextGraph, JSON.stringify(mergedContext, null, 2), 0o644);
-
-  const guardrails = renderGuardrails(archetype, pathExists(agentPaths.guardrails) ? readUtf8(agentPaths.guardrails) : null);
   writeFileAtomic(agentPaths.guardrails, guardrails, 0o644);
 
   const prompt = renderPromptAddendum(archetype, pathExists(agentPaths.promptAddendum) ? readUtf8(agentPaths.promptAddendum) : null);
   writeFileAtomic(agentPaths.promptAddendum, prompt, 0o644);
 
-  const evalHarness = renderEvalHarness(archetype, pathExists(agentPaths.evalHarness) ? readUtf8(agentPaths.evalHarness) : null);
   writeFileAtomic(agentPaths.evalHarness, evalHarness, 0o644);
 
   const contextHash = sha256Hex(canonicalize(mergedContext));

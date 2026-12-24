@@ -1,4 +1,4 @@
-import { currentToolVotes, requesterExcluded } from "./approvalEligibility.js";
+import { currentToolVotes, requesterExcluded, studioRule } from "./approvalEligibility.js";
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 import { NATIVE_UPDATE_APPROVAL_SCHEMA, planReviewRoute, needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED } from "./approvalSchemas.js";
 import { approvalAssuranceError } from "./approvalAssurance.js";
@@ -17,10 +17,11 @@ import { loadWorkOrder, workOrderDigest } from "../workorders/workorderEngine.js
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import {
-  a4FloorFor, approvalRuleForAction, evaluateApprovalRequestPolicy, intersectApprovalRules,
+  a4FloorFor, evaluateApprovalRequestPolicy, intersectApprovalRules,
   createFirstApprovalPolicySync, requireFirstApprovalPolicy, approvalPolicyPath, firstPolicyBytes, captureApprovalPolicyPublication,
   loadApprovalPolicy, loadVerifiedApprovalPolicy, verifyApprovalPolicySignature
 } from "./approvalPolicyEngine.js";
+import { approvalRuleForCall } from "../rules/callRule.js";
 import {
   approvalRequestSchema, approvalRequestBindingDigest,
   cancelApprovalRequest,
@@ -52,6 +53,9 @@ export interface ApprovalRequestInput {
   toolName: string;
   actionClass: ActionClass;
   classFloor?: ActionClass;
+  /** A chat of AMC asks about a command in the fence, or `settles` names the tool whose end is stated (rules/callRule.ts). */
+  ownYes?: boolean;
+  settles?: string;
   workOrderId?: string;
   requestedMode: ExecutionMode;
   effectiveMode: ExecutionMode;
@@ -257,12 +261,13 @@ function approvalCreationRule(input: ApprovalRequestInput, policySig: ReturnType
   }
   const floor = input.quorumFloor;
   const ttlCap = a4FloorFor(policy).maxTtlMinutes ?? evaluation.rule.ttlMinutes;
-  const rule = floor === undefined ? evaluation.rule : {
-    ...evaluation.rule,
-    requiredApprovals: Math.max(evaluation.rule.requiredApprovals, floor.requiredApprovals ?? 0),
-    requireDistinctUsers: evaluation.rule.requireDistinctUsers || floor.requireDistinctUsers === true,
+  const signed = input.ownYes || input.settles ? approvalRuleForCall(policy, input) : evaluation.rule;
+  const rule = floor === undefined ? signed : {
+    ...signed,
+    requiredApprovals: Math.max(signed.requiredApprovals, floor.requiredApprovals ?? 0),
+    requireDistinctUsers: signed.requireDistinctUsers || floor.requireDistinctUsers === true,
     rolesAllowed: floor.rolesAllowed ? evaluation.rule.rolesAllowed.filter((role) => floor.rolesAllowed!.includes(role)) : evaluation.rule.rolesAllowed,
-    ttlMinutes: Math.max(evaluation.rule.ttlMinutes, Math.min(floor.ttlMinutes ?? 0, ttlCap))
+    ttlMinutes: Math.max(signed.ttlMinutes, Math.min(floor.ttlMinutes ?? 0, ttlCap))
   };
   if (floor?.rolesAllowed && rule.requiredApprovals > 0 && rule.rolesAllowed.length === 0) throw new Error("quorumFloor.rolesAllowed leaves no role that may approve");
   const managed = loadManagedState(), actual = agentApprovalRule(input, managedApprovalRule(managed, rule, input.toolName, input.actionClass));
@@ -278,6 +283,7 @@ function approvalCreationInput(input: ApprovalRequestInput, rule: ReturnType<typ
     agentId: input.agentId,
     intentId: input.intentId,
     toolName: input.toolName,
+    settles: input.settles,
     actionClass: input.actionClass,
     workOrderId: input.workOrderId ?? null,
     requestedMode: input.requestedMode,
@@ -461,7 +467,7 @@ export function decideApprovalForIntent(params: {
   }
   // The signed request's own rule and the class's rule in the signed approval policy now must both allow one local person.
   if (params.reviewerAuthentication === "terminal" && params.decision === "APPROVED" && (!terminalApproverAllowed(request)
-    || !terminalApproverAllowed(approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass)))) {
+    || !terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(params.workspace), request)))) {
     throw new Error(TERMINAL_APPROVER_REFUSAL);
   }
   if (request.toolName === FULL_REPORT_EXPORT && params.decision === "APPROVED" &&
@@ -492,8 +498,10 @@ export function decideApprovalForIntent(params: {
   const reviewerUsername = params.username ?? "owner";
   // Initiator is never approver where distinct users are required (P1-78): by the signed request's own rule, or by the
   // class's rule in the signed approval policy now (the lookup operator resolutions use, P1-04).
-  if (params.decision === "APPROVED" && requesterExcluded(params.workspace, request, { userId: reviewerUserId, username: reviewerUsername },
-    () => approvalRuleForAction(loadApprovalPolicy(params.workspace), request.actionClass).requireDistinctUsers)) {
+  if (params.decision === "APPROVED" && requesterExcluded(params.workspace, request, { userId: reviewerUserId, username: reviewerUsername }, () => {
+    const policy = loadApprovalPolicy(params.workspace);
+    return { rolesAllowed: studioRule(policy, request).rolesAllowed, requireDistinctUsers: approvalRuleForCall(policy, request).requireDistinctUsers };
+  })) {
     throw new Error("initiator cannot approve their own request; this action class requires a different approver (approval policy requireDistinctUsers)");
   }
   if (request.requireDistinctUsers && params.decision === "APPROVED") {

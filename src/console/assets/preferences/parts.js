@@ -1,7 +1,8 @@
 // The settings page has more than settings: copies, a check of AMC, the way to the pages of the workspace. These are its
-// parts. An area of AMC adds a file in parts/ and its name in the list below. Only people with an account see them, unless a part says otherwise.
+// parts. An area of AMC adds a file in parts/ and its name in the list below. Without an account a person sees only the parts with `everybody: true`.
 //
 //   id      its name, and the start of the names of its acts, for example "copies-measure"
+//   everybody   true when it also counts for a person without an account
 //   group   where it stands (SETTING_GROUPS in src/settings/settingTypes.ts)
 //   lines   (data, s) => [{ title, text, control, find, result }]. `find` holds more words for the search. `result` is what
 //           the button found out: it stands in place of the text and is read aloud. `pro`: only with Pro, or when found
@@ -10,16 +11,19 @@
 //           Until it has answered `data` is undefined. An error becomes null: AMC cannot read it now
 //   here    (data) => false when there is nothing to show. Then neither the part nor its group stands on the page. It
 //           needs early: true, so that AMC reads the data before it draws the page
-//   everybody  true: people without an account see it too
 //   acts    what its buttons do (look/frame.js). note(api, id, patch) puts what an act found out beside the data
+import { code } from "./parts/code.js";
 import { copies } from "./parts/copies.js";
 import { devices } from "./parts/devices.js";
 import { here } from "./parts/here.js";
+import { mac } from "./parts/mac.js";
+import { models } from "./parts/models.js";
 import { network } from "./parts/network.js";
 import { organisation } from "./parts/organisation.js";
 import { places } from "./parts/places.js";
+import { rules } from "./parts/rules.js";
 
-export const PARTS = [copies, here, network, devices, organisation, places];
+export const PARTS = [rules, organisation, copies, mac, here, network, devices, models, code, places];
 /** The parts that a person sees now. */
 export const partsFor = ({ me, data }) => PARTS.filter((part) => (!me.thisComputer || part.everybody) && (!part.here || part.here(data?.[part.id])));
 /** What the page has to know before it can say which parts there are. */

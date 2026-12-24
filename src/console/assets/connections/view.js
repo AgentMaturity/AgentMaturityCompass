@@ -2,12 +2,13 @@ import { html } from "../look/html.js";
 import { chatRole, connectionNote, owner } from "../self/facts.js";
 import { btn } from "../look/kit.js";
 import { accountView, macApp } from "../look/parts/account.js";
-import { ais, hooks, tools, when } from "./facts.js";
+import { ais, hooks, pick, tools, when } from "./facts.js";
 import { again, back, lede, seat } from "./parts.js";
-import { canManage, ends, problem, reviewPage } from "./review.js";
+import { canManage, problem, reviewPage } from "./review.js";
 import { board } from "./board.js";
 import { aiDetails, chooser, shelf } from "./ai.js";
 import { channelDetails, channels, messages } from "./messages.js";
+import { passes } from "./passes.js";
 import { agent, bring, hookDetails, started, tool, toolDetails, wall } from "./plug.js";
 
 function facts(s) {
@@ -31,7 +32,7 @@ function facts(s) {
 }
 
 function one(s,data) {
-  const c = [...data.ai,...data.watched,...data.places,...data.channels].find(item => item.id === s.open);
+  const c = [...data.ai,...data.watched,...data.places,...data.channels].find(item => item.id === s.open) ?? pick(data.ai, s.open);
   if (s.removed) return html`${back}${lede(s.removed, "AMC keeps the old records.")}
     ${btn("Connect another AI", { to:"./connect?what=ai", go:true })}`;
   if (!c || (c.kind === "hook" && !c.h)) {
@@ -52,7 +53,7 @@ function one(s,data) {
     ${d.more}`;
 }
 
-const screens = { messages, ais:shelf, one, agent, wall, bring, tool, ai:chooser };
+const screens = { messages, passes, ais:shelf, one, agent, wall, bring, tool, ai:chooser };
 export function view(s) {
   if (s.signedOut) return html`${lede("You are signed out.")}${btn("Sign in", { to:"./login", go:true })}`;
   if (!s.me || s.loading) return html`${lede("Your connections.")}<p role="status">Checking connections…</p>`;

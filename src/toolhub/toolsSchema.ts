@@ -5,6 +5,7 @@ import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { controlNoteFields } from "../governor/controlNote.js";
 import { PROTECTED_DENY_GLOBS } from "./closedPaths.js";
 import { collapseStars, pathGlobProblem } from "../skills/skillPathGlob.js";
+import { fenceFields } from "../sandbox/fenceFields.js";
 import { validCheckFix } from "../agent/nativeValidation.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { commandRulesCover, commandRuleWords, denyPatternHits, readShellCommand } from "../enforce/shellCommandJudge.js";
@@ -110,6 +111,7 @@ function cachedRuleExampleProblem(tool: RuleSource, example: RuleExample): strin
   return exampleVerdicts.get(key) ?? null;
 }
 
+const questionList = z.array(z.string().min(1).max(256)).min(1).max(256);
 export const toolDefinitionSchema = z.object({
   name: z.string().min(1),
   actionClass: z.enum(ACTION_CLASSES as [
@@ -203,8 +205,12 @@ export const toolDefinitionSchema = z.object({
       memoryMb: z.number().int().min(64).max(262_144).optional(),
       cpus: z.number().min(0.1).max(256).optional()
     }).strict().refine(remote => (remote.backend === "container") === (remote.container !== undefined),
-      "remote.container is required with backend container and allowed only with it").optional()
-  }).strict().optional()
+      "remote.container is required with backend container and allowed only with it").optional(),
+    ...fenceFields
+  }).strict().optional(),
+  // Which commands of a chat run without a question (`skip`, each one a whole command in exact words) and which always ask
+  // (`always`, by their first words). src/rules/commandQuestions.ts judges both. Needs version 4.
+  questions: z.object({ skip: questionList.optional(), always: questionList.optional() }).strict().optional()
 }).superRefine((tool, ctx) => {
   // AMC overwrites the carrier argument, so it must never be an argument that carries a protected fact.
   const carrier = tool.effects?.idempotency;
@@ -226,6 +232,12 @@ export const toolDefinitionSchema = z.object({
     const problem = cachedRuleExampleProblem(tool, example);
     if (problem !== null) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ruleExamples", index], message: `tool ${tool.name}: ${problem}` });
   }
+  if (tool.questions !== undefined && !nativeBash(tool)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["questions"], message: "questions applies only to the native bash tool" });
+  }
+  for (const [key, list] of Object.entries(tool.questions ?? {})) for (const [index, rule] of (list ?? []).entries()) {
+    if (commandRuleWords(rule) === null) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["questions", key, index], message: `questions.${key} "${rule}" is not one plain command` });
+  }
   if (tool.nativeSandbox && (!nativeBash(tool) || tool.actionClass !== "WRITE_HIGH")) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["nativeSandbox"], message: "nativeSandbox requires the native bash WRITE_HIGH tool" });
   }
@@ -233,8 +245,8 @@ export const toolDefinitionSchema = z.object({
 
 export const toolsConfigSchema = z.object({
   tools: z.object({
-    // 2 or 3 when the file uses allow.commands, allow.exactCommands or ruleExamples; 3 when it has contentGuard (see below).
-    version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    // 2 or 3 when the file uses allow.commands, allow.exactCommands or ruleExamples; 3 when it has contentGuard, 4 with questions or a key of fenceFields.ts (see below).
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
     denyByDefault: z.boolean().default(true),
     allowedTools: z.array(toolDefinitionSchema),
     // HP-04: commands the native harness runs after a turn that changed files (src/agent/turnVerification.ts). Only a
@@ -265,12 +277,18 @@ export const toolsConfigSchema = z.object({
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: `tool ${uses.name} uses allow.commands, allow.exactCommands or ruleExamples, so the file must say version: 2 (older AMC builds then refuse it instead of dropping those rules)` });
     }
     // HL-06: the same reason one step on; builds before contentGuard read version 2 and would run without the guard.
-    if (tools.contentGuard !== undefined && tools.version !== 3) {
+    if (tools.contentGuard !== undefined && tools.version < 3) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has contentGuard, so it must say version: 3 (older AMC builds then refuse it instead of running without the guard)" });
     }
     // HL-09: the same rule for afterEdits.watch.
-    if (tools.afterEdits?.watch !== undefined && tools.version !== 3) {
+    if (tools.afterEdits?.watch !== undefined && tools.version < 3) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has afterEdits.watch, so it must say version: 3" });
+    }
+    if (tools.version < 4 && tools.allowedTools.some(tool => Object.keys(fenceFields).some(key => key in (tool.nativeSandbox ?? {})))) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "nativeSandbox has hiddenNames, so the file must say version: 4 (older AMC builds then refuse it instead of leaving those files open)" });
+    }
+    if (tools.version < 4 && tools.allowedTools.some(tool => tool.questions !== undefined)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has questions, so it must say version: 4 (older AMC builds then refuse it instead of leaving out what always asks)" });
     }
   })
 });

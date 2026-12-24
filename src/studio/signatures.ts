@@ -22,13 +22,15 @@ import {
   verifyFleetConfigSignature
 } from "../fleet/registry.js";
 import { openLedger } from "../ledger/ledger.js";
+import { pathExists } from "../utils/fs.js";
+import { complianceMapsPath, prepareComplianceMapsPair, publishComplianceMaps, verifyComplianceMapsSignature } from "../compliance/complianceMapPublication.js";
 import { sha256Hex } from "../utils/hash.js";
 
 /** The reason of a row that only a key could settle, in a folder where no key works. */
 export const NOT_CHECKED_WHEN_MOVED = "not checked: this folder was moved or renamed";
 
 export interface SignatureStatusRow {
-  kind: "gateway" | "fleet" | "agent" | "action-policy" | "tools";
+  kind: "gateway" | "fleet" | "agent" | "action-policy" | "tools" | "compliance-maps";
   valid: boolean;
   reason: string | null;
   path: string;
@@ -38,7 +40,7 @@ export interface SignatureStatusRow {
 export interface FixSignaturesResult {
   agentId: string;
   statuses: SignatureStatusRow[];
-  resigned: Array<{ kind: "gateway" | "fleet" | "agent" | "action-policy" | "tools"; sigPath: string }>;
+  resigned: Array<{ kind: SignatureStatusRow["kind"]; sigPath: string }>;
   auditEventId: string | null;
 }
 
@@ -49,6 +51,8 @@ export function inspectSignatures(workspace: string, agentId?: string): FixSigna
   const tools = verifyToolsConfigSignature(workspace);
   const fleet = verifyFleetConfigSignature(workspace);
   const agent = verifyAgentConfigSignature(workspace, resolvedAgentId);
+  // Without this file AMC uses its built-in rows, so only a file that is there has a signature to check.
+  const maps = pathExists(complianceMapsPath(workspace)) ? verifyComplianceMapsSignature(workspace) : null;
   const moved = workspaceMoved(workspace) !== null;
   const said = (checked: { signatureExists: boolean; reason: string | null }): string | null =>
     moved && !failsWithoutKey(checked) ? NOT_CHECKED_WHEN_MOVED : checked.reason;
@@ -89,7 +93,14 @@ export function inspectSignatures(workspace: string, agentId?: string): FixSigna
         reason: said(agent),
         path: agent.configPath,
         sigPath: agent.sigPath
-      }
+      },
+      ...(maps === null ? [] : [{
+        kind: "compliance-maps" as const,
+        valid: maps.valid,
+        reason: said(maps),
+        path: maps.path,
+        sigPath: maps.sigPath
+      }])
     ],
     resigned: [],
     auditEventId: null
@@ -98,7 +109,7 @@ export function inspectSignatures(workspace: string, agentId?: string): FixSigna
 
 export function fixSignatures(workspace: string, agentId?: string): FixSignaturesResult {
   const inspected = inspectSignatures(workspace, agentId);
-  const resigned: Array<{ kind: "gateway" | "fleet" | "agent" | "action-policy" | "tools"; sigPath: string }> = [];
+  const resigned: FixSignaturesResult["resigned"] = [];
 
   for (const row of inspected.statuses) {
     if (row.valid) {
@@ -112,6 +123,8 @@ export function fixSignatures(workspace: string, agentId?: string): FixSignature
       resigned.push({ kind: "tools", sigPath: signToolsConfig(workspace) });
     } else if (row.kind === "fleet") {
       resigned.push({ kind: "fleet", sigPath: signFleetConfig(workspace).sigPath });
+    } else if (row.kind === "compliance-maps") {
+      resigned.push({ kind: "compliance-maps", sigPath: publishComplianceMaps(workspace, "as-written").sigPath });
     } else {
       resigned.push({ kind: "agent", sigPath: signAgentConfig(workspace, inspected.agentId).sigPath });
     }
@@ -222,6 +235,9 @@ export async function fixSignaturesAsync(workspace: string, agentId?: string): P
         prepared.push({ row, assertCurrent: real.assertCurrent, publish: () => real.publish().sigPath });
       } else if (row.kind === "fleet") {
         const real = await fleetConfigs.prepareFleetConfigPair(workspace, undefined, { previous, beforePublish: () => assertCurrent(row.kind) });
+        prepared.push({ row, assertCurrent: real.assertCurrent, publish: () => real.publish().sigPath });
+      } else if (row.kind === "compliance-maps") {
+        const real = await prepareComplianceMapsPair(workspace, "as-written", { beforePublish: () => { assertCurrent(row.kind); assertOrgPairsCurrent(previous); } });
         prepared.push({ row, assertCurrent: real.assertCurrent, publish: () => real.publish().sigPath });
       } else {
         const real = await fleetConfigs.prepareAgentConfigPair(workspace, originalAgent, { previous, beforePublish: () => assertCurrent(row.kind) });

@@ -19,6 +19,7 @@ import { captureAuditApiAuthority, AuditBinderExecutionError } from "./binderReq
 import { AuditBinderPublicationError, type AuditPublicationOptions } from "./binderPublication.js";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import YAML from "yaml";
 import { z } from "zod";
 import { disclosureApprovals } from "./evidenceReview.js";
 import { captureApprovedExecutionConsumptionEntry, createApprovalForIntent } from "../approvals/approvalEngine.js";
@@ -29,6 +30,7 @@ import { canonicalize } from "../utils/json.js";
 import { auditMapSchema, type AuditMapFile } from "./auditMapSchema.js";
 import { auditPolicySchema, defaultAuditPolicy, type AuditPolicy } from "./auditPolicySchema.js";
 import {
+  auditMapActivePath, auditMapBuiltinPath,
   initAuditMaps, prepareAuditMapActiveAsync, loadAuditMapsAttemptAsync,
   loadAuditMapActive,
   loadAuditMapBuiltin,
@@ -37,6 +39,7 @@ import {
   verifyAuditMapBuiltinSignature
 } from "./auditMapStore.js";
 import {
+  auditPolicyPath,
   initAuditPolicy, prepareAuditPolicyAsync, loadAuditPolicyAttemptAsync,
   loadAuditPolicy,
   saveAuditPolicy,
@@ -51,6 +54,7 @@ import { verifyAuditBinderFile, verifyAuditWorkspace } from "./binderVerifier.js
 import { unreadableAuditResult, verifyIndustryPackAuditFile } from "../domains/industryPackAudit.js";
 import { inCheckPass } from "../utils/checkPass.js";
 import { safeIdSchema } from "../utils/pathSafety.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { readExportedBinderBytes } from "./binderExportReader.js";
 import { loadBinderCache } from "./binderStore.js";
 import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
@@ -67,7 +71,15 @@ import type { TrustContext } from "../trust/trustContext.js";
 
 
 
+/** `amc audit init` starts three files together, so it asks about all three before it writes the first. */
+function assertAuditStart(workspace: string): void {
+  const map = YAML.stringify(defaultAuditMapBuiltin());
+  assertStartingFile(workspace, auditPolicyPath(workspace), YAML.stringify(defaultAuditPolicy()), "amc audit policy apply --file .amc/audit/policy.yaml");
+  assertStartingFile(workspace, auditMapBuiltinPath(workspace), map);
+  assertStartingFile(workspace, auditMapActivePath(workspace), map, "amc audit map apply --file .amc/audit/maps/active.yaml");
+}
 export function auditInitForApi(workspace: string) {
+  assertAuditStart(workspace);
   const policy = initAuditPolicy(workspace);
   const maps = initAuditMaps(workspace);
   return {
@@ -549,6 +561,7 @@ export async function auditSchedulerEnableForApiAsync(params: Parameters<typeof 
 
 /** Explicit initialization prepares all three real recipes before replacing any member. */
 export async function auditInitForApiAsync(workspace: string, options: AuditPublicationOptions = {}) {
+  assertAuditStart(workspace);
   const policy = defaultAuditPolicy(), map = defaultAuditMapBuiltin();
   const prepared = await captureAuditPolicyMapPublication(workspace, { policy, builtin: map, active: map }, options).prepare();
   const saved = prepared.publish(); prepared.assertCurrent();

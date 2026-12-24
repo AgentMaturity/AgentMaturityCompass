@@ -52,6 +52,12 @@
   --on-wait: rgb(26 16 0);
   --stop: rgb(255 130 121);
 
+  /* code in colours: words of the language, texts in quotes, numbers, and marks such as tags and names */
+  --code-word: rgb(139 196 255);
+  --code-text: rgb(150 224 172);
+  --code-number: rgb(240 196 140);
+  --code-mark: rgb(246 168 194);
+
   /* the light behind the main thing, and the light that rises from below */
   --light-1: rgb(31 122 65);
   --light-2: rgb(20 82 43);
@@ -125,6 +131,11 @@
   --wait-soft: rgb(255 176 46 / .2);
   --stop: rgb(174 35 24);
 
+  --code-word: rgb(20 84 160);
+  --code-text: rgb(18 100 52);
+  --code-number: rgb(134 70 0);
+  --code-mark: rgb(158 34 92);
+
   --light-1: rgb(159 220 182);
   --light-2: rgb(196 232 208);
   --light-3: rgb(217 239 225 / .6);
@@ -185,6 +196,11 @@
     --wait-soft: rgb(255 176 46 / .2);
     --stop: rgb(174 35 24);
 
+    --code-word: rgb(20 84 160);
+    --code-text: rgb(18 100 52);
+    --code-number: rgb(134 70 0);
+    --code-mark: rgb(158 34 92);
+
     --light-1: rgb(159 220 182);
     --light-2: rgb(196 232 208);
     --light-3: rgb(217 239 225 / .6);
@@ -235,6 +251,10 @@
   --sunk: rgb(238 243 240);
   --wait: rgb(122 80 0);
   --stop: rgb(174 35 24);
+  --code-word: rgb(20 84 160);
+  --code-text: rgb(18 100 52);
+  --code-number: rgb(134 70 0);
+  --code-mark: rgb(158 34 92);
   --focus: rgb(10 16 12);
   --btn: rgb(255 255 255);
   --btn-edge: rgb(10 16 12 / .58);

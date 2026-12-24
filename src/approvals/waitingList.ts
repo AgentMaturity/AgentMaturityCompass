@@ -90,7 +90,7 @@ function approval(reader: Reader, inbox: WaitingApproval, toolhub: ApiRouteConte
     if (!inbox.contextIntegrity.valid) return { you: "blocked", why: [inbox.contextIntegrity.reasonCode ?? "CONTEXT_UNTRUSTED"] };
     if (r.toolName === SUBJECT_ERASURE_APPROVAL_TOOL) return { you: "terminal" };
     if (!p) return { you: admin ? "only_no" : "unknown" };
-    if (requesterExcluded(workspace, r, p, () => rule.requireDistinctUsers)) return { you: "only_no" };
+    if (requesterExcluded(workspace, r, p, () => rule)) return { you: "only_no" };
     if (rule.requireDistinctUsers && alreadyApproved(votes, p)) return { you: "decided" };
     if (needsSignature && (p.authSource !== "LOCAL_USER" || !r.esignRequirement?.roles.some(role => p.roles.includes(role))))
       return { you: "only_no", why: ["ESIGN_REQUIRED"] };
@@ -101,7 +101,7 @@ function approval(reader: Reader, inbox: WaitingApproval, toolhub: ApiRouteConte
     return { you: "decide" };
   };
   if (inbox.status === "PENDING") reader.eligible.set(r.approvalRequestId, reader.people.filter(p =>
-    !requesterExcluded(workspace, r, p, () => rule.requireDistinctUsers) && !alreadyApproved(votes, p) && ["decide", "terminal"].includes(offer(p).you)));
+    !requesterExcluded(workspace, r, p, () => rule) && !alreadyApproved(votes, p) && ["decide", "terminal"].includes(offer(p).you)));
   const ai = r.toolName === AI_REVIEW_TOOL;
   const call = ai || /^(apr_|hook-|intent_)/.test(r.intentId);
   const step = needsPlanReview(r) || /^(a4-|catalog-refresh-)/.test(r.intentId);

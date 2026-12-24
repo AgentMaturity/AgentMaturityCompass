@@ -35,7 +35,6 @@
     "standards": "reference"
   },
   "topLevelReference": [
-    "ABOUT_YOU",
     "ADVERSARIAL_SUITE",
     "AGENT_CONFIG_SECURITY",
     "AGENT_IDENTITY",
@@ -84,6 +83,7 @@
     "FEDERATION",
     "FORECASTING",
     "GITHUB_ACTION",
+    "GITHUB_REVIEW",
     "GOVERNOR",
     "GRC_EXPORT",
     "HARNESS_COMPARISON",
@@ -164,8 +164,6 @@
     "SERVICES_AND_SUPPORT",
     "SESSION_EXPORT",
     "SESSION_REPLAY",
-    "SETTINGS",
-    "SETTINGS_LIST",
     "SHARED_TRACE_REFERENCES",
     "SOLO_USER",
     "SOURCE_INTAKE",

@@ -4,6 +4,7 @@ import { harnessRowsOf } from "../../harness/harnessRows.js";
 import type { RunSettingInputs } from "../../harness/harnessSettings.js";
 import { managedFloorEvidence } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
+import { NOBODY_AT_TERMINAL, nobodyIsHere } from "../../vault/nobodyHere.js";
 import type { AgentToolSeam } from "../../agent/toolSeam.js";
 import type { LoopRoute } from "../../agent/stepRunner.js";
 import { readEventPayload } from "../../session/eventPayload.js";
@@ -80,6 +81,7 @@ export function recordNativeComposition(session: NativeContextSession, assembly:
   // HP-22: the organisation floor this session runs under, recorded at composition so a session with no tool call names it too.
   const floor = managedFloorEvidence(loadManagedState());
   if (floor !== null) session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: "MANAGED_FLOOR", ...floor } });
+  if (nobodyIsHere(session.workspace)) session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: NOBODY_AT_TERMINAL } });
 }
 
 export function recordCompositionSources(session: NativeContextSession, phase: "compose" | "context", sources: readonly CompositionSource[], boundary?: { readonly turn: number; readonly step: number }): void {

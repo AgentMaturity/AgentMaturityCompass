@@ -1,12 +1,17 @@
 /** Real CLI/PTY workflow contracts with scripted provider responses. These
  * timings and input counts measure automation, not human usability. */
 import { spawn, spawnSync } from "node:child_process";
+import { createServer, type Server } from "node:http";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { readEventPayload } from "../src/session/eventPayload.js";
+import { readLoopInboxMeta } from "../src/session/loopEventMeta.js";
+import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -52,8 +57,11 @@ function seedSession(root: string): string {
   expect(summary.sessionId).toEqual(expect.any(String));
   return summary.sessionId;
 }
-async function terminal(root: string, args: string[], actions: Action[], options: { term?: string; nativeCommand?: "chat" | "run"; captureJson?: boolean } = {}): Promise<TerminalResult> {
-  const env = { ...environment(root), TERM: options.term ?? "dumb" };
+async function terminal(root: string, args: string[], actions: Action[], options: { term?: string; screenReader?: boolean; nativeCommand?: "chat" | "run"; captureJson?: boolean; colour?: boolean; person?: boolean } = {}): Promise<TerminalResult> {
+  const env: NodeJS.ProcessEnv = { ...environment(root), TERM: options.term ?? "dumb" };
+  if (options.screenReader === true) env.SCREEN_READER = "1";
+  if (options.person === true) for (const marker of AGENT_ENV_MARKERS) delete env[marker];
+  if (options.colour === true) { delete env.NO_COLOR; env.FORCE_COLOR = "1"; }
   const child = spawn("python3", [driver], { cwd: root, env, stdio: "pipe", shell: false });
   let stdout = "", stderr = "", failure: Error | undefined;
   const timer = setTimeout(() => { failure = new Error("PTY task exceeded 100 seconds"); child.kill("SIGTERM"); }, 100_000);
@@ -97,7 +105,7 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
       { waitFor: "you> ", send: "/fo" },
       { waitFor: "/fo", send: "\t" },
       { waitFor: "rk", send: "\r" },
-      { waitFor: "Run a task or resume a session before forking\\.", resize: [38, 12] },
+      { waitFor: "There is no chat yet\\.", resize: [38, 12] },
       { waitFor: "you> ", send: "\u0003" }
     ], { term: "xterm-256color" });
     expect(result.code, result.output).toBe(0);
@@ -121,12 +129,29 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain("Public task validation: not-requested.");
     expect(result.output).toContain("WP30 measured recording task");
+    // The step stands on the screen before the words that came after it.
+    expect(result.output).toMatch(/✓ Used echo[^\n]*\r?\n(?:.*\r?\n)*?.*stub provider/);
+    expect(result.output.match(/Used echo/g)).toHaveLength(1);
     const sessionId = /Chat ([A-Za-z0-9._-]+) · 1 turn · last turn complete/.exec(result.output)?.[1];
     expect(sessionId, result.output).toBeDefined();
     const events = readNativeSessionEvents(root, sessionId!);
     expect(events.some(row => row.event_type === "turn/seal"), result.output).toBe(true);
     expect(events.at(-1)?.event_type, result.output).toBe("session/release");
     measured("run-inspect-validation-state", result, 4);
+  }, 110_000);
+
+  test("plain lines for a screen reader: nothing moves the cursor between a question and the next one", async () => {
+    const root = workspace();
+    const result = await terminal(root, route(root), [
+      { waitFor: "you> ", send: "Say it plainly\r" },
+      { waitFor: "turn 1 complete" },
+      { waitFor: "you> ", send: "/exit\r" }
+    ], { term: "xterm-256color", screenReader: true });
+    expect(result.code, result.output).toBe(0);
+    const answer = result.output.slice(result.output.indexOf("Working ("), result.output.indexOf("turn 1 complete"));
+    expect(answer).toMatch(/^Working \(stub\//);
+    expect(answer).toContain("Say it plainly");
+    expect(answer).not.toMatch(/\u001b\[[0-9;?]*[A-HJKSTfhl]|\r(?!\n)|\u0007/);
   }, 110_000);
 
   test("a gating --approval-mode gives the chat turn its IPC reviewer, so the child does not refuse --interactive-approvals", async () => {
@@ -143,9 +168,8 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     expect(result.output.replace(/\s+/g, " ")).toContain("Approval mode: default. When a rule asks first, read the request here.");
     expect(result.output).not.toContain("requires an AMC parent with a dedicated IPC channel");
     expect(result.output).toContain("The agent wants to: Call the tool \"echo\"");
-    expect(result.output).toContain("cancelling the turn (cause: user)");
     expect(result.output).toContain("turn 1 ended: cancelled");
-    expect(result.output).toMatch(/✗ echo · denied/);
+    expect(result.output).toMatch(/✗ Did not use echo/);
     measured("gated-approval-mode-chat", result, 3);
   }, 110_000);
 
@@ -153,19 +177,17 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     const root = workspace(), sessionId = seedSession(root);
     const result = await terminal(root, route(root), [
       { waitFor: "you> ", send: "/resume\r" },
-      { waitFor: "Session number to inspect \\(blank cancels\\): ", send: "1\r" },
-      { waitFor: "Type resume to select this session \\(blank cancels\\): ", send: "resume\r" },
+      { waitFor: "Go on with which chat\\? Type a number \\(Enter cancels\\): ", send: "1\r" },
       { waitFor: "you> ", send: "WP30 explicit resumed task\r" },
       { waitFor: "reply recorded" },
       { waitFor: "you> ", send: "/exit\r" }
     ]);
     expect(result.code, result.output).toBe(0);
-    expect(result.output).toContain(`Session selected: ${sessionId}.`);
-    expect(result.output).toContain("Transcript (what the model saw)");
+    expect(result.output).toContain("/inspect shows all of it. Your next question goes on from here.");
     const events = readNativeSessionEvents(root, sessionId);
     expect(events.filter(row => row.event_type === "session/resume")).toHaveLength(1);
     expect(events.filter(row => row.event_type === "turn/start")).toHaveLength(2);
-    measured("find-inspect-resume-without-id-copy", result, 5);
+    measured("find-inspect-resume-without-id-copy", result, 4);
   }, 110_000);
 
   test("cancel session selection without acquiring its writer or changing its native history", async () => {
@@ -173,8 +195,8 @@ describe.skipIf(process.platform === "win32")("WP30 measured native interactive 
     const before = readNativeSessionEvents(root, sessionId).map(row => row.event_hash);
     const result = await terminal(root, route(root), [
       { waitFor: "you> ", send: "/resume\r" },
-      { waitFor: "Session number to inspect \\(blank cancels\\): ", send: "\r" },
-      { waitFor: "Session selection cancelled; no writer acquired\\." },
+      { waitFor: "Go on with which chat\\? Type a number \\(Enter cancels\\): ", send: "\r" },
+      { waitFor: "Nothing was changed\\." },
       { waitFor: "you> ", send: "/exit\r" }
     ]);
     expect(result.code, result.output).toBe(0);
@@ -241,4 +263,159 @@ test.skipIf(process.platform === "win32")("creates and navigates a signed bookma
   expect(result.output).toContain("no writer acquired");
   expect(result.output).not.toContain("Running stub/");
   expect(readNativeSessionEvents(root, id)).toEqual(before);
+}, 110_000);
+
+test("the program that answers copies the words of a chat, and wants to know of which one", () => {
+  const root = workspace();
+  const run = (...more: string[]) => spawnSync(process.execPath, [cli, "agent-loop", "run", ...route(root), "--tools", "none", "--keep-open", "--json", ...more, "--", "What is rust?"],
+    { cwd: root, env: environment(root), encoding: "utf8", timeout: 45_000, maxBuffer: 2 * 1024 * 1024 });
+  const { sessionId: id } = JSON.parse(run().stdout) as { sessionId: string }, before = readNativeSessionEvents(root, id);
+  const copy = run("--fork-from", id, "--fork-words");
+  expect(copy.status, copy.stderr).toBe(0);
+  const { sessionId } = JSON.parse(copy.stdout) as { sessionId: string };
+  expect(sessionId).not.toBe(id);
+  const copied = readNativeSessionEvents(root, sessionId).filter(row => row.event_type === "user/message").map(row => readEventPayload(root, row)).map(read => read.status === "ok" ? read.bytes.toString("utf8") : "");
+  expect(copied.filter(words => words === "What is rust?")).toHaveLength(2);
+  expect(readNativeSessionEvents(root, id)).toEqual(before);
+  const alone = run("--fork-words");
+  expect(alone.status).not.toBe(0);
+  expect(alone.stderr).toContain("--fork-words needs --fork-from <id>, the chat whose words are copied.");
+}, 180_000);
+
+test.skipIf(process.platform === "win32")("a chat that is shown again keeps its colours and shows no signs in place of them", async () => {
+  const root = workspace(), id = seedSession(root);
+  const result = await terminal(root, route(root), [
+    { waitFor: "you> ", send: "/resume\r" },
+    { waitFor: "Go on with which chat", send: "navigation" },
+    { waitFor: "\u276f Seed released session for navigation", send: "\r" },
+    { waitFor: "You asked: Seed released session for navigation" },
+    { waitFor: "you> ", send: "/inspect\r" },
+    { waitFor: "Transcript \\(what the model saw\\)" },
+    { waitFor: "you> ", send: "a question in the old chat\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", send: "/quit\r" }
+  ], { term: "xterm-256color", colour: true });
+  expect(result.code, result.output).toBe(0);
+  expect(readNativeSessionEvents(root, id).filter(row => row.event_type === "turn/start")).toHaveLength(2);
+  expect(result.output).toContain("Transcript (what the model saw)");
+  expect(result.output).not.toContain("\\u001b");
+}, 110_000);
+
+/** What the person sent, as the signed queue of each chat of this folder holds it. */
+function sentQuestions(root: string): string[] {
+  return loadSessionEventHistory({ workspace: root }).events.filter(row => row.event_type === "loop/inbox" && readLoopInboxMeta(row.meta_json)?.op === "insert")
+    .map(row => { const read = readEventPayload(root, row); return read.status === "ok" ? read.bytes.toString("utf8") : read.status; });
+}
+const pasted = (text: string) => `\u001b[200~${text}\u001b[201~`;
+
+test.skipIf(process.platform === "win32")("pasted lines are one recorded question at 40 and at 100 letters, never a command, and Up brings them back in the next chat", async () => {
+  const root = workspace();
+  writeFileSync(join(root, "notes.txt"), "PRIVATE NOTES\n");
+  const long = Array.from({ length: 48 }, (_, at) => `row ${at + 1}`).join("\n");
+  const result = await terminal(root, route(root), [
+    { waitFor: "you> ", resize: [40, 24] },
+    { send: pasted(`first line of a text that is longer than forty letters\rsee @notes.txt\rthird`) },
+    { waitFor: "third", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", resize: [100, 24] },
+    { send: pasted("/exit\rtwo") },
+    { waitFor: "two", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", send: pasted(long) },
+    { waitFor: "48 lines", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", send: "typed\u001b\rover two" },
+    { waitFor: "over two", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", send: "/exit\r" }
+  ], { term: "xterm-256color" });
+  expect(result.code, result.output).toBe(0);
+  const first = "first line of a text that is longer than forty letters\nsee @notes.txt\nthird";
+  expect(sentQuestions(root)).toEqual([first, "Pasted text:\n/exit\ntwo", long, "typed\nover two"]);
+  expect(result.output).not.toContain("Attached @notes.txt");
+
+  const next = await terminal(root, route(root), [
+    { waitFor: "you> ", send: "\u001b[A" },
+    { waitFor: "over two", send: "\u0003" },
+    { waitFor: "you> ", send: "\u0012" },
+    { waitFor: "Earlier questions", send: "longer than" },
+    { waitFor: "\u276f first line", send: "\r" },
+    { waitFor: "third", send: "\r" },
+    { waitFor: "reply recorded" },
+    { waitFor: "you> ", send: "/exit\r" }
+  ], { term: "xterm-256color" });
+  expect(next.code, next.output).toBe(0);
+  expect(sentQuestions(root)).toHaveLength(5);
+  expect(sentQuestions(root).filter(words => words.startsWith(first))).toHaveLength(2);
+}, 220_000);
+
+/** A slow AI on this computer: thirty words, then one call of the echo tool, then "All done.". It keeps what each request said. */
+async function slowAi(): Promise<{ readonly server: Server; readonly port: number; readonly asked: string[] }> {
+  const asked: string[] = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (part: Buffer) => { body += part.toString("utf8"); });
+    request.on("end", () => {
+      if (request.url !== "/api/chat") { response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ models: [{ name: "made-up:4b", model: "made-up:4b" }] })); return; }
+      const messages = (JSON.parse(body) as { messages: { role: string; content: string }[] }).messages;
+      asked.push(JSON.stringify(messages));
+      const row = (message: object, more: object = { done: false }) => `${JSON.stringify({ model: "made-up:4b", created_at: "2026-01-01T00:00:00Z", message: { role: "assistant", content: "", ...message }, ...more })}\n`;
+      const end = row({}, { done: true, done_reason: "stop", total_duration: 1, load_duration: 1, prompt_eval_count: 9, prompt_eval_duration: 1, eval_count: 9, eval_duration: 1 });
+      response.writeHead(200, { "content-type": "application/x-ndjson" });
+      if (messages.slice(Math.max(0, messages.map(one => one.role).lastIndexOf("assistant"))).some(one => one.role === "tool")) { response.end(row({ content: "All done." }) + end); return; }
+      let count = 0;
+      const timer = setInterval(() => {
+        if (response.destroyed) { clearInterval(timer); return; }
+        count += 1;
+        if (count <= 30) { response.write(row({ content: `w${count} ` })); return; }
+        clearInterval(timer);
+        response.end(row({ tool_calls: [{ function: { name: "echo", arguments: { text: "x" } } }] }) + end);
+      }, 100);
+    });
+  });
+  await new Promise<void>(ready => { server.listen(0, "127.0.0.1", ready); });
+  return { server, port: (server.address() as { port: number }).port, asked };
+}
+
+test.skipIf(process.platform === "win32")("while the AI works, Enter tells it something, Tab waits, and Esc stops it and gives the waiting words back", async () => {
+  const root = workspace(), { server, port, asked } = await slowAi();
+  try {
+    const result = await terminal(root, ["--credentials-file", join(root, "credentials", "refs.yaml"), "--provider", "ollama", "--base-url", `http://127.0.0.1:${port}`,
+      "--model", "made-up:4b", "--tools", "echo", "--max-steps", "4", "--max-tokens", "256"], [
+      { waitFor: "you> ", send: "begin\r" },
+      { waitFor: "w4", send: "also " },
+      { send: "the date\r" },
+      { waitFor: "The AI got this: also the date" },
+      { waitFor: "reply recorded" },
+      { waitFor: "you> ", send: "again\r" },
+      { waitFor: "w3", send: "for later\t" },
+      { waitFor: "It waits until the answer is there", send: "/queue\r" },
+      { waitFor: "1\\. for later", send: "\u001b" },
+      { waitFor: "Stopped\\. What was done until here is recorded" },
+      { waitFor: "you> for later", send: "\u0003" },
+      { waitFor: "you> ", send: "/exit\r" }
+    ], { term: "xterm-256color", person: true });
+    expect(result.code, result.output).toBe(0);
+    expect(asked.some(messages => messages.includes("also the date") && messages.includes('"tool"'))).toBe(true);
+    // The letters of the person never stand inside a line of the answer.
+    expect(result.output).not.toMatch(/w\d+ (?:also|for later)/);
+    expect(sentQuestions(root)).toEqual(["begin", "also the date", "again"]);
+    const causes = loadSessionEventHistory({ workspace: root }).events.filter(row => row.event_type === "turn/end").map(row => (JSON.parse(row.meta_json) as { cancelCause?: { kind?: string } }).cancelCause?.kind);
+    expect(causes).toContain("user");
+  } finally { server.closeAllConnections(); server.close(); }
+}, 220_000);
+
+test.skipIf(process.platform === "win32")("Esc at a question for a yes allows nothing and stops the AI", async () => {
+  const root = workspace();
+  const result = await terminal(root, [...route(root), "--approval-mode", "default"], [
+    { waitFor: "you> ", send: "repeat this\r" },
+    { waitFor: "cancel this turn \\(no default\\): ", send: "\u001b" },
+    { waitFor: "Stopped\\. What was done until here is recorded" },
+    { waitFor: "you> ", send: "/exit\r" }
+  ], { term: "xterm-256color", person: true });
+  expect(result.code, result.output).toBe(0);
+  expect(result.output).toMatch(/✗ Did not use echo/);
+  const rows = loadSessionEventHistory({ workspace: root }).events;
+  expect(rows.some(row => row.event_type === "turn/end" && row.meta_json.includes('"cancelled"'))).toBe(true);
+  expect(rows.some(row => row.meta_json.includes('"APPROVED"'))).toBe(false);
 }, 110_000);

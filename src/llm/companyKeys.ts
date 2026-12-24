@@ -11,7 +11,7 @@ import { ManagedModelRefused } from "../managed/managedFloor.js";
 import { noWayOut } from "../net/networkFailure.js";
 import { EgressBlocked, isEgressRefusal } from "../residency/checkEgress.js";
 import { AI_COMPANY_IDS, aiCompany, companyKeyName, guessCompany, type AiCompanyId } from "./aiCompanies.js";
-import { askWithKey, BrokenKeyError } from "./companyRequest.js";
+import { askWithKey, BrokenKeyError, ProxyUnusable } from "./companyRequest.js";
 
 export interface KeyTest {
   readonly test: "accepted" | "refused" | "not-tested";
@@ -33,11 +33,17 @@ const noRulesHere = (name: string): string =>
 /** Why AMC may not ask this company at all; null when `error` is something else. Nothing was sent in these cases. */
 export function notAllowed(error: unknown, name: string): { readonly code: string; readonly words: string } | null {
   if (error instanceof ManagedModelRefused) return { code: error.code, words: `The rules your organization set for AMC do not allow ${name}, so nothing was sent.` };
+  if (error instanceof ProxyUnusable) return { code: "PROXY_UNUSABLE", words: error.message };
   if (!isEgressRefusal(error)) return null;
   if (!(error instanceof EgressBlocked)) return { code: error.code, words: `An emergency stop (kill switch) is on in this workspace, so nothing was sent to ${name}.` };
   return { code: "AMC_RESIDENCY_EGRESS_BLOCKED", words: error.decision.detail === "control_checkpoint_root_in_workspace"
     ? noRulesHere(name)
     : `The rules of this workspace for where data may go do not allow ${name}, so nothing was sent. To see them, run: amc residency status` };
+}
+
+/** Throws in such a folder, before anything is asked or written there. */
+export function assertRulesHere(workspace: string, name: string): void {
+  if (holdsOwnFiles(workspace)) throw new Error(noRulesHere(name));
 }
 
 /** What a company means with a 400: Google and xAI answer so to a wrong key, Anthropic to a key that fits no single workspace. */

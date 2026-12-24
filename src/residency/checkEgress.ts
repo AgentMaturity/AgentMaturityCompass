@@ -187,6 +187,12 @@ export function compareProvider(workspace: string, providerId: string, chatUrl?:
   return !refusedProviders(workspace, [{ providerId, chatUrl }]).has(providerId);
 }
 
+/** Whether a page may not be opened, for "Would this run?". Read-only as well. */
+export function networkToolRefused(workspace: string, url: string): boolean {
+  const input: CheckEgressInput = { workspace: resolve(workspace), channel: "network-tool", url, ...{ [heldComparison]: true } };
+  try { evaluate(input, context(input, false)); return false; } catch { return true; }
+}
+
 /** One verified context per answer. An actual send always opens its own current context. */
 export function refusedProviders(workspace: string, routes: readonly { providerId: string; chatUrl?: string }[]): Set<string> {
   const refused = new Set<string>();

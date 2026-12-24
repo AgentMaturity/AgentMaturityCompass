@@ -54,6 +54,12 @@ describe("scanHeld grep", () => {
     expect(result).toEqual({ ok: true, output: "attempt/src/a.ts:1:const NEEDLE = 1;" });
   });
 
+  it("leaves closed files out here too, and says how many", async () => {
+    for (const name of ["a.ts", ".env", "private/b.ts"]) write(`attempt/${name}`, "NEEDLE\n");
+    const result = await scanHeld(job("grep", { pattern: "NEEDLE", rules: [{ allow: ["./**"], deny: ["attempt/private/**"] }] }));
+    expect(result.output).toBe("attempt/a.ts:1:NEEDLE\n[amc: 2 files were not searched. Files like these usually hold keys, or this chat may not read them.]");
+  });
+
   it("applies ignore files above the attempt folder (read by path) and inside it (read through the pin)", async () => {
     write(".gitignore", "attempt/dropped-above.ts\n");
     write("attempt/.gitignore", "dropped-inside.ts\n");

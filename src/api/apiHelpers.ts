@@ -7,9 +7,11 @@ import { ZodError, type ZodType } from "zod";
 import type { ClaimFields } from "../claims/eligibility/index.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
 import { refusedNameWords } from "../utils/pathSafety.js";
+import { AGENT_MODE_ANSWER, isAgentModeRefusal } from "../mode/mode.js";
 import { answerJson } from "../utils/answerJson.js";
 import { PASTED_MESSAGE } from "../importers/bringTypes.js";
 import { AgentNotNamedError } from "../fleet/chosenAgent.js";
+import { StartingFileKeptError } from "../utils/readWholeFile.js";
 import { ensureRequestContext, logApiError, requestContextOf } from "./requestContext.js";
 
 const MAX_JSON_BODY_BYTES = 1_048_576;
@@ -99,12 +101,14 @@ export async function bodyJson<T = unknown>(req: IncomingMessage): Promise<T> {
   if (raw.trim().length === 0) {
     return {} as T;
   }
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    return sanitizeParsedJson(parsed) as T;
+    parsed = sanitizeParsedJson(JSON.parse(raw));
   } catch {
     throw new RequestBodyError("Invalid JSON body");
   }
+  if (parsed === null) throw new RequestBodyError("The body has to be a JSON object");
+  return parsed as T;
 }
 
 export async function bodyJsonSchema<T>(req: IncomingMessage, schema: ZodType<T>): Promise<T> {
@@ -190,6 +194,7 @@ export function apiSuccess(res: ServerResponse, data: unknown, status = 200): vo
 
 /** A 500 body never carries the message: it goes to the log line as detail, with the request id that links them. */
 function writeError(res: ServerResponse, status: number, message: string, detail: unknown, errorCode?: string, words500 = INTERNAL_SERVER_ERROR): void {
+  if (status !== 403 && isAgentModeRefusal(detail)) { writeError(res, AGENT_MODE_ANSWER.status, AGENT_MODE_ANSWER.error, detail, AGENT_MODE_ANSWER.code); return; }
   // An id or a new name that a store refused is the caller's input: every route says it in the same words.
   const refused = status === 500 || (status === 400 && errorCode === undefined) ? refusedNameWords(detail) : null;
   if (refused !== null) { writeError(res, 400, refused, detail, "BAD_INPUT"); return; }
@@ -207,6 +212,11 @@ function writeError(res: ServerResponse, status: number, message: string, detail
 /** `code`, when given, is a stable machine-readable reason a client can match instead of the message text. */
 export function apiError(res: ServerResponse, status: number, message: string, code?: string, detail: unknown = message): void {
   writeError(res, status, message, detail, code);
+}
+
+/** The status for a starting file that could not be written: 409 when the owner's own file is there and stays. */
+export function startingErrorStatus(error: unknown, otherwise = 500): number {
+  return error instanceof StartingFileKeptError ? 409 : otherwise;
 }
 
 /**

@@ -2,27 +2,30 @@
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
 import { grow } from "../look/words.js";
-import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
+import { COMPANIES, PLAN, known, madeUp, nameOf, offerOf, ordered, recall, same, takeNext } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
+import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
-import { withWork, workingRules } from "./setup.js";
+import { usualWeb, webFor, withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
-import { alive, timesOf, turnsOf } from "./turns.js";
+import { along } from "./reading.js";
+import { unreadBack } from "./steer.js";
+import { alive, endsAt, turnsOf } from "./turns.js";
 
 /* ---- the state, and what is drawn of it ---- */
 
 const asked = ({ text, files, ai: { provider, model, helperId } }) => ({
   you: text, files: files.filter(({ type }) => !type).map(({ name }) => name),
-  pictures: files.filter(({ type }) => type).map(({ bytes }) => ({ byteLength: bytes })), say: "", steps: [], provider, model, helperId
+  pictures: files.filter(({ type }) => type).map(({ bytes, type, own }) => ({ byteLength: bytes, type, own })), say: "", steps: [], provider, model, helperId
 });
 
 /** The state of the page as the parts draw it: the turns of the open chat, and whether somebody writes in it. */
 export function now(state) {
-  const { open, chat, sent, times, fail } = state, task = chat?.task ?? null, mine = sent?.open === open;
-  const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, at: turn.at ?? times[index] ?? null }));
+  const { open, chat, sent, times, ends = [], fail } = state, task = chat?.task ?? null, mine = sent?.open === open;
+  const all = (chat ? turnsOf(chat.events, task) : []).map((turn, index) => ({ ...turn, ...ends[index], at: turn.at ?? times[index] ?? null }));
   // Another AI answers the last question once more: until AMC has the copy of the chat, the old try does not count.
   const told = mine && !sent.there ? all.slice(0, sent.before) : all;
   const waits = Boolean(mine && told.length <= sent.before), busy = (waits && !fail && !state.pending) || writing(task);
@@ -39,26 +42,45 @@ export function now(state) {
     ...state, task, turns, waits, busy, writer, checkNext, fail: checkNext ? { ...fail, other: undefined } : fail,
     notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
-    web: task ? task.tools === "web" : Boolean(state.web),
+    web: Boolean(state.web), // in a chat that runs: what counts from the next message on (web.js)
     folder: task ? task.tools === "workspace" : state.folder
   };
 }
 
-/** The AIs that this browser knows and that can answer now, the last chosen one first. */
-function available(can, ai) {
+/** Whether this AI can answer now, as far as this page knows. */
+export function available(can, ai) {
   const offer = offerOf(can, ai);
   return offer && !offer.refused && (offer.local || offer.credential?.configured !== false)
     && (!ai.model || !offer.models || offer.models.some(model => model.id === ai.model));
 }
 
-export const usable = can => recall().filter(ai => available(can, ai));
+const mine = can => ordered(can).filter(ai => available(can, ai));
+/** The menu: the AIs that the person chose for it, in their order. Without any, the last six that this browser knows. */
+export const inMenu = (can, without) => {
+  const own = mine(can).filter(ai => !without || !same(ai, without));
+  return own.length ? own : usable(can).slice(0, 6);
+};
+/** The AIs that can answer now: the ones that this browser knows, the last chosen one first, then the others of the order. */
+export const usable = can => [...recall(), ...ordered(can).filter(ai => !recall().some(one => same(one, ai)))].filter(ai => available(can, ai));
 
-/** This browser's choice first, then the AI of the newest chat, then a configured one. Made-up answers are always a choice. */
+/** The AI that a new chat takes by itself: the person's usual one, then this browser's last one, the AI of the newest chat,
+ *  and a configured one. Made-up answers are always a choice. */
 export function aiFor(can, newest) {
   if (can.demo) return known({ provider: "stub" }); // the example has no other AI, so nobody has to choose
   const company = can.providers.find(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   const ready = company?.id ?? can.providers.find(p => p.id === PLAN && !p.refused)?.id;
-  return usable(can)[0] ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
+  return mine(can)[0] ?? usable(can)[0]
+    ?? (newest && !newest.helperId && !madeUp(newest) && available(can, newest) ? known(newest) : null) ?? (ready ? known({ provider: ready }) : null);
+}
+
+/** Why a new chat does not begin with the usual AI of this person, or "". */
+export function whyNot(can, ai) {
+  if (can.start?.damaged) return `AMC cannot read what you saved about yourself, so ${ai ? `${nameOf(ai)} answers` : "choose an AI"}.`;
+  const usual = ordered(can)[0];
+  if (!usual || available(can, usual)) return "";
+  const offer = offerOf(can, usual), reason = offer?.refused ? "The rules here do not allow it"
+    : offer?.credential?.configured === false ? "AMC has no key for it now" : "It is not available here now";
+  return `${nameOf(usual)} is your usual AI. ${reason}, so ${ai ? `${nameOf(ai)} answers` : "choose another one"}.`;
 }
 
 /** Puts a chat into the list. `old`: the chat that it takes the place of. */
@@ -66,7 +88,7 @@ export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => task
   .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
 
 export const failOf = ({ can }, kind, ai, more) => ({
-  kind, ai, owner: can.owner, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
+  kind, ai, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
 });
 
 /** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the
@@ -79,19 +101,33 @@ function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: kind === "locked" ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
+    why: ["locked", "proxy"].includes(kind) ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
   });
+}
+
+const RULES_CHANGED = "The rules of the folder changed. Choose the folder again.";
+/** What this window kept for a new chat, as far as it still counts, under an AI that the person just chose on another page.
+ *  Work after leaving is never brought back. */
+function begun({ can, chats }) {
+  const kept = can.demo ? {} : keptChoices();
+  const ai = [!can.demo && takeNext(), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0]), own = !kept.ai || ai && same(ai, kept.ai);
+  const folder = kept.folder && kept.folder === can.scope?.digest && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null;
+  const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
+  return {
+    ai, folder, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
+    tune: own ? kept.tune ?? {} : {}, notice: kept.folder && kept.folder !== can.scope?.digest ? RULES_CHANGED : ""
+  };
 }
 
 /** The state for one chat, or for a new one. */
 export function stateFor(state, chat) {
-  const ai = chat ? known(chat.task) : aiFor(state.can, state.chats?.[0]), open = chat?.task.taskId ?? "new";
+  const start = chat ? null : begun(state), ai = chat ? known(chat.task) : start.ai, open = chat?.task.taskId ?? "new";
   return {
-    open, chat, ai, offered: null, wishId: null, steering: false, changing: false, stale: false, pending: null, reviews: null,
+    open, chat, ai, offered: null, wishId: null, steering: false, steered: [], changing: false, stale: false, pending: null, reviews: null,
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
-    submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
+    submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null
+    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null, ...start
   };
 }
 
@@ -104,9 +140,11 @@ let following = null; // { id, stop, look, broke }: the answer that this page fo
 const poured = pour((text, more) => {
   const place = document.getElementById("c-live");
   if (!place) return;
-  if (following?.id.startsWith("program:")) place.textContent = text;
-  else grow(place, text, true);
-  tail(place, more);
+  along(() => {
+    if (following?.id.startsWith("program:")) place.textContent = text;
+    else grow(place, text, true);
+    tail(place, more);
+  });
 });
 
 export function leave() {
@@ -117,10 +155,10 @@ export function leave() {
 /** Reads the open chat now, and not only after the usual pause. */
 export const look = () => following?.look();
 
-/** The times of older answers, and what went along with the last one. They come after the words, so nobody waits. */
+/** The times of older answers, how long each took and what it cost, and what went along with the last one. They come after the words, so nobody waits. */
 export async function learnMore(api) {
   const { chat } = api.state;
-  if (!chat || writing(chat.task)) return;
+  if (!chat || chat.task.terminal || writing(chat.task)) return;
   const id = chat.task.taskId, turns = turnsOf(chat.events, chat.task);
   if (chat.task.helperId) {
     const times = api.state.times.slice();
@@ -132,11 +170,13 @@ export async function learnMore(api) {
     if (api.state.chat === chat && times.some((time, i) => time && time !== api.state.times[i])) api.draw({ times, fresh: false });
     return;
   }
-  const [times, lines] = await Promise.all([
-    turns.every(({ at }) => at) ? [] : rows(id).then((all) => timesOf(all, turns.length)).catch(() => []),
+  const [{ events, cost: sum }, lines] = await Promise.all([
+    rows(id).catch(() => ({ events: [] })),
     api.me?.thisComputer ? [] : used(id, chat.task.revision) // notes about a person belong to an account
   ]);
-  if (api.state.chat === chat && api.state.open === id) api.draw({ times, used: lines, fresh: false });
+  const ends = endsAt(events, turns);
+  // A waiting message can have gone out meanwhile. What AMC knew then does not belong under the next question.
+  if (api.state.chat === chat && api.state.open === id) api.draw({ times: ends.map((end) => end?.at ?? null), ends, sum: sum ?? null, ...(!api.state.sent && { used: lines }), fresh: false });
 }
 
 /** @param {string} id of the chat, or "new" */
@@ -149,7 +189,7 @@ export async function openChat(api, id, how = "pushState") {
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const next = stateFor(api.state, chat);
-  if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId) next.work = true;
+  if (chat && new URLSearchParams(location.search).has("agent") && !chat.task.helperId && !chat.task.terminal) next.work = true;
   leave();
   write(""); // else the frame would carry the words into the next chat
   api.draw(next);
@@ -247,6 +287,6 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   leave();
   const wish = api.state.wishId && api.state.wishId === task.lastClientRequestId && !fail && task.turnEndReason === "complete";
   const offered = api.state.offered ?? (wish ? turnsOf(chat.events, task).at(-1)?.n : null);
-  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail, stopping: false });
+  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail: fail && { ...fail, live: true }, stopping: false, ...unreadBack(api.state, chat) });
   await learnMore(api);
 }

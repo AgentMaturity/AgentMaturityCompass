@@ -59,7 +59,7 @@ test("status names every AI company, the page that gives out its keys, and that 
   const rows = body.data!.companies as Record<string, unknown>[];
   expect(rows.map((row) => row.id)).toEqual(["anthropic", "openai", "gemini", "mistral", "deepseek", "xai", "groq", "openrouter", "together", "fireworks"]);
   expect(rows[0]).toEqual({ id: "anthropic", name: "Anthropic", ais: "Claude", keyPage: "https://platform.claude.com/keys/api-keys",
-    keyStarts: "sk-ant-", saved: false, from: null, canList: true });
+    keyStarts: "sk-ant-", usagePage: "https://platform.claude.com/settings/billing", tellsLeft: false, saved: false, from: null, canList: true });
   for (const row of rows) expect(row.keyPage).toMatch(/^https:\/\/[a-z.]+\//u);
   expect(rows.filter((row) => row.canList === false).map((row) => row.id)).toEqual(["together", "fireworks"]);
   expect(companies.asked).toEqual([]);
@@ -92,7 +92,7 @@ test("an operator on this computer reads which AIs a saved key offers, and reach
   expect(listed.body.data).toMatchObject({ models: [{ id: "claude-opus-5-6", name: "Claude Opus 5.6" }], suggested: "claude-opus-5-6" });
   expect(JSON.stringify(listed.body)).not.toContain(key);
   const asked = companies.asked.length;
-  for (const body of [{ action: "status" }, { action: "test", provider }, { action: "save", provider, key: madeUp("sk-ant-"), confirmed: true },
+  for (const body of [{ action: "status" }, { action: "test", provider }, { action: "left", provider }, { action: "save", provider, key: madeUp("sk-ant-"), confirmed: true },
     { action: "remove", provider, confirmed: true }, { action: "begin", provider: "openrouter" }])
     expect(refusal(await ask(f, body, operator)), body.action).toEqual([403, "A4_LOCAL_OWNER_ONLY"]);
   // An approver is stopped by the role rule of the address itself.
@@ -119,6 +119,22 @@ test("a key its company accepts is kept, encrypted, and counts for chats at once
   expect(readFileSync(join(process.env.AMC_HOME!, ".credentials.yaml"), "utf8")).not.toContain(key);
   expect(await row(f, "anthropic")).toMatchObject({ saved: true, from: "file" });
   expect(await connected()).toEqual({ ref: "ANTHROPIC_API_KEY", configured: true, source: "file" });
+});
+
+test("behind a proxy that AMC cannot use, no company is asked and no key is kept", async () => {
+  const f = a4Workspace();
+  for (const [address, words] of [["socks5://ann:secret-word@proxy.example.org:1080", "AMC cannot use this kind of proxy."], ["http://ann:secret-word@proxy.example.org:8080", "AMC runs without the proxy proxy.example.org:8080"]]) {
+    for (const name of ["https_proxy", "no_proxy", "NO_PROXY", "NODE_USE_ENV_PROXY"]) vi.stubEnv(name, undefined);
+    vi.stubEnv("HTTPS_PROXY", address);
+    for (const body of [{ action: "save", provider: "anthropic", key: madeUp("sk-ant-") }, { action: "test", provider: "anthropic" }, { action: "models", provider: "anthropic" }, { action: "begin", provider: "openrouter" }]) {
+      const reply = await ask(f, body);
+      expect([reply.status, reply.body.code]).toEqual([409, "PROXY_UNUSABLE"]);
+      expect(sentence(reply)).toContain(words);
+      expect(JSON.stringify(reply.body)).not.toContain("secret-word");
+    }
+  }
+  expect(companies.asked).toEqual([]);
+  expect(await stored("anthropic")).toBeNull();
 });
 
 test("a refused key is not kept, and the key saved before it stays", async () => {
@@ -425,4 +441,20 @@ test("no answer, no log line and no file ever holds a key, and the request is wi
   const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
   expect(files.some((file) => file.endsWith(".credentials.yaml"))).toBe(true);
   for (const file of files) { const bytes = readFileSync(file); for (const form of forms) expect(bytes.includes(form), file).toBe(false); }
+});
+
+test("the owner asks what is left: the key goes to its company only, and nothing of it comes back", async () => {
+  const f = a4Workspace({ solo: true }), key = madeUp("sk-or-"), left = { action: "left", provider: "openrouter" };
+  expect(refusal(await ask(f, left))).toEqual([409, "A4_KEY_MISSING"]);
+  companies.answer = () => ({ body: { data: { label: key, limit: 10, limit_remaining: 7.5, limit_reset: "monthly", usage_monthly: 2.5 } } });
+  expect((await save(f, "openrouter", key)).status).toBe(200);
+  companies.asked.length = 0;
+  const { status, body } = await ask(f, left);
+  expect([status, body.data]).toEqual([200, expect.objectContaining({ known: true, words: expect.stringContaining("leaves $7.50 of $10.00 each month") })]);
+  expect(companies.asked.map(({ origin, path, headers }) => [origin + path, headers.authorization])).toEqual([["https://openrouter.ai/api/v1/key", `Bearer ${key}`]]);
+  expect(JSON.stringify(body)).not.toContain(key);
+  vi.stubEnv("HTTPS_PROXY", "http://proxy.example.org:8080");
+  vi.stubEnv("NODE_USE_ENV_PROXY", undefined);
+  expect(refusal(await ask(f, left))).toEqual([409, "PROXY_UNUSABLE"]);
+  expect(companies.asked).toHaveLength(1);
 });

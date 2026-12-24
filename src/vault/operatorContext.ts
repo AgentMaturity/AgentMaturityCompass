@@ -70,8 +70,8 @@ const DSAR_SIGNING_PATHS = [
 const GOVERNANCE_PREFIXES = [
   ...DSAR_SIGNING_PATHS,
   "watch profiler-start", "compliance regulatory-check",
-  "account", "user", "trust", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
-  "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign"
+  "account", "user", "trust", "rules", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
+  "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign", "pass"
 ];
 
 /** D4: the owner-only commands plus the signing prefixes; an entry's command part is the text before any ` --`. */
@@ -84,11 +84,11 @@ export function isGovernancePath(path: string): boolean {
 }
 
 /** Governance paths that sign nothing (reads, checks, `down`): they run without the question (skeptic SK-6). */
-const READS = new Set(["vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
+const READS = new Set(["rules show", "rules try", "rules propose", "vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
   "firewall status", "firewall events", "tools list", "tools verify", "gateway status", "trust status", "identity verify",
   "identity workload-trust show", "identity workload-trust verify", "policy controls", "policy simulate", "policy test", "policy pack list",
   "policy pack describe", "policy pack diff", "policy scope list", "policy action verify", "policy action logic show", "policy approval verify",
-  "workorder list", "workorder show", "workorder verify", "integrations source observe"]);
+  "workorder list", "workorder show", "workorder verify", "integrations source observe", "pass list"]);
 
 /** Someone who typed `amc account` asked for exactly this signature and never saw a passphrase: plain words, and Enter goes on. */
 const ACCOUNT_DECLINED = "AMC left your account unchanged. Type amc account again. Then answer y to continue.";

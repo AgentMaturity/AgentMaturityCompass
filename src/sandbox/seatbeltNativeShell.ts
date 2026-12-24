@@ -119,7 +119,7 @@ export function seatbeltNativeShell(): SandboxBackend {
     async run(command: readonly string[], cwd: string, policy: SandboxPolicy): Promise<SandboxOutcome> {
       const declined = (reason: string, kind: "unavailable" | "runner-failure" = "runner-failure"): SandboxOutcome => ({
         confined: false, backend: "seatbelt", failure: { kind, reason }, exitCode: null,
-        timedOut: false, stdout: "", stderr: "", writableRoots: [], treeExitProven: true
+        timedOut: false, stdout: "", stderr: "", writableRoots: [], treeExitProven: true, notStarted: true
       });
       const available = seatbeltPrerequisites();
       if (!available.ok) return declined(available.reason, "unavailable");
@@ -190,7 +190,7 @@ export function seatbeltNativeShell(): SandboxBackend {
       } catch (error) {
         if (error instanceof ProcessCapUnavailable) return declined(error.message, "unavailable");
         // Do not put arbitrary host paths, command text or launcher exceptions into an audit reason.
-        return { ...declined("macOS shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched, leftoverCleanup };
+        return { ...declined("macOS shell admission or launcher execution failed; no unconfined fallback was attempted."), treeExitProven: !launched, notStarted: launched ? undefined : true, leftoverCleanup };
       } finally {
         proxy?.close();
         if (launcher) rmSync(launcher, { recursive: true, force: true });

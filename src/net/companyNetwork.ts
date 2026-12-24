@@ -18,6 +18,8 @@ export interface CompanyNetwork {
   readonly direct: string;
   /** Why AMC cannot use the proxy that is named. Then nothing leaves this computer. */
   readonly problem: string | null;
+  /** The shell names AMC's own door for other programs. AMC does not use it. */
+  readonly ownDoor?: true;
 }
 
 /** A model server or AMC itself. With `::1` alone Node still sends `[::1]` to the proxy, so both stand here. */
@@ -56,11 +58,12 @@ export function shownProxy(address: string): string {
 }
 
 /** AMC tells other programs to use AMC as their proxy. In such a shell AMC would ask itself. */
-function ownDoor(url: URL, env: NodeJS.ProcessEnv): boolean {
-  return isThisComputer(url.hostname) && (env.AMC_GATEWAY_URL !== undefined || [env.AMC_PROXY_PORT, "3211"].includes(url.port));
+function ownDoor(url: URL, env: NodeJS.ProcessEnv, ports: readonly number[]): boolean {
+  return isThisComputer(url.hostname) && (env.AMC_GATEWAY_URL !== undefined || [env.AMC_PROXY_PORT, "3211", ...ports.map(String)].includes(url.port));
 }
 
-export function readCompanyNetwork(env: NodeJS.ProcessEnv, version = process.versions.node): CompanyNetwork {
+/** `ports`: the doors of AMC that the files of a folder name, for whoever knows the folder. */
+export function readCompanyNetwork(env: NodeJS.ProcessEnv, version = process.versions.node, ports: readonly number[] = []): CompanyNetwork {
   const typed = named(env, ...PROXY_NAMES), exceptions = named(env, "NO_PROXY")?.value ?? "";
   const direct = [...new Set([...exceptions.split(/[\s,]+/).filter(Boolean), ...HERE])].join(",");
   const answer = (proxy: string | null, problem: string | null = null): CompanyNetwork =>
@@ -70,7 +73,7 @@ export function readCompanyNetwork(env: NodeJS.ProcessEnv, version = process.ver
   if (/^socks/i.test(written)) return answer(null, "AMC cannot use this kind of proxy (SOCKS). Name an HTTP proxy.");
   if (url === null)
     return answer(null, `${typed.from} does not hold an address that AMC can read. It begins with http:// or https://.`);
-  if (ownDoor(url, env)) return answer(null);
+  if (ownDoor(url, env, ports)) return { ...answer(null), ownDoor: true };
   if (!nodeTakesProxy(version)) return answer(null, `The proxy of your company needs Node 22.21 or newer. This is Node ${version}. The AMC app brings its own.`);
   return answer(written);
 }

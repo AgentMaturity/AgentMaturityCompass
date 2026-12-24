@@ -10,6 +10,7 @@
  */
 import type { Command } from "commander";
 import chalk from "chalk";
+import { registerSessionChangesCommand, registerSessionChecksCommand, registerSessionCommitCommand } from "./cli-session-changes-command.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 
 /** Printed every time: what a rewind never puts back. */
@@ -21,7 +22,7 @@ const REWIND_NOT_COVERED = [
 ];
 const CONFIRM_WORD = "rewind";
 
-interface RewindOptions { readonly toTurn: string; readonly dryRun?: boolean; readonly onlyClean?: boolean; readonly json?: boolean }
+interface RewindOptions { readonly toTurn: string; readonly dryRun?: boolean; readonly onlyClean?: boolean; readonly json?: boolean; readonly file: readonly string[] }
 
 const short = (digest: string | null): string => digest === null ? "(no file)" : digest.slice(0, 12);
 const DONE_WORDS = { restored: "put back", recreated: "re-created", removed: "removed", already: "already back" } as const;
@@ -29,6 +30,9 @@ const ACTION_WORDS = { restore: "put back", recreate: "re-create (the session de
 
 /** `platform` is for tests (the Windows refusal). */
 export function registerSessionRewindCommand(session: Command, readLine?: (prompt: string) => Promise<string | null>, platform?: NodeJS.Platform): void {
+  registerSessionChangesCommand(session);
+  registerSessionChecksCommand(session);
+  registerSessionCommitCommand(session, readLine);
   session
     .command("rewind")
     .description("Put back the files a session's file tools changed after a turn, then continue from that turn as a new session")
@@ -36,6 +40,7 @@ export function registerSessionRewindCommand(session: Command, readLine?: (promp
     .requiredOption("--to-turn <n>", "the last turn to keep (0 means before the first turn)")
     .option("--dry-run", "show what would be put back and what cannot be, and change nothing")
     .option("--only-clean", "put back the files that have no conflict and leave the others as they are")
+    .option("--file <path>", "only this file, as the plan names it; repeat it for more", (path: string, all: string[]) => [...all, path], [])
     .option("--json", "Output as JSON")
     .action(async (id: string, opts: RewindOptions) => {
       const { planSessionRewind, REWIND_CONFLICT_WORDS, SessionRewindRefused } = await import("./session/sessionRewind.js");
@@ -50,7 +55,10 @@ export function registerSessionRewindCommand(session: Command, readLine?: (promp
           if (!operator.ok) throw new SessionRewindRefused("PERSON", `A rewind changes files, so a person at an interactive terminal runs it, and ${operatorRefusalText(operator)}. Nothing was changed. --dry-run shows the plan.`);
           assertRewindCanRun(platform); // before planning and the confirmation question, not after the person typed it
         }
-        const plan = planSessionRewind(process.cwd(), id, Number(opts.toTurn), unfinishedRewindOf(process.cwd(), id));
+        const chosen = opts.file.length > 0;
+        const plan = planSessionRewind(process.cwd(), id, Number(opts.toTurn), chosen ? null : unfinishedRewindOf(process.cwd(), id), chosen ? opts.file : undefined);
+        const unknown = opts.file.filter((path) => ![...plan.files, ...plan.conflicts].some((file) => file.path === path));
+        if (unknown.length > 0) throw new SessionRewindRefused("CHOICE", `No file tool of this session changed ${unknown.join(", ")} after turn ${plan.toTurn}. Nothing was changed. --dry-run without --file lists the files.`);
         say(`${opts.dryRun ? "Rewind plan" : "Rewind"} for session ${id}: keep turns up to ${plan.toTurn}.`);
         if (plan.unfinishedIntendedEventId !== null) say(`An earlier rewind of this session did not finish (record ${plan.unfinishedIntendedEventId}); files already back count as done.`);
         for (const file of plan.files) {
@@ -80,7 +88,7 @@ export function registerSessionRewindCommand(session: Command, readLine?: (promp
             + (result.modeDefaulted ? `  (permissions ${RECREATED_DEFAULT_MODE.toString(8)})` : ""));
         }
         say(`Recorded as rewind ${outcome.finishedEventId}. The session's own rows are unchanged.`);
-        say(`Continue from turn ${plan.toTurn}: amc agent-loop chat --fork-from ${id}`);
+        if (!chosen) say(`Continue from turn ${plan.toTurn}: amc agent-loop chat --fork-from ${id}`);
         if (opts.json) console.log(JSON.stringify({ dryRun: false, plan, outcome }, null, 2));
         if (outcome.results.some((result) => result.status === "failed")) process.exitCode = 1;
       } catch (error) {

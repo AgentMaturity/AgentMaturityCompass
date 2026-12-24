@@ -15,7 +15,7 @@ import { cleanupGovernanceFixtures, governanceFixture } from "../governor/govern
 import { chatNumber, PERSON } from "../helpers/aboutYouChat.js";
 
 const LOADED_MS = 120_000;
-type ForkInput = Parameters<ReturnType<typeof nativeTaskFork>>[2];
+type ForkInput = Parameters<ReturnType<typeof nativeTaskFork>["fork"]>[2];
 const actor = { principalId: "session:LOCAL_USER:" + PERSON, agentId: "default", demo: false };
 let workspace: string, store: NativeTaskDescriptors, session: SessionService, old: Entry, entries: Map<string, Entry>;
 let start: ReturnType<typeof vi.fn<ForkHooks["prepare"]>>, end: ReturnType<typeof vi.fn<ForkHooks["endFor"]>>, stopped: Entry[];
@@ -25,14 +25,14 @@ const entryOf = (descriptor: NativeTaskDescriptor): Entry => ({ descriptor, stat
 
 /** The signed records and the recorded session are real. Only the program behind a chat is replaced, by `start` and `end`. */
 function fork(input: Partial<ForkInput> = {}, from = old): Promise<NativeTaskView> {
-  const hooks: ForkHooks = { workspace, descriptors: store, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
-    assertOffered: async () => {}, assertToolPin: () => {}, capacity: () => {}, prepare: start, endFor: end, carryName: () => { throw new Error("no name"); },
+  const hooks: ForkHooks = { workspace, maxSteps: 8, descriptors: store, toolsNow: () => { throw new Error("no folder"); }, control: () => from, assertOwner: () => {}, assertUniqueSubmission: () => {},
+    assertOffered: async () => ({ choices: [] }) as unknown as Awaited<ReturnType<ForkHooks["assertOffered"]>>, assertToolPin: () => {}, capacity: () => {}, prepare: start, endFor: end, carryName: () => { throw new Error("no name"); },
     remember: d => { const entry = entries.get(d.taskId) ?? entryOf(d); entries.set(d.taskId, entry); return entry; },
     stop: async entry => { stopped.push(entry); },
     view: ({ descriptor: { taskId, provider, model, maxTokens }, state, error }) => ({ taskId, provider, model, maxTokens, state, error }) as NativeTaskView };
   // `words: undefined` asks for an exact copy, and the request then has no such field at all.
   const request = Object.fromEntries(Object.entries({ clientRequestId: randomUUID(), expectedRevision: 1, words: true, ...input }).filter(([, value]) => value !== undefined));
-  return nativeTaskFork(hooks)(actor, from.descriptor.taskId, request as ForkInput);
+  return nativeTaskFork(hooks).fork(actor, from.descriptor.taskId, request as ForkInput);
 }
 const chats = () => store.list(true).length;
 async function refused(input: Partial<ForkInput>, code: string, message: string | RegExp, from = old): Promise<void> {

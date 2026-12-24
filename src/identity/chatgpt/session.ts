@@ -16,6 +16,7 @@ import { ControlFileLockError } from "../../lifecycle/controlFileLock.js";
 import { ownerKey, signInStore, SignInRequired, storeFault, TryLater, type KeptSignIn, type OpenStore } from "./keptSignIn.js";
 import { OAuthRefusal } from "../oidc/jwtVerify.js";
 import { registrationFor } from "./registration.js";
+import { studioProxyProblem } from "../../studio/firmProxy.js";
 
 const direct = "chatgpt.tokens.use.direct";
 const bearer = z.string().regex(/^[!-~]{8,16384}$/);
@@ -53,7 +54,14 @@ function permit(workspace: string, url: string) {
   checkEgress({ workspace, channel: "provider", url, providerId: "chatgpt" });
 }
 
+/** Asked before the sign-in and each renewal: neither goes around the proxy of a firm. */
+function assertProxyUsable(workspace: string) {
+  const problem = studioProxyProblem(workspace, process.env, "chatgpt");
+  if (problem !== null) throw new TryLater(problem);
+}
+
 async function revoke(workspace: string, client: string, refresh: string) {
+  if (studioProxyProblem(workspace, process.env, "chatgpt") !== null) return false; // the sign-in still ends on this computer
   const body = new URLSearchParams({ token: refresh, token_type_hint: "refresh_token", client_id: client });
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await delay(350);
@@ -126,6 +134,7 @@ class ChatGPTSession {
   }
   private async begin(fresh: boolean, keep: boolean): Promise<Status> {
     if (this.active) throw new Error("Disconnect first");
+    assertProxyUsable(this.workspace);
     this.pending?.auth.close();
     this.pending = undefined;
     this.expire(6 * 60_000);
@@ -211,6 +220,7 @@ class ChatGPTSession {
     if (!token || this.state !== "connected") throw new SignInRequired();
     if (!token.saved && now >= token.until) throw new ChatGPTSessionEnded(await this.close(false));
     if (token.access && now >= token.started && token.expires - now >= 50 * 60_000) return token;
+    assertProxyUsable(this.workspace);
     const exchange = async (entry: KeptSignIn) => {
       permit(this.workspace, TOKEN);
       const form = new URLSearchParams({ grant_type: "refresh_token", client_id: entry.clientId, refresh_token: entry.refreshToken, resource: CHATGPT_API });

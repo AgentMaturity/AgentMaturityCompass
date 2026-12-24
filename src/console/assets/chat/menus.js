@@ -1,19 +1,26 @@
 // The small boxes around the message bar: who answers, what the AI may use, and what goes along with the words.
-import { readNativeMediaAttachment, readNativeTextAttachment } from "../nativeTaskSubmission.js";
+import { readNativeTextAttachment } from "../nativeTaskSubmission.js";
 import { bookmark } from "../look/boxes.js";
 import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, pickName, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
-import { again, question } from "./ask.js";
-import { now, openChat, usable } from "./flow.js";
+import { again, lastQuestion, question } from "./ask.js";
+import { inMenu, now, openChat } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
+import { staying } from "./kept.js";
+import { fitPictures, readMedia } from "./pictures.js";
+import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
 import { helperGroup, scope } from "./programView.js";
-import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
-import { fitTo } from "./tune.js";
+import { everything } from "./slash.js";
+import { factsLine, pricesNote } from "./aiFacts.js";
+import { acts as usualActs, usualLine } from "./usual.js";
+import { audio, checkWeb, folderOptions, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
+import { fitTo, fixed } from "./tune.js";
+import { acts as webActs, changeWeb } from "./web.js";
 import { wordsOnly } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
@@ -26,7 +33,7 @@ export function hold() {
   if (button) button.dataset.near = "";
 }
 export function menu({ show }, button, title, content, look = "") {
-  anchor = bookmark(button);
+  if (!button?.closest("#pop")) anchor = bookmark(button); // a box that a line of a box opens stands at the same place
   hold();
   show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: `menu c-pop ${look}` });
 }
@@ -37,8 +44,8 @@ export function menu({ show }, button, title, content, look = "") {
 let offered = [], picked = take;
 const offer = (ai, now) => {
   offered.push(ai);
-  return line(madeUp(ai) ? "eye" : onThisComputer(ai) ? "computer" : "cloud", modelOf(ai), {
-    act: "take", val: offered.length - 1, text: whereTo(ai), on: now ? same(ai, now) : undefined
+  return line(madeUp(ai) ? "eye" : onThisComputer(ai) ? "computer" : "cloud", pickName(ai), {
+    act: "take", val: offered.length - 1, text: html`${calledOf(ai) && `${modelOf(ai)} · `}${whereTo(ai)}${factsLine(ai)}`, on: now ? same(ai, now) : undefined
   });
 };
 function whereTo(ai) {
@@ -54,12 +61,13 @@ const small = (can) => (offerOf(can, { provider: SMALL })?.models ?? []).map(({ 
   ({ provider: SMALL, model: id, name, leaves: false, pictures: false }));
 const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : companyOf({ provider }));
 
-/** The AIs that this browser knows, then a way to the others of the same companies. The one that answers now has a mark. */
+/** The AIs of the menu, then a way to the others of the same companies. The one that answers now has a mark. */
 export function choices({ can, ai: now }, { without, pick = take } = {}) {
   offered = [];
   picked = pick;
-  const known = usable(can), own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
-  const ais = [...known.slice(0, 6), ...own].filter((ai) => !without || !same(ai, without));
+  const listed = inMenu(can, without), here = !without && now && !listed.some((one) => same(one, now)) && !madeUp(now) && now.model && !now.helperId;
+  const known = here ? [...listed, now] : listed, own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
+  const ais = [...known, ...own].filter((ai) => !without || !same(ai, without));
   const more = can.providers.filter(p => !p.refused).filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
     || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
   return html`${unavailable(can)}${ais.map((ai) => offer(ai, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
@@ -75,7 +83,7 @@ function who(_, button, api) {
     return menu(api, button, "Which AI should answer?", html`${offer(api.state.ai, api.state.ai)}<hr>${
       line("connections", "Use AMC for real", { act: "amc-real", text: "Then Claude, GPT or an AI on this computer can answer." })}`, "c-right");
   }
-  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
+  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${usualLine(api.state)}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
 }
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */
@@ -93,13 +101,13 @@ async function models(provider, _, api) {
   }
   const { ai } = api.state, first = ({ id }) => id !== found.suggested;
   const all = [...found.models].sort((one, two) => first(one) - first(two));
-  api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, name, leaves = null, pictures = null }) =>
-    offer({ provider, model: id, name, leaves, pictures }, ai))}`, look);
+  api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, ...facts }) =>
+    offer({ leaves: null, pictures: null, ...facts, provider, model: id }, ai))}${pricesNote(all)}`, look);
 }
 
 /** Filters the lines below it (`seek` in chat.js). `skill`: the letters after a slash. */
-const seekField = (skill) => html`<input type="search" data-seek="${skill === undefined ? "name" : "skill"}" value="${skill ?? ""}"
-  placeholder="Find a name" aria-label="Find a name" autocomplete="off" spellcheck="false" autofocus>`;
+export const seekField = (skill) => html`<input type="search" data-seek="${skill === undefined ? "name" : "skill"}" value="${skill ?? ""}"
+  placeholder="${skill === undefined ? "Find a name" : "Find it by name"}" aria-label="Find a name" autocomplete="off" spellcheck="false" autofocus>`;
 
 const nameField = (provider) => html`<form class="c-name" data-act="named" data-val="${provider}">
   <label for="c-model">Type the name of the AI, as ${companyOf({ provider })} writes it.</label>
@@ -168,19 +176,30 @@ async function goOnWith(api, ai, next) {
   api.shut();
   remember(ai);
   checkWeb(api, ai);
-  if (noFolder(api.state, ai)) api.set({ folder: null });
+  if (noFolder(api.state, ai)) api.set({ folder: null, settings: staying(api.state.settings) });
   if (api.state.fail) return again(api, ai);
   api.draw({ ai, next, fresh: false });
   field()?.focus();
   return fitTo(api, ai);
 }
 
+/** Opens a new chat with "Only this chat" and nothing else that this window kept for one. `text` goes into its field, before
+ *  words that wait there. False when AMC could not open it now. */
+export async function plainChat(api, more, text) {
+  await openChat(api, "new");
+  if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return false;
+  api.draw({ web: false, folder: null, work: false, settings: {}, tune: {}, notice: "", ...more });
+  if (!text) return true;
+  const typed = [text, field()?.value].filter(Boolean).join("\n\n");
+  write(typed);
+  keepDraft("new", typed);
+  return true;
+}
+
 async function takeNew(index, _, api) {
   const ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
   api.shut();
-  await openChat(api, "new");
-  api.draw({ ai, files });
-  if (text) write(text);
+  if (!await plainChat(api, { ai, files, web: usualWeb(api.state.can, ai) }, text)) return;
   field()?.focus();
 }
 
@@ -201,14 +220,14 @@ const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
 function may(_, button, api) {
   const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai);
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
-  const locked = Boolean(chat || view.pending || view.waits);
+  const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
-    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: locked || !ready,
+    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: Boolean(chat) || locked || !ready,
       text: ready ? "The AI reads the files of this workspace. It asks you before it changes one." : notReady(api.state) })}
-    ${locked && btn("Start a new chat", { act: "new-access" })}
+    ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
 }
 
@@ -218,7 +237,7 @@ async function newAccess(_, __, api) {
   api.shut();
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
-  api.draw({ ai });
+  api.draw({ ai, web: webFor(api.state.can, ai, api.state.web !== false) });
   if (value) {
     keepDraft(open, "");
     write(value);
@@ -230,9 +249,10 @@ async function newAccess(_, __, api) {
 function use(what, _, api) {
   const view = now(api.state), web = what === "web", folder = what === "folder" ? view.can.scope.digest : null;
   api.shut();
-  if (view.chat || view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
-  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return undefined;
-  api.draw({ web, folder, settings: {}, work: Boolean(folder) || api.state.work });
+  if (view.chat) return folder || view.pending || view.waits ? undefined : changeWeb(api, web);
+  if (view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
+  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web }); // chosen now, not only usual
+  api.draw({ web, folder, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
   else url.searchParams.delete("folder");
@@ -247,50 +267,112 @@ const TEXTS = ".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.h
 const pictures = ({ can, ai }) => sees(can, ai);
 
 async function add(_, button, api) {
-  if (api.state.settings?.detached) return api.toast("Background work takes text only.");
+  const typed = () => /^\/(\S*)$/.exec(field()?.value ?? ""), sign = typed();
+  if (!sign && api.state.settings?.detached) return api.toast("Background work takes text only.");
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
-  const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0;
+  const { ai } = api.state, [list, questions] = await Promise.all([skills(), ownQuestions()]), takes = pictures(api.state).length > 0;
   const why = takes ? "From this computer" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
   const cards = list.map(({ name, about }) => line("memory", name, { act: "skill", val: name, text: about }));
-  const slash = cards.length > 0 ? /^\/(\S*)$/.exec(field()?.value ?? "") : null;
-  if (slash) {
-    menu(api, button, "Use a skill", html`${seekField(slash[1])}${cards}`);
+  if (sign) {
+    const slash = typed();
+    if (!slash) return undefined; // the person wrote on, so this is a message that begins with the sign
+    menu(api, button, "What do you want to do?", html`${seekField(slash[1])}${everything(api.state, questions, cards)}`);
     document.querySelector("dialog [data-seek]")?.dispatchEvent(new Event("input", { bubbles: true }));
     return undefined;
   }
   menu(api, button, "Add to your message", html`
     ${line("file", "A file", { act: "pick", val: "file", text: "A text, a table or code, up to 16 KB" })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
+    ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
+    ${questions.length > 0 && html`<h2 class="menu-head">Your questions</h2>${questionLines(questions)}`}
     ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);
   return undefined;
 }
 
 function pick(kind, _, api) {
   const input = document.getElementById("c-file");
-  input.accept = kind === "picture" ? pictures(api.state).join() : kind === "audio" ? "audio/wav" : TEXTS;
+  // AMC makes a JPEG of a kind of picture that the AI does not take.
+  input.accept = kind === "picture" ? "image/*" : kind === "audio" ? "audio/wav" : TEXTS;
   api.shut();
   input.click();
 }
 
-/** Reads the chosen files once. What stands beside the words is what goes out. */
-export async function takeFiles(api, files) {
-  if (api.state.settings?.detached) return api.toast("Background work takes text only.");
-  if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
-  const { can, ai, open } = api.state, input = pictures(api.state).length > 0 || audio(api.state) ? offerOf(can, ai).input : null;
+let reading = null; // the files that AMC still reads or makes smaller. It gives why one of them does not go along, or ""
+let waits = null; // { open, aimed }: the press that waits for them, for which words and which AI
+const SOON = 300; // milliseconds: a small file is read before anybody sees a line about it
+
+/** The line in the message bar of a chat while AMC reads files, or "". */
+export const readingLine = (open) => (reading ? `AMC reads your files.${waits?.open === open ? " Your message goes out after that." : ""}` : "");
+function showReading({ state }) {
+  const note = document.getElementById("c-reading");
+  if (!note) return;
+  note.textContent = readingLine(state.open);
+  note.hidden = !reading;
+}
+
+/** Reads the chosen files once, one choice after the other. What stands beside the words is what goes out. */
+export function takeFiles(api, files) {
+  const { open } = api.state, before = lastQuestion();
+  // The first question of a new chat can get its number meanwhile, or another AI goes on in a copy. That is still the same chat.
+  const here = () => api.state.open === open || (lastQuestion() !== before && lastQuestion().open === open && lastQuestion().taskId === api.state.open);
+  const run = Promise.resolve(reading).catch(() => "").then(async (why) => await readFiles(api, files, here) || why)
+    .finally(() => { if (reading === run) { reading = null; showReading(api); } });
+  reading = run;
+  setTimeout(showReading, SOON, api);
+  return run;
+}
+
+/** What the words are and where they go. */
+const aim = ({ state: { open, ai, web, folder, settings, tune } }) => JSON.stringify([field()?.value, open, ai?.provider, ai?.model, ai?.helperId, web, folder, settings, tune]);
+
+/**
+ * Each press that sends words asks this first. Reading large pictures takes a while, and the person decided about these words, these files,
+ * this chat and this AI. When one of them is another one afterwards, nothing goes out. A second press for the same message waits
+ * for the first one.
+ */
+export async function mayGo(api) {
+  if (blankLeft(api)) return false;
+  if (!reading) return true;
+  const aimed = aim(api), mine = { open: api.state.open, aimed };
+  if (waits?.aimed === aimed) return false;
+  waits = mine;
+  showReading(api);
+  let why = "";
+  while (reading) why = await reading.catch(() => "AMC could not read your files.") || why;
+  if (waits === mine) waits = null;
+  if (api.state.signedOut) return false;
+  if (!why && aim(api) === aimed) return true;
+  api.toast(why ? `${why} AMC did not send your message.`
+    : "AMC did not send your message. The words, the chat, the AI or what it may use changed while it read your files. Check them and send it again.", { stay: true });
+  return false;
+}
+
+/** Gives why a file does not go along, or "". `here`: whether the chat that the files are for is still open. */
+async function readFiles(api, files, here) {
+  const refuse = (why) => { api.toast(why, { stay: true }); return why; };
+  if (api.state.signedOut) return "";
+  if (!here()) return refuse(`“${files[0].name}” does not go along, because you opened another chat.`);
+  if (api.state.settings?.detached) return refuse("Background work takes text only.");
+  if (api.state.ai?.helperId) return refuse(scope(api.state.programs));
+  const { can, ai } = api.state, input = pictures(api.state).length > 0 || audio(api.state) ? offerOf(can, ai).input : null;
+  const fitted = await fitPictures(files, input, { words: field()?.value ?? "", there: api.state.files });
   const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name)
-    ? readNativeMediaAttachment(file, input) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
-  if (open !== api.state.open || api.state.ai?.helperId) return;
+    ? readMedia(file, input, fitted.get(file)) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
+  if (api.state.signedOut) return "";
+  if (!here()) return refuse(`“${files[0].name}” does not go along, because you opened another chat.`);
+  if (api.state.ai?.helperId) return refuse(scope(api.state.programs));
   const good = read.flatMap(({ value }) => value ?? []), bad = files.filter((__, index) => read[index].status === "rejected");
   if (good.length > 0) api.draw({ files: [...api.state.files, ...good] });
+  field()?.focus();
   if (bad.length > 0) {
     const [{ name, type }] = bad, picture = type.startsWith("image/");
-    const blind = picture && pictures(api.state).length === 0;
-    api.toast(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
-      : `AMC could not take “${name}”. ${picture ? "A picture may have about 700 KB." : "Take a text file of up to 16 KB."}`,
-    { stay: true });
+    const blind = picture && pictures(api.state).length === 0, { plain } = read[files.indexOf(bad[0])].reason;
+    if (!blind && plain) return refuse(`“${name}” does not go along. ${plain}`);
+    return refuse(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
+      : `AMC could not take “${name}”. ${picture ? "A picture may have about 700 KB." : "Take a text file of up to 16 KB."}`);
   }
-  field()?.focus();
+  return "";
 }
 
 function drop(index, _, api) {
@@ -307,6 +389,7 @@ function skill(name, _, api) {
 }
 
 export const acts = {
+  ...usualActs, ...webActs,
   who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-all": (index, _, api) => moveOn(api, offered[index]),

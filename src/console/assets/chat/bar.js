@@ -5,31 +5,39 @@ import { fileReview, RESTS, setupProblem } from "./setup.js";
 import { agent } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
+import { goesTo, madeUp, modelOf, nameOf, pickName } from "./ais.js";
 import { codex, scope } from "./programView.js";
+import { newRules } from "./whole.js";
+import { withoutPrivate } from "./private.js";
+import { readingLine } from "./menus.js";
+import { ownPicture } from "./pictures.js";
+import { busyButtons, busyLine, waitingList } from "./waiting.js";
 
 const TALLEST = 200; // pixels, as in chat.css
 export const field = () => document.getElementById("c-in");
 
 /* ---- words that wait: they survive a new chat, a reload and a sign-in, in this window only ---- */
 
-function key(open) {
+/** One name for each person, workspace, agent and chat. `kind`: what is kept under it. `page`: the address of the page that keeps it. */
+export function windowKey(kind, open, page = location.pathname) {
   const me = getCurrentUser();
-  if (!me?.userId) return null;
+  if (!me?.userId || !globalThis.location) return null; // the bar can also be drawn without a window
   const owner = me.thisComputer ? me.issuedTs : me.createdTs;
-  return JSON.stringify(["amc-chat-draft", location.pathname, me.userId, owner, agent(), open]);
+  return JSON.stringify([kind, page, me.userId, owner, agent(), open]);
 }
-export function draft(open) {
+const key = (open, page) => windowKey("amc-chat-draft", open, page);
+export function draft(open, page) {
   try {
-    const id = key(open);
+    const id = key(open, page);
     return id ? sessionStorage.getItem(id) ?? "" : "";
   } catch {
     return ""; // no storage in this window
   }
 }
-export function keepDraft(open, text) {
+/** `page`: the address of the chat page, for another page that leaves words there. */
+export function keepDraft(open, text, page) {
   try {
-    const id = key(open);
+    const id = key(open, page);
     if (!id) return;
     if (text) sessionStorage.setItem(id, text); else sessionStorage.removeItem(id);
   } catch {
@@ -48,7 +56,7 @@ export function write(text) {
 
 /* ---- drawing ---- */
 
-const chip = ({ name, type }, index) => html`<li>${ico(type === "image" ? "picture" : "file", 18)}<span>${name}</span>
+const chip = ({ name, type, own, made }, index) => html`<li>${type === "image" ? ownPicture(own) : ico("file", 18)}<span>${name}${made && html`<small>${made}</small>`}</span>
   <button type="button" class="c-x"  data-act="drop" data-val="${index}" aria-label="Take ${name} out">${ico("close", 16)}</button></li>`;
 
 const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"
@@ -63,36 +71,37 @@ const round = (busy, stopping, blocked) => (busy
 const line = (ai, folder, web) => (!ai ? "Write first. Then you choose which AI answers."
   : `${web ? "It may search the web. " : folder ? "It may use the folder of this workspace, and asks before it changes something. " : ""}${goesTo(ai)}`);
 
-/** What the empty field says. A skill is offered where an owner has allowed one. */
-const hint = (ai, skilled) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${skilled ? ", or type / for a skill" : ""}`;
+/** What the empty field says. */
+const hint = (ai) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${ai?.helperId ? "" : ", or type / for more"}`;
 
 /**
- * @param {object} now { typed, ai, busy, stopping, folder, files, skilled }
+ * @param {object} now { typed, ai, busy, stopping, folder, files }
  * @param {boolean} big the main thing on the page: a new chat
  */
 export const bar = (view, big) => {
-  const { typed, ai, task, busy, stopping, folder, files, skilled, programs, submitting, settings } = view;
+  const { typed, ai, task, busy, stopping, folder, files, programs, submitting, settings } = view;
   const problem = !ai?.helperId && setupProblem(view);
   const badFiles = files.some(file => file.type && !view.can?.providers?.find(p => p.id === ai?.provider)
     ?.input?.[file.type === "image" ? "imageMimeTypes" : "audioMimeTypes"]?.includes(file.mimeType));
+  const queues = busy && !ai?.helperId && !view.readOnly;
   return html`<form class="c-bar pane" data-act="send"${
-  big && html` data-lamp="1.15"`}>
+  big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}
   <label class="sr" for="c-in">Your message</label>
-  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, skilled && !ai?.helperId)}">${typed}</textarea>
+  <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai)}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
+  <p class="c-reading-files" id="c-reading" role="status"${!readingLine(view.open) && html` hidden`}>${readingLine(view.open)}</p>
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
+  ${queues && busyButtons(view)}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
     ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
     : view.web ? pill("may", "The web", "What it may use: the web", { icon: "globe" })
     : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}
-    <button type="button" class="c-round${Object.keys(view.tune ?? {}).length > 0 ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
-    ${busy && task?.tools === "workspace" && !task.trial && !stopping && html`<button class="c-act" type="submit"
-      ${(view.steering || view.stale) && html` disabled`}>Send now</button>`}
-    ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${
+    <button type="button" class="c-round${Object.keys(withoutPrivate(view.tune)).length > 0 ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
+    ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder, view.web)}</p>${problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : line(ai, folder, view.web)}</p>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 
@@ -105,10 +114,14 @@ export function grow(box) {
   box.style.height = `${Math.min(box.scrollHeight, TALLEST)}px`;
 }
 
-/** Enter sends, Shift and Enter starts a new line. A key press while a word is being composed never sends. */
+/** Enter sends, Shift and Enter starts a new line. A key press while a word is being composed never sends. Cmd or Ctrl with
+ *  Enter leaves a mark on the form: while an AI works it is the other way to send (waiting.js). */
 export function sendOnEnter(event) {
   // 229: Safari marks the Enter that ends a composed word in this way only.
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
-  if (!event.repeat) event.currentTarget.form.requestSubmit();
+  if (event.repeat) return;
+  const { form } = event.currentTarget;
+  if (event.metaKey || event.ctrlKey) form.dataset.other = "";
+  form.requestSubmit();
 }

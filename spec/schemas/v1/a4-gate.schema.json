@@ -826,6 +826,10 @@
           },
           "type": "array"
         },
+        "settles": {
+          "minLength": 1,
+          "type": "string"
+        },
         "status": {
           "enum": [
             "PENDING",

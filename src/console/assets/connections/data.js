@@ -4,8 +4,10 @@ import { recall } from "../chat/ais.js";
 import { keys, options, plan } from "../chat/server.js";
 import { installed } from "../home/routes.js";
 import { timeLeft, watchRecord, waiting } from "./review.js";
+import { askAtOpen } from "./aiMore.js";
 import { wires } from "./art.js";
-import { ais, buckets, family, hooks } from "./facts.js";
+import { readPasses } from "./passes.js";
+import { ais, buckets, family, hooks, pick } from "./facts.js";
 
 export const healthOf = async provider => (await apiGet(`/api/v1/watch/hooks/${provider}/health`)).data;
 const statusOf = () => apiGet("/integrations/status");
@@ -16,7 +18,7 @@ const parts = async jobs => Object.fromEntries(await Promise.all(Object.entries(
 
 function route(page, search) {
   const q = new URLSearchParams(search), what = q.get("what"), way = q.get("way");
-  if (page === "integrations") return { view: q.has("open") ? "one" : ["ais","messages"].includes(q.get("view")) ? q.get("view") : null, open: q.get("open") };
+  if (page === "integrations") return { view: q.has("open") ? "one" : ["ais","messages","passes"].includes(q.get("view")) ? q.get("view") : null, open: q.get("open") };
   if (what === "ai" && way === "codex") return { view: "agent", app: "codex" };
   return { view: ["agent", "ai", "tool", "bring"].includes(what) ? what : "wall", app: q.get("app") || "claude-code",
     kind: ["web","mcp"].includes(q.get("kind")) ? q.get("kind") : "folder",
@@ -38,6 +40,7 @@ async function light({ me, view, open, remote }) {
     ...(!local && (full || view === "tool") && { status: statusOf().catch(error => { statusError = error.code; return null; }) }),
     ...(here && ["ais","ai"].includes(view) && (owner || me.roles.includes("OPERATOR")) && { helpers:apiNativeRequest("/api/v1/program-chats/helpers") }),
     ...(manage && { mcp:get("mcp/servers") }),
+    ...(manage && view === "passes" && { list:readPasses() }),
     ...(manage && view === "agent" && { fleet:get("fleet/agents") }),
     ...(full && !view && me.roles.some(r=>["OWNER","OPERATOR","VIEWER","AUDITOR"].includes(r)) && { passes:apiGet("/leases") }),
     ...(board && { tools: apiGet("/toolhub/tools") }),
@@ -53,7 +56,8 @@ async function light({ me, view, open, remote }) {
     }
     if (!seen.remote) Object.assign(seen, await parts({ plan: plan("status") }));
   }
-  return { remote: away, ...seen, statusError, direct:Boolean(seen.mcp), remembered: recall(), now: Date.now(), open };
+  const { list, ...rest } = seen;
+  return { remote: away, ...rest, ...list, statusError, direct:Boolean(seen.mcp), remembered: recall(), now: Date.now(), open };
 }
 
 async function heavy(s) {
@@ -69,7 +73,7 @@ async function heavy(s) {
   const result = { ...(watch && {health}), ...other };
   const agent = hooks({ ...s, health }).find(p => p.id === s.open)?.h?.agentId;
   if (agent) Object.assign(result, await parts({ reports: get("incidents?status=open&agent=" + encodeURIComponent(agent)) }));
-  const ai = ais(s).find(c => c.id === s.open);
+  const ai = pick(ais(s), s.open);
   if (ai && result.usage?.known && !document.hidden) {
     const pairs = buckets(result.usage.pairs.filter(p => family(p.provider) === family(ai.provider)), p => p.agentId);
     const names = {};
@@ -87,7 +91,7 @@ export const load = page => async ({ me }) => {
   return { ...start, ...await light(start), pro: document.documentElement.dataset.depth === "pro" };
 };
 
-const periodic = s => !["wall", "ai", "bring", "tool"].includes(s.view);
+const periodic = s => !["wall", "ai", "bring", "tool", "passes"].includes(s.view);
 let busy = false;
 async function refresh(api, force = false) {
   const s = api.state, now = Date.now();
@@ -120,7 +124,7 @@ async function refresh(api, force = false) {
 
 const editing = () => document.querySelector("#teams-address")?.value ||
   document.querySelector("#teams-name")?.value || [...document.querySelectorAll('form[data-act="addChannel"] input[type="checkbox"]')].some(box=>box.checked !== box.defaultChecked) ||
-  document.querySelector("#program-folder")?.value || document.querySelector("#watch-agent")?.selectedIndex > 0;
+  document.querySelector("#pass-name")?.value || document.querySelector("#program-folder")?.value || document.querySelector("#watch-agent")?.selectedIndex > 0;
 
 function mountReview(main, api, clean) {
   const s = api.state;
@@ -148,6 +152,7 @@ export function mount(main, api) {
   const clean = wires(main), s = api.state;
   if (s.review && main.querySelector(".l-review")) return mountReview(main,api,clean);
   if (s.changing || (s.completed && !s.waitUntil)) return clean;
+  askAtOpen(api);
   const check = () => { if (!editing()) void refresh(api); };
   const clearAddress = () => {
     const field = main.querySelector("#teams-address");

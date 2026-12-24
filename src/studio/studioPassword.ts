@@ -32,7 +32,7 @@ export function sessionSigner(ctx: SigningRequest): Signer | null {
 }
 
 /** A password crosses the wire only on loopback at both ends, or over TLS (directly or from a trusted proxy). */
-export function transportRefusal(ctx: SigningRequest): string | null {
+export function transportRefusal(ctx: Pick<SigningRequest, "req" | "clientIp" | "trustForwarded">): string | null {
   const local = (ctx.req.socket.localAddress ?? "").replace(/^::ffff:/, "");
   if (ipAllowedByCidrs(local, LOOPBACK_CIDRS) && ipAllowedByCidrs(ctx.clientIp, LOOPBACK_CIDRS)) return null;
   return requestUsesHttps(ctx.req, ctx.trustForwarded) ? null

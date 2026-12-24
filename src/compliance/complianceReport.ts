@@ -3,6 +3,7 @@ import { writeContained } from "../utils/containedFs.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { envelopeForComplianceCategory, envelopeForComplianceReport } from "../claims/eligibility/adapters/results.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend } from "../claims/eligibility/render.js";
+import { complianceMapsNextStep } from "./complianceMapPublication.js";
 import { familyReview, normalizeFrameworkName } from "./frameworks.js";
 import type { ComplianceReportJson } from "./mappingSchema.js";
 
@@ -65,7 +66,7 @@ export function complianceReportToMarkdown(report: ComplianceReportJson): string
   lines.push(`- Window: ${new Date(report.windowStartTs).toISOString()} -> ${new Date(report.windowEndTs).toISOString()}`);
   lines.push(
     `- Config trusted: ${report.configTrusted ? "YES" : "NO"}${report.configReason ? ` (${report.configReason})` : ""}` +
-      (report.configTrusted ? "" : ". Fix: `amc compliance init --merge` then `amc compliance verify`.")
+      (report.configTrusted ? "" : `. Fix: ${complianceMapsNextStep(report.configReason)}.`)
   );
   lines.push(
     `- Trust coverage: OBSERVED ${(report.trustTierCoverage.observed * 100).toFixed(1)}% | ATTESTED ${(report.trustTierCoverage.attested * 100).toFixed(1)}% | SELF_REPORTED ${(report.trustTierCoverage.selfReported * 100).toFixed(1)}%`

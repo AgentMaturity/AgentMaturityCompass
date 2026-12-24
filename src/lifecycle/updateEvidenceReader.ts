@@ -4,6 +4,8 @@ import { legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { readEvidenceBlob } from "./updateEvidenceFiles.js";
 import { inlinePlaintextOrNull } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
+import { verifyEventRetentionState } from "../ledger/retentionVerification.js";
+import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { readEventRows } from "../persistence/jsonl/jsonlEventLog.js";
 import { readSessionRecords } from "../persistence/jsonl/sessionRecords.js";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
@@ -13,7 +15,7 @@ import { verifySeal, verifySessionRows } from "../transparency/sessionRootDescri
 import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent, SessionRecord } from "../types.js";
-import { containedExists, readContainedOrNull } from "../utils/containedFs.js";
+import { containedExists, listContainedDir, readContainedOrNull, readContainedStream } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 
 const LEDGER = ".amc/evidence.sqlite";
@@ -24,6 +26,8 @@ const MAX_PERIOD_BYTES = 256 * 1024 * 1024;
 const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const MAX_SESSION_BYTES = 64 * 1024 * 1024;
 const MAX_JSONL_BYTES = 128 * 1024 * 1024;
+const ARCHIVE = ".amc/archive/ledger";
+const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
 const EMPTY_PAYLOAD_DIGEST = sha256Hex(Buffer.alloc(0));
 
 export class MonitoringPeriodLimitError extends Error {}
@@ -60,9 +64,30 @@ function checkDigest(row: EvidenceEvent, bytes: Buffer): Buffer {
   return bytes;
 }
 
-function readPayload(workspace: string, row: EvidenceEvent): Buffer | null {
+/** The size of the signed archive on disk. Its proofs are read whole, so the readers with limits ask for this first. */
+export function retentionArchiveBytes(workspace: string): number {
+  return listContainedDir(workspace, ARCHIVE)
+    .reduce((sum, name) => sum + (readContainedStream(workspace, `${ARCHIVE}/${name}`, (_fd, stat) => stat.size) ?? 0), 0);
+}
+type RetentionProofs = () => RetentionProofIndex | null;
+/** Read once, and only when a row needs it. Null: the archive does not verify, or it is too large to read here. */
+function retentionProofs(workspace: string): RetentionProofs {
+  let index: RetentionProofIndex | null | undefined;
+  return () => {
+    if (index === undefined) {
+      const read = retentionArchiveBytes(workspace) <= MAX_ARCHIVE_BYTES ? buildRetentionProofIndex(workspace) : null;
+      index = read?.ok ? read : null;
+    }
+    return index;
+  };
+}
+
+/** An archived row still has its payload. A row whose payload was deleted is no evidence for these readers. */
+function readPayload(workspace: string, row: EvidenceEvent, proofs: RetentionProofs): Buffer | null {
   if (row.archived || row.payload_pruned || row.archive_segment_id != null || row.archive_manifest_sha256 != null) {
-    throw new Error(`Event ${row.id} needs a retention proof`);
+    const index = row.payload_pruned ? null : proofs(), problems: string[] = [];
+    if (index !== null) verifyEventRetentionState(row, workspace, problems, index);
+    if (index === null || problems.length > 0) throw new Error(`Event ${row.id} needs a retention proof`);
   }
   if (row.payload_inline !== null) {
     if (Math.max(Buffer.byteLength(row.payload_inline), Buffer.byteLength(row.canonical_payload_inline ?? "")) > MAX_PAYLOAD_BYTES) {
@@ -118,7 +143,7 @@ function jsonlSnapshot(workspace: string) {
 }
 
 function verifyScopedSession(workspace: string, keys: readonly string[], id: string, session: VerifiedUpdateSession,
-  options: { native: boolean; backend: "sqlite" | "jsonl"; payloads?: false }): void {
+  options: { native: boolean; backend: "sqlite" | "jsonl"; proofs: RetentionProofs | null }): void {
   const { record, rows } = session;
   const { native, backend } = options;
   const errors: string[] = [];
@@ -137,10 +162,10 @@ function verifyScopedSession(workspace: string, keys: readonly string[], id: str
   }
   verifySeal(keys, record, rows, id, errors, { workspace, backend });
   if (errors.length) throw new Error(errors[0]);
-  if (options.payloads === false) return;
+  if (options.proofs === null) return;
   let payloadBytes = 0;
   for (const row of rows) {
-    payloadBytes += readPayload(workspace, row)?.byteLength ?? 0;
+    payloadBytes += readPayload(workspace, row, options.proofs)?.byteLength ?? 0;
     if (payloadBytes > MAX_SESSION_BYTES) throw new Error("Session payloads exceed the scoped read limit");
   }
 }
@@ -189,6 +214,7 @@ export function openUpdateEvidence(workspace: string, trust?: TrustContext): Upd
   const backend = readUpdateSessionStoreMarker(workspace) ?? "sqlite";
   const ledger = openUpdateSqliteLedger(workspace);
   const db = ledger?.db ?? null;
+  const proofs = retentionProofs(workspace);
   let jsonl: ReturnType<typeof jsonlSnapshot> | undefined;
   try { db?.exec("BEGIN"); } catch (error) { ledger?.close(); throw error; }
   return {
@@ -201,7 +227,7 @@ export function openUpdateEvidence(workspace: string, trust?: TrustContext): Upd
         : sqliteSession(db, id);
       if (!session?.record) return null;
       const verified = { record: session.record, rows: session.rows };
-      verifyScopedSession(workspace, keys, id, verified, { native: channel === "native", backend: source });
+      verifyScopedSession(workspace, keys, id, verified, { native: channel === "native", backend: source, proofs });
       return verified;
     },
     nativeSessionIdsInPeriod(since, until) {
@@ -213,7 +239,7 @@ export function openUpdateEvidence(workspace: string, trust?: TrustContext): Upd
       checkPeriodSize(ids, id => ({ rows: jsonl!.rowsById.get(id)?.length ?? 0, bytes: null }));
       return ids;
     },
-    readPayload: row => readPayload(workspace, row),
+    readPayload: row => readPayload(workspace, row, proofs),
     close() { ledger?.close(); }
   };
 }
@@ -235,7 +261,7 @@ export function readUpdateAuditInSession(workspace: string, sessionId: string, a
         throw new Error("Missing signed metadata-only update audit");
       }
       // The authorization lives entirely in signed metadata. Payload retention cannot expire a durable grant.
-      verifyScopedSession(workspace, keys, sessionId, session, { native: false, backend: "sqlite", payloads: false });
+      verifyScopedSession(workspace, keys, sessionId, session, { native: false, backend: "sqlite", proofs: null });
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
       if (meta.auditType !== auditType || meta.agentId !== agentId) throw new Error("Unexpected signed update audit identity");
       return { row, meta };

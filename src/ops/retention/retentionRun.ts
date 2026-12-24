@@ -36,6 +36,10 @@ import type { EvidenceEvent } from "../../types.js";
 import { assertRetentionMeetsRegimes } from "./regimeRetention.js";
 
 type Parameters = { workspace: string; dryRun: boolean };
+type Chosen = Parameters & {
+  /** Prune only these sessions, whatever their age. Every row up to the last of theirs is archived, so that the archive stays one
+   * unbroken beginning of the ledger. Holds, floors and proofs count as always, and a hold is thrown instead of passed over. */
+  sessionIds?: readonly string[] };
 type Writer = ReturnType<typeof openLedger>;
 const DAY = 24 * 60 * 60 * 1000;
 const conflict = () => new Error("retention selected state changed while signing; retry");
@@ -54,6 +58,12 @@ function currentRows(ledger: Writer, ids: readonly string[]): EvidenceEvent[] {
   const query = ledger.db.prepare("SELECT * FROM evidence_events WHERE id = ?");
   return ids.map(id => query.get(id) as EvidenceEvent | undefined).filter((row): row is EvidenceEvent => row !== undefined);
 }
+function lastRowTs(ledger: Writer, chosen: ReadonlySet<string>): number {
+  const query = ledger.db.prepare("SELECT max(ts) AS ts FROM evidence_events WHERE session_id = ?");
+  const times = [...chosen].flatMap(id => (query.get(id) as { ts: number | null }).ts ?? []);
+  if (times.length === 0) throw new Error("retention found no rows of the chosen sessions");
+  return Math.max(...times);
+}
 function assertRows(ledger: Writer, expected: readonly EvidenceEvent[]): void {
   if (canonicalize(currentRows(ledger, expected.map(row => row.id))) !== canonicalize(expected)) throw conflict();
 }
@@ -62,7 +72,7 @@ interface Progress {
   removedBlobIds: string[]; auditEventIds: string[]; completedStages: string[]; attemptedStages: string[];
   confirmedSpillCount: number; guardResult: number | null; transparencyHash: string | null;
 }
-class RetentionPartialError extends Error {
+export class RetentionPartialError extends Error {
   readonly code = "RETENTION_PARTIAL";
   readonly progress: Readonly<{ publishedPaths: readonly string[]; attemptedPaths: readonly string[]; archiveMarked: boolean;
     payloadPrunedIds: readonly string[]; removedBlobIds: readonly string[]; auditEventIds: readonly string[];
@@ -77,7 +87,7 @@ class RetentionPartialError extends Error {
       completedStages: Object.freeze([...progress.completedStages]), attemptedStages: Object.freeze([...progress.attemptedStages]) });
   }
 }
-function prepareRun(input: Parameters, asynchronous: boolean, caller?: () => void) {
+function prepareRun(input: Chosen, asynchronous: boolean, caller?: () => void) {
   const workspace = resolve(input.workspace), dryRun = input.dryRun === true;
   assertOwnerMode(workspace, "retention run"); caller?.();
   if (asynchronous && process.env.AMC_NO_SIGN === "1") throw new Error("AMC_NO_SIGN refuses asynchronous retention publication");
@@ -86,18 +96,21 @@ function prepareRun(input: Parameters, asynchronous: boolean, caller?: () => voi
   if (!verdict.valid) throw new Error(`ops policy invalid: ${verdict.reason ?? "unknown reason"}`);
   const policy = opsPolicySchema.parse(YAML.parse(policyFiles[0]!.bytes!.toString("utf8")) as unknown);
   if (!dryRun) assertRetentionMeetsRegimes(workspace, policy); // P2-26: never delete below an applicable regime's floor.
-  const archiveBeforeTs = Date.now() - Math.max(1, policy.opsPolicy.retention.archivePayloadsAfterDays) * DAY;
-  const pruneBeforeTs = Date.now() - Math.max(1, policy.opsPolicy.retention.prunePayloadsAfterDays) * DAY;
+  const chosen = input.sessionIds === undefined ? null : new Set(input.sessionIds);
+  const lastTs = chosen === null ? null : withLedger(workspace, ledger => lastRowTs(ledger, chosen), true);
+  const archiveBeforeTs = lastTs !== null ? lastTs + 1 : Date.now() - Math.max(1, policy.opsPolicy.retention.archivePayloadsAfterDays) * DAY;
+  const pruneBeforeTs = lastTs !== null ? lastTs + 1 : Date.now() - Math.max(1, policy.opsPolicy.retention.prunePayloadsAfterDays) * DAY;
   const guardDays = policy.opsPolicy.retention.pruneGuardEventsAfterDays;
-  const guardBeforeTs = guardDays === undefined ? null : Date.now() - Math.max(1, guardDays) * DAY;
+  const guardBeforeTs = guardDays === undefined || chosen !== null ? null : Date.now() - Math.max(1, guardDays) * DAY;
   const selected = withLedger(workspace, ledger => ledger.getRetentionEligibleEvents({ archiveBeforeTs, pruneBeforeTs }));
-  const archive = selected.archive, prune = selected.prune.filter(row => row.payload_path !== null || row.payload_inline !== null);
+  const archive = selected.archive, prune = selected.prune.filter(row => (row.payload_path !== null || row.payload_inline !== null)
+    && (chosen === null || chosen.has(row.session_id)));
   const progress: Progress = { publishedPaths: [], attemptedPaths: [], archiveMarked: false, payloadPrunedIds: [], removedBlobIds: [],
     auditEventIds: [], completedStages: [], attemptedStages: [], confirmedSpillCount: 0, guardResult: null, transparencyHash: null };
   const result: RetentionRunResult = { dryRun, archivedEventCount: archive.length, prunedEventCount: dryRun ? prune.length : 0,
     prunedGuardEventCount: 0, prunedBlobCount: 0, prunedSpillCount: 0, segmentId: archive.length ? `seg_${randomUUID()}` : null,
     segmentPath: null, manifestPath: null, manifestSha256: null, auditEventIds: progress.auditEventIds, transparencyHash: null };
-  const run = { workspace, dryRun, asynchronous, caller, policyFiles, policy, archiveBeforeTs, pruneBeforeTs, guardBeforeTs, archive, prune,
+  const run = { workspace, dryRun, chosen, asynchronous, caller, policyFiles, policy, archiveBeforeTs, pruneBeforeTs, guardBeforeTs, archive, prune,
     progress, result, phase: "prepare", authority: null as ReturnType<typeof captureRetentionAuthority> | null,
     logAuthority: null as ReturnType<typeof captureWorkspaceLogAuthority> | null, archiveFiles: [] as RetentionFile[], prunedPrefix: [] as readonly RetentionFile[] };
   if (!dryRun && (archive.length > 0 || prune.length > 0 || withLedger(workspace, ledger => ledger.listBlobReferences()).length > 0))
@@ -209,7 +222,7 @@ function prunePayloads(run: Run): void {
             run.progress.attemptedStages.push("payload-prune"); ledger.pruneEventPayloadColumns(group.map(row => row.id), Date.now());
           })));
         run.progress.payloadPrunedIds.push(...group.map(row => row.id));
-      } catch (error) { if (!(error instanceof DeletionDenied)) throw error; }
+      } catch (error) { if (!(error instanceof DeletionDenied) || run.chosen !== null) throw error; }
     });
   }
   run.result.prunedEventCount = run.progress.payloadPrunedIds.length;
@@ -223,6 +236,7 @@ function blobIds(run: Run): string[] {
 function blobPlan(run: Run, blobId: string) {
   const references = withLedger(run.workspace, ledger => ledger.db.prepare(referenceSql).all(blobId) as Reference[]);
   if (!references.length || !references.every(row => row.payload_pruned === 1 && row.ts < run.pruneBeforeTs)) return null;
+  if (run.chosen !== null && !references.every(row => run.chosen!.has(row.session_id))) return null;
   const file = captureRetentionBlob(run.workspace, blobId);
   if (file.bytes === null) return null;
   if (run.asynchronous) {
@@ -281,7 +295,7 @@ function commitBlob(run: Run, prepared: NonNullable<ReturnType<typeof blobPlan>>
       }
       return "removed" as const;
     }))));
-  } catch (error) { if (error instanceof DeletionDenied) return; throw error; }
+  } catch (error) { if (error instanceof DeletionDenied && run.chosen === null) return; throw error; }
   if (outcome !== "removed") {
     run.progress.attemptedStages.push("blob-skip-audit");
     const audit = appendOpsAuditEvent({ workspace: run.workspace, auditType: "RETENTION_BLOB_DELETE_SKIPPED",
@@ -311,7 +325,7 @@ function guardRows(run: Run): void {
 }
 function finish(run: Run): void {
   gate(run);
-  try { finishRetentionTail({ workspace: run.workspace, policy: run.policy, pruneBeforeTs: run.pruneBeforeTs, result: run.result,
+  try { finishRetentionTail({ workspace: run.workspace, policy: run.policy, pruneBeforeTs: run.pruneBeforeTs, only: run.chosen !== null, result: run.result,
     gate: () => gate(run), before: stage => { run.phase = stage; run.progress.attemptedStages.push(stage); },
     completed: stage => run.progress.completedStages.push(stage) });
   } finally { run.progress.confirmedSpillCount = run.result.prunedSpillCount; }
@@ -348,7 +362,7 @@ function blobSigningGate(run: Run, prepared: NonNullable<ReturnType<typeof blobP
 }
 /** Retained synchronous SDK: all real signatures finish outside hold/publication/SQL locks. */
 export function runRetentionSync(input: Parameters): RetentionRunResult {
-  const run = prepareRun({ ...input }, false);
+  const run = prepareRun({ workspace: input.workspace, dryRun: input.dryRun }, false);
   return guarded(run, "prepare", () => {
     if (run.dryRun) return dry(run);
     const segment = segmentPlan(run);
@@ -370,7 +384,7 @@ export function runRetentionSync(input: Parameters): RetentionRunResult {
     return run.result;
   });
 }
-async function runAsync(input: Parameters, caller?: () => void): Promise<RetentionRunResult> {
+async function runAsync(input: Chosen, caller?: () => void): Promise<RetentionRunResult> {
   const run = prepareRun({ ...input }, true, caller);
   try {
     if (run.dryRun) return dry(run);
@@ -411,6 +425,6 @@ async function runAsync(input: Parameters, caller?: () => void): Promise<Retenti
     throw error;
   }
 }
-export function runRetentionAsync(input: Parameters): Promise<RetentionRunResult> { return runAsync(input); }
+export function runRetentionAsync(input: Parameters): Promise<RetentionRunResult> { return runAsync({ workspace: input.workspace, dryRun: input.dryRun }); }
 /** Internal Studio handoff only; the callback adds refusal and cannot replace original run gates. */
-export function runRetentionForStudioAsync(input: Parameters, beforePublish: () => void): Promise<RetentionRunResult> { return runAsync(input, beforePublish); }
+export function runRetentionForStudioAsync(input: Chosen, beforePublish: () => void): Promise<RetentionRunResult> { return runAsync(input, beforePublish); }

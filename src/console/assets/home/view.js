@@ -4,6 +4,7 @@ import { QUARTERS } from "../look/parts/dial.js";
 import { companyLine } from "../look/parts/company.js";
 import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { installed, stops } from "./routes.js";
+import { ownYesQuestion } from "../aiRules/ownYes.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
@@ -219,5 +220,5 @@ export function view(s) {
   if (s.me.thisComputer) return first(s, "Welcome to AMC.");
   const d = day(s);
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
-    ${notices(s)}${headline(s, d)}${companyLine(s.company?.message)}${d.kind !== "first" && today(s)}${more(s, d)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
+    ${notices(s)}${owner(s.me) && s.house?.approvals?.askTwoAgain?.length > 0 && ownYesQuestion(s.house.approvals.askTwoAgain, s.writing)}${headline(s, d)}${companyLine(s.company?.message)}${d.kind !== "first" && today(s)}${more(s, d)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
 }

@@ -3,10 +3,10 @@ import { sha256Hex } from "../utils/hash.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import type { SteeringOwner } from "../agent/steering.js";
 import chalk from "chalk";
-import type { Command } from "commander";
+import { Option, type Command } from "commander";
 import { parseRunLimits, type RunLimits } from "../agent/runLimits.js";
 import { listenForChatSteerFrames, listenForSteerFrames, type SteerTarget } from "../agent/steerIpc.js";
-import { resolveLatestSession } from "../session/latestSession.js";
+import { newerInBrowserText, resolveLatestSession } from "../session/latestSession.js";
 import { SessionResumeRefused } from "../session/sessionResume.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
@@ -25,6 +25,7 @@ export interface ContinuityOptions extends RunOptions {
   readonly plan?: boolean;
   readonly stop?: readonly string[];
   readonly interactiveSteer?: boolean;
+  readonly forkWords?: boolean;
   readonly continueFrom?: string;
   readonly note?: string;
 }
@@ -45,11 +46,18 @@ export function withContinuityRunOptions(command: Command): Command {
     .option("--plan", "plan mode: only READ_ONLY tools are offered; delegate, workflow and job_kill are withheld; the plan is recorded with the plan tool and executed by a later turn without --plan")
     .option("--stop <condition>", STOP_HELP, collect)
     .option("--continue-from <id>", CONTINUE_FROM_HELP).option("--note <file>", NOTE_HELP)
+    .option("--fork-words", "with --fork-from: copy only the words of the chat, which every AI can read; refused when it used tools or files")
     .option("--interactive-steer", "accept steer, queue and withdraw frames from the AMC parent over dedicated Node IPC; each is answered with its signed inbox receipt");
 }
 
 export function withContinuityChatOptions(command: Command): Command {
   return command.option("--continue", CONTINUE_HELP)
+    .addOption(new Option("--ai <company/model>", "the AI to chat with, for example ollama/llama3.2").conflicts(["provider", "model"]))
+    .hook("preAction", async chat => { // one word for --provider and --model
+      const { ai } = chat.opts<{ ai?: string }>();
+      if (ai !== undefined) Object.entries((await import("./ask/askAi.js")).splitAi(ai)).forEach(([name, value]) => { chat.setOptionValue(name, value); });
+    })
+    .option("--set <name=value>", "a chat setting for this chat only, for example chat.effort=high; repeat it for more (docs/SETTINGS_LIST.md)", collect)
     .option("--plan", "start in plan mode (HP-08): each task runs with --plan, so the agent can only read; /plan turns it off or on")
     .option("--no-plan", "start in write mode even when the resumed session's last turn ran in plan mode");
 }
@@ -71,6 +79,7 @@ export interface ContinuityRun {
 /** Resolve `--continue` to a session id, or report why none can be continued; null after a reported refusal. */
 export function continuedSession(io: AgentLoopCliIo, context: { readonly workspace: string; readonly agentId: string }): string | null {
   const latest = resolveLatestSession(context);
+  if (latest.newerInBrowser !== undefined) io.error(escapeTerminalControls(newerInBrowserText(latest.newerInBrowser)));
   if (latest.ok) return latest.session.sessionId;
   // Session and agent ids come from the ledger (imported sessions included): escaped like the chat picker's rows.
   io.error(chalk.red(escapeTerminalControls(`${latest.code}: ${latest.reason}`)));
@@ -98,6 +107,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   let handoff: ContinuityRun["handoff"];
   try { handoff = handoffFlags(opts, context.workspace); } catch (error) { return refuse(error instanceof Error ? error.message : String(error)); }
   if (opts.continue && (opts.session !== undefined || opts.forkFrom !== undefined)) return refuse("--continue chooses the session itself; it cannot be combined with --session or --fork-from.");
+  if (opts.forkWords && opts.forkFrom === undefined) return refuse("--fork-words needs --fork-from <id>, the chat whose words are copied.");
   if (opts.plan && (context.wantsDelegation || opts.goalRounds !== undefined)) return refuse("--plan cannot be combined with --delegate or --goal-rounds: a child's toolset is built after plan mode narrows the root's, so the restriction would not reach it.");
   if (opts.plan && context.toolMode !== "workspace") return refuse("--plan narrows the workspace tools; add --tools workspace.");
   if (opts.plan && (opts.validate?.length ?? 0) > 0) return refuse("--plan cannot be combined with --validate: public checks run through bash, which plan mode denies, so they could only fail.");

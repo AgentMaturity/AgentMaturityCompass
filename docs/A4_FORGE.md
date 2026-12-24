@@ -760,7 +760,7 @@ framework through a scaffold, connect instructions and a trace import.
   (`POLICY_UNVERIFIED`), still surface as the session's start error after the step is recorded. A build session that
   failed before its runtime opened a session, or never started, has nothing to resume: its owner presses Build again at
   Build (`allowed.review` carries `BUILD_RETRYABLE`), which runs every check a first Build runs and journals a new
-  session in a new revision. If the work started and then failed, resume it in Chat. Choose **Put aside for later**,
+  session in a new revision. If the work started and then failed, resume it in Chat. Choose **Pause this chat**,
   then **Go on after a break**. This keeps the original record. Propose already leaves such checks out of the plan and lists them as
   unsupported (`NOT_IN_VALIDATION_CONFIG`, `VALIDATION_SCOPE_REQUIRED`), and builds the prompt from the capabilities with
   control characters removed, cut by code point.
@@ -1472,7 +1472,7 @@ destruction is effective only after every backup, WORM segment or mirror older t
 
 **Before you rely on a backup**, restore a copy in a separate test workspace. Check that you can open a private draft and the matching release. Keep the vault passphrase separate from the backup password. You need both.
 
-Fresh installs include `.amc`, `a4-projects` and `a4-releases` in the encrypted backup policy. If either A4 folder was already on disk at the first setup, AMC leaves both out until the owner reviews them. When you repeat `amc ops init`, AMC keeps the inclusion and exclusion lists from a valid signed policy and resets the other settings to their defaults. Review that policy before you run the command. A backup captures only the paths in the signed selection. A folder exclusion also covers its contents. For example, `/a4-projects`, `a4-projects/` and `./a4-projects` all exclude the same folder. Keep inclusion paths relative to the workspace.
+Fresh installs include `.amc`, `a4-projects` and `a4-releases` in the encrypted backup policy. If either A4 folder was already on disk at the first setup, AMC leaves both out until the owner reviews them. When you repeat `amc ops init`, AMC keeps the inclusion and exclusion lists from a valid signed policy. If you changed other settings too, it leaves the whole file as it is and ends with 1. Edit the file and run `amc ops sign` instead. A backup captures only the paths in the signed selection. A folder exclusion also covers its contents. For example, `/a4-projects`, `a4-projects/` and `./a4-projects` all exclude the same folder. Keep inclusion paths relative to the workspace.
 
 The normal encrypted SQLite backup can carry signed A4 releases and their resource copies. AMC checks the associated manifest before treating a copy as part of its source workspace. The optional protected-ledger backup profile still refuses populated A4 tables. Keep that restriction in mind when choosing your storage settings.
 

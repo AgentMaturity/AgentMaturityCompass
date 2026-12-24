@@ -1,6 +1,7 @@
 import { join, relative } from "node:path";
 import YAML from "yaml";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { signSerializedPayloadWithAuditor } from "../org/orgSigner.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent, OrgPairsPublicationError, orgPairBytes, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
@@ -109,12 +110,18 @@ export function saveCanon(workspace: string, canon: CompassCanon): {
   } });
 }
 
+function startingCanon(workspace: string): CompassCanon {
+  const canon = builtInCanon();
+  assertStartingFile(workspace, canonPath(workspace), YAML.stringify(canonSchema.parse(canon)));
+  return canon;
+}
+
 export function initCanon(workspace: string): {
   path: string;
   sigPath: string;
   canon: CompassCanon;
 } {
-  const canon = builtInCanon();
+  const canon = startingCanon(workspace);
   const saved = saveCanon(workspace, canon);
   return {
     ...saved,
@@ -153,7 +160,7 @@ export async function saveCanonAsync(workspace: string, canon: CompassCanon, opt
   return (await prepareCanonAsync(workspace, canon, options)).publish()[0]!;
 }
 export async function initCanonAsync(workspace: string, options: OrgPairsOptions = {}, previous?: OrgPairsSnapshot) {
-  const canon = builtInCanon(), prepared = await prepareCanonAsync(workspace, canon, options, previous);
+  const canon = startingCanon(workspace), prepared = await prepareCanonAsync(workspace, canon, options, previous);
   return { ...prepared.publish()[0]!, canon };
 }
 

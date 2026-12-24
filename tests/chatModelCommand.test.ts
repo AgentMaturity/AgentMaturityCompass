@@ -1,0 +1,121 @@
+/** `/model` in the terminal chat: another AI from a list or by its name, in a copy of the chat. Real records, no AI. */
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
+vi.mock("node:child_process", async original => (await import("./helpers/terminalChat.js")).silentAi(await original()));
+
+import { chatCopyFor, nothingWasSent } from "../src/setup/nativeChatCopies.js";
+import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
+import { initWorkspace } from "../src/workspace.js";
+import { seedChat } from "./helpers/recordedChat.js";
+import { amcEnds, amcPrints, asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
+import { trustFolderForTest } from "./helpers/trustFolder.js";
+
+asTerminal();
+let root = "", at = { project: "", home: "" };
+beforeEach(() => {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "a-passphrase-of-this-test");
+  root = mkdtempSync(join(tmpdir(), "amc-chat-commands-"));
+  at = { project: join(realpathSync(root), "project"), home: join(realpathSync(root), "home") };
+  vi.stubEnv("AMC_HOME", at.home);
+  initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
+  trustFolderForTest(at.project);
+});
+afterEach(() => { rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs(); });
+const asked: string[] = [];
+beforeEach(() => {
+  asked.length = 0;
+  for (const name of ["OPENAI", "GEMINI", "MISTRAL", "XAI", "GROQ", "OPENROUTER", "TOGETHER", "FIREWORKS"]) vi.stubEnv(`${name}_API_KEY`, "");
+  vi.stubEnv("ANTHROPIC_API_KEY", "a-key-of-this-test"); vi.stubEnv("DEEPSEEK_API_KEY", "a-key-of-this-test");
+  // Claude answers, DeepSeek does not, Ollama runs here, the other programs do not.
+  vi.stubGlobal("fetch", async (url: string) => {
+    asked.push(new URL(url).host);
+    if (url.includes("anthropic")) return Response.json({ data: ["claude-opus-5", "claude-sonnet-5"].map(id => ({ type: "model", id, display_name: id, created_at: "2026-01-01T00:00:00Z" })), has_more: false });
+    if (url.includes("11434")) return Response.json({ models: [{ name: "small:4b", model: "small:4b", details: { format: "gguf" } }] });
+    throw new TypeError("fetch failed");
+  });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+const seed = (id: string, more: Parameters<typeof seedChat>[4] = {}) => seedChat(at.project, id, "Explain rust", "Rust is", more);
+const chat = (lines: string[], more: object = {}) => talk(runNativeInteractiveSession, at, lines, { provider: "anthropic", model: "claude-opus-5", ...more });
+
+test("/model lists the AIs of each company with a key and of this computer, and says which company does not answer", async () => {
+  const talked = await chat(["/model", "1", "Hello"]);
+  expect(flagIn(talked, "--model")).toEqual(["claude-sonnet-5"]);
+  expect(talked.said).toContain("This chat goes to claude-opus-5 (Anthropic) now.");
+  expect(talked.said).toContain("1. claude-sonnet-5 · Anthropic 2. small:4b · Ollama");
+  expect(talked.said).not.toContain("3. ");
+  expect(talked.said).toContain("AMC could not read the list of models from DeepSeek.");
+  expect(asked).not.toContain("api.mistral.ai");
+}, 60_000);
+
+test("nobody is asked for a list before the person opens it, and the AIs of the last chats stand first", async () => {
+  await chat(["Hello", "/status"]);
+  expect(asked).toEqual([]);
+  seed("local", { provider: "ollama", model: "small:4b" });
+  expect((await chat(["/model", ""])).said).toContain("1. small:4b · Ollama 2. claude-sonnet-5 · Anthropic");
+}, 60_000);
+
+test("another company gets the chat only after a yes, in a copy of the words, with its own key and limits", async () => {
+  seed("old", { thought: "Let me think" });
+  const start = { session: "old", effort: "high", maxTokens: "77" };
+  const no = await chat(["/model deepseek deepseek-v4-flash", "", "Go on"], start);
+  expect(no.said).toContain("Nothing was changed.");
+  expect(flagIn(no, "--provider")).toEqual(["anthropic"]);
+  expect(flagIn(no, "--session")).toEqual(["old"]);
+  const yes = await chat(["/model deepseek deepseek-v4-flash", "y", "Go on"], start);
+  expect(flagIn(yes, "--provider")).toEqual(["deepseek"]);
+  expect(flagIn(yes, "--credential")).toEqual(["DEEPSEEK_API_KEY"]);
+  expect(flagIn(yes, "--fork-from")).toEqual(["old"]);
+  expect(yes.runs[0]).toContain("--fork-words");
+  expect(flagIn(yes, "--effort")).toEqual(["off"]);
+  expect(flagIn(yes, "--max-tokens")).not.toEqual(["77"]);
+}, 60_000);
+
+test("without a saved key, with a name in two words, or with a chat that cannot be copied, nothing changes", async () => {
+  seed("long", { result: "x".repeat(40_000) });
+  const talked = await chat(["/model mistral mistral-large-latest", "/model two words", "/model claude-sonnet-5", "/effort low", "Go on"], { session: "long" });
+  expect(talked.problems).toEqual(["No key for Mistral is saved. This command saves it: amc credentials set MISTRAL_API_KEY",
+    "A name of an AI has no spaces. For another company, type its name first: /model mistral mistral-large-latest.",
+    ...Array<string>(2).fill("AMC cannot copy this chat yet: it holds a long result, a sound, or steps that only its own AI can read. Nothing was changed. /new starts a new chat, there every AI can be chosen.")]);
+  expect(talked.runs[0]).toEqual(expect.arrayContaining(["--model", "claude-opus-5", "--session", "long"]));
+}, 60_000);
+
+test("a first question that is refused leaves the old chat open with its AI", async () => {
+  seed("old");
+  amcPrints(argv => argv.includes("--fork-from") ? "" : undefined); amcEnds(argv => argv.includes("--fork-from") ? 1 : 0);
+  const talked = await chat(["/model claude-sonnet-5", "Go on", "Again"], { session: "old" });
+  expect(talked.problems).toEqual(["AMC could not go on in a copy. Nothing was sent to an AI. The chat before it goes on with claude-opus-5 (Anthropic)."]);
+  expect(talked.said).toContain("1 message was not sent:   Go on");
+  expect(talked.runs[1]).toEqual(expect.arrayContaining(["--model", "claude-opus-5", "--session", "old"]));
+}, 60_000);
+
+test("when the record does not show that nothing was sent, the chat stops as before", async () => {
+  seed("old");
+  amcPrints(argv => { if (!argv.includes("--fork-from")) return undefined; seed("copy"); return ""; }); amcEnds(argv => argv.includes("--fork-from") ? 1 : 0);
+  const talked = await chat(["/model claude-sonnet-5", "Go on", "Again"], { session: "old" });
+  expect(talked.problems[0]).toContain("RESULT_INVALID");
+  expect(talked.runs).toHaveLength(1);
+}, 60_000);
+
+test("/fork cancel takes back the AI that waited for the copy", async () => {
+  seed("old");
+  const talked = await chat(["/model claude-sonnet-5", "/fork cancel", "Go on"], { session: "old" });
+  expect(flagIn(talked, "--session")).toEqual(["old"]);
+  expect(flagIn(talked, "--model")).toEqual(["claude-opus-5"]);
+}, 60_000);
+
+test("which copy an AI can read: words without tools, every part with them, and what no copy can hold", () => {
+  seed("words", { thought: "Hm" }); seed("tools", { result: "a" }); seed("ollama", { result: "a", provider: "ollama" });
+  expect(chatCopyFor(at.project, "words", { provider: "ollama", tools: "none" })).toBe("words");
+  expect(chatCopyFor(at.project, "tools", { provider: "openai", tools: "workspace" })).toBe("whole");
+  expect(() => chatCopyFor(at.project, "tools", { provider: "ollama", tools: "workspace" })).toThrow(/Ollama cannot take over the steps/);
+  expect(chatCopyFor(at.project, "ollama", { provider: "ollama", tools: "workspace" })).toBe("whole");
+  expect(chatCopyFor(at.project, "nowhere", { provider: "ollama", tools: "none" })).toBe("whole");
+  expect(nothingWasSent(at.project, Date.now() + 1)).toBe(true);
+  expect(nothingWasSent(at.project, 0)).toBe(false);
+  expect(nothingWasSent(at.home, 0)).toBe(false);
+}, 60_000);

@@ -798,7 +798,7 @@
       "source": "return fetch(url, { ...init, redirect: \"error\" });",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "One send for three owner requests to an AI company at its fixed address: its list of models, one question that tests a key, and the swap that ends an OpenRouter sign-in. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
+      "reason": "One send for four owner requests to an AI company at its fixed address: its list of models, one question that tests a key, what is left there, and the swap that ends an OpenRouter sign-in. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
     },
     {
       "siteId": "src/llm/providers/onDevice.ts:request:beb6995571db7df1:1",
@@ -2547,6 +2547,15 @@
       "status": "gated",
       "gate": "checkEgress",
       "reason": "Shared TSA/Rekor POST carries known timestampDigest/anchorCheckpoint workspace through backward-compatible trailing arguments, or captures existing ALS for library calls. URL/Buffer/expectation are copied before DNS; prepared pinned options retain checked address, Host/TLS, timeout/type/status/cap and no redirects. Adjacent network-tool check precedes native constructor with null facts/system actor. Every configured alternative is independently gated; all-denied TSA/selected-anchor sets surface original typed refusal, scheduler logs/catches it and clears inFlight. Source-only; DNS queries/local notes/checkpoints/earlier posts may predate refusal, external scope and best-effort audit/transport/trust limits remain."
+    },
+    {
+      "siteId": "src/toolhub/personCommit.ts:execFile:e605e9e9195b8f7b:1",
+      "path": "src/toolhub/personCommit.ts",
+      "line": 75,
+      "call": "execFile",
+      "source": "execFile(\"git\", [\"config\", \"--global\", \"--includes\", \"-z\", \"--get-regexp\", KEYS], { cwd: HOME, timeout: 10_000, maxBuffer: 64 * 1024,",
+      "status": "non-data-exempt",
+      "reason": "Git reads four settings of the person's own global Git file (name, address, signing, hooks folder) with fixed arguments, outside the workspace. git config opens no connection, and no workspace data goes into the call."
     },
     {
       "siteId": "src/toolhub/toolhubClient.ts:fetch:3874533ecab0708d:1",

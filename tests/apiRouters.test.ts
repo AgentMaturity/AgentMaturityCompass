@@ -590,6 +590,8 @@ vi.mock("../src/approvals/approvalPolicyEngine.js", () => ({
 vi.mock("../src/enforce/controlProjection.js", () => ({
   buildControlProjection: m.buildControlProjection
 }));
+// The router of the tool rules loads the packs. They build themselves from modules that this file replaces.
+vi.mock("../src/policyPacks/builtInPacks.js", () => ({ BUILT_IN_POLICY_PACKS: [], listPolicyPacks: () => [], getPolicyPack: () => null }));
 vi.mock("../src/policyPacks/packCli.js", () => ({
   policyPackListCli: m.policyPackListCli,
   policyPackDescribeCli: m.policyPackDescribeCli,
@@ -755,8 +757,7 @@ vi.mock("../src/gateway/config.js", () => ({
   bindAgentRoute: m.bindAgentRoute,
   verifyGatewayConfigSignature: m.verifyGatewayConfigSignature,
   // P2-08 provider-backed publication exports; the unauthenticated legacy route keeps the sync path.
-  defaultGatewayConfig: vi.fn(),
-  gatewayConfigSchema: { parse: vi.fn() },
+  startingGatewayConfig: vi.fn(),
   prepareGatewayConfigPair: vi.fn()
 }));
 vi.mock("../src/providers/providerTemplates.js", () => ({ listProviderTemplates: m.listProviderTemplates }));

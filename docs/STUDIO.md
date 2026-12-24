@@ -27,6 +27,12 @@ Vault passphrase:
 - In a new folder, plain `amc up` in your own terminal can use the same local password file as `amc`. Keep the folder private.
 - After `amc up` remembers the vault passphrase, owner-mode commands in that workspace (`amc`, `amc verify`, `amc user init`, `amc user add`) use it only when an interactive operator runs them: stdin is a terminal, the workspace is not in agent mode and no agent marker is set; governance commands ask y/N first. `AMC_VAULT_PASSPHRASE` in the environment overrides it; agents started by AMC never receive it. See [VAULT.md](VAULT.md) for the full rule and its limits.
 
+## Behind the proxy of a firm
+
+AMC takes `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS` from the shell, in large or small letters. An owner can also type the proxy and pick the certificate in **Settings**, **This computer**, **Company network**. Chats, a ChatGPT plan, lists of models, web pages, messages and the packages that an agent loads then go through the proxy. When AMC cannot use it, nothing is sent and AMC says why. A program on this computer, such as Ollama, is always asked directly.
+
+A name in the shell counts when AMC starts. When AMC runs already, type `amc down` first. With "Pro", the page Connections says how requests leave this computer. Every detail stands in [AMC in the network of a company](COMPANY_NETWORK.md).
+
 ## Local API
 
 Studio host/port come from runtime config (`AMC_BIND`, `AMC_STUDIO_PORT`). The dashboard port is `AMC_DASHBOARD_PORT` (default 4173); `amc dashboard build` writes `.amc/agents/<agent>/dashboard`, the directory Studio serves.

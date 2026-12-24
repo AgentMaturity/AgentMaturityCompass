@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { actionPolicyPath, actionPolicySigPath, loadActionPolicy, verifyActionPolicySignature } from "../../governor/actionPolicyEngine.js";
 import { actionPolicyDeclaredAbsent } from "../../governor/actionPolicyStore.js";
 import { readGovernorInputs, runGovernorCheck, type GovernorInputs } from "../../governor/governorCli.js";
+import { signedRuleFor } from "../../rules/commandQuestions.js";
 import type { ActionClass } from "../../types.js";
 import { RUN_CODE_TOOL } from "../toolPipeline.js";
 import type { ToolExecution, ToolGuard, ToolMode } from "../toolTypes.js";
@@ -44,6 +45,9 @@ export interface ActionPolicyCall {
 export function approvalBound(execution: Pick<ToolExecution, "authorization">): boolean {
   return (execution.authorization?.record.authority.approvals.length ?? 0) > 0;
 }
+
+/** Whether the rule in whose place nobody was asked still stands in the signed list. It counts like the yes of one person. */
+const ruleStands = (workspace: string, execution: ToolExecution): boolean => execution.signedRule !== undefined && signedRuleFor(workspace, execution) === execution.signedRule;
 
 /** Classes needing an exact approval binding, including normally unbound reads and low-impact writes. */
 export function executeOnApprovalClasses(workspace: string): ReadonlySet<ActionClass> {
@@ -89,13 +93,19 @@ export function actionPolicyMode(workspace: string): (call: ActionPolicyCall) =>
   return (call) => call.requestedMode === "EXECUTE" && actionPolicyVerdict(workspace, call)?.mode === "SIMULATE" ? "SIMULATE" : call.requestedMode;
 }
 
+const BY_RULE = "[amc] Ran without a question. Rule: ";
+/** What AMC itself writes on top of an answer: a rule let the call run, or a stage refused it. */
+const OWN_WORDS = /^\[amc\] (?:Ran without a question\. Rule: |(?:visibility|approval|guard|authorization) denied: )/;
 /**
  * Why a call that asked for EXECUTE ran as SIMULATE (H-3), as one line appended to its output, so the model, print mode,
  * chat and stream-json all say nothing was executed and why. `otherNarrowing` names a narrowing the policy did not make
- * (an approval mode). A call that ran as requested is returned unchanged.
+ * (an approval mode). A call that ran in the place of a question names its signed rule first, and no other output may
+ * begin with those words, or with those of a refusal. Any other call that ran as requested is returned unchanged.
  */
-export function simulationNotice(workspace: string, otherNarrowing: string | null): (output: string, call: ActionPolicyCall & { readonly effectiveMode: ToolMode }) => string {
+export function simulationNotice(workspace: string, otherNarrowing: string | null): (output: string, call: ActionPolicyCall & { readonly effectiveMode: ToolMode; readonly signedRule?: string }) => string {
   return (output, call) => {
+    if (call.effectiveMode === "EXECUTE" && call.signedRule !== undefined) return `${BY_RULE}${call.signedRule}.\n${output}`;
+    if (OWN_WORDS.test(output)) return `\n${output}`;
     // A READ_ONLY body has no effect to withhold: fs.read, glob and grep return real results under SIMULATE, and the
     // few that do hold back (ask_user, tool search) say so in their own output.
     if (call.requestedMode !== "EXECUTE" || call.effectiveMode !== "SIMULATE" || call.actionClass === "READ_ONLY") return output;
@@ -118,7 +128,7 @@ export function simulationNotice(workspace: string, otherNarrowing: string | nul
 export function actionPolicyGuard(workspace: string): ToolGuard {
   return (execution) => {
     // The preflight only decides whether to ask. The executable pass has no preApproval flag and needs a bound record.
-    const verdict = actionPolicyVerdict(workspace, { ...execution, approved: approvalBound(execution) });
+    const verdict = actionPolicyVerdict(workspace, { ...execution, approved: approvalBound(execution) || ruleStands(workspace, execution) });
     if (verdict === null) return undefined;
     if (verdict.sensitive && execution.preApproval) {
       const preview = actionPolicyVerdict(workspace, { ...execution, approved: true });

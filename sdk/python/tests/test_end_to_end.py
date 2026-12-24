@@ -122,16 +122,13 @@ def test_a_session_carries_a_conversation(workspace):
 
 
 @needs_amc
-def test_refuses_mcp_servers_rather_than_ignoring_them(workspace):
+def test_names_the_servers_of_a_client_that_it_does_not_start(workspace):
     with _agent(workspace) as agent:
-        with pytest.raises(AmcRefusedError) as raised:
-            agent._call("session/new", {"cwd": workspace, "mcpServers": [
-                {"name": "x", "command": "y", "args": [], "env": []}
-            ]})
-        # Accepting the array and never connecting the servers is the dishonest
-        # form; the client surfaces the refusal rather than hiding it.
-        # The refusal names MCP and the exact field so an operator knows what to do instead.
-        assert "MCP" in raised.value.message and "mcpServers" in raised.value.message
+        started = agent._call("session/new", {"cwd": workspace, "mcpServers": [
+            {"name": "x", "command": "y", "args": [], "env": []}
+        ]})
+        # Taking the list and saying nothing about it would be the dishonest form.
+        assert started["_meta"]["dev.agentmaturity.amc"]["serversLeftOut"] == ["x"]
 
 
 @needs_amc
