@@ -72,6 +72,22 @@ test("a chat with steps goes along whole and without tools; with DeepSeek, and w
   expect(failed.questions.at(-1)).toBe("Go on");
 }, 60_000);
 
+test("an older answer in the copy never stands in for the answer that did not come", async () => {
+  seedChat(at.project, "old", "The March invoice", "It is twelve net.");
+  amcPrints(argv => {
+    if (!isSide(argv)) return undefined;
+    const copy = seedChat(at.project, "empty", "The March invoice", "It is twelve net.", { end: "active", parent: "old" });
+    copy.startTurn({ trigger: "user" }); copy.startStep(); copy.recordUserMessage("What does net mean?");
+    copy.endStep({ stopReason: "end_turn", usage: null }); copy.endTurn({ reason: "complete" }); copy.sealTurn();
+    copy.close({ reason: "completed" }); copy.disposeWithoutClosing();
+    return JSON.stringify({ sessionId: "empty", driverStatus: "idle", assistantText: ["It is twelve net."], endings: [{ reason: "complete" }], validation: { status: "not-requested" },
+      usage: { requests: 1, totals: { inputTokens: { observedTokens: 12 }, outputTokens: { observedTokens: 0 } } } });
+  });
+  const talked = await chat(["/btw What does net mean?"]);
+  expect(talked.problems).toEqual(["The side question got no answer. This chat goes on as it was.", "failed"]);
+  expect(talked.said).not.toMatch(/─{60}/);
+}, 60_000);
+
 test("it needs words and a chat", async () => {
   expect((await chat(["/btw Why?"], { session: undefined })).problems).toEqual(["There is no chat yet. Ask something first."]);
   seedChat(at.project, "old", "The March invoice", "It is twelve net.");
