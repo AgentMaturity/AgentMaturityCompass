@@ -12,6 +12,8 @@ As the local owner, open **Connections**. Choose **Connect an AI** if you have n
 
 To see how much money is left, open the AI on **Connections** and press **What is left?**. OpenRouter and DeepSeek tell AMC. For the others the page leads to the company's own page. With "Pro", the setting "Ask what is left when I open an AI on Connections" (`amc settings set ai.show-left on`) asks by itself each time you open such an AI. In the terminal, use `amc usage --left`.
 
+"Which AI works best for me?" on **Connections**, with "Pro", counts your own chats: answers, requests without an answer, the usual wait, the cost, and how often you took the answer of an AI when two answered side by side. AMC names no winner, and says "Too few to say" below five such questions. Nobody else sees your numbers there. `amc usage --by model` counts the whole workspace.
+
 A ChatGPT plan works for a chat of words on this computer. A Claude plan works only in Anthropic's own program, Claude Code, and AMC can watch it there. A Google plan does not work in AMC.
 
 Select an AI company, and supply a model ID your account can access. Checking setup makes no request to the company. A saved key may still fail. The first answer tells you whether it works. Submitting a real task can incur provider charges. Browser requests cannot override provider origins, the native process command, environment variables or credential paths. For explicit operator-controlled custom provider origins, use the [native CLI workflow](NATIVE_AGENT_WORKFLOW.md).

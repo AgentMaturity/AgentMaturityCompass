@@ -51,7 +51,8 @@ export function registerUsageCommand(program: Command): void {
         const report = buildUsageReport({ workspace: process.cwd(), since, until, by: by as "day", utc: opts.utc === true, includeEval: opts.includeEval === true,
           ...(opts.expectMonitor === undefined ? {} : { expectedMonitorFingerprint: opts.expectMonitor }),
           ...(explicitAgent === undefined ? {} : { agentId: explicitAgent }) });
-        console.log(opts.json ? JSON.stringify(report, null, 2) : renderUsageReport(report));
+        const taken = by === "model" ? (await import("./llm/aiReport.js")).takenAnswers(process.cwd(), { since, until }) : undefined;
+        console.log(opts.json ? JSON.stringify(taken === undefined ? report : { ...report, taken: taken && Object.fromEntries(taken) }, null, 2) : renderUsageReport(report, taken));
       } catch (error) {
         await reportVerifiedReadError("Usage", error);
       }

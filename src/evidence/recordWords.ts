@@ -123,6 +123,7 @@ export const sentences: Readonly<Record<string, string>> = {
   WORKSPACE_RULES_SWITCH_STARTED: "An owner began to switch on a set of rules.",
   WORKSPACE_RULES_SWITCHED: "An owner switched on a set of rules.",
   ALLOWED_AIS_REQUESTED: "An owner asked to change which AIs may be asked here.",
+  AI_ANSWER_TAKEN: "A person took one of two answers.",
   AGENT_RULES_SAVED: "An owner saved the rules of an agent.",
   SETTINGS_CHANGED: "An owner changed the settings of the workspace.",
   SETTINGS_NOT_CHANGED: "AMC could not finish a change of the settings of the workspace.",

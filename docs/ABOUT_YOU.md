@@ -81,6 +81,7 @@ AMC counts when you press a button such as Shorter under an answer. When you pre
 - AMC does not add a line to your next message when you deleted it or switched it off. A changed line goes along with its new words.
 - Deleting everything removes your lines, your choices and what AMC counted. The list of the companies that you switched off stays, so none of them gets lines again without your yes. When AMC cannot read that list, it deletes the whole file. Then check which companies are switched off.
 - Old chats keep the words. The signed record of a chat holds what the AI was given, and AMC does not change records. For each line it also names a random number and what the line is about, and it holds a mark of you: the first 16 characters of a checksum of your account number, or of `this-computer`, and the number of the chat. When you go on with an old chat, its AI still sees the earlier messages, with the lines that came with them. Start a new chat to leave them behind.
+- AMC signs which answer you took when two AIs answered. That record holds the two chats and the names of the AIs, and no words. It stays when you delete everything.
 - A copy of a chat, for example to ask another AI, leaves the lines out. Earlier answers in it can still repeat them. The next message in it brings the lines of that day.
 - When AMC shortened a long chat, the short version was written by an AI and can repeat a wish.
 - An AI company keeps what it was sent under its own rules. Your own backups of the AMC home folder hold older versions of the file.
@@ -114,6 +115,8 @@ Every route works on the file of the signed-in person. No role opens the file of
 | `PATCH`, `DELETE /api/v1/about-you/lines/{id}` | Changes, switches or deletes one line |
 | `POST /api/v1/about-you/signals` | Counts one press and answers with a question or `null` |
 | `POST /api/v1/about-you/asked/{id}` | Answers a question with yes or no |
+| `GET /api/v1/about-you/ais` | How each AI did in your own chats, counted from signed records |
+| `POST /api/v1/about-you/ais` | Records which of two answers you took: `{"took":"<chat>","left":"<chat>"}`. Both must be your chats |
 | `GET /api/v1/about-you/used?chat={id}` | The lines AMC added for each answer of one chat, read from its signed record |
 
 `hiddenFrom` and `order` are changed with the list you read and the list you want: `{"hiddenFrom":{"was":[],"is":["openai"]}}`. When the list changed in between, nothing changes and the answer is 409 `LIST_CHANGED`.

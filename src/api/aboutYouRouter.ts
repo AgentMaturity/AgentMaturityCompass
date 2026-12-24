@@ -4,6 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { aiReport, recordTaken } from "../llm/aiReport.js";
 import { changeChoices } from "../you/aboutYouChoices.js";
 import { isKnownAi } from "../you/aboutYouCompanies.js";
 import { addLines, changeLine, forgetLine } from "../you/aboutYouLines.js";
@@ -31,6 +32,7 @@ const choices = z.strictObject({
 }).refine(something);
 const press = z.strictObject({ signal: z.string().max(100), chat: z.string().max(200) });
 const reply = z.union([z.strictObject({ answer: z.literal("yes"), text: z.string().optional() }), z.strictObject({ answer: z.literal("no") })]);
+const twoAnswers = z.strictObject({ took: z.string().max(200), left: z.string().max(200) });
 const nothing = z.strictObject({});
 const yes = z.strictObject({ confirmed: z.literal(true) });
 
@@ -125,6 +127,22 @@ export async function handleAboutYouRoute(
     if (pathname === "/api/v1/about-you/used" && method === "GET") {
       apiSuccess(res, chat === null ? { chats: recentUses(workspace, nativeTasks.principalId) }
         : { turns: usedAboutYou(workspace, nativeTasks.principalId, chat) });
+      return true;
+    }
+    if (pathname === "/api/v1/about-you/ais" && method === "GET") {
+      if (person === null) throw new AboutYouError("NO_PERSON", 403, NOBODY);
+      let report: ReturnType<typeof aiReport>;
+      try { report = aiReport(workspace, nativeTasks.principalId); }
+      catch { throw new AboutYouError("CHAT_UNREADABLE", 409, "AMC could not check its records, so it gives no numbers."); }
+      apiSuccess(res, report);
+      return true;
+    }
+    if (pathname === "/api/v1/about-you/ais" && method === "POST") {
+      if (person === null) throw new AboutYouError("NO_PERSON", 403, NOBODY);
+      const input = await words(twoAnswers);
+      if (input === null) return true;
+      recordTaken(workspace, nativeTasks.principalId, nativeTasks.currentAuth?.()?.username ?? null, input);
+      apiSuccess(res, { counted: true });
       return true;
     }
     apiError(res, 404, "AMC does not know this address.", "NOT_FOUND");

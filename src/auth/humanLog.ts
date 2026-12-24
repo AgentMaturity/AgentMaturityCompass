@@ -230,6 +230,10 @@ export function appendHumanActionEvent(params: HumanEventInput): HumanLogEntry {
   const input = copyInput(params), state = capture(input.workspace), entries = predecessor(state), entry = nextEntry(input, entries);
   return prepareSync(state, entry, entries.length + 1).publish()!;
 }
+/** Every entry, or null when the log, its seal or its signature does not check out. A workspace without a log has none. */
+export function readHumanActions(workspace: string): readonly HumanLogEntry[] | null {
+  try { return predecessor(capture(workspace)); } catch { return null; }
+}
 export function verifyHumanActionLog(workspace: string): { ok: boolean; errors: string[]; entryCount: number } {
   let state: HumanState;
   try { state = capture(workspace); }

@@ -1,10 +1,11 @@
 // More about one AI of the person on the page Connections: what is left at its company, and its place and name in the menu.
 import { chosen } from "../choices.js";
-import { keys } from "../chat/server.js";
+import { keys, myAis } from "../chat/server.js";
 import { html } from "../look/html.js";
-import { modelOf, known } from "../chat/ais.js";
+import { madeUp, modelOf, known, nameOf, onThisComputer } from "../chat/ais.js";
 import { address, btn } from "../look/kit.js";
-import { family, when } from "./facts.js";
+import { table } from "../look/parts/table.js";
+import { amount, family, when } from "./facts.js";
 
 /** Only OpenRouter and DeepSeek tell AMC. The others show it on their own page, and AMC does not guess. */
 export function left(s, c) {
@@ -36,7 +37,28 @@ export function inMenu(s, c, may, use) {
     <div class="actions">${btn("Put them in order", { to: "./integrations?view=ais" })}${use}</div></section>`;
 }
 
-export const moreActs = { left: (id, _, api) => ask(id, api) };
+const FEW = 5; // the same as FEW_CHOICES in src/observability/usageReport.ts
+const wait = (ms) => (ms === null ? "Not known" : ms < 1000 ? "Under 1 second" : `${Math.round(ms / 1000)} seconds`);
+/** What the person's own chats say about each AI. AMC counts and names no winner. */
+export function best(s) {
+  const ais = s.best?.ais.filter((one) => !madeUp(one));
+  return html`<section class="block pro" id="best"><h2>Which AI works best for me?</h2>
+    ${!ais ? html`<p>AMC can count your own chats: answers, waiting time, cost, and whose answer you took when two AIs answered.</p>`
+      : !ais.length ? html`<p data-result>No answers yet. Ask an AI something in Chat first.</p>`
+      : html`<div data-result>${table(["AI", "Answers", "No answer", "Usual wait", "Cost", "You took its answer"], ais.map((one) => [
+        html`${nameOf(known(one))}${nameOf(known(one)) !== modelOf(known(one)) && html`<br><small class="soft">${modelOf(known(one))}</small>`}`,
+        one.answers, one.noAnswer, wait(one.waitMs), onThisComputer(one) ? "No key needed" : amount({ ...one, requests: one.answers + one.noAnswer }),
+        !s.best.takenKnown ? "AMC cannot check it" : one.asked < FEW ? "Too few to say" : `${one.taken} of ${one.asked} times`]))}</div>
+        <p>These numbers come from your chats. They do not say which AI is better for others. "No answer" also counts the ones that you stopped. In a folder, one question can take several answers.</p>
+        <details><summary>The newest chats with each AI</summary><ul>${ais.filter((one) => one.chats.length).map((one) => html`<li>${nameOf(known(one))}:
+          ${one.chats.map(({ chat, at }, i) => html`${i > 0 && ", "}<a class="link" href="./chat?chat=${chat}">${when(at, s.now)}</a>`)}</li>`)}</ul></details>`}
+    <div class="actions">${btn(ais ? "Count again" : "Count my chats", { act: "best" })}</div></section>`;
+}
+
+export const moreActs = {
+  left: (id, _, api) => ask(id, api),
+  best: async (_, __, api) => { const found = await myAis(); if (api.me) api.draw({ best: found }); }
+};
 
 /** For a person who wants the number without a press: one question each time the page of that AI opens. */
 export function askAtOpen(api, question = ask) {

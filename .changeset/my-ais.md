@@ -18,4 +18,6 @@ The menu "Which AI should answer?" holds your own AIs in your own order, also se
 
 AMC records which model answered. The company can answer with another model than the one you asked for. With "Pro", both names stand below the answer and on the page of the agent, and `amc agent-loop verify` lists them. AMC says whose word the name is, and when a company gave none. When a company says that it will switch a model off, Connections and the page of the agent warn you.
 
+AMC counts which AI works best for you. "Which AI works best for me?" on Connections, with "Pro", shows for each AI how many answers you got, how many failed, how long you waited, what it cost, and how often you took its answer when two AIs answered. The numbers come from the signed records of your own chats. AMC names no winner. `amc usage --by model` shows the choices of the whole workspace.
+
 freeze-exception: SH-UI - `amc models first` Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6.
