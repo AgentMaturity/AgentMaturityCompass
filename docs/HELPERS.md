@@ -50,7 +50,7 @@ A kind of helper is a name, a sentence that says when to use it, and your words 
 
 Pro also sets the tools, the most steps, the most minutes, when the helper asks a person, and the skills that it may load.
 
-Every kind only takes rights away. A helper never gets a tool, more time or fewer questions than the run that sends it out. A kind that would ask less than its chat does not start, so **Asks before everything but files** works only for `amc agent-loop run`. A kind that **Asks before every step** also asks for each file that it reads. In a chat, tools in the list that do more than read count only when **Helpers may** lets them, and for `amc agent-loop run`.
+Every kind only takes rights away. A helper never gets a tool, more time or fewer questions than the run that sends it out. A kind that would ask less than its chat does not start, so **Asks before everything but files** works only for `amc agent-loop run`. A kind that **Asks before every step, also before reading** asks for each file that it reads, and each question needs the same yes as a bigger change. In a new workspace two other people have to say it, so this choice fits a team and not one person alone. In a chat, tools in the list that do more than read count only when **Helpers may** lets them, and for `amc agent-loop run`.
 
 A chat uses these files only in a folder that you trust. When AMC does not use them yet, the page says so. Then run `amc trust workspace` in a terminal in that folder. A chat that is open keeps the kinds that it started with.
 

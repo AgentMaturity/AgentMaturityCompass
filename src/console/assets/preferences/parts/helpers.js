@@ -9,7 +9,7 @@ import { note } from "./note.js";
 
 const KINDS = "helper-kinds";
 const TOOLS = { ls: "See which files there are", glob: "Find files by their name", grep: "Search in files", "fs.read": "Read files" };
-const MODES = { plan: "Only reads and plans", default: "Asks before it changes something", "accept-edits": "Asks before everything but files (not in a chat)", untrusted: "Asks before every step" };
+const MODES = { plan: "Only reads and plans", default: "Asks before it changes something", "accept-edits": "Asks before everything but files (not in a chat)", untrusted: "Asks before every step, also before reading" };
 const EMPTY = { name: "", description: "", body: "", tools: Object.keys(TOOLS), maxSteps: null, minutes: null, permissionMode: null, skills: null };
 /** What a person puts into a chat, so that the AI hands the task to this helper. */
 const words = name => `Use the helper ${name} for this: `;
@@ -58,7 +58,7 @@ function form(kind, isNew, data) {
       ${all.map(tool => html`<label class="y-pick"><input type="checkbox" name="tools" value="${tool}"${has.includes(tool) && html` checked`}><span>${TOOLS[tool] ?? tool}</span></label>`)}</fieldset>
       ${field("helper-steps", "Most steps", "1 to 256. Empty: as many as the chat allows.", html`<input id="helper-steps" name="maxSteps" type="number" min="1" max="256" value="${kind.maxSteps ?? ""}" aria-describedby="helper-steps-help">`)}
       ${field("helper-minutes", "Most minutes", "Empty: the limit of the chat. A longer time than the chat allows does not count.", html`<input id="helper-minutes" name="minutes" type="number" min="0" step="any" value="${kind.minutes ?? ""}" aria-describedby="helper-minutes-help">`)}
-      ${field("helper-mode", "When it asks you", "It can ask more often than the chat, never less. If it would ask less, it does not start.", html`<select id="helper-mode" name="permissionMode" aria-describedby="helper-mode-help"><option value="">As the chat does</option>
+      ${field("helper-mode", "When it asks you", "It can ask more often than the chat, never less. If it would ask less, it does not start. A question about reading needs the same yes as a bigger change.", html`<select id="helper-mode" name="permissionMode" aria-describedby="helper-mode-help"><option value="">As the chat does</option>
         ${data.modes.map(mode => html`<option value="${mode}"${mode === kind.permissionMode && html` selected`}>${MODES[mode] ?? mode}</option>`)}</select>`)}
       ${field("helper-skills", "Skills it may load", "Names with commas between them. Empty: the skills of the chat.", html`<input id="helper-skills" name="skills" value="${kind.skills?.join(", ") ?? ""}" spellcheck="false" aria-describedby="helper-skills-help">`)}</div>
     <p id="helper-problem" role="alert"></p>
