@@ -16,7 +16,7 @@ export const CODE_SETTINGS = {
   },
   "code.editor": {
     group: "computer", title: "Files open in",
-    help: "The page with the changes of a chat has a button for each file. Choose what it does.",
+    help: "The page with the changes of a chat has a button for each file. Choose what it does. With more than one JetBrains program, AMC opens the first one that it finds.",
     find: "editor ide vscode visual studio code cursor zed sublime xcode jetbrains intellij finder explorer open", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { folder: "Show in folder", code: "VS Code", cursor: "Cursor", zed: "Zed", sublime: "Sublime Text", xcode: "Xcode", jetbrains: "JetBrains" }, default: "folder" }
   }
