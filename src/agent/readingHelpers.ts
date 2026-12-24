@@ -17,6 +17,7 @@ import { rootIdentity } from "./delegationIdentity.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import { createDriverRunner } from "./subagentRunner.js";
 import { NOT_STARTED, type RunningDelegations, type SubagentRunner } from "./subagentSpawn.js";
+import { childRunLimits, limitFamily } from "./runLimits.js";
 import { EMPTY_TOOL_SEAM } from "./toolSeam.js";
 
 export interface ReadingHelpers extends HelperLimits {
@@ -38,7 +39,7 @@ export interface ChatWithHelpers<S> {
 /** `approval` is what the chat asks a person about. `waits` hears when a helper waits for one. */
 export function withReadingHelpers<S extends AgentSessionInit & { readonly sessionId: string }>(init: S, helpers: ReadingHelpers,
   approval: ToolApprovalGateOptions | undefined, initiator: string, waits: WaitsForPerson): ChatWithHelpers<S> {
-  const running: RunningDelegations = new Map(), asks = helpersThatAsk(waits);
+  const running: RunningDelegations = new Map(), asks = helpersThatAsk(waits), family = limitFamily();
   let chatSession: Parameters<NonNullable<AgentSessionInit["bindTools"]>>[0]["session"] | undefined;
   let composed: Parameters<NonNullable<AgentSessionInit["onComposed"]>>[0] | undefined;
   const stop: ChatWithHelpers<S>["stop"] = (helperId, by) => {
@@ -50,7 +51,7 @@ export function withReadingHelpers<S extends AgentSessionInit & { readonly sessi
     end();
     return "stopped";
   };
-  return { stop, init: { ...init,
+  return { stop, init: { ...init, ...(init.runLimits === undefined ? {} : { runLimits: { ...init.runLimits, family } }),
     additionalCapabilities: [...(init.additionalCapabilities ?? []), ...DELEGATE],
     chosenBesideList: [...(init.chosenBesideList ?? []), ...DELEGATE.map(({ name }) => name)],
     onComposed: parts => { composed = parts; init.onComposed?.(parts); },
@@ -73,6 +74,7 @@ export function withReadingHelpers<S extends AgentSessionInit & { readonly sessi
             ...(approval === undefined ? {} : { approvalGate: { ...approval, initiator } }), asks,
             ...(chat.leaseToken === undefined ? {} : { leaseToken: chat.leaseToken }),
             parentShell: toolset.readiness.shell, commandLimits: chat.commandLimits,
+            ...(chat.runLimits === undefined ? {} : { runLimits: childRunLimits(chat.runLimits.limits, family) }),
             config: { ...(chat.maxSteps === undefined ? {} : { maxStepsPerTurn: chat.maxSteps }) } });
           return runner(child).finally(() => asks.ended(child));
         };

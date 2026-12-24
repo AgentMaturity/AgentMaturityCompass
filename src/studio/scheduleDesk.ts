@@ -12,7 +12,7 @@ import { getMode } from "../mode/mode.js";
 import { NATIVE_TASK_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
 import { changedMeanwhile, StepRefusal } from "./localOwner.js";
 import { completed, plan } from "./nativeWorkflow.js";
-import { planLimit, planRefusal } from "./planAdmission.js";
+import { planLimit, planMonth, planRefusal } from "./planAdmission.js";
 import { assertQueueText, queueTerminal, taskQueue, type QueueHead } from "./taskQueueStore.js";
 
 const DAY = 86_400_000, HOUR = 3_600_000;
@@ -85,7 +85,7 @@ export function readPlans(workspace: string, ownerUserId: string, unfenced: bool
     const next = state !== "on" && state !== "paused" ? null : nextDueTs === null ? null : Math.max(nextDueTs, now);
     const agentId = schedule.runAs, provider = d.provider;
     const why = state === "look" ? TIMES_CHANGED : state !== "on" ? null
-      : once(`${agentId}\n${provider}\n${d.ownerUserId}`, () => planRefusal(workspace, unfenced, { ownerUserId: d.ownerUserId, agentId, provider }) ?? planLimit(workspace, agentId));
+      : once(`${agentId}\n${provider}\n${d.ownerUserId}`, () => planRefusal(workspace, unfenced, { ownerUserId: d.ownerUserId, agentId, provider }) ?? planLimit(workspace, agentId) ?? planMonth(workspace, `session:LOCAL_USER:${d.ownerUserId}`, provider));
     return { id: schedule.id, question: schedule.goal, agentId, ownerUserId: d.ownerUserId, provider, model: d.model ?? null, when, timeZone: schedule.calendar?.timeZone ?? null,
       until: d.expiresTs, times: d.maxRuns, maxTokens: d.maxTokens, state, next: next !== null && next < d.expiresTs ? next : null, why, runs,
       editable: !d.followUp && (when.kind !== "every" || (when.ms % HOUR === 0 && when.ms <= DAY)), signed: YAML.stringify(schedule), fingerprint: definition };

@@ -11,7 +11,9 @@ import { killSwitchDenial } from "../runtime/killSwitch.js";
 import { monitorPinStatus } from "../trust/monitorPin.js";
 import { verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
-import { isPersonOnlyProvider } from "./nativeTaskTypes.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
+import { isPersonOnlyProvider, NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { assertMonth } from "./personMonth.js";
 
 export interface PlanAsk { readonly ownerUserId: string; readonly agentId: string; readonly provider: string }
 
@@ -37,6 +39,12 @@ export function planRefusal(workspace: string, unfencedCommands: boolean, { owne
   if (killSwitchDenial(workspace, { kind: "model", agentId, providerId: provider })) return "Work is stopped here. An owner can open it again.";
   if (activeFreezeStatus(workspace, agentId).active) return `Work under the name ${agentId} is stopped. An owner can open it again on the page Agents.`;
   return null;
+}
+
+/** The limit in dollars that the person who signed the plan has for a month, when nothing is left of it, or null. */
+export function planMonth(workspace: string, principal: string, provider: string): string | null {
+  try { assertMonth(workspace, browserPerson(principal), provider); return null; }
+  catch (error) { if (error instanceof NativeTaskServiceError) return error.message; throw error; }
 }
 
 /** A limit that is used up already. The question waits, and AMC does not count it as a run that failed. */

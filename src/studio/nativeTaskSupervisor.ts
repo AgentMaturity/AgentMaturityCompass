@@ -22,7 +22,7 @@ import { isPersonOnlyProvider, NativeTaskServiceError, type NativeTaskActor, typ
   type NativeTaskView } from "./nativeTaskTypes.js";
 import { assertQueueText, queueTerminal, queueView, taskQueue, type QueueHead, type QueueSource, type QueueState } from "./taskQueueStore.js";
 import { workflowRunner } from "./nativeWorkflow.js";
-import { planLimit, planRefusal } from "./planAdmission.js";
+import { planLimit, planMonth, planRefusal } from "./planAdmission.js";
 
 export interface InternalTaskService extends NativeTaskService {
   start(...args: [...Parameters<NativeTaskService["start"]>, source?: QueueSource]): Promise<NativeTaskView>;
@@ -115,7 +115,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   const settleChild = settleDraft(hooks);
   const workflows = workflowRunner(workspace, store, service, descriptors, (actor, input, plan) => {
     assertAdmission(actor, input, false, plan);
-    const limit = plan && planLimit(workspace, actor.agentId);
+    const limit = plan && (planLimit(workspace, actor.agentId) ?? planMonth(workspace, actor.principalId, input.provider));
     if (limit) no(limit);
   });
   function authority(principalId: string): void {

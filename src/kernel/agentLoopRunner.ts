@@ -97,7 +97,7 @@ import { amcVersion } from "../version.js";
 import { compositionDigestOf, policyDigestOf, promptProfileFor } from "./composedTurnIdentity.js";
 import { serviceOn } from "./approvalSeamRunner.js";
 import { planModePreStep } from "../agent/planMode.js";
-import { priorTokensOf, type RunLimitBreach, type RunLimits } from "../agent/runLimits.js";
+import { childRunLimits, limitFamily, limitNamed, priorTokensOf, type RunLimitBreach, type RunLimits } from "../agent/runLimits.js";
 import { sessionTokenCounts } from "../session/sessionTokenCounts.js";
 import { credentialsServices, CREDENTIALS_SEAM } from "./services/credentialsServices.js";
 import { projectEnvAdmitted } from "../security/workspaceTrust.js";
@@ -404,12 +404,12 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
   if (options.planMode !== undefined && (options.delegation !== undefined || options.goalRounds !== undefined || options.schedulePass !== undefined)) {
     throw new Error("Plan mode narrows the root toolset only; delegation, goal rounds and schedule passes cannot run under it. No session was opened.");
   }
-  // SH-LOOP-06: run limits bound the root driver, which goal rounds, schedules and workflows never start; a limit that could
-  // not be enforced is refused rather than silently dropped.
-  if (options.runLimits !== undefined && (options.goalRounds !== undefined || options.schedulePass !== undefined || options.workflowPass !== undefined)) {
+  // SH-LOOP-06: goal rounds, schedules and workflows start no root driver. The rounds of a goal count tokens and dollars together;
+  // a limit that could not be enforced is refused rather than silently dropped.
+  if (options.runLimits !== undefined && (options.goalRounds !== undefined && (options.runLimits.maxTurns ?? options.runLimits.deadlineMs) !== undefined || options.schedulePass !== undefined || options.workflowPass !== undefined)) {
     throw new Error("Run limits bound the root driver. Goal rounds, schedule passes and workflow passes run no root turn. No session was opened.");
   }
-  const audioParts = options.audioParts === undefined ? undefined : materializeNativeAudioParts(snapshotNativeAudioParts(options.audioParts));
+  const family = limitFamily(), audioParts = options.audioParts === undefined ? undefined : materializeNativeAudioParts(snapshotNativeAudioParts(options.audioParts));
   const images = materializeNativeImages(snapshotNativeImages(options.images));
   if (options.schedulePass !== undefined) {
     if (options.resume !== undefined || options.forkFrom !== undefined || options.keepOpen
@@ -632,7 +632,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
           ...(gate === undefined ? {} : { approvalGate: gate }),
           ...(options.approvalMode === undefined ? {} : { approvalMode: options.approvalMode }),
           ...(options.parentShell === undefined ? {} : { parentShell: options.parentShell }), commandLimits: options.commandLimits,
-          ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
+          ...(options.runLimits === undefined ? {} : { runLimits: childRunLimits(options.runLimits, family) }), ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
           ...(options.leaseToken === undefined ? {} : { leaseToken: options.leaseToken }),
           ...(options.delegation === undefined ? {} : { grantDelegation: { runner: runNative,
             ...(options.delegation.maxDepth === undefined ? {} : { maxDepth: options.delegation.maxDepth }),
@@ -676,7 +676,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       }
       if (options.goalRounds !== undefined) {
         composed = true; // composition succeeded: a goal-rounds parent is not sealed composition_failed
-        const goalRounds = await runGoalRounds({
+        const goalRounds = limitNamed(family, await runGoalRounds({
           workspace: options.workspace, parent: rootIdentity(options.agentId), session, runner,
           mintSessionId: randomUUID, runAs: "goal-round", goal: options.prompt, maxRounds: options.goalRounds.maxRounds, beforeRound: ({ round }) => { options.goalRounds?.onRound?.(round); },
           ...(options.delegation!.scope === undefined ? {} : { scope: options.delegation!.scope }),
@@ -684,7 +684,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
           ...(options.delegation!.maxDepth === undefined ? {} : { maxDepth: options.delegation!.maxDepth }),
           ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal }),
           ...goalRoundChecks({ workspace: options.workspace, session, tools: tools ?? EMPTY_TOOL_SEAM, ...(options.validation === undefined ? {} : { validation: options.validation }), ...(options.verifyOnStop === false ? { verifyOnStop: false as const } : {}), ...(options.goalRounds.handsOff === undefined ? {} : { handsOff: options.goalRounds.handsOff }), ...(options.goalRounds.handsOffTaken === undefined ? {} : { handsOffTaken: options.goalRounds.handsOffTaken }), ...(options.goalRounds.signal === undefined ? {} : { signal: options.goalRounds.signal }), ...(options.config?.toolAbandonGraceMs === undefined ? {} : { abandonGraceMs: options.config.toolAbandonGraceMs }) })
-        });
+        }));
         return passOutcome({ goalRounds });
       }
       options.delegation!.grant({
@@ -713,7 +713,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       ...(options.config !== undefined ? { config: options.config } : {}),
       // A resumed session's earlier steps count toward the token bound; unmeasured ones fail it closed. A fork is a new
       // session: it records its parent's counts as FORK_TOKEN_COUNTS and starts its own budget at zero.
-      ...(options.runLimits === undefined ? {} : { runLimits: { limits: options.runLimits,
+      ...(options.runLimits === undefined ? {} : { runLimits: { limits: options.runLimits, family,
         ...(resumed === null ? {} : priorTokensOf(sessionTokenCounts(session.readEvents()))) } }),
       hooks
     });

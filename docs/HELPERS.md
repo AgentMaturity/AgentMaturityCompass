@@ -14,6 +14,8 @@ Usually helpers only read. They list, find and read files, and they have no tool
 
 Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
 
+The limits of the chat in tokens and in dollars count its helpers too. When the chat and its helpers together reach one, all of them stop, and you can press **Go on**. After AMC was closed, the count of an old chat begins again without its earlier helpers.
+
 ### Let helpers change files
 
 In Pro, **Helpers may** has two choices:
@@ -153,7 +155,7 @@ Each run sends the question to the company of the AI and can cost money. An AI o
 | AMC was updated since you signed this plan. | The new version knows other time zones. Look at the times and sign again. |
 | Work is stopped here. | An owner stopped every agent. It goes on when the owner opens the work again. |
 | Work under this name is stopped. | An owner opens the agent again on the page **Agents**. |
-| The limit of the day or of the minute is reached. | Nothing. The plan waits and asks later. |
+| The limit of the day or of the minute is reached, or the limit for a month of the person who signed the plan. | Nothing. The plan waits and asks later. |
 | Commands run without a fence here. | Start AMC without `AMC_UNSAFE_UNCONFINED_SHELL`. |
 | This workspace keeps one record at a time. | Use the usual store. |
 
@@ -276,6 +278,7 @@ In `amc chat`, type `/goal` and what should be true at the end:
 
 AMC asks how many rounds it may use (5, at most 50) and which files must stay as they are. Then it works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
 
+- The limits of the chat in tokens and in dollars, and your limit for a month, count over all rounds of the goal.
 - `/goal` alone shows the last goal: its rounds, its last check and its time.
 - `/goal again` starts the last goal once more, with the same words and the same files that must stay. When one of these is not as it was at the start of that goal, AMC asks first. Nothing starts without your yes, and the new record names both fingerprints. The other files are as the last round left them.
 - **Ctrl+C** stops it.

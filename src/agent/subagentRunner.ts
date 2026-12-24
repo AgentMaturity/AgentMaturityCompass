@@ -11,7 +11,7 @@ import type { ActionClass } from "../types.js";
 import { agentToolset } from "./agentToolset.js";
 import type { CommandLimits } from "./commandLimits.js";
 import type { NativeShellReadiness } from "../sandbox/nativeShellGate.js";
-import type { AgentDriver } from "./agentDriver.js";
+import type { AgentDriver, AgentDriverInit } from "./agentDriver.js";
 import { composeNativeAgent } from "./nativeAgentComposition.js";
 import type { VerifyOnStopSetting } from "./turnVerification.js";
 import { readAgentRunSummary } from "./runReport.js";
@@ -101,6 +101,8 @@ export interface DriverRunnerInit {
   readonly approvalGate?: ToolApprovalGateOptions & Pick<ApprovalSeamInit, "answerers" | "onRaised" | "initiator">;
   /** Only in a chat with a person: who hears the questions of the children, and which one may change files. */
   readonly asks?: HelpersThatAsk;
+  /** The limits of the run (childRunLimits): every child counts into them. */
+  readonly runLimits?: AgentDriverInit["runLimits"];
   /** The parent's approval mode (SH-SANDBOX-04): every child toolset is composed under it, so `plan` runs nothing in a child either. */
   readonly approvalMode?: ApprovalMode;
   /**
@@ -474,7 +476,8 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
               stepCeiling: childConfig?.maxStepsPerTurn ?? DEFAULT_AGENT_LOOP_CONFIG.maxStepsPerTurn });
           },
           // HP-04: a child never runs the workspace checks; its parent's turn does (data passed down, never re-read).
-          driver: { verifyOnStop: { parent: init.parentChecks ?? "no-checks" }, ...(childConfig === undefined ? {} : { config: childConfig }) }
+          driver: { verifyOnStop: { parent: init.parentChecks ?? "no-checks" }, ...(childConfig === undefined ? {} : { config: childConfig }),
+            ...(init.runLimits === undefined ? {} : { runLimits: init.runLimits }) }
         });
       } catch (error) {
         sessionSettled = true; // composeNativeAgent closed it as a failed composition, never `completed`
