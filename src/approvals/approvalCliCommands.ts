@@ -95,7 +95,12 @@ async function recordReviewerDecision(approvalId: string, opts: ApprovalReviewer
 }
 
 export function registerApprovalCliCommands(program: Command): void {
-  const approvals = program.command("approvals").description("Read requests and decide what an agent may do.");
+  const approvals = program.command("approvals").description("Answer what an agent asks, one question after the other.")
+    .option("--watch", "stay open and show the next question when it comes").allowExcessArguments()
+    .action(async (opts: { watch?: boolean }, command: Command) => {
+      if (command.args.length > 0) command.error(`error: unknown command '${escapeTerminalControls(command.args[0]!)}'. See: amc approvals --help`);
+      await (await import("./answerCommand.js")).answerHere(process.cwd(), opts.watch === true);
+    });
 
   // The ASKING side of the same group. Registered here rather than from cli.ts
   // because src/cli.ts sits at its line-ratchet baseline, and because a question

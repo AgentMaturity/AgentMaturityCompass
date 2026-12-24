@@ -75,6 +75,17 @@ If you also allow a command for the same chat, such as `npm test`, the agent can
 
 Programs can use `lasts: "small-changes"` in the same decide call, with `weaker: true` when a signed-in owner also allows it for the folder. `POST /api/v1/approvals/standing/small-changes` allows it for the folder alone.
 
+### Answer in any terminal
+
+Type `amc approvals` in the folder of the workspace. AMC asks for your name and password, and an owner also for the code of the authenticator. Then it shows each question that waits, with the same words as in Chat. Type one letter and press Enter: `y` yes, `a` yes for this chat, `n` no, `s` later, `q` stop. After `n` you can write what the agent should do instead.
+
+`amc approvals --watch` stays open and shows the next question when it comes. When somebody else answers first, AMC says so and goes on.
+
+- The sign-in stays in the memory of this program and ends when you stop. AMC writes no file for it.
+- In a folder without accounts there is no password. The person at the terminal answers there, where the rules let one person decide.
+- Requests for a signature, plans, notes for memory and questions that the terminal cannot show whole are answered on the page. AMC shows the address.
+- A script or an AI cannot use this command. It needs a person at a terminal.
+
 ### Choose who can decide
 
 An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. What you do not change stays as it is: a new time leaves the number and the people alone.

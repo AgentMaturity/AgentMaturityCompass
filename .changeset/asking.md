@@ -11,3 +11,7 @@ Small changes to files can run without a question for one chat. An owner allows 
 A question about a command says in plain words what the command does: "Runs the tests of this project", the line of `package.json` behind `npm test`, what to be careful about, and whether the command can reach the internet. The same words stand in Chat, in Approvals and in the terminal chat. A question about a web page shows the whole address. Commands of up to 2,000 characters in a line are shown whole now, so a person can answer them.
 
 In House rules, an owner who changes how long a question waits changes nothing else. A new tick decides whether each yes must come from a different person. For spending money, accounts and the other kinds where AMC starts with different people, it stays on.
+
+`amc approvals` shows what agents ask in this folder, one question after the other, and takes the answer with one letter. With `--watch` it stays open for the next one. The sign-in lives only in this program and ends with it.
+
+freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one question after the other.
