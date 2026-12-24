@@ -81,6 +81,7 @@ test("AMC refuses what is not one plain command, and never repeats a key", async
   const said = async (text: string) => refused(await press(dir, rule("never", text)));
   expect(await said("git push && ls")).toEqual([409, "NOT_POSSIBLE", "Write one command, without && or |."]);
   expect(await said("echo $HOME")).toEqual([409, "NOT_POSSIBLE", "Write the plain words of one command, without signs such as $ or >."]);
+  expect(await said("git p\u00fcsh")).toEqual([409, "NOT_POSSIBLE", "Use plain letters without accents."]);
   expect(await said("  ")).toEqual([409, "NOT_POSSIBLE", "Write a command first, for example git push."]);
   expect(await said(`echo ${"a".repeat(260)}`)).toEqual([409, "NOT_POSSIBLE", "Shorten the command."]);
   const logged: string[] = [], write = vi.spyOn(process.stderr, "write").mockImplementation((text) => { logged.push(String(text)); return true; });
@@ -91,6 +92,11 @@ test("AMC refuses what is not one plain command, and never repeats a key", async
   expect(everything(dir)).toEqual(before);
   expect(refused(await press(folder(), rule("never", "git push")))).toEqual([409, "NOT_POSSIBLE", "Commands are off in this folder. Let agents run commands first."]);
 }, 60_000);
+
+test("the refused step shows no pattern that somebody wrote by hand", () => {
+  const step = (pattern: string) => stopped({ output: `[amc] guard denied: argv blocked by deny pattern: ${pattern}` });
+  expect([step("^git\\s+(push|fetch)\\b"), step("^git\\s+push(\\s|$)")]).toEqual(["A rule of this workspace does not allow it.", "A rule of this workspace does not allow it. Never: git push."]);
+});
 
 test("a command in both lists does not run, and the page says so", async () => {
   const dir = withCommands();

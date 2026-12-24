@@ -55,8 +55,9 @@ export function stopped(step) {
   if (waitsFor(step)) return "AMC does not know how an earlier step ended, so this agent waits. Look at your files. Then an owner says in a terminal how it ended:";
   const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
   if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
-  const rule = neverRule(step);
-  if (rule) return `A rule of this workspace does not allow it. Never: ${patternWords(rule)}.`;
+  const rule = neverRule(step), words = patternWords(rule);
+  // A pattern that somebody wrote by hand has no words. The page of the rules shows it.
+  if (rule) return `A rule of this workspace does not allow it.${words === rule ? "" : ` Never: ${words}.`}`;
   if (outsideList(step)) return "Only some commands may run in this folder, and this one is not on the list.";
   const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
   return { approval: said, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
