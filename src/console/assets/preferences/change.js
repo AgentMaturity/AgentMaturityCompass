@@ -4,6 +4,7 @@ import { apiNativeRequest, getCurrentUser, keepChoices } from "../api.js";
 import { chosen, chosenHere, useChoices } from "../choices.js";
 import { readApi } from "../hpKit.js";
 import { fill, html } from "../look/html.js";
+import { quiet } from "../look/boxes.js";
 import { btn } from "../look/kit.js";
 import { PARTS } from "./parts.js";
 import { controlOf, rowsOf, typedValue, valueWords } from "./rows.js";
@@ -22,11 +23,33 @@ async function saving(api, save) {
   try { return await save(); } finally { api.set({ saving: false }); }
 }
 
-function saved(api, id, patch) {
+const UNDO = btn("Undo", { act: "set-undo" });
+/** `before` holds what the change replaced. Undo sends it back the same way, so a signed value is signed again and asks again. */
+function saved(api, id, patch, before) {
   asKept(controlOf(id));
-  api.draw(patch);
+  api.draw({ ...patch, before });
   const one = settingAt(api, id), words = valueWords(one);
-  api.say(`${one.title}${words && `: ${words}`}. Saved${one.file ? " for everybody here" : ""}.`);
+  api.toast(`${one.title}${words && `: ${words}`}. Saved${one.file ? " for everybody here" : ""}.`, { button: UNDO });
+}
+const beforeOf = (one) => ({ [one.id]: ["you", "workspace"].includes(one.from) ? one.value : null });
+
+/** Changes several settings of the person at once, for a set, a file or taking a change back. `words` says what happened. */
+export async function changeSome(api, values, words) {
+  const before = Object.assign({}, ...Object.keys(values).map((id) => beforeOf(settingAt(api, id))));
+  const view = await saving(api, () => keepChoices(values));
+  document.querySelectorAll("[data-setting]").forEach(asKept);
+  api.draw({ ...(view && { view }), here: here(), before });
+  api.toast(words, { button: UNDO });
+}
+/** The names of these settings, for a sentence. */
+export const namesOf = (api, ids) => {
+  const titles = ids.map((id) => settingAt(api, id)?.title).filter(Boolean);
+  return titles.length > 3 ? `${titles.length} settings` : titles.join(", ");
+};
+async function takeBack(api, values) {
+  const ids = Object.keys(values), one = settingAt(api, ids[0]);
+  if (one?.file) return changeKept(api, one, values[one.id]);
+  await changeSome(api, values, `Taken back: ${namesOf(api, ids)}.`);
 }
 
 async function changeKept(api, one, value, confirmed) {
@@ -34,7 +57,7 @@ async function changeKept(api, one, value, confirmed) {
   try {
     const kept = await saving(api, () => apiNativeRequest("/api/v1/policy/settings", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken,
       body: { values: { [one.id]: value }, seen, ...(confirmed && { confirmed: true }) } }));
-    saved(api, one.id, { kept });
+    saved(api, one.id, { kept }, beforeOf(one));
   } catch (error) {
     if (error.code !== "WEAKER_NEEDS_YES") {
       if (error.code === "SETTINGS_CHANGED") api.set({ kept: await readKept() });
@@ -50,7 +73,7 @@ async function change(api, id, value) {
   const one = settingAt(api, id);
   if (one.file) return changeKept(api, one, value);
   const view = await saving(api, () => keepChoices({ [id]: value }));
-  saved(api, id, { ...(view && { view }), here: here() });
+  saved(api, id, { ...(view && { view }), here: here() }, beforeOf(one));
 }
 
 const LOOK = ["look.theme", "look.depth"];
@@ -106,16 +129,24 @@ export const acts = {
     api.shut();
     await changeKept(api, settingAt(api, id), value, true);
   },
+  async "set-undo"(_, __, api) {
+    const { before } = api.state;
+    quiet();
+    api.set({ before: null });
+    if (before && Object.keys(before).length > 0) await takeBack(api, before);
+  },
+  "set-undo-last": (_, __, api) => takeBack(api, api.state.view.before),
   "set-mine": (_, __, api) => open(api, { mine: !api.state.mine }),
   "set-all-back": (_, __, api) => api.ask("Put everything back?", "All your settings go back to what AMC came with. Your chats, your agents and the rules of the workspace stay as they are.",
     html`${btn("Put everything back", { act: "set-all-back-yes", go: true })}${btn("Keep my settings", { act: "amc-shut", quiet: true })}`),
   async "set-all-back-yes"(_, __, api) {
     const view = getCurrentUser()?.settings === undefined ? null
       : await apiNativeRequest("/api/v1/settings", { method: "DELETE", nativeCsrfToken: api.me.nativeCsrfToken, body: { confirmed: true } });
+    const before = Object.fromEntries(rowsOf(api.state).filter(({ from }) => from === "you").map(({ id, value }) => [id, value]));
     useChoices(Object.fromEntries(Object.keys(chosenHere()).map((id) => [id, null])));
     document.querySelectorAll("[data-setting]").forEach(asKept);
     api.shut();
-    api.draw({ ...(view && { view }), here: {}, mine: false });
-    api.say("All settings are back.");
+    api.draw({ ...(view && { view }), here: {}, mine: false, before });
+    api.toast("All settings are back.", { button: UNDO });
   }
 };

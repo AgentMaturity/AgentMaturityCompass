@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from "../you/personalFile.js";
+import { beforeLastChange, noteChange, type Before } from "./lastChanges.js";
 import { isSettingId, settingAt, SETTINGS, type SettingId, type ValueOf } from "./register.js";
 import { settingIdShape, storedValue, valueSchema, type Setting, type SettingControl, type SettingValue } from "./settingTypes.js";
 
@@ -115,14 +116,26 @@ export function changeSettings(person: string, changes: SettingChanges, options:
     assertValue(id, value);
     return [id, value !== null && JSON.stringify(value) === JSON.stringify(settingAt(id).control.default) ? null : value] as const;
   });
+  let before: Before = {};
   file.change(person, kept => {
     const taken = new Set<string>(checked.map(([id]) => id));
+    before = Object.fromEntries(checked.filter(([id, value]) => JSON.stringify(kept.values[id] ?? null) !== JSON.stringify(value)).map(([id]) => [id, kept.values[id] ?? null]));
     const values = Object.fromEntries([...Object.entries(kept.values).filter(([id]) => !taken.has(id)), ...checked.flatMap(([id, value]) => value === null ? [] : [[id, value]])]);
     return JSON.stringify(values) === JSON.stringify(kept.values) ? kept : { ...kept, values };
   }, options);
+  noteChange(person, before, Object.fromEntries(checked.filter(([id]) => id in before)), options);
+}
+
+/** What taking back the last change puts back: only what still fits, and nothing that the organisation decides now. Null: nothing. */
+export function lastChange(person: string, options: PersonalFileOptions = {}): Before | null {
+  const before = Object.entries(beforeLastChange(person, options) ?? {}).filter(([id, value]) =>
+    isSettingId(id) && !settingAt(id).once && settingsFrom({}).source(id) !== "organisation" && (value === null || fits(settingAt(id).control, value)));
+  return before.length === 0 ? null : Object.fromEntries(before);
 }
 
 /** Put everything back. This also replaces a file that AMC cannot read. */
 export function resetSettings(person: string, options: PersonalFileOptions = {}): void {
+  const kept = file.read(person, options), before = kept === "damaged" ? {} : kept.values;
   file.locked(options, home => file.write(home, person, NOTHING_CHANGED));
+  noteChange(person, before, Object.fromEntries(Object.keys(before).map(id => [id, null])), options);
 }

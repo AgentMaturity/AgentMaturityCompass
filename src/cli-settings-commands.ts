@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
+import { registerSettingsSetsCommands } from "./cli-settings-sets-commands.js";
 import { changeKept, keptSetting, keptView, type KeptSettingView } from "./settings/keptSettings.js";
 import { isSettingId, settingAt } from "./settings/register.js";
 import { changeSettings, resetSettings, SettingsError } from "./settings/settingsStore.js";
@@ -132,4 +133,5 @@ export function registerSettingsCommands(program: Command): void {
         return "All your settings are back to what AMC came with.";
       });
     });
+  registerSettingsSetsCommands(settings, { answer, row: (person, workspace, id) => short(one(person, workspace, id)) });
 }

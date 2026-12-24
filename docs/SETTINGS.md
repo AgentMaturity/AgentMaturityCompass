@@ -4,7 +4,7 @@ AMC works without a change to any setting. When you want something else, open yo
 
 ## The page
 
-Look for a word, or choose a part at the left. A change counts at once, unless the setting says **In new chats**. **What I changed** shows only the settings that you changed. **Put back** gives one setting its first value again, and **Put everything back** does this for all of them. Pro shows more settings than Simple. The search also finds the pages that change something else, and it says so when AMC has no such switch, with the reason.
+Look for a word, or choose a part at the left. A change counts at once, unless the setting says **In new chats**. **What I changed** shows only the settings that you changed. After each change a note has the button **Undo**, which brings back what you had before. **What I changed** keeps that button for your last change. **Put back** gives one setting its first value again, and **Put everything back** does this for all of them. Pro shows more settings than Simple. The search also finds the pages that change something else, and it says so when AMC has no such switch, with the reason.
 
 Every setting has an address. `/console/settings#chat` opens a part, and `/console/settings#chat.effort` opens one setting.
 
@@ -20,7 +20,9 @@ AMC keeps only what you changed, in one file for each person. The file is in the
 
 This file is not signed, and nothing in it gives a right. It holds no key and no password. Rules for agents, approvals and limits stay in the signed files of the workspace. A setting of yours can make AMC stricter than these rules, never looser.
 
-AMC does not change the file for a program that an AI agent started. When AMC cannot read the file, it works with its own values and says so. **Put everything back** then starts a new file.
+A second file, `state/settings-before/<the same name>.json`, holds what your last ten changes replaced. Undo reads it. When you delete it, only the way back is gone.
+
+AMC does not change these files for a program that an AI agent started. When AMC cannot read the file, it works with its own values and says so. **Put everything back** then starts a new file.
 
 ## Which value counts
 
@@ -65,9 +67,10 @@ amc settings get chat.effort          # shows one with everything it can be
 amc settings set chat.effort high     # changes one
 amc settings reset chat.effort        # puts one back
 amc settings reset --all              # puts all of yours back
+amc settings undo                     # takes back your last change, and after it the one before
 ```
 
-The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has settings of its own, and the browser does not show them. `amc chat` takes the settings of the part **Chat** for a new session. A flag that you type wins over them. A session that you open again keeps the way it worked.
+The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has settings of its own, and the browser does not show them. `amc chat` takes the settings of the part **Chat** for a new session. A flag that you type wins over them. A session that you open again keeps the way it worked. `amc settings undo` is for your own settings. A setting of the workspace goes back with `amc settings set`, because AMC signs it.
 
 `amc settings --json` and `amc settings get <name> --json` print data for a script.
 
@@ -77,7 +80,7 @@ The routes under `/api/v1/settings` work on the file of the signed-in person. No
 
 | Route | Does |
 | --- | --- |
-| `GET /api/v1/settings` | Every setting with its words, its value, where the value comes from and what it can be |
+| `GET /api/v1/settings` | Every setting with its words, its value, where the value comes from and what it can be. `before` holds what your last change replaced: send it as `values` to take that change back |
 | `PATCH /api/v1/settings` | Changes some: `{"values":{"chat.effort":"high","look.glass":null}}`. `null` puts one back. When one value does not fit, nothing changes |
 | `DELETE /api/v1/settings` | Puts everything back. The body is `{"confirmed":true}` |
 | `GET /api/v1/settings/chat?provider=&model=&tools=` | What a new chat with this AI can choose, and what it starts with |

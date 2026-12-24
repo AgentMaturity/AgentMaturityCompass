@@ -60,6 +60,12 @@ export function shown(s) {
   return { hits: rows.filter(({ group }) => group === s.at.part), never: [], parts: parts.filter(({ group }) => group === s.at.part) };
 }
 
+/** The last change of the account, also after the note about it is gone. */
+function undoLast(s) {
+  const titles = Object.keys(s.view.before).map((id) => s.view.settings.find((one) => one.id === id)?.title);
+  return html`<div class="s-last"><p>Your last change: ${titles.length > 3 ? `${titles.length} settings` : titles.join(", ")}.</p>${btn("Undo it", { act: "set-undo-last" })}</div>`;
+}
+
 /** What a person looked for, or what they changed: under the name of each group, the best hit first. */
 function found(s, { typed, mine, hits, never }) {
   const names = new Map(s.view.groups.map(({ id, title }) => [id, title]));
@@ -70,7 +76,7 @@ function found(s, { typed, mine, hits, never }) {
   const count = hits.length + never.length;
   return html`<p class="sr" role="status">${mine ? `${count} changed` : `${count} found`}</p>
     ${count === 0 && html`<p class="s-none">${typed ? `No setting has the words “${typed}”. Try one word, such as “text”, “thinking” or “sound”.` : "You changed nothing yet. AMC works with what it came with."}</p>`}
-    ${groups}${never.length > 0 && html`<h2>What AMC does not have</h2>${lines(never)}`}${mine && backButton(count)}`;
+    ${groups}${never.length > 0 && html`<h2>What AMC does not have</h2>${lines(never)}`}${mine && html`${s.view.before && undoLast(s)}${backButton(count)}`}`;
 }
 
 /** Why the values of the workspace cannot be changed, once for the whole group. */

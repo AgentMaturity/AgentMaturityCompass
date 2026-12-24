@@ -516,8 +516,10 @@ export async function keepChoices(values) {
   const before = chosenHere(), { settings, nativeCsrfToken } = state.me ?? {};
   useChoices(values);
   if (settings === undefined) return null;
+  const save = (some) => apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: some } });
   try {
-    const view = await apiNativeRequest("/api/v1/settings", { method: "PATCH", nativeCsrfToken, body: { values: { ...(settings === null && before), ...values } } });
+    if (settings === null && Object.keys(before).length > 0) await save(before); // on its own, so that taking the change back leaves these
+    const view = await save(values);
     state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && one.from !== "default").map(one => [one.id, one.value])) };
     adoptChoices(state.me.settings); // no copy of what only the account keeps, such as the person's own questions
     return view;

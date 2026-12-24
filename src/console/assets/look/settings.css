@@ -27,6 +27,7 @@
 @media (max-width: 1120px) { .s-part .y-bartop > span:not(.word) { visibility: hidden; } }
 
 .s-none, .s-hidden { margin-top: 26px; color: var(--ink-2); }
+.s-last { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 26px; }
 .s-part .y-lines { margin-top: 22px; }
 .s-part .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
 .s-part [data-result] { margin-top: 18px; }

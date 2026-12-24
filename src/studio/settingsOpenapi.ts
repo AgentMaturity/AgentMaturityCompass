@@ -23,7 +23,8 @@ const chatSetting = object({ ...words,
   note: { ...text, description: "Why a value is missing, or why the usual choice does not count here." }
 }, always);
 const view = full({ groups: list(full({ id: text, title: text, about: text })), settings: list(setting),
-  keeps: { ...flag, description: "Whether AMC keeps changes for this person. Without an account the browser can keep them." }, problem: { type: ["string", "null"] } });
+  keeps: { ...flag, description: "Whether AMC keeps changes for this person. Without an account the browser can keep them." }, problem: { type: ["string", "null"] },
+  before: { type: ["object", "null"], additionalProperties: value, description: "What the last change replaced. Send it as values to take that change back. Null: there is nothing to take back." } });
 const write = { sessionOnly: true, nativeIntent: true, data: view, responses: {
   "400": { description: "A value does not fit its setting. The error says what it can be. Nothing changed." },
   "403": { description: "Nobody with an account is signed in, or the organisation set this value." },
