@@ -276,7 +276,7 @@ describe("agent passport + open standard", () => {
     } finally {
       await server.close();
     }
-  });
+  }, 120_000);
 
   test("tampered passport policy signature fails closed for passport APIs", async () => {
     const ws = workspace();

@@ -4,7 +4,7 @@
  * after that repair is still found, and an archived ledger that is put back is named.
  */
 import { cpSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runVerifyRepair } from "../src/cli-verify-repair.js";
 import { passportInitCli } from "../src/passport/passportCli.js";
@@ -31,11 +31,14 @@ afterEach(() => {
 /** `amc verify --repair --apply --yes` in the workspace; what it printed, and the id of the archive it made. */
 async function repair(root: string): Promise<{ said: string; id: string }> {
   vi.spyOn(process, "cwd").mockReturnValue(root);
+  const archives = () => readdirSync(join(root, ".amc"), { recursive: true, encoding: "utf8" }).filter((path) => /^quarantine\/[^/]+$/.test(path));
+  const before = archives();
   const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
   expect(await runVerifyRepair({ apply: true, yes: true })).toBe(0);
   const said = log.mock.calls.map((call) => String(call[0])).join("\n");
   log.mockRestore();
-  return { said, id: readdirSync(join(root, ".amc", "quarantine")).at(-1)! };
+  // Two repairs in one second differ only in the random part of the name, so the order of the names says nothing.
+  return { said, id: basename(archives().find((path) => !before.includes(path))!) };
 }
 
 /** The ledger file is gone. An open handle would go on writing into the removed file, so close it first. */

@@ -1102,6 +1102,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") test("a new owner edits a Healt
     await check(page.locator("#trialStation option")).toHaveCount(8);
     await chooseHealth();
     await page.locator("#trialPack").selectOption("digital-health-record");
+    await useExample.focus(); // A wider font needs more lines. The page then scrolls the button clear of the fixed tabs.
     await reachable();
     await check(page.locator("#trialSources > summary")).toBeVisible();
     await see("health-revisit");

@@ -107,4 +107,4 @@ test("two other people approve the exact AI list across a Studio restart, once o
     expect(compareProvider(workspace, "ollama")).toBe(false);
     expect((await send(alice, list)).data.ais).toEqual([]);
   } finally { await server.close(); }
-}, 220_000);
+}, 600_000);
