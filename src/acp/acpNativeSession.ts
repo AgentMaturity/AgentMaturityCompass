@@ -86,13 +86,13 @@ export async function prepareAcpNativeSession(options: {
       const toolset = context?.toolset;
       if (!context || !toolset || !options.approval || options.session.tools !== "workspace") throw new Error("Native MCP requires explicit workspace tools and signed approvals.");
       const disabled = disabledNativeMcpSampling(context.session);
-      const started = await mountChosenServers({ servers: reviewed, needs, signal: serverLifetime.signal, start: async ({ config, review }, signal) => {
+      const started = await mountChosenServers({ servers: reviewed, needs, signal: serverLifetime.signal, start: async ({ config, review }, signal, direct) => {
         const server = await resolveNativeMcpServer(config.config, { workspace: options.session.workspace,
           ...(options.credentialsHome === undefined ? {} : { credentialsHome: options.credentialsHome }),
           ...(options.credentialsFile === undefined ? {} : { credentialsFile: options.credentialsFile }) });
         if (options.signal.aborted) throw new Error("Native MCP preparation was cancelled.");
         return mountNativeMcpServerForSession({ server, workspace: options.session.workspace, agentId: options.session.agentId,
-          toolset, ...review, signal }, { enabled: false, noteDisabled: () => disabled(server.id),
+          toolset, ...review, direct, signal }, { enabled: false, noteDisabled: () => disabled(server.id),
             async handle() { throw new NativeMcpSamplingRefused("Sampling is disabled for ACP sessions.", -32601); } });
       } });
       mounts.push(...started.mounted.map(({ mount }) => mount));

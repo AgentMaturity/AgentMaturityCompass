@@ -777,7 +777,7 @@
 .l-add legend { padding:0; font-weight:600; }
 .l-page .l-add :is(.field-in,.l-key) { display:grid; gap:6px; width:100%; max-width:none; }
 .l-add .field-in label,.l-tool label:not(.l-tick) { font-weight:600; }
-.l-page .l-add :is(input:not([type=checkbox]),textarea) { width:100%; min-height:50px; padding:10px 14px; border:1px solid var(--edge); border-radius:var(--r-ctl); background:var(--sunk); }
+.l-page .l-add :is(input:not([type=checkbox]),select,textarea) { width:100%; min-height:50px; padding:10px 14px; border:1px solid var(--edge); border-radius:var(--r-ctl); background:var(--sunk); }
 .l-page .l-add .l-key { grid-template-columns:minmax(0,1fr) max-content; gap:14px; align-items:end; }
 .l-add small { color:var(--ink-2); }
 .l-page .l-tick { display:grid; grid-template-columns:24px minmax(0,1fr); gap:12px; align-items:center; min-height:44px; cursor:pointer; }
