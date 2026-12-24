@@ -27,6 +27,7 @@ import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, sug
 import { decide, readRequests } from "./chat/requests.js";
 import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
+import { onTick, tidyActs } from "./chat/tidy.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
@@ -209,7 +210,7 @@ function mount(main, api) {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).catch(() => undefined);
   }, { signal });
-  document.addEventListener("input", ({ target }) => seek(target, api), { signal });
+  document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); }, { signal });
   document.addEventListener("keydown", (event) => {
     enterLooks(event, api);
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
@@ -265,6 +266,7 @@ const acts = {
   ...helpActs,
   ...twoActs,
   ...wholeActs,
+  ...tidyActs,
   ...wayActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {
