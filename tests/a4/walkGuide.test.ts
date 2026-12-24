@@ -30,7 +30,7 @@ const project = (over: Ctx = {}) => ({ projectId: "a4p_1", agentId: "helper", st
 const ctx = (over: Ctx = {}, readiness: Ctx = {}) => ({ project: project(), stage: "aspire", gates: [], members: { candidates: [] },
   me: { userId: "u1", username: "owner", roles: ["OWNER"] }, questions: [], allowed: {},
   readiness: { status: "WAITING", items: [], gates: {}, allowed: {}, ...readiness }, ...over });
-type Move = { now: string; why?: string; people?: boolean; act?: { label: string; press?: string; focus?: string; href?: string; copy?: boolean } };
+type Move = { now: string; why?: string; people?: boolean; audit?: boolean; act?: { label: string; press?: string; focus?: string; href?: string; copy?: boolean } };
 const move = (c: Ctx) => start.nextMove(c as never) as Move;
 
 describe("a person alone on a practice project approves their own step", () => {
