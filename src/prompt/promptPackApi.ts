@@ -8,6 +8,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { redactSnippet } from "../utils/piiScan.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { PROMPT_PACK_CREATED, witnessInLedger } from "../transparency/configWitness.js";
 import { verifyWorkspacePromptPack } from "./promptPackVerifier.js";
@@ -114,13 +115,6 @@ function toTruthguardOutput(text: string): unknown {
     unknowns: trimmed.length > 0 ? [] : [{ text: "No assistant content returned." }],
     nextActions: []
   };
-}
-
-function redactSnippet(value: string): string {
-  if (value.length <= 8) {
-    return "<REDACTED>";
-  }
-  return `${value.slice(0, 3)}***${value.slice(-3)}`;
 }
 
 function applyStrongClaimRules(params: {

@@ -1,13 +1,8 @@
 import type { LessonTransferRequest } from "../learning/lessonProvenance.js";
 import { assertOwnerMode } from "../mode/mode.js";
 
-/** Reuse the fixed registered tuning owner gate; the prompt command label supplies error context only. */
 export function assertPromptCliOwnerMode(workspace: string, label: "prompt pack build" | "prompt scheduler run-now"): void {
-  try { assertOwnerMode(workspace, "tune"); }
-  catch (cause) {
-    if (!(cause instanceof Error) || cause.message !== "Command 'tune' is blocked in agent mode. Switch to owner mode with: amc mode owner") throw cause;
-    throw new Error(`Command '${label}' is blocked in agent mode. Switch to owner mode with: amc mode owner`, { cause });
-  }
+  assertOwnerMode(workspace, label);
 }
 
 import type { OrgPairsOptions } from "../org/preparedOrgPairs.js";

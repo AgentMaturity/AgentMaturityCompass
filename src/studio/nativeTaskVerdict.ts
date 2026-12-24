@@ -6,6 +6,7 @@
  */
 import { verifyAgentRun } from "../agent/runReport.js";
 import { monitorPinStep } from "../ledger/ledgerIssuanceVerdict.js";
+import { onlyClosedDetails } from "../ledger/sessionVerification.js";
 import { HEAD_ANCHOR_IDENTITY_CHANGED_NOTE, HEAD_ANCHOR_REANCHOR_NOTE } from "../session/ledgerHeadAnchor.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { NativeTaskView } from "./nativeTaskTypes.js";
@@ -58,6 +59,8 @@ export function nativeEvidenceVerdict(report: unknown, expectedPinSupplied = fal
   if (typeof r.ok !== "boolean" || typeof r.prefixVerified !== "boolean" || typeof r.integrityOk !== "boolean"
     || (r.scope !== "complete-ledger" && r.scope !== "verified-prefix")
     || !Array.isArray(list) || !list.every((id): id is string => typeof id === "string")) return failed(UNEXPECTED);
+  // Details that stayed closed say nothing about the evidence, so the check is unfinished and refuses nothing.
+  if (onlyClosedDetails(r.sessionChainErrors)) return failed(INCOMPLETE);
   // P0-57: decided from the verifier's own read. An unfinalized target is never verified; when it is the only failure it
   // is named as such, and any other failure beside it stays an integrity refusal.
   if (r.targetFinalized === false) return failed(r.intactUnlessUnfinalized === true ? NOT_FINALIZED : REFUSED);
