@@ -24,6 +24,8 @@ Pause what AMC knows about you, end the pause and switch an AI company off or on
 
 Write your own way of answering, give it a name, and choose it in a chat like the ready ones.
 
+Tell one new chat what holds for all of it, in Pro above the first message: "For this whole chat".
+
 freeze-exception: SH-UI - `amc me way` writes your own way of answering or takes it away.
 freeze-exception: SH-UI - `amc me pause` pauses everything AMC keeps about you.
 freeze-exception: SH-UI - `amc me on` ends the pause.

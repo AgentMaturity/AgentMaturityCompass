@@ -70,6 +70,12 @@ Then type `/style own` in a chat, or `amc settings set chat.style own`. AMC refu
 
 These words are yours, so they go the way of your lines and not the way of a ready style: only to an AI that may get your lines, never during a pause, and not into a chat in which "Use what AMC knows about me" is off. In all these cases, and after you delete the words, the answer comes in the normal way. The settings say so when they know the reason. The signed record of the chat says "own" and never the name. The words stand in the record of each chat that got them.
 
+## For one chat only
+
+What holds for one chat, for example "You are my editor. Answer with the changed text only.", belongs to that chat and not to you. In Pro, open "For this whole chat" above the first message and write it there. AMC puts these words at the end of your first message, under the line "For this whole chat:". They stay in the chat, where everybody who can read it sees them, and AMC records them like your question. They are not part of the name of the chat, and the field is empty again for the next new chat.
+
+The terminal has `amc agent-loop chat --persona "You are my editor."` for this.
+
 ## Which AI gets it
 
 The AI of a chat that you start yourself gets the lines that are on, with every message you send. That is a chat in the browser, signed in with your account, or `amc agent-loop chat` in the terminal. AMC tells the AI that these are wishes and not permissions. A line never allows an action: tools, approvals and limits work as they do without it. Whether an AI follows a line is up to the AI.

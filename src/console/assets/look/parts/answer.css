@@ -289,3 +289,33 @@
     box-shadow: none;
   }
 }
+
+/* what holds for a whole new chat, over its first message */
+.c-whole {
+  width: 100%;
+  margin-bottom: -10px;
+  font-size: 15px;
+}
+.c-start .c-whole p {
+  max-width: none;
+  margin: 6px 0 0;
+  text-align: left;
+}
+.c-whole summary {
+  display: list-item;
+  width: fit-content;
+  min-height: 44px;
+  padding-block: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.c-whole textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
