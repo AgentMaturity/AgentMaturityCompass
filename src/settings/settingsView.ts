@@ -1,4 +1,5 @@
 /** What the settings page, `amc settings` and the API show: every setting with its words, its value and where the value comes from. */
+import { isPersonOnlyProvider } from "../llm/studioProviders.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import type { PersonalFileOptions } from "../you/personalFile.js";
 import { chatChoices, type ChatAi, type ChatChoice } from "./chatSettings.js";
@@ -36,7 +37,9 @@ export function settingsView(person: string | null, options: PersonalFileOptions
 
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
 export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[] } {
-  return { settings: chatChoices(ai, settingsOf(person)).map(choice => {
+  // Where no chat ever has a folder, a switch for helpers would only stand in the way.
+  const never = person === null || ai.tools === "web" || isPersonOnlyProvider(ai.provider);
+  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !never || settingAt(id).group !== "helpers").map(choice => {
     const setting = settingAt(choice.id);
     return { ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] };
   }) };
