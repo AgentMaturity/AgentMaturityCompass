@@ -213,6 +213,7 @@ function listsActivityOnly(argv: readonly string[]): boolean {
   let json = false;
   for (let i = argv.indexOf("list") + 1; i < argv.length; i += 1) {
     if (argv[i] === "--json") json = true;
+    else if (/^--(?:agent|limit|sort)=./.test(argv[i]!)) continue;
     else if (["--agent", "--limit", "--sort"].includes(argv[i]!) && argv[i + 1] !== undefined && !argv[i + 1]!.startsWith("-")) i += 1;
     else return false;
   }
