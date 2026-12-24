@@ -65,13 +65,13 @@ export function aiFor(can, newest) {
 export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => taskId !== task.taskId && taskId !== old)]
   .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
 
-export const failOf = ({ can }, kind, ai, more) => ({
-  kind, ai, owner: can.owner, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
+export const failOf = ({ can, chat }, kind, ai, more) => ({
+  kind, ai, stop: chat?.task.stop, owner: can.owner, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
 });
 
 /** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the
  *  person did not press Stop here. */
-const cutOff = ({ halted }, task) => task.turnEndReason === "cancelled" && following?.id === task.taskId && following.broke
+const cutOff = ({ halted }, task) => task.turnEndReason === "cancelled" && !task.stop && following?.id === task.taskId && following.broke
   && halted !== task.lastClientRequestId;
 
 /** How the last answer of a chat ended badly, as the card needs it, or null. */

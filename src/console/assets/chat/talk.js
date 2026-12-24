@@ -12,6 +12,7 @@ import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "
 import { beginning } from "./earlier.js";
 import { shortened } from "./memory.js";
 import { takesPlace } from "./shorten.js";
+import { stopLine } from "./stopAt.js";
 import { failCard } from "./fails.js";
 import { clock, costOf, over } from "./turns.js";
 
@@ -126,11 +127,11 @@ function writingNow(turn, view) {
 
 function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
-  const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
+  const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, turn.say, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
     madeUpNote(ai)}</p>${steps(turn.steps, true)}${turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
-    ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
+    ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, turn.say, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
@@ -167,7 +168,7 @@ function change(turns, index) {
 
 function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
-  const said = turn.say || turn.steps.length > 0 || (last && now.task && cut(now.task, turn.say));
+  const said = turn.say || turn.steps.length > 0 || (last && now.task && (now.task.stop || cut(now.task, turn.say)));
   return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn)}${shortened(now.task, turn)}${
     waits ? writingNow(turn, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${

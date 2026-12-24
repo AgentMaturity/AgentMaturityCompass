@@ -30,6 +30,8 @@ export const taskDescriptorSchema = z.object({
   toolNames: recordedToolNamesSchema.optional(),
   // The settings the chat started with (src/settings/chatSettings.ts); omitted likewise.
   settings: chosenForChat.optional(),
+  // What one "Go on for … more" adds to a limit of the chat (src/studio/nativeTaskStop.ts); omitted likewise.
+  stopSteps: z.strictObject({ "chat.stop-usd": z.number().positive().optional(), "chat.stop-tokens": z.number().positive().optional() }).optional(),
   approvalMode: z.literal("default").optional(),
   trial: trialBinding.optional(),
   dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),

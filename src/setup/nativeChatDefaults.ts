@@ -40,13 +40,15 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
 }
 
-/** When AMC shortens a long chat, as the person usually wants it. A flag about it leaves all of it to the person, and a chat that goes on keeps what it began with. */
-export function usualShortening(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "contextWindow" | "compactThreshold" | "autoSummary" | "autoCompact">, ai: ChatAi):
-  Pick<NativeChatOptions, "contextWindow" | "compactThreshold" | "autoCompact"> {
+/** When AMC shortens and when it stops a long chat, as the person usually wants it. A flag about one of the two leaves that one to the person, and a chat that goes on keeps what it began with. */
+export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "contextWindow" | "compactThreshold" | "autoSummary" | "autoCompact" | "stop">, ai: ChatAi):
+  Pick<NativeChatOptions, "contextWindow" | "compactThreshold" | "autoCompact" | "stop"> {
   const { contextWindow, compactThreshold, autoCompact } = typed;
-  if (typed.session !== undefined || typed.forkFrom !== undefined || contextWindow !== undefined || compactThreshold !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow, compactThreshold, autoCompact };
+  if (typed.session !== undefined || typed.forkFrom !== undefined) return { contextWindow, compactThreshold, autoCompact, stop: typed.stop };
   const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, settingsOf(terminalPerson(workspace), { workspace }))));
-  return { contextWindow: usual.contextWindow?.toString(), compactThreshold: usual.compactThreshold?.toString(), autoCompact: usual.autoCompact };
+  const stop = typed.stop ?? usual.stop;
+  if (contextWindow !== undefined || compactThreshold !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow, compactThreshold, autoCompact, stop };
+  return { stop, contextWindow: usual.contextWindow?.toString(), compactThreshold: usual.compactThreshold?.toString(), autoCompact: usual.autoCompact };
 }
 
 /** The steps for one answer: what the person typed, else the number a chat that goes on began with, or what the person usually wants. The stand-in AI needs two. */

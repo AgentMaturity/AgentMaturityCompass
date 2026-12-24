@@ -183,10 +183,13 @@ export class RunLimitTracker {
     return this.breached;
   }
 
-  /** Whether session turn `turn` may open. A session already past its cost limit (or with a request of unknown cost) opens none. */
+  /** Whether session turn `turn` may open. A session already past its token or cost limit (or with a request of unknown cost) opens none. */
   turnAllowed(turn: number): RunLimitBreach | null {
     if (this.recordCost() !== null) return this.breached;
-    if (this.limits.maxTurns !== undefined && turn > this.limits.maxTurns) {
+    if (this.limits.maxTotalTokens !== undefined && this.tokens > this.limits.maxTotalTokens) {
+      this.breached = { kind: "limit", condition: "max-tokens", bound: this.limits.maxTotalTokens };
+    }
+    else if (this.limits.maxTurns !== undefined && turn > this.limits.maxTurns) {
       this.breached = { kind: "limit", condition: "max-turns", bound: this.limits.maxTurns };
     }
     return this.breached;

@@ -9,6 +9,19 @@ export const LIMIT_SETTINGS = {
     find: "steps limit maximum turns long answer task", chat: true, takesEffect: "chat",
     control: { kind: "number", min: 1, max: MOST_STEPS, default: USUAL_STEPS }
   },
+  "chat.stop-usd": {
+    group: "chat", title: "Stop a chat at a price",
+    help: "AMC adds up what a chat costs, by the prices that it knows, and stops after the step that reaches this number. You can press Go on.",
+    careful: "It is an estimate and not a bill. The last step can cost more than what was left.",
+    find: "budget dollars money cost limit price spend", chat: true, takesEffect: "chat",
+    control: { kind: "number", min: 0.1, max: 1_000, step: 0.01, unit: "dollars", default: null }
+  },
+  "chat.stop-tokens": {
+    group: "chat", title: "Stop a chat at a number of tokens",
+    help: "AMC counts what goes to the AI and what comes back, over the whole chat, and stops after the step that reaches this number.",
+    find: "budget tokens limit goal", pro: true, chat: true, takesEffect: "chat",
+    control: { kind: "number", min: 10_000, max: 1_000_000_000, unit: "tokens", default: null }
+  },
   "chat.shorten": {
     group: "chat", title: "When AMC shortens a long chat",
     help: "An AI can hold only so much. Before its memory is full, AMC asks it for a short form of the older part. Your own words and the record stay whole.",

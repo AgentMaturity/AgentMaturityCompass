@@ -36,7 +36,7 @@ const typedWords = (value) => Array.isArray(value) ? value.join("\n")
 
 /** The words for what a setting has now, for the voice of the page. */
 export const valueWords = ({ control, value }) => control.kind === "choice" ? control.values[value] : typeof value === "boolean" ? value ? "On" : "Off"
-  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? "Automatic" : "";
+  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? "No limit" : "";
 
 function field(one, name, does) {
   const { control, id, value } = one, off = (one.locked || ["organisation", "ai"].includes(one.from)) && html` disabled`;
@@ -49,7 +49,7 @@ function field(one, name, does) {
     return html`<select ${what}>${choices.map(([key, words]) => html`<option value="${key}"${key === value && html` selected`}>${words}</option>`)}</select>`;
   }
   if (control.kind === "number") return html`<span class="s-number"><input type="number" inputmode="decimal" ${what} min="${control.min}" max="${control.max}" step="${control.step ?? 1}"
-    value="${value ?? ""}" placeholder="${control.default === null ? "Automatic" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
+    value="${value ?? ""}" placeholder="${control.default === null ? "No limit" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
   const long = control.kind !== "text" || control.lines;
   return html`<form class="s-words" data-act="${does}-words" data-val="${id}">${long
     ? html`<textarea ${what} rows="${control.kind === "text" ? 4 : 3}" spellcheck="${String(control.kind === "text")}">${typedWords(value)}</textarea>`

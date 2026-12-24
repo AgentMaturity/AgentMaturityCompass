@@ -23,6 +23,9 @@ import { AdapterRegistry, type LlmRouteConfig } from "../llm/adapter/adapterRegi
 import { LlmRuntime } from "../llm/adapter/llmRuntime.js";
 import { DEFAULT_MAX_DELAY_MS } from "../llm/retryPolicy.js";
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
+import { parseRunLimits, priorTokensOf } from "../agent/runLimits.js";
+import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { sessionTokenCounts } from "../session/sessionTokenCounts.js";
 import type { AgentSessionInit } from "../agent/agentSession.js";
 import { recordedSteps, USUAL_STEPS } from "../agent/answerSteps.js";
 import { resolveCompactionConfig } from "../agent/compaction/promptPressure.js";
@@ -186,6 +189,8 @@ export interface AcpStdioInit {
   readonly retryMaxDelay?: string;
   readonly retryMaxProviderDelay?: string;
   readonly maxSteps?: number;
+  /** `--stop`: limits of the run, in no digest (src/agent/runLimits.ts). A chat that goes on counts what it used before. */
+  readonly stop?: readonly string[];
   /** Operator-declared automatic compaction, fixed at startup like the step bound. */
   readonly compaction?: Partial<CompactionConfig>;
   /** Operator composition only: must implement authenticated inherited model context. */
@@ -297,6 +302,9 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const maxTokens = init.maxTokens ?? 512;
   const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : USUAL_STEPS);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000 || !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1024) throw new Error("ACP token/step limits are outside the supported positive integer bounds.");
+  const stop = parseRunLimits(init.stop);
+  if (!stop.ok) throw new Error(stop.reason);
+  if (stop.conditions.length > 0 && (init.trialReview !== undefined || init.detachedTask !== undefined)) throw new Error("--stop needs an interactive chat.");
   if (init.inputBytes !== undefined && (!Number.isSafeInteger(init.inputBytes) || init.inputBytes < MAX_WIRE_LINE_BYTES || init.inputBytes > MAX_CHAT_LINE_BYTES))
     throw new Error(`--input-bytes must be a whole number from ${MAX_WIRE_LINE_BYTES} to ${MAX_CHAT_LINE_BYTES}.`);
   if (init.trialReview !== undefined && (!/^[0-9a-f]{64}$/.test(init.trialReview) || !init.steeringTaskId ||
@@ -452,7 +460,10 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(init.reviewerSessionTokenFile === undefined ? {} : { reviewer: { tokenFile: init.reviewerSessionTokenFile, ...(init.reviewerReason === undefined ? {} : { reason: init.reviewerReason }) } }),
     log: message => stderr.write(`amc acp: ${message}\n`) });
   const claimant = { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Date.now() };
-  const nativeSession = (session: AgentSessionInit & { sessionId: string }, signal: AbortSignal, resumed: boolean, approvalRaised?: AcpApprovalRaisedHook) => prepareAcpNativeSession({
+  const nativeSession = (session: AgentSessionInit & { sessionId: string }, signal: AbortSignal, resumed: boolean, approvalRaised?: AcpApprovalRaisedHook) => {
+    if (stop.conditions.length > 0) session = { ...session, runLimits: { limits: stop.limits, ...(resumed && stop.limits.maxTotalTokens !== undefined
+      ? priorTokensOf(sessionTokenCounts(loadSessionEventHistory({ workspace: session.workspace, sessionId: session.sessionId, agentId: session.agentId }).events)) : {}) } };
+    return prepareAcpNativeSession({
     // The original signed identity pins this recovery rule. A replacement writer can only summarize prior work.
     session: resumed && init.detachedTask ? recoveryOnly(session) : session, signal, ...(resumed ? { claimant } : {}),
     ...(approval && !(resumed && init.detachedTask) ? { approval } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
@@ -463,6 +474,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       if (approvalRaised) approvalRaised(session.sessionId, event);
       else stderr.write(`amc acp: signed approval pending: ${event.approvalRequestId}\n`);
     } });
+  };
   /**
    * Both fork operations acquire the lease before opening a child. Standard fork
    * inherits supported verified context; the explicit legacy operation records

@@ -29,6 +29,7 @@ const agentIdSchema = z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/, 
 const controlSchema = z.object({ expectedRevision: messageNumber }).strict();
 const releaseSchema = controlSchema.extend({ intent: z.literal("end-permission").optional() });
 const shortenSchema = controlSchema.extend({ message: z.number().int().min(1).max(1_000_000) });
+const goPastSchema = controlSchema.extend({ how: z.enum(["more", "none"]) });
 const steerSchema = controlSchema.extend({ text: z.string() });
 const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional() }).strict();
 
@@ -130,7 +131,7 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }
-    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|memory|shorten|live|draft|next))?$/);
+    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|memory|shorten|go-past|live|draft|next))?$/);
     if (!match) { apiError(res, 404, "AMC could not find this chat. Open the chat list again."); return true; }
     const taskId = match[1]!;
     const action = match[2];
@@ -259,6 +260,13 @@ export async function handleNativeTasksRoute(
       const input = await bodyJsonSchema(req, z.unknown()); // the service says in words what a name may be
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       apiSuccess(res, native.service.title(actor, taskId, input));
+      return true;
+    }
+    if (action === "go-past") {
+      const input = await bodyJsonSchema(req, goPastSchema);
+      if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. AMC changed no limit. Ask the owner to check its signatures.");
+      apiSuccess(res, await native.service.goPast(actor, taskId, input));
       return true;
     }
     if (action === "shorten") {

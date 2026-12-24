@@ -32,6 +32,7 @@ import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { answerStopWords, chatTimes, LONGEST_TIMES } from "./chatTimes.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
+import { assertNoStop, goPast, stopOf } from "./nativeTaskStop.js";
 import { chosenSteps, recordedSize, settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
@@ -164,7 +165,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         "The tools have changed. Check them and start a new chat.");
     }
   }
-  function persist(entry: Entry, patch: Partial<Pick<NativeTaskDescriptor, "sessionId" | "pendingTurn" | "closed" | "leaseId" | "retiringLeaseIds" | "lastFailure" | "continuedBy">>): void {
+  function persist(entry: Entry, patch: Partial<Pick<NativeTaskDescriptor, "sessionId" | "pendingTurn" | "closed" | "leaseId" | "retiringLeaseIds" | "lastFailure" | "continuedBy" | "settings" | "stopSteps">>): void {
     descriptors.lock(() => {
       const current = descriptors.read(entry.descriptor.taskId);
       if (!current || current.revision !== entry.descriptor.revision || current.sessionId !== entry.descriptor.sessionId
@@ -231,7 +232,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
-      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(unread ? { error: entry.error } : { ...verificationNotice(entry, p?.storeHeadEventHash),
+      createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(p?.stopCause ? { stop: stopOf(d, p.stopCause) } : {}), ...(unread ? { error: entry.error } : { ...verificationNotice(entry, p?.storeHeadEventHash),
         completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage, ...(p ? { memory: { ...p.memory, size: p.memory.size ?? recordedSize(d) } } : {}) }),
       validationSelection: d.validation ?? null, validation,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
@@ -634,6 +635,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertToolPin(entry.descriptor);
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
+        refresh(entry); assertNoStop(entry.descriptor, entry.projection?.stopCause);
         const signal = await wake(actor, entry);
         checkStart(entry, signal);
       }
@@ -684,6 +686,16 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         return view(entry);
       }
       await stop(entry); return view(entry); },
+    async goPast(actor, taskId, { expectedRevision, how }) {
+      const entry = control(actor, taskId, expectedRevision);
+      assertPersonal(actor, entry.descriptor); assertContinuable(entry.descriptor);
+      if (entry.turn || entry.work || entry.preparation || entry.finishing || entry.state === "verifying") throw new NativeTaskServiceError("TURN_BUSY", 409, "The AI is still writing. Wait, or stop it first.");
+      if (!await settledRefresh(entry) || !entry.projection) throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "AMC could not check the record of this chat, so it did not change the limit. Try again in a moment.");
+      const next = goPast(entry.descriptor, entry.projection.stopCause, how);
+      if (entry.client) await stop(entry); // the program of the chat holds the number that it began with
+      persist(entry, next); entry.error = restingError(entry.descriptor, workspace);
+      return view(entry);
+    },
     async shorten(actor, taskId, { expectedRevision, message }) {
       const entry = control(actor, taskId, expectedRevision), stillWriting = () => { throw new NativeTaskServiceError("TURN_BUSY", 409, "The AI is still writing. Wait, or stop it first."); };
       assertPersonal(actor, entry.descriptor); assertContinuable(entry.descriptor);

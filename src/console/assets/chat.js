@@ -23,6 +23,7 @@ import { allChats, canMove, checkVisit, discover, options, rawId, read, skills }
 import { agent, agentLabel, sample } from "./chat/taskAddress.js";
 import { memoryActs } from "./chat/memory.js";
 import { shortenActs } from "./chat/shorten.js";
+import { stopActs } from "./chat/stopAt.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
@@ -261,6 +262,7 @@ const acts = {
   ...earlierActs,
   ...memoryActs,
   ...shortenActs,
+  ...stopActs,
   ...helpActs,
   ...twoActs,
   ...wayActs,

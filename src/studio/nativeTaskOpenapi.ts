@@ -127,6 +127,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/turn`]: { post: operation("Send the next message of a chat, with the revision you have read and a new request ID. A chat that is not running starts again first.", "NativeTaskResponse", true, "NativeTaskTurn", "202", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/title`]: { post: operation("Give a chat a name, or its first words back", "NativeTaskResponse", true, "NativeTaskTitle", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/shorten`]: { post: operation("Put a short form in the place of the older part of the AI's memory. message is the number of the last message, whose finished answer is the short form. The person's own words stay, and the record keeps everything.", "NativeTaskResponse", true, "NativeTaskShorten", "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/go-past`]: { post: operation("Let a chat go on that stopped at a price or a number of tokens (stop.holds). more adds stop.more to the limit, none takes it away. Send the next message after it.", "NativeTaskResponse", true, "NativeTaskGoPast", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/steer`]: { post: operation("Steer an owned running turn at its next safe point and return the disposition", "NativeTaskSteerResponse", true, "NativeTaskSteer", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/fork`]: { post: operation("Start a new chat that comes from this one, empty or with the words so far. Its signed record names this one (P2-13). Copying words to another AI company or replacing the chat requires a direct local session.", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
   };
@@ -177,6 +178,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       ] } } }),
       description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most twenty images and PDFs, 7 MB together, each image 5 MB, and eight audio parts. A PDF goes as a part of type image with the MIME application/pdf, to Claude, Gemini and OpenAI Responses only. Text of all parts together 256 KB, serialized parts 12580864 bytes and complete ACP frame 12582912 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
     NativeTaskControl: object({ expectedRevision: revision }),
+    NativeTaskGoPast: object({ expectedRevision: revision, how: { type: "string", enum: ["more", "none"] } }),
     NativeTaskShorten: object({ expectedRevision: revision, message: { type: "integer", minimum: 1, maximum: 1_000_000, description: "The number of the last message of the chat, the one that asked for the short form." } }),
     NativeTaskRelease: object({ expectedRevision: revision,
       intent: { type: "string", const: "end-permission", description: "Refuse if the task gained a session or no permission awaits retirement." } }, ["expectedRevision"]),
@@ -234,6 +236,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         shortened: { type: "array", maxItems: 200, items: object({ at: integer, summaryEventId: string, message: { type: ["integer", "null"] } }) },
         placed: { type: ["integer", "null"], description: "The message whose short form a person put in the place of the older part, the last one." } }),
         description: "Tokens of the last request as the company counted them, tokens that the AI can hold, and where a short form took the place of an older part. Null where nobody said a number." },
+      stop: { ...object({ condition: { type: "string", enum: ["max-turns", "max-tokens", "deadline", "max-cost-usd", "repeated-call", "malformed-responses", "denials"] }, at: { type: "number" }, holds: { type: "boolean" }, more: { type: "number" }, unmeasured: { type: "boolean", const: true }, fixed: { type: "boolean", const: true } }, undefined, ["more", "unmeasured", "fixed"]),
+        description: "The limit that the last answer reached. While holds is true, the chat takes no message before go-past." },
       maxSteps: integer, maxTokens: integer, settings: { ...chatSettings, description: "The settings the chat started with. One that has its default is not here." },
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
       pendingLeaseRetirement: { type: "boolean", const: true, description: "Release can end a provisional permission after an interrupted start without sending the prompt." },

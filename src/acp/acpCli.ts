@@ -61,6 +61,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--retry-max-delay <ms>", "Local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")
     .option("--retry-max-provider-delay <ms>", "Ceiling on a provider-requested wait; defaults to --retry-max-delay (10000) because a client's prompt deadline is invisible here; never below it")
     .option("--max-steps <n>", "Positive model-step bound per turn (default 64, stub 2)")
+    .option("--stop <condition>", "Limit over the whole session, repeatable: max-cost-usd:D, max-tokens:N, max-turns:N, repeated-calls:N, denials:N, malformed-responses:N or timeout-ms:N. AMC stops after the step that passes it, and signs the stop", (condition: string, previous: string[] = []) => [...previous, condition])
     .option("--input-bytes <n>", "Longest line the client may send (262144 to 12582912, default 262144); a picture grows by a third on its way as text")
     .option("--context-window <tokens>", "Override the reviewed model context window for automatic compaction")
     .option("--compact-threshold <fraction>", "Use ratio trigger instead of the catalog token reserve (0.5-0.95)")
@@ -97,6 +98,7 @@ export function registerAcpCommands(program: Command): void {
       mcp?: string[];
       maxTokens: string;
       inputBytes?: string;
+      stop?: string[];
       agentId: string;
       systemPrompt: string;
     }) => {
@@ -151,6 +153,7 @@ export function registerAcpCommands(program: Command): void {
           ...(opts.retryMaxProviderDelay === undefined ? {} : { retryMaxProviderDelay: opts.retryMaxProviderDelay }),
           ...(opts.maxSteps === undefined ? {} : { maxSteps: Number(opts.maxSteps) }),
           ...(opts.inputBytes === undefined ? {} : { inputBytes: Number(opts.inputBytes) }),
+          ...(opts.stop === undefined ? {} : { stop: opts.stop }),
           ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }),
           ...(opts.credentialsFile === undefined ? {} : { credentialsFile: opts.credentialsFile }),
           credentialsMode: opts.credentialsMode as "layered" | "operator-only",

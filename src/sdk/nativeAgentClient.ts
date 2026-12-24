@@ -95,7 +95,7 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly maxRetries?: number;
   readonly retryMaxDelayMs?: number;
   /** Ceiling on a provider-requested wait. Defaults to the local ceiling here (not the CLI's 60 s): this client's prompt deadline is `timeoutMs`, and the child cannot see it. */ readonly retryMaxProviderDelayMs?: number;
-  readonly maxSteps?: number; /** Room for one line to the agent, 262144 (the default) to 12582912. */ readonly inputBytes?: number;
+  readonly maxSteps?: number; /** Room for one line to the agent, 262144 (the default) to 12582912. */ readonly inputBytes?: number; /** Limits over the whole session, as `amc acp --stop` takes them: `max-cost-usd:5`, `max-tokens:100000`. */ readonly stop?: readonly string[];
   /** Defaults to the CLI shipped in this same installed package. Never resolves another AMC from PATH. */
   readonly command?: readonly [string, ...string[]];
   /**
@@ -275,7 +275,7 @@ export class AMCNativeClient {
         throw new AMCNativeInputError("Select one or more distinct tools from a pinned workspace policy.");
       for (const name of names.data) args.push("--workspace-tool", name);
     }
-    args.push(...launch.mcpArgs);
+    args.push(...launch.moreArgs);
     for (const [flag, on] of [["--unsafe-unconfined-shell", options.allowUnconfinedShell], ["--trust-workspace", options.trustWorkspace], ["--no-auto-compact", options.autoCompact === false]] as const) if (on === true) args.push(flag);
     if (options.validate !== undefined) {
       if (!Array.isArray(options.validate) || options.validate.length < 1 || options.validate.length > 8

@@ -6,6 +6,7 @@ import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { companyOf, madeUp, nameOf, onThisComputer } from "./ais.js";
 import { MOVED_ON } from "./send.js";
+import { stopWords, wayPast } from "./stopAt.js";
 import { moment } from "./turns.js";
 
 const KEPT = "Your words are kept.";
@@ -55,6 +56,7 @@ const FAILS = {
     `${KEPT} ${at.pdf ? "The PDF may be the reason. Take out its password, or send a part of it. " : at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
+  stop: ({ stop }) => [stop?.holds ? stopWords(stop) : "This chat reached the limit that you chose for it.", `${KEPT} They go out when you go on.`, stop?.holds && !stop.fixed ? wayPast(stop) : NEW],
   pictureLimit: () => ["This workspace has a limit in dollars, and that limit does not cover pictures or PDFs.",
     `${KEPT} Send them without the file, or ask the owner.`, AGAIN],
   day: () => ["This workspace reached its limit for today.", `${KEPT} An owner can review the limits in House rules.`, HOUSE],
@@ -103,7 +105,7 @@ const FAILS = {
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
-  NATIVE_READ_ONLY: "signatures", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
+  NATIVE_READ_ONLY: "signatures", NATIVE_CHAT_STOP_REACHED: "stop", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
   NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_CHAT_TOO_LONG: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
@@ -150,6 +152,7 @@ export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
+  if (task.stop) return null; // the line under the answer says it (stopAt.js)
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
   if (end === "blocked") return "rule";
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off

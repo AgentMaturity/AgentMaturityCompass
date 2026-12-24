@@ -71,7 +71,7 @@ function readBounded(path: string, size: number): Buffer {
 const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget",
   "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
-export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false };
+export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; /** The `--stop` conditions, with a space between them. */ readonly stop?: string };
 
 function settingsDir(workspace: string, amcHome: string): string {
   let real: string;
@@ -86,7 +86,7 @@ function settingsPath(workspace: string, sessionId: string, amcHome: string): st
 export function saveChatSettings(workspace: string, sessionId: string, settings: ChatSettings, amcHome = resolveAmcHome()): void {
   const path = settingsPath(workspace, sessionId, amcHome);
   if (path === null) return;
-  const kept = Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact"].flatMap(key => {
+  const kept = Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact", "stop"].flatMap(key => {
     const value = (settings as Record<string, unknown>)[key];
     return value === undefined ? [] : [[key, value]];
   }));
@@ -104,7 +104,7 @@ export function loadChatSettings(workspace: string, sessionId: string, amcHome =
     const row = JSON.parse(readFileSync(path, "utf8")) as { schemaVersion?: unknown; sessionId?: unknown; settings?: Record<string, unknown> };
     if (row.schemaVersion !== 2 || row.sessionId !== sessionId || row.settings === null || typeof row.settings !== "object") return null;
     const settings: Record<string, string | false> = {};
-    for (const key of RESTORED_CHAT_OPTIONS) if (typeof row.settings[key] === "string" && row.settings[key] !== "") settings[key] = row.settings[key] as string;
+    for (const key of [...RESTORED_CHAT_OPTIONS, "stop"]) if (typeof row.settings[key] === "string" && row.settings[key] !== "") settings[key] = row.settings[key] as string;
     for (const key of ["autoSummary", "autoCompact"]) if (row.settings[key] === false) settings[key] = false;
     return settings as ChatSettings;
   } catch { return null; }
@@ -121,5 +121,6 @@ export function withChatSettings<T extends object>(options: T, settings: ChatSet
   for (const key of RESTORED_CHAT_OPTIONS) if (key !== "tools" && current[key] === undefined && settings[key] !== undefined) merged[key] = settings[key];
   // Commander leaves these true unless --no-auto-summary / --no-auto-compact was passed, so only a saved false applies.
   for (const key of ["autoSummary", "autoCompact"] as const) if (settings[key] === false) merged[key] = false;
+  if (current.stop === undefined && settings.stop !== undefined) merged.stop = settings.stop.split(" ");
   return merged as T;
 }

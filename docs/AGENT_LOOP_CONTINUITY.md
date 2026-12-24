@@ -75,6 +75,8 @@ amc agent-loop run --stop max-turns:2 --stop max-tokens:20000 --stop timeout-ms:
 
 `--stop` is repeatable. A breach ends the run with a signed `loop/cancel` row whose cause is `{ kind: "limit", condition, bound }` and requester `run-limit`; a limit that fires inside a turn is also the `cancelCause` inside the hashed `turn/end` (`reason: "cancelled"`). The run then refuses new work at admission, prints `Run limit reached: <condition>:<bound>`, carries the same cause as `runLimit` in JSON output, and exits 4, because its prompt or a queued turn did not run to completion. ACP clients see such an ending as `cancelled`; the cause is in the signed log.
 
+`amc chat --stop …`, `amc acp --stop …` and the `stop` option of the SDK take the same conditions. A chat in the browser gets them from the settings **Stop a chat at a price** and **Stop a chat at a number of tokens**, and `amc chat` uses those for a new chat too. A chat that goes on keeps the limits that it began with. To go past one, use the session again with a larger `--stop`.
+
 Units, stated:
 
 - `max-turns:N` is a session turn number: no turn numbered above N opens. A queued follow-up or a steer that would open turn N+1 is refused with the cancel row and dropped. Because turn numbers continue across resumes, a resumed session that already ran N turns refuses its next one under the same limit.

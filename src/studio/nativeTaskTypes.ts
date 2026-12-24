@@ -14,6 +14,9 @@ import type { LiveReader, LiveStream } from "./nativeTaskLive.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import type { SettingValue } from "../settings/settingTypes.js";
 
+/** `holds`: the chat takes no message before its person says that it goes on. `more`: what one press adds. `unmeasured`: the AI did not say what a request used, so AMC can no longer count. `fixed`: the organisation set the limit, so a person cannot raise it. */
+export interface NativeTaskStop { readonly condition: import("../session/sessionTypes.js").TurnLimitCondition; readonly at: number; readonly holds: boolean; readonly more?: number; readonly unmeasured?: true; readonly fixed?: true }
+
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
 /** Studio never takes an endpoint or a credential name from the browser. */
 export const STUDIO_QUEUE_STATES = ["QUEUED", "CLAIMED", "RUNNING", "WAITING_APPROVAL", "INTERRUPTED", "NEEDS_RECONCILE",
@@ -187,6 +190,8 @@ export interface NativeTaskView {
   /** The chat that this one comes from, and the chat that goes on in place of this one. */
   readonly forkedFrom?: string; readonly continuedBy?: string;
   readonly turnEndReason: string | null; readonly error: string | null;
+  /** The limit that the last answer reached. */
+  readonly stop?: NativeTaskStop;
   /** "anchored-prefix" (P0-14): anchored, but over a verified prefix; never the same state as "externally-anchored". */
   /** Only present when every check except the recorder key admission succeeded at this exact head. */
   readonly verificationReason?: "MONITOR_PIN_REQUIRED";
@@ -252,6 +257,7 @@ export interface NativeTaskService {
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   release(actor: NativeTaskActor, taskId: string, expectedRevision: number, intent?: "end-permission"): Promise<NativeTaskView>;
   /** Puts the answer to `message`, a short form, in the place of the older part of the AI's memory. */
+  goPast(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly how: "more" | "none" }): Promise<NativeTaskView>;
   shorten(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly message: number }): Promise<NativeTaskView>;
   resume(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   verify(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;

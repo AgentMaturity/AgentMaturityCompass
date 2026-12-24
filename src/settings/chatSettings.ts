@@ -75,7 +75,8 @@ export function recordedChoices(choices: readonly ChatChoice[]): Choices {
 export function programOptions(provider: string, recorded: Choices): ProgramOptions {
   const chosen = settingsFrom(recorded, {});
   const optionsOf = <K extends SettingId>(id: K): ProgramOptions => OPTIONS[id]?.program(provider, chosen.get(id)) ?? {};
-  const { contextWindow, ...options } = Object.assign({}, ...CHAT_IDS.map(id => optionsOf(id))) as ProgramOptions;
+  const parts = CHAT_IDS.map(id => optionsOf(id)), stop = parts.flatMap(part => part.stop ?? []);
+  const { contextWindow, ...options } = Object.assign({}, ...parts, stop.length === 0 ? {} : { stop }) as ProgramOptions;
   // Without shortening the size means nothing, and the program refuses both together.
   return contextWindow === undefined || options.autoCompact === false ? options : { ...options, contextWindow };
 }

@@ -192,7 +192,7 @@ const THIS_COMPUTER_ROUTES = [
   // The chat list, choices, words and recorded history.
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live|memory))?))?$/,
   // Chat actions only. The body and stored task get their own execution checks.
-  /^POST \/api\/v1\/native-tasks(?:\/[a-f0-9]{64}\/(?:turn|cancel|release|resume|shorten|fork|title|archive|verify))?$/,
+  /^POST \/api\/v1\/native-tasks(?:\/[a-f0-9]{64}\/(?:turn|cancel|release|resume|shorten|go-past|fork|title|archive|verify))?$/,
   // Choose an AI before an account exists. Each handler checks the live person.
   /^POST \/api\/v1\/a4\/connections\/(?:keys|local-models|chatgpt)$/
 ];

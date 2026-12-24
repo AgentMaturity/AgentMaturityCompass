@@ -16,6 +16,8 @@ import { validateAcpOrderedHistory } from "../acp/acpHistoryContinuity.js";
 import { projectSessionUpdates, type AcpSessionUpdate } from "../acp/acpProjection.js";
 import { readApprovalRequestMeta, readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
+import { isTurnCancelCause } from "../session/sessionTypes.js";
+import type { StopCause } from "./nativeTaskStop.js";
 import { memoryOf, type ChatMemory } from "../session/memoryParts.js";
 import { messageCounter } from "../session/forkWords.js";
 import { answerWriters, type AnswerWriter } from "../session/answerWriters.js";
@@ -120,6 +122,8 @@ export interface NativeTaskProjection {
   readonly leftOut?: number;
   readonly endingId: string | null;
   readonly endingTurn: number | null;
+  /** The limit that ended the last answer, or that kept the next one from beginning. */
+  readonly stopCause?: StopCause;
   readonly lastCheck: TurnCheckRow | undefined;
   readonly approvals: readonly NativeTaskApproval[]; readonly approvalError: string | null;
 }
@@ -188,12 +192,13 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const events: NativeTaskEvent[] = [];
   const plans: NativeTaskPlan[] = [];
   const requests = new Map<string, NonNullable<ReturnType<typeof readApprovalRequestMeta>>>();
-  let leftOut: number | undefined;
+  let leftOut: number | undefined, stopCause: StopCause | undefined;
   let interrupted = false;
   let endingTurn: number | null = null;
   let bytes = 0, cursor = 0, droppedEvents = 0, ending: string | null = null, endingId: string | null = null, closed = false;
   for (const row of rows) {
-    if (row.event_type === "turn/start") interrupted = true;
+    if (row.event_type === "turn/start") { interrupted = true; stopCause = undefined; }
+    if (row.event_type === "loop/cancel") { const { cause } = JSON.parse(row.meta_json) as { cause?: unknown }; if (isTurnCancelCause(cause) && cause.kind === "limit") stopCause = cause; }
     if (row.event_type === "turn/seal") interrupted = false;
     if (row.event_type === "request/header") leftOut = parseRequestHeaderMeta(row.meta_json)?.leftOutMessages;
     if (row.event_type === "approval/request") { const request = readApprovalRequestMeta(row.meta_json); if (request) requests.set(request.approvalId, request); }
@@ -202,6 +207,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
       const meta = readTurnEndMeta(row.meta_json);
       endingTurn = meta?.turn ?? null;
       ending = meta?.reason ?? null;
+      if (meta) stopCause = meta.cancelCause?.kind === "limit" ? meta.cancelCause : undefined;
       endingId = row.id;
     }
     if (row.event_type === "session/close") closed = true;
@@ -255,7 +261,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
-    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), events, messages, web, writers, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
+    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), events, messages, web, writers, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 

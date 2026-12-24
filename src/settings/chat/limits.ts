@@ -10,7 +10,15 @@ export function saidSize({ provider, model }: Pick<ChatAi, "provider" | "model">
   return Number(sizes[model]);
 }
 
+/** Whether AMC can say what one request to this AI costs. Two prices for one day (a peak) are none that it can add up. */
+export function knowsPrice({ provider, model }: Pick<ChatAi, "provider" | "model">): boolean {
+  return model !== null && FORMS.some(form => { const pricing = createModelMetadataSnapshot(provider, form, model)?.pricing; return pricing != null && !pricing.peak; });
+}
+const NO_PRICE = { values: [], known: [], why: "AMC does not know what this AI costs. Choose a number of tokens." };
+
 export const LONG_CHATS: ChatOptions = {
+  "chat.stop-usd": { takes: ai => knowsPrice(ai) ? undefined : NO_PRICE, program: (_, dollars) => dollars === null ? {} : { stop: [`max-cost-usd:${dollars}`] } },
+  "chat.stop-tokens": { program: (_, tokens) => tokens === null ? {} : { stop: [`max-tokens:${tokens}`] } },
   "chat.shorten": {
     program: (_, when) => ({ early: { compactThreshold: 0.6 }, late: { compactThreshold: 0.92 }, never: { autoCompact: false }, normal: {} })[when]
   },

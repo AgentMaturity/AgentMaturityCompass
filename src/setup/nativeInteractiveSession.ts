@@ -42,7 +42,8 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { chatApprovalMode, chatDefaults, usualShortening, usualSteps, usualThinking } from "./nativeChatDefaults.js";
+import { parseRunLimits } from "../agent/runLimits.js";
+import { chatApprovalMode, chatDefaults, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -85,6 +86,8 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly compactThreshold?: string;
   readonly autoSummary?: boolean;
   readonly autoCompact?: boolean;
+  /** `--stop`: limits over the whole session, as `agent-loop run` takes them. */
+  readonly stop?: readonly string[];
   readonly session?: string;
   readonly forkFrom?: string;
   /** HP-08: start in plan mode; /plan turns it on or off for the next task. */
@@ -119,6 +122,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   if (options.session !== undefined && options.forkFrom !== undefined) {
     io.error("Choose --session or --fork-from, not both."); io.fail(); return;
   }
+  const stops = parseRunLimits(options.stop);
+  if (!stops.ok) { io.error(stops.reason); io.fail(); return; }
   const chatDisplay = createChatDisplay({ write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
     columns: () => process.stdout.columns ?? null, spinner: process.env.TERM !== "dumb" });
   const plainIo = io;
@@ -331,7 +336,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let maxTokens = options.maxTokens ?? defaults.maxTokens;
     let model = guide.model!;
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
-    options = { ...options, ...usual.flags, ...usualShortening(cwd, typed, { provider: provider!, model: guide.model, tools }) };
+    options = { ...options, ...usual.flags, ...usualLimits(cwd, typed, { provider: provider!, model: guide.model, tools }) };
     const defaultedMode = chatApprovalMode(options, defaults);
     if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
     let maxSteps = usualSteps(cwd, typed, provider!);
@@ -408,6 +413,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
       ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
       ...(options.autoSummary === false ? ["--no-auto-summary"] : []), ...(options.autoCompact === false ? ["--no-auto-compact"] : []),
+      ...(options.stop ?? []).flatMap(condition => ["--stop", condition]),
       ...(approvalClass === undefined ? [] : ["--approve-tools", approvalClass, "--approve-risk", approvalRisk]),
       ...(approvalMode === undefined || !approvalMode.ok ? [] : ["--approval-mode", approvalMode.mode]), ...mcpArgs, ...validationArgs,
       ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
@@ -419,7 +425,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
       maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
       contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
-      autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
+      autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: options.stop?.length ? options.stop.join(" ") : undefined
     }).filter(([, value]) => value !== undefined)) as ChatSettings;
     const resumeCommand = (id: string, full = false) => renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat",
       ...(full ? routeBaseArgs() : ["--agent", guide.agentId, ...passedFlags, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
@@ -494,7 +500,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "That model cannot be used with this provider.")); return false; }
         model = next;
         const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools });
-        options = { ...options, effort: typed.effort, ...fitting.flags, ...usualShortening(cwd, typed, { provider: provider!, model: next, tools }) };
+        options = { ...options, effort: typed.effort, ...fitting.flags, ...usualLimits(cwd, typed, { provider: provider!, model: next, tools }) };
         if (options.maxTokens === undefined) maxTokens = chatDefaults(cwd, provider!, next).maxTokens;
         // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
         if (sessionId !== null && forkFrom === null) forkFrom = sessionId;
@@ -508,7 +514,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
         maxSteps = usualSteps(cwd, { ...typed, session: undefined }, provider!);
         options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags,
-          ...usualShortening(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }) };
+          ...usualLimits(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }) };
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
       }
@@ -534,7 +540,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
           maxSteps = usualSteps(cwd, { ...typed, session: sessionId }, provider!);
           options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags,
-            ...usualShortening(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }) };
+            ...usualLimits(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }) };
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
         return false;

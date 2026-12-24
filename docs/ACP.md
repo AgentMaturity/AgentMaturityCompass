@@ -36,6 +36,8 @@ The response is `consumed` with `turn` and `requestEventId` once AMC records a s
 
 ## Size of a line
 
+`--stop <condition>` sets a limit over the whole session, for example `--stop max-cost-usd:5` or `--stop max-tokens:100000`. It is repeatable, takes the same conditions as [`agent-loop run`](AGENT_LOOP_CONTINUITY.md#run-limits), and stops with stop reason `cancelled` after the step that passes it. The signed log names the limit. In the SDK it is the `stop` option.
+
 One line to the server may have 262,144 bytes. `--input-bytes <n>` gives more room, up to 12,582,912 bytes, for long
 messages and for pictures, which grow by a third on their way as text. Studio starts its own programs with the most. The
 server names its number as `limits.inputFrameBytes` in `agentCapabilities._meta["dev.agentmaturity.amc"]`. A line above it
