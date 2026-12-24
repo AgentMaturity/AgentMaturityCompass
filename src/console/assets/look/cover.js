@@ -126,8 +126,8 @@ export function startCover() {
   follow();
   addEventListener("storage", ({ key }) => { if (key === COVER_KEY || key === null) follow(); });
   document.addEventListener("visibilitychange", follow);
-  // After the words of the page itself, so that the button stands there.
-  addEventListener("amc-covered", () => setTimeout(() => toast("Names are covered now. Uncover them first.",
+  // After the words of the page itself, so that the button stands there. A page that asks by itself gets no note.
+  addEventListener("amc-covered", () => navigator.userActivation?.isActive !== false && setTimeout(() => toast("Names are covered now. Uncover them first.",
     { stay: true, more: btn("Uncover", { act: "amc-uncover" }) })));
 }
 const spaceName = () => (workspaceName() === "Local workspace" ? "" : workspaceName());
@@ -156,6 +156,7 @@ export const coverActs = {
     if (!keepCover(false)) throw new Error("This window did not let AMC end it. Close the window and open AMC again.");
     follow();
     quiet();
-    if (document.getElementById("pop").className === "ask" && document.querySelector("#pop [data-act=amc-uncover]")) shut();
+    // Only its own box closes. A question that stands open can be answered now.
+    if (document.getElementById("pop").className === "ask" && document.querySelector("#pop .pop-in [data-act=amc-uncover]")) shut();
   }
 };

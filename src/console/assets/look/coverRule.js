@@ -29,15 +29,22 @@ export function keepCover(on) {
 
 /* ---- which writes pass ---- */
 
+/** The body may hold these words and no other: a yes that an address takes one day is refused by itself. */
+const only = (...words) => (body) => Object.keys(body ?? {}).every((word) => words.includes(word));
+const MESSAGE = ["clientRequestId", "expectedRevision", "prompt", "input"];
+const START = only(...MESSAGE, "agentId", "provider", "model", "tools", "settings", "maxSteps", "maxTokens");
+
 const PASS = [
   // A new chat, but not one with a folder: that carries a yes to its tools.
-  ["POST", /^\/api\/v1\/native-tasks$/, (body) => ["none", "web"].includes(body?.tools)],
-  // The next message, which may have to open the chat again, and its stop. "intent" ends a permission.
-  ["POST", /^\/api\/v1\/native-tasks\/[\w-]+\/(?:turn|steer|cancel|release|resume)$/, (body) => body?.intent === undefined],
+  ["POST", /^\/api\/v1\/native-tasks$/, (body) => ["none", "web"].includes(body?.tools) && START(body)],
+  // The next message, which may have to open the chat again, and its stop.
+  ["POST", /^\/api\/v1\/native-tasks\/[\w-]+\/(?:turn|steer|cancel|release|resume)$/, only(...MESSAGE, "text")],
   // A chat with a helper. To start or to open one carries a yes to the program.
-  ["POST", /^\/api\/v1\/program-chats\/[\w-]+\/(?:turn|stop)$/],
+  ["POST", /^\/api\/v1\/program-chats\/[\w-]+\/(?:turn|stop)$/, only(...MESSAGE)],
   // Stopping one agent or all of them. The end of a stop has another address and does not pass.
   ["POST", /^\/api\/v1\/(?:fleet\/freeze|runtime\/kill-switch)$/],
+  // Reading which AIs are connected. The same address also takes keys, so only this word passes.
+  ["POST", /^\/api\/v1\/a4\/connections\/(?:keys|chatgpt)$/, (body) => body?.action === "status" && only("action")(body)],
   // The settings of the person. Those of the workspace have another address.
   ["PATCH", /^\/api\/v1\/settings$/],
   ["POST", /^\/(?:auth\/(?:login|logout|owner-check)|pair\/claim)$/]
