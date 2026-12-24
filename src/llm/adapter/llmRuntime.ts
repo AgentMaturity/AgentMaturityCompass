@@ -444,8 +444,9 @@ export class LlmRuntime {
         const web: WebReply = { sources: [], failed: false };
         const limit = searchLimit({ ...route, params: spec.params });
         const prior = limit && spec.params.webContinuation ? continuationSchema.parse(spec.params.webContinuation) : undefined;
-        const stream = !limit ? route.adapter.decode(response) : route.providerId === "anthropic"
-          ? route.adapter.decode({ ...response, body: claudeSearch(response.body, web, prior, secret) }) : decodeResponses(response, false, web);
+        const heard = { ...response, reportModel: recorder.hearModel };
+        const stream = !limit ? route.adapter.decode(heard) : route.providerId === "anthropic"
+          ? route.adapter.decode({ ...heard, body: claudeSearch(response.body, web, prior, secret) }) : decodeResponses(heard, false, web);
         for await (const decoded of stream) {
           // A decoder may salvage already reported usage while unwinding a
           // failed read. Retain that subtotal, but publish no content after abort.

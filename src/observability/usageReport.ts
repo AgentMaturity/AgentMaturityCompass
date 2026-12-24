@@ -178,7 +178,11 @@ export function readVerifiedNativeRows(workspace: string, expectedMonitorFingerp
 const usd = (value: number | null): string => value === null ? "unavailable" : `$${value.toFixed(6)}`;
 const tok = (metric: NativeUsageMetric): string => metric.observedTokens === null ? "unreported" : `${metric.observedTokens} (${metric.reportedRequests} req)`;
 
-export function renderUsageReport(report: UsageReport): string {
+/** Two answers side by side say something about a model only after some of them. The page Connections keeps the same limit. */
+const FEW_CHOICES = 5;
+
+/** `taken`: how often people took the answer of a model when two answered; null when the record of it does not check out. */
+export function renderUsageReport(report: UsageReport, taken?: ReadonlyMap<string, { readonly asked: number; readonly taken: number }> | null): string {
   const lines = [`Usage by ${report.by} from ${new Date(report.window.since).toISOString()} to ${new Date(report.window.until).toISOString()} (${report.verification}; day basis ${report.window.dayBasis})`];
   const render = (bucket: UsageBucket): void => {
     lines.push(`  ${bucket.key}`);
@@ -187,10 +191,18 @@ export function renderUsageReport(report: UsageReport): string {
     lines.push(`    cost: reported ${usd(bucket.cost.reportedSubtotalUsd)}; catalog estimate ${usd(bucket.cost.estimatedSubtotalUsd)}; ${bucket.cost.status} (${bucket.cost.unknownRequests} unknown requests)`);
     lines.push(`    latency: p50 ${bucket.latency.p50Ms === null ? "unavailable" : `${bucket.latency.p50Ms} ms`}; p95 ${bucket.latency.p95Ms === null ? "unavailable" : `${bucket.latency.p95Ms} ms`} over ${bucket.latency.measuredRequests} measured requests`);
   };
+  const choice = (key: string): string => {
+    const { asked, taken: times } = taken?.get(key) ?? { asked: 0, taken: 0 };
+    return taken === null ? "AMC cannot check the record of it" : asked < FEW_CHOICES ? "Too few to say" : `${times} of ${asked}`;
+  };
   if (report.buckets.length === 0) lines.push("  no native requests in this window");
-  for (const bucket of report.buckets) render(bucket);
+  for (const bucket of report.buckets) {
+    render(bucket);
+    if (taken !== undefined) lines.push(`    taken when two AIs answered: ${choice(bucket.key)}`);
+  }
   lines.push("  ---");
   render(report.totals);
+  if (taken !== undefined) lines.push("  Taken counts the choices of everybody in this workspace. It does not say which AI is better for others.");
   if (report.excluded.requests > 0) lines.push(`  Left out ${report.excluded.requests} request${report.excluded.requests === 1 ? "" : "s"} from case-execution sessions (eval suite attempts, judge sessions, the evolve editor and experiment trials; their rows carry caseExecution); --include-eval counts them.`);
   if (report.ownChats && report.ownChats.otherRequests > 0) lines.push(`  Not in these numbers: ${report.ownChats.otherRequests} request${report.ownChats.otherRequests === 1 ? "" : "s"} of other chats.`);
   for (const note of report.ownChats?.notes ?? []) lines.push(`  ${note}`);

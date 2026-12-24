@@ -1,7 +1,7 @@
 /**
  * The AI companies a person can connect with a key: names in plain words, the page that gives out the keys, and how its
  * keys begin. The web address and the name of the stored key are the ones AMC's own routes use (`nativeRouteDefaults`),
- * so a key can only go where the chats go. Key pages were read on 2026-12-23.
+ * so a key can only go where the chats go. Key pages were read on 2026-12-23. The usage pages answered on 2026-12-24.
  */
 import { defaultCredentialRefFor, nativeRouteDefaults } from "./nativeRouteDefaults.js";
 
@@ -16,22 +16,26 @@ export interface AiCompany {
   readonly keyPage: string;
   /** How every key of this company begins; null where that does not tell companies apart. */
   readonly keyStarts: string | null;
+  /** Where the company itself shows what was used and what is left. */
+  readonly usagePage: string;
+  /** Whether it also tells AMC, for the key alone (companyBalance.ts). */
+  readonly tellsLeft: boolean;
 }
 
-const company = (id: AiCompanyId, name: string, ais: string, keyPage: string, keyStarts: string | null = null): AiCompany =>
-  Object.freeze({ id, name, ais, keyPage, keyStarts });
+const company = (id: AiCompanyId, name: string, ais: string, keyPage: string, usagePage: string, keyStarts: string | null = null): AiCompany =>
+  Object.freeze({ id, name, ais, keyPage, keyStarts, usagePage, tellsLeft: id === "openrouter" || id === "deepseek" });
 
 export const AI_COMPANIES: readonly AiCompany[] = Object.freeze([
-  company("anthropic", "Anthropic", "Claude", "https://platform.claude.com/keys/api-keys", "sk-ant-"),
-  company("openai", "OpenAI", "GPT", "https://platform.openai.com/api-keys", "sk-proj-"),
-  company("gemini", "Google", "Gemini", "https://aistudio.google.com/apikey", "AIza"),
-  company("mistral", "Mistral", "Mistral", "https://console.mistral.ai/api-keys"),
-  company("deepseek", "DeepSeek", "DeepSeek", "https://platform.deepseek.com/api_keys"),
-  company("xai", "xAI", "Grok", "https://console.x.ai/team/default/api-keys", "xai-"),
-  company("groq", "Groq", "Open models such as Llama", "https://console.groq.com/keys", "gsk_"),
-  company("openrouter", "OpenRouter", "Many AIs with one key", "https://openrouter.ai/keys", "sk-or-"),
-  company("together", "Together", "Open models from many makers", "https://api.together.ai/settings/projects/~current/api-keys"),
-  company("fireworks", "Fireworks", "Open models from many makers", "https://app.fireworks.ai/settings/users/api-keys")
+  company("anthropic", "Anthropic", "Claude", "https://platform.claude.com/keys/api-keys", "https://platform.claude.com/settings/billing", "sk-ant-"),
+  company("openai", "OpenAI", "GPT", "https://platform.openai.com/api-keys", "https://platform.openai.com/usage", "sk-proj-"),
+  company("gemini", "Google", "Gemini", "https://aistudio.google.com/apikey", "https://aistudio.google.com/usage", "AIza"),
+  company("mistral", "Mistral", "Mistral", "https://console.mistral.ai/api-keys", "https://admin.mistral.ai/organization/usage"),
+  company("deepseek", "DeepSeek", "DeepSeek", "https://platform.deepseek.com/api_keys", "https://platform.deepseek.com/usage"),
+  company("xai", "xAI", "Grok", "https://console.x.ai/team/default/api-keys", "https://console.x.ai/", "xai-"),
+  company("groq", "Groq", "Open models such as Llama", "https://console.groq.com/keys", "https://console.groq.com/dashboard/usage", "gsk_"),
+  company("openrouter", "OpenRouter", "Many AIs with one key", "https://openrouter.ai/keys", "https://openrouter.ai/settings/credits", "sk-or-"),
+  company("together", "Together", "Open models from many makers", "https://api.together.ai/settings/projects/~current/api-keys", "https://api.together.ai/settings/organization/~current/billing"),
+  company("fireworks", "Fireworks", "Open models from many makers", "https://app.fireworks.ai/settings/users/api-keys", "https://app.fireworks.ai/account/billing")
 ]);
 
 export function aiCompany(id: AiCompanyId): AiCompany {

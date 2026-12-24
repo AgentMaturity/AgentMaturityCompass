@@ -56,7 +56,7 @@ export function turnsOf(events, task) {
       }
       change({
         say: [turn.say, event.text].filter(Boolean).join("\n\n"), at: event.at ?? null, record: event.recordId ?? null,
-        provider: event.provider ?? task.provider, model: event.model ?? task.model
+        provider: event.provider ?? task.provider, model: event.model ?? task.model, answered: event.answered, costUsd: event.costUsd ?? null
       });
     } else if (event.kind.startsWith("tool")) {
       if (!turn) turns.push({ n: null, you: "Earlier question unavailable", files: [], pictures: [], say: "", steps: [] });

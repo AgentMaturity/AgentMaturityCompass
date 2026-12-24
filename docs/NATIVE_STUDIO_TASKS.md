@@ -10,9 +10,21 @@ When **Which AI should answer?** opens, choose **Look first, with made-up answer
 
 As the local owner, open **Connections**. Choose **Connect an AI** if you have none yet. Otherwise, choose **Connect something**, then **An AI**. Choose **Paste a key**. In the terminal on the same computer, `amc credentials set ANTHROPIC_API_KEY` prompts for a key without showing it. The server can also read its environment. The local route `POST /api/v1/a4/connections/keys` saves a key too, for the owner signed in on this computer. AMC tests the key when the company supports a test. Otherwise, the first question tests it. See [Saved model keys](VAULT.md#saved-model-keys) for the rules. Do not enter a secret into the task prompt. The page displays configuration metadata, never the credential value. Studio native tasks use the server environment and managed credential store; they exclude both project and user `.env` files.
 
+To see how much money is left, open the AI on **Connections** and press **What is left?**. OpenRouter and DeepSeek tell AMC. For the others the page leads to the company's own page. With "Pro", the setting "Ask what is left when I open an AI on Connections" (`amc settings set ai.show-left on`) asks by itself each time you open such an AI. In the terminal, use `amc usage --left`.
+
+"Which AI works best for me?" on **Connections**, with "Pro", counts your own chats: answers, requests without an answer, the usual wait, the cost, and how often you took the answer of an AI when two answered side by side. AMC names no winner, and says "Too few to say" below five such questions. Nobody else sees your numbers there. `amc usage --by model` counts the whole workspace.
+
+A ChatGPT plan works for a chat of words on this computer. A Claude plan works only in Anthropic's own program, Claude Code, and AMC can watch it there. A Google plan does not work in AMC.
+
 Select an AI company, and supply a model ID your account can access. Checking setup makes no request to the company. A saved key may still fail. The first answer tells you whether it works. Submitting a real task can incur provider charges. Browser requests cannot override provider origins, the native process command, environment variables or credential paths. For explicit operator-controlled custom provider origins, use the [native CLI workflow](NATIVE_AGENT_WORKFLOW.md).
 
 The selected agent remains attached to the task after creation. Its tools and approvals do not follow later changes to Studio's default agent. Another user or agent cannot adopt the task by knowing its ID.
+
+### Which model answered
+
+A company can answer with another model than the one you asked for, for example with a dated version of it. AMC records the name that the company gives with each answer. With "Pro", it stands below the answer: "Asked: claude-sonnet-5. Answered: claude-sonnet-5-20261101. This is the name that Anthropic gave." The page of the agent shows it for the last answer, and `amc agent-loop verify <session-id>` lists each pair. It is the word of the company. AMC cannot check it. When a company gives no name, AMC says so. Answers from before this version show no line.
+
+When a company says that it will switch a model off, AMC warns you on **Connections** and on the page of the agent. AMC learns the day only when somebody looks at the list of models, for example with **Look for its models** on **Connections**, and forgets it when it stops.
 
 ## Choose what the task may access
 
@@ -118,7 +130,7 @@ The list of chats does not check the record of each chat. A row says so with `hi
 
 ### Going on with another AI
 
-`POST /api/v1/native-tasks/:taskId/fork?agentId=...` with `{clientRequestId, expectedRevision}` starts a new chat whose signed record names the old one. Add `words: true`, and the new chat also begins with the conversation so far. `provider`, `model` and `maxTokens` choose the AI that goes on. Without them it is the AI of the old chat. Another AI company needs a `model`; the local stand-in takes none. The new chat keeps the tools and the validation checks of the old one. Older chats keep their original limit of 1,024 tokens. A copy with the same AI keeps that limit too unless you choose another number.
+`POST /api/v1/native-tasks/:taskId/fork?agentId=...` with `{clientRequestId, expectedRevision}` starts a new chat whose signed record names the old one. Add `words: true`, and the new chat also begins with the conversation so far. `provider`, `model` and `maxTokens` choose the AI that goes on. Without them it is the AI of the old chat. Another AI company needs a `model`; the local stand-in takes none. The new chat keeps the tools and the validation checks of the old one. `tools: "web"` or `tools: "none"` switches the web on or off in it, with the checks of a new chat that uses the web. A chat that works in a folder refuses `tools` with `NATIVE_FORK_FOLDER`. Older chats keep their original limit of 1,024 tokens. A copy with the same AI keeps that limit too unless you choose another number.
 
 The new AI reads the messages of the person and the finished answers, as plain text. It does not get the thinking of the old AI, its instructions, or its own marks in an answer. When an answer was not finished, the message goes along and the piece of the answer does not. With the next message, the company of the new AI receives the whole copied conversation.
 
@@ -279,7 +291,13 @@ Show “Ask {name} instead” and the returned sentence. Add “, online” for 
 Only after the person chooses it, copy the words through the preceding message with
 `words: true`, `replaces: true`, `upTo: n - 1`, `provider` and `model` on the fork route.
 For the first question use zero. Send the failed question once to the new chat with
-the turn route. Never switch on reload. A finished answer may repeat private information.
+the turn route. Never switch on reload.
+With `takesOver` the person allowed this company in the setting `ai.fallback`. The page that
+saw the failure may then copy without a press: add `takeOver: true` to the fork. AMC checks
+the failure, the order and the setting again and refuses with 409 `NATIVE_FORK_TAKE_OVER`.
+The signed record of the new chat holds `tookOver`: the AI that did not answer, and the message.
+This happens once for each message. After a refused key or sign-in, and before the words would
+leave this computer for the first time, there is no `takesOver`, and the person decides. A finished answer may repeat private information.
 
 ### Start a brief from a chat
 

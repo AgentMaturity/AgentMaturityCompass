@@ -3,6 +3,7 @@ import { completionStatuses, completionReasons } from "../agent/taskCompletion.j
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
 import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
+import { WORK_KINDS } from "../you/aboutYouStore.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -144,7 +145,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     })),
     NativeTaskOutputResponse: envelope(object({ text: string, bytes: { type: "integer", minimum: 0, maximum: 1_048_576 } })),
     NativeTaskFilesResponse: envelope(object({ files: { type: "array", maxItems: 5_000, items: string }, more: bool })),
-    NativeTaskNextResponse: envelope({ ...object({ provider, model: string, name: string, online: bool, sentence: string }), type: ["object", "null"] }),
+    NativeTaskNextResponse: envelope({ ...object({ provider, model: string, name: string, online: bool, sentence: string,
+      takesOver: { ...integer, minimum: 1, description: "The number of the message that this AI may answer without a question, because the person allowed it in the setting ai.fallback." } }), type: ["object", "null"] }),
     NativeTaskError: { type: "object", required: ["error"], properties: {
       ok: { type: "boolean", const: false }, error: string, code: string
     } },
@@ -192,11 +194,13 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS },
       settings: { ...chatSettings, description: "Choices that change with the new chat. The others stay as they are in the old one." },
       replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." },
+      tools: { type: "string", enum: ["none", "web"], description: "Switches the web on or off in the new chat. A chat that works in a folder refuses it." },
+      takeOver: { type: "boolean", const: true, description: "Nobody pressed a button: the next AI answers because the person allowed it in the setting ai.fallback. AMC checks that again and refuses with NATIVE_FORK_TAKE_OVER." },
       whole: { type: "boolean", const: true, description: "Copy the whole conversation with its steps, for the same AI. Of a very long result the copy has the short form that the AI saw." },
       newTools: { type: "boolean", const: true, description: "With whole: the copy begins under the signed list of tools of today, with the tools of the old chat that are still in it. Its record names the old list too." }
     }, ["clientRequestId", "expectedRevision"]),
-      anyOf: [{ required: ["words"] }, { required: ["whole"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "replaces", "newTools"].map(key => ({ required: [key] })) } }],
-      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true, or whole: true for replaces and newTools. The child keeps the parent's pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model. Without words and whole it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
+      anyOf: [{ required: ["words"] }, { required: ["whole"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "tools", "takeOver", "replaces", "newTools"].map(key => ({ required: [key] })) } }],
+      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true, or whole: true for replaces and newTools. Without tools the child keeps the parent's tools, and always its pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model. Without words and whole it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>
         [phase, { type: "string", enum: ["pending", "succeeded", "failed", "refused", "unknown"] }]))) }),
@@ -211,6 +215,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       title: { ...string, description: "The name that the person gave, or the first words of the first message." },
       named: { const: true, description: "The person gave the title. Without this field the title holds words of the chat." },
       forkedFrom: { ...digest, description: "The chat that this one comes from." }, continuedBy: { ...digest, description: "The chat that goes on in place of this one. This one takes no more messages." },
+      tookOver: { ...object({ provider, message: { ...integer, minimum: 1 } }), description: "This AI did not answer the message, so the AI of this chat answered it without a question. The person allowed that in the setting ai.fallback." },
       queue: ref("NativeTaskQueue"),
       trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,
         packDigest: { ...digest, type: ["string", "null"] }, reviewDigest: digest, connectionId: uuid,
@@ -245,7 +250,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -298,6 +303,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     NativeTaskEvent: object({ cursor: { ...integer, description: "Raw source sequence in page mode; legacy projected-update position otherwise. Read page.nextSeq to advance over source rows without visible updates." }, kind: { type: "string", enum: ["user", "assistant", "tool", "tool-update", "plan"] },
       web: ref("NativeTaskWeb"), text: string, recordId: string,
       provider: { ...string, description: "Who wrote this answer. In a copied chat it is the AI that wrote it, not the AI of the copy." }, model: string,
+      answered: { type: ["string", "null"], description: "The model that the provider says it answered with. Null: it gave no name." },
       at: { ...integer, description: "When this answer was written." }, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
@@ -319,8 +325,11 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
       ] }, input: ref("NativeTaskInputCapabilities") }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
       limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
-      boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool
-    }, undefined, ["detachedAvailable"]),
+      boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool,
+      start: { ...object({ ais: { type: "array", items: object({ provider: string, model: string, called: string }, ["provider", "model"]) }, work: object(Object.fromEntries(WORK_KINDS.map(kind => [kind, object({ provider: string, model: string })])), []),
+        damaged: { type: "boolean", const: true } }, ["ais"]), description: "The AIs of this person, the first one to answer first, with the names the person gave them, and the AI for each kind of work." },
+      proxy: { ...object({ through: nullableString, words: string }), description: "How questions leave this computer when its environment names a proxy or a certificate." }
+    }, undefined, ["detachedAvailable", "start", "proxy"]),
     NativeTaskShell: { ...object({ offered: bool, decision: { type: "string", enum: ["confined", "unconfined-opt-in", "refused"] },
       enforcement: { type: "string", enum: ["enforced", "none"] }, boundary: { type: ["string", "null"], enum: ["linux-bwrap", "macos-seatbelt", null] },
       reason: nullableString, optInSource: { type: ["string", "null"], enum: ["cli-flag", "sdk-option", null] } }),

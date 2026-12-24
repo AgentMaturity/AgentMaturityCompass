@@ -36,6 +36,7 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .addOption(more("--quiet", "leave out the line with the record"))
     .addHelpText("after", "\nExamples:\n  amc ask --ai ollama/llama3.2 \"What is in this folder?\"\n  cat error.log | amc ask \"Why did this fail?\"\n  amc ask --continue \"And how do I repair it?\"\n\nThe answer goes to the output, everything else to the error output. amc -p is short for amc ask.\nGuide: docs/ASK.md")
     .action(async (words: string[], opts: AskOptions) => {
+      if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return;
       const { askHost, runAsk } = await import("./cli/ask/askRun.js");
       await runAsk(words, opts, askHost(setUp));
     });
@@ -77,6 +78,7 @@ function registerReview(program: Command, setUp: AskHost["setUp"]): void {
     .addOption(more("--credential <name>", "the name of the key to use, never the key"))
     .addHelpText("after", "\nExamples:\n  amc review\n  amc review --against main\n  amc review -- src/api\n\nThe review is advice; it approves nothing. AMC changes no file.\nGuide: docs/REVIEW.md")
     .action(async (names: string[], opts: ReviewOptions) => {
+      if ((await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return;
       const { reviewHost, runReview } = await import("./review/reviewCommand.js");
       await runReview(names, opts, reviewHost(setUp));
     });

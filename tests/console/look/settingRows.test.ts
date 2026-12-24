@@ -15,6 +15,7 @@ const KINDS = {
   text: { kind: "text", longest: 80, default: "" },
   lines: { kind: "text", longest: 2000, lines: true, default: "" },
   list: { kind: "list", most: 20, longest: 40, default: [] },
+  ticks: { kind: "list", most: 20, longest: 40, values: DAYS, default: [] },
   map: { kind: "map", most: 20, longest: 40, default: {} }
 } as const satisfies Record<string, SettingControl>;
 type Kind = keyof typeof KINDS;
@@ -74,6 +75,15 @@ describe("each kind of setting", () => {
     expect(presses(text(one("six", { offered: [], note: "Not yet." }), "tune"))).toEqual([["button", "tune-choice", "chat.try-it=mon"]]);
   });
 
+  test("a list with fixed entries is a row of ticks: what makes sense now, and what is ticked already", () => {
+    const page = text(one("ticks", { offered: ["mon", "tue"], value: ["tue", "sat"] }));
+    expect([...page.matchAll(/data-act="set-tick" data-val="([^"]+)" aria-pressed="(true|false)">(<svg)?/g)].map(([, value, on, mark]) => [value, on, Boolean(mark)]))
+      .toEqual([["chat.try-it=mon", "false", false], ["chat.try-it=tue", "true", true], ["chat.try-it=sat", "true", true]]);
+    expect(valueWords(one("ticks", { value: ["tue", "sat"] }))).toBe("Tuesday, Saturday");
+    expect(valueWords(one("ticks"))).toBe("Nothing ticked");
+    expect(presses(text(one("ticks", { offered: [], note: "First do this." })))).toEqual([]);
+  });
+
   test("a number has its limits and its unit, and says what an empty field means", () => {
     const five = text(one("number", { value: 7, from: "you" }));
     expect(five).toMatch(/<input type="number"[^>]* min="1" max="9" step="1"\s+value="7" placeholder="5"><span>minutes<\/span>/);
@@ -102,7 +112,7 @@ describe("where a value comes from", () => {
     for (const from of ["organisation", "ai"]) for (const does of ["set", "tune"]) {
       const page = text(one(kind, { from }), does);
       const fields = [...page.matchAll(/<(?:button|select|input|textarea)\b[^>]*>/g)].map(([field]) => field);
-      expect(fields).toHaveLength(1);
+      expect(fields).toHaveLength(kind === "ticks" ? 6 : 1);
       expect(fields[0]).toContain(" disabled");
       expect(page.includes("Your organisation set this for this computer.")).toBe(from === "organisation");
     }

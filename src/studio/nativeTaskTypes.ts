@@ -96,6 +96,9 @@ export interface NativeTaskToolScope {
 }
 export interface NativeTaskConfiguration {
   readonly detachedAvailable?: boolean;
+  readonly start?: import("./chatStart.js").ChatStart;
+  /** How questions leave this computer when it names a proxy or a certificate. Without a user name or a password. */
+  readonly proxy?: { readonly through: string | null; readonly words: string };
   readonly schemaVersion: "2026-09-08"; readonly agentId: string; readonly demo: boolean;
   readonly providers: readonly { readonly id: NativeTaskProvider; readonly local: boolean;
     /** `fixed`: the provider pins its own model (stub). `required`: the operator names an accessible model, local servers included. */
@@ -122,6 +125,8 @@ export interface NativeTaskEvent {
   readonly recordId?: string;
   /** Who wrote this answer, and when. A copied answer keeps the AI that wrote it. Absent when the record does not say. */
   readonly provider?: string; readonly model?: string; readonly at?: number;
+  /** The model that the provider says it answered with; null when it gave no name, absent when the record does not say. */
+  readonly answered?: string | null;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
@@ -180,6 +185,8 @@ export interface NativeTaskView {
   readonly archived: boolean;
   /** The chat that this one comes from, and the chat that goes on in place of this one. */
   readonly forkedFrom?: string; readonly continuedBy?: string;
+  /** Without a question another AI answered this message, because this one did not. The settings of the person allowed it. */
+  readonly tookOver?: { readonly provider: NativeTaskProvider; readonly message: number };
   readonly turnEndReason: string | null; readonly error: string | null;
   /** "anchored-prefix" (P0-14): anchored, but over a verified prefix; never the same state as "externally-anchored". */
   /** Only present when every check except the recorder key admission succeeded at this exact head. */
