@@ -142,6 +142,7 @@ export interface RunOptions extends CommandLimitOptions, FineFlags {
   maxSteps?: string;
   contextWindow?: string;
   compactThreshold?: string;
+  keepRecentSteps?: string;
   autoSummary?: boolean;
   autoCompact?: boolean;
   tools?: string;
@@ -378,7 +379,7 @@ export function activeChildLimitOption(io: AgentLoopCliIo, raw: string | undefin
 }
 
 /** Explicit compaction settings; undefined leaves reviewed route defaults to the driver, null reports an error. */
-export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "contextWindow" | "compactThreshold" | "autoSummary" | "autoCompact">,
+export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact">,
   preset?: Partial<CompactionConfig>, route?: { readonly providerId: string; readonly model: string }): Partial<CompactionConfig> | undefined | null {
   try { return compactionFromFlags(options, preset, route); }
   catch (error) {
@@ -695,6 +696,7 @@ export function renderNotification(notification: LoopNotification): string | nul
     case "step-start":
       return chalk.gray(`  step ${notification.turn}.${notification.step} → model`);
     case "retry":
+      if (notification.minute) return chalk.yellow(`  step ${notification.turn}.${notification.step} waits for ${notification.delayMs ?? 0}ms: many requests in one minute`);
       return notification.decision === "retry"
         ? chalk.yellow(
             `  step ${notification.turn}.${notification.step} attempt ${notification.attempt} failed; ` +

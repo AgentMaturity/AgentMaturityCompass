@@ -29,7 +29,7 @@ import type { SurfaceEntry } from "../../session/surfaceProjection.js";
 import { validateSurfaceCompactions } from "../../session/surfaceCompaction.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
-import { assertNativeImageBytes, MAX_NATIVE_IMAGE_BYTES } from "../../attachments/nativeImageInput.js";
+import { assertNativeFileBytes, MAX_NATIVE_IMAGE_BYTES, MAX_NATIVE_PDF_BYTES, PDF_MEDIA_TYPE } from "../../attachments/nativeImageInput.js";
 import { assertNativeAudioBytes } from "../../attachments/nativeAudioInput.js";
 import { NativeAudioProvenanceError, validateNativeAudioProvenance } from "../../session/nativeAudioProvenance.js";
 import { snapshotRecordedGeminiPart, type RecordedGeminiPart } from "../../session/geminiPartMeta.js";
@@ -191,7 +191,7 @@ function toPart(entry: SurfaceEntry, event: EvidenceEvent, bytes: Buffer): Encod
     case "image": {
       if (event.event_type !== "user/attachment" || entry.role !== "user") return { error: `image ${event.id} is not a signed user attachment` };
       if (!Number.isSafeInteger(meta.bytes) || meta.bytes !== bytes.length) return { error: `image ${event.id} byte length disagrees with its signed metadata` };
-      try { assertNativeImageBytes(bytes, meta.mimeType); }
+      try { assertNativeFileBytes(bytes, meta.mimeType); }
       catch (error) { return { error: `image ${event.id}: ${error instanceof Error ? error.message : "invalid signed media type"}` }; }
       return { kind: "image", sha256: sha256Hex(bytes), mediaType: meta.mimeType, bytes: Buffer.from(bytes) };
     }
@@ -303,8 +303,8 @@ function absentAttachment(workspace: string, events: readonly EvidenceEvent[], c
   const ref = retainedAttachmentReference(carrier);
   if (ref === null || entry.role !== "user" || !["text", "image"].includes(entry.part.kind)) return null;
   const meta = metaOf(carrier);
-  if (entry.part.kind === "image" && (ref.bytes === 0 || ref.bytes > MAX_NATIVE_IMAGE_BYTES
-      || typeof meta.mimeType !== "string" || !["image/png", "image/jpeg", "image/gif", "image/webp"].includes(meta.mimeType))) return null;
+  if (entry.part.kind === "image" && (ref.bytes === 0 || ref.bytes > (meta.mimeType === PDF_MEDIA_TYPE ? MAX_NATIVE_PDF_BYTES : MAX_NATIVE_IMAGE_BYTES)
+      || typeof meta.mimeType !== "string" || !["image/png", "image/jpeg", "image/gif", "image/webp", PDF_MEDIA_TYPE].includes(meta.mimeType))) return null;
   const [binding] = readNominatedRequestSpills(workspace, events, new Set([carrier.id]), expectedMonitorFingerprint);
   // The input resolver's "missing" also covers unretained inputs. Only an absent validated v2 object qualifies.
   if (binding === undefined || inspectSpillObject(workspace, ref).status !== "missing") return null;
@@ -432,11 +432,11 @@ function assembleRequestSources(input: RequestSourceInput,
     if ((entry.part.kind === "image" || entry.part.kind === "audio") && (sha256Hex(bytes) !== row.payload_sha256 || entry.part.sha256 !== row.payload_sha256)) {
       return failure("evidence-inconsistent", `${entry.part.kind} ${row.id} bytes or surface digest do not match the committed payload_sha256; refusing tampered binary input`, notes);
     }
-    // An attachment above the per-event cap stores a descriptor as its payload and its original bytes in the
+    // An attachment or a message above the per-event cap stores a descriptor as its payload and its original bytes in the
     // spill store (src/session/spill/spillInput.ts). Resolve them against the row's signed reference, require
     // the signed commitment row that preceded the object, and only then let them become a part.
     let content = bytes;
-    if (row.event_type === "user/attachment") {
+    if (row.event_type === "user/attachment" || row.event_type === "user/message") {
       const spilled = resolveSpilledInputPayload({ workspace: input.workspace, event: row, payload: bytes, events: prefix });
       if (spilled.status === "ok") {
         content = spilled.bytes;

@@ -35,7 +35,7 @@ const SHADOW_READS: ReadonlySet<string> = new Set(["fs.read", "ls", "glob", "gre
  */
 const SHADOW_SAFE_OPTIONS: ReadonlySet<string> = new Set(["agent", "stream", "provider", "model", "baseUrl", "credential", "credentialsHome",
   "credentialsFile", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "cacheRetention", "maxRetries", "retryMaxDelay",
-  "retryMaxProviderDelay", "patience", "maxSteps", "contextWindow", "compactThreshold", "autoSummary", "autoCompact", "tools", "toolMode", "preset",
+  "retryMaxProviderDelay", "patience", "maxSteps", "contextWindow", "compactThreshold", "keepRecentSteps", "autoSummary", "autoCompact", "tools", "toolMode", "preset",
   "presetCompositionSha256", "failFirst", "thinkMs", "cancelAfter", "persona", "missionContext", "approveTools", "approveRisk", "approvalMode",
   "outputFormat", "verifyOnStop", "plan", "stop", "leaseFile", "json"]);
 const flagOf = (key: string): string => key === "delegate" ? "--delegate (or a preset that delegates)"

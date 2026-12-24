@@ -48,6 +48,9 @@ export function assertForOneStart(set: readonly string[] | undefined, start: { r
   }
 }
 
-/** Options as the switches of `agent-loop run`: reasoningEffort is --reasoning-effort. */
+/** Options as the switches of `agent-loop run`: reasoningEffort is --reasoning-effort, autoCompact false is --no-auto-compact, and a list repeats its switch. */
 export const asSwitches = (options: object): string[] =>
-  Object.entries(options).flatMap(([name, value]) => value === undefined ? [] : [`--${name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, String(value)]);
+  Object.entries(options).flatMap(([name, value]) => {
+    const flag = name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+    return value === undefined || value === true ? [] : value === false ? [`--no-${flag}`] : [value].flat().flatMap(one => [`--${flag}`, String(one)]);
+  });

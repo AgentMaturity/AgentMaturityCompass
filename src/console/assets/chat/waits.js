@@ -27,6 +27,8 @@ export function waitWords(task, at = Date.now()) {
     return `No word yet. ${span(quiet)}.${quiet >= LONG ? " Hard thinking can take several minutes." : ""}`;
   }
   const left = Math.max(0, Math.ceil((waiting.again - at) / 1000)), { attempt, of } = waiting;
+  // AMC's own limit, not a failure of the company, so no try counts.
+  if (waiting.reason === "minute") return `Many requests in one minute. AMC goes on ${left > 0 ? `in ${span(left)}` : "now"}.`;
   return `${(WHY[waiting.reason] ?? WHY.busy)(known(task))} AMC asks again ${left > 0 ? `in ${span(left)}` : "now"}. Try ${attempt}${of ? ` of ${of}` : ""}.`;
 }
 

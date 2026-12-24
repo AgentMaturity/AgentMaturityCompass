@@ -1,14 +1,17 @@
 import { resolve } from "node:path";
 import { checkToolsetReadiness, type ToolsetReadiness } from "../agent/agentToolset.js";
+import { parseRunLimits } from "../agent/runLimits.js";
 import { approvalModeGatedClasses, parseApprovalMode } from "../approvals/approvalModes.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { fineArgs, fineFlags } from "../cli/fineFlags.js";
 import { isActionClass } from "../governor/actionCatalog.js";
 import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
-import { chatApprovalMode, chatCommandLimits, chatDefaults, chatRoom, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
+import { assertMonth, monthStop, withMonth } from "../studio/personMonth.js";
+import { terminalPerson } from "../you/aboutYouPerson.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations } from "./nativeMcpConfig.js";
 import type { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 
@@ -41,6 +44,8 @@ export interface ChatRoute {
   readonly thinkingNote: string | undefined;
   /** The switches for each question. */
   readonly args: readonly string[];
+  /** The same with other limits (`--stop`): what is left of the person's month can be less. */
+  readonly argsWith: (stop: readonly string[] | undefined) => readonly string[];
   readonly validationArgs: readonly string[];
   /** What `--session` and `--continue` take over later (nativeChatInput.ts); the rest stays on the resume line. */
   readonly settings: ChatSettings;
@@ -66,6 +71,13 @@ function serverSwitches(workspace: string, tools: string, approvalClass: string 
   return reviewNativeMcpConfigurations(paths, pins, workspace, approvalClass).flatMap(({ config }) => ["--mcp-config", config.path, "--mcp-config-sha256", config.sha256]);
 }
 
+/** The limits for the next question, with what is left of the person's month among them. Throws when nothing is left. `sessionId` null: a new chat. */
+export function stopsThisMonth(workspace: string, { options, provider, model }: ChatRoute, sessionId: string | null): readonly string[] | undefined {
+  const person = terminalPerson(workspace);
+  assertMonth(workspace, person, provider);
+  return withMonth(options.stop, monthStop(workspace, person, { provider, model }, sessionId));
+}
+
 /** Reads the route, or throws with the words that the person sees. */
 export function readChatRoute(input: ChatRouteInput): ChatRoute {
   const { workspace, guide, validation, explicitApproval } = input, provider = guide.provider!, model = guide.model!, notes: string[] = [];
@@ -73,9 +85,10 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   const defaults = input.savedTools === undefined ? computed : { ...computed, tools: input.savedTools };
   const tools = input.options.tools ?? defaults.tools;
   if (!["none", "echo", "workspace"].includes(tools)) throw new Error("Choose --tools none, echo, or workspace.");
-  const maxSteps = input.options.maxSteps ?? (provider === "stub" ? "2" : "8");
-  const usual = usualThinking(workspace, input.options, { provider, model: guide.model, tools, agentId: guide.agentId });
-  let options: NativeChatOptions = { ...input.options, ...usual.flags, ...chatCommandLimits(workspace, input.options) };
+  const maxSteps = usualSteps(workspace, input.options, provider), typedStops = parseRunLimits(input.options.stop);
+  if (!typedStops.ok) throw new Error(typedStops.reason);
+  const ai = { provider, model: guide.model, tools, agentId: guide.agentId }, usual = usualThinking(workspace, input.options, ai);
+  let options: NativeChatOptions = { ...input.options, ...usual.flags, ...chatCommandLimits(workspace, input.options), ...usualLimits(workspace, input.options, { ...ai, workspace }) };
   const maxTokens = chatRoom(workspace, guide.agentId, { provider, model }, options);
   const defaultedMode = chatApprovalMode(options, defaults);
   if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
@@ -116,7 +129,7 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     ...validation.checks.flatMap(check => ["--validate", check.id]), ...(validation.repair === undefined ? [] : ["--validation-repair", JSON.stringify(validation.repair)])];
   // The file pin preserves credential lookup, not the independently selected
   // shared skill root. Keep both on every child and on the printed resume.
-  const args = ["--agent", guide.agentId, "--provider", provider, ...(guide.baseUrl === null ? [] : ["--base-url", guide.baseUrl]), "--model", model,
+  const argsWith = (stop: readonly string[] | undefined) => ["--agent", guide.agentId, "--provider", provider, ...(guide.baseUrl === null ? [] : ["--base-url", guide.baseUrl]), "--model", model,
     ...(options.credentialsHome === undefined ? [] : ["--credentials-home", options.credentialsHome]), "--credentials-file", credentialFile,
     ...(guide.credential === null ? [] : ["--credential", guide.credential.ref]),
     "--tools", tools, "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
@@ -129,7 +142,9 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
     ...(options.contextWindow === undefined ? [] : ["--context-window", options.contextWindow]),
     ...(options.compactThreshold === undefined ? [] : ["--compact-threshold", options.compactThreshold]),
+    ...(options.keepRecentSteps === undefined ? [] : ["--keep-recent-steps", options.keepRecentSteps]),
     ...(options.autoSummary === false ? ["--no-auto-summary"] : []), ...(options.autoCompact === false ? ["--no-auto-compact"] : []),
+    ...(stop ?? []).flatMap(condition => ["--stop", condition]),
     ...(approvalClass === undefined ? [] : ["--approve-tools", approvalClass, "--approve-risk", approvalRisk]),
     ...(mode === undefined ? [] : ["--approval-mode", mode.mode]), ...mcpArgs, ...validationArgs,
     ...(options.verifyOnStop === false ? ["--no-verify-on-stop"] : [])];
@@ -137,8 +152,8 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   const settings = Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
     effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, commandMinutes: options.commandMinutes, commandOutputKb: options.commandOutputKb, cacheRetention: options.cacheRetention,
     maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay, patience: options.patience, ...fineFlags(options),
-    contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
-    autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
+    contextWindow: options.contextWindow, compactThreshold: options.compactThreshold, keepRecentSteps: options.keepRecentSteps,
+    autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: options.stop?.length ? options.stop.join(" ") : undefined
   }).filter(([, value]) => value !== undefined)) as ChatSettings;
-  return { options, guide, provider, model, tools, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, thinkingNote: usual.note, args, validationArgs, settings };
+  return { options, guide, provider, model, tools, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, thinkingNote: usual.note, args: argsWith(options.stop), argsWith, validationArgs, settings };
 }

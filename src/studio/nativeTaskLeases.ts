@@ -9,12 +9,13 @@ import { LeasePrincipalRefused } from "../leases/leasePrincipal.js";
 import { revokeLease, revokedLeaseIdSet } from "../leases/leaseStore.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { NativeTaskServiceError, type NativeTaskConfiguration, type NativeTaskView } from "./nativeTaskTypes.js";
+import { timeWords } from "./chatTimes.js";
 import type { NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 
 const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
-/** Bind every lease operation to this task service's workspace and runtime limit. */
-export function nativeTaskLeases(workspace: string, lifetimeMs: number, descriptors: NativeTaskDescriptors) {
+/** Bind every lease operation to this task service's workspace and the life of the runtime. */
+export function nativeTaskLeases(workspace: string, descriptors: NativeTaskDescriptors) {
   /** P1-67: revoke a lease once. Throws when the signed revocation store cannot be verified or written, or no key signs it. */
   function revokeTaskLease(leaseId: string, reason: string): void {
     if (!revokedLeaseIdSet(workspace).has(leaseId)) revokeLease(workspace, leaseId, reason);
@@ -28,7 +29,7 @@ export function nativeTaskLeases(workspace: string, lifetimeMs: number, descript
     } catch {
       const next = entry.descriptor.closed ? "Archive closed task" : entry.descriptor.sessionId ? "Resume session" : entry.descriptor.retiringLeaseIds ? "End temporary permission" : null;
       const retry = next ? ` Once access is restored, choose ${next}.` : "";
-      entry.error = `${entry.error ? `${entry.error} ` : ""}The task's temporary permission could not be revoked. It expires within an hour of starting. Ask the workspace owner to check access to the revocation list.${retry}`;
+      entry.error = `${entry.error ? `${entry.error} ` : ""}The task's temporary permission could not be revoked. It ends by itself ${timeWords(entry.times.lifetimeMs)} after its start. Ask the workspace owner to check access to the revocation list.${retry}`;
     } finally {
       entry.releaseLeaseClaim?.();
       entry.releaseLeaseClaim = undefined;
@@ -64,7 +65,7 @@ export function nativeTaskLeases(workspace: string, lifetimeMs: number, descript
       // P2-25: that user roots the signed delegation chain the lease binds (lease v2).
       lease = issueSessionLease({ workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: d.agentId, workOrderId: d.taskId,
         principalKey: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : null,
-        ttlMs: lifetimeMs, scopes: ["toolhub:execute"], executeActionClasses: [...new Set(scope.tools
+        ttlMs: entry.times.lifetimeMs, scopes: ["toolhub:execute"], executeActionClasses: [...new Set(scope.tools
           .filter(tool => !d.toolNames || d.toolNames.includes(tool.name)).map(t => t.actionClass).filter(isActionClass))],
         routeAllowlist: ["/native-task"], modelAllowlist: [d.model ?? d.provider], maxTokensPerMinute: d.maxTokens, maxRequestsPerMinute: d.maxSteps, maxCostUsdPerDay: null });
     } catch (error) {

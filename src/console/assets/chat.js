@@ -12,6 +12,7 @@ import { admissionActs, ask, halt } from "./chat/ask.js";
 import { atActs, atSign, findFile } from "./chat/atFile.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
+import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { enterLooks, finderActs } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
@@ -29,6 +30,9 @@ import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
 import { leaveSlash, wordsOf } from "./chat/slash.js";
 import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
+import { memoryActs } from "./chat/memory.js";
+import { shortenActs, showQuestion } from "./chat/shorten.js";
+import { stopActs } from "./chat/stopAt.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { forgetResults, resultActs } from "./chat/longResult.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
@@ -206,6 +210,7 @@ function mount(main, api) {
   followMade(api);
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
+  if (state.fresh) showQuestion();
   if (state.fresh) queueMicrotask(() => sendNext(api)); // one drawing must not start inside another
   if (!first) return;
   first = false;
@@ -336,6 +341,10 @@ const acts = {
   ...programActs,
   ...menuActs,
   ...tuneActs,
+  ...earlierActs,
+  ...memoryActs,
+  ...shortenActs,
+  ...stopActs,
   ...helpActs,
   ...twoActs,
   ...wholeActs,

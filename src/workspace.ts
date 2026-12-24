@@ -38,6 +38,7 @@ import { declareActionPolicyAbsent } from "./governor/actionPolicyStore.js";
 import { startingToolsConfig, switchToolsOn, withWorkingYes } from "./setup/startingRules.js";
 import { initToolsConfig, toolsConfigPath } from "./toolhub/toolhubValidators.js";
 import { budgetsPath, initBudgets } from "./budgets/budgets.js";
+import { startingBudgets } from "./budgets/startingBudgets.js";
 import { adaptersConfigPath, initAdaptersConfig } from "./adapters/adapterConfigStore.js";
 import { bridgeConfigPath, initBridgeConfig } from "./bridge/bridgeConfigStore.js";
 import { initModelTaxonomy, modelTaxonomyPath } from "./bridge/modelTaxonomy.js";
@@ -191,6 +192,8 @@ export interface InitWorkspaceOptions {
   actionPolicy?: false;
   /** `true`: a workspace made now starts with rules under which a yes works (setup/startingRules.ts). Every product caller passes it; an existing workspace never changes. */
   startingRules?: boolean;
+  /** `true`: only the larger first numbers (budgets/startingBudgets.ts). For `amc init --coding`, which signs rules of its own. */
+  startingNumbers?: boolean;
   /** `false`: no WITNESSING_ENABLED marker, for a scratch ledger that must start empty (Postgres parity) or a pre-2.0 fixture. */
   witnessing?: false;
 }
@@ -268,13 +271,17 @@ export function initWorkspace(opts: InitWorkspaceOptions = {}): { workspacePath:
   return withWriterAdmission(workspace, () => initialize(workspace, opts));
 }
 
+/** Decided before anything is written: whether this is a new workspace whose first rules let a person's yes work. */
+export const startsWithWorkingRules = (workspace: string, opts: InitWorkspaceOptions): boolean =>
+  opts.startingRules === true && opts.actionPolicy !== false && process.env.AMC_NO_SIGN !== "1" && workspaceIsNew(workspace);
+
 function initialize(workspace: string, opts: InitWorkspaceOptions) {
   const paths = getWorkspacePaths(workspace, opts.agentId);
   // Only a new workspace starts the WITNESSING_ENABLED pair (decided before init writes anything).
   const isNew = workspaceIsNew(workspace), storeExisted = evidenceStoreExists(workspace); // head anchor: decided before the ledger exists
   // HP-19: noted before any key or signature exists, so a run killed part-way never leaves a signed, un-noted folder.
   if (!folderAlreadyInitialised(workspace)) noteFolderInitialisedWithoutConsent(workspace);
-  const starting = opts.startingRules === true && isNew && opts.actionPolicy !== false && process.env.AMC_NO_SIGN !== "1";
+  const starting = startsWithWorkingRules(workspace, opts);
 
   ensureDir(paths.amcDir); ensureAmcGitignore(paths.amcDir); // H1: secrets and runtime state never reach git
   ensureDir(paths.keysDir);
@@ -335,7 +342,7 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
   }
 
   if (!pathExists(budgetsPath(workspace))) {
-    initBudgets(workspace, paths.agentId);
+    initBudgets(workspace, paths.agentId, starting || (isNew && opts.startingNumbers === true) ? startingBudgets(paths.agentId) : undefined);
   }
 
   if (!pathExists(adaptersConfigPath(workspace))) {

@@ -1,3 +1,4 @@
+import { bytesWithoutPictures } from "./pictureTokens.js";
 import { randomUUID } from "node:crypto";
 import { searchFee, searchLimit } from "../llm/web/webLimits.js";
 import { agentNumbers, ownNumber } from "../governor/agentDailyLimit.js";
@@ -75,19 +76,20 @@ const CHOOSE_THEIR_LENGTH: ReadonlySet<string> = new Set(["chatgpt", "helper-cod
  * the thinking counts toward it. So the thinking counts as that many tokens on top. Everything else in the body has to
  * bound the request as usual.
  */
-function geminiAssumedTokens(body: Buffer): number | null {
+function geminiAssumedTokens({ body, url }: NativeBudgetDispatch): number | null {
   const wire = JSON.parse(body.toString("utf8")) as { generationConfig?: { thinkingConfig?: { thinkingLevel?: unknown } } };
   const { thinkingLevel, ...thinkingConfig } = wire.generationConfig?.thinkingConfig ?? {};
   if (thinkingLevel === undefined) return null;
   const rest = Buffer.from(JSON.stringify({ ...wire, generationConfig: { ...wire.generationConfig, thinkingConfig } }));
-  const bound = requestTokenCeiling(rest);
+  const bound = requestTokenCeiling(rest, url);
   return bound === null ? null : bound + body.length - rest.length + ASSUMED_ANSWER_TOKENS;
 }
 
-function assumedTokens(headerJson: string | undefined, body: Buffer): number | null {
+function assumedTokens(headerJson: string | undefined, dispatch: NativeBudgetDispatch): number | null {
   const header = headerJson === undefined ? null : parseRequestHeaderMeta(headerJson);
-  if (header?.providerId === "gemini" || header?.providerId === "gemini-audio") return geminiAssumedTokens(body);
-  return header && CHOOSE_THEIR_LENGTH.has(header.providerId) ? body.length + ASSUMED_ANSWER_TOKENS : null;
+  if (header?.providerId === "gemini" || header?.providerId === "gemini-audio") return geminiAssumedTokens(dispatch);
+  const { body, url } = dispatch;
+  return header && CHOOSE_THEIR_LENGTH.has(header.providerId) ? bytesWithoutPictures(body, JSON.parse(body.toString("utf8")), url) + ASSUMED_ANSWER_TOKENS : null;
 }
 
 type Spend = { kind: "llm"; nativeSessionId: string; headerEventId: string } |
@@ -155,8 +157,8 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
           throw new NativeBudgetRefusal(capRefusal(`native model token budget exhausted: ${usage.minute.llmTokens} of ${budget.perMinute.maxLlmTokens} tokens counted in the last minute`, owner, false));
         }
         if (!stub && dispatch) {
-          ceiling = requestTokenCeiling(dispatch.body);
-          if (ceiling === null) { ceiling = assumedTokens(header?.meta_json, dispatch.body); assumed = ceiling !== null; }
+          ceiling = requestTokenCeiling(dispatch.body, dispatch.url);
+          if (ceiling === null) { ceiling = assumedTokens(header?.meta_json, dispatch); assumed = ceiling !== null; }
         }
         if (stub) usd = { usdExposure: LOCAL_STUB_USD_EXPOSURE };
         else if (budget.daily.maxCostUsd !== null) {

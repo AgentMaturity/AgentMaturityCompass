@@ -38,7 +38,8 @@ interface Takes {
 }
 
 /** The options of the program that a setting may set. Who may do what is never among them. */
-export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "cacheRetention" | "maxRetries" | "retryMaxProviderDelayMs">>;
+export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "commandMinutes" | "commandOutputKb" | "cacheRetention" | "maxRetries" | "retryMaxProviderDelayMs"
+  | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop">>;
 
 interface ChatOption<K extends SettingId> {
   /** Without it, or without an answer, the setting works the same way with every AI. */
@@ -47,6 +48,8 @@ interface ChatOption<K extends SettingId> {
   readonly own?: (ai: ChatAi, kept: Pick<Settings, "get">) => ValueOf<K> | undefined;
   /** The setting that holds those values. */
   readonly ownIn?: SettingId;
+  /** The part of a kept value that is about this AI, or null when none is. Only that part goes into the record of the chat. */
+  readonly narrow?: (ai: ChatAi, value: ValueOf<K>) => ValueOf<K> | null;
   readonly program: (provider: string, value: ValueOf<K>) => ProgramOptions;
 }
 export type ChatOptions = { readonly [K in SettingId]?: ChatOption<K> };

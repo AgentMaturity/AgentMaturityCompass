@@ -1,3 +1,4 @@
+import { chosen } from "../choices.js";
 import { QUARTERS } from "../look/parts/dial.js";
 import { carry, clock, connected, cost, hasWork, nextFor, number, projects, records, request, worksHere, workspaceStop } from "../home/facts.js";
 
@@ -84,7 +85,8 @@ export function describe(s, row, project, inbox, requests = []) {
   const pending = requests.find(q => q.you === "decide" && !q.stopped) ?? requests[0];
   const price = s.usage?.known && s.usage.agent?.find(b => b.key === agentId);
   const last = records(s.inventory?.lastSeenKnown ? row?.lastSeenTs : undefined, s.now);
-  const alert = row?.limit?.ok === false ? "Check its limit." :
+  const near = row?.limit?.nearest?.percent >= Number(chosen("limit.notice") ?? 80) && row.limit.nearest.percent;
+  const alert = row?.limit?.ok === false ? "Check its limit." : near ? `${near} percent of a limit for today is used.` :
     s.inventory?.lastSeenKnown && row?.quietKnown && row.quiet?.overdueSinceTs != null
       ? `${last}. Its owner asked for a record every ${row.quiet.everyHours} hours.` : "";
   const a = { ...row, agentId, project, inbox, watched, live, here: !live && worksHere(inbox), stopped, freeze, last, alert,

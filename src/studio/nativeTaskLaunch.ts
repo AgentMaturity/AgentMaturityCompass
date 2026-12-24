@@ -2,10 +2,12 @@
 import { NATIVE_DETACHED_TASK_ENV, NATIVE_PRIVATE_CHAT_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV, NATIVE_TRIAL_REVIEW_ENV } from "../acp/acpRuntimeContracts.js";
 import type { AMCNativeClientOptions } from "../sdk/nativeAgentClient.js";
 import { limitInDollars } from "../budgets/answerRoom.js";
+import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { programOptions } from "../settings/chatSettings.js";
 import { taskApprovalOptions } from "./folderChatApproval.js";
 import { operatorRef } from "./nativeTaskConnections.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { withMonth } from "./personMonth.js";
 import { isPrivate } from "./nativeTaskPrivate.js";
 import { isPersonOnlyProvider } from "./nativeTaskTypes.js";
 
@@ -16,10 +18,12 @@ export interface ChatProgram extends Pick<AMCNativeClientOptions, "command" | "l
   /** The agent's own signed instructions, or null for AMC's plain ones. */
   readonly systemPrompt: string | null;
   readonly unconfinedShell: boolean;
+  /** What is left of the month of its person (src/studio/personMonth.ts). */
+  readonly monthUsd: number | null;
 }
 
-export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, validationConfig, leaseToken, ...setup }: ChatProgram): AMCNativeClientOptions {
-  const credential = operatorRef(d.provider), { cacheRetention, ...chosen } = programOptions(d.provider, d.settings ?? {});
+export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, monthUsd, validationConfig, leaseToken, ...setup }: ChatProgram): AMCNativeClientOptions {
+  const credential = operatorRef(d.provider), { cacheRetention, stop: kept, ...chosen } = programOptions(d.provider, d.settings ?? {}), stop = withMonth(kept, monthUsd);
   const once = d.tools === "web" || d.trial !== undefined || d.detached !== undefined || isPersonOnlyProvider(d.provider);
   return {
     ...setup, ...(leaseToken === undefined ? {} : { leaseToken }), env: { ...environment,
@@ -33,13 +37,15 @@ export function chatProgram({ task: d, environment, systemPrompt, unconfinedShel
     ...(credential ? { credential } : {}),
     ...taskApprovalOptions(setup.workspace, d),
     // The usual five tries and the pause of a minute come from here too (src/settings/register/think.ts).
-    ...chosen,
+    ...chosen, ...(stop ? { stop } : {}),
+    // A reviewed example and work without a person refuse these options.
+    ...(d.trial || d.detached ? { contextWindow: undefined, compactThreshold: undefined, keepRecentSteps: undefined, autoCompact: undefined, stop: undefined } : {}),
     // The signed prices do not cover the longer time, and a limit in dollars can be newer than the chat.
     ...(cacheRetention === undefined || once || limitInDollars(setup.workspace, d.agentId) ? {} : { cacheRetention }),
     ...(once ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
     ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
     ...(d.toolNames ? { toolNames: d.toolNames } : {}),
     ...(d.validation ? { ...(validationConfig === undefined ? {} : { validationConfig }), validationConfigSha256: d.validation.configSha256, validate: d.validation.checkIds } : {}),
-    credentialsMode: "operator-only", maxSteps: d.maxSteps, maxTokens: d.maxTokens
+    credentialsMode: "operator-only", maxSteps: d.maxSteps, maxTokens: d.maxTokens, inputBytes: MAX_CHAT_LINE_BYTES
   };
 }

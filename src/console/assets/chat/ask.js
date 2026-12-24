@@ -1,9 +1,9 @@
 // How a question goes out. Nothing that a person typed is ever lost: a question that did not arrive stays in the chat with
 // the words that help, and it is kept for a reload and for a sign-in.
-import { composeNativeTaskInput } from "../nativeTaskSubmission.js";
+import { ALONE_TEXT_BYTES, composeNativeTaskInput, NATIVE_TEXT_ATTACHMENT_LIMIT } from "../nativeTaskSubmission.js";
 import { admit, capture, reconcile } from "./admission.js";
-import { RESTS, setupProblem, withWork } from "./setup.js";
-import { forNew, madeUp, nameOf, offerOf, remember, same, sees } from "./ais.js";
+import { inKB, RESTS, roomFor, setupProblem, withWork } from "./setup.js";
+import { forNew, madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
@@ -15,7 +15,7 @@ import { confirmControl } from "./record.js";
 import { dropChoices } from "./kept.js";
 import { archive, deliver, webMoves } from "./send.js";
 import { act, modelsOf } from "./server.js";
-import { carried, chosenFor, fitTo } from "./tune.js";
+import { carried, chosenFor, fitTo, uncounted } from "./tune.js";
 import { turnsOf } from "./turns.js";
 import { moveList, wentOut } from "./waiting.js";
 
@@ -27,15 +27,31 @@ export const newNumber = () => crypto.randomUUID?.() ?? "10000000-1000-4000-8000
 export const clean = (text) => (text.toWellFormed?.() ?? text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
 const bytesOf = (text) => new TextEncoder().encode(text).length;
 
+/** Why these words are too many for one message, or "". In a folder there is a better way: the AI reads a file in parts. */
+function tooMany(state, size) {
+  const most = roomFor(state);
+  return size <= most ? "" : `This message has ${inKB(size)} of words. Up to ${inKB(most)} fit${
+    most === ALONE_TEXT_BYTES ? " when AMC keeps working after you leave" : ""}. ${state.chat?.task?.tools === "workspace" || state.folder
+    ? "Put the text as a file into the folder of this chat and name it here. The AI then reads it in parts." : "Send the rest in a second message."}`;
+}
+
 /** The body for the server, or why it cannot go. The words and the files that go out are the ones that stand in the chat. */
-export function pack({ can }, text, files, ai) {
-  if (files.some(({ type }) => type === "image") && sees(can, ai).length === 0) {
+export function pack(state, text, files, ai) {
+  const { can } = state, texts = files.filter(({ type }) => !type);
+  if (texts.length > NATIVE_TEXT_ATTACHMENT_LIMIT) return { no: `Up to ${NATIVE_TEXT_ATTACHMENT_LIMIT} files fit into one message. Take some out.` };
+  const pdf = files.some(({ mimeType }) => mimeType === PDF);
+  if (pdf && !readsPdf(can, ai)) return { no: `${noPdf(can, ai)} Take the PDF out, or choose another AI.` };
+  if (pdf && files.some(({ type }) => type === "audio")) return { no: "A PDF and a sound do not fit into one message. Send them one after the other." };
+  if (files.some(({ type, mimeType }) => type === "image" && mimeType !== PDF) && sees(can, ai).length === 0) {
     return { no: `${nameOf(ai)} cannot see pictures. Take the picture out, or choose another AI.` };
   }
+  const seen = files.filter(({ type }) => type === "image"), size = seen.reduce((sum, { bytes }) => sum + bytes, 0), room = offerOf(can, ai)?.input;
+  if (seen.length > room?.maxImages) return { no: `Twenty pictures${pdf ? " and PDFs" : ""} are the most for one message.` };
+  if (size > room?.maxImagesBytes) return { no: `${pdf ? "These files" : "These pictures"} have ${inKB(size)} together. ${inKB(room.maxImagesBytes)} fit into one message. Send the others in a second one.` };
   try {
-    return { body: composeNativeTaskInput(text, files, offerOf(can, ai)?.input ?? null, can.limits.maxPromptBytes) };
+    return { body: composeNativeTaskInput(text, files, offerOf(can, ai)?.input ?? null, roomFor(state)) };
   } catch {
-    return { no: "The files are too large for one message. Take one out, or send a smaller part." };
+    return { no: tooMany(state, texts.reduce((sum, { bytes }) => sum + bytes, bytesOf(text))) || "The files are too large for one message. Take one out, or send a smaller part." };
   }
 }
 
@@ -59,11 +75,8 @@ function hindrance(state, text, { busy, writer }) {
   return busy ? `${nameOf(writer)} is still writing. Your words wait in the field.` : tooLong(state, text);
 }
 
-export function tooLong({ can }, text) {
-  const most = can.limits.maxPromptBytes, size = bytesOf(text);
-  return size <= most ? ""
-    : `That is too much for one message. Take out about ${Math.ceil((1 - most / size) * 100)} % of it, or send it in parts.`;
-}
+/** The same for words that wait. */
+export const tooLong = (state, text) => tooMany(state, bytesOf(text));
 
 let last = null; // the question of this window that went out last: AMC gives its files back by name only
 /** { open, taskId }: the chat that it was asked in, and the one that it went into. */
@@ -120,6 +133,7 @@ async function go(api, sent) {
     const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before) && !webMoves(sent.web, before));
     const chosen = { ...sent, ai, tune: before ? sent.tune : await chosenFor(sent, ai) };
     if (!stillHere(api, sent)) return;
+    if (!sent.uncounted && !(before && same(ai, before)) && await uncounted(chosen, ai)) return failed(api, sent, "uncounted", {}, { ...sent, uncounted: true });
     if (exact) api.set({ sent: { ...api.state.sent, ai } });
     const task = exact ? await admit(api, chosen, capture(chosen, ai, before))
       : await deliver({ ...chosen, words: sent.body }, before ?? null);
@@ -170,8 +184,8 @@ async function failed(api, sent, kind, more, next = sent) {
     if (api.state.open === sent.open) api.draw({ files });
     return api.toast("Another window is using this chat. You see now what was said there. Your words wait in the field.", { stay: true });
   }
-  const pictures = sent.files.some(({ type }) => type);
-  api.draw({ sent: next, fail: failOf(api.state, kind, sent.ai, { ...more, text: sent.text, pictures }), fresh: true });
+  const pictures = sent.files.some(({ type }) => type), pdf = sent.files.some(({ mimeType }) => mimeType === PDF);
+  api.draw({ sent: next, fail: failOf(api.state, kind, sent.ai, { ...more, text: sent.text, pictures, pdf }), fresh: true });
 }
 
 /** The routes for keys write "CODE: sentence". A person gets the sentence. */

@@ -1,3 +1,4 @@
+import { holdsPicture } from "./pictureTokens.js";
 import { searchLimit } from "../llm/web/webLimits.js";
 import { aiWords } from "../llm/aiFailures.js";
 import { reasoningItem } from "../session/openaiItemMeta.js";
@@ -110,6 +111,7 @@ export function nativeUsdReservation(budget: Budget, headerJson: string, dispatc
   const output = wire[outputKey];
   if (typeof output !== "number" || !Number.isSafeInteger(output) || output <= 0 || output > bound.maxOutputTokens
     || (wire.max_tokens !== undefined && wire.max_completion_tokens !== undefined)) throw new Error("USD request bound requires an explicit covered output limit");
+  if (holdsPicture(wire)) throw new Error(aiWords({ code: "PICTURE_LIMIT" }, false));
   // Reject hosted tools and media rather than silently applying a standard text tariff.
   if (hasMedia(wire) || !textOnlyRequest(wire, header.encoderId) || (Array.isArray(wire.tools) && wire.tools.some(value => {
     const tool = value as Record<string, unknown> | null;

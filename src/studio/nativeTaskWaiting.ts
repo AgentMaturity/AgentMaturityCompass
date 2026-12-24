@@ -3,8 +3,8 @@ import { LLM_FAILURE_CODE } from "../llm/llmFailure.js";
 import { readLoopRetryMeta } from "../session/loopEventMeta.js";
 import type { EvidenceEvent } from "../types.js";
 
-/** Why AMC asks again. `broken`: an answer began or ended in a way that AMC could not use. */
-export const WAITING_REASONS = ["busy", "away", "silent", "broken"] as const;
+/** Why AMC asks again. `broken`: an answer began or ended in a way that AMC could not use. `minute`: AMC's own number for one minute. */
+export const WAITING_REASONS = ["busy", "away", "silent", "broken", "minute"] as const;
 export type NativeTaskWaiting = { readonly since: number }
   | { readonly again: number; readonly reason: (typeof WAITING_REASONS)[number]; readonly attempt: number; readonly of: number | null };
 
@@ -14,6 +14,7 @@ function reasonOf(failure: EvidenceEvent | undefined): (typeof WAITING_REASONS)[
     case LLM_FAILURE_CODE.RATE_LIMIT: case LLM_FAILURE_CODE.SERVER: return "busy";
     case LLM_FAILURE_CODE.TRANSPORT: return "away";
     case LLM_FAILURE_CODE.TIMEOUT: return "silent";
+    case "AMC_NATIVE_BUDGET_REFUSED": return "minute"; // the only refusal of AMC that it waits for (src/budgets/minuteWait.ts)
     default: return "broken";
   }
 }

@@ -10,6 +10,7 @@ import { ANSWERS } from "./chat/answers.js";
 import { FINE } from "./chat/fine.js";
 import { COMMANDS } from "./chat/commands.js";
 import type { ChatAi, ChatOptions, ProgramOptions } from "./chat/option.js";
+import { LONG_CHATS } from "./chat/limits.js";
 import { THINKING } from "./chat/thinking.js";
 import { isSettingId, settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { assertValue, knownSetting, settingsFrom, SettingsError, type Settings, type SettingSource } from "./settingsStore.js";
@@ -19,7 +20,7 @@ export type { ChatAi } from "./chat/option.js";
 export type Choices = Readonly<Record<string, SettingValue>>;
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...COMMANDS, ...FINE };
+const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...COMMANDS, ...FINE, ...LONG_CHATS };
 
 /** One setting of one chat. */
 export interface ChatChoice {
@@ -58,6 +59,11 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
   if (asked !== undefined && own !== undefined && from === "organisation" && asked !== own) throw new SettingsError("SET_BY_ORGANISATION", 403, `Your organisation set "${title}" for this AI.`);
   const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known, ...(takes.usual === undefined ? {} : { usual: takes.usual }), ...(takes.highest === undefined ? {} : { highest: takes.highest }), ...(takes.never === undefined ? {} : { never: takes.never }) };
   if (takes?.needs !== undefined) return { id, value: takes.needs, from: "ai", ...limits, note: takes.why };
+  const narrow = OPTIONS[id]?.narrow as ((ai: ChatAi, value: SettingValue) => SettingValue | null) | undefined;
+  if (narrow !== undefined) {
+    const part = narrow(ai, asked ?? kept.get(id)!);
+    return part === null ? { id, value: control.default, from: "default" } : { id, value: part, from: asked === undefined ? kept.source(id) : "chat" };
+  }
   if (asked !== undefined) return { id, value: asked, from: "chat", ...limits };
   // Who names one AI has chosen for it, so the level may also be one that AMC only offers to try.
   if (!has(mine, tried || own !== undefined ? takes?.values : takes?.known)) {
@@ -85,5 +91,8 @@ export function recordedChoices(choices: readonly ChatChoice[]): Choices {
 export function programOptions(provider: string, recorded: Choices): ProgramOptions {
   const chosen = settingsFrom(recorded, {});
   const optionsOf = <K extends SettingId>(id: K): ProgramOptions => OPTIONS[id]?.program(provider, chosen.get(id)) ?? {};
-  return Object.assign({}, ...CHAT_IDS.map(id => optionsOf(id))) as ProgramOptions;
+  const parts = CHAT_IDS.map(id => optionsOf(id)), stop = parts.flatMap(part => part.stop ?? []);
+  const { contextWindow, ...options } = Object.assign({}, ...parts, stop.length === 0 ? {} : { stop }) as ProgramOptions;
+  // Without shortening the size means nothing, and the program refuses both together.
+  return contextWindow === undefined || options.autoCompact === false ? options : { ...options, contextWindow };
 }

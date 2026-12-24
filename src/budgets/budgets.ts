@@ -1,3 +1,4 @@
+import { bytesWithoutPictures } from "./pictureTokens.js";
 import { policyParser } from "../config/policyParser.js";
 import { readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -328,7 +329,7 @@ function readsStoredContent(value: unknown): boolean {
  * its usage: no output limit, more than one answer asked for, a field this function does not know, or content read
  * from elsewhere. Only for bodies AMC encoded itself; a client's body through the gateway gets no estimate.
  */
-export function requestTokenCeiling(requestBody: Buffer): number | null {
+export function requestTokenCeiling(requestBody: Buffer, url?: string): number | null {
   let body: unknown;
   try { body = JSON.parse(requestBody.toString("utf8")); } catch { return null; }
   if (!record(body) || !Object.keys(body).every(key => CEILING_FIELDS.has(key))) return null;
@@ -342,20 +343,21 @@ export function requestTokenCeiling(requestBody: Buffer): number | null {
   if (limits.length === 0) return null;
   const thinkingConfig = configValue("thinkingConfig"), thinking = record(thinkingConfig) ? thinkingConfig.thinkingBudget : undefined;
   if (thinking === -1 || (record(thinkingConfig) && thinkingConfig.thinkingLevel !== undefined)) return null; // thinking of no stated size
-  // A token is at least one byte for byte-level tokenizers, so the bytes sent bound the input.
-  return requestBody.length + PROVIDER_WRAPPING_ALLOWANCE + Math.max(...limits) + (Number.isSafeInteger(thinking) && (thinking as number) > 0 ? thinking as number : 0);
+  // A token is at least one byte for byte-level tokenizers, so the bytes sent bound the input. A picture has its own number.
+  return bytesWithoutPictures(requestBody, body, url) + PROVIDER_WRAPPING_ALLOWANCE + Math.max(...limits) + (Number.isSafeInteger(thinking) && (thinking as number) > 0 ? thinking as number : 0);
 }
 
-function startingBudgets(workspace: string, agentId: string): Buffer {
-  const bytes = Buffer.from(YAML.stringify(defaultBudgets(agentId)));
+function startingFile(workspace: string, starting: BudgetsConfig): Buffer {
+  const bytes = Buffer.from(YAML.stringify(starting));
   assertStartingFile(workspace, budgetsPath(workspace), bytes, "amc budgets sign");
   return bytes;
 }
-export function initBudgets(workspace: string, agentId = "default"): { configPath: string; sigPath: string } {
-  return captureBudgetsPublication(workspace).prepareLocal(startingBudgets(workspace, agentId)).publish();
+/** `starting`: the numbers of a new folder (startingBudgets.ts). Without them the careful ones are written. */
+export function initBudgets(workspace: string, agentId = "default", starting = defaultBudgets(agentId)): { configPath: string; sigPath: string } {
+  return captureBudgetsPublication(workspace).prepareLocal(startingFile(workspace, starting)).publish();
 }
-export async function initBudgetsAsync(workspace: string, agentId = "default"): Promise<{ configPath: string; sigPath: string }> {
-  return (await captureBudgetsPublication(workspace).prepareAsync(startingBudgets(workspace, agentId))).publish();
+export async function initBudgetsAsync(workspace: string, agentId = "default", starting = defaultBudgets(agentId)): Promise<{ configPath: string; sigPath: string }> {
+  return (await captureBudgetsPublication(workspace).prepareAsync(startingFile(workspace, starting))).publish();
 }
 
 export function budgetForAgent(config: BudgetsConfig, agentId: string): BudgetsConfig["budgets"]["perAgent"][string] | null {
@@ -506,8 +508,15 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
     }
   }
 
+  const shares: [NearestLimit["what"], number, number | null | undefined][] = [["requests", usage.daily.llmRequests, budget.daily.maxLlmRequests],
+    ...(usage.daily.blockingUnknownLlmTokenRequests > 0 ? [] : [["tokens", usage.daily.llmTokens, budget.daily.maxLlmTokens] as ["tokens", number, number]]),
+    ...(usage.daily.llmUnreservedCostRequests > 0 ? [] : [["dollars", usage.daily.llmBudgetCostUsd, budget.daily.maxCostUsd] as ["dollars", number, number | null]]),
+    ...Object.entries(budget.daily.maxToolExecutes).map(([kind, most]): ["actions", number, number] => ["actions", usage.daily.toolExecutes[kind as ActionClass] ?? 0, most])];
+  const nearest = shares.flatMap(([what, used, most]) => most ? [{ what, percent: Math.floor(used / most * 100) }] : []).sort((one, two) => two.percent - one.percent)[0];
+
   return {
     ok: reasons.length === 0,
+    ...(nearest === undefined ? {} : { nearest }),
     reasons,
     next: budgetNextSteps(agentId, reasons, unknownBlocked),
     exceededActionClasses: [...new Set(exceededActionClasses)],
@@ -522,7 +531,12 @@ function budgetStatus(workspace: string, agentId: string, usageFor: (options?: B
 export const dailyToolBudgetRefusal = (status: Pick<BudgetStatus, "usedUpActionClasses">, actionClass: ActionClass): string | null =>
   status.usedUpActionClasses.includes(actionClass) ? `daily tool budget exhausted for ${actionClass}` : null;
 
+/** How much of a number of the day is used, in whole percent. A number that AMC cannot count is not among them. */
+export interface NearestLimit { readonly what: "requests" | "tokens" | "dollars" | "actions"; readonly percent: number }
+
 type BudgetStatus = {
+  /** The fullest limit of the day, when there is one. */
+  nearest?: NearestLimit;
   ok: boolean;
   reasons: string[];
   /** What to run or wait for to continue, in plain words; empty when nothing blocks. */

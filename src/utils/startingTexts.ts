@@ -28,7 +28,8 @@ export const STARTING_TEXTS: Readonly<Record<string, readonly string[]>> = {
   ],
   ".amc/budgets.yaml": [
     "eadcd79d9ac72fa608dcbeb5b9ffa2f77430dcd687d0ec96d2f45e87d1cbea52",
-    "f2d8149b6400206b28187b6a5d57c4a41feed61a54981a7cec8face9572287ea"
+    "f2d8149b6400206b28187b6a5d57c4a41feed61a54981a7cec8face9572287ea",
+    "96daafdd14fe68ee43cd487a7deaef92d64774c872536e162aa688b93ea82a43"
   ],
   ".amc/canon/canon.yaml": [
     "4acd470307377395138619450f4a3de282d687250a89bb8142dc53ac7322c4b5",

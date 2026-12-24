@@ -2,6 +2,8 @@ import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { renderMarkdown } from "../../utils/terminalMarkdown.js";
 import { chatCopyFor, type ChatCopy } from "../nativeChatCopies.js";
 import { whyNoAnswer } from "../nativeChatFailure.js";
+import { assertMonth } from "../../studio/personMonth.js";
+import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { attachMentionedFiles } from "../nativeChatInput.js";
 import { parseNativeChatResult } from "../nativeChatResult.js";
 import { usageInWords } from "../nativeChatSummary.js";
@@ -26,6 +28,7 @@ function copyOf({ workspace, provider }: ChatCommandView, sessionId: string): Ch
 /** One question in a signed copy of the chat, without tools. The chat itself gets no row, and its AI never sees the question. */
 async function ask(chat: ChatCommandView, sessionId: string, words: string): Promise<void> {
   const { workspace, provider, model, tools, say, log, amc, switches } = chat, copy = copyOf(chat, sessionId), all = switches();
+  assertMonth(workspace, terminalPerson(workspace), provider);
   const taken = (flags: readonly string[]) => flags.flatMap(flag => all.includes(flag) ? [flag, all[all.indexOf(flag) + 1]!] : []);
   say(provider === "stub" ? "This asks beside the chat. The answers are made up, so nothing is charged."
     : `This asks ${escapeTerminalControls(model ?? provider)} beside the chat, without tools. It reads the chat again, and that costs its tokens again.`);

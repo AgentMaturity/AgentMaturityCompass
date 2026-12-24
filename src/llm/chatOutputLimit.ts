@@ -29,13 +29,20 @@ function byName(provider: string, model: string): number {
 export interface AnswerPlace {
   /** How hard the AI thinks in this chat. */
   readonly effort?: unknown;
+  /** What the person chose as the length of one answer (setting `chat.max-tokens`). It counts before the room for thinking. */
+  readonly length?: unknown;
   readonly workspace: string;
   readonly agentId: string;
 }
 
+/** An AI whose answers have one length here, whatever somebody chose. */
+export const hasOwnLength = (provider: string): boolean => provider === "chatgpt" || provider === "ondevice" || provider === "stub";
+
+const CHOSEN_TOKENS: Readonly<Record<string, number>> = { short: 2048, medium: 8192, longest: CHAT_MAX_TOKENS };
+
 /**
- * The output tokens one chat answer gets when the person gave no number: the room for the level of thinking, at most
- * what the model can write and what the signed numbers of the folder leave.
+ * The output tokens one chat answer gets when nobody typed a number: the length that the person chose, or the room for the
+ * level of thinking. At most what the model can write and what the signed numbers of the folder leave.
  */
 export function chatMaxTokens(provider: string, model: string | null, place?: AnswerPlace): number {
   if (provider === "ondevice") return 1024;
@@ -43,5 +50,6 @@ export function chatMaxTokens(provider: string, model: string | null, place?: An
   if (model === null) return UNKNOWN_MODEL_TOKENS;
   const longest = abilitiesOf(provider, model)?.longest ?? lookupModelPrice(model)?.maxOutputTokens ?? byName(provider, model);
   const folder = place === undefined ? Infinity : roomInFolder(place.workspace, place.agentId, { provider, model }, USUAL_TOKENS);
-  return Math.min(roomFor(place?.effort), longest, folder);
+  const chosen = hasOwnLength(provider) ? undefined : CHOSEN_TOKENS[String(place?.length)];
+  return Math.min(chosen ?? roomFor(place?.effort), longest, folder);
 }

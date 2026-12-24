@@ -5,7 +5,8 @@ import { fileReview, RESTS, setupProblem } from "./setup.js";
 import { agent } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
-import { goesTo, madeUp, modelOf, nameOf, pickName, whyOlder } from "./ais.js";
+import { goesTo, madeUp, modelOf, nameOf, PDF, pickName, whyOlder } from "./ais.js";
+import { ring } from "./memory.js";
 import { codex, scope } from "./programView.js";
 import { newRules } from "./whole.js";
 import { withoutPrivate } from "./private.js";
@@ -56,7 +57,7 @@ export function write(text) {
 
 /* ---- drawing ---- */
 
-const chip = ({ name, type, own, made }, index) => html`<li>${type === "image" ? ownPicture(own) : ico("file", 18)}<span>${name}${made && html`<small>${made}</small>`}</span>
+const chip = ({ name, type, mimeType, own, made }, index) => html`<li>${type === "image" && mimeType !== PDF ? ownPicture(own) : ico("file", 18)}<span>${name}${made && html`<small>${made}</small>`}</span>
   <button type="button" class="c-x"  data-act="drop" data-val="${index}" aria-label="Take ${name} out">${ico("close", 16)}</button></li>`;
 
 const pill = (act, name, label, { icon, cls = "" } = {}) => html`<button type="button" class="c-pill ${cls}" data-act="${act}"
@@ -93,6 +94,7 @@ export const bar = (view, big) => {
   <label class="sr" for="c-in">Your message</label>
   <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai)}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
+  ${files.some(({ mimeType }) => mimeType === PDF) && html`<p class="c-goes">The AI reads each page as words and as a picture. A page can cost 1,500 to 3,000 tokens, again with each step. The whole file goes out, also its author and title.</p>`}
   <p class="c-reading-files" id="c-reading" role="status"${!readingLine(view.open) && html` hidden`}>${readingLine(view.open)}</p>
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   ${queues && busyButtons(view)}
@@ -104,8 +106,8 @@ export const bar = (view, big) => {
     ${tuneButton(view)}<i></i>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
-  ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(ai, folder, view.web)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}</p>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+  ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(ai, folder, view.web)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

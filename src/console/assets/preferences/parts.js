@@ -19,13 +19,14 @@ import { fence } from "./parts/fence.js";
 import { here } from "./parts/here.js";
 import { mac } from "./parts/mac.js";
 import { models } from "./parts/models.js";
+import { month } from "./parts/month.js";
 import { network } from "./parts/network.js";
 import { organisation } from "./parts/organisation.js";
 import { places } from "./parts/places.js";
 import { rules } from "./parts/rules.js";
 import { stranger } from "./parts/stranger.js";
 
-export const PARTS = [rules, fence, stranger, organisation, copies, mac, here, network, devices, models, code, places];
+export const PARTS = [rules, fence, stranger, organisation, copies, mac, here, network, devices, models, month, code, places];
 /** The parts that a person sees now. */
 export const partsFor = ({ me, data }) => PARTS.filter((part) => (!me.thisComputer || part.everybody) && (!part.here || part.here(data?.[part.id])));
 /** What the page has to know before it can say which parts there are. */

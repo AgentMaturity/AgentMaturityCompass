@@ -68,7 +68,9 @@ export function definiteNativeSubmissionRefusal(error, previouslyUnconfirmed = f
     && error.code !== "INVALID_RESPONSE" && error.data?.ok === false && typeof error.data.error === "string";
 }
 
-export const NATIVE_TEXT_ATTACHMENT_LIMIT = 4;
+export const NATIVE_TEXT_ATTACHMENT_LIMIT = 20;
+/** A chat that works on alone keeps its question in one signed row. */
+export const ALONE_TEXT_BYTES = 16_384;
 const unsafeText = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 const textExtension = /\.(?:txt|md|markdown|csv|tsv|json|jsonl|ya?ml|log|xml|html|css|[cm]?js|tsx?|jsx|py|rs|go|java|sh|sql|toml|ini)$/i;
 
@@ -113,8 +115,8 @@ export function composeNativeTaskPrompt(prompt, attachments = [], maximumBytes =
 }
 
 const IMAGE_FORMAT = "amc-image-input@2", AUDIO_FORMAT = "amc-audio-input@1";
-const IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-const JSON_BODY_LIMIT = 1024 * 1024;
+const IMAGE_MIMES = ["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"];
+const JSON_BODY_LIMIT = 12 * 1024 * 1024, MOST_TEXT_BYTES = 262_144;
 const byteSize = value => new TextEncoder().encode(value).byteLength;
 
 /** Optional options.providers[].input contract: absent or malformed discovery never enables media. */
@@ -127,15 +129,22 @@ export function nativeTaskMediaCapabilities(value) {
     formats: value.formats.filter(format => ["text", IMAGE_FORMAT, AUDIO_FORMAT].includes(format)),
     imageMimeTypes: value.formats.includes(IMAGE_FORMAT) && value.maxImages > 0 ? value.imageMimeTypes.filter(mime => IMAGE_MIMES.includes(mime)) : [],
     audioMimeTypes: value.formats.includes(AUDIO_FORMAT) && value.maxAudios > 0 ? value.audioMimeTypes.filter(mime => mime === "audio/wav") : [],
-    maxParts: Math.min(value.maxParts, 256), maxImages: Math.min(value.maxImages, 8), maxAudios: Math.min(value.maxAudios, 8),
-    maxTextBytes: Math.min(value.maxTextBytes, 16_384), maxSerializedPartsBytes: Math.min(value.maxSerializedPartsBytes, JSON_BODY_LIMIT),
-    maxPromptFrameBytes: Math.min(value.maxPromptFrameBytes, JSON_BODY_LIMIT), modelSupport: "not-probed"
+    maxParts: Math.min(value.maxParts, 256), maxImages: Math.min(value.maxImages, 20), maxAudios: Math.min(value.maxAudios, 8),
+    maxTextBytes: Math.min(value.maxTextBytes, MOST_TEXT_BYTES), maxSerializedPartsBytes: Math.min(value.maxSerializedPartsBytes, JSON_BODY_LIMIT),
+    maxPromptFrameBytes: Math.min(value.maxPromptFrameBytes, JSON_BODY_LIMIT),
+    maxFileBytes: Number.isSafeInteger(value.maxFileBytes) && value.maxFileBytes > 0 ? value.maxFileBytes : 0,
+    maxImagesBytes: Number.isSafeInteger(value.maxImagesBytes) && value.maxImagesBytes > 0 ? value.maxImagesBytes : 0,
+    maxAudioFileBytes: Number.isSafeInteger(value.maxAudioFileBytes) && value.maxAudioFileBytes > 0 ? value.maxAudioFileBytes : 0, modelSupport: "not-probed"
   };
 }
+
+/** By its name or its kind, as the person chose it. The first bytes decide in the end. */
+export const isPdf = ({ name, type }) => type === "application/pdf" || /\.pdf$/i.test(name);
 
 function originalMediaType(bytes) {
   const match = (at, values) => values.every((value, index) => bytes[at + index] === value);
   if (match(0, [137, 80, 78, 71, 13, 10, 26, 10])) return { type: "image", mimeType: "image/png" };
+  if (match(0, [37, 80, 68, 70, 45])) return { type: "image", mimeType: "application/pdf" };
   if (match(0, [255, 216, 255])) return { type: "image", mimeType: "image/jpeg" };
   if (match(0, [71, 73, 70, 56]) && (bytes[4] === 55 || bytes[4] === 57) && bytes[5] === 97) return { type: "image", mimeType: "image/gif" };
   if (match(0, [82, 73, 70, 70]) && match(8, [87, 69, 66, 80])) return { type: "image", mimeType: "image/webp" };
@@ -158,9 +167,12 @@ export async function readNativeMediaAttachment(file, discovery) {
   if (!Number.isSafeInteger(file.size) || file.size < 1 || Math.ceil(file.size / 3) * 4 > capability.maxSerializedPartsBytes) {
     throw new Error("Original media exceeds the advertised serialized input limit after base64 encoding. No file bytes were loaded or sent.");
   }
+  const most = /^audio\/|\.wav$/i.test(file.type || file.name) ? capability.maxAudioFileBytes : isPdf(file) ? capability.maxImagesBytes : capability.maxFileBytes;
+  if (most && file.size > most) throw new Error(`One original media file may have up to ${most / 1024} KB. No file bytes were loaded or sent.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.byteLength !== file.size) throw new Error("The selected original media changed. Select it again; nothing was submitted.");
   const kind = originalMediaType(bytes);
+  if (isPdf(file) !== (kind.mimeType === "application/pdf")) throw new Error("The name of this file and its content disagree.");
   if (!(kind.type === "image" ? capability.imageMimeTypes : capability.audioMimeTypes).includes(kind.mimeType)) {
     throw new Error(`The pinned provider does not advertise ${kind.mimeType}. This file was not converted or silently dropped.`);
   }
@@ -215,5 +227,5 @@ export function composeNativeTaskInput(prompt, attachments = [], discovery = nul
 }
 
 export function assertNativeTaskRequestSize(body) {
-  if (byteSize(JSON.stringify(body)) > JSON_BODY_LIMIT) throw new Error("The complete native task JSON request exceeds the 1 MiB HTTP body limit. Remove an attachment or shorten the task.");
+  if (byteSize(JSON.stringify(body)) > JSON_BODY_LIMIT) throw new Error("The complete native task JSON request exceeds the 12 MiB HTTP body limit. Remove an attachment or shorten the task.");
 }

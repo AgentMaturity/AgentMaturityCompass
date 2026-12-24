@@ -1,5 +1,6 @@
 /** The settings a chat in the browser starts with (src/settings/chatSettings.ts), as its signed record keeps them. */
 import { chatChoices, recordedChoices, type ChatAi, type Choices } from "../settings/chatSettings.js";
+import { saidSize } from "../settings/chat/limits.js";
 import type { SettingId } from "../settings/register.js";
 import { SettingsError, settingsFrom, settingsOf, type Settings } from "../settings/settingsStore.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
@@ -18,6 +19,16 @@ function recorded(ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: Cho
   }
 }
 
+/** The number of steps among checked choices, or undefined when nobody chose one. */
+export const chosenSteps = (choices: Choices | undefined): number | undefined => {
+  const steps = choices?.["chat.steps"];
+  return typeof steps === "number" ? steps : undefined;
+};
+
+/** The size of the memory of its AI that the person gave when the chat began, or null. */
+export const recordedSize = ({ provider, model, settings }: Pick<NativeTaskDescriptor, "provider" | "model" | "settings">): number | null =>
+  saidSize({ provider, model }, (settings?.["ai.memory-size"] ?? {}) as Readonly<Record<string, string>>);
+
 /** A new chat of a person: the choices for this chat over the ones that they keep. */
 export const settingsForChat = (principal: string, ai: ChatAi, asked: Choices | undefined): Recorded => recorded(ai, settingsOf(browserPerson(principal)), asked);
 
@@ -32,6 +43,7 @@ export function settingsForNext(parent: Pick<NativeTaskDescriptor, "principalId"
   const before = settingsFrom(parent.settings ?? {}), usual = settingsOf(browserPerson(parent.principalId));
   const forced = new Set<SettingId>(chatChoices(parent, before).filter(({ from }) => from === "ai").map(({ id }) => id));
   if (parent.provider !== ai.provider || parent.model !== ai.model) forced.add("ai.effort");
+  forced.add("ai.memory-size"); // the record names the AI before only
   const kept: Pick<Settings, "get" | "source"> = {
     get: <K extends SettingId>(id: K) => (forced.has(id) ? usual : before).get(id),
     source: id => (forced.has(id) ? usual : before).source(id)

@@ -91,7 +91,7 @@ function accepts({ control }: { readonly control: SettingControl }): string {
     case "text": return `It can have ${control.longest} characters${control.name ? " and no hidden marks" : ""}.`;
     case "list": return control.values !== undefined ? `It can have any of ${Object.keys(control.values).join(", ")}.`
       : `It can have ${control.most} different entries of ${control.longest} characters.${control.line === undefined ? "" : ` Each one looks like "${control.line.example}".`}`;
-    case "map": return `It can have ${control.most} entries of ${control.longest} characters.`;
+    case "map": return control.between ? `Choose a number from ${control.between.map(number => number.toLocaleString("en-US")).join(" to ")}, for example qwen3:8b = 32000.` : `It can have ${control.most} entries of ${control.longest} characters.`;
   }
 }
 

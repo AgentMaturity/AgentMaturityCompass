@@ -1,17 +1,20 @@
+import { CAREFUL_STEPS, recordedLoopSteps } from "../agent/answerSteps.js";
 import type { CommandLimitOptions } from "../agent/commandLimits.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
+import { joinStops } from "../agent/runLimits.js";
 import { forOneStart } from "../cli/ask/forOneStart.js";
 import { withoutUnfit } from "../cli/fineFlags.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { FINE_NAMES, type FineFlags } from "../llm/fineValues.js";
 import { fastTimes } from "../llm/providers/fastWays.js";
 import { FINE_IDS } from "../settings/chat/fine.js";
-import { chatChoices, programOptions, type ChatAi, type Choices } from "../settings/chatSettings.js";
+import { chatChoices, programOptions, recordedChoices, type ChatAi, type Choices } from "../settings/chatSettings.js";
 import { settingAt, type SettingId } from "../settings/register.js";
 import { settingsFrom, settingsOf, type Settings } from "../settings/settingsStore.js";
 import { inWords } from "../settings/settingTypes.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
+import { loadChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
 /** How an AI answers in a chat, beside its level of thinking. */
@@ -36,14 +39,15 @@ export function chatDefaults(workspace: string, provider: string, model: string 
   try { ready = actionPolicyState(workspace) === "signed" && checkToolsetReadiness(workspace).ready; } catch { ready = false; }
   return {
     tools: ready ? "workspace" : provider === "stub" ? "echo" : "none",
-    maxTokens: String(chatMaxTokens(provider, model)),
+    maxTokens: chatRoom(workspace, null, { provider, model }, {}),
     asksBeforeEffects: executeOnApprovalClasses(workspace).size > 0
   };
 }
 
-/** The output tokens one answer gets in the terminal when nobody typed a number: more for an AI that thinks hard. */
-export function chatRoom(workspace: string, agentId: string | null, ai: Pick<ChatAi, "provider" | "model">, options: Pick<NativeChatOptions, "maxTokens" | "effort" | "reasoningEffort">): string {
-  return options.maxTokens ?? String(chatMaxTokens(ai.provider, ai.model, { effort: options.effort ?? options.reasoningEffort, workspace, agentId: agentId ?? "default" }));
+/** The output tokens one answer gets in the terminal when nobody typed a number: the length that the person chose, or more for an AI that thinks hard. */
+export function chatRoom(workspace: string, agentId: string | null, ai: Pick<ChatAi, "provider" | "model">, options: Pick<NativeChatOptions, "maxTokens" | "session" | "effort" | "reasoningEffort" | "set">): string {
+  const length = keptWith(workspace, options.session === undefined ? forOneStart(options.set) : {}).get("chat.max-tokens");
+  return options.maxTokens ?? String(chatMaxTokens(ai.provider, ai.model, { effort: options.effort ?? options.reasoningEffort, length, workspace, agentId: agentId ?? "default" }));
 }
 
 /** What the person keeps, with the settings typed for this start (`--set`) over it. A level typed there also comes before the kept level of this one AI. */
@@ -119,6 +123,31 @@ export function chatCommandLimits(workspace: string, typed: Pick<NativeChatOptio
     commandMinutes: asked["chat.command-time"]?.toString() ?? typed.commandMinutes ?? from.commandMinutes,
     commandOutputKb: asked["chat.command-output"]?.toString() ?? typed.commandOutputKb ?? from.commandOutputKb
   };
+}
+
+/**
+ * When AMC shortens and when it stops a long chat, as the person usually wants it. A flag about shortening leaves all of that
+ * to the person, a typed `--stop` only its own condition, and a chat that goes on keeps what it began with. A setting typed
+ * for this start (`--set`) comes before the kept ones.
+ */
+export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact" | "stop">, ai: ChatAi):
+  Pick<NativeChatOptions, "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop"> {
+  const { contextWindow, compactThreshold, keepRecentSteps, autoCompact } = typed, goesOn = typed.session !== undefined || typed.forkFrom !== undefined;
+  const mine = goesOn ? settingsFrom({}) : settingsOf(terminalPerson(workspace), { workspace });
+  const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, mine, typed.session === undefined ? forOneStart(typed.set) : {})));
+  const kept = typed.session === undefined ? undefined : loadChatSettings(workspace, typed.session)?.stop?.split(" ");
+  const stop = joinStops(typed.stop, joinStops(usual.stop, kept));
+  if (contextWindow !== undefined || compactThreshold !== undefined || keepRecentSteps !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow, compactThreshold, keepRecentSteps, autoCompact, stop };
+  return { stop, contextWindow: usual.contextWindow?.toString(), compactThreshold: usual.compactThreshold?.toString(), keepRecentSteps: usual.keepRecentSteps?.toString(), autoCompact: usual.autoCompact };
+}
+
+/** The steps for one answer: what the person typed, else the number a chat that goes on began with, or what the person usually wants. The stand-in AI needs two. */
+export function usualSteps(workspace: string, { maxSteps, session, set }: Pick<NativeChatOptions, "maxSteps" | "session" | "set">, provider: string): string {
+  const asked = maxSteps ?? (session === undefined ? forOneStart(set)["chat.steps"] : undefined);
+  if (asked !== undefined) return String(asked);
+  if (provider === "stub") return "2";
+  if (session === undefined) return String(settingsOf(terminalPerson(workspace), { workspace }).get("chat.steps"));
+  return loadChatSettings(workspace, session)?.maxSteps ?? String(recordedLoopSteps(workspace, session) ?? CAREFUL_STEPS);
 }
 
 /**

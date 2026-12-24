@@ -187,6 +187,7 @@ export function createChatDisplay(options: {
     // The chat says the reason in its own words when the answer ended.
     const tried = /^ {2}step \S+ attempt (\d+) failed; (not )?retrying/.exec(text);
     if (tried && options.spinner) { if (tried[2] === undefined) busy(`The AI did not answer. AMC asks again, try ${Number(tried[1]) + 1}`); return; }
+    if (options.spinner && /^ {2}step \S+ waits for \d+ms: many requests/.test(text)) { busy("Many requests in one minute. AMC goes on by itself"); return; }
     const fault = /^ {2}native error at turn \d+, step \d+: (\w+)/.exec(text);
     if (fault) { failing = true; failure = fault[1]!; return; }
     if (failing && text.startsWith("  Next: ")) { failing = false; return; }

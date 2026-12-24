@@ -188,7 +188,7 @@ export async function recheck(_, __, api) {
   api.set({ readingStatus: token });
   leave();
   try {
-    const can = await options(), next = chat && await read(open);
+    const can = await options(), next = chat && await read(open, 0, chat);
     if (api.state.readingStatus !== token || api.state.chat !== chat || api.state.open !== open || api.state.signedOut) return;
     if (next && (next.task.revision < chat.task.revision || next.task.updatedAt < chat.task.updatedAt || next.task.revision === chat.task.revision && next.task.nextCursor < chat.task.nextCursor)) throw new Error("Old status.");
     api.draw({ can, chat: next, stale: false, changing: false, observed: Date.now(), decisions: Object.fromEntries(Object.entries(api.state.decisions ?? {}).filter(([, d]) => d.result || d.sending)), notice:
@@ -232,7 +232,7 @@ export function observe(api, signal) {
       !api.state.changing && !api.state.sent && !api.state.stale && !signal.aborted;
     waiting = true;
     try {
-      const next = await read(chat.task.taskId);
+      const next = await read(chat.task.taskId, 0, chat);
       if (!current() || next.task.revision < chat.task.revision || next.task.updatedAt < chat.task.updatedAt) return;
       if (JSON.stringify(next.task) === JSON.stringify(chat.task)) return;
       api.draw({ chat: next, observed: Date.now(), times: [], decisions: next.task.revision === chat.task.revision ? api.state.decisions : {}, fail: null,

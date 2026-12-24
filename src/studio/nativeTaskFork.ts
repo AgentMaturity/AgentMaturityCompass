@@ -22,8 +22,8 @@ import { nativeTaskId, taskBodyHash, type NativeTaskDescriptor, type NativeTaskD
 import type { Entry } from "./nativeTaskEntry.js";
 import { assertNativeTaskData, nativeTaskForkSchema } from "./nativeTaskInput.js";
 import { checkedPrivate } from "./nativeTaskPrivate.js";
-import { settingsForChat, settingsForNext } from "./nativeTaskSettings.js";
-import { authenticatedHistory } from "./nativeTaskProjection.js";
+import { chosenSteps, settingsForChat, settingsForNext } from "./nativeTaskSettings.js";
+import { authenticatedHistory, ChatTooLongError } from "./nativeTaskProjection.js";
 import { SETTLE_MS } from "./nativeTaskReads.js";
 import { assertNativeStorageAdmission } from "./nativeResidency.js";
 import { assertPersonal } from "./nativePlanChat.js";
@@ -103,6 +103,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     for (const deadline = Date.now() + SETTLE_MS; ; await new Promise(done => { setTimeout(done, 250); })) {
       try { return authenticatedHistory(workspace, sessionId, agentId).events; }
       catch (error) {
+        if (error instanceof ChatTooLongError) throw new NativeTaskServiceError("CHAT_TOO_LONG", 409, error.message);
         if (!(error instanceof SessionHistoryRefused && error.code === "CHANGED"))
           throw new NativeTaskServiceError("FORK_TAMPERED", 409, "The record of this chat does not check out, so AMC copied nothing. Run amc verify to see what is wrong.");
         if (Date.now() > deadline)
@@ -226,12 +227,13 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       const tookOver = takeOver && upTo !== undefined ? { provider: parent.provider, message: upTo + 1 }
         : parent.tookOver && (words || whole) && (upTo ?? parent.tookOver.message) >= parent.tookOver.message ? parent.tookOver : undefined;
       const next = checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, { ...ai, workspace, agentId: parent.agentId }, parsed.data.settings)), effort = next.settings?.["chat.effort"];
+      const keepsLength = sameAi && effort === parent.settings?.["chat.effort"] && parsed.data.settings?.["chat.max-tokens"] === undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...tools,
         ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...next,
-        ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: parent.maxSteps,
-        maxTokens: maxTokens ?? (sameAi && effort === parent.settings?.["chat.effort"] ? parent.maxTokens
-          : chatMaxTokens(ai.provider, ai.model, { effort, workspace, agentId: parent.agentId })),
+        ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
+        maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens
+          : chatMaxTokens(ai.provider, ai.model, { effort, length: next.settings?.["chat.max-tokens"], workspace, agentId: parent.agentId })),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }) }, ...(tookOver ? { tookOver } : {}),
         submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); admitted = true; return descriptor;
@@ -271,8 +273,8 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       const now = Date.now(), chosen = settingsForChat(actor.principalId, { ...ai, workspace, agentId: actor.agentId }, undefined);
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
         sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
-        ...chosen, maxSteps: hooks.maxSteps,
-        maxTokens: chatMaxTokens(provider, ai.model, { effort: chosen.settings?.["chat.effort"], workspace, agentId: actor.agentId }),
+        ...chosen, maxSteps: chosenSteps(chosen.settings) ?? hooks.maxSteps,
+        maxTokens: chatMaxTokens(provider, ai.model, { effort: chosen.settings?.["chat.effort"], length: chosen.settings?.["chat.max-tokens"], workspace, agentId: actor.agentId }),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); return descriptor;
     });
