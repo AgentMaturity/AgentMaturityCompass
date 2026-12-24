@@ -95,6 +95,8 @@ export const chats = async (archived = false) =>
 
 /** How the person sorts the list (marks.js). */
 export const chatMarks = () => apiNativeRequest(`/api/v1/chats/marks?${AGENT}`, { signal: AbortSignal.timeout(10000) });
+/** Finds words in what was said (finder.js). They go in the body, so that they stand in no address. */
+export const searchSaid = (words, after) => change(`/api/v1/chats/search?${AGENT}`, { words, after });
 export const keepMarks = (changes) => change("/api/v1/chats/marks", { chats: changes });
 
 export const nextAi = id => apiNativeRequest(`${CHATS}/${id}/next?${AGENT}`, { signal: AbortSignal.timeout(15000) });
