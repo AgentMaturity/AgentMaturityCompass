@@ -5,6 +5,7 @@ import { foldersOperations } from "./foldersOpenapi.js";
 import { chatsOperations } from "./chatsOpenapi.js";
 import { hooksOperations } from "../extensions/hooksOpenapi.js";
 import { addonsOperations } from "../plugins/addonsOpenapi.js";
+import { computerOperations } from "./computerOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
 import { fenceOperations } from "./fenceOpenapi.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
@@ -28,6 +29,7 @@ export function studioExtensionPaths() {
     ...changesOperations(),
     ...foldersOperations(),
     ...programPassOperations(),
+    ...computerOperations(),
     ...aboutYouOperations(),
     ...chatsOperations(),
     ...aiRulesOperations(),

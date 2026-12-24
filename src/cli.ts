@@ -260,6 +260,7 @@ import { registerMemoryCommands } from "./cli-memory-commands.js";
 import { registerAboutYouCommands } from "./cli-about-you-commands.js";
 import { registerAutomationCommands } from "./cli-automation-commands.js";
 import { registerSettingsCommands } from "./cli-settings-commands.js";
+import { registerComputerCommands } from "./cli-computer-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
 import { registerAcpCommands } from "./acp/acpCli.js";
@@ -2389,8 +2390,10 @@ program
   .option("--json", "emit structured JSON output", false)
   .option("--strict", "require an initialized, healthy AMC workspace", false)
   .option("--live-probes", "explicitly allow notary signing and gateway model requests; provider charges may apply", false)
-  .action(async (opts: { json: boolean; strict: boolean; liveProbes: boolean }) => {
+  .option("--report", "print a text for somebody who helps, without keys and passwords", false)
+  .action(async (opts: { json: boolean; strict: boolean; liveProbes: boolean; report: boolean }) => {
     loadStudioRuntimeConfig(process.env, { workspaceDir: process.cwd() });
+    if (opts.report) { process.stdout.write(await (await import("./doctor/helpReport.js")).helpReport(process.cwd())); return; }
     try { const passphrase = vaultPassphraseFromEnv(); if (passphrase) process.env.AMC_VAULT_PASSPHRASE = passphrase; } // the doctor reports the locked vault
     catch (error) { process.stderr.write(`AMC: ${error instanceof Error ? error.message : String(error)}\n`); }
     if (opts.liveProbes && !opts.json) console.log("Live probes explicitly requested: configured notary signing and gateway model requests may run and incur provider charges.");
@@ -2413,7 +2416,7 @@ program
       process.exit(result.ok ? 0 : 1);
       return;
     }
-    process.stdout.write(fold(result.text, "") + "\n\n");
+    process.stdout.write(result.text.split("\n").map(line => line.startsWith("    ") ? line : fold(line, "")).join("\n") + "\n\n"); // a command stays in one piece
     const fmt = await import("./cliFormat.js");
     // Every failing or warning check names its own fix; print those verbatim,
     // blocking ones first, so the operator copies rather than hunts. A warning
@@ -23771,6 +23774,7 @@ registerLoginCommands(program);
 registerA4Commands(program);
 registerAboutYouCommands(program);
 registerSettingsCommands(program);
+registerComputerCommands(program);
 registerAutomationCommands(program, ensureInstantWorkspace);
 guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {

@@ -74,6 +74,7 @@ import { handleHooksRoute } from '../extensions/hooksRouter.js';
 import { handleAddonsRoute } from './pluginAddons.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleProgramPassRoute } from './programPassRouter.js';
+import { handleComputerRoute } from './computerRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
 export type ApiAuthPolicy = 'public' | 'protected';
@@ -238,6 +239,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleProgramPassRoute
+  },
+  {
+    id: 'computer',
+    description: 'The AMC on this computer, for its owner: what AMC can put right by itself (docs/DOCTOR.md)',
+    prefixes: ['/api/v1/computer'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleComputerRoute
   },
   {
     id: 'about-you',

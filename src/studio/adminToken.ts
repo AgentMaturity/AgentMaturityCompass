@@ -47,6 +47,15 @@ function issue(workspace: string, rotate: boolean): Authority {
   } });
 }
 
+/** True for a pass that AMC wrote and that reached its end. That is what a pass does after an hour, and nothing is wrong. */
+export function adminTokenRanOut(workspace: string): boolean {
+  try {
+    const token = readContainedOrNull(workspace, FILE, 512)!.toString("utf8").trim();
+    const meta = JSON.parse(readContainedOrNull(workspace, META, 1024)!.toString("utf8")) as { digest: string; issuedTs: number; expiresTs: number };
+    return secretEquals(meta.digest, sha256Hex(token)) && meta.expiresTs === meta.issuedTs + HOUR && Date.now() >= meta.expiresTs;
+  } catch { return false; }
+}
+
 export function rotateAdminToken(workspace: string) {
   const { issuedTs, expiresTs } = issue(workspace, true);
   return { issuedTs, expiresTs };

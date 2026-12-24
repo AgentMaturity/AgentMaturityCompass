@@ -35,11 +35,10 @@ export function openPersonMenu(me) {
     ${line("list", "House rules", { to: "./house-rules" })}
     ${line("folder", "Folders", { to: "./folders" })}
     ${line("sliders", "Settings", { to: "./settings" })}
-    ${line("list", "Keyboard shortcuts", { act: "amc-keys" })}
     ${line("toolbox", "All tools", { to: "./toolbox" })}
+    ${line("book", "Help", { act: "amc-help" })}
     ${line("eye", ...coverLine())}
-    ${me?.userId === "local-demo" && html`${line("agents", "Check my agent", { to: "./agent?agent=default" })}
-      ${line("list", "How AMC works", { to: "./home?guide=1" })}`}
+    ${me?.userId === "local-demo" && line("agents", "Check my agent", { to: "./agent?agent=default" })}
     ${freeze(me)}
     ${me?.userId === "local-demo" ? line("connections", "Use AMC for real", { act: "amc-real" })
       : me ? line("lock", "Sign out", { act: "amc-out" }) : line("lock", "Sign in", { to: "./login" })}`,

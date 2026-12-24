@@ -130,6 +130,7 @@ export const DANGEROUS_COMMANDS = [
   "resource rollback", "strategy rollback",
   "eval online cancel", "eval online schedule cancel", "runtime cancel", "trace research-schedule cancel",
   "down",
+  "uninstall", // it only says how, but its name stands for removing
   "credentials unset", "dataset remove-case", "fleet trust-remove-edge", "native-schedule reset-failures",
   "ops circuit-breaker-reset", "native-extension hooks untrust", "native-extension hooks off", "plugin off", "skills plugin",
   "workorder expire", "a4 retire", "session rewind", "session delete", "me forget", "settings reset", "sandbox downloads empty",

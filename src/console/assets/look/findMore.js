@@ -25,6 +25,7 @@ export function actions(me) {
       .map(({ id, title, words }) => ({ act: "amc-key", val: id, name: title, words, icon: ICONS[id], keys: keyCaps(id) })),
     ...CHOICES.filter(([act, val]) => now[act] !== val).map(([act, val, name, words]) => ({ act, val, name, words, icon: act === "amc-look" ? "eye" : "sliders" })),
     { act: coverAct, val: "", id: "cover", name: cover, text, words: "cover hide names share screen call private uncover", icon: "eye" },
+    { act: "amc-help", val: "", id: "help", name: "Help", text: "How AMC works, its words, what is new", words: "guide support question fault bug learn", icon: "book" },
     ...(me?.roles?.includes("OWNER") ? [{ to: "./stop-all", name: "Stop every agent", words: "emergency halt freeze", icon: "stopped" }] : [])
   ];
 }

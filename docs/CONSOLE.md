@@ -49,7 +49,7 @@ In Chat, **Enter** sends and **Shift+Enter** starts a line. Under **Settings**, 
 
 While an answer is being written, **Enter** keeps your message until the answer is complete. **Command+Enter** or **Ctrl+Enter** sends it into the running work of a chat with a folder. When Command or Ctrl with Enter sends already, add **Shift** for that. **↑** in an empty message brings back your earlier questions. **/** in an empty message opens the list of what the chat can do, and **@** opens the files of the folder.
 
-**Command+/** or **Ctrl+/** shows all shortcuts. They are also under your picture, **Keyboard shortcuts**. A shortcut that belongs to another page is grey there and names the page.
+**Command+/** or **Ctrl+/** shows all shortcuts. They are also under your picture, **Help**, **Keyboard shortcuts**. A shortcut that belongs to another page is grey there and names the page.
 
 | What | On a Mac | Elsewhere |
 | --- | --- | --- |
@@ -258,6 +258,7 @@ These names and controls are for a local workspace. What you can change depends 
 - **House rules** shows the saved daily limits. **See rule sets** compares a set before an owner replaces rules. **See who decides what** opens People and roles. AMC shows limits from a signed file. Under **Who must say yes**, an owner can preview a rule and confirm each warning before saving it.
 - **All tools** groups the console pages and searches old names too. **First match** moves focus to the first result. At high zoom, **All parts** returns to the groups. The expert pages have an **All tools** link above the title. In Simple they show plain words, and **Pro** adds the codes, the places of files and the exact numbers.
 - **People and roles** (Users) lets an owner **Invite someone** to approve work, to chat or only to look, **Add** an account, **Change role**, set a **New password** for somebody else or **Take out** a person. A password change needs the owner’s next six numbers. AMC tells the person and the other owners.
+- **Help**, in the menu under your name, opens on every page. It has **How AMC works**, **Keyboard shortcuts**, **Words in AMC**, **What is new**, **Try an example** for an owner on this computer, the check of this AMC and a link to ask a question on GitHub.
 - **Settings** changes how AMC looks and works for you. Look for a word or choose a part, see **What I changed** and put a setting back. It also has **Check this AMC**, **Records and copies**, the settings that count for everybody here, and links to the rules of the workspace. See [Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS.md).
 - **Passes** shows the revocation list signature. An owner can choose **Review access** after the list verifies. Check the address, model, duration and limits before [granting temporary text access](LEASES.md). Keep the ID for **End this pass**. Clearing the token from the page leaves the pass active.
 - **Budgets** shows the JSON configuration. An owner can edit daily and per-minute limits or choose **Edit as JSON**. A daily dollar limit blocks AI questions in AMC until a signed price covers the exact request. See [price limits](BUDGETS.md). Review the changes before selecting **Apply budgets**. Unknown usage does not mean zero.
