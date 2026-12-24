@@ -61,10 +61,11 @@ export const moreActs = {
   best: async (_, __, api) => { const found = await myAis(); if (api.me) api.draw({ best: found }); }
 };
 
-/** For a person who wants the number without a press: one question each time the page of that AI opens. */
+/** For a person who wants the number without a press: one question each time the page of that AI opens. It waits for the
+ *  cost of the month, because an answer that comes in between would throw that away (`refresh` in data.js). */
 export function askAtOpen(api, question = ask) {
   const s = api.state, company = s.keys?.companies?.find(({ id, saved, tellsLeft }) => saved === true && tellsLeft && s.open === "key:" + id);
-  if (!company || s.leftAsked || chosen("ai.show-left") !== true) return;
+  if (!company || s.leftAsked || !(s.checked || s.me?.thisComputer) || chosen("ai.show-left") !== true) return;
   api.set({ leftAsked: true });
   void question(s.open, api).catch(() => { /* the button is still there and says what is wrong */ });
 }

@@ -292,7 +292,7 @@ test("the page asks by itself only when the person chose so, and once", async ()
   const asked: string[] = [], state = { open: "key:deepseek", keys: { companies: AI_COMPANIES.map((company) => ({ ...company, saved: true })) } };
   const run = (values: object, open = state.open) => {
     useChoices(values);
-    const api = { me: {}, state: { ...state, open, leftAsked: false }, set: (patch: object) => { Object.assign(api.state, patch); }, draw: () => undefined };
+    const api = { me: {}, state: { ...state, checked: 1, open, leftAsked: false }, set: (patch: object) => { Object.assign(api.state, patch); }, draw: () => undefined };
     askAtOpen(api, async (id: string) => { asked.push(id); });
     askAtOpen(api, async (id: string) => { asked.push(id); });
   };
