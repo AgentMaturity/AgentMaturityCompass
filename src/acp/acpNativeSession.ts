@@ -6,6 +6,9 @@ import { ApprovalSeam } from "../approvals/seam/approvalSeam.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { RecoveryClaimant } from "../session/sessionRecovery.js";
 import { mountNativeMcpServerForSession, type MountedNativeMcpServer } from "../mcp/nativeMcpClient.js";
+import { mcpNeedsFrom } from "../mcp/mcpNeeds.js";
+import { McpServerNeeded, mountChosenServers } from "../mcp/mountChosenServers.js";
+import { recordNativeMcpPinAudit } from "../mcp/nativeMcpAudit.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations, reviewedNativeMcpApprovalOptions, resolveNativeMcpServer, type LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { disabledNativeMcpSampling } from "../mcp/nativeMcpSampling.js";
 import { NativeMcpSamplingRefused } from "../mcp/nativeMcpServerSampling.js";
@@ -77,17 +80,20 @@ export async function prepareAcpNativeSession(options: {
       const toolset = context?.toolset;
       if (!context || !toolset || !options.approval || options.session.tools !== "workspace") throw new Error("Native MCP requires explicit workspace tools and signed approvals.");
       const disabled = disabledNativeMcpSampling(context.session);
-      for (const { config, review } of reviewed) {
+      // Which of them may fail says only AMC's own page. An editor that names a server gets it, or no session.
+      const chosen = await mountChosenServers({ servers: reviewed, needs: mcpNeedsFrom(), signal: serverLifetime.signal, start: async ({ config, review }, signal) => {
         const server = await resolveNativeMcpServer(config.config, { workspace: options.session.workspace,
           ...(options.credentialsHome === undefined ? {} : { credentialsHome: options.credentialsHome }),
           ...(options.credentialsFile === undefined ? {} : { credentialsFile: options.credentialsFile }) });
         if (options.signal.aborted) throw new Error("Native MCP preparation was cancelled.");
-        const mount = await mountNativeMcpServerForSession({ server, workspace: options.session.workspace, agentId: options.session.agentId,
-          toolset, ...review, signal: serverLifetime.signal }, { enabled: false, noteDisabled: () => disabled(server.id),
+        return mountNativeMcpServerForSession({ server, workspace: options.session.workspace, agentId: options.session.agentId,
+          toolset, ...review, signal }, { enabled: false, noteDisabled: () => disabled(server.id),
             async handle() { throw new NativeMcpSamplingRefused("Sampling is disabled for ACP sessions.", -32601); } });
-        mounts.push(mount);
-        mcpStatus.push(bindNativeMcpResourceStatus(mount, toolset.registry, options.session.agentId));
-      }
+      } });
+      mounts.push(...chosen.mounted.map(({ mount }) => mount));
+      mcpStatus.push(...mounts.map(mount => bindNativeMcpResourceStatus(mount, toolset.registry, options.session.agentId)));
+      for (const { config, why } of chosen.leftOut) recordNativeMcpPinAudit(options.session.workspace, { serverId: config.config.server.id, configDigest: config.sha256, status: "left-out", reason: why },
+        meta => context.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }));
     }
     if (options.signal.aborted) throw new Error("Native session preparation was cancelled.");
   } catch (error) {
@@ -96,6 +102,7 @@ export async function prepareAcpNativeSession(options: {
     try { if (options.claimant) await session.release?.(); else await session.close(); } catch { /* evidence remains authoritative */ }
     // A reviewed config refused while mounting (credential, OAuth) keeps its stable code: the client
     // gets the same coded refusal as at startup review, not a generic internal fault.
+    if (error instanceof McpServerNeeded) throw new AcpFailure(ACP_ERROR.startupRefused, error.message, { reason: "mcp-server-needed" });
     if (error instanceof NativeMcpConfigError) throw new AcpFailure(ACP_ERROR.startupRefused, error.message, { reason: error.code });
     throw error;
   } finally { options.signal.removeEventListener("abort", abortPreparation); }
