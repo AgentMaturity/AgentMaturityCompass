@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
+import { setMode } from "../src/mode/mode.js";
 import { COMMANDS_OFF, NO_FENCE, OUTPUT_FOR_CHAT_BYTES, outputForChat, runPersonCommand, type PersonCommand } from "../src/sandbox/personCommand.js";
 import { seatbeltNativeShell } from "../src/sandbox/seatbeltNativeShell.js";
 import { chatOwnCommands } from "../src/setup/nativeChatOwnCommand.js";
@@ -32,6 +33,9 @@ describe("who and what", () => {
     vi.stubEnv("CLAUDECODE", "");
     Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: false });
     await expect(own("ls", { backend })).rejects.toThrow("This command is for a person at a terminal.");
+    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
+    setMode(at().project, "agent");
+    await expect(own("ls", { backend })).rejects.toThrow("AMC is in the mode for agents in this folder. This command is for a person.");
     expect(backend.asked).toEqual([]);
   }, 60_000);
 

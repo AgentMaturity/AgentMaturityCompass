@@ -18,9 +18,9 @@ import type { SandboxBackend, SandboxOutcome } from "./sandboxTypes.js";
 const TRY_MS = 30_000;
 const NO_CURL = 97;
 
-export type TryResult = "worked" | "stopped" | "not-stopped" | "unknown";
-export interface FenceTry { readonly id: "look" | "outside" | "network"; readonly title: string; readonly result: TryResult; readonly sentence: string }
-export interface FenceTries {
+type TryResult = "worked" | "stopped" | "not-stopped" | "unknown";
+interface FenceTry { readonly id: "look" | "outside" | "network"; readonly title: string; readonly result: TryResult; readonly sentence: string }
+interface FenceTries {
   /** The fence did what it should in all three. */
   readonly good: boolean;
   readonly sentence: string;
@@ -44,7 +44,7 @@ const answersWithoutFence = (port: number): Promise<boolean> => new Promise(done
   socket.on("error", () => { done(false); });
 });
 
-export interface TryFence {
+interface TryFence {
   readonly workspace: string;
   readonly person: string | null;
   readonly via: "terminal" | "page";

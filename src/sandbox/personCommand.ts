@@ -93,7 +93,7 @@ export interface PersonCommand {
   readonly backend?: SandboxBackend;
 }
 
-export interface PersonCommandResult {
+interface PersonCommandResult {
   readonly exitCode: number | null;
   /** What the command printed, without keys, and one line of AMC about its end where that needs one. */
   readonly text: string;

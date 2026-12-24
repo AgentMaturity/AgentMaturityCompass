@@ -16,7 +16,7 @@ import { seatbeltNativeShell } from "./seatbeltNativeShell.js";
 /** The fence of this system: Seatbelt on a Mac, Bubblewrap elsewhere. Its `available()` says whether it is there. */
 export const shellFence = (): SandboxBackend => process.platform === "darwin" ? seatbeltNativeShell() : bwrapBackend();
 
-export interface FencedRun {
+interface FencedRun {
   readonly workspace: string;
   readonly command: string;
   readonly timeoutMs: number;

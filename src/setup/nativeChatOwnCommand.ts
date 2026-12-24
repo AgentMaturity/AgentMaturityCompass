@@ -14,7 +14,7 @@ interface OwnCommandIo {
   readonly error: (line: string) => void;
 }
 
-export interface ChatOwnCommands {
+interface ChatOwnCommands {
   /** Whether this line is a command of the person. Only a `!` at its very start counts. */
   readonly is: (line: string) => boolean;
   readonly run: (line: string, signal: AbortSignal) => Promise<void>;
