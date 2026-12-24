@@ -73,14 +73,14 @@ const displayText = (raw: Buffer): string | null => (raw.includes(0) ? null : ut
 
 /**
  * The diff a tool result shows, redacted with the shared secret patterns before it reaches the model or the ledger.
- * Redaction is display only: the file gets the bytes the agent asked for.
+ * Redaction is display only: the file gets the bytes the agent asked for. `maxOutputLines`: for a person's view of a change.
  */
-export function shownDiff(rel: string, before: Buffer, after: Buffer): { readonly text: string; readonly truncated: boolean } {
+export function shownDiff(rel: string, before: Buffer, after: Buffer, maxOutputLines?: number): { readonly text: string; readonly truncated: boolean } {
   const oldText = displayText(before);
   const newText = displayText(after);
   const diff = oldText === null || newText === null
     ? { text: before.equals(after) ? "" : `Binary files a/${rel} and b/${rel} differ`, truncated: false }
-    : unifiedDiff(rel, oldText, newText);
+    : unifiedDiff(rel, oldText, newText, maxOutputLines === undefined ? {} : { maxOutputLines });
   return { text: redactSecrets(diff.text, (type) => `[AMC_REDACTED:${type}]`).redacted, truncated: diff.truncated };
 }
 

@@ -30,7 +30,7 @@ import { extractSpillRef } from "./spill/spillTypes.js";
 
 export const REWIND_INTENDED_AUDIT = "SESSION_REWIND_INTENDED";
 export const REWIND_FINISHED_AUDIT = "SESSION_REWIND_FINISHED";
-const FILE_TOOLS = new Set(["fs.write", "fs.edit", "apply_patch"]);
+export const FILE_TOOLS: ReadonlySet<string> = new Set(["fs.write", "fs.edit", "apply_patch"]);
 const INSTRUCTION_FILES = new Set(["AGENTS.md", "AMC.md", "AMC.local.md", "CLAUDE.md"]);
 
 export type RewindConflictReason = "changed-since" | "no-pre-image" | "too-large" | "not-stored" | "protected-data" | "symlink-or-protected" | "other-session";
@@ -90,14 +90,18 @@ export function metaOf(row: EvidenceEvent): Record<string, unknown> {
   try { const meta: unknown = JSON.parse(row.meta_json ?? "{}"); return typeof meta === "object" && meta !== null ? meta as Record<string, unknown> : {}; }
   catch { return {}; }
 }
-const turnOf = (row: EvidenceEvent): number => extractEnvelope(row.meta_json)?.turn ?? 0;
-/** A row's payload; an unreadable one refuses the rewind, because unseen evidence is never read as "no change". */
-function payloadOf(workspace: string, row: EvidenceEvent): Record<string, unknown> {
+export const turnOf = (row: EvidenceEvent): number => extractEnvelope(row.meta_json)?.turn ?? 0;
+const unreadable = (row: EvidenceEvent): SessionRewindRefused =>
+  new SessionRewindRefused("UNREADABLE", `A recorded row of session ${row.session_id} could not be read (if the vault is locked, unlock it with amc vault unlock; if that session's records were pruned or erased, AMC cannot tell what it changed), so AMC cannot tell which files changed. Nothing was changed.`);
+/** The words of a row, as signed; an unreadable one refuses the rewind, because unseen evidence is never read as "no change". */
+export function wordsOf(workspace: string, row: EvidenceEvent): string {
   const read = readEventPayload(workspace, row);
-  if (read.status === "ok") {
-    try { return JSON.parse(read.bytes.toString("utf8")) as Record<string, unknown>; } catch { /* reported below */ }
-  }
-  throw new SessionRewindRefused("UNREADABLE", `A recorded row of session ${row.session_id} could not be read (if the vault is locked, unlock it with amc vault unlock; if that session's records were pruned or erased, AMC cannot tell what it changed), so AMC cannot tell which files changed. Nothing was changed.`);
+  if (read.status !== "ok" || sha256Hex(read.bytes) !== row.payload_sha256) throw unreadable(row);
+  return read.bytes.toString("utf8");
+}
+export function payloadOf(workspace: string, row: EvidenceEvent): Record<string, unknown> {
+  const words = wordsOf(workspace, row);
+  try { return JSON.parse(words) as Record<string, unknown>; } catch { throw unreadable(row); }
 }
 export function currentDigest(full: string): string | null {
   try { return sha256Hex(readRegularFile(full)); }
@@ -109,7 +113,7 @@ function digestOrUnknown(full: string): string | null {
 }
 const toolRows = (rows: readonly EvidenceEvent[]) => rows.filter((row) => row.event_type === "audit" && /^TOOL_CALL_(ALLOWED|FAILED)$/.test(String(metaOf(row).auditType)));
 /** The file changes a session's tool audit rows record, in order, with the call and tool that made them. */
-function changesIn(workspace: string, rows: readonly EvidenceEvent[]) {
+export function changesIn(workspace: string, rows: readonly EvidenceEvent[]) {
   return toolRows(rows).flatMap((row) => {
     const meta = metaOf(row);
     return fileChangesOf(payloadOf(workspace, row)).map((change) => ({ ...change, row, callId: String(meta.callId), tool: String(meta.toolName) }));

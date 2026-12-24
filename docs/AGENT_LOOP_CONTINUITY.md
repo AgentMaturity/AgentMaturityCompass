@@ -245,6 +245,25 @@ tools:
 
 **After an overwrite or edit.** When `fs.write` replaces an existing file, or `fs.edit` or an in-place `apply_patch` update changes one, the tool result ends with a line saying that earlier `fs.read` output of that file in the conversation is stale, with the file's new sha256. A created file, a moved or deleted file and a SIMULATE run get no such line.
 
+## See what a chat changed
+
+```
+amc session changes                       # your newest chat in this folder
+amc session changes <chat> --answer 3     # one answer alone; "last" for the newest
+amc session changes --git                 # all open changes of the Git folder
+```
+
+In `amc chat`, type `/diff` for the last answer, `/diff 3` for answer 3, `/diff chat` for the whole chat and `/diff git` for the Git folder.
+
+For each file AMC shows how many lines came and went, and the lines themselves with their numbers. The list comes from the signed record of the chat. AMC checks that record first and shows nothing when the check fails. A chat that is still open can be read too. `--json` prints the same as data.
+
+- The text before a change is the copy that AMC kept. The text after it is the kept copy of a later step, or the file as it is now if it still holds what the chat wrote. When neither is there, AMC shows the single changes of the AI one after the other and says so. When AMC kept no copy, it says why.
+- The list holds the changes of AMC's own file tools. What a command, a job, another agent or an outside tool changed is not in it. AMC counts those steps below the list. `/diff git` and `--git` show all open changes of a Git folder, whoever made them, and new files that Git does not ignore.
+- Keys are hidden in the text. Files that usually hold keys, such as `.env`, are shown by name only.
+- AMC shows up to 400 lines for each file.
+- Git runs inside the fence: without network, without writing, without hooks and without its file monitor. On a computer without a fence AMC does not start Git, and the changes of the chat are shown all the same.
+- `amc session changes` is refused in agent mode, because it shows the earlier text of files.
+
 ## Rewind files and conversation
 
 ```
