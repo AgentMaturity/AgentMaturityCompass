@@ -38,12 +38,14 @@ function lines(data, { me }) {
 
 const field = (id, label, help, control) => html`<label for="${id}">${label}</label><small id="${id}-help">${help}</small>${control}`;
 const stays = (leftOut) => leftOut?.length > 0 && html`<h3>Stays behind</h3><ul>${leftOut.map(({ what, why }) => html`<li><strong>${what}:</strong> ${why}</li>`)}</ul>`;
+const CHANGES = ["fs.write", "fs.edit", "bash"];
 /** Simple asks for three things. The limits stand in Pro, and Simple keeps them as they are. */
 function form(kind, isNew, data) {
   const all = [...new Set([...Object.keys(TOOLS), ...(kind.tools ?? [])])], has = kind.tools ?? all;
   return html`<form class="y-invite s-helper" data-act="helpers-save" data-val="${isNew ? "" : kind.sha256}"${isNew && kind.sha256 && html` data-from="${kind.sha256}"`}${kind.tools === null && html` data-any="yes"`} autocomplete="off">
     <h2 tabindex="-1">${isNew ? "New kind of helper" : kind.name}</h2>
     ${stays(kind.leftOut)}
+    ${(kind.tools ?? CHANGES).some(tool => CHANGES.includes(tool)) && html`<p>In a chat this helper only reads. It can change files or run commands only when you start it with <code>amc agent-loop run</code>.</p>`}
     ${isNew ? field("helper-name", "Name", "Small letters, numbers and dashes, for example price-reader.", html`<input id="helper-name" name="name" value="${kind.name}" required maxlength="64" spellcheck="false" autocapitalize="none" aria-describedby="helper-name-help">`)
       : html`<input type="hidden" name="name" value="${kind.name}">`}
     ${field("helper-when", "When to use it", "The AI reads this to choose a helper.", html`<textarea id="helper-when" name="description" rows="2" required maxlength="512" aria-describedby="helper-when-help">${kind.description}</textarea>`)}

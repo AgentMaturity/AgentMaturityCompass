@@ -97,6 +97,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("kinds of helper in th
     await box(page).getByRole("button", { name: "Close" }).first().click();
     mkdirSync(join(folder, ".claude", "agents"), { recursive: true });
     writeFileSync(join(folder, ".claude", "agents", "critic.md"), "---\nname: critic\ndescription: Looks for weak points.\ntools: Read, Task\npermissionMode: bypassPermissions\nmaxTurns: 9\n---\nName each weak point.\n");
+    writeFileSync(join(folder, ".claude", "agents", "fixer.md"), "---\nname: fixer\ndescription: Mends a text.\ntools: Read, Edit, Bash\n---\nMend it.\n");
     writeFileSync(join(folder, ".claude", "agents", "broken.md"), "No lines at the top.");
     await press(page, "From Claude Code");
     await box(page).getByText("AMC could not read the lines at its top.").waitFor();
@@ -110,6 +111,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("kinds of helper in th
     await box(page).getByRole("button", { name: "Save the helper" }).click();
     await line(page, "critic").getByText("Looks for weak points.").waitFor();
     expect(listHelperKinds(folder)).toMatchObject([{ name: "critic", tools: ["fs.read"], maxSteps: 9, permissionMode: null, body: "Name each weak point." }]);
+    await press(page, "From Claude Code");
+    await box(page).getByRole("button", { name: "Look at it fixer" }).click();
+    await box(page).getByText("In a chat this helper only reads.").waitFor();
+    await box(page).getByRole("button", { name: "Save the helper" }).click();
+    await line(page, "fixer").getByText("Mends a text.").waitFor();
+    expect(listHelperKinds(folder).find(({ name }) => name === "fixer")).toMatchObject({ tools: ["fs.read", "fs.edit", "bash"] });
   }, { width: 390 }));
 
   test("another window changed it meanwhile: the box says so and nothing is overwritten", () => open(async ({ page, folder }) => {

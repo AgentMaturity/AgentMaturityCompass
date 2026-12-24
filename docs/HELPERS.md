@@ -94,7 +94,7 @@ Press **Look at it** to see one helper as AMC would save it. Above its words sta
 | In Claude Code | In AMC |
 | --- | --- |
 | `name`, `description` and the words | The same. A name that is taken gets a number, for example `critic-2`. |
-| `Read`, `LS`, `Glob`, `Grep`, `Edit`, `Write`, `Bash`, `WebFetch`, `WebSearch`, `TodoWrite`, `Skill` | The tool of AMC that does the same. |
+| `Read`, `LS`, `Glob`, `Grep`, `Edit`, `Write`, `Bash`, `WebFetch`, `WebSearch`, `TodoWrite`, `Skill` | The tool of AMC that does the same. In a chat the helper still only reads. The others count for `amc agent-loop run`. |
 | `Bash(git log:*)` and other tools with a limit | Left out. AMC cannot keep the limit, so it does not give the whole tool. |
 | `disallowedTools` | These tools are taken off the list. |
 | `maxTurns` | The most steps, 256 at most. |
@@ -118,7 +118,7 @@ AMC asks how many rounds it may use (5, at most 50) and which files must stay as
 - `/goal again` starts the last goal once more, with the same words and the same files that must stay. The other files are as the last round left them.
 - **Ctrl+C** stops it.
 
-AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. It also ends when the same check fails in the same way three times, or when a file changed that must stay.
+AMC asks before a check as it asks before any other command, and the goal ends when nobody allows it. In a new workspace the signed approval rules ask two other people before a command. If you work there alone, the check cannot run and the goal is not reached. [Dual control approvals](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DUAL_CONTROL_APPROVALS.md) explains these rules. It also ends when the same check fails in the same way three times, or when a file changed that must stay.
 
 A goal needs a check. Either you start the chat with `--validation-config` and `--validate`, or an owner adds one to `.amc/tools.yaml` and runs `amc tools sign`:
 
