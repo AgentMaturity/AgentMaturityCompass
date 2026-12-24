@@ -38,6 +38,38 @@
   useTheme(kept);
   globalThis.amcUseTheme = useTheme;
   computer.addEventListener("change", () => { if (document.documentElement.dataset.themeAuto !== undefined) useTheme("auto"); });
+  // "Text size" (look.text-size). base.css makes the whole page larger by --z, and a media rule asks the window, not the
+  // room that is left. So the px of the rules about width and height grow with the page. At the usual size nothing changes.
+  const SIZES = { 90: .9, 110: 1.1, 125: 1.25, 150: 1.5 }, LEAST_ROOM = 320, firstWords = new WeakMap();
+  let scale = 1;
+  const fitRules = (rules) => {
+    for (const rule of rules) {
+      // The six rules for large windows set --auto. They ask for the real window.
+      if (rule instanceof CSSMediaRule && !rule.cssRules[0]?.style?.getPropertyValue("--auto")) {
+        const first = firstWords.get(rule) ?? rule.media.mediaText;
+        firstWords.set(rule, first);
+        const now = scale === 1 ? first : first.replace(/((?:min|max)-(?:width|height):\s*)([\d.]+)px/g, (_, name, px) => `${name}${px * scale}px`);
+        if (now !== rule.media.mediaText) rule.media.mediaText = now;
+      }
+      if (rule.cssRules) fitRules(rule.cssRules);
+    }
+  };
+  const useSize = (newSheet = false) => {
+    const root = document.documentElement, style = getComputedStyle(root), step = parseFloat(style.getPropertyValue("--auto"));
+    if (!step) return; // a page without look/base.css
+    // The standard text size of the browser counts too. A narrow window keeps room for the page, so the text grows less there.
+    const want = (SIZES[root.dataset.lookTextSize] ?? 1) * parseFloat(style.fontSize) / 16;
+    const text = Math.min(want, Math.max(1, innerWidth / step / LEAST_ROOM)), next = text === 1 ? 1 : step * text;
+    if (root.style.getPropertyValue("--text") !== String(text)) root.style.setProperty("--text", String(text));
+    if (next === scale && !newSheet) return;
+    scale = next;
+    for (const sheet of document.styleSheets) fitRules(sheet.cssRules);
+  };
+  useSize();
+  addEventListener("resize", () => useSize());
+  globalThis.amcUseSize = useSize;
+  /** For a script that asks the window itself: is there less room than this many px of the page? */
+  globalThis.amcNarrow = (px) => matchMedia(`(max-width:${px * scale}px)`);
   const quiet = () => document.documentElement?.dataset?.calm !== undefined || document.visibilityState === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches;
   // A transition that is skipped rejects ready, finished and updateCallbackDone; a hidden page or reduced motion skips it.
   const settle = (transition) => {

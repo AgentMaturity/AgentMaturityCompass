@@ -46,9 +46,9 @@
 ol.c-work { padding-inline-start: 0; }
 .c-plan, #c-review { max-height: 22vh; overflow: auto; }
 .c-plan summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.c-dock:has(.c-work, #nativeTaskNotice) { max-height: 50vh; overflow-y: auto; }
+.c-dock:has(.c-work, #nativeTaskNotice) { max-height: calc(50vh / var(--z)); overflow-y: auto; }
 .c-dock:has(.c-work, #nativeTaskNotice) .c-tools { flex-wrap: wrap; }
-.c-example { min-height: 60vh; }
+.c-example { min-height: calc(60vh / var(--z)); }
 .c-example .c-scroll { container-type: normal; }
 .c-example .c-turns { width: 100%; }
 #nativeTaskRecord, #nativeTaskNotice { overflow-wrap: anywhere; }

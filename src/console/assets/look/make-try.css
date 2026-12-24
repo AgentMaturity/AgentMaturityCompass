@@ -362,7 +362,7 @@
 .try-note { background: var(--accent-soft); border-top: 3px solid var(--accent); padding: clamp(16px, 2.2vw, 28px); border-radius: 0 0 var(--radius) var(--radius); }
 .try-note .try-kicker { color: var(--accent); font-weight: 650; margin-bottom: 8px; }
 .try-example, .try-text { white-space: pre-wrap; line-height: 1.6; background: var(--surface); padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); }
-.try-text { max-height: 54vh; overflow-y: auto; font-size: .96rem; margin-bottom: 12px; }
+.try-text { max-height: calc(54vh / var(--z)); overflow-y: auto; font-size: .96rem; margin-bottom: 12px; }
 .try-actions { justify-content: flex-end; margin-top: 22px; }
 .try-note .try-actions { justify-content: flex-start; }
 .try-export { padding-block: 15px; margin-block: 18px; border-block: 1px solid var(--line); }
@@ -464,7 +464,7 @@
 #trialUpdates li { padding-block: .6em; border-bottom: 1px solid var(--line); }
 #trialUpdates a { text-decoration: underline; text-underline-offset: .15em; }
 #trialUpdates code { white-space: normal; overflow-wrap: anywhere; }
-#trialSourceResults { max-height: min(56vh, 550px); overflow: auto; padding: 4px 10px 8px 4px; margin-top: 10px; }
+#trialSourceResults { max-height: min(calc(56vh / var(--z)), 550px); overflow: auto; padding: 4px 10px 8px 4px; margin-top: 10px; }
 #trialSourceResults h3 { font-size: 1rem; margin: 18px 0 6px; color: var(--ink); }
 #trialSourceResults details { margin-top: 0; border-top: 1px solid var(--line); padding-block: 3px; }
 #trialSourceResults details[open] { background: var(--accent-soft); padding-inline: 10px; }

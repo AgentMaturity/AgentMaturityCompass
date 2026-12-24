@@ -22,6 +22,12 @@ External standards used for this review:
 - W3C WAI Accessibility Statement guidance: https://www.w3.org/WAI/planning/statements/
 - WAI-ARIA accessible name guidance: https://www.w3.org/TR/accname-1.2/
 
+## Read the console your way
+
+Open your picture menu, choose **Settings**, then **Look and reading**. Your choices count at once. They stay with your account, or in this browser when you have no account. Nothing of the look goes into a record.
+
+- **Text size** makes every page of the console larger or smaller, in five steps from 90 to 150 per cent. AMC also follows the standard text size of your browser. In a narrow window the text grows less, so that nothing is cut. The zoom keys of the browser still work, and both count together.
+
 ## Current Support
 
 - Static website pages include skip links and keyboard focus-visible styling.

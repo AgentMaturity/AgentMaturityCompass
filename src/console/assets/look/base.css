@@ -11,19 +11,22 @@
   display: none !important;
 }
 
-/* A large window shows the same page larger, not a small page in a big dark room. Because of this zoom, write window
-   units as calc(100dvh / var(--z)). */
+/* A large window shows the same page larger, not a small page in a big dark room (--auto). A person can make all of AMC
+   larger or smaller on top of that (--text, from "Text size" in the settings, see useSize in pageTransition.js). Because
+   of this zoom, write window units as calc(100dvh / var(--z)). */
 :root {
-  --z: 1;
+  --auto: 1;
+  --text: 1;
+  --z: calc(var(--auto) * var(--text));
   zoom: var(--z);
 }
 
-@media (min-width: 1720px) and (min-height: 940px) { :root { --z: 1.1; } }
-@media (min-width: 1900px) and (min-height: 1040px) { :root { --z: 1.2; } }
-@media (min-width: 2200px) and (min-height: 1200px) { :root { --z: 1.35; } }
-@media (min-width: 2500px) and (min-height: 1380px) { :root { --z: 1.55; } }
-@media (min-width: 3000px) and (min-height: 1640px) { :root { --z: 1.8; } }
-@media (min-width: 3600px) and (min-height: 2000px) { :root { --z: 2.25; } }
+@media (min-width: 1720px) and (min-height: 940px) { :root { --auto: 1.1; } }
+@media (min-width: 1900px) and (min-height: 1040px) { :root { --auto: 1.2; } }
+@media (min-width: 2200px) and (min-height: 1200px) { :root { --auto: 1.35; } }
+@media (min-width: 2500px) and (min-height: 1380px) { :root { --auto: 1.55; } }
+@media (min-width: 3000px) and (min-height: 1640px) { :root { --auto: 1.8; } }
+@media (min-width: 3600px) and (min-height: 2000px) { :root { --auto: 2.25; } }
 
 /* From page to page the browser fades, unless the person asked for less motion (pageTransition.js). */
 @media (prefers-reduced-motion: no-preference) {

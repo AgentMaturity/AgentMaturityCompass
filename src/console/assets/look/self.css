@@ -277,7 +277,7 @@
 /* preferences: one AMC window. The seam moves to the side that was not chosen */
 @property --y-seam{syntax:"<percentage>";inherits:true;initial-value:50%}
 
-.y-win{--y-seam:50%;position:relative;height:clamp(390px,56vh,560px);margin-top:34px;border-radius:26px;transform:perspective(2200px) rotateX(7deg);transform-origin:50% 100%;box-shadow:0 1px 0 color-mix(in srgb,var(--y-white) 35%,transparent),0 0 0 1px var(--line-2),0 3px 0 1px var(--edge),0 60px 80px -30px color-mix(in srgb,var(--y-black) 87%,transparent)}
+.y-win{--y-seam:50%;position:relative;height:clamp(390px,calc(56vh / var(--z)),560px);margin-top:34px;border-radius:26px;transform:perspective(2200px) rotateX(7deg);transform-origin:50% 100%;box-shadow:0 1px 0 color-mix(in srgb,var(--y-white) 35%,transparent),0 0 0 1px var(--line-2),0 3px 0 1px var(--edge),0 60px 80px -30px color-mix(in srgb,var(--y-black) 87%,transparent)}
 [data-theme=light] .y-win{box-shadow:0 0 0 1px color-mix(in srgb,var(--y-green) 15%,transparent),0 3px 0 1px var(--compass-light-bg),0 60px 80px -30px color-mix(in srgb,var(--y-green) 50%,transparent)}
 
 .y-win:has([data-val=dark][aria-pressed=true]){--y-seam:74%}

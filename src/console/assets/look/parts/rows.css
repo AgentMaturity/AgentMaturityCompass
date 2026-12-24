@@ -30,7 +30,7 @@
 .s-row .s-note { margin-top: 6px; color: var(--ink); font-size: 15px; }
 
 /* In the box of a chat there is less room, so the control stands under the words. */
-.c-tune { width: min(500px, 100vw - 28px); }
+.c-tune { width: min(500px, 100vw / var(--z) - 28px); }
 /* Rows are higher than a list of names. Without room above and below its button the box stands in the middle of the window. */
 @position-try --c-middle { position-area: none; inset: 14px; margin: auto; }
 @media (min-width: 861px) {

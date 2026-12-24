@@ -61,14 +61,14 @@ export const acts = {
     document.getElementById("yFind").value = "";
     api.draw({ q: "", part, turn: part < api.state.part ? "back" : "next" });
     api.say(part < 0 ? "All parts" : groups[part]);
-    if (matchMedia("(max-width:900px)").matches)
+    if (globalThis.amcNarrow(900).matches)
       document.querySelector(part < 0 ? ".y-parts button" : ".y-right h2").focus();
   }
 };
 
 export function mount(main, api) {
   const input = main.querySelector("#yFind"), pages = main.querySelector(".y-book");
-  const narrow = matchMedia("(max-width:900px)");
+  const narrow = globalThis.amcNarrow(900);
   const update = () => {
     const q = input.value, part = narrow.matches ? -1 : 0;
     api.set({ q, part, turn: "" });

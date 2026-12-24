@@ -5,6 +5,11 @@ export const LOOK_SETTINGS = {
     group: "look", title: "Dark or light", help: "Choose the colours of AMC.", find: "theme color colour night day appearance", page: true, takesEffect: "now",
     control: { kind: "choice", values: { dark: "Dark", light: "Light", auto: "Like your computer" }, default: "auto" }
   },
+  "look.text-size": {
+    group: "look", title: "Text size", help: "Makes all of AMC larger or smaller. In a narrow window the text grows less, so that nothing is cut.",
+    find: "zoom scale bigger smaller large small font letters eyes reading", page: true, takesEffect: "now",
+    control: { kind: "choice", values: { "90": "90 per cent", "100": "100 per cent, the usual size", "110": "110 per cent", "125": "125 per cent", "150": "150 per cent" }, default: "100" }
+  },
   "look.depth": {
     group: "look", title: "How much you see", help: "Simple shows what you need now. Pro adds tables, files, commands and more settings.", find: "detail expert advanced depth", page: true, takesEffect: "now",
     control: { kind: "choice", values: { simple: "Simple", pro: "Pro" }, default: "simple" }
