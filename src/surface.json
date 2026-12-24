@@ -482,6 +482,7 @@
       "trace view list",
       "trace view open",
       "trace view save",
+      "uninstall",
       "up",
       "update",
       "user",
