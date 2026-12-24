@@ -14,10 +14,11 @@ import { copies } from "./parts/copies.js";
 import { here } from "./parts/here.js";
 import { leaves } from "./parts/leaves.js";
 import { mac } from "./parts/mac.js";
+import { mine } from "./parts/mine.js";
 import { places } from "./parts/places.js";
 import { signing } from "./parts/signing.js";
 
-export const PARTS = [leaves, changes, signing, copies, mac, here, places];
+export const PARTS = [leaves, mine, changes, signing, copies, mac, here, places];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter((part) => part.everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

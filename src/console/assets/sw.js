@@ -400,6 +400,7 @@ function staticAssets() {
     assetPath("assets/look/leaves.css"),
     assetPath("assets/look/signing.css"),
     assetPath("assets/preferences/parts/leaves.js"),
+    assetPath("assets/preferences/parts/mine.js"),
     assetPath("assets/preferences/parts/changes.js"),
     assetPath("assets/preferences/parts/signing.js"),
     assetPath("about-you"),
