@@ -8,6 +8,7 @@ import { setImmediate as turnOver } from "node:timers/promises";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
 import { openLedger } from "../ledger/ledger.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
+import { isToolContext } from "../agent/agentDriverSupport.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { readPersonWords } from "../session/spill/spillInput.js";
@@ -83,7 +84,7 @@ function lineOf(workspace: string, rows: readonly EvidenceEvent[], words: readon
     if (read.status === "missing") unread = true;
     if (read.status !== "ok") continue;
     const text = read.bytes.toString("utf8");
-    if (asked && isContextSnapshot(text)) continue;
+    if (asked && (isContextSnapshot(text) || isToolContext(text))) continue;
     const line = lineWith(text, words);
     if (line !== null) return line;
   }

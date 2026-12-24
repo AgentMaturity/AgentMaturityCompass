@@ -1,3 +1,4 @@
+import { isToolContext } from "../agent/agentDriverSupport.js";
 import { UNSIGNED } from "../agent/runReport.js";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
 import { readEventPayload, type EventPayloadRead } from "../session/eventPayload.js";
@@ -156,8 +157,8 @@ function personText(workspace: string, event: EvidenceEvent, events: readonly Ev
 }
 
 function userUpdate(text: string | null): AcpSessionUpdate | null {
-  // The runtime-context snapshot the pre-step committed (GAP-WP39) is harness context, not something the client said.
-  return text === null || isContextSnapshot(text) ? null : { sessionUpdate: "user_message_chunk", content: { type: "text", text } };
+  // The runtime-context snapshot the pre-step committed (GAP-WP39) and a tool's context are harness context, not something the client said.
+  return text === null || isContextSnapshot(text) || isToolContext(text) ? null : { sessionUpdate: "user_message_chunk", content: { type: "text", text } };
 }
 
 function updateFor(workspace: string, event: EvidenceEvent, includeThoughts: boolean, replay?: EventPayloadRead): AcpSessionUpdate | null {
