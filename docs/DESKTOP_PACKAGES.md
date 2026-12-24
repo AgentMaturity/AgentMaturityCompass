@@ -262,8 +262,8 @@ Both check Node.js, install the runtime, start your own workspace on the app's p
 
 - The launcher hands the chat to your browser with a link that works once, for ten minutes. The link stands in the terminal only when no browser opens. It is in no log.
 - Some workspaces need a named owner, for example one with rules for regulated work or one behind a proxy. The launcher then asks for the owner's password in its window (`amc user init`) and opens the page for signing in.
-- Starting with the computer is off until you choose it, and AMC must have been opened once. It then starts without a page and without a question. On Windows it is a shortcut in your Startup folder. On Linux it is `~/.config/autostart/agent-maturity-compass-studio.desktop`.
-- The shortcuts and menu entries run the launcher from the extracted folder, so keep the folder where it is.
+- Starting with the computer is off until you choose it, and AMC must have been opened once. It then starts without a page and without a question, and it installs nothing. When you unpacked a newer AMC, or when AMC has to update how it keeps your records, it does not start by itself: open AMC, and it tells you. The log says why. On Windows it is a shortcut in your Startup folder. On Linux it is `~/.config/autostart/agent-maturity-compass-studio.desktop`.
+- The shortcuts and menu entries run the launcher from the extracted folder, so keep the folder where it is. Each time you open AMC, the ones that are there change to the folder that you opened. On Linux the entry also names the folder of your Node.js. Open AMC once after you change your Node.js.
 
 ## Why the app does not carry its dependencies
 

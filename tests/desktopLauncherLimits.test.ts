@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -368,6 +368,11 @@ test("S-15: the Windows launcher uses the app's ports, checks Node, starts your 
   expect(ps1).toContain('Save-Shortcut $StartupLink " -AtLogin"');
   expect(ps1.indexOf("if ($AtLogin -and -not $WasOpened) { exit 0 }")).toBeLessThan(ps1.indexOf("\n  Install-Runtime\n"));
   expect(ps1.indexOf("if ($AtLogin) { exit 0 }\n    $Port")).toBeGreaterThan(0);
+  // It starts only what is installed, and records that AMC would update wait for the person.
+  const install = ps1.slice(ps1.indexOf("function Install-Runtime"), ps1.indexOf("$Npm = "));
+  expect(install).toMatch(/if \(\$AtLogin\) \{ Write-Log "AMC did not start with the computer, because this folder holds another version[^\n]+; exit 0 \}\n/);
+  expect(ps1.slice(ps1.indexOf("$Review.Split("), ps1.indexOf("$env:AMC_UPDATE_REVIEW = $Digest"))).toMatch(/if \(\$AtLogin\) \{ Write-Log [^\n]+\$Message"; exit 0 \}/);
+  expect(ps1).toContain('if (Test-Path -LiteralPath $StartupLink) { Save-Shortcut $StartupLink " -AtLogin" }');
   expect(ps1).toContain("Remove-Item -LiteralPath $StartupLink -Force");
   expect(ps1).toContain('Start-Studio $WorkspaceDir @()');
   expect(ps1).toContain("& $AmcBin user init --username $UserName");
@@ -463,10 +468,34 @@ else {
   expect(closed.out).toContain("AMC_ERROR=AMC could not open your chat. Stop AMC with amc-studio.sh --stop.");
   // Starting with the computer opens nothing and asks nothing.
   expect(await start("workspace", "4", "nobody", { AMC_AT_LOGIN: "1" })).toMatchObject({ status: 0, did: [] });
+  // Records that AMC would update wait until the person opens AMC and reads about it.
+  mkdirSync(join(b.support, "workspace", ".amc", "keys"), { recursive: true });
+  writeFileSync(join(b.dir, "update.mjs"), 'console.log("digest|AMC will update your records.|Make a copy first.")');
+  const waits = await start("workspace", "4", "nobody", { AMC_AT_LOGIN: "1" });
+  expect(waits).toMatchObject({ status: 0, out: "" });
+  expect(b.log()).toContain("AMC did not start with the computer. Open AMC and read this first: AMC will update your records.\n");
+  rmSync(join(b.dir, "update.mjs"));
   mkdirSync(join(b.support, "workspace", ".amc"), { recursive: true });
   writeFileSync(join(b.support, "workspace", ".amc", "users.yaml"), "users: []\n");
   expect(await start("account", "1", "first")).toMatchObject({ status: 0, did: ["amc account"] });
 }, 60_000);
+
+test.skipIf(process.platform === "win32")("at sign-in an older folder never puts its AMC over the newer one", async () => {
+  const b = box("linux");
+  const bin = join(b.support, "runtime", "node_modules", ".bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "amc"), `#!/bin/sh\necho "$1" >>"${join(b.dir, "calls")}"\n`, { mode: 0o755 });
+  writeFileSync(join(b.stubs, "npm"), `#!/bin/sh\necho npm >>"${join(b.dir, "calls")}"\nexit 1\n`, { mode: 0o755 });
+  const installed = join(b.support, "runtime", "package.sha256");
+  writeFileSync(installed, `${"b".repeat(64)}\n`);
+  expect((await b.start("workspace", { AMC_AT_LOGIN: "1" }).done).status).toBe(0);
+  expect(existsSync(join(b.dir, "calls"))).toBe(false);
+  expect(readFileSync(installed, "utf8")).toBe(`${"b".repeat(64)}\n`);
+  expect(b.log()).toContain("AMC did not start with the computer, because this folder holds another version than the one in use. Open AMC.");
+  // Opened by the person, the folder installs its version.
+  expect((await b.start("workspace").done).status).toBe(1);
+  expect(readFileSync(join(b.dir, "calls"), "utf8")).toBe("npm\n");
+}, 30_000);
 
 test.skipIf(process.platform === "win32")("Linux starts AMC with the computer after its first start, and stops doing it", () => {
   const b = box("linux");
@@ -474,19 +503,42 @@ test.skipIf(process.platform === "win32")("Linux starts AMC with the computer af
   const config = join(b.dir, "config");
   const entry = join(config, "autostart", "agent-maturity-compass-studio.desktop");
   writeFileSync(wrapper, desktopFile("amc-studio-linux.sh", {}));
+  const node = dirname(realpathSync(process.execPath)), line = `Exec="${b.dir}/amc-studio.sh" --at-login "${node}"`;
+  let path = "/usr/bin:/bin";
   const run = (setup: 0 | 1, ...words: string[]) => {
-    writeFileSync(join(b.dir, "launch-studio.sh"), `[ "$1" = info ] && { echo AMC_SETUP_DONE=${setup}; exit 0; }\necho "$1 $AMC_AT_LOGIN" >>"$HOME/started"\necho words\n`);
-    return spawnSync("/bin/sh", [wrapper, ...words], { env: { HOME: b.dir, XDG_CONFIG_HOME: config, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 10_000 });
+    writeFileSync(join(b.dir, "launch-studio.sh"), `[ "$1" = info ] && { echo AMC_SETUP_DONE=${setup}; exit 0; }\necho "$1 $AMC_AT_LOGIN" >>"$HOME/started"\ncommand -v node >"$HOME/node"\necho AMC_STUDIO_URL=http://127.0.0.1:3232/console/\n`);
+    return spawnSync("/bin/sh", [wrapper, ...words], { env: { HOME: b.dir, XDG_CONFIG_HOME: config, PATH: path }, encoding: "utf8", timeout: 10_000 });
   };
   expect(run(0, "--start-with-computer")).toMatchObject({ status: 1, stderr: "Open AMC once. Then it can start with this computer.\n" });
   expect(existsSync(entry)).toBe(false);
   // Nothing happens at sign-in when the workspace is gone or was never made.
   expect(run(0, "--at-login")).toMatchObject({ status: 0, stdout: "", stderr: "" });
   expect(existsSync(join(b.dir, "started"))).toBe(false);
+  // Without Node.js nothing could start, so the switch says so.
+  expect(run(1, "--start-with-computer")).toMatchObject({ status: 1, stderr: "AMC needs Node.js, and none was found on this computer. Install Node.js from https://nodejs.org, then try again.\n" });
+  expect(existsSync(entry)).toBe(false);
+  path = `${node}:/usr/bin:/bin`;
   expect(run(1, "--start-with-computer").status).toBe(0);
-  expect(readFileSync(entry, "utf8").split("\n")).toEqual(expect.arrayContaining(["[Desktop Entry]", "Type=Application", `Exec="${b.dir}/amc-studio.sh" --at-login`, "Terminal=false"]));
+  expect(readFileSync(entry, "utf8").split("\n")).toEqual(expect.arrayContaining(["[Desktop Entry]", "Type=Application", line, "Terminal=false"]));
+  // The desktop runs it without the settings of the shell, and AMC finds the same Node.js. An entry from before has no folder.
+  path = "/usr/bin:/bin";
+  expect(run(1, "--at-login", node)).toMatchObject({ status: 0, stdout: "", stderr: "" });
+  expect(readFileSync(join(b.dir, "node"), "utf8")).toBe(`${node}/node\n`);
   expect(run(1, "--at-login")).toMatchObject({ status: 0, stdout: "", stderr: "" });
-  expect(readFileSync(join(b.dir, "started"), "utf8")).toBe("workspace 1\n");
+  expect(readFileSync(join(b.dir, "started"), "utf8")).toBe("workspace 1\nworkspace 1\n");
+  // After an update the person opens AMC from another folder: the entry then names that one. Off stays off.
+  path = `${node}:/usr/bin:/bin`;
+  const old = readFileSync(entry, "utf8").replace(b.dir, "/old");
+  writeFileSync(entry, old);
+  expect(run(1).status).toBe(0);
+  expect(readFileSync(entry, "utf8").split("\n")).toContain(line);
+  writeFileSync(entry, `${old}X-GNOME-Autostart-enabled=false\n`);
+  expect(run(1).status).toBe(0);
+  expect(readFileSync(entry, "utf8")).toBe(`${old}X-GNOME-Autostart-enabled=false\n`);
+  rmSync(entry);
+  expect(run(1).status).toBe(0);
+  expect(existsSync(entry)).toBe(false);
+  expect(run(1, "--start-with-computer").status).toBe(0);
   const other = join(config, "autostart", "other.desktop");
   writeFileSync(other, "kept");
   expect(run(1, "--not-with-computer").status).toBe(0);

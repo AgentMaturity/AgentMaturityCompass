@@ -116,11 +116,11 @@ review_update() {
   REVIEW=$(node "$APP_RESOURCES_DIR/update.mjs" "$WORKSPACE_DIR" "$RUNTIME_DIR" 2>/dev/null) || REVIEW=""
   if [ -n "$REVIEW" ]; then
     WORDS=${REVIEW#*|}
+    [ "${AMC_AT_LOGIN:-}" != 1 ] || { printf '%s\n' "AMC did not start with the computer. Open AMC and read this first: ${WORDS%%|*}" >>"$LOG_FILE" || true; exit 0; } # nobody reads it at sign-in
     if [ "$STUDIO_OS" = mac ]; then
       printf 'AMC_UPDATE=%s\n' "$WORDS"
       IFS= read -r ANSWER && [ "$ANSWER" = "Go on" ] || exit 42
-    else printf '%s\n%s\n' "${WORDS%%|*}" "${WORDS#*|}" >&2
-    fi
+    else printf '%s\n%s\n' "${WORDS%%|*}" "${WORDS#*|}" >&2; fi
     export AMC_UPDATE_REVIEW="${REVIEW%%|*}"
   fi
 }
@@ -281,6 +281,7 @@ ensure_runtime() {
   check_node
   CURRENT_DIGEST=$(cat "$DIGEST_FILE" 2>/dev/null || true)
   [ "$CURRENT_DIGEST" != "$PACKAGE_DIGEST" ] || [ ! -x "$AMC_BIN" ] || return 0
+  [ "${AMC_AT_LOGIN:-}" != 1 ] || { log "AMC did not start with the computer, because this folder holds another version than the one in use. Open AMC."; exit 0; }
   command -v npm >/dev/null 2>&1 || fail "AMC needs npm, which comes with Node.js, and it was not found on $MACHINE. Reinstall Node.js from https://nodejs.org, then $AGAIN."
   if [ -z "$CURRENT_DIGEST" ]; then say "AMC_STATUS=Installing AMC (first launch only). This takes a minute or two."; else say "AMC_STATUS=Updating AMC to the version in this app."; fi
   # Check for a live Studio even when the previous runtime is incomplete.

@@ -107,6 +107,7 @@ function Install-Runtime {
   Assert-Node
   $CurrentDigest = if (Test-Path -LiteralPath $DigestFile) { (Get-Content -LiteralPath $DigestFile -Raw).Trim() } else { "" }
   if ($CurrentDigest -eq $PackageDigest -and (Test-Path -LiteralPath $AmcBin)) { return }
+  if ($AtLogin) { Write-Log "AMC did not start with the computer, because this folder holds another version than the one in use. Open AMC."; exit 0 }
   $Npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
   if (-not $Npm) { Stop-Launcher "AMC needs npm, which comes with Node.js, and it was not found. Reinstall Node.js from https://nodejs.org, then start AMC again." }
   if ($CurrentDigest) { Write-Host "Updating AMC to the version in this folder." } else { Write-Host "Installing AMC (first launch only). This takes a minute or two." }
@@ -170,12 +171,13 @@ function Save-Shortcut([string]$Link, [string]$Word) {
   $Shortcut.Save()
 }
 
-# In the Start menu, made once; -NoShortcut skips it.
+# In the Start menu; -NoShortcut skips it.
 function Add-StartMenuShortcut {
   $Link = Join-Path ([Environment]::GetFolderPath("Programs")) "AMC.lnk"
-  if ($NoShortcut -or (Test-Path -LiteralPath $Link) -or -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "amc-studio.ico"))) { return }
-  Save-Shortcut $Link ""
-  Write-Host "Added AMC to your Start menu. It starts AMC from this folder, so keep the folder where it is."
+  if ($NoShortcut -or -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "amc-studio.ico"))) { return }
+  $Known = Test-Path -LiteralPath $Link
+  Save-Shortcut $Link "" # Again at each start: after an update AMC stands in another folder.
+  if (-not $Known) { Write-Host "Added AMC to your Start menu. It starts AMC from this folder, so keep the folder where it is." }
 }
 
 # In the workspace folder: opens the chat, or the page for signing in when there is an account. The link goes from startLink.mjs
@@ -223,6 +225,7 @@ try {
     catch { $Review = $null }
     if ($Review) {
       $Digest, $Message, $Copy = $Review.Split('|')
+      if ($AtLogin) { Write-Log "AMC did not start with the computer. Open AMC and read this first: $Message"; exit 0 } # Nobody reads it at sign-in.
       [Console]::Error.WriteLine($Message)
       [Console]::Error.WriteLine($Copy)
       $env:AMC_UPDATE_REVIEW = $Digest
@@ -254,6 +257,7 @@ try {
     } finally { Pop-Location }
   }
   Add-StartMenuShortcut
+  if (Test-Path -LiteralPath $StartupLink) { Save-Shortcut $StartupLink " -AtLogin" } # Names the folder that was opened last.
   Write-Host "AMC is at $Url"
   Write-Host "AMC keeps running after you close this window. To stop it, run & '.\Open AMC.cmd' -Stop from this folder."
 } catch {
