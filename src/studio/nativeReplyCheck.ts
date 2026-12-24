@@ -53,7 +53,7 @@ export async function reserveTrialCheck(workspace: string, task: NativeTaskDescr
 
 /** A lost process cannot be recreated after the fact. A later download can only verify what was recorded. */
 export async function finishReplyCheck(workspace: string, task: NativeTaskDescriptor, exported: { manifest: unknown; keyFingerprint: string },
-  before: SessionEventHistory, trust: TrustContext, sign: (proof: ReplyProof) => unknown) {
+  before: SessionEventHistory, trust: TrustContext, sign: (proof: ReplyProof) => Promise<unknown>) {
   const id = scope(before.workspace, task);
   const reserved = pending.get(id);
   if (!reserved || !task.sessionId) return;
@@ -69,7 +69,7 @@ export async function finishReplyCheck(workspace: string, task: NativeTaskDescri
     // The one-use worker has exited. Cancellation or expiry during the final
     // history read must still prevent the operator recording its result.
     if (!reserved.active() || realpathSync(workspace) !== checked.workspace) return;
-    const manifest = sign(proof);
+    const manifest = await sign(proof);
     if (!reserved.active() || realpathSync(workspace) !== checked.workspace) return;
     saveReplyCheck(checked.workspace, worker.setup, { proof, manifest });
   } finally { reserved.dispose(); }

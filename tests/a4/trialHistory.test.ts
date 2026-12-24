@@ -5,6 +5,7 @@ import * as reader from "../../src/session/sessionEventHistory.js";
 import { SessionHistoryRefused } from "../../src/session/sessionHistoryReader.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { settledTrialHistory, trialHistory } from "../../src/studio/nativePractice.js";
+import { SETTLE_MS } from "../../src/studio/nativeTaskReads.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { workspaceKeyTrust } from "../helpers/trustContext.js";
@@ -75,9 +76,13 @@ test("a reply check allows verified appends without accepting a different sessio
       await expect(settledTrialHistory(ws, task, trust, { ...first, storeHeadEventHash: next.storeHeadEventHash }))
         .rejects.toThrow(/history changed/);
       expect(racing).toHaveBeenCalledTimes(2);
-      racing.mockClear().mockImplementation(changed);
-      await expect(settledTrialHistory(ws, task, trust, first)).rejects.toThrow(/sibling/);
-      expect(racing).toHaveBeenCalledTimes(6);
+      // It gives up when SETTLE_MS is over, however many tries that took.
+      let later = 0;
+      const start = Date.now(), clock = vi.spyOn(Date, "now").mockImplementation(() => start + later);
+      racing.mockClear().mockImplementation(() => { later += SETTLE_MS / 3; return changed(); });
+      try { await expect(settledTrialHistory(ws, task, trust, first)).rejects.toThrow(/sibling/); }
+      finally { clock.mockRestore(); }
+      expect(racing).toHaveBeenCalledTimes(3);
     } finally { racing.mockRestore(); }
     const moved = { ...first, verification: { ...first.verification, checkedStoreEventCount: next.verification.checkedStoreEventCount } };
     const differentRoot = { ...first.verification.trustRoot, monitorFingerprint: sha256Hex("changed") };

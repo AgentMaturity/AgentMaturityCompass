@@ -771,7 +771,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     close() {
       if (shutdown) return shutdown;
       shuttingDown = true; clearInterval(sweep);
-      const active = [...entries.values()].filter(e => e.client || e.preparation || e.state === "starting");
+      const active = [...entries.values()].filter(e => e.client || e.preparation || e.work || e.state === "starting");
       shutdown = Promise.allSettled([...active.map(entry => stop(entry)), endProgramChats(workspace)]).then(results => {
         // A crashed session stays visibly failed; successful process shutdown
         // must not pretend a signed release occurred. Conversely, an observed

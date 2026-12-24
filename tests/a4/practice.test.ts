@@ -123,6 +123,41 @@ test.each(["cancel", "expire"])("the final history read cannot restore a reply c
   } finally { vi.restoreAllMocks(); controller.abort(); await f.close(); }
 }, 90_000);
 
+test("closing Studio ends a reply check that still waits for the final history read", async () => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  let reached!: () => void, release!: () => void;
+  const reading = new Promise<void>(done => { reached = done; }), settled = new Promise<void>(done => { release = done; });
+  try {
+    const { path, body } = await draft(f);
+    const input = { ...body, practice: undefined, provider: "stub", connection: "sample", model: undefined,
+      example: "A fictional note.", checks: { maxCharacters: 8000 } };
+    const review = await f.request(path + "/trial/review", { body: input });
+    expect(review.status, JSON.stringify(review.body)).toBe(200);
+    const reservation = await import(pathToFileURL(resolve("dist/studio/nativeReplyCheck.js")).href) as typeof import("../../src/studio/nativeReplyCheck.js");
+    const practice = await import(pathToFileURL(resolve("dist/studio/nativePractice.js")).href) as typeof import("../../src/studio/nativePractice.js");
+    const reserve = reservation.reserveTrialCheck, read = practice.settledTrialHistory;
+    let reserved: AbortSignal | undefined;
+    vi.spyOn(reservation, "reserveTrialCheck").mockImplementation((ws, task, trust, trial, signal) => {
+      reserved = signal;
+      return reserve(ws, task, trust, trial, signal);
+    });
+    vi.spyOn(practice, "settledTrialHistory").mockImplementation(async (...args) => {
+      const checked = await read(...args);
+      if (args[3]) { reached(); await settled; }
+      return checked;
+    });
+    const start = await f.request(path + "/trial/run", { body: { ...input, confirmed: true, reviewDigest: review.body.data.reviewDigest } });
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    await reading;
+    let ended = false;
+    const closing = f.close().then(() => { ended = true; });
+    await vi.waitFor(() => expect(reserved?.aborted).toBe(true), 5_000);
+    expect(ended).toBe(false);
+    release();
+    await closing;
+  } finally { release(); vi.restoreAllMocks(); await f.close(); }
+}, 90_000);
+
 test("an owner can inspect all practice tickets without supplying data or opening a model", async () => {
   const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
   try {

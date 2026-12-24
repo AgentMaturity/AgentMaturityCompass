@@ -13,6 +13,7 @@ import type { TrustContext } from "../trust/trustContext.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { taskBodyHash, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { SETTLE_MS } from "./nativeTaskReads.js";
 import { trialReview } from "./nativeTrial.js";
 
 function scope(task: NativeTaskDescriptor): PracticeBinding {
@@ -68,19 +69,18 @@ export function trialHistory(...args: Parameters<typeof trialReader>) {
   }
 }
 
-/** A sibling can still be appending its last turn. Give it time to finish, without
- * blocking Studio. Retry only a discarded read. No signing, checker or model retries. */
-export async function settledTrialHistory(...args: Parameters<typeof trialReader>) {
-  const read = trialReader(...args);
-  const waits = [50, 100, 200, 400, 800];
-  for (let attempt = 0; ; attempt++) {
+/** A sibling can still be appending its last turn. Give it as long as every other reader does, without
+ * blocking Studio. Retry only a discarded read. No checker or model retries. */
+export async function whenSettled<T>(read: () => T): Promise<T> {
+  const deadline = Date.now() + SETTLE_MS;
+  for (let wait = 50; ; wait = Math.min(2 * wait, 800)) {
     try { return read(); }
-    catch (error) {
-      const wait = waits[attempt];
-      if (wait === undefined || !movingSnapshot(error)) throw error;
-      await delay(wait);
-    }
+    catch (error) { if (!movingSnapshot(error) || Date.now() + wait > deadline) throw error; }
+    await delay(wait);
   }
+}
+export async function settledTrialHistory(...args: Parameters<typeof trialReader>) {
+  return whenSettled(trialReader(...args));
 }
 
 /** signedTrial has verified the task and its one complete, tool-free request. Join the exact prompt and

@@ -8,7 +8,7 @@ import { finishReplyCheck } from "./nativeReplyCheck.js";
 import { practiceWindow } from "../diagnostic/practice/receipts.js";
 import { completePractice, readPractice } from "../diagnostic/practice/recorder.js";
 import { verifyNativeTaskEvidence } from "./nativeTaskVerdict.js";
-import { observeStudioPractice, settledTrialHistory } from "./nativePractice.js";
+import { observeStudioPractice, settledTrialHistory, whenSettled } from "./nativePractice.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
@@ -42,10 +42,10 @@ export async function finalizeReviewedTrial(workspace: string, task: NativeTaskD
     const before = await settledTrialHistory(workspace, task, trust);
     const verdict = await verifyNativeTaskEvidence(before.workspace, sessionId, trust);
     if (verdict.verification !== "externally-anchored" && verdict.verification !== "anchored-prefix") return;
-    const { manifest, keyFingerprint } = trialRecord(before.workspace, task, sessionId, trial.projectId, trust);
+    const { manifest, keyFingerprint } = await whenSettled(() => trialRecord(before.workspace, task, sessionId, trial.projectId, trust));
     if (trial.checksDigest) {
       await finishReplyCheck(workspace, task, { manifest, keyFingerprint }, before, trust,
-        proof => trialRecord(before.workspace, task, sessionId, trial.projectId, trust, { proof }).manifest);
+        proof => whenSettled(() => trialRecord(before.workspace, task, sessionId, trial.projectId, trust, { proof }).manifest));
       return;
     }
     const { selection, observation } = observeStudioPractice(workspace, task, verifyRunManifest(manifest, keyFingerprint), trust, before);

@@ -599,21 +599,21 @@ test("a turn AMC's own budget refused says so instead of a generic failure, and 
 
 // P0-62: a writer still appending while Studio reads. Every append moves the ledger file's identity, and the history
 // reader refuses a read whose files moved (CHANGED). `move(reads)` makes the next reads see a new identity on each lstat,
-// deterministically, as they would while a writer is still appending; `appendOnCall(n, write)` performs a real append
-// during the n-th lstat of the ledger, after that stat was taken, so the read in progress passes and the next one differs.
+// deterministically, as they would while a writer is still appending; `appendAfterClose(taskId, write)` performs a real
+// append as the first whole read (four lstats) after the close of that task ends, so that read passes and the next one differs.
 function movingLedger(ledger: string) {
-  const real = fs.lstatSync; let calls = 0, bump = 0, seen = 0, appendAt = 0, write: (() => void) | undefined;
+  const real = fs.lstatSync; let calls = 0, bump = 0, reads = 0, closing: string | undefined, write: (() => void) | undefined;
   fs.lstatSync = ((path: PathLike, options?: StatSyncOptions) => {
     const stats = real(path, options as never);
     if (String(path) !== ledger || !stats) return stats;
-    if (++seen === appendAt && write) { const append = write; write = undefined; append(); }
+    if (write && new NativeTaskDescriptors(root).read(closing!)?.closed && ++reads === 4) { const append = write; write = undefined; append(); }
     if (calls <= 0) return stats;
     calls--;
     return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, { mtimeMs: stats.mtimeMs + ++bump });
   }) as typeof fs.lstatSync;
   syncBuiltinESMExports();
-  return { move(reads: number) { calls = 4 * reads; }, get pending() { return calls; }, get seen() { return seen; },
-    appendOnCall(n: number, append: () => void) { appendAt = seen + n; write = append; }, get appended() { return write === undefined && appendAt > 0; },
+  return { move(reads: number) { calls = 4 * reads; }, get pending() { return calls; },
+    appendAfterClose(taskId: string, append: () => void) { closing = taskId; reads = 0; write = append; }, get appended() { return write === undefined && closing !== undefined; },
     restore() { fs.lstatSync = real; syncBuiltinESMExports(); } };
 }
 test("a writer still appending neither fails the turn nor hides authenticated history; Studio waits for it to settle (P0-62)", async () => {
@@ -665,9 +665,9 @@ test("a writer appending between Studio's pre-verify read and the verifier makes
   const task = await idle(s, (await s.start(actor, input("Synthetic moved verify."))).taskId);
   const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
   try {
-    // Each history read lstats the ledger four times (HP-52 added the lifecycle-record read). Verify reads after close
-    // (lstat 1-4), then the pre-verify head (5-8): append as that read finishes.
-    ledger.appendOnCall(8, () => appendForeignSession(root));
+    // The close repeats its reads until the store holds still, so their number depends on the machine. The first read
+    // after it is the pre-verify head: append as that read finishes.
+    ledger.appendAfterClose(task.taskId, () => appendForeignSession(root));
     const verified = await s.verify(actor, task.taskId, 1);
     expect(ledger.appended).toBe(true);
     expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("Recorded history changed during verification") });
@@ -693,7 +693,7 @@ test("a NOT PINNED verdict read while a writer appended also says history change
   const task = await idle(s, (await s.start(actor, input("Synthetic moved unpinned verify."))).taskId);
   const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
   try {
-    ledger.appendOnCall(8, () => appendForeignSession(root));
+    ledger.appendAfterClose(task.taskId, () => appendForeignSession(root));
     const verified = await s.verify(actor, task.taskId, 1);
     expect(ledger.appended).toBe(true);
     expect(verified.verification).toBe("failed");
