@@ -6,6 +6,7 @@ import { seal } from "../look/parts/seal.js";
 import { demo, stamp } from "../home/facts.js";
 import { allowedSteps } from "../chat/allowed.js";
 import { plainCode } from "../plainError.js";
+import { severalButton, severalView } from "./several.js";
 import { closed, queue, safeId, vote, when } from "./facts.js";
 
 const tabs = [["you", "For you"], ["asked", "You asked"], ["decided", "Decided"]];
@@ -84,7 +85,7 @@ function forYou(q, s) {
   if (!q.all.length && !q.notes.length && !q.stopped) return example(false);
   return html`${q.stopped && html`<div class="pane d-pad"><p>Agents are stopped. Their requests can still expire.</p>
     ${btn("See what stopped", { to: "./stop-all" })}</div>`}
-    ${q.mine.length > 0 && html`${!q.group && html`<ol class="d-line">${q.mine.slice(0, 3).map((item, i) => paper(item, i, s.preview))}</ol>`}
+    ${s.several ? severalView(s) : q.mine.length > 0 && html`${severalButton(q)}${!q.group && html`<ol class="d-line">${q.mine.slice(0, 3).map((item, i) => paper(item, i, s.preview))}</ol>`}
       ${rows(q.group ? q.mine : q.mine.slice(3), s)}
       <div class="pro">${table(["Request", "Who can answer", "Ends"], q.mine.map(item =>
         [html`<a href="${item.to}">${item.title}</a> ${aiRequest(item) ? "" : item.toolName || ""}`, item.people, item.left]))}</div>`}

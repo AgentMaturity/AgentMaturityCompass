@@ -61,7 +61,7 @@ export const listActs = {
     try {
       const next = await readQueue(api.me, value, api.state.agent);
       if (api.state.signedOut) return;
-      api.draw({ ...next, group: 0, searching: false, busy: false, preview: null });
+      api.draw({ ...next, group: 0, searching: false, busy: false, preview: null, several: null });
       api.say(queue(next).title);
     } finally { api.set({ busy: false }); }
   },

@@ -34,6 +34,14 @@ The AI reads the sentence in quotes and goes on without the step. The words stan
 
 AMC does not take words that look like a password or a key, and no more than 1,000 characters. The AI gets no words from an answer that nobody signed in for outside the chat's own terminal. Work that goes on after you left stops at a no, and your words stand in the record.
 
+### Answer several questions at once
+
+When two or more questions about calls wait for you, **Approvals** shows **Answer several at once**. Open a question and read it in its place. Only then it gets a tick, **Answer it with the others**. **Yes to 3** or **No to 3, because …** answers all that you ticked, 10 at most. The sentence of a no goes to each of the AIs that asked.
+
+AMC records one signed answer for each question, bound to what the page showed you. Each line says how it ended: "Recorded.", "Somebody was faster." or "It changed. Open it again." When AMC does not answer, the page stops and leaves the other ticks as they are.
+
+These have no tick, and you answer them by themselves: a question that needs a signature or a password, a new list of allowed AIs, and each step that puts something live, changes security or accounts, spends money or sends data out. There is no way to tick everything at once, because each question deserves a look.
+
 ### Get the same question once more
 
 A no by mistake, or a question that ran out, is not the end of the step. In **Chat**, the last answer shows **Ask me again** at a step that a person refused or that nobody answered. In the terminal chat, type `/again`.

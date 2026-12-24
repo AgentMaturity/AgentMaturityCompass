@@ -93,3 +93,7 @@
 #app .d-fields[data-act="agent"] .btn { white-space: nowrap; }
 #app .d-grid .cmd { grid-template-columns: minmax(0, 1fr) 44px; }
 #app .d-grid .cmd .tiny { grid-row: 2; }
+.d-one { align-items: start; }
+.d-one .d-qt > a.btn { justify-self: start; }
+.d-tick::before { content: ""; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 5px; }
+.d-tick[aria-checked="true"]::before { display: none; }

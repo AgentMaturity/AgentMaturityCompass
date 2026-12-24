@@ -6,6 +6,7 @@ import { getCurrentUser } from "../api.js";
 import { decisionActs, message, mountDecision, recorded, reviewedRecord } from "./actions.js";
 import { listView } from "./list.js";
 import { data, get, listActs, mountList, one, readQueue } from "./read.js";
+import { severalActs } from "./several.js";
 import { decisionView } from "./decision.js";
 import { changed, safeId } from "./facts.js";
 
@@ -37,7 +38,7 @@ async function openPage(me, route) {
 
 async function refresh(main, api, route) {
   const s = api.state;
-  const idle = () => !document.hidden && !api.state.busy && !api.state.signedOut && !api.state.step &&
+  const idle = () => !document.hidden && !api.state.busy && !api.state.signedOut && !api.state.step && !api.state.several &&
     !main.querySelector(".approval-sign, #approvalActivityFilters:focus-within, details[open]");
   if (!idle() || s.refreshing || (!s.waiting && !s.result) || s.error) return;
   api.set({ refreshing: true });
@@ -84,7 +85,7 @@ export function pageOptions(route) {
   return {
     load: ({ me }) => openPage(me, route),
     render: s => s.screen ? decisionView(s) : listView(s),
-    acts: { ...listActs, ...decisionActs },
+    acts: { ...listActs, ...severalActs, ...decisionActs },
     mount(main, api) {
       if (api.state.signedOut) return;
       const leave = api.state.screen ? mountDecision(main, api) : mountList(main, api);

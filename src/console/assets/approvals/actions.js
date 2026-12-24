@@ -37,7 +37,7 @@ export function submission(s, reason) {
     expectedRequestDigestSha256: s.record.requestBindingDigestSha256 } };
 }
 
-const stillHere = api => !api.state.signedOut && api.me?.userId && api.me.nativeCsrfToken === getCurrentUser()?.nativeCsrfToken &&
+export const stillHere = api => !api.state.signedOut && api.me?.userId && api.me.nativeCsrfToken === getCurrentUser()?.nativeCsrfToken &&
   api.me.userId === getCurrentUser()?.userId;
 
 export function recorded(result, answer) {

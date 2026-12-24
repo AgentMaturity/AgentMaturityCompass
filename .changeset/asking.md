@@ -18,4 +18,6 @@ In House rules, an owner who changes how long a question waits changes nothing e
 
 `--approval-mode refuse` is for work without a person, from a script or at night. A step that needs a yes is refused at once, the AI goes on without it and says at the end what is missing. `dontAsk` means the same. No question stays open that somebody could answer later.
 
+**Answer several at once** in Approvals: open and read each question, tick it, and one press answers up to 10. Each question gets its own signed answer, and each line says how it ended. Questions about money, accounts, security, data that leaves and going live are answered one by one.
+
 freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one question after the other.
