@@ -18,9 +18,14 @@ describes an unset option. To ask before calls outside `READ_ONLY`, use `--appro
 - `-` reads the prompt from stdin to EOF: `cat task.md | amc agent-loop run - --provider stub`.
 - With no positional prompt, no `--audio-input` and a stdin that is not a terminal, stdin is read as well, so
   `echo "..." | amc agent-loop run` works without the `-`.
-- The stdin prompt is bounded at 10 MiB and refused over it; nothing is cut or sent.
-- A stdin that is never closed (for example `docker run -i` without input) waits for EOF. Pass the prompt
-  positionally there.
+- A typed question takes a pipe along: `cat error.log | amc agent-loop run "Why did this fail?"`. The question comes
+  first, then `Text from the pipe:`, then the text between two fences. A file works in the same way (`< error.log`).
+  The record holds both as one question, and stderr says how much came through the pipe.
+- The stdin prompt is bounded at 10 MiB and refused over it; nothing is cut or sent. Beside a typed question AMC refuses
+  bytes that are not text.
+- An open stdin that never says anything (for example `docker run -i` without input) costs a typed question three
+  seconds. Then AMC says so on stderr and asks only the question. Without a typed question it waits for EOF.
+- In a shell loop that reads its lines from stdin, add `< /dev/null` to the command, or it takes the other lines along.
 - `--list-skills` and `--list-agents` answer before any prompt is read (with `text` or `json`; it is refused with `stream-json`, which
   streams a run, not a catalog). `--audio-input` takes its parts from its manifest and never reads stdin.
 
