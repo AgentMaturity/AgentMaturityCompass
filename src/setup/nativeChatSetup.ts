@@ -20,7 +20,10 @@ export interface ChatSetupDeps {
   readonly storeCredential: (input: { ref: string; value: string; options: NativeFirstUseOptions }) => Promise<string>;
   /** Family patterns per taxonomy provider, e.g. anthropic → ["claude-*"]. */
   readonly modelFamilies: (workspace: string, provider: string) => readonly string[];
+  /** The AIs that this person put in order, first one first (docs/ABOUT_YOU.md). `refused`: the rules here do not allow it. */
+  readonly usual?: (workspace: string) => Promise<readonly UsualAi[]>;
 }
+export interface UsualAi { readonly provider: string; readonly model: string; readonly name: string; readonly refused?: boolean }
 
 /** The first real provider whose default credential reference is set in the environment (presence only, never the value). */
 export function providerWithKeyInEnv(env: NodeJS.ProcessEnv): { provider: string; ref: string } | null {
@@ -51,8 +54,29 @@ export function workspaceModelFamilies(workspace: string, provider: string): rea
   }
 }
 
-/** Provider, model and credential for chat, or null when the operator cancelled a question. */
-export async function resolveChatSetup(options: NativeFirstUseOptions, deps: ChatSetupDeps): Promise<{ provider: string; model: string | undefined; guide: NativeFirstUseGuide } | null> {
+/** The first AI of the person's own order that can answer here, or null. It says which AIs it passed over, and why. */
+async function usualSetup(options: NativeFirstUseOptions, deps: ChatSetupDeps): Promise<{ provider: string; model: string; guide: NativeFirstUseGuide } | null> {
+  const passed: string[] = [];
+  for (const { provider, model, name, refused } of await deps.usual?.(options.workspace) ?? []) {
+    if (!NATIVE_FIRST_USE_PROVIDERS.includes(provider)) { passed.push(`${name} answers only in the browser.`); continue; }
+    if (refused) { passed.push(`The rules here do not allow ${name}.`); continue; }
+    const guide = await deps.inspect({ ...options, provider, model });
+    if (guide.status === "needs-credential") { passed.push(`AMC has no key for ${name} here.`); continue; }
+    if (guide.status === "blocked") { passed.push(`${name} is not ready here.`); continue; }
+    deps.log([...passed, `${name} answers (${model}). ${passed.length === 0 ? "It is your usual AI." : "It is the next one in your order."}`].join(" "));
+    return { provider, model, guide };
+  }
+  if (passed.length > 0) deps.log(passed.join(" "));
+  return null;
+}
+
+/** Provider, model and credential for chat, or null when the operator cancelled a question. A flag wins over the usual AI. */
+export async function resolveChatSetup(options: NativeFirstUseOptions & { readonly session?: string; readonly forkFrom?: string }, deps: ChatSetupDeps): Promise<{ provider: string; model: string | undefined; guide: NativeFirstUseGuide } | null> {
+  // An old chat goes on with an AI that somebody names, never with another one by itself.
+  if ([options.provider, options.model, options.baseUrl, options.credential, options.session, options.forkFrom].every(flag => flag === undefined)) {
+    const usual = await usualSetup(options, deps);
+    if (usual !== null) return usual;
+  }
   let provider = options.provider;
   if (provider === undefined) {
     const keyed = providerWithKeyInEnv(deps.env);
