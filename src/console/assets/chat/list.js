@@ -10,6 +10,7 @@ import { known, nameOf } from "./ais.js";
 import { fitSaid, saidPart } from "./finder.js";
 import { writing } from "./live.js";
 import { isAway, isPinned, shown } from "./marks.js";
+import { dot, isNew, toNews } from "./news.js";
 import { FILTERS, groupsOf, ORDERS } from "./order.js";
 import { tidyable, tidyList } from "./tidy.js";
 import { alive, clock, dayOf } from "./turns.js";
@@ -35,13 +36,14 @@ export function nameOfChat({ title, taskId, ...ai }, names) {
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
 
 /** The two lines of a chat in the list: its name, and who answers in it and when. */
-function about(task, { names, open, chat, decisions, stale }) {
+function about(task, state) {
+  const { names, open, chat, decisions, stale } = state;
   const current = task.taskId === open;
   const wait = waitingLine(current && chat ? chat.task : task, decisions, current && stale);
   const resting = task.archived || !task.queue && ["idle", "released"].includes(task.state);
   const status = resting ? when(task.updatedAt) : withWork(task)
     ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? "is writing" : when(task.updatedAt);
-  return { wait, lines: html`<strong>${nameOfChat(task, names)}</strong><small>${[task.helperId && "Helper", task.terminal && "Terminal", nameOf(known(task)), wait || status].filter(Boolean).join(" · ")}</small>` };
+  return { wait, lines: html`<strong>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong><small>${[task.helperId && "Helper", task.terminal && "Terminal", nameOf(known(task)), wait || status].filter(Boolean).join(" · ")}</small>` };
 }
 function entry(task, state, more = "", below = 0) {
   const { wait, lines } = about(task, state);
@@ -49,7 +51,7 @@ function entry(task, state, more = "", below = 0) {
   task.taskId === state.open && html` aria-current="true"`}>${lines}</button>${more}</li>`;
 }
 
-const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", folder: ({ tools }) => tools === "workspace" };
+const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", news: isNew, folder: ({ tools }) => tools === "workspace" };
 export const orderNow = () => (Object.hasOwn(ORDERS, chosen("list.order") ?? "") ? chosen("list.order") : "days");
 const pin = (task, name, on) => html`<button type="button" class="c-pin" data-act="pin" data-val="${task.taskId}" aria-label="Pin ${name}" aria-pressed="${String(on)}">${ico("pin", 18)}</button>`;
 
@@ -94,7 +96,7 @@ export function list({ archived, listNotice = "", ...state }, field = "c-find") 
   return html`${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
   archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
   notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || all.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
-      <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${state.tidy ? tidyList({ ...state, archived }, (task) => about(task, state).lines) : html`${!archived && showing(state)}${toTidy({ ...state, archived })}
+      <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${state.tidy ? tidyList({ ...state, archived }, (task) => about(task, state).lines) : html`${!archived && html`${showing(state)}${toNews(state)}`}${toTidy({ ...state, archived })}
     <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}${toElsewhere(state)}${state.terminalNotes?.map((note) => html`<p class="c-none pro">${note}</p>`)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}</div>`}`
     : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>${toElsewhere(state)}`}`;
 }

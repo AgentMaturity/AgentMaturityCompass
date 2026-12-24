@@ -59,6 +59,25 @@
   margin-left: 48px;
 }
 
+/* An answer that the person has not read yet. */
+.c-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  background: var(--lume);
+  vertical-align: 1px;
+}
+
+@media (forced-colors: active) {
+  .c-dot {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
 /* Tidy: a tick on every row, and below the list what can be done with the ticked chats. */
 .c-tick {
   grid-template-columns: 24px minmax(0, 1fr);

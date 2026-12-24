@@ -3,7 +3,7 @@ import { dayOf } from "./turns.js";
 
 /** The menu "Show". The setting list.order (src/settings/register/chats.ts) has the same choices. */
 export const ORDERS = { days: "By day", name: "By name", ai: "By AI", copies: "Copies below their chat" };
-export const FILTERS = { all: "All chats", waits: "Only what waits for a yes", folder: "Only with a folder" };
+export const FILTERS = { all: "All chats", waits: "Only what waits for a yes", news: "Only new answers", folder: "Only with a folder" };
 
 const newestFirst = (one, two) => two.at - one.at;
 const byName = new Intl.Collator("en-GB", { numeric: true, sensitivity: "base" });

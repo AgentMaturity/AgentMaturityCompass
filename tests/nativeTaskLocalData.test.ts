@@ -22,6 +22,11 @@ describe("the marks of a person's chats", () => {
     expect(chatMarks(PERSON).marks).toEqual({ [`program:${B}`]: { away: 0 } });
   });
 
+  test("an answer that waits to be read is kept beside the other marks, and goes without them", () => {
+    markChats(PERSON, { [A]: { pinned: true, seen: 0 }, [B]: { seen: 2 } });
+    expect(markChats(PERSON, { [A]: { seen: null }, [B]: { seen: null } })).toEqual({ [A]: { pinned: true } });
+  });
+
   test("two windows that sort at the same time both count", () => {
     markChats(PERSON, { [A]: { away: 1 } });
     markChats(PERSON, { [B]: { away: 1 } });

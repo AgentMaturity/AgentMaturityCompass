@@ -104,7 +104,7 @@ async function yes(way, _, api) {
   }
   if (api.state.signedOut) return;
   const ended = [...gone, ...kept.filter(({ closed }) => closed).map(({ task }) => task)].map(({ taskId }) => taskId), { marks } = api.state.sorted;
-  await keepAll(api, ended.filter((id) => marks[id]).map((id) => [id, { away: null, pinned: null }]));
+  await keepAll(api, ended.filter((id) => marks[id]).map((id) => [id, { away: null, pinned: null, seen: null }]));
   const more = kept.filter(({ closed }) => closed).length + (way === "archive" ? gone.length : -gone.filter(({ archived }) => archived).length);
   await listAgain(api, { tidy: null, sorted: { ...api.state.sorted, closed: api.state.sorted.closed + more } });
   if (ended.includes(api.state.open)) await openChat(api, nextOpen(api.state), "replaceState");

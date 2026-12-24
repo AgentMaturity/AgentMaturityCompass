@@ -14,10 +14,10 @@ import { waitingLine } from "./requests.js";
 import { chats, chatMarks, keepMarks } from "./server.js";
 import { alive } from "./turns.js";
 
-const KEY = "amc-chat-marks";
+export const KEY = "amc-chat-marks";
 const NOT_KEPT = "AMC could not keep this. The chat stands in the list as before.";
 
-function inBrowser() {
+export function inBrowser() {
   try {
     const kept = JSON.parse(localStorage.getItem(KEY) ?? "{}");
     return kept && typeof kept === "object" && !Array.isArray(kept) ? kept : {};
@@ -46,7 +46,7 @@ export function drawList(api, patch) {
   if (boxed) api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" });
 }
 
-function changed(marks, changes) {
+export function changed(marks, changes) {
   const next = { ...marks };
   for (const [id, change] of Object.entries(changes)) {
     next[id] = Object.fromEntries(Object.entries({ ...next[id], ...change }).filter(([, value]) => value !== null));
@@ -66,8 +66,7 @@ export async function keep(api, changes) {
   }
   drawList(api, { sorted: { ...before, marks: changed(before.marks, changes) } });
   try {
-    const { marks } = await keepMarks(changes);
-    api.set({ sorted: { ...api.state.sorted, marks } });
+    await keepMarks(changes); // its answer is not used: the page may have marked something else in the meantime (news.js)
     return true;
   } catch (error) {
     drawList(api, { sorted: before });
@@ -91,7 +90,7 @@ export async function marksAgain(api) {
 /** What stands open after a chat left the list: the newest of the others, or a new one. */
 export const nextOpen = (state) => shown(state).find(({ terminal }) => !terminal)?.taskId ?? "new";
 
-const ORDER_ICONS = { days: "list", name: "edit", ai: "cloud", copies: "copy" }, FILTER_ICONS = { all: "chat", waits: "approvals", folder: "folder" };
+const ORDER_ICONS = { days: "list", name: "edit", ai: "cloud", copies: "copy" }, FILTER_ICONS = { all: "chat", waits: "approvals", news: "chat", folder: "folder" };
 const showList = (_, button, api) => menu(api, button, "Order of your chats", html`${Object.entries(ORDERS).map(([order, words]) =>
   line(ORDER_ICONS[order], words, { act: "show-order", val: order, on: order === orderNow() }))}<h2 class="menu-head">Which chats</h2>${
   Object.entries(FILTERS).map(([only, words]) => line(FILTER_ICONS[only], words, { act: "show-only", val: only, on: only === (api.state.only ?? "all") }))}`);

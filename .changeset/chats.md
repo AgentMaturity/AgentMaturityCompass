@@ -22,6 +22,8 @@ Tidy many chats: press "Tidy" above the list, tick chats or all that are older t
 
 Save a whole chat from its menu: as text, as a page to print or to keep as a PDF, and with Pro for somebody who checks it, with every word or as the signed record alone. AMC shows the command and the fingerprint for the check. `amc session export` now says how many parts of the content it could not read. New route: `GET /api/v1/chats/<number>/page`.
 
+A chat whose answer came while you were somewhere else gets a dot in the list, and a button above the list opens the next new answer. **Mark as unread** in the menu of a chat brings the dot back. Chats from before the update count as read.
+
 freeze-exception: SH-UI - `amc session open` Go on with one of your chats. Name it by its number or its name.
 freeze-exception: SH-UI - `amc session rename` Give one of your chats another name. An empty name ("") brings back its first words.
 freeze-exception: SH-UI - `amc session away` Put a chat away. It leaves the list and does not end.

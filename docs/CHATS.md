@@ -19,9 +19,13 @@ A pinned chat stands at the top of the list, in every order. Point at a chat and
 With **Pro** a button above the list says what it shows. Press it to choose:
 
 - the order: by day, by name, by AI, or copies below the chat they come from. A copy whose chat is not in the list stands by itself
-- which chats: all, only what waits for a yes, or only chats with a folder. **Show all chats** brings back the rest
+- which chats: all, only what waits for a yes, only new answers, or only chats with a folder. **Show all chats** brings back the rest
 
 AMC keeps the order as the setting `list.order` (`amc settings set list.order name`). Which chats you see counts until you load the page again.
+
+## See which answers are new
+
+You can ask a question and open another chat while the AI writes. When the answer is there, the chat gets a dot in the list, and **1 new answer** above the list opens it. The dot goes when you have the answer in front of you. To read an answer later, choose **Mark as unread** in the menu of the chat. With **Pro**, **Show** has **Only new answers**. Chats of the terminal and of helpers get no dot.
 
 ## Tidy many chats
 
@@ -134,7 +138,7 @@ AMC shows you the browser chats of the account that has the same name as your ac
 
 ## Where AMC keeps your order
 
-One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then, and which chats are pinned. The name that you give a chat of the terminal stands there too, with secrets hidden. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
+One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then, and which chats are pinned. While an answer waits to be read, the number of messages before it stands there too. The name that you give a chat of the terminal stands there too, with secrets hidden. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
 
 The file holds 2,000 marks at most. Without an account on this computer, or when you open AMC from another computer, your browser keeps your order.
 
@@ -143,7 +147,7 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/chats/marks?agentId=` | Your marks, and how many chats with this agent are closed for good |
-| `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off |
+| `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off. `seen` is the number of messages whose answer you have read, `null` says that there is nothing new |
 | `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on |
 | `GET /api/v1/chats/terminal?agentId=` | The chats that were begun in the terminal, and notes about those that are not there |
 | `GET /api/v1/chats/terminal/<number>?agentId=` | One of them, with its words and steps |
