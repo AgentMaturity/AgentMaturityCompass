@@ -33,9 +33,11 @@ import { settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
 import { folderChatMode } from "./folderChatApproval.js";
-import { namesForNewChat } from "./chatToolNames.js";
+import { namesForNewChat, pinnable } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { assertWay, wayNow, withWay } from "./chatWay.js";
+import { handedView } from "./handedOver.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import { completionForTask, NOT_READ, readNativeTaskProjection, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
@@ -156,7 +158,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (d.tools === "workspace") {
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
       const names = d.toolNames;
-      const available = new Set(names || needed ? offeredTools(snapshot).map(tool => tool.name) : []);
+      const available = names || needed ? pinnable(offeredTools(snapshot), selectSupportedNativeTools(snapshot)) : new Set<string>();
       if (!snapshot.signatureValid || snapshot.digestSha256 !== d.toolsDigest || names?.some(name => !available.has(name)) ||
           needed?.some(name => !available.has(name) || (names && !names.includes(name)))) throw new NativeTaskServiceError("SCOPE_CHANGED", 409,
         "The tools have changed. Check them and start a new chat.");
@@ -230,7 +232,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
       createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(unread ? { error: entry.error } : { ...verificationNotice(entry, p?.storeHeadEventHash),
-        completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage }),
+        completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage, ...handedView(d, p) }),
       validationSelection: d.validation ?? null, validation,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
       // Only the original, solitary missing-pin verdict at the same authenticated head is actionable as setup.
@@ -320,7 +322,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     // This provisional ID is recoverable before the child can receive a token. The old writer
     // stays current until the session is ours. A competing Studio cannot create its own lease.
     if (lease) persist(entry, { retiringLeaseIds: [lease.payload.leaseId] });
-    entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioTurn(bindStudioSteeringLaunch(chatProgram({ workspace, command, task: d, environment: childEnv,
+    entry.client = await AMCNativeClient.start(bindTaskWaitCheck(bindStudioTurn(bindStudioSteeringLaunch(chatProgram({ workspace, command, task: d, way: entry.wayRunning = wayNow(entry), environment: childEnv,
       systemPrompt: agentContext.systemPrompt, leaseToken: lease?.token, unconfinedShell, validationConfig, credentialsHome: amcHome, credentialsFile: file,
       timeoutMs: REQUEST_TIMEOUT_MS, startupSignal: entry.startupAbort.signal }), d.taskId),
       { turnTimeoutMs: d.trial ? REQUEST_TIMEOUT_MS : LIMITS.turnTimeoutMs, ...(typeof mode === "object" && mode.words ? { forkWords: mode.words } : {}),
@@ -483,6 +485,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       assertChosenAi(actor, input, !!trial);
       if ((input.tools === "workspace") !== (input.toolsDigest !== undefined)) throw new NativeTaskServiceError("SCOPE_PIN_REQUIRED", 400, "Check which tools this chat can use, then try again.");
       if (!trial) assertPersonal(actor, input);
+      assertWay(workspace, input.way, input);
       if (input.detached) supervisor.assertAdmission(actor, input, !!trial);
       if (trial) validateTrial(actor, input, trial);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);
@@ -512,7 +515,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
           if (!available.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
-          admittedNames = input.toolNames ? [...input.toolNames] : namesForNewChat(workspace, available);
+          admittedNames = input.toolNames ? [...input.toolNames] : namesForNewChat(workspace, actor, available, selectSupportedNativeTools(tools), !!input.detached);
         }
         assertNativeStorageAdmission(workspace); capacity(1, true);
         const tasks = descriptors.list();
@@ -527,7 +530,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           ...(admittedNames ? { toolNames: admittedNames } : {}),
           ...(actor.pageChat ? settingsForChat(actor.principalId, { provider: input.provider, model: input.model ?? null, tools: input.tools }, input.settings) : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
-          ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
+          ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}), ...(input.way ? { way: input.way } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
           maxSteps: input.maxSteps ?? LIMITS.maxSteps, maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null),
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
@@ -620,12 +623,12 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       let preparedInput: PreparedNativeTaskInput | undefined;
       let admitted = false;
       if (!sent(entry.descriptor)) { // An exact retry of an admitted message starts nothing.
-        assertNextMessage(entry, entry.descriptor, input.expectedRevision);
+        assertNextMessage(entry, entry.descriptor, input.expectedRevision); assertWay(workspace, input.way, entry.descriptor);
         assertUniqueSubmission(actor, taskId, input.clientRequestId);
         assertToolPin(entry.descriptor);
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
-        const signal = await wake(actor, entry);
+        const signal = await wake(actor, entry, input.way);
         checkStart(entry, signal);
       }
       descriptors.lock(() => {
@@ -634,11 +637,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const prior = sent(d);
         if (prior) { if (prior.bodyHash !== bodyHash) throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already received a different message. Open the chat again."); return; }
         assertNextMessage(entry, d, input.expectedRevision); // other work can have come first while the chat was starting
-        if (shuttingDown || !entry.client || !entry.session || entry.turn || entry.finishing || entry.state !== "idle")
+        if (shuttingDown || !entry.client || !entry.session || entry.turn || entry.finishing || entry.state !== "idle" || entry.wayRunning !== (input.way ?? "usual"))
           throw new NativeTaskServiceError("NOT_ACTIVE", 409, "This chat was stopped before your message was sent. Send it again.");
         assertToolPin(d);
         assertNativeTaskInputCapability(entry.client.capabilities, preparedInput!);
-        entry.descriptor = { ...d, revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
+        entry.descriptor = { ...withWay(d, input.way), revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
           submissions: [...d.submissions, { clientRequestId: input.clientRequestId, bodyHash, revision: d.revision + 1 }] };
         descriptors.write(entry.descriptor); admitted = true;
       });

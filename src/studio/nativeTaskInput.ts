@@ -1,5 +1,6 @@
 import { deviceQuestionProblem } from "../llm/request/onDeviceChatEncoder.js";
 import { z } from "zod";
+import { chatWaySchema } from "./chatWay.js";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { materializeAcpImages } from "../acp/acpPromptInput.js";
@@ -50,7 +51,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   tools: z.enum(["none", "workspace", "web"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   toolNames: toolNamesSchema.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
-  detached: z.literal(true).optional(), ...payload,
+  detached: z.literal(true).optional(), way: chatWaySchema.optional(), ...payload,
   maxSteps: z.number().int().min(1).max(8).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional()
 }).strict().superRefine((value, context) => {
   exactlyOne(value, context);
@@ -71,7 +72,7 @@ export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(
   replaces: z.literal(true).optional() })
   .strict().refine(value => value.words || Object.keys(value).length === 2, "The other fields need words: true.");
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
-  expectedRevision: messageNumber, ...payload
+  expectedRevision: messageNumber, way: chatWaySchema.optional(), ...payload
 }).strict().superRefine(exactlyOne).transform(value => value as NativeTaskTurn);
 
 /** Inspect data descriptors before a schema can invoke caller accessors or erase unknown authority fields. */

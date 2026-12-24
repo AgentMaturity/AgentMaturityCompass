@@ -47,6 +47,7 @@ import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from
 import { activeSkillGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
+import { planModePreStep } from "./planMode.js";
 import { SKILL_CONTEXT_ORDER } from "../skills/skillPrompt.js";
 import { promptHookRefusal } from "../extensions/nativeCommandHooks.js";
 import { consentedToolsDigest, requireWorkspaceTrust, suppliedTrustConsent, type TrustConsentSource } from "../security/workspaceTrust.js";
@@ -119,6 +120,8 @@ export interface AgentSessionInit {
   readonly toolNames?: readonly string[];
   /** A detached writer must journal even low impact writes and reads. */
   readonly journalAllCalls?: true;
+  /** Every answer of this session object only reads (./planMode.ts). */
+  readonly planMode?: true;
   /** Explicit acceptance of an unconfined macOS shell; see `AgentToolsetOptions.unconfinedShell`. */
   readonly unconfinedShell?: ExplicitShellOptIn;
   /**
@@ -311,7 +314,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       agentId: init.agentId,
       sessionId,
       ...(init.composedApproval ? { approvalMode: init.composedApproval.mode } : {}),
-      ...(init.journalAllCalls ? { journalAllCalls: true } : {}),
+      ...(init.journalAllCalls ? { journalAllCalls: true } : {}), ...(init.planMode ? { planMode: true } : {}),
       ...(init.fileBoundary === undefined ? {} : { fileBoundary: init.fileBoundary }),
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
@@ -395,7 +398,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       // GAP-WP39: the same prompt profile and context pre-step as `amc agent-loop` -- workspace instruction files, time
       // and governance reach this session too. The caller's system prompt is the deployment's persona.
       const profile = agentPromptProfile({ workspace, agentId: init.agentId, persona: init.systemPrompt,
-        chatWithoutTools: init.aboutYou !== undefined && init.tools === "none", approvalGated: init.approvalGated === true,
+        chatWithoutTools: init.aboutYou !== undefined && init.tools === "none", approvalGated: init.approvalGated === true, planMode: init.planMode === true,
         ...(trial.switches === undefined || trial.switches.length === 0 ? {} : { switches: trial.switches }),
         ...(init.missionContext === true ? { missionContext: true } : {}), ...(trial.instructionFiles === false ? { instructionFiles: false as const } : {}),
         ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),
@@ -411,7 +414,8 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
           ...nativeLeaseFields(workspace, init.agentId, lease.leaseToken),
           ...(init.acceptedWork === undefined ? {} : { acceptedWork: init.acceptedWork }) } } : {}),
         prompt: { profile },
-        ...(init.composedApproval ? { approvalSettings: { approvalMode: init.composedApproval.mode, approvalGate: init.composedApproval.gate } } : {}),
+        approvalSettings: { ...(init.composedApproval ? { approvalMode: init.composedApproval.mode, approvalGate: init.composedApproval.gate } : {}), ...(init.planMode ? { planMode: { withheldTools: [] } } : {}) },
+        ...(init.planMode ? { aroundPreStep: (inner) => planModePreStep(session, { withheldTools: toolset?.planModeWithheld ?? [] }, inner) } : {}),
         makeLlm: init.makeLlm,
         route: init.route,
         resourceStatus: init.resourceStatus ?? (() => projectNativeResourceStatus({ skillRoots: workspaceSkillRoots(workspace) })),

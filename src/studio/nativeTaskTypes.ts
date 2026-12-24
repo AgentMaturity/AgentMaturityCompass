@@ -43,6 +43,8 @@ export interface NativeTaskStart {
   readonly toolsDigest?: string;
   readonly toolNames?: readonly string[];
   readonly validation?: NativeTaskValidationSelection;
+  /** How the AI works for this one message (src/studio/chatWay.ts). */
+  readonly way?: "plan";
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
@@ -63,7 +65,7 @@ export type NativeTaskPrompt =
   | { readonly prompt?: never; readonly input: NativeTaskStructuredInput };
 /** Keep the historical text-only NativeTaskStart type available to existing callers. */
 export type NativeTaskStartRequest = Omit<NativeTaskStart, "prompt"> & NativeTaskPrompt;
-export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number };
+export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number; readonly way?: "plan" };
 export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
   readonly imageMimeTypes: readonly string[]; readonly audioMimeTypes: readonly string[];
@@ -170,6 +172,8 @@ export interface NativeTaskView {
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
   /** Latest authenticated standing lists, separate from historical transcript and approvals. */
   readonly plans?: readonly NativeTaskPlan[];
+  /** The way of the last message, and what its answer handed to the person (src/studio/handedOver.ts). */
+  readonly way?: "plan"; readonly handed?: import("./handedOver.js").HandedOver;
   readonly usage?: NativeTaskUsage;
   readonly maxSteps: number; readonly maxTokens: number;
   /** The settings the chat started with, except for plain defaults. */

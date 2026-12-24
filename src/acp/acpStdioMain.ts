@@ -147,6 +147,8 @@ export interface AcpStdioInit {
   readonly trustWorkspace?: boolean;
   /** `--ask-user`: ask_user goes to the client as `_amc/ask_user`, answers signed host-side (WP40). Workspace tools only. */
   readonly askUser?: boolean;
+  /** The answers of this program only read and may end with a plan (src/agent/planMode.ts). In no digest: the next program of the same session may work as usual. */
+  readonly planMode?: true;
   /** `--web-search-searxng`: the opt-in web_search provider origin (WP40). Workspace tools only. */
   readonly webSearchSearxng?: string;
   readonly expectedToolsDigest?: string;
@@ -426,7 +428,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       policyDigest: sha256Hex(JSON.stringify({ tools: init.tools ?? tools, signedTools: tools === "workspace" ? loadVerifiedToolsConfigSnapshot(params.workspace).digestSha256 : null, approval, ...modeIdentity, mcp: mcpIdentity,
         ...(validation === undefined ? {} : { validation }),
         ...toolScope })),
-      ...(mode ? { composedApproval: mode } : {}),
+      ...(mode ? { composedApproval: mode } : {}), ...(init.planMode ? { planMode: true as const } : {}),
       tools, maxSteps, ...shellOptIn, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.

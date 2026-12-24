@@ -101,7 +101,7 @@ function writingNow(turn, view) {
   const step = turn.steps.at(-1);
   const searching = task?.tools === "web" && step?.status === "in_progress" && step.text === "web_search";
   const state = stopping ? "is stopping" : waitingLine(task, view.decisions, view.stale) ||
-    (searching ? "Searching the web" : task ? "is writing" : "is getting ready");
+    (searching ? "Searching the web" : view.waits && view.sent.newWay && !view.sent.there ? `is getting ready to ${view.sent.way ? "plan" : "work"}` : task ? "is writing" : "is getting ready");
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
     state}</span>${madeUpNote(ai)}</p>${steps(turn.steps)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
@@ -163,12 +163,12 @@ function turnOf(turn, index, now) {
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail)}</li>`;
+    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail)}${last && now.card}</li>`;
 }
 
 /**
  * The whole conversation.
- * @param {object} now what flow.js makes of the state: { turns, task, writer, busy, stopping, fail, used, ask, fresh, next, … }
+ * @param {object} now what flow.js makes of the state, and `card`, what waits for the person under the last answer: { turns, task, writer, busy, stopping, fail, used, ask, fresh, next, … }
  */
 export const talk = (now) => html`<ol class="c-turns" id="nativeTaskTranscript">${
   now.task?.droppedEvents > 0 && mark("The beginning of this chat is too long for this page. It stands in the record.")}${

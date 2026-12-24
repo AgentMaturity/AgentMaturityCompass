@@ -71,16 +71,18 @@ let last = null; // the question of this window that went out last: AMC gives it
  */
 export async function ask(api, words, files = [], upTo, wish = false) {
   // Sending is the press that lets a resting chat go on. When AMC refuses, the state says why, and nothing goes out.
-  if (clean(words) && !api.state.ai?.helperId && setupProblem(api.state) === RESTS) await confirmControl("resume", null, api);
+  // A message with another way starts the program anew by itself, so it needs no start before that.
+  const { folder: inFolder, task: chat } = now(api.state), way = inFolder ? api.state.way : undefined, newWay = Boolean(inFolder) && way !== chat?.way;
+  if (clean(words) && !api.state.ai?.helperId && !(chat && newWay) && setupProblem(api.state) === RESTS) await confirmControl("resume", null, api);
   const { state } = api, text = clean(words), { ai, open } = state;
   if (state.pending || state.steering || state.readOnly) return false;
-  const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state).replace(RESTS, "AMC could not let this chat go on. Use More to check the record."));
+  const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state).replace(RESTS, chat && newWay ? "" : "AMC could not let this chat go on. Use More to check the record."));
   if (why) return refuse(api, why);
   if (ai?.helperId) return askProgram(api, text, clean(field().value) === text);
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, way, newWay,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
   const typed = field()?.value ?? "", sending = clean(typed) === text;
@@ -223,8 +225,8 @@ async function onceMore(api, sent, ai) {
   if (no) return refuse(api, no);
   if (!same(ai, sent.ai)) await fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
   if (!stillHere(api, sent)) return false;
-  const { tune } = api.state, known = same(ai, sent.ai) && tune === sent.tune;
-  const next = { ...sent, stop: false, ai, body, tune, ...(!known && { id: newNumber(), copy: newNumber() }) };
+  const { tune } = api.state, way = now(api.state).folder ? api.state.way : undefined, known = same(ai, sent.ai) && tune === sent.tune && way === sent.way;
+  const next = { ...sent, stop: false, ai, body, tune, way, ...(!known && { id: newNumber(), copy: newNumber() }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;
@@ -235,7 +237,7 @@ async function afresh(api, ai, { you }, files) {
   const { task } = api.state.chat, has = await carried(task, ai).catch(() => ({})), { state } = api;
   if (state.open !== task.taskId) return false;
   leave();
-  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
+  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, way: state.way, settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
   if (went) void archive(task).catch(() => undefined);

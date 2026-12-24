@@ -51,8 +51,8 @@ const copied = (task, { copy, ai, upTo, beside, tune }) => withRoom(() => act(ta
 const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune };
 
 /** Only the two numeric limits apply to company searches, even after switching from folder work. */
-export function startOptions({ web = false, folder, settings = {}, tune = undefined }) {
-  if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune) };
+export function startOptions({ web = false, folder, settings = {}, tune = undefined, way = undefined }) {
+  if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...(folder && way && { way }), ...settings, ...tuned(tune) };
   const { maxSteps, maxTokens } = settings;
   return { tools: "web", ...tuned(tune), ...(maxSteps != null && { maxSteps }), ...(maxTokens != null && { maxTokens }) };
 }
@@ -67,9 +67,9 @@ export function startOptions({ web = false, folder, settings = {}, tune = undefi
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
-export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web }, task) {
+export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, way }, task) {
   if (!task) {
-    const body = { ...startOptions({ folder, settings, tune, web }),
+    const body = { ...startOptions({ folder, settings, tune, web, way }),
       clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
       ...words
     };
@@ -83,7 +83,7 @@ export async function deliver({ id, copy, upTo, beside, words, ai, folder, setti
   now = ours ?? now;
   if (now.lastClientRequestId === id) return now; // it had arrived, only the answer of AMC was lost
   if (!ours && now.revision !== task.revision) throw movedOn();
-  return turn(ours || (same(ai, now) && !tuned(tune)) ? now : await copied(now, { copy, ai, upTo, beside, tune }), { clientRequestId: id, ...words });
+  return turn(ours || (same(ai, now) && !tuned(tune)) ? now : await copied(now, { copy, ai, upTo, beside, tune }), { clientRequestId: id, ...(way && { way }), ...words });
 }
 
 const wait = (time) => new Promise((done) => setTimeout(done, time));

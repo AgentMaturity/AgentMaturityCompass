@@ -17,6 +17,7 @@ const uuid = { type: "string", format: "uuid" };
 const digest = { type: "string", pattern: "^[a-f0-9]{64}$" };
 const provider = { type: "string", enum: [...STUDIO_NATIVE_PROVIDERS, "chatgpt", "ondevice"] };
 const tools = { type: "string", enum: ["none", "workspace", "web"] };
+const way = { type: "string", enum: ["plan"], description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and ends with a plan. Without it the AI works as usual." };
 const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9_.-]{0,127}$" },
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
 const chatSettings = { type: "object", maxProperties: 64, additionalProperties: { description: "A yes or no, a number, words, a list of words, or words by name." } };
@@ -144,6 +145,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       tools, toolsDigest: digest, toolNames, validation: ref("NativeTaskValidationSelection"),
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
+      way,
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: 8 },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS, description: "The most tokens the model may write in one answer. Without it AMC chooses a limit that fits the model." },
       settings: { ...chatSettings, description: "Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones the person keeps." }
@@ -153,7 +155,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         not: { anyOf: ["toolsDigest", "toolNames", "validation", "acceptanceChecks", "detached"].map(key => ({ required: [key] })) }
       }],
       description: "Supply exactly one of prompt or ordered input. Only workspace tools take the reviewed toolsDigest. Web allows hosted search only for signed-in people using a key. Real providers require an explicit model and an operator credential. Retry the identical request ID and body, including original attachment bytes, order and format; a conflicting reuse is refused. No input is automatically replayed." },
-    NativeTaskTurn: { ...object({ clientRequestId: uuid, expectedRevision: revision, prompt,
+    NativeTaskTurn: { ...object({ clientRequestId: uuid, expectedRevision: revision, prompt, way,
       input: ref("NativeTaskStructuredInput") }, ["clientRequestId", "expectedRevision"]),
       oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }] },
     NativeTaskStructuredInput: { ...object({ format: { type: "string", enum: ["amc-image-input@2", "amc-audio-input@1"] },
@@ -214,7 +216,9 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         reason: { type: "string", enum: [...completionReasons] }, turn: { type: ["integer", "null"], minimum: 0 } }),
       validationSelection: { oneOf: [{ type: "null" }, ref("NativeTaskValidationSelection")] }, validation: ref("NativeTaskValidationResult"),
       validationOutputs: { type: "array", maxItems: 8, items: ref("NativeTaskValidationOutput") },
-      plans: { type: "array", maxItems: 2, items: ref("NativeTaskPlan") },
+      plans: { type: "array", maxItems: 2, items: ref("NativeTaskPlan") }, way,
+      handed: object({ turn: integer, kind: { type: "string", enum: ["plan"] }, text: string, sha256: digest, unconfirmed: { type: "boolean", const: true, description: "The answer was asked to plan, and its record does not say that it only read." },
+        answered: { type: "boolean", const: true, description: "A message came after it." } }, ["turn", "kind"]),
       usage: { type: "object", description: "Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one complete request, without per-request reports or issue arrays. Missing usage stays unavailable; it is never filled from configured limits." },
       maxSteps: integer, maxTokens: integer, settings: { ...chatSettings, description: "The settings the chat started with. One that has its default is not here." },
       state: { type: "string", enum: ["starting", "idle", "running", "cancel-requested", "releasing", "released", "failed", "verifying", "closed"] },
@@ -234,7 +238,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "failure", "leftOut", "plans", "way", "handed", "usage", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

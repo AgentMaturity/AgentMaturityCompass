@@ -8,6 +8,7 @@ import { singleRequestPrice } from "../budgets/nativeCostProjection.js";
 import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
+import { handedOver, type EndedAnswer, type HandedOver } from "./handedOver.js";
 import { readNativeTaskValidationOutputs } from "./nativeTaskValidation.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
@@ -105,7 +106,7 @@ export interface NativeTaskProjection {
   readonly history: NativeTaskHistory;
   readonly storeHeadEventHash: string;
   readonly validation: NativeValidationResult;
-  readonly usage: NativeTaskUsage; readonly plans: readonly NativeTaskPlan[];
+  readonly usage: NativeTaskUsage; readonly plans: readonly NativeTaskPlan[]; readonly handed?: HandedOver;
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
   readonly events: readonly NativeTaskEvent[]; readonly nextCursor: number; readonly firstCursor: number;
   /** Each recorded part of a message of the person, with the number of the message that begins there or null. */
@@ -175,6 +176,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   let leftOut: number | undefined;
   let interrupted = false;
   let endingTurn: number | null = null;
+  const endings: EndedAnswer[] = [];
   let bytes = 0, cursor = 0, droppedEvents = 0, ending: string | null = null, endingId: string | null = null, closed = false;
   for (const row of rows) {
     if (row.event_type === "turn/start") interrupted = true;
@@ -187,6 +189,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
       endingTurn = meta?.turn ?? null;
       ending = meta?.reason ?? null;
       endingId = row.id;
+      endings.unshift({ turn: endingTurn, reason: ending }); endings.length = Math.min(endings.length, 2);
     }
     if (row.event_type === "session/close") closed = true;
   }
@@ -232,12 +235,12 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const validation = projectNativeValidation(workspace, history.stored);
   const { requestReports: _reports, cost, issues, ...usage } = projectNativeRunUsage(rows, sessionId);
   const apiCost = usage.status === "recorded" && usage.syntheticRequests === 0 ? singleRequestPrice(cost) : undefined;
-  const last = history.stored.at(-1)!;
+  const last = history.stored.at(-1)!, handed = handedOver(workspace, rows, endings);
   return { writer: readSessionWriter(last), ...(interrupted ? { interruptedAt: last.ts } : {}),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs: readNativeTaskValidationOutputs(workspace, rows, validation),
-    ...(leftOut ? { leftOut } : {}), events, messages, web, writers, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
+    ...(leftOut ? { leftOut } : {}), ...(handed ? { handed } : {}), events, messages, web, writers, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 
