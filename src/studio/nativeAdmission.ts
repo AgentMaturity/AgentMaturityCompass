@@ -74,6 +74,7 @@ export function isNativeStudioPath(pathname: string): boolean {
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
     || pathname === "/api/v1/helper-kinds" || pathname === "/api/v1/helper-kinds/switch" || pathname === "/api/v1/helper-kinds/claude-code"
+    || pathname === "/api/v1/schedules" || pathname === "/api/v1/schedules/step"
     || pathname === "/api/v1/bring" || pathname.startsWith("/api/v1/bring/");
 }
 

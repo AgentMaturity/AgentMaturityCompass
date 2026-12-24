@@ -391,6 +391,10 @@
   display: none;
 }
 
+.c-later {
+  justify-self: end;
+}
+
 .c-talk > .c-all {
   align-self: flex-start;
   width: auto;

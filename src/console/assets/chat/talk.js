@@ -153,10 +153,15 @@ function change(turns, index) {
     onThisComputer(ai) ? `It got the chat from ${nameOf(known(before))}.` : `${companyOf(ai)} got the chat up to this point.`}`);
 }
 
+/** Under the last question: the page Schedules takes its words from this chat, so the address names the chat and never the words. */
+const atSetTimes = ({ can, task, readOnly }, { n, you, files, pictures }) => can?.owner && !readOnly && you && Number.isSafeInteger(n) && files.length + pictures.length === 0
+  && task?.tools === "none" && !task.helperId && !task.trial && !task.queue && !madeUp(task)
+  && html`<a class="c-act c-later" href="./schedules?${new URLSearchParams({ new: "1", chat: task.taskId, turn: String(n), agent: task.agentId })}">${ico("retry", 18)}Ask this at a set time</a>`;
+
 function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
   const said = turn.say || turn.steps.length > 0 || (last && now.task && cut(now.task, turn.say));
-  return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn)}${
+  return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn)}${last && !waits && atSetTimes(now, turn)}${
     waits ? writingNow(turn, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${
