@@ -5,6 +5,7 @@ import { html } from "../look/html.js";
 import { btn, cmd, seg } from "../look/kit.js";
 import { back, lede } from "../look/parts/facts.js";
 import { pairsOf, rowsOf } from "./lines.js";
+import { placeOf } from "./remarks.js";
 
 const OPEN_AT_ONCE = 8;
 const many = (number, one, more = `${one}s`) => `${number} ${number === 1 ? one : more}`;
@@ -12,21 +13,24 @@ const listed = (words) => words.length < 2 ? words.join("") : `${words.slice(0, 
 
 const SIGNS = { new: ["+", "New: "], old: ["−", "Gone: "], same: ["", ""], end: ["", ""] };
 const sign = (kind) => html`<td class="h-sign"><span aria-hidden="true">${SIGNS[kind][0]}</span><span class="sr">${SIGNS[kind][1]}</span></td>`;
-const line = (row, number) => html`<td class="h-no">${number}</td>${sign(row.kind)}<td class="h-text">${row.words}</td>`;
+/** The number of a line is the button for a remark. One of them stands in the tab order, the arrows reach the others. */
+const numberCell = (row, number, { at, first }, cls = "") => html`<td class="h-no${cls}">${number === null || at === undefined ? number
+  : html`<button type="button" class="h-plus" data-act="h-line" data-val="${placeOf(at, row)}" tabindex="${row === first ? 0 : -1}" aria-label="${row.now === null ? "Old line" : "Line"} ${number}, write a remark">${number}</button>`}</td>`;
+const line = (row, number, where) => html`${numberCell(row, number, where)}${sign(row.kind)}<td class="h-text">${row.words}</td>`;
 const gap = (columns) => html`<tr class="is-gap"><td colspan="${columns}"><span aria-hidden="true">⋯</span><span class="sr">Some lines did not change.</span></td></tr>`;
 
-const oneColumn = (rows) => rows.map((row) => row.kind === "gap" ? gap(3) : html`<tr class="is-${row.kind}">${line(row, row.now ?? row.old)}</tr>`);
-const half = (row, side) => row === null ? html`<td class="h-none" colspan="3"></td>`
-  : html`<td class="h-no is-${row.kind}">${row[side]}</td><td class="h-sign is-${row.kind}"><span aria-hidden="true">${SIGNS[row.kind][0]}</span><span class="sr">${SIGNS[row.kind][1]}</span></td><td class="h-text is-${row.kind}">${row.words}</td>`;
-const twoColumns = (rows) => pairsOf(rows).map(([left, right]) => left?.kind === "gap" ? gap(6) : html`<tr>${half(left, "old")}${half(right, "now")}</tr>`);
+const oneColumn = (rows, where) => rows.map((row) => row.kind === "gap" ? gap(3) : html`<tr class="is-${row.kind}">${line(row, row.now ?? row.old, where)}</tr>`);
+const half = (row, side, where) => row === null ? html`<td class="h-none" colspan="3"></td>`
+  : html`${numberCell(row, row[side], where, ` is-${row.kind}`)}<td class="h-sign is-${row.kind}"><span aria-hidden="true">${SIGNS[row.kind][0]}</span><span class="sr">${SIGNS[row.kind][1]}</span></td><td class="h-text is-${row.kind}">${row.words}</td>`;
+const twoColumns = (rows, where) => pairsOf(rows).map(([left, right]) => left?.kind === "gap" ? gap(6) : html`<tr>${half(left, "old", where)}${half(right, "now", where)}</tr>`);
 
-/** The lines of one file. A table, so that a screen reader can go through it line by line. */
-export function linesView(file, side) {
-  const rows = rowsOf(file.text);
+/** The lines of one file. A table, so that a screen reader can go through it line by line. `at`: the place of the file in the list, for remarks. */
+export function linesView(file, side, at) {
+  const rows = rowsOf(file.text), where = { at, first: rows.find((row) => row.now !== null || row.old !== null) };
   return html`<div class="h-frame" tabindex="0" role="region" aria-label="Lines of ${file.path}"><table class="h-lines${side && " is-two"}">
     <colgroup>${(side ? [1, 2] : [1]).map(() => html`<col class="h-c-no"><col class="h-c-sign"><col>`)}</colgroup>
     ${side && html`<thead class="sr"><tr><th colspan="3" scope="colgroup">Before</th><th colspan="3" scope="colgroup">After</th></tr></thead>`}
-    <tbody>${side ? twoColumns(rows) : oneColumn(rows)}</tbody></table></div>`;
+    <tbody>${side ? twoColumns(rows, where) : oneColumn(rows, where)}</tbody></table></div>`;
 }
 
 export const counts = ({ added, removed }) => added === null || removed === null ? "" : html`<span class="h-count">${
@@ -51,7 +55,7 @@ function fileView(file, at, { data, side, scope, owner }) {
     ${words && html`<p class="soft">${words}</p>`}
     ${file.edits && html`<p class="soft">The file changed again since. These are the single changes of the AI, one after the other.</p>`}
     ${file.why && html`<p>${file.why}</p>`}
-    ${file.text && linesView(file, side)}
+    ${file.text && linesView(file, side, at)}
     ${file.cut && html`<p class="soft">More lines changed than AMC shows here. Open the file to see them all.</p>`}
     ${owner && scope !== "git" && data.files.length > 1 && html`<div class="h-do">${btn(html`Put back<span class="sr"> ${file.path}</span>`, { act: "h-back", val: file.path })}</div>`}
   </details></li>`;
@@ -85,6 +89,7 @@ function doing({ scope, data, owner, done }) {
     <div class="h-all">${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
       canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}</div>
     ${!data.working && html`<p class="soft h-hint">AMC sends these changes to the AI of this chat as your next question.</p>`}
+    ${data.files.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
     ${canGoBack && !owner && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command.</p>${cmd(command(data), null)}</div>`}`;
 }
 
@@ -98,7 +103,9 @@ export function changesView(state) {
       ${data?.files.length > 0 && html`<div class="pro h-side">${seg("h-side", side ? "two" : "one", [["one", "One column"], ["two", "Two columns"]], "How to show it")}</div>`}</div>
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-scope", val: scope })}</div>`}
     ${data?.working && html`<p class="h-note">The AI still works in this chat, so more can come. ${btn("Look again", { act: "h-scope", val: scope, quiet: true })}</p>`}
+    <div id="h-gone"></div>
     ${data && others(data)}
     ${doing(state)}
-    <ol class="h-files">${data?.files.map((file, at) => fileView(file, at, state))}</ol>`;
+    <ol class="h-files">${data?.files.map((file, at) => fileView(file, at, state))}</ol>
+    <div id="h-tray"></div>`;
 }

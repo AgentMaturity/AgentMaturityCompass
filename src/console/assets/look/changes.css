@@ -67,6 +67,21 @@
   text-align: end;
   user-select: none;
 }
+.h-plus { position: relative; width: 100%; min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: end; cursor: pointer; }
+.h-plus::before { content: "+"; position: absolute; inset-inline-start: .5em; color: var(--ink); font-weight: 700; opacity: 0; }
+.h-plus:is(:hover, :focus-visible) { color: var(--ink); }
+.h-plus:is(:hover, :focus-visible)::before { opacity: 1; }
+.h-said td { background: var(--solid); border-block: 1px solid var(--line); }
+.h-said td > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 10px 16px; font: 500 16px/1.5 var(--font); }
+.h-said p { flex: 1 1 11em; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.h-quote { max-height: 6em; margin: 10px 0; padding: 8px 12px; overflow: auto; border-radius: 8px; background: var(--sunk); font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#h-tray:not(:empty) { position: sticky; bottom: 0; z-index: 1; margin-top: 18px; }
+.h-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--solid); }
+.h-tray p { margin: 0; }
+.h-gone { margin-block: 18px; padding: 16px 20px; border: 1px solid var(--line-2); border-radius: var(--r-card); background: var(--solid); }
+.h-gone h2 { margin: 0 0 6px; font-size: 18px; }
+.h-gone ul { display: grid; gap: 14px; margin: 14px 0 0; padding: 0; list-style: none; }
+.h-gone code { overflow-wrap: anywhere; }
 .h-sign { user-select: none; }
 .h-lines .h-text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; padding-inline-end: 16px; tab-size: 4; }
 tr.is-new td, td.is-new { background: color-mix(in srgb, var(--mark-2) 13%, transparent); }
@@ -78,6 +93,9 @@ tr.is-old td, td.is-old { background: color-mix(in srgb, var(--stop) 13%, transp
 .is-two td + td.h-no { border-inline-start: 1px solid var(--line); }
 .h-none { background: var(--hover); }
 
+@media (max-width: 860px) {
+  #h-tray:not(:empty) { bottom: calc(80px + env(safe-area-inset-bottom)); } /* above the bar of places */
+}
 @media (max-width: 640px) {
   .h-file > summary { flex-wrap: wrap; padding: 12px 14px; }
   .h-file > p { padding-inline: 14px; }

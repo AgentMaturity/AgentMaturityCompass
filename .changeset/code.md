@@ -10,4 +10,6 @@ The AI can search the text of your files. A new folder offers `grep`, and `amc i
 
 Four tasks come with AMC. Type `/review`, `/security-review`, `/simplify` or `/init` in a chat. The first three send the lines that this chat changed along with the question; `/review 3` sends one answer and `/review git` all open changes of a Git folder. On the page "Changes", press "Let an AI review this". Keys are hidden, a file that the rules close is named without its text, and when nothing changed AMC asks the AI nothing. A skill of your own with the same name takes their place.
 
+You can write remarks on single lines. On the page "Changes", press the number of a line, by mouse or by keyboard, and write what the AI should know. "Put 3 remarks into the chat" collects them in the message field, each with its file and its line. When a line changed in the meantime, AMC keeps that remark back and says so.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.

@@ -4,6 +4,7 @@ import { newNumber } from "./chat/ask.js";
 import { deliver } from "./chat/send.js";
 import { read as readChat } from "./chat/server.js";
 import { putBackActs, wordsOf } from "./changes/putBack.js";
+import { remarks } from "./changes/remarks.js";
 import { changesView } from "./changes/view.js";
 import { start } from "./look/frame.js";
 import { owner } from "./self/facts.js";
@@ -33,6 +34,7 @@ const show = (scope) => read(scopeNow = scope);
 let sending = false;
 async function review(scope, button, api) {
   if (sending) return;
+  if (notes.wait()) return api.toast("Put your remarks into the chat first, or remove them.", { stay: true });
   sending = true;
   api.say("One moment.");
   try {
@@ -47,6 +49,7 @@ async function review(scope, button, api) {
     sending = false;
   }
 }
+const notes = remarks({ chat, read });
 const back = putBackActs({ chat, agent, reload: () => show(scopeNow) });
 
 void start({
@@ -56,16 +59,18 @@ void start({
     "h-scope": async (scope, _, api) => { api.draw({ ...await show(scope), done: null }); api.say(document.querySelector(".lede h1")?.innerText ?? ""); },
     "h-side": (side, _, api) => api.draw({ side: side === "two" }),
     "h-review": review,
+    ...notes.acts,
     ...back
   },
   // Two columns belong to Pro. Whoever goes back to Simple gets one column again.
-  mount: (_, api) => {
+  mount: (main, api) => {
     const look = new MutationObserver(() => { if (!pro() && api.state.side) api.draw({ side: false }); });
     look.observe(document.documentElement, { attributeFilter: ["data-depth"] });
     if (asks) {
       asks = false;
       document.querySelector('[data-act="h-back"][data-val=""]')?.click();
     }
-    return () => look.disconnect();
+    const quiet = notes.mount(main, api);
+    return () => { look.disconnect(); quiet(); };
   }
 });
