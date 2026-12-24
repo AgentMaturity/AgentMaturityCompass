@@ -58,6 +58,7 @@ import { auditPolicyPath, initAuditPolicy } from "./audit/auditPolicyStore.js";
 import { auditMapActivePath, auditMapBuiltinPath, initAuditMaps } from "./audit/auditMapStore.js";
 import { readFileSync } from "node:fs";
 import { signAmcConfig } from "./config/amcConfigSignature.js";
+import { keepFoundSettings, loadRunConfig } from "./config/folderSettings.js";
 import { saveSignedAmcConfig } from "./config/amcConfigSigning.js";
 import { withAmcConfigPublicationLock } from "./config/configPublicationLock.js";
 import { assertNoPendingKeyset } from "./keys/keyset.js";
@@ -283,6 +284,7 @@ function initialize(workspace: string, opts: InitWorkspaceOptions) {
   ensureDir(paths.reportsDir);
   ensureDir(paths.bundlesDir);
 
+  if (isNew) keepFoundSettings(workspace); // before the first key: AMC signs only settings of its own here
   ensureSigningKeys(workspace);
 
   if (!pathExists(trustConfigPath(workspace))) {
@@ -416,7 +418,7 @@ export function runDoctor(workspace = process.cwd()): {
   availableRuntimes: string[];
   gatewayConfigured: boolean;
 } {
-  const config = loadAMCConfig(workspace);
+  const config = loadRunConfig(workspace);
   const detections = detectAllRuntimes(config);
   const lines: string[] = [];
   const available: string[] = [];

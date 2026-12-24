@@ -44,7 +44,7 @@ import {
 import { loadTargetProfile, loadTargetProfileFromFile, setTargetProfileInteractive, verifyTargetProfileSignature } from "./targets/targetProfile.js";
 import { runTuneWizard, runUpgradeWizard } from "./tuning/tuneWizard.js";
 import { loadContextGraph } from "./context/contextGraph.js";
-import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, quickstartWizard, saveAMCConfigAsync, signAmcConfigAsync } from "./workspace.js";
+import { applyAMCConfigProfile, initWorkspace, loadAMCConfig, quickstartWizard, saveAMCConfigAsync, signAmcConfigAsync } from "./workspace.js"; import { loadRunConfig } from "./config/folderSettings.js";
 import { amcConfigSignatureProblem } from "./config/amcConfigSignature.js";
 import { initWorkspaceAsync } from "./workspaceInitializationAsync.js";
 import { captureInstantWorkspaceDiagnostic } from "./cli/instantWorkspaceDiagnostic.js";
@@ -5089,7 +5089,7 @@ program
     if (!runtime || !["claude", "gemini", "openclaw", "any"].includes(runtime)) {
       throw new Error("amc wrap requires runtime (claude|gemini|openclaw|any) unless --agent-token is used.");
     }
-    const config = loadAMCConfig(process.cwd());
+    const config = loadRunConfig(process.cwd());
     const agentId = namedAgent(program);
     let sessionId = "";
     if (runtime === "any") {
@@ -5126,7 +5126,7 @@ program
     if (!providerRoute) {
       throw new Error("amc supervise requires --route (or --provider-route).");
     }
-    const config = loadAMCConfig(process.cwd());
+    const config = loadRunConfig(process.cwd());
     const agentId = namedAgent(program);
     const sessionId = await superviseProcess(command, cmd.slice(1), {
       workspace: process.cwd(),
@@ -7407,7 +7407,7 @@ Use --dry-run to preview the exact capture command and next score step.
           ? await wrapAny(command, commandArgs, { workspace: process.cwd(), agentId })
           : await wrapRuntime(runtime as "claude" | "gemini" | "openclaw", [command, ...commandArgs], {
               workspace: process.cwd(),
-              config: loadAMCConfig(process.cwd()),
+              config: loadRunConfig(process.cwd()),
               agentId
             });
       } finally {
