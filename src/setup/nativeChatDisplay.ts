@@ -23,6 +23,8 @@ export interface ChatDisplay {
   busy(label: string): void;
   /** Remove the spinner line, if shown, and end a half line, so that something else can stand here. */
   clear(): void;
+  /** AMC says something in the middle: what the AI wrote before comes first, and the spinner goes on below. While a question of AMC is open, the text of the AI stays back. */
+  aside(write: () => void): void;
   /** Keep new text back while the person types, or answers a question of AMC, or let it out again. */
   hold(on: boolean, why?: "question"): void;
   /** Whether text is kept back. */
@@ -231,10 +233,17 @@ export function createChatDisplay(options: {
     if (next !== null) busy(next);
     if (text) child(text);
   };
+  const flush = () => { if (kept !== null) { keep(false); keep(true); } };
   return {
-    child, hold,
+    child, hold, flush,
     held: () => kept !== null && kept !== "",
-    flush: () => { if (kept !== null) { keep(false); keep(true); } },
+    aside: write => {
+      if (!holding.has("question")) flush();
+      const turning = timer !== null, since = started;
+      endLine();
+      write();
+      if (turning) { busy(label); started = since; }
+    },
     end: () => {
       const typing = kept !== null;
       keep(false);

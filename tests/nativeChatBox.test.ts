@@ -218,6 +218,24 @@ test("AMC speaks above the box, and a question of AMC gets an empty line and the
   expect(terminal.line).toBe("half a\nback 1\nback 2");
 });
 
+test("a question of AMC waits until the person stops typing, and not at all when nobody types", async () => {
+  let state: "between" | "message" = "between";
+  const { type, box, said, terminal } = chat({ writing: () => state });
+  let came = false;
+  await box.paused();
+  await type("please also upd");
+  const waits = box.paused().then(() => { came = true; });
+  await type("ate the", " docs");
+  await new Promise(go => { setTimeout(go, 1200); });
+  expect(came).toBe(false);
+  expect(said.filter(line => line.startsWith("AMC has a question."))).toHaveLength(1);
+  await waits;
+  expect(terminal.line).toBe("please also update the docs");
+  const stopped = new AbortController(), ended = box.paused(stopped.signal);
+  await type("!"); stopped.abort(); await ended;
+  await type("?"); state = "message"; await box.paused();
+});
+
 test("what is pasted counts as pasted again when it comes back into the box", async () => {
   const { type, sent, box } = between();
   await type(paste("/exit"), "\r");

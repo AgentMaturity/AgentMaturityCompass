@@ -21,6 +21,8 @@ export interface NativeApprovalPromptOptions {
   readonly question: (prompt: string, signal?: AbortSignal) => Promise<string | null>;
   /** An approval's y or n typed after the prompt, then Enter; null for anything else (Esc, Ctrl-C, a paste, a closed terminal). Falls back to `question`. */
   readonly answer?: (prompt: string, signal: AbortSignal) => Promise<string | null>;
+  /** Comes back when the person does not type anything else, so that the request and its question stand together. */
+  readonly ready?: (signal: AbortSignal) => Promise<void>;
   /** Opens the vault in this process before a terminal decision is signed, when chat holds its passphrase. */
   readonly unlockVault?: () => void;
   readonly log: (line: string) => void; readonly error: (line: string) => void;
@@ -164,11 +166,17 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
   };
   const handle = async (event: Raised): Promise<void> => {
     if (closed || cancelled || channelLost) return;
-    const item = loadPending(workspace, event);
+    let item = loadPending(workspace, event);
     if (item.status !== "PENDING") { options.log(`Approval ${event.approvalRequestId} is already ${item.status}; no decision requested.`); return; }
     const controller = new AbortController(); promptAbort = controller;
     const expiry = setTimeout(() => controller.abort(), Math.max(0, Math.min(2_147_483_647, item.request.expiresTs - Date.now())));
     try {
+      if (options.ready !== undefined) {
+        await options.ready(controller.signal);
+        if (closed || cancelled || channelLost) return;
+        item = loadPending(workspace, event);
+        if (item.status !== "PENDING") { options.log(`Approval ${event.approvalRequestId} is already ${item.status}; no decision requested.`); return; }
+      }
       const request = item.request;
       const call = event.call === undefined ? null : parseReportedCall(event.call);
       const what = call !== null && callMatchesRequest(workspace, request, call) ? describeReportedCall(workspace, call) : null;

@@ -130,6 +130,36 @@ describe("chat display of a turn child's stderr", () => {
     expect(view.liveText()).toBe("One two three four five six seven");
   });
 
+  it("a line of AMC stands below what the AI wrote before it, and what is new stays back while a question of AMC is open", () => {
+    const { view, out } = display();
+    view.child(`${HEADER}One `); view.hold(true); view.child("two "); 
+    view.aside(() => { view.child("three "); });
+    expect(out()).toBe("One\ntwo\n");
+    view.hold(true, "question"); view.hold(false);
+    view.aside(() => {});
+    expect(out()).toBe("One\ntwo\n");
+    view.hold(false, "question");
+    expect(out()).toBe("One\ntwo\nthree");
+    view.end();
+  });
+
+  it("goes on turning below a line of AMC, with the seconds that it had", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const out: string[] = [];
+      const view = createChatDisplay({ write: text => out.push(text), writeError: () => {}, columns: () => 80, spinner: true });
+      view.busy("Working");
+      vi.advanceTimersByTime(7000);
+      view.aside(() => { out.push("said\n"); });
+      expect(out.slice(-3)[1]).toBe("said\n");
+      vi.advanceTimersByTime(1000);
+      expect(out.at(-1)).toContain("Working · 8s · Esc stops");
+      view.clear(); out.length = 0;
+      view.aside(() => {}); vi.advanceTimersByTime(1000);
+      expect(out).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("shows what was kept back when the answer ends while the person types, and ends a half line before something else", () => {
     const { view, out } = display();
     view.child(`${HEADER}One two`);

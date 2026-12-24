@@ -85,6 +85,8 @@ export interface NativeAskUserPromptOptions {
   readonly child: ChildProcess;
   readonly workspace: string;
   readonly question: (prompt: string, signal?: AbortSignal) => Promise<string | null>;
+  /** Comes back when the person does not type anything else. */
+  readonly ready?: (signal: AbortSignal) => Promise<void>;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
 }
@@ -105,6 +107,8 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
       throw new Error("the question has no matching signed record");
     }
     const question: AskUserQuestion = { ...file.record, questionSha256: file.digestSha256 };
+    await options.ready?.(signal);
+    if (closed || signal.aborted) return null;
     options.log(`The agent asks (${question.questionId}, signed question sha256 ${question.questionSha256}):`);
     const answers: string[][] = [];
     for (const [index, item] of question.questions.entries()) {

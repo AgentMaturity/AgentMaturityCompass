@@ -27,6 +27,8 @@ const PASTE_ON = "\x1b[?2004h", PASTE_OFF = "\x1b[?2004l";
 const SHIFT_ENTER = "\x1b[13;2u";
 /** New text of the AI waits this long after the last key. */
 const PAUSE_MS = 5000;
+/** A question of AMC comes this long after the last key of a sentence. */
+const STOPPED_MS = 1500;
 const SHOWN_LINES = 10, SHOWN_LETTERS = 1000;
 const CONTROLS = new RegExp(`\\x1b\\[[0-?]*[ -/]*[@-~]|${TERMINAL_CONTROLS.source}`, "g");
 
@@ -48,6 +50,8 @@ export interface ChatBox {
   readonly open: (words: readonly string[]) => boolean;
   /** Empties the box for a question of AMC. What comes back puts the words into the box again. */
   readonly stash: () => () => void;
+  /** Waits until the person stopped typing words for the AI, so that no half of a sentence becomes the answer to a question of AMC. At once when nobody types. */
+  readonly paused: (signal?: AbortSignal) => Promise<void>;
   /** Writes something above the box and draws the box again below it. */
   readonly above: (write: () => void) => void;
   /** Gives every key to a list until the person has chosen; Esc ends the signal. Null when this terminal shows no such list. */
@@ -106,7 +110,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   const editor = terminal as unknown as Editor;
   // A terminal that cannot move its cursor (TERM=dumb) cannot draw several lines either.
   const base = process.env.TERM === "dumb" ? undefined : editor._ttyWrite?.bind(terminal);
-  let paste: string | null = null, lastKey = 0, folded = 0, asked = false, searching: AbortController | null = null;
+  let paste: string | null = null, lastKey = 0, lastWord = 0, folded = 0, asked = false, searching: AbortController | null = null;
   // While the AI works: whether the box stands on the screen, and what shows new text when the person pauses.
   let drawn = false, waits = false, idle: NodeJS.Timeout | undefined;
   let pasted: Part[] = [], seen = 0;
@@ -232,6 +236,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       lastKey = Date.now();
       if (searching !== null) { if (key.name === "escape") searching.abort(); return; }
       if (writing() === null) { paste = null; if (key.name === "escape") stop(); base(text, key); return; }
+      lastWord = lastKey;
       if (paste !== null) {
         // The end of a paste can get lost. Then Ctrl+C is the person's key again, not a pasted sign.
         if (key.name === "paste-end" || (key.ctrl === true && key.name === "c" && lastKey - before > 1000)) { const all = paste; paste = null; insertPasted(all); }
@@ -275,6 +280,11 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       const all = [mine, ...words].filter(part => part !== "").join("\n");
       if (all !== "") set(all);
       return true;
+    },
+    paused: async signal => {
+      const left = () => signal?.aborted === true || base === undefined || writing() !== "between" ? 0 : lastWord + STOPPED_MS - Date.now();
+      if (left() > 0 && editor.line !== "") above(() => { say("AMC has a question. It comes when you stop typing, and your words stay here."); });
+      for (let wait = left(); wait > 0; wait = left()) await new Promise(go => { setTimeout(go, Math.min(wait, 100)); });
     },
     stash: () => {
       const words = editor.line;

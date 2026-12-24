@@ -137,7 +137,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const plainIo = io;
   // What AMC says stands above the message box, once there is one.
   let above = (write: () => void) => { write(); };
-  io = { ...io, log: line => { above(() => { chatDisplay.clear(); plainIo.log(line); }); }, error: line => { above(() => { chatDisplay.clear(); plainIo.error(line); }); } };
+  io = { ...io, log: line => { above(() => { chatDisplay.aside(() => { plainIo.log(line); }); }); }, error: line => { above(() => { chatDisplay.aside(() => { plainIo.error(line); }); }); } };
   const trust = admitWorkspaceTrust(io, options, options.workspace);
   if (trust === undefined) return;
   // Only after trust: a resumed session's saved choices fill in what the person did not pass (nativeChatInput.ts). Address,
@@ -192,7 +192,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let stopping = false;
   let talk: ChatSteering | null = null;
   const waiting = createChatWaiting();
-  const box = createChatBox({ terminal, output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: searchQuestions, say: line => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); },
+  const box = createChatBox({ terminal, output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
     completes: words => { const [found, word] = complete(words); return found.some(one => one !== word); }, picture: droppedPicture,
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
@@ -213,9 +213,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let notice: ChatNotice | null = null;
   const question = (prompt: string, signal?: AbortSignal): Promise<string | null> => {
     if (closed || signal?.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    // Words that the person had begun are no answer to this question.
-    const restore = asksMessage ? () => {} : box.stash();
+    // Words that the person had begun are no answer to this question. New text of the AI stays back first, so none comes between.
     if (!asksMessage) { chatDisplay.hold(true, "question"); notice?.asks(); }
+    const restore = asksMessage ? () => {} : box.stash();
     return new Promise(resolveAnswer => {
       const controller = new AbortController();
       let settled = false;
@@ -240,8 +240,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // An approval's y or n, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
   const answer = (prompt: string, signal: AbortSignal): Promise<string | null> => {
     if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    const restore = box.stash();
     chatDisplay.hold(true, "question");
+    const restore = box.stash();
     return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal)
       .finally(() => { box.listen(); chatDisplay.hold(false, "question"); if (!closed) restore(); }); // the answer switched the codes for pasting off
   };
@@ -307,10 +307,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const onMcpReceipt = (value: unknown) => currentMcpView.accept(value);
     if (display.stream) running.on("message", onMcpReceipt);
     const approvals = interactiveApprovals ? createNativeInteractiveApprovals({
-      child: running, workspace: cwd, entry, agentId: selectedAgentId ?? "default", question, answer, log: io.log, error: io.error,
+      child: running, workspace: cwd, entry, agentId: selectedAgentId ?? "default", question, answer, ready: box.paused, log: io.log, error: io.error,
       unlockVault: () => { if (vaultPassphrase !== null && !vaultStatus(cwd).unlocked) unlockVault(cwd, vaultPassphrase); }
     }) : null;
-    const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, log: io.log, error: io.error }) : null;
+    const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, ready: box.paused, log: io.log, error: io.error }) : null;
     stopping = false;
     const steering = stream ? createNativeInteractiveSteering({ child: running, workspace: cwd, log: io.log, error: io.error, missed: wait }) : null;
     talk = steering;
