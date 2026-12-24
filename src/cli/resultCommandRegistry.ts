@@ -292,6 +292,7 @@ export const NON_RESULT_COMMANDS: readonly NonResultCommand[] = [
   non("backup create", "creates an encrypted backup; no result is evaluated"),
   non("backup list", "lists the copies on this computer; no result is evaluated"),
   non("backup open", "takes the files out of a backup; it carries no result of its own"),
+  non("backup try", "reads a backup back; it carries no result of its own"),
   non("backup verify", "verifies a backup's integrity; it carries no result of its own"),
   non("bench", GROUP),
   non("benchmark", GROUP),

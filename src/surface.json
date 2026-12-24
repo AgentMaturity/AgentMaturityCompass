@@ -106,6 +106,7 @@
       "backup open",
       "backup print",
       "backup restore",
+      "backup try",
       "backup verify",
       "chat",
       "commands",
