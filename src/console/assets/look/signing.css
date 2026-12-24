@@ -2,7 +2,13 @@
 [data-page=trust] .block { margin-top: 52px; }
 [data-page=trust] .block > h2 + p { margin-top: 8px; }
 [data-page=trust] .table-wrap, [data-page=trust] .card, [data-page=trust] .group { margin-top: 18px; }
+[data-page=trust] td { vertical-align: middle; }
+[data-page=trust] td:nth-child(n+2), [data-page=trust] th { white-space: nowrap; }
 .k-print { white-space: nowrap; }
+[data-page=trust] .block > :is(.table-wrap, p) + .cmd { margin-top: 18px; }
+#key-details .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin: 14px 0; }
+#key-details .muted { color: var(--ink-2); }
+#key-details .record { margin: 14px 0 28px; }
 #key-change .cmd { margin: 8px 0 16px; }
 [data-page=trust] .block > p + p { margin-top: 12px; }
 #key-change p { margin: 8px 0; }

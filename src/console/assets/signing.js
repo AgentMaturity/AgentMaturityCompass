@@ -27,7 +27,8 @@ void start({
     }
   },
   mount(main, api) {
-    const more = main.querySelector("#key-details");
+    const more = main.querySelector("#key-details"); // it stands there with a second signer, or when the check failed
+    if (!more) return undefined;
     const open = () => {
       const root = more.querySelector("[data-group]");
       if (more.open) renderTrustPage({ root, card, htmlEscape: escape, apiGet: async () => api.state.status }).catch(() => fill(root, html`<p>AMC cannot show this now.</p>`));

@@ -10,8 +10,8 @@ const day = (at) => new Date(at).toLocaleDateString("en-GB", { dateStyle: "long"
 
 const way = ({ me }) => ({ id, title, state, text, places, page }) => html`<li class="s-row" id="way-${id}"><div><h3>${title}</h3><p>${text}</p>
   ${places.length > 0 && html`<p class="s-note">${places.join(", ")}</p>`}
-  ${state === "open" && places.length === 0 && !me.roles?.includes("OWNER") && html`<p class="s-from">An owner sees the names.</p>`}</div>
-  <div class="l-state"><strong class="${state}">${STATES[state]}</strong>${page && !me.thisComputer && btn("Change", { to: `./${page}`, quiet: true })}</div></li>`;
+  ${state === "open" && places.length === 0 && !me.roles?.includes("OWNER") && html`<p class="s-from">${me.thisComputer ? "With an account you see the names." : "An owner sees the names."}</p>`}</div>
+  <div class="l-state"><strong class="${state}">${STATES[state]}</strong>${page && !me.thisComputer && btn(me.roles?.includes("OWNER") ? "Change" : "Open", { to: `./${page}`, quiet: true })}</div></li>`;
 
 function went({ reads, went: list }) {
   if (!reads) return null;

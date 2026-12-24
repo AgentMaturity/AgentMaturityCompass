@@ -26,7 +26,7 @@ Each line has the time, how AMC knows it, and the first 16 characters of the fin
 
 ## What it does not say
 
-The page holds no words of chats, no files and no keys. It leaves out the names on accounts, also when an owner makes it, because it is meant for others. It does not judge the work of an agent.
+The page holds no words of chats, no files and no keys. It shows what an auditor may see, also when an owner makes it: the name of a person who decided or who changed a setting in the browser, but not whose account somebody changed. Read it before you hand it on. It does not judge the work of an agent.
 
 AMC checks the signature of each record in the page while it makes the page, and marks one that does not fit. The page itself has no seal. When the reader must be able to check the file alone, make a [case file](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/AUDIT_BINDER.md).
 

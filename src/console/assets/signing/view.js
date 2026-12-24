@@ -43,4 +43,4 @@ const second = ({ status: { trust } }) => html`<section class="block"><h2>${trus
   ${cmd("amc trust status", "Shows who signs, in the terminal.")}</section>`;
 
 export const render = (s) => html`${top(s.status)}${keys(s)}${wall(s)}${second(s)}
-  <section class="block pro">${group("key-details", "Details of this check", html`<p class="soft">One moment.</p>`)}</section>`;
+  ${(s.status.trust?.mode === "NOTARY" || !s.status.signature?.valid) && html`<section class="block pro">${group("key-details", "Details of this check", html`<p class="soft">One moment.</p>`)}</section>`}`;

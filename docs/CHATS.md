@@ -173,7 +173,7 @@ AMC shows you the browser chats of the account that has the same name as your ac
 
 ## Take everything of yours with you
 
-Open **Settings**, choose **Privacy and history**, then **Save my things**. In a terminal, type `amc me save` in the folder of the workspace. You get one zip with:
+Open **Settings**, choose **Privacy and history**, then **Save my things**. AMC shows it to owners and operators, because only they can chat. In a terminal, type `amc me save` in the folder of the workspace. You get one zip with:
 
 - each of your chats with every word, as a page that opens in a browser
 - the list of your chats, with their names, AIs and projects
