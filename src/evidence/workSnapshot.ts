@@ -1,6 +1,7 @@
 import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { budgetMeta } from "../budgets/nativeBudgetUsage.js";
 import { summarizeNativeSessions } from "../session/latestSession.js";
+import { redactSdkText } from "../sdk/amcEvidence.js";
 import { loadListableSessionHistory } from "../session/sessionEventHistory.js";
 import { readSessionWriter, type SessionWriterState } from "../session/sessionOwnership.js";
 import { agentActivity } from "./recordWords.js";
@@ -13,6 +14,11 @@ interface Run {
   updatedTs: number;
   sealed: boolean;
   turnOpen: boolean;
+  /** When its last answer began. */
+  turnTs?: number;
+  /** The run that sent this one out as a helper, and what its AI calls it. */
+  helperOf?: string;
+  helperName?: string;
   writer: SessionWriterState | null;
   trial: boolean;
   provider?: string;
@@ -54,7 +60,11 @@ export function workSnapshot(workspace: string): Snapshot {
       const provider = budgetMeta(row).providerId;
       if (typeof provider === "string") run.provider = provider;
     }
-    if (row.event_type === "turn/start") run.turnOpen = true;
+    if (row.event_type === "turn/start") Object.assign(run, { turnOpen: true, turnTs: row.ts });
+    if (row.event_type === "agent_delegation_started") {
+      const { childSessionId, childRunAs } = budgetMeta(row), helper = runs.get(String(childSessionId));
+      if (helper && helper !== run) Object.assign(helper, { helperOf: row.session_id, helperName: redactSdkText(String(childRunAs)) });
+    }
     if (row.event_type === "turn/seal") run.turnOpen = false;
     if (row.ts === run.updatedTs) run.writer = readSessionWriter(row);
   }

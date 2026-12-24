@@ -7,6 +7,7 @@ import { stopHelper } from "../src/acp/acpHelperStop.js";
 import type { AcpAgentSession } from "../src/acp/acpRuntimeContracts.js";
 import type { SteeringOwner } from "../src/agent/steering.js";
 import { handleNativeTasksRoute } from "../src/api/nativeTasksRouter.js";
+import { runtimeNow } from "../src/api/runtimeNowRouter.js";
 import type { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
 import { letStudioAsk, stopChatHelper } from "../src/sdk/nativeSdkLaunch.js";
 import { helpersOfChat, stepsOfHelper, UNCHECKED_HELPER, type ChatHelper } from "../src/studio/chatHelpers.js";
@@ -41,6 +42,8 @@ describe("the helpers of a running answer", () => {
     const seen = helpersOfChat(chatOf(workspace, true));
     expect(seen).toMatchObject([{ name: "reader", task: "Read in.txt.", state: "working", endedAt: null, lastStep: { status: "completed" } }, { name: "searcher", task: "Look for old notes.", state: "working" }]);
     expect(seen[0]!.lastStep!.text).toContain("fs.read");
+    // The list of all work holds them too, below their chat.
+    expect(runtimeNow(workspace)).toMatchObject({ working: 3, tasks: [{ agentId: "default", alive: true, helpers: [{}, {}] }] });
     const id = seen[0]!.id;
     expect(session.stopHelper!(id, ME)).toBe("stopped");
     go(); await answer;

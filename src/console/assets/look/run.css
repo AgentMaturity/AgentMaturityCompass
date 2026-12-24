@@ -4,6 +4,12 @@
 .card+.small,.list+.small,.cmd+.small{margin-top:14px}.r-signs{display:grid;gap:10px;line-height:1.4}.r-signs li{display:flex;gap:12px;align-items:flex-start}.r-signs strong{color:var(--ink);font-weight:600}.r-signs .ico{margin-top:2px;color:var(--ink-2)}
 .r-note{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:24px}
 
+/* what works now, above everything else on this page */
+.r-working{margin-top:28px;display:grid;gap:12px}.r-working>*{margin:0}.r-working h2{font-size:22px}
+.r-working ul{display:grid;list-style:none;padding:0}
+.r-working li{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}
+.r-working li p{display:grid;gap:2px;margin:0;min-width:0;flex:1 1 260px;overflow-wrap:anywhere}.r-working li span:not(.sr){font-size:15.5px;color:var(--ink-2)}
+
 /* rules: the road, and the glass cover while a version waits */
 .r-stage{position:relative;padding-top:21px;margin-top:24px}.r-stage>.pane{margin-top:0}
 .r-house{margin-top:44px}.r-stage .mono{font-size:14px}

@@ -7,6 +7,7 @@ import { read } from "../home/read.js";
 import { tab, update } from "./agent.js";
 import { dayOf, line } from "./day.js";
 import { taskRows, active, after } from "./facts.js";
+import { now, nowActs, readNow, watchNow } from "./now.js";
 import { stillHere } from "../self/reads.js";
 import { enc, get, role, send, problem } from "./common.js";
 
@@ -142,6 +143,7 @@ export function view(s) {
       ${c && html`<p>${c.sessions} sessions · ${c.actions} actions · ${c.asked} requests since the recorded launch.
         ${!c.complete && "Only part of the work was counted."}</p>`}</header>
       ${btn("Open Evidence",{to:"./evidence?agent="+enc(s.id),go:!next,quiet:!!next})}</div>
+      ${now(s)}
       ${day !== undefined && line(day,a.watched,undefined,empty && html`<h2>${first && codex ? "Nothing recorded yet from Codex. Ask it something in its folder." : "Nothing recorded today"}</h2>${next}`)}
       ${start && !empty && !a.watched && html`<div class="r-note"><span>There are records for this day, but no runs to open.</span>${next}</div>`}
       ${a.watched && html`<p>${codex ? "AMC keeps the tool, time and fingerprint and sometimes the program and model, without your prompts or the rest of the command." :
@@ -181,6 +183,7 @@ async function health(api,providers) {
 }
 export async function more(api,a) {
   const s = api.state;
+  update(api,await readNow());
   if (a.watched) {
     const providers = [...new Set(a.hooks.map(h => h.provider))];
     api.set({providers});
@@ -234,17 +237,17 @@ export function mount(root,api) {
     range.oninput = () => walk(api,Number(range.value)-1);
   }
   const t = api.state.poll?.task;
-  const providers = api.state.providers;
+  const providers = api.state.providers, look = watchNow(api);
   const watch = providers?.length && setInterval(() => void health(api,providers),60000);
-  if (!active(t)) return () => clearInterval(watch);
+  if (!active(t)) return () => { clearInterval(watch); look(); };
   const timer = setInterval(() => {
     if (document.hidden) return;
     clearInterval(timer);
     void openRun(api,t.taskId,false,true);
   },2000);
-  return () => { clearInterval(timer); clearInterval(watch); };
+  return () => { clearInterval(timer); clearInterval(watch); look(); };
 }
-export const acts = {
+export const acts = { ...nowActs,
   async cancelTask(id,_,api) {
     const task = api.state.poll?.task;
     if (task?.taskId !== id || task.agentId !== api.state.id || !["starting","running"].includes(task.state) ||

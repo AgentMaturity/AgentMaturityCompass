@@ -146,6 +146,20 @@ Each run sends the question to the company of the AI and can cost money. An AI o
 
 In the terminal, `amc native-schedule list` shows the same plans. [Signed schedules](NATIVE_SCHEDULES.md) explains the file.
 
+## See what works now
+
+The page **What it did** begins with **Now**: every chat, helper and command in the background that works at this moment, for all agents. The page looks again by itself. Home shows **3 things work now** and leads there.
+
+- **Stop** beside a chat asks the AI to stop. What it wrote stays.
+- **Stop** beside a helper ends this helper only. The chat goes on.
+- **Stop** beside a command ends the command together with its chat. The next message opens the chat again.
+
+You can stop your own work here. The work of somebody else stands in the list without its name. An owner can stop all agents at once with **Stop every agent**.
+
+A program can end without telling AMC. Then the line says "AMC cannot tell whether this still works."
+
+In the terminal, `amc status` has one line about it: `Working now: …`.
+
 ## Work towards a goal in the terminal
 
 In `amc chat`, type `/goal` and what should be true at the end:
