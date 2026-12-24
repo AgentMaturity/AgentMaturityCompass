@@ -71,10 +71,15 @@ ol.c-work { padding-inline-start: 0; }
 
 .c-request .c-vote {
   position: sticky;
-  bottom: 0;
+  /* It lies over the paper of the question while that scrolls, down to the edge of the list (28px of room there). */
+  bottom: -28px;
   z-index: 1;
   padding: 8px;
+  background: var(--solid);
 }
+.c-vote > .actions:first-child { margin-top: 0; }
+/* In a low window the page itself moves. */
+@media (max-height: 560px) { .c-request .c-vote { bottom: 0; } }
 .c-open[data-waiting] small::before {
   content: "";
   display: inline-block;
