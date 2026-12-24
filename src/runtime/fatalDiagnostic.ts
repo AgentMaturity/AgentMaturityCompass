@@ -1,3 +1,4 @@
+import { errorMonitor } from "node:events";
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -102,7 +103,12 @@ export function setFatalShutdownHook(run: () => Promise<void>, capMs: number): v
 
 /** Replace message-only fatal handlers: report, leave the diagnostic, run the registered stop once (bounded), exit 1. */
 export function installFatalHandlers(report: (line: string) => void = (line) => process.stderr.write(`${line}\n`)): void {
+  let readerLeft: Error | null = null;
+  // Only watching: a real "error" listener would change how console.log treats a closed pipe, and end work in the middle.
+  process.stdout.on(errorMonitor, (error: NodeJS.ErrnoException) => { if (error.code === "EPIPE") readerLeft = error; });
   const fatal = (kind: FatalKind, error: unknown): void => {
+    // `amc … | head` closes the pipe when it has enough. That is no fault: end as other programs do, without a diagnostic.
+    if (shutdownHook === null && error === readerLeft && error !== null) process.exit(141);
     fatalSeen = true;
     const path = writeFatalDiagnostic(kind, error);
     try {
