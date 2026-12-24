@@ -106,12 +106,14 @@ export function nativeTaskFork(hooks: ForkHooks): NativeTaskService["fork"] {
     assertNativeTaskData(input);
     const parsed = nativeTaskForkSchema.safeParse(input);
     if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC could not tell what to copy. Open the chat again.");
-    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces } = parsed.data;
+    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools } = parsed.data;
     const old = hooks.control(actor, taskId, expectedRevision), parent = old.descriptor, sessionId = parent.sessionId;
     assertContinuable(parent); assertPersonal(actor, parent);
     if (!sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "This chat never started, so there is nothing to go on with. Start a new chat.");
+    if (tools !== undefined && parent.tools === "workspace")
+      throw new NativeTaskServiceError("FORK_FOLDER", 409, "This chat works in a folder. Start a new chat for the web, or for a chat without a folder.");
     const sameCompany = provider === undefined || provider === parent.provider;
-    const ai = { provider: provider ?? parent.provider, model: model ?? (sameCompany ? parent.model : null), tools: parent.tools };
+    const ai = { provider: provider ?? parent.provider, model: model ?? (sameCompany ? parent.model : null), tools: tools ?? parent.tools };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai);
     const words: ForkWords | undefined = parsed.data.words && (upTo === undefined ? {} : { upTo });
     const childId = nativeTaskId(actor.principalId, clientRequestId), bodyHash = taskBodyHash({ fork: taskId, ...parsed.data });

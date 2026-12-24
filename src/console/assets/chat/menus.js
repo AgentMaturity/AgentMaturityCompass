@@ -15,7 +15,8 @@ import { helperGroup, scope } from "./programView.js";
 import { factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
-import { fitTo } from "./tune.js";
+import { fitTo, fixed } from "./tune.js";
+import { acts as webActs, changeWeb } from "./web.js";
 import { wordsOnly } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
@@ -205,14 +206,14 @@ const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
 function may(_, button, api) {
   const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai);
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
-  const locked = Boolean(chat || view.pending || view.waits);
+  const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
-    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: locked || !ready,
+    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: Boolean(chat) || locked || !ready,
       text: ready ? "The AI reads the files of this workspace. It asks you before it changes one." : notReady(api.state) })}
-    ${locked && btn("Start a new chat", { act: "new-access" })}
+    ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
 }
 
@@ -235,8 +236,9 @@ async function newAccess(_, __, api) {
 function use(what, _, api) {
   const view = now(api.state), web = what === "web", folder = what === "folder" ? view.can.scope.digest : null;
   api.shut();
-  if (view.chat || view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
-  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return undefined;
+  if (view.chat) return folder || view.pending || view.waits ? undefined : changeWeb(api, web);
+  if (view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
+  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web }); // chosen now, not only usual
   api.draw({ web, folder, settings: {}, work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
@@ -312,7 +314,7 @@ function skill(name, _, api) {
 }
 
 export const acts = {
-  ...usualActs,
+  ...usualActs, ...webActs,
   who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-all": (index, _, api) => moveOn(api, offered[index]),

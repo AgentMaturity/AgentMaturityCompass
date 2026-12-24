@@ -66,7 +66,7 @@ const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
   resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"], forget: ["expectedRevision", "confirmed"],
-  fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces", "settings"]
+  fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces", "settings", "tools"]
 };
 const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -424,7 +424,8 @@ export class ChatStandIn {
     if (events.some(({ kind, attachment }) => attachment || !["user", "assistant"].includes(kind))) {
       return refuse(409, "NATIVE_FORK_UNSUPPORTED_FORMAT", "This chat holds more than words. AMC copies only words.");
     }
-    const ai = { provider, model, tools: chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
+    if (body.tools && chat.view.tools === "workspace") return refuse(409, "NATIVE_FORK_FOLDER", "This chat works in a folder. Start a new chat for the web, or for a chat without a folder.");
+    const ai = { provider, model, tools: body.tools as ChatView["tools"] ?? chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
     if (!chosen) return;
     const view = this.#view({ ...ai, ...chosen, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
     const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };

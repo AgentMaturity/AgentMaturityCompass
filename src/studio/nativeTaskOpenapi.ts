@@ -183,10 +183,11 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       model: { ...string, minLength: 1, maxLength: 200, description: "Needed with another provider, except stub." },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS },
       settings: { ...chatSettings, description: "Choices that change with the new chat. The others stay as they are in the old one." },
+      tools: { type: "string", enum: ["none", "web"], description: "Switches the web on or off in the new chat. A chat that works in a folder refuses it." },
       replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." }
     }, ["clientRequestId", "expectedRevision"]),
-      anyOf: [{ required: ["words"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "replaces"].map(key => ({ required: [key] })) } }],
-      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true. The child keeps the parent's pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model, and starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
+      anyOf: [{ required: ["words"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "tools", "replaces"].map(key => ({ required: [key] })) } }],
+      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true. Without tools the child keeps the parent's tools, and always its pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model, and starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>
         [phase, { type: "string", enum: ["pending", "succeeded", "failed", "refused", "unknown"] }]))) }),

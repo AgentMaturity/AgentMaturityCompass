@@ -11,7 +11,7 @@ import { firstWords } from "./list.js";
 import { writing } from "./live.js";
 import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
-import { archive, deliver } from "./send.js";
+import { archive, deliver, webMoves } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { carried, chosenFor, fitTo } from "./tune.js";
 import { turnsOf } from "./turns.js";
@@ -108,7 +108,7 @@ async function go(api, sent) {
       return;
     }
     const before = api.state.chat?.task;
-    const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before));
+    const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before) && !webMoves(sent.web, before));
     const chosen = { ...sent, ai, tune: before ? sent.tune : await chosenFor(sent, ai) };
     if (!stillHere(api, sent)) return;
     if (exact) api.set({ sent: { ...api.state.sent, ai } });
@@ -223,8 +223,8 @@ async function onceMore(api, sent, ai) {
   if (no) return refuse(api, no);
   if (!same(ai, sent.ai)) await fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
   if (!stillHere(api, sent)) return false;
-  const { tune } = api.state, known = same(ai, sent.ai) && tune === sent.tune;
-  const next = { ...sent, stop: false, ai, body, tune, ...(!known && { id: newNumber(), copy: newNumber() }) };
+  const { tune, web } = api.state, known = same(ai, sent.ai) && tune === sent.tune && web === sent.web;
+  const next = { ...sent, stop: false, ai, body, tune, web, ...(!known && { id: newNumber(), copy: newNumber() }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;

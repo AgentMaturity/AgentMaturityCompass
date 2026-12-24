@@ -8,7 +8,7 @@ import { endedBadly } from "./fails.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
-import { withWork, workingRules } from "./setup.js";
+import { usualWeb, withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
 import { alive, timesOf, turnsOf } from "./turns.js";
 
@@ -39,7 +39,7 @@ export function now(state) {
     ...state, task, turns, waits, busy, writer, checkNext, fail: checkNext ? { ...fail, other: undefined } : fail,
     notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
-    web: task ? task.tools === "web" : Boolean(state.web),
+    web: Boolean(state.web), // in a chat that runs: what counts from the next message on (web.js)
     folder: task ? task.tools === "workspace" : state.folder
   };
 }
@@ -103,7 +103,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null
+    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat ? chat.task.tools === "web" : usualWeb(state.can, ai), folder: null, two: null, halted: null
   };
 }
 
