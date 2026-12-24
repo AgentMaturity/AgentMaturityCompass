@@ -11,8 +11,8 @@ import { homeForRecord, pathWithin } from "./toolHomes.js";
 import { NON_INTERACTIVE_ENV } from "../utils/providerKeys.js";
 import { EGRESS_MOUNT, RELAY_NODE, SOCKET_CALLS, encodeBpf, linuxSocketEgressFilter, prepareRelayDirectory, relayCommand, socketDenyList, socketFilterHead } from "./bwrapEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
-import { afterCommand, closedInside, closedMounts, placesForRecord, placesNote } from "./closedPlaces.js";
-import { pathsWithNames } from "./hiddenNames.js";
+import { closedInside, closedMounts, lookAfter, placesForRecord, placesNote } from "./closedPlaces.js";
+import { needsItsFolder, pathsWithNames } from "./hiddenNames.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
 import { FenceStop, WRITE_GRANT_LIMITATION, closedForRecord, closedNote, outermost, within, writeGrant } from "./writeGrant.js";
 
@@ -260,7 +260,8 @@ export function bwrapBackend(): SandboxBackend {
         // Nested writable binds are applied from outermost to innermost.
         for (const root of writableRoots.sort((a, b) => a.length - b.length)) pinned.set(root, bind(root, root, true));
         // With a relay a command can connect to a socket file anywhere in the workspace, so AMC then looks through all of it.
-        const grant = await writeGrant({ writable: writableRoots, policySha256: policy.sourcePolicySha256, signal: policy.signal,
+        // A new look for each command: a mount closes a place, and the folder around it may have another name by then.
+        const grant = await writeGrant({ writable: writableRoots, signal: policy.signal,
           places: proxy ? [{ at: whole, as: workspace }] : outermost(writableRoots).map(root => ({ at: pinned.get(root)!, as: root })),
           denied: [join(workspace, ".amc"), ...[...shellSecretPaths(), ...(policy.readDeny ?? [])].map(realOrLiteral)] });
         const closed = await closedInside(this, workspace, writableRoots, policy);
@@ -271,9 +272,10 @@ export function bwrapBackend(): SandboxBackend {
           if (realpathSync(path) !== path) throw new Error("A closed path changed during admission.");
           bind(path, path, writable, false);
         };
-        for (const mount of closedMounts(closed.places, writableRoots)) pin(mount.path, mount.writable);
+        const withNames = pathsWithNames(workspace, closed.names);
+        for (const mount of closedMounts(closed.places, writableRoots, withNames.filter(path => needsItsFolder(closed.names, workspace, path)))) pin(mount.path, mount.writable);
         for (const path of there([...grant.folders, ...grant.files])) pin(path, false);
-        const named = pathsWithNames(workspace, closed.names).flatMap(path => statSync(path).isDirectory() ? ["--tmpfs", path, "--remount-ro", path] : ["--ro-bind", "/dev/null", path]);
+        const named = withNames.flatMap(path => statSync(path).isDirectory() ? ["--tmpfs", path, "--remount-ro", path] : ["--ro-bind", "/dev/null", path]);
         const covered = there([...grant.hidden, ...grant.pipes, ...(proxy ? grant.sockets : [])]).flatMap(path => ["--ro-bind", "/dev/null", path]);
         if (proxy) {
           bind(egressDirectory, EGRESS_MOUNT, false);
@@ -297,7 +299,7 @@ export function bwrapBackend(): SandboxBackend {
           ...(policy.signal ? { signal: policy.signal } : {}), extraFds: descriptors }).done;
         leftoverCleanup = outcome.leftoverCleanup;
         const status = statSync(statusPath).size <= 64_000 ? bwrapCommandExit(readFileSync(statusPath, "utf8")) : null;
-        const applied = status !== null && status === outcome.exitCode, failed = status !== 0, after = afterCommand(closed, workspace, true);
+        const applied = status !== null && status === outcome.exitCode, failed = status !== 0, after = await lookAfter(this, closed, workspace, policy, true);
         return {
           confined: applied, backend: "bwrap",
           failure: !applied ? { kind: "runner-failure", reason: "Bubblewrap did not provide a complete command-exit receipt; execution and confinement are unconfirmed." }

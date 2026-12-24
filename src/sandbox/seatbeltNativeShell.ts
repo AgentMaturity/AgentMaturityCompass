@@ -5,7 +5,7 @@ import { runProcess } from "../exec/runProcess.js";
 import { EgressUnavailable, proxyEnvironment, startPolicyEgress, withRefusals } from "./egress/sessionEgress.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
 import { PROCESS_LIMIT_LIMITATION, ProcessCapUnavailable, ROOT_PROCESS_LIMIT_LIMITATION, processLimit, withProcessLimit } from "./processCap.js";
-import { afterCommand, closedInside, placesForRecord, placesNote } from "./closedPlaces.js";
+import { closedInside, lookAfter, placesForRecord, placesNote } from "./closedPlaces.js";
 import { seatbeltHiddenNames } from "./hiddenNames.js";
 import { closedHomes, homeNote, openInHome } from "./homeReading.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
@@ -202,7 +202,7 @@ export function seatbeltNativeShell(): SandboxBackend {
         }).done;
         leftoverCleanup = outcome.leftoverCleanup;
         // A profile sandbox-exec refused never reaches the wrapper, so no marker covers that case too.
-        const applied = existsSync(marker) && !existsSync(probe), failed = outcome.exitCode !== 0, after = afterCommand(closed, workspace, false);
+        const applied = existsSync(marker) && !existsSync(probe), failed = outcome.exitCode !== 0, after = await lookAfter(this, closed, workspace, policy, false);
         return {
           confined: applied, backend: "seatbelt",
           failure: !applied ? { kind: "runner-failure", reason: "Seatbelt did not confirm the profile before the command; the command did not run under it and no unconfined fallback was attempted." }

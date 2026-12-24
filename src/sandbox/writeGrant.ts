@@ -58,11 +58,16 @@ export const outermost = (roots: readonly string[]): string[] =>
 interface Shared { readonly names: string[]; readonly links: bigint }
 const GONE = new Set(["ENOENT", "ENOTDIR"]);
 
+/** On Linux a name that is not valid UTF-8 comes back with this sign in it, and no path leads to the file any more. A Mac has no such names. */
+export function assertReadableName(name: string): void {
+  if (process.platform !== "darwin" && name.includes("\uFFFD")) throw new FenceStop("A file or folder here has a name that AMC cannot read, so no command runs. Give it a name of ordinary letters, then commands work.");
+}
+
 /** Undefined when it went away meanwhile: other programs work in the folder while AMC looks. */
-function read<T>(ask: () => T, mustOpen = true): T | undefined {
+function read<T>(ask: () => T): T | undefined {
   try { return ask(); }
   catch (error) {
-    if (!mustOpen || GONE.has((error as NodeJS.ErrnoException).code ?? "")) return undefined;
+    if (GONE.has((error as NodeJS.ErrnoException).code ?? "")) return undefined;
     throw new FenceStop("AMC could not look into one of the folders here, so no command runs. Give your user the right to read it, or open another folder.");
   }
 }
@@ -83,10 +88,11 @@ function* look(question: WriteGrantQuestion, limits: Limits): Generator<void, Wr
     const pending = [""];
     while (pending.length > 0) {
       const folder = pending.pop()!;
-      for (const entry of read(() => readdirSync(at + folder, { withFileTypes: true }), own) ?? []) {
+      for (const entry of read(() => readdirSync(at + folder, { withFileTypes: true })) ?? []) {
         if (++entries > limits.entries) throw new FenceStop(`This folder has more than ${limits.entries.toLocaleString("en-US")} files. Open a smaller folder.`);
         if (performance.now() - started > (own ? limits.milliseconds : limits.secretMilliseconds)) throw new FenceStop(`AMC could not look through this folder in ${limits.milliseconds / 1000} seconds. Try again, or open a smaller folder.`);
         if (entries % 256 === 0) yield;
+        assertReadableName(entry.name);
         const path = `${folder}/${entry.name}`;
         // A link leads somewhere only when a command uses it, and the fence then judges the place that it leads to.
         if (entry.isSymbolicLink() || (own && closed.has(as + path))) continue;
@@ -127,7 +133,7 @@ function* look(question: WriteGrantQuestion, limits: Limits): Generator<void, Wr
   if (single.size > 0) {
     // A second name of a key or of AMC's own files would make them readable, whatever the name is.
     const secret = (at: string): void => {
-      const info = read(() => lstatSync(at, { bigint: true }), false);
+      const info = read(() => lstatSync(at, { bigint: true }));
       if (info?.isFile() && info.nlink > 1n) for (const name of single.get(`${info.dev}:${info.ino}`) ?? []) hidden.add(name);
     };
     started = performance.now(); entries = 0;
@@ -138,7 +144,7 @@ function* look(question: WriteGrantQuestion, limits: Limits): Generator<void, Wr
       }
     } catch (error) {
       if (!(error instanceof FenceStop)) throw error;
-      // Too many files to know it in time: none of them is readable then.
+      // Too many files to know it in time, or a place that AMC may not open: none of them is readable then.
       for (const name of [...single.values()].flat()) hidden.add(name);
     }
   }
@@ -153,16 +159,15 @@ function* look(question: WriteGrantQuestion, limits: Limits): Generator<void, Wr
 }
 
 /** For the signed row of both backends. */
-export const WRITE_GRANT_LIMITATION = "Files that share their content with a file outside the write grants are closed for changes, and pipes are closed. AMC looks for them before a command, at most once a minute for the same folders and the same signed list, so what another program makes there in that minute is not seen. Concurrent trusted host writers are outside this subprocess boundary.";
+export const WRITE_GRANT_LIMITATION = "Files that share their content with a file outside the write grants are closed for changes, and pipes are closed. AMC looks for them before a command, on a Mac at most once a minute for the same folders and the same signed list, so what another program makes there in that minute is not seen. Concurrent trusted host writers are outside this subprocess boundary.";
 
 const kept = new Map<string, { readonly since: number; readonly grant: WriteGrant }>();
-/** Only for tests. */
 export function forgetWriteGrants(): void { kept.clear(); }
 
 /**
  * Looks through the folders, or takes the answer of the last minute for the same folders and the same signed list. In that
- * minute AMC does not see a second name, a socket file or a pipe that a program outside makes here. A command cannot
- * make a second name that leads outside, so commands do not need this minute.
+ * minute AMC does not see a second name, a socket file or a pipe that a program outside makes here. Only a runner that
+ * keeps the folders around a closed file in their place may ask with a fingerprint: the kept answer names places.
  */
 export async function writeGrant(question: WriteGrantQuestion, limits: Limits = writeGrantLimits): Promise<WriteGrant> {
   const started = performance.now(), places = question.places.map(place => {
@@ -208,12 +213,13 @@ export function closedForRecord(grant: WriteGrant, workspace: string): { closed?
 /** The words that a program has when the fence refuses it a file. */
 export const refusedByFence = (stderr: string): boolean => /EPERM|EROFS|EACCES|EBUSY|Operation not permitted|Read-only file system|Permission denied|resource busy/i.test(stderr);
 
-/** One line under a command that failed, when what AMC closed may be the reason. */
+/** One line under a command that failed, when what AMC closed may be the reason. The next command gets a new look, because the person may do what the line says. */
 export function closedNote(grant: WriteGrant, workspace: string, failed: boolean, stderr: string): string {
   if (!failed || !refusedByFence(stderr)) return stderr;
   const names = (paths: readonly string[]): boolean => paths.some(path => stderr.includes(basename(path)));
   const folder = grant.folders.find(path => names([path])), hidden = names(grant.hidden);
   if (folder === undefined && !hidden && !names(grant.files)) return stderr;
+  forgetWriteGrants();
   const what = folder === undefined ? "one of these files shares its content with a file" : `${relative(workspace, folder)} shares files with a folder`;
   return `${stderr}${stderr === "" || stderr.endsWith("\n") ? "" : "\n"}amc: ${what} outside this one, so commands cannot ${hidden ? "read or " : ""}change it here. Change it in your own terminal, or work in an ordinary copy.\n`;
 }

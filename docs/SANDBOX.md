@@ -284,12 +284,14 @@ A command does not run, and AMC says why, when there are more than 500,000 files
 when the look takes more than 10 seconds, when more than 200 files share their
 content with files outside (in a copy made with `git clone`, `git gc` in your own
 terminal ends that), when more than 200 socket files and pipes lie there, when a
-device file lies there, or when AMC may not read one of the folders. A command in a
+device file lies there, when AMC may not read one of the folders, or, on Linux, when a
+file has a name that is not valid UTF-8. A command in a
 container and a terminal that an agent opens do not close single files: they run only
 where AMC finds none.
 
-AMC keeps the answer for one minute, for the same folders and the same signed list.
-What a program outside the fence makes in that minute is not seen.
+On a Mac AMC keeps the answer for one minute, for the same folders and the same signed
+list. What a program outside the fence makes in that minute is not seen. After a command
+that failed because of a closed file, and on Linux always, AMC looks again.
 
 ## What a command cannot change, because your programs start it
 
@@ -300,10 +302,15 @@ no switch for it:
 
 - in `.git`: `hooks`, `config`, `config.worktree` and `commondir`, also in the Git
   folders of modules and linked copies; a `.git` that is a file;
-- what the settings of Git in this folder name: the folder of `core.hooksPath`, each
-  file of `include.path` and `includeIf`, and scripts that a hook links to;
+- what three settings of Git in this folder name: the folder of `core.hooksPath`, each
+  file of `include.path` and `includeIf`; and scripts that a hook links to;
+- the same places in a Git folder that lies deeper inside, when Git's list of this folder
+  names it, as it does for a submodule;
 - `.vscode`, `.idea`, `.cursor`, `.claude`, `.codex`, `.gemini`, `.pi`, `.mcp.json` and
   `.husky` at the top of the folder.
+
+When such a place is a link, the link and what it leads to are closed, also when nothing
+is there yet. When a folder on the way is missing, a command cannot make that folder.
 
 A command can still add, commit, branch, stash, merge, rebase and tag. The file tools of
 an AI can still change the places in the last line, after your yes, where you see the
@@ -322,9 +329,13 @@ AMC gives it the ending `.stopped-by-amc` right after the command and says so. W
 command runs, it counts. This part has not run on a Linux computer yet.
 
 **What stays open.** A command can change `package.json`, a `Makefile` and every other
-file that you start yourself. Look at such a change before you run it. A Git folder that
-a command makes itself, Git folders deeper inside, and places that only your own Git
-settings outside this folder name are not closed. A command in a container and a terminal
+file that you start yourself. Look at such a change before you run it. A script that
+another setting of Git names, such as `core.fsmonitor`, a filter or `diff.external`, and a
+script that a hook calls are open as well. So is a Git folder that a command makes itself.
+Git reads the settings of such a folder also when you type `git status` further up, once
+it stands in Git's list. AMC names a folder that a command added there: look at its
+`.git/config` before you use Git here. Places that only your own Git settings outside this
+folder name are not closed. A command in a container and a terminal
 that an agent opens close the fixed places, and not what the settings of Git name.
 
 A rule against `git push` also stops `git -C . push`, `git -c a=b push` and
@@ -340,7 +351,9 @@ or prepares stays there, so the next one is quick. It lies among your caches, op
 nobody else: `~/Library/Caches/amc/commands/…` on a Mac, `$XDG_CACHE_HOME/amc/commands/…`
 or `~/.cache/amc/commands/…` on Linux. The folder for short-lived files is new for each
 command. A command can leave something wrong in this home folder for the next one, as it
-can in `node_modules`. Both stay inside the fence. No program of yours reads the folder,
+can in `node_modules`. This counts for the checks after a change too, because they use the
+same folder: a line in its `.npmrc` can make a failing `npm test` pass. `amc sandbox
+downloads empty` gives them a clean one. All of it stays inside the fence. No program of yours reads the folder,
 and AMC's own Git calls and the try of the fence do not get it. When the folder is a link,
 lies in the workspace or in a closed place, or cannot be made, a command gets a new, empty
 home instead.
@@ -384,7 +397,9 @@ you> Why does the second test fail?
 ```
 
 AMC runs it inside the same fence as the commands of the AI, with the same folders,
-sites and closed places. It asks no question, because you typed the command. Its
+sites and closed places. It asks no question, because you typed the command. A "never" of
+the signed list counts for you too. Its limits on folders or sites in the words of a
+command count for an AI only. Its
 output goes along with your next ordinary message, as text from outside: at most
 32,768 bytes, the middle left out, and keys replaced. A message that begins with `/`
 does not take it along. With `!!` the output stays out of the chat. A command ends
@@ -396,7 +411,8 @@ code of the command. `amc sandbox try` without a command shows what the fence st
 AMC runs three fixed commands: a list of the files here, a write outside of the
 folder, and a call to a small server that AMC opens on 127.0.0.1 for this. It then
 looks itself whether the file is there and whether the call arrived. **Settings**,
-**What an AI may do** has a button for the same try. The page takes no command.
+**What an AI may do** has a button for the same try, for owners and operators who signed
+in. Without an account, use the terminal. The page takes no command.
 
 What AMC refuses:
 
