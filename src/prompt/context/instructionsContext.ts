@@ -46,7 +46,7 @@ import {
   type InstructionLoadOptions,
   type InstructionOmissionReason
 } from "./instructionFiles.js";
-import { INSTRUCTION_PRECEDENCE_STATEMENT } from "./instructionPrecedence.js";
+import { folderOf, INSTRUCTION_PRECEDENCE_STATEMENT } from "./instructionPrecedence.js";
 import { describeUntrustedFindings, scanUntrustedText, type UntrustedSourceFindings } from "../../shield/injection/untrustedTextScan.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { cleanLabel, fenceUntrusted, neutraliseAmcMarkers } from "../../utils/untrustedFence.js";
@@ -75,8 +75,8 @@ const OMISSION_PHRASE: Readonly<Record<InstructionOmissionReason, string>> =
  */
 export function sentOnce(load: InstructionLoad): Pick<InstructionLoad, "included" | "duplicates"> {
   const kept = new Map<string, string>(), duplicates: InstructionDuplicate[] = [];
-  const strongest = [...load.included].reverse().filter(({ candidate, content }) => {
-    const key = JSON.stringify([posix.dirname(candidate.displayPath), candidate.touchEventId ?? null, sha256Hex(content.trim())]), duplicateOf = kept.get(key);
+  const strongest = [...load.included].reverse().filter(({ candidate, content, imports }) => {
+    const key = JSON.stringify([imports.length > 0 ? posix.dirname(candidate.displayPath) : folderOf(candidate), candidate.touchEventId ?? null, sha256Hex(content.trim())]), duplicateOf = kept.get(key);
     if (duplicateOf === undefined) { kept.set(key, candidate.displayPath); return true; }
     duplicates.push({ displayPath: candidate.displayPath, duplicateOf });
     return false;
@@ -126,7 +126,7 @@ export function renderInstructionContext(load: InstructionLoad): string {
       // A subdirectory file reached because the model read there is workspace content anyone with write access could
       // plant; it is never framed as an operator instruction. Nor is a file AMC's scan flagged (HP-20).
       const scan = flagged.get(file.candidate.displayPath);
-      const discovered = file.candidate.touchEventId !== undefined && file.candidate.displayPath.includes("/");
+      const discovered = file.candidate.touchEventId !== undefined && folderOf(file.candidate) !== "";
       const data = discovered || scan !== undefined;
       blocks.push(
         // H1: a path comes from the workspace; on a line AMC writes it is cleaned (no line break, bracket, `;` or marker).
@@ -197,6 +197,7 @@ export function createInstructionsContextPlugin(
         ...options,
         workspaceIdentity,
         ...(input.touchedPaths === undefined ? {} : { touchedPaths: input.touchedPaths }),
+        ...(input.touchedFiles === undefined ? {} : { touchedFiles: input.touchedFiles }),
         ...(input.signal === undefined ? {} : { signal: input.signal })
       });
       options.onLoad?.(load);

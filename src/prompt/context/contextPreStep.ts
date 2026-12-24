@@ -59,6 +59,8 @@ export interface ContextPreStepInit {
   readonly newMessageId?: () => string;
   /** Read committed tool paths at this boundary, including earlier turns. */
   readonly touchedPaths?: (input: PreStepInput) => readonly TouchedInstructionPath[];
+  /** Asked after `touchedPaths`, at the same step. */
+  readonly touchedFiles?: (input: PreStepInput) => readonly string[];
   /** Recover the last committed context when composing a resumed session. */
   readonly previousSnapshot?: (input: PreStepInput) => string | undefined;
   /** Commit attribution before returning the snapshot for delivery. A refusal stops the step. */
@@ -119,7 +121,8 @@ export function createContextPreStep(init: ContextPreStepInit): ContextPreStepSe
       turn: input.turn,
       step: input.step,
       signal: input.signal,
-      ...(init.touchedPaths === undefined ? {} : { touchedPaths: init.touchedPaths(input) })
+      ...(init.touchedPaths === undefined ? {} : { touchedPaths: init.touchedPaths(input) }),
+      ...(init.touchedFiles === undefined ? {} : { touchedFiles: init.touchedFiles(input) })
     });
     const assembly = init.registry.assemble({
       ...(sessionId === undefined ? {} : { sessionId }),

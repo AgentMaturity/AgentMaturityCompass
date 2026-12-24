@@ -2,6 +2,11 @@
 .f-desk{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,3vw,44px);align-items:start;margin-top:36px}
 .f-list,.f-list ul,.f-first ul{margin:0;padding:0;list-style:none}
 .f-list>li+li{border-top:1px solid var(--line)}
+.f-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.f-list>li>:not(.f-row,.s-sw){grid-column:1/-1}
+.f-list>li>.f-row:last-child,.f-list>li>.f-row:not(:has(+.s-sw)){grid-column:1/-1}
+.f-list .s-sw{min-width:126px;margin-left:12px;font-size:15px}
+.f-broken{display:flex;gap:10px;margin-top:24px}
 .f-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:4px 14px;align-items:center;width:100%;min-height:64px;padding:12px 14px;border:0;border-radius:var(--r-ctl);background:none;text-align:left}
 .f-row:not(:disabled):hover{background:var(--hover)}
 .f-row:disabled{cursor:default}

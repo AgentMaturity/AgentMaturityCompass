@@ -50,6 +50,8 @@ export interface ContextCollectInput {
   readonly signal?: AbortSignal;
   /** Workspace paths named by committed filesystem calls, attributed to their signed call rows. */
   readonly touchedPaths?: readonly TouchedInstructionPath[];
+  /** The files that the AI has read or changed in this session, from the workspace on. */
+  readonly touchedFiles?: readonly string[];
 }
 
 export interface TouchedInstructionPath {

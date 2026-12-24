@@ -9,12 +9,14 @@ import { change, get, loadMine, notice, unavailable, writes } from "./mine/commo
 
 const PAGE = "folder-instructions", TITLE = "What this folder tells the AI";
 const FOR = { "AGENTS.md": "For everybody who works in this folder.", "AGENTS.local.md": "For this copy of the folder. It wins over the shared files." };
-const STATES = { counts: "Counts", "too-long": "Too long", "no-room": "No room", same: "Same text", unreadable: "Cannot be read" };
+const STATES = { counts: "Counts", waits: "Waits", "left-out": "Left out", "too-long": "Too long", "no-room": "No room", same: "Same text", unreadable: "Cannot be read" };
 const kb = (bytes) => `${Math.ceil(bytes / 1024)} KB`;
 const read = (name) => get(`instructions/file?name=${encodeURIComponent(name)}`);
 
-/** A second name of a file that counts is not left out: the AI gets its words. */
-const isOut = ({ state }) => state !== "counts" && state !== "same";
+/** A second name of a file that counts is not left out: the AI gets its words. A rule for some files only waits for one of them. */
+const isOut = ({ state }) => !["counts", "same", "waits"].includes(state);
+/** An owner may leave out what an AI gets. AMC's own rules always go along. */
+const hasSwitch = (one, s) => s.owner && !s.readOnly && !one.always && ["counts", "waits", "left-out"].includes(one.state) && !one.sameAs;
 
 /* ---- drawing ---- */
 
@@ -36,7 +38,9 @@ function row(one, s) {
   return html`<li class="${out && "is-out"}"><button type="button" class="f-row" data-act="f-open" data-val="${one.name}"
     aria-current="${String(s.file?.name === one.name)}"${!s.owner && html` disabled`}>${ico(out ? "alert" : one.state === "same" ? "copy" : "file")}
     <span><strong>${one.name}</strong><small>${one.why ?? [kb(one.bytes), FOR[one.name]].filter(Boolean).join(". ")}</small></span>
-    <em class="chip ${out && "wait"}">${one.state === "counts" && !s.list.trusted ? "Waits" : STATES[one.state]}</em></button>
+    ${!hasSwitch(one, s) && html`<em class="chip ${out && "wait"}">${one.always ? "Always counts" : one.state === "counts" && !s.list.trusted ? "Waits" : STATES[one.state]}</em>`}</button>
+    ${hasSwitch(one, s) && html`<button type="button" class="s-sw" role="switch" id="f-on-${one.name}" data-act="f-switch" data-val="${one.name}"
+      aria-checked="${String(one.state !== "left-out")}" aria-label="${one.name} counts"><i></i>${one.state === "left-out" ? "Left out" : "Counts"}</button>`}
     ${one.notes.map(note => html`<p class="f-note">${ico("alert", 18)}<span>${note}</span></p>`)}
     ${one.sha256 && html`<p class="f-sum mono tiny pro">SHA-256 ${one.sha256}</p>`}
     ${one.takesIn.length > 0 && html`<ul>${one.takesIn.map(taken => inside(taken, s))}</ul>`}</li>`;
@@ -69,7 +73,7 @@ function paper(s) {
 const forPro = ({ list }) => html`<section class="pro f-more"><h2>The details</h2>${facts([
   ["AMC looks for", list.searched.join(", ")],
   ["Limits", `${kb(list.limits.fileBytes)} for one file, ${kb(list.limits.allBytes)} for all files together`],
-  ["In subfolders", "The same names count there as soon as an AI opens a file in that folder. This list shows the top folder only."]])}
+  ["In subfolders", "The same names count there as soon as an AI opens a file in that folder. This list shows the top folder only. Rule files count in the top folder only."]])}
   ${list.findings.length > 0 && html`<h3>What amc harness audit says</h3>${points(list.findings)}`}
   ${cmd("amc instructions", "The same list in the terminal")}</section>`;
 
@@ -80,6 +84,7 @@ function render(s) {
   return html`${notice({ readOnly: s.readOnly })}${lede(...headline(s), "An AI that works here reads these files before your question. When two of them disagree, the lower one wins.")}
     ${!list.trusted && list.files.length > 0 && html`<section class="pane f-trust"><h2>Decide about this folder</h2>
       <p>${list.why} Read them first. When you agree with them, type this in the terminal, in this folder.</p>${cmd("amc trust workspace", null)}</section>`}
+    ${list.switchesBroken && html`<p class="f-broken" role="alert">${ico("alert", 20)}<span>Files were left out here, but the signature of that list is not good. So every file counts.</span></p>`}
     <div class="f-desk"><div>${list.files.length > 0 && html`<h2 class="sr">The files</h2><ol class="f-list">${list.files.map(one => row(one, s))}</ol>`}${first(s)}</div>
       ${paper(s)}</div>${forPro(s)}`;
 }
@@ -113,6 +118,12 @@ const acts = {
       const one = list.files.find(({ name }) => name === file.name);
       api.draw({ list, file: saved, at: Date.now(), result: !list.trusted ? "Saved. It counts once this folder is trusted."
         : one?.state === "counts" ? "Saved. It counts from the next step on, in open chats too." : `Saved. ${one?.why ?? ""}` });
+    },
+    "f-switch": async (name, button, api) => {
+      const counts = button.getAttribute("aria-checked") !== "true", list = await change(api, "instructions/counts", { name, counts }, "PUT");
+      if (!api.me) return;
+      api.draw({ list, result: "" });
+      api.toast(counts ? `${name} counts again, from the next step on.` : `${name} is left out. No AI gets it from the next step on.`);
     }
   }),
   "f-open": async (name, _, api) => {

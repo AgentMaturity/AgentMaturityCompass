@@ -13,16 +13,21 @@ import {
   DEFAULT_MAX_INSTRUCTION_FILE_BYTES, DEFAULT_MAX_INSTRUCTION_TOTAL_BYTES, loadInstructionFiles,
   type InstructionLoad, type InstructionOmission, type LoadedInstruction
 } from "./instructionFiles.js";
-import { instructionCandidates } from "./instructionPrecedence.js";
+import { instructionCandidates, RULES_BELOW } from "./instructionPrecedence.js";
 import { scanInstructionLoad, sentOnce } from "./instructionsContext.js";
+import { holdsAmcPart, leftOutFiles } from "./instructionSwitches.js";
+import { RULE_FOLDERS, ruleFiles, type RuleFiles } from "./ruleFiles.js";
 
-export type FolderInstructionState = "counts" | "too-long" | "no-room" | "same" | "unreadable";
+/** `waits`: a rule for some files, before an AI opened one of them. `left-out`: an owner switched it off. */
+export type FolderInstructionState = "counts" | "waits" | "left-out" | "too-long" | "no-room" | "same" | "unreadable";
 
 export interface FolderInstruction {
   readonly name: string;
   readonly state: FolderInstructionState;
   /** Why it does not count, for a person. Null when it counts. */
   readonly why: string | null;
+  /** AMC's own rules stand in it, so nobody can leave it out. */
+  readonly always: boolean;
   /** With the state `same`: the file that holds the same text and counts. */
   readonly sameAs: string | null;
   readonly bytes: number;
@@ -38,6 +43,8 @@ export interface FolderInstructions {
   /** Whether a person trusted this folder on this computer. Until then no AI gets one of these files. */
   readonly trusted: boolean;
   readonly why: string | null;
+  /** An owner left files out, and the signature of that list is not good. So every file counts. */
+  readonly switchesBroken: boolean;
   /** Weakest first, as an AI gets them. */
   readonly files: readonly FolderInstruction[];
   /** Findings of `amc harness audit` about these files together. */
@@ -81,19 +88,29 @@ function counted(workspace: string, file: LoadedInstruction, planted: ReadonlyMa
     const found = planted.get(name);
     return found === undefined ? [] : [`${name === file.candidate.displayPath ? "This" : name} looks like planted text: ${found}. An AI gets it as information, not as an instruction.`];
   });
-  return { name: file.candidate.displayPath, state: "counts", why: null, sameAs: null, bytes: file.bytes, sha256: file.sha256,
+  return { name: file.candidate.displayPath, state: "counts", why: null, always: holdsAmcPart(file.candidate.displayPath, file.content), sameAs: null, bytes: file.bytes, sha256: file.sha256,
     takesIn: file.imports.map(({ displayPath, bytes, sha256 }) => ({ name: displayPath, bytes, sha256 })), notes: [...looksPlanted, ...missing(workspace, file)] };
 }
 
-function entry(workspace: string, name: string, load: InstructionLoad, planted: ReadonlyMap<string, string>): FolderInstruction[] {
-  const same = load.duplicates.find(one => one.displayPath === name), omitted = load.omitted.find(one => one.displayPath === name);
-  const file = load.included.find(one => one.candidate.displayPath === name);
+/** Words of ./ruleFiles.ts as a sentence of their own. */
+const sentence = (words: string): string => `${words[0]!.toUpperCase()}${words.slice(1)}.`;
+
+function entry(workspace: string, name: string, load: InstructionLoad, planted: ReadonlyMap<string, string>, rules: RuleFiles): FolderInstruction[] {
+  const file = load.included.find(one => one.candidate.displayPath === name), same = load.duplicates.find(one => one.displayPath === name);
   if (file !== undefined && same === undefined) return [counted(workspace, file, planted)];
-  if (same === undefined && omitted === undefined) return [];
-  const bytes = file?.bytes ?? sizeOf(join(workspace, name));
-  const state = same === undefined ? whyLeftOut(omitted!, bytes)
-    : { state: "same" as const, why: `The same text as ${same.duplicateOf}, so an AI gets it once.` };
-  return [{ name, ...state, sameAs: same?.duplicateOf ?? null, bytes, sha256: null, takesIn: [], notes: [] }];
+  const bytes = file?.bytes ?? sizeOf(join(workspace, name)), leftOut = load.leftOut ?? [];
+  const state = ((): Pick<FolderInstruction, "state" | "why"> | null => {
+    if (leftOut.includes(name)) return { state: "left-out", why: "An owner left it out, so no AI gets it." };
+    if (same !== undefined) return leftOut.includes(same.duplicateOf) ? { state: "left-out", why: `It leads to ${same.duplicateOf}, and an owner left that out.` }
+      : { state: "same", why: `The same text as ${same.duplicateOf}, so an AI gets it once.` };
+    const problem = rules.problems.find(one => one.name === name);
+    if (problem !== undefined) return { state: "unreadable", why: sentence(problem.why) };
+    const omitted = load.omitted.find(one => one.displayPath === name);
+    if (omitted !== undefined) return whyLeftOut(omitted, bytes);
+    const paths = rules.files.find(one => one.name === name)?.paths ?? null;
+    return paths === null ? null : { state: "waits", why: `Counts as soon as an AI opens a file like ${paths.join(" or ")}.` };
+  })();
+  return state === null ? [] : [{ name, ...state, always: false, sameAs: same?.duplicateOf ?? null, bytes, sha256: null, takesIn: [], notes: [] }];
 }
 
 /** Reads the folder now. It changes nothing and does not trust the folder. */
@@ -101,13 +118,15 @@ export function folderInstructions(workspace: string): FolderInstructions {
   const load = loadInstructionFiles({ workspace, workspaceOnly: true }), root = realpathSync(workspace);
   const planted = new Map(scanInstructionLoad(load).map(source => [source.location, describeUntrustedFindings(source.findings.map(({ category, line }) => ({ category, line })))]));
   const shown = { ...load, duplicates: sentOnce(load).duplicates };
-  const searched = instructionCandidates({ workspace, workspaceOnly: true }).map(one => one.displayPath);
+  const searched = instructionCandidates({ workspace, workspaceOnly: true }).map(one => one.displayPath), at = searched.indexOf(RULES_BELOW);
+  const rules = ruleFiles(root), names = [...searched.slice(0, at), ...rules.files.map(one => one.name), ...rules.problems.map(one => one.name), ...searched.slice(at)];
   const verdict = folderContentVerdict(workspace);
   return {
     trusted: verdict.loaded, why: verdict.loaded ? null : verdict.reason === "store-unreadable" ? NO_TRUST_LIST : NOT_TRUSTED,
-    files: searched.flatMap(name => entry(root, name, shown, planted)),
+    switchesBroken: leftOutFiles(root).broken,
+    files: names.flatMap(name => entry(root, name, shown, planted, rules)),
     // A file that was left out has its own sentence in the list.
     findings: instructionFindings(workspace, undefined, []).filter(one => one.code !== "instruction-file-omitted").map(one => one.detail),
-    searched, limits: { fileBytes: DEFAULT_MAX_INSTRUCTION_FILE_BYTES, allBytes: DEFAULT_MAX_INSTRUCTION_TOTAL_BYTES }
+    searched: [...searched.slice(0, at), ...RULE_FOLDERS.map(folder => `${folder}/*.md`), ...searched.slice(at)], limits: { fileBytes: DEFAULT_MAX_INSTRUCTION_FILE_BYTES, allBytes: DEFAULT_MAX_INSTRUCTION_TOTAL_BYTES }
   };
 }

@@ -12,6 +12,7 @@ import { sha256Hex } from "../../utils/hash.js";
 import { plainLine } from "../../you/aboutYouText.js";
 import { FILE_LIMIT, folderInstructions, kilobytes } from "./folderInstructions.js";
 import { DEFAULT_MAX_INSTRUCTION_FILE_BYTES, readBoundedInstructionText } from "./instructionFiles.js";
+import { switchInstructionFile } from "./instructionSwitches.js";
 
 /** A file that is too long for an AI can still be opened here, to make it shorter. */
 const MOST_BYTES = 512 * 1024;
@@ -132,4 +133,15 @@ export function planLine(workspace: string, words: string): PlannedInstruction {
   if (line === "") throw new StepRefusal(400, "FILE_NOT_SAVED", "There are no words to keep. Write one short sentence.");
   const text = `${before}${amc ?? ""}${after}`.trimEnd();
   return planInstruction(workspace, name, `${text}${text === "" ? "" : "\n"}- ${line}\n`, sha256);
+}
+
+export interface PlannedSwitch { readonly name: string; readonly counts: boolean; /** False: it is so already. */ readonly changes: boolean; readonly run: () => void }
+
+/** Leaves one file of the list out, or takes it back in. Checked before anything is written. */
+export function planSwitch(workspace: string, name: string, counts: boolean): PlannedSwitch {
+  const file = folderInstructions(workspace).files.find(one => one.name === name);
+  if (file === undefined) throw unknown();
+  if (!counts && file.always) throw new StepRefusal(409, "FILE_ALWAYS_COUNTS", "AMC's rules for this folder stand in this file, so it always counts.");
+  if (file.sameAs !== null) throw new StepRefusal(409, "FILE_SAME", `An AI gets this text through ${file.sameAs}. Switch that one.`);
+  return { name, counts, changes: (file.state === "left-out") === counts, run: () => switchInstructionFile(workspace, name, counts) };
 }

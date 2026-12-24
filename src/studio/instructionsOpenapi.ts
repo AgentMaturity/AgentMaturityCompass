@@ -6,7 +6,8 @@ const name = { ...text, description: "The name in the list, for example AGENTS.m
 const words = { ...text, description: "At most 64 KB. A key is refused by the number of its line." };
 
 const file = full({
-  name, state: { ...text, enum: ["counts", "too-long", "no-room", "same", "unreadable"] }, why: orNull("Why it does not count, in words. Null when it counts."),
+  name, state: { ...text, enum: ["counts", "waits", "left-out", "too-long", "no-room", "same", "unreadable"] }, why: orNull("Why it does not count, in words. Null when it counts."),
+  always: { ...flag, description: "AMC's own rules stand in it, so it cannot be left out." },
   sameAs: orNull("The file that holds the same text and counts."),
   bytes: integer, sha256: orNull("Of the exact text that an AI gets."),
   takesIn: { ...list(full({ name: text, bytes: integer, sha256: text })), description: "Files that it brings along with an @name line." },
@@ -14,6 +15,7 @@ const file = full({
 });
 const view = {
   trusted: { ...flag, description: "Whether a person trusted this folder on this computer. Until then no AI gets one of these files." }, why: orNull("Why the files do not count yet."),
+  switchesBroken: { ...flag, description: "Files were left out, and the signature of that list is not good. So every file counts." },
   files: { ...list(file), description: "Weakest first, as an AI gets them." }, findings: { ...stringList, description: "What amc harness audit says about these files together." },
   searched: stringList, limits: full({ fileBytes: integer, allBytes: integer }), first: { ...stringList, description: "Files that do not exist yet and can be written here." }
 };
@@ -34,6 +36,9 @@ export function instructionsOperations(): Paths {
       responses: { ...refused, "409": { description: "The file changed, is too long, holds what looks like a key, or the part that AMC wrote would change. The error says which." } } },
     { method: "POST", path: "/instructions/lines", sessionOnly: true, nativeIntent: true, summary: "Add one line to AGENTS.local.md",
       description: "The line goes to the end of the file, and AMC makes the file when there is none. It is checked and recorded like a whole file.",
-      body: only({ text }), data: full({ ...view, file: opened }), responses: { ...refused, "409": { description: "The file would be too long, or the line holds what looks like a key." } } }
+      body: only({ text }), data: full({ ...view, file: opened }), responses: { ...refused, "409": { description: "The file would be too long, or the line holds what looks like a key." } } },
+    { method: "PUT", path: "/instructions/counts", sessionOnly: true, nativeIntent: true, summary: "Leave one instruction file out, or let it count again",
+      description: "The choice holds for everybody in this folder, from the next step on. AMC signs the list of files that are left out. Without a good signature every file counts.",
+      body: only({ name, counts: flag }), data: full(view), responses: { ...refused, "409": { description: "AMC's own rules stand in this file, or it only leads to another one." } } }
   ]);
 }
