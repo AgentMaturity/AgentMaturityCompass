@@ -127,6 +127,8 @@ When a folder has several accounts, only an owner sees the words of other chats.
 
 `/btw` works between two answers. The AI reads the chat again for it, and that costs its tokens again; the line under the answer says how many. The side question is a signed chat of its own, closed after its answer, and names the chat it comes from. A chat with DeepSeek that used tools cannot be copied for it.
 
+An answer reads well in the terminal: a table stands in columns, or as one line for each cell when the window is narrow. A table comes out when it has ended, and one of more than 200 rows stays as the AI wrote it. Behind the name of a link stands its address, as in `the page (https://example.org/x)`, so you see where it goes. Code has colours for words of the language, texts, numbers and remarks. AMC looks at one line at a time, so a colour can be wrong, and a letter never is.
+
 After an answer that took 20 seconds or more, the terminal gives a tone, and also when AMC asks you something and you did nothing for five seconds. The title of the window says "AMC works", "AMC asks" or "AMC", and the old title comes back when you leave. `amc settings set terminal.notice message` takes a message of the terminal in place of the tone (iTerm2, Ghostty, WezTerm and others show it), and `off` leaves both and the title alone. The message never holds words of the chat.
 
 Three choices stay, in Settings under This computer or with `amc settings set`:

@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
 import { escapeExceptColour, escapeTerminalControls } from "../utils/terminalEscape.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
-import { renderMarkdownLine, type MarkdownState } from "../utils/terminalMarkdown.js";
+import { endMarkdown, inline, lastBreak, renderMarkdownLine, type MarkdownState } from "../utils/terminalMarkdown.js";
 import { readStepLine, stepLines, stepNow, type StepFrame } from "./nativeChatSteps.js";
 
 /**
@@ -68,7 +68,9 @@ class LiveMarkdown {
   /** Something else stands behind the words now, so the next ones begin a line. */
   broke(): void { this.col = 0; }
 
-  flush(): void { if (this.pending !== "" || this.col > 0) this.newline(); }
+  flush(): void { if (this.pending !== "" || this.col > 0) this.newline(); this.endTable(); }
+
+  private endTable(): void { for (const line of endMarkdown(this.state, this.width())) this.write(`${line}\n`); }
 
   private limit(): number {
     const width = this.width();
@@ -79,24 +81,22 @@ class LiveMarkdown {
     if (this.state.inCode) { this.mode = "block"; return; }
     const text = this.pending;
     if (/^\s*(#{0,6}|[-*+_]{0,3}|\d{0,9}[.)]?|>|`{0,3}|~{0,3})$/.test(text)) return;
-    this.mode = /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|```|~~~|([-*_])\s*\2)/.test(text) ? "block" : "prose";
+    this.mode = /^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|```|~~~|\||([-*_])\s*\2)/.test(text) ? "block" : "prose";
+    if (this.mode === "prose") this.endTable();
   }
 
   private progress(): void {
     if (this.mode === "undecided") this.decide();
     if (this.mode !== "prose") return;
-    const cut = this.pending.lastIndexOf(" ");
+    const cut = lastBreak(this.pending);
     if (cut < 0) return;
     this.words(this.pending.slice(0, cut));
     this.pending = this.pending.slice(cut + 1);
   }
 
   private words(text: string): void {
-    for (const word of text.split(" ")) {
-      if (word === "") continue;
-      const shown = escapeTerminalControls(word);
-      const styled = /^`[^`]+`[.,;:!?)]*$/.test(shown) ? shown.replace(/`([^`]+)`/, (_m, code: string) => chalk.cyan(code))
-        : /^\*\*[^*]+\*\*[.,;:!?)]*$/.test(shown) ? shown.replace(/\*\*([^*]+)\*\*/, (_m, bold: string) => chalk.bold(bold)) : shown;
+    for (const styled of inline(escapeTerminalControls(text)).split(" ")) {
+      if (styled === "") continue;
       const length = stripVTControlCharacters(styled).length;
       if (this.col > 0 && this.col + 1 + length > this.limit()) { this.write("\n"); this.col = 0; }
       else if (this.col > 0) { this.write(" "); this.col += 1; }

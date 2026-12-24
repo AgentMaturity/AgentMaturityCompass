@@ -2,11 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import chalk from "chalk";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { stripVTControlCharacters } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings } from "../src/setup/nativeChatInput.js";
 import { chatUsageTotals, renderExitSummary, renderTurnFooter } from "../src/setup/nativeChatSummary.js";
 import { renderMarkdown, wrapLine } from "../src/utils/terminalMarkdown.js";
+import { colourCode } from "../src/utils/terminalCode.js";
 import { toolsetConfinementNotice } from "../src/agent/agentToolset.js";
 import { LIVE_FRAME, LiveTextPreview, type LiveTextPreviewEvent } from "../src/llm/adapter/liveTextPreview.js";
 
@@ -24,6 +26,49 @@ function display(columns: number | null = 80) {
 const HEADER = "\n\x1eLive reply · session s-1 · provisional until recorded settlement\n";
 const END = "\n\x1e[Live preview ended; read the recorded result for the outcome.]\n";
 
+describe("tables, links and code", () => {
+  const table = (rows: number) => ["| Day | Hours |", "|---|---:|", ...Array.from({ length: rows }, (_none, at) => `| Day ${at + 1} | ${at} |`)].join("\n");
+
+  it("sets a table in columns, also with signs that take two, a pipe in a cell and a cell too many", () => {
+    expect(renderMarkdown("| Name | n |\n|:-:|--:|\n| 日本 | 5 |\n| a \\| b | 10 | more |\n| | 7 |\n", 80)).toEqual([
+      "  Name  │  n │", "  ──────┼────┼─────", "  日本  │  5 │", "  a | b │ 10 │ more", "        │  7 │", ""]);
+  });
+
+  it("writes one line for each cell when the window is too narrow, or when a screen reader reads it", () => {
+    const text = "| Day | What you did |\n|---|---|\n| Monday | Wrote the long letter to the office |\n| Tuesday | Nothing |";
+    const cells = ["Day: Monday", "What you did: Wrote the long letter to", "  the office", "", "Day: Tuesday", "What you did: Nothing"];
+    expect(renderMarkdown(text, 40)).toEqual(cells);
+    vi.stubEnv("SCREEN_READER", "1");
+    try { expect(renderMarkdown(text, 120).slice(0, 2)).toEqual(["Day: Monday", "What you did: Wrote the long letter to the office"]); } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("leaves a table of more than 200 rows as it came, and goes on behind it", () => {
+    expect(renderMarkdown(table(200), 80)).toHaveLength(202);
+    expect(renderMarkdown(table(200), 80)[0]).toBe("  Day     │ Hours");
+    expect(renderMarkdown(`${table(201)}\nDone **now**.`, 80)).toEqual([...table(201).split("\n"), "Done now."]);
+  });
+
+  it("always shows where a link goes, and never the signs that could draw on the terminal", () => {
+    expect(renderMarkdown("[https://bank.example](https://other.example/x) and ![a chart](chart.png) and [](https://a.example) and [https://a.example](https://a.example)", null))
+      .toEqual(["https://bank.example (https://other.example/x) and a chart (chart.png) and https://a.example and https://a.example"]);
+    expect(renderMarkdown("`[a](b)` [**x**](https://a.example/\u001b]8;;y)", null)).toEqual(["[a](b) x (https://a.example/\\u001b]8;;y)"]);
+    expect(renderMarkdown("| a |\n|---|\n| \u001b[2J |", 80)[2]).toBe("  \\u001b[2J");
+  });
+
+  it("gives code four colours and never another letter", () => {
+    const code = ["const a = \"it's\" + `x` + 'y'; // 12 \"no\"", "  * a remark of several lines", "def f(x): return 0x1F + 3.5e-2 # None", "SELECT name FROM t WHERE id = 7 -- all",
+      "let s: &'a str = \"open", "echo \"$HOME\" #x", "\\\"\\\"", "constant x1 = y2", "x".repeat(3000)];
+    chalk.level = 1;
+    for (const label of ["ts", "python title=\"a\"", "sql", "sh", "rust,ignore", "", "klingon"]) {
+      const shown = renderMarkdown([`\`\`\`${label}`, ...code, "```"].join("\n"), 80).slice(label === "" ? 0 : 1);
+      expect(shown.map(line => stripVTControlCharacters(line))).toEqual(code.map(line => `  ${line}`));
+    }
+    expect(colourCode("const a = \"b\" + 1; // c", "ts")).toBe(`${chalk.magenta("const")} a = ${chalk.green("\"b\"")} + ${chalk.yellow("1")}; ${chalk.gray("// c")}`);
+    expect(colourCode("select 1", "SQL")).toBe(`${chalk.magenta("select")} ${chalk.yellow("1")}`);
+    expect(colourCode("const constant", "js")).toBe(`${chalk.magenta("const")} constant`);
+  });
+});
+
 describe("chat display of a turn child's stderr", () => {
   it("renders the streamed reply as Markdown, in any chunking, and drops the child's setup lines", () => {
     const reply = "# Plan\n\n- first `item`\n1. step one\n\n```ts\nconst x = 1;\n```\nDone **now**.";
@@ -39,6 +84,29 @@ describe("chat display of a turn child's stderr", () => {
       expect(view.context()).toEqual({ promptTokens: 1200, windowTokens: 200000 });
       // Chat says the setup and confinement lines from its own readiness check; progress lines and the ending are not shown.
       expect(err()).toBe("");
+    }
+  });
+
+  const live = (reply: string, columns: number, size: number) => {
+    const { view, out } = display(columns), stream = `${HEADER}${reply}${END}`;
+    for (let at = 0; at < stream.length; at += size) view.child(stream.slice(at, at + size));
+    view.end();
+    expect(view.liveText()).toBe(reply);
+    return out();
+  };
+
+  it.each([
+    ["a table", "Hours:\n\n| Day | Hours |\n|:--|--:|\n| Monday | 8 |\n| Tuesday | 10 |\nThat is all.", 80],
+    ["a table in a narrow window", "| Day | What **you** did that day |\n|---|---|\n| Monday | Wrote the long letter to the tax office |\n| Tuesday | |", 40],
+    ["a table that never ends", "Look:\n| Day | Hours |\n| --- | --- |\n| Mon", 80],
+    ["lines that only look like a table", "| no table\n| at all\nWords.", 80],
+    ["links and bold words over several words", "See [the long page](https://example.org/a_(b) \"A title\") and **these three words**, or `one two`, 2 ** 3 and a [box] now.", 40],
+    ["code", "```ts\nconst x = 1; // one\n```", 80]
+  ])("shows %s live, in any chunking, as it shows it at once", (_what, reply, columns) => {
+    for (const colour of [0, 1] as const) {
+      chalk.level = colour;
+      const once = `${renderMarkdown(reply, columns).join("\n")}\n`;
+      for (const size of [1, 2, 3, 7, reply.length + 200]) expect(live(reply, columns, size)).toBe(once);
     }
   });
 

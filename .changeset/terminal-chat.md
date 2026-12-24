@@ -31,3 +31,5 @@ After a long answer the terminal gives a tone, and also when AMC asks something 
 `amc completion zsh` (or `bash`, `fish`, `powershell`) prints what the Tab key needs to complete the commands of AMC, and its help says where it goes. Three settings stay for the terminal: plain lines for a screen reader, no colours, and no menu.
 
 freeze-exception: SH-UI - `amc completion` Print the names of the commands for the Tab key of a shell, so that people find them; it reads and changes nothing.
+
+Tables in an answer stand in columns, or as one line for each cell in a narrow window. A link shows its address, and code has colours.
