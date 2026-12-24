@@ -43,7 +43,7 @@ const words = form => form?.kind === "import" ? { title: "Take them over", yes: 
   : { title: "Add this hook", yes: "Add it", here: ["Your hook is here.", "You trust it."] };
 export const look = ({ shown, form }) => html`${lede("Read it first.", "This is what AMC writes.", `${shown.why ? shown.why.replace(/\.?$/, ". ") : ""}${shown.sentence}`)}
   ${shown.warnings.length > 0 && html`<ul class="points">${shown.warnings.map(words => html`<li>${words}</li>`)}</ul>`}
-  <section><h2>The new files</h2><div class="k-files">${shown.writes.map(file => program({ ...file, bytes: new TextEncoder().encode(file.text).length }, true))}</div></section>
+  <section><h2>The new files</h2><div class="k-files">${shown.writes.map(file => program(file, true))}</div></section>
   ${shown.beside.length > 0 && html`<section><h2>These stand there already</h2><p class="soft">Your yes covers them too.</p><div class="k-files">${shown.beside.map(file => program(file, false))}</div></section>`}
   <section class="pane k-decide"><div><h2>${words(form).title}</h2><p>${shown.counts}</p></div><div class="actions">${btn(form?.kind === "import" ? "Choose again" : "Change it", { act: "n-back" })}${btn(words(form).yes, { act: "n-add", go: true })}</div></section>`;
 

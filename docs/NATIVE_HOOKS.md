@@ -44,6 +44,8 @@ The trust value binds the hooks.json digest to the digest of every regular file 
 - **New hook** makes one without a file by hand. See "Make a hook by a form".
 - **Trust it** accepts exactly the version on the page. **Stop trusting it** takes the acceptance back; while the file is there, AMC then refuses every action of an AI in this folder. Both ask for your password and leave a signed row, `HOOKS_DECIDED`, with the fingerprint and the file names.
 - **Try it** runs one accepted hook with a made-up action and shows its answer, its time and what it wrote to its error output. The program really runs, with your rights. The row `HOOK_TRIED` is written before it starts.
+- A hook that listens to a name that no tool of AMC has says so on its card, in `/hooks` and after a try, with AMC's own name where Claude Code's stands. It does not count as one that works.
+- A sign that nobody can see, or that turns the direction of a line, stands in a program as its number, such as `[U+202E]`. When the files change while the page is open, the page says so on top.
 - Hooks that your organisation requires stand below with a lock. The page also says when nothing runs because nobody trusted the folder, or because your organisation switched the hooks of folders off.
 
 **In the terminal chat.** `/hooks` says whether the hooks of the folder run, each hook as a sentence, and when a change counts. It decides nothing. **Read again** on the page reads the folder anew.

@@ -1,5 +1,6 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
+import { count } from "../connections/facts.js";
 import { btn, cmd } from "../look/kit.js";
 import { facts, lede, link } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
@@ -21,10 +22,11 @@ function card(hook, s, { locked = false } = {}) {
   return html`<li class="pane k-card" id="hook-${hook.id.replace(":", "-")}">
     <h3>${locked && ico("lock", 20)}<span>${hook.sentence}</span>${!locked && maySwitch(s) && !s.allOff
       && toggle("k-on-" + hook.id.replace(":", "-"), !hook.off, hook.off ? "Off" : "On", { val: hook.id, name: "Run " + hook.program })}</h3>
+    ${hook.misses && !tried && html`<p>${hook.misses.words}</p>`}
     ${hook.notes.length > 0 && facts(noteRows(hook.notes))}
     ${!locked && html`<div class="actions">${file && btn("Show the program", { act: "k-show", val: fileId(file.path) })}
       ${s.state === "works" && !hook.off && !s.readOnly && btn(s.trying === hook.id ? "It runs…" : "Try it", { act: "k-try", val: hook.id, off: !!s.trying })}</div>`}
-    <div role="status">${tried && html`<p class="k-tried">${triedWords(tried)}</p>${tried.messages && html`<pre class="k-out">${tried.messages}</pre>`}`}</div>
+    <div role="status">${tried && html`<p class="k-tried">${triedWords(tried, hook.misses)}</p>${tried.messages && html`<pre class="k-out">${tried.messages}</pre>`}`}</div>
     <div class="pro">${facts([["Listens to", hook.matcher], ["Runs", html`<code>${hook.command.join(" ")}</code>`], ["Has", hook.seconds + " seconds"], ["Number", hook.id]])}</div></li>`;
 }
 
@@ -33,7 +35,7 @@ const lines = text => text.replace(/\n$/, "").split("\n").map(line => html`<i>${
 export const program = (file, open) => html`<details class="k-file" id="${fileId(file.path)}"${open && html` open`}><summary>${ico("file")}
   <span><strong>${file.path}</strong>${file.bytes !== undefined && html`<small>${file.bytes} bytes</small>`}</span>${ico("down", 20)}</summary>
   ${file.text === null ? html`<p>AMC cannot show this file. Look at it yourself before you decide.</p>`
-    : html`<pre tabindex="0" aria-label="${file.path}"><code>${lines(file.text)}</code></pre>`}</details>`;
+    : html`${file.hidden > 0 && html`<p>${count(file.hidden, "sign")} in this file cannot be seen. AMC shows ${file.hidden === 1 ? "it" : "them"} here as numbers, such as [U+202E].</p>`}<pre tabindex="0" aria-label="${file.path}"><code>${lines(file.text)}</code></pre>`}</details>`;
 
 const mark = { "+": "k-new", "-": "k-old" };
 /** A line that is new or gone says so with its sign too, not by its colour alone. */
@@ -51,14 +53,14 @@ function decision(s) {
   if (toRead(s.state)) return html`<section class="pane k-decide"><div><h2>Trust exactly this version</h2>
     <p>A hook runs with your rights, outside the fence. A change to any of these files needs a new look.</p></div>${btn("Trust it", { act: "k-trust", go: true })}</section>`;
   if (!s.trustedBefore) return "";
-  return html`<section class="pane k-decide"><div><h2>${s.state === "gone" ? "The file does not come back?" : "You trust this version"}</h2>
+  return html`<section class="pane k-decide"><div><h2>${s.state === "gone" ? "The file does not come back?" : maySwitch(s) ? "You trust this version" : "You trusted these hooks before"}</h2>
     <p>${s.state === "gone" ? "Stop trusting it, and your AIs can work in this folder again without hooks." : "A change to any of these files needs a new look."}</p></div>
     ${btn("Stop trusting it", { act: "k-untrust", go: s.state === "gone" })}</section>`;
 }
 
 const mayAdd = s => !s.readOnly && ["none", "works", "off"].includes(s.state);
 function first() {
-  return html`<section class="pro"><h2>By hand</h2><p class="soft">This one asks your own program before an AI writes a file. Put it into .amc/hooks.json, and the program into .amc/hooks/guard.js.</p>
+  return html`<section class="pro"><h2>By hand</h2><p class="soft">This one asks your own program before an AI writes or changes a file. Put it into .amc/hooks.json, and the program into .amc/hooks/guard.js.</p>
     <pre class="k-out"><code>${EXAMPLE}</code></pre><div class="actions">${btn("Copy it", { act: "amc-copy", val: EXAMPLE })}</div>
     <p class="soft">The program reads the action as JSON. When it ends with code 2, AMC refuses the action and shows the first line of its error output.</p></section>`;
 }

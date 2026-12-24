@@ -6,6 +6,7 @@ import { readContainedOrNull } from "../utils/containedFs.js";
 import { readHooks } from "./hookDesk.js";
 import { lineScript, lookForHooks, type TakenHook } from "./hookImport.js";
 import { refuse, refuseHookDecisions, type HookStep } from "./hookSteps.js";
+import { toShow, type Shown } from "./hookTexts.js";
 import { hookSentence } from "./hookWords.js";
 import { keepImport, newHookRefusal, planHookFiles, type HookWrites } from "./hookWrite.js";
 import { hookArgvRefusal, outsideHookWorkspace, resolveHookProgram } from "./nativeCommandHookArgv.js";
@@ -91,9 +92,9 @@ export interface NewHook {
   /** What a ready hook is for, as it will stand beside it. */
   readonly why: string | null;
   /** Exactly what AMC writes: the scripts, and the hooks file. */
-  readonly writes: HookWrites["writes"];
+  readonly writes: readonly Shown<HookWrites["writes"][number] & { readonly bytes: number }>[];
   /** Files that stand beside them already. The trust covers them too. */
-  readonly beside: HookWrites["beside"];
+  readonly beside: readonly Shown<HookWrites["beside"][number]>[];
   readonly warnings: readonly string[];
   /** When it counts, and what happens to the chats that are open. */
   readonly counts: string;
@@ -153,7 +154,7 @@ export function planNewHook(workspace: string, form: HookForm): { readonly shown
   if (before !== null) throw refuse("HOOKS_NOT_NOW", before);
   const { files, sentence, why, warnings, atOnce, row, after } = form.kind === "import" ? planImport(root, form.ids) : planOwn(root, form), { writes, beside, mark, allOff, run } = files;
   return {
-    shown: { sentence, why, writes, beside, mark, warnings: [...warnings, ...(allOff ? ["All hooks are off for now, so this one runs when you switch them on again."] : [])],
+    shown: { sentence, why, writes: writes.map(one => toShow({ ...one, bytes: Buffer.byteLength(one.text) })), beside: beside.map(toShow), mark, warnings: [...warnings, ...(allOff ? ["All hooks are off for now, so this one runs when you switch them on again."] : [])],
       counts: atOnce ? HOOKS_COUNT : state === "works" && writes.length > 1 ? NEW_HOOK_STOPS : NEW_HOOK_WAITS },
     step: read => {
       if (read !== mark) throw refuse("HOOKS_CHANGED", "Something changed since you looked. Look at it again.");

@@ -5,15 +5,17 @@ import { flag, full, integer, list, object, only, protectedEndpoints, stringList
 const orNull = (description: string) => ({ type: ["string", "null"], description });
 const version = { ...text, pattern: "^[a-f0-9]{64}$", description: "The fingerprint of the version that the person read, with all its files." };
 const password = { ...text, format: "password", minLength: 1, maxLength: 1_024, description: "The owner's own password, checked again. It is never written down." };
+const hidden = { ...integer, description: "How many signs that nobody can see stand in the text as their numbers, such as `[U+202E]`." };
 const card = full({
-  id: { ...text, description: "The event and its number there, such as `PreToolUse:1`." }, sentence: { ...text, description: "When it runs, which program, and whether it may refuse." }, mayRefuse: flag, off: { ...flag, description: "Somebody switched it off." }, program: text,
+  id: { ...text, description: "The event and its number there, such as `PreToolUse:1`." }, sentence: { ...text, description: "When it runs, which program, and whether it may refuse." }, mayRefuse: flag,
+  misses: { ...full({ all: { ...flag, description: "No tool here can have any of its names, so it never runs." }, words: text }), nullable: true, description: "Names it listens to that no tool of AMC has. Null when all of them fit." }, off: { ...flag, description: "Somebody switched it off." }, program: text,
   file: orNull("Its file in the folder. Null for a program that stands somewhere else."), command: stringList, matcher: { ...text, description: "The tools it listens to, as written in the file." }, seconds: integer,
   notes: list(full({ name: text, text }))
 });
 const hooks = full({
   state: { ...text, enum: ["none", "works", "off", "folder-not-trusted", "turned-off", "waiting", "changed", "invalid", "gone"] }, why: { ...text, description: "What this state means, and what a person can do." },
   path: text, mark: orNull("The fingerprint of exactly this version. Null when there is nothing that can be trusted."), trustedBefore: { ...flag, description: "Somebody trusted hooks of this folder on this computer." },
-  hooks: list(card), allOff: { ...flag, description: "One word at the top of the file switches all of them off." }, files: list(full({ path: text, sha256: text, bytes: integer, text: orNull("Null when AMC does not show it.") })),
+  hooks: list(card), allOff: { ...flag, description: "One word at the top of the file switches all of them off." }, files: list(full({ path: text, sha256: text, bytes: integer, text: orNull("Null when AMC does not show it."), hidden })),
   changed: { ...full({ kept: { ...flag, description: "AMC kept the texts of last time." }, files: list(full({ path: text, diff: orNull("The lines that are different. Null when AMC cannot tell.") })) }), nullable: true },
   organisation: { ...full({ label: text, why: text, works: flag, hooks: list(card) }), nullable: true },
   counts: { ...text, description: "When a change of them counts." }
@@ -30,7 +32,7 @@ const form = { oneOf: [
     runs: { oneOf: [only({ by: { ...text, enum: ["program"] }, path: { ...text, description: "The whole path of a program outside the folder." } }),
       only({ by: { ...text, enum: ["script"] }, language: { ...text, enum: ["sh", "node", "python3"] }, text })] } })
 ] };
-const newHook = full({ sentence: text, why: orNull("What a ready hook is for."), writes: list(full({ path: text, text })), beside: list(full({ path: text, text: orNull("Null when AMC does not show it.") })), warnings: stringList,
+const newHook = full({ sentence: text, why: orNull("What a ready hook is for."), writes: list(full({ path: text, text, bytes: integer, hidden })), beside: list(full({ path: text, text: orNull("Null when AMC does not show it."), hidden })), warnings: stringList,
   counts: { ...text, description: "When it counts, and what happens to the chats that are open." }, mark: { ...text, description: "The fingerprint of the version that comes out, with every file." } });
 const found = full({ id: text, program: { ...text, enum: ["Claude Code", "Codex"] }, place: text, event: text, tools: text, line: orNull("Null when AMC does not show it because of a key."), verdict: { ...text, enum: ["fits", "changed", "no"] },
   notes: { ...stringList, description: "What is different in AMC, or why it does not fit." }, ready: { ...flag, description: "The ready hook for changed files may do the same." } });

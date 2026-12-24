@@ -4,8 +4,8 @@ import { admitFolderContent } from "../security/workspaceTrust.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { unifiedDiff } from "../tools/builtin/lineDiff.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
-import { hookSentence, programOf } from "./hookWords.js";
-import { readHookTexts, type HookText } from "./hookTexts.js";
+import { hookMisses, hookSentence, programOf, type HookMisses } from "./hookWords.js";
+import { readHookTexts, toShow, visible, type HookText, type Shown } from "./hookTexts.js";
 import { organisationHookSetup } from "./managedRequiredHooks.js";
 import { hooksTrustedBefore, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOKS_REL, type NativeCommandHookHandler, type NativeCommandHookLoad, type ParsedHooks } from "./nativeCommandHookConfig.js";
 import { HOOKS_COUNT } from "./whenItCounts.js";
@@ -28,6 +28,8 @@ export interface HookCard {
   readonly id: string;
   readonly sentence: string;
   readonly mayRefuse: boolean;
+  /** The names it listens to that no tool here has. */
+  readonly misses: HookMisses | null;
   readonly off: boolean;
   readonly program: string;
   /** Its file in the folder, or null for a program that stands somewhere else. */
@@ -55,7 +57,7 @@ export interface HooksList {
   readonly hooks: readonly HookCard[];
   /** All of them are off by one word at the top of the file, whatever stands at each. */
   readonly allOff: boolean;
-  readonly files: readonly HookText[];
+  readonly files: readonly Shown<HookText>[];
   readonly changed: HookChanges | null;
   readonly organisation: OrganisationCards | null;
   /** When a change of them counts. */
@@ -75,7 +77,7 @@ const WHY: Readonly<Record<Exclude<HooksState, "invalid">, string>> = {
 };
 
 const hookCard = (handler: NativeCommandHookHandler, off = false): HookCard => {
-  return { id: `${handler.event}:${handler.index}`, sentence: hookSentence(handler), off, mayRefuse: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
+  return { id: `${handler.event}:${handler.index}`, sentence: hookSentence(handler), misses: hookMisses(handler), off, mayRefuse: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
     program: programOf(handler), file: handler.argv[1] ?? null, command: handler.argv.map(cleanLabel), matcher: handler.matcher === "" ? "*" : handler.matcher, seconds: handler.timeoutMs / 1000,
     notes: Object.entries(handler.controlNote ?? {}).flatMap(([name, text]) => text === undefined ? [] : [{ name, text: cleanLabel(text) }]) };
 };
@@ -110,7 +112,7 @@ function changesOf(files: readonly HookText[], before: NonNullable<ReturnType<ty
     const was = texts.get(path), one = files.find(file => file.path === path), is = one === undefined ? "" : one.text;
     // A file that is new has no text from before, and one whose text AMC did not keep has none either: only the first is a difference.
     if (is === null || (was === undefined && before.had.has(path))) return { path, diff: null };
-    return { path, diff: unifiedDiff(path, was ?? "", is).text };
+    return { path, diff: unifiedDiff(path, visible(was ?? "").text, visible(is).text).text };
   }) };
 }
 
@@ -119,7 +121,7 @@ export function readHooks(workspace: string): HooksList {
   const parsed = load.status === "trusted" || load.status === "untrusted" ? load : load.status === "absent" ? load.paused ?? null : null;
   const files = parsed === null ? [] : readHookTexts(workspace, [{ rel: NATIVE_COMMAND_HOOKS_REL, sha256: parsed.sha256 }, ...parsed.references]);
   if (files === null) throw new StepRefusal(409, "HOOKS_CHANGED", "The file changed. Look at it again.");
-  return { state, path: load.path, mark: parsed?.mark ?? null, trustedBefore: before !== null, hooks: parsed === null ? [] : cardsOf(parsed), allOff: parsed?.allOff === true, files,
+  return { state, path: load.path, mark: parsed?.mark ?? null, trustedBefore: before !== null, hooks: parsed === null ? [] : cardsOf(parsed), allOff: parsed?.allOff === true, files: files.map(toShow),
     why: state === "invalid" ? `AMC cannot use the file, so it refuses every action of an AI in this folder. The mistake: ${load.status === "invalid" ? cleanLabel(load.reason) : ""}` : WHY[state],
     changed: state === "changed" && before !== null ? changesOf(files, before) : null, organisation: organisationCards(), counts: HOOKS_COUNT };
 }

@@ -10,6 +10,13 @@ const ask = (api, trust) => api.show(confirmHooks(trust), { label: "Confirm your
 /** A hook may take 60 seconds, so this waits longer than the other reads. */
 const tryOne = (api, body) => apiNativeRequest("/api/v1/hooks/try", { body, method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, signal: AbortSignal.timeout(90000) });
 
+/** Another version than the one on the screen: the person has to know that before saying yes to it. */
+const redraw = (api, data, more = {}) => {
+  const other = !!data.mark && data.mark !== api.state.mark;
+  api.draw({ ...data, tried: {}, ...more, ...(other && { result: "The files changed since you looked. Read them again." }) });
+  if (other) scrollTo(0, 0);
+};
+
 export const hookActs = {
   "k-show": id => {
     const file = document.getElementById(id);
@@ -25,21 +32,24 @@ export const hookActs = {
     api.show(confirmSwitch(hook, off), { label: "Confirm your decision", look: "ask" });
   },
   ...writes({
-    "k-again": async (_, b, api) => api.draw({ ...await get("hooks"), tried: {}, result: "This is how it is now." }),
+    "k-try": async (id, _, api) => {
+      const { mark } = api.state;
+      api.draw({ trying: id });
+      try {
+        const tried = await tryOne(api, { hook: id, mark });
+        api.draw({ trying: "", ...(api.state.mark === mark && { tried: { ...api.state.tried, [id]: tried } }) });
+      } catch (error) { api.draw({ trying: "" }); throw error; }
+      if (document.activeElement === document.body) document.querySelector(`#hook-${CSS.escape(id.replace(":", "-"))} [data-act=k-try]`)?.focus();
+    }
+  }, "trying"),
+  ...writes({
+    "k-again": async (_, b, api) => redraw(api, await get("hooks"), { result: "This is how it is now." }),
     "k-switched": async (id, form, api) => {
       const password = takePassword(form), off = api.state.switching;
       if (!password) return;
       const list = await change(api, "hooks/switch", { ...(id ? { hook: id } : {}), off, mark: api.state.mark, password });
       api.shut();
       api.draw({ ...list, tried: {}, result: `Switched ${off ? "off" : "on"}. ${list.counts}` });
-    },
-    "k-try": async (id, _, api) => {
-      api.draw({ trying: id });
-      try {
-        const tried = await tryOne(api, { hook: id, mark: api.state.mark });
-        api.draw({ trying: "", tried: { ...api.state.tried, [id]: tried } });
-      } catch (error) { api.draw({ trying: "" }); throw error; }
-      document.querySelector(`#hook-${CSS.escape(id.replace(":", "-"))} [data-act=k-try]`)?.focus();
     },
     "k-confirm": async (decision, form, api) => {
       const password = takePassword(form);
@@ -57,7 +67,7 @@ export function watch(main, api) {
   return onReturn(api, async (_, safe) => {
     try {
       const data = await get("hooks");
-      if (safe()) api.draw({ ...data, tried: {} });
+      if (safe()) redraw(api, data);
     } catch (error) { if (safe()) api.toast(problem(error), { stay: true }); }
   }, ["HOOKS_CHANGED"]);
 }
