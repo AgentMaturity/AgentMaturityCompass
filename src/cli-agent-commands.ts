@@ -442,7 +442,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         io.error("This preset needs its reviewed native tool selection and matching signed policy. Review the current grants in A4.");
         io.fail(); return;
       }
-      const continuity = resolveContinuityRun(io, opts, { workspace: process.cwd(), agentId, wantsDelegation, toolMode });
+      const continuity = resolveContinuityRun(io, opts, { workspace: process.cwd(), agentId, wantsDelegation, toolMode, namedByPreset: preset?.toolNames !== undefined || preset?.toolMode === "code", checks: validation?.checks });
       if (continuity === null) return;
       opts = { ...opts, session: continuity.session };
       const skillUse = admitLoadedSkill(process.cwd(), opts.session, skillTurn); if (skillUse !== undefined) { io.error(chalk.red(skillUse)); io.fail(); return; } // HP-29 M1
@@ -540,7 +540,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(continuity.planMode ? { planMode: true } : {}),
           ...(approvalMode === undefined ? {} : { approvalMode }),
           ...(preset?.toolNames ? { toolNames: preset.toolNames, expectedToolsDigest: preset.toolsDigest! }
-            : trust.toolsDigest === null ? {} : { expectedToolsDigest: trust.toolsDigest }),
+            : continuity.onlyTools ? { toolNames: continuity.onlyTools.names, expectedToolsDigest: trust.toolsDigest ?? continuity.onlyTools.digest } : trust.toolsDigest === null ? {} : { expectedToolsDigest: trust.toolsDigest }),
           ...breadth.toolset,
           ...shellOptIn
         });

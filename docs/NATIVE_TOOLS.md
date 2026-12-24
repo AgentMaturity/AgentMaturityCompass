@@ -92,6 +92,15 @@ those guards only if its bare host is listed too. For `web_search`, both guards
 check the provider's declared `origin`, never a URL the model passes; without a
 provider the call names no destination and is denied.
 
+## Fewer tools for one chat
+
+A chat has the tools of the signed list. For one chat a person can take some away, and never add one.
+
+- Console, with **Pro**: **What may it use in this chat?**, **A folder**, **Choose the tools**. All ticks are on. The ticked tools go out with the first message as `toolNames`, with the digest of the list, and stay fixed for the chat. `scope.chatTools` in `GET /api/v1/native-tasks/options` names every tool that a new chat has. Background work takes no choice, and neither does an agent whose exact tools somebody approved.
+- Terminal: `amc chat --only-tools fs.read,ls,glob` and `amc agent-loop run --tools workspace --only-tools fs.read,ls,glob "…"`. A name that the folder does not offer is refused, and AMC prints the names that it offers. The option is also refused beside a preset with its own signed choice, `--delegate`, MCP tools and `--tool-mode code`, and when a chosen check needs a tool that is missing. `amc chat --continue` takes the choice along.
+
+`todo`, `plan`, `plan_exit` and `ask_user` stay when the folder offers them: they only write into the record of the chat. Starting a job needs commands, so the job tools go with `bash`. A command can read and change files too, so taking away **Write files** alone does not stop a command from writing.
+
 ## Egress
 
 Every outbound request of both web tools goes through one governed GET

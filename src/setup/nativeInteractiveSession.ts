@@ -48,6 +48,7 @@ import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
+import { onlyTools } from "../cli/onlyTools.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 
@@ -69,6 +70,7 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   /** SH-SANDBOX-04: forwarded verbatim to every turn's child run, which validates and composes it. */
   readonly approvalMode?: string;
   readonly tools?: string;
+  readonly onlyTools?: string;
   readonly unsafeUnconfinedShell?: boolean;
   readonly trustWorkspace?: boolean;
   readonly webSearchSearxng?: string;
@@ -371,6 +373,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.mcpConfigSha256 !== undefined && options.mcpConfig === undefined) {
       io.error("--mcp-config-sha256 requires --mcp-config."); io.fail(); return;
     }
+    const picked = onlyTools(cwd, options.onlyTools, { toolMode: tools, preset: profile.presetSnapshot?.toolNames !== undefined, delegate: options.delegate === true,
+      mcp: options.mcpConfig !== undefined, code: false, checks: validation?.checks });
+    if (typeof picked === "string") { io.error(picked); io.fail(); return; }
     let mcpArgs: string[] = [];
     if (options.mcpConfig !== undefined) {
       if (options.tools !== "workspace" || approvalClass === undefined || !isActionClass(approvalClass)) {
@@ -400,7 +405,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const routeBaseArgs = () => ["--agent", guide.agentId, "--provider", provider!, ...(guide.baseUrl === null ? [] : ["--base-url", guide.baseUrl]), "--model", model,
       ...(options.credentialsHome === undefined ? [] : ["--credentials-home", options.credentialsHome]), "--credentials-file", credentialFile,
       ...(guide.credential === null ? [] : ["--credential", guide.credential.ref]),
-      "--tools", tools, "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
+      "--tools", tools, ...(options.onlyTools === undefined ? [] : ["--only-tools", options.onlyTools]), "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
       ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]),
       ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
         ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
@@ -416,7 +421,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const chatProfileArgs = [...(options.trustWorkspace === true ? ["--trust-workspace"] : []), ...nativeChatProfileArgv(profile, "chat")];
     // What `--session`/`--continue` restores from the saved settings (nativeChatInput.ts); the rest stays on the resume line.
     // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
-    const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
+    const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, onlyTools: options.onlyTools, maxSteps, maxTokens,
       effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
       maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
       contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
@@ -440,6 +445,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
         : tools === "echo" ? "The agent can repeat text. It cannot edit files here."
           : "No tools. The AI cannot edit files through this chat.");
+      if (picked !== undefined) say(`This chat only has: ${picked.names.join(", ")}.`);
       const asks = "When a rule asks first, read the request here. If you can decide alone, type y or n and press Enter. Otherwise a signed-in reviewer decides.";
       if (approvalMode !== undefined && approvalMode.ok) say(`Approval mode: ${approvalMode.mode}${modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
       if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
