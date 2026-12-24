@@ -348,7 +348,7 @@ export function placesNote({ places, names }: ClosedPlaces, workspace: string, f
     if (names.length > 0 && hidesName(names, stderr)) notes.push("files with this name are closed for commands here.");
   }
   if (failed && /(Author|Committer) identity unknown|Please tell me who you are/i.test(stderr)) {
-    notes.push('Git does not know your name in this folder. Type in your own terminal: git config user.name "Your name" and git config user.email "you@example.org". Then commits work here.');
+    notes.push('Git does not know your name in this folder. Type in your own terminal: git config user.name "Your name" and git config user.email "you@example.org". Then commits work here. Or write your name once for all your chats: amc settings set code.chat-name "Your name <you@example.org>"');
   }
   return notes.length === 0 ? stderr : `${stderr}${stderr === "" || stderr.endsWith("\n") ? "" : "\n"}${notes.map(note => `amc: ${note}\n`).join("")}`;
 }

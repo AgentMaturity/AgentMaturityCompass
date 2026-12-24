@@ -12,6 +12,8 @@ The same page now has switches for what stood only in the file before: whether c
 
 When a chat read something from the web or from another program, commands that run without a question ask again in it, and the question says why. An owner can switch that off, or also close the web sites for commands then. A question about one of your own checks now shows its command on the page **Approvals**, so you can say yes to it there.
 
+Commits that an AI makes in your chats can carry your name. Write it into the setting **Your name in commits of an AI**, or let AMC take it from your own Git settings. It is empty at first.
+
 freeze-exception: SH-UI - `amc sandbox servers` Show whether commands may start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers on` Let commands start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers off` Let commands start no servers.

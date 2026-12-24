@@ -7,6 +7,8 @@ import { z } from "zod";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
 import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
+import { directChatPerson } from "../studio/chatDraft.js";
+import { nameFromGit } from "../toolhub/personCommit.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
 import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
@@ -19,7 +21,7 @@ const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 40
 
 export async function handleSettingsRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
+  context: { readonly workspace: string; readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
 ): Promise<boolean> {
   if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return false;
   res.setHeader("cache-control", "no-store");
@@ -47,6 +49,18 @@ export async function handleSettingsRoute(
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
       apiSuccess(res, chatView(person, { ...ai.data, model: ai.data.model ?? null }));
+    }
+    else if (pathname === `${PREFIX}/commit-name` && method === "POST") {
+      nothingAsked();
+      if (person === null) throw new SettingsError("NO_PERSON", 403, NOBODY);
+      // Git's settings belong to whoever runs this computer, so nobody from another one gets them.
+      if (!directChatPerson(req, context.nativeTasks)) throw new SettingsError("NOT_HERE", 403, "AMC reads your Git settings only for a person at the computer where it runs. Write your name into the field instead.");
+      await bodyJsonSchema(req, z.strictObject({}));
+      const found = await nameFromGit(context.workspace);
+      if (found === null) throw new SettingsError("NO_NAME", 409, "Git has no name and address of yours on this computer. Write them into the field instead.");
+      if (context.revalidateAuthority?.() === false) return true;
+      changeSettings(person, { "code.chat-name": `${found.name} <${found.address}>` });
+      apiSuccess(res, settingsView(person));
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));

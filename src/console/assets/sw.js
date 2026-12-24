@@ -481,6 +481,7 @@ function staticAssets() {
     assetPath("assets/preferences/never.js"),
     assetPath("assets/preferences/parts.js"),
     assetPath("assets/preferences/parts/code.js"),
+    assetPath("assets/preferences/parts/commitName.js"),
     assetPath("assets/preferences/parts/copies.js"),
     assetPath("assets/preferences/parts/fence.js"),
     assetPath("assets/preferences/parts/stranger.js"),

@@ -339,6 +339,12 @@ it, and Git lists its files as not permitted.
 **Your name in a commit.** Git does not see your own settings inside the fence. When this
 folder holds no name, a commit stops, and AMC says what to type in your own terminal:
 `git config user.name "Your name"` and `git config user.email "you@example.org"`.
+Or give the commands of all your chats your name: **Settings**, **Tools and connections**,
+**Your name in commits of an AI**, or `amc settings set code.chat-name "Sam Fox <sam@example.org>"`.
+**Use my name from Git** fills it in. It is your own setting, off at first. The commands get
+it as `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` and the two for the committer, so they can read
+it. The signed row of a command says that these names were there and not what they hold. A
+name in the settings of the folder wins, and a command in a container gets none.
 
 **An unfinished rebase** can hold lines that start a program, and Git runs them when you
 go on with it. AMC names a rebase that a command left behind or changed. Read it with

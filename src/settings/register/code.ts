@@ -14,6 +14,13 @@ export const CODE_SETTINGS = {
     find: "git commit message session record trailer", pro: true, takesEffect: "now",
     control: { kind: "switch", default: false }
   },
+  "code.chat-name": {
+    group: "tools", title: "Your name in commits of an AI",
+    help: "The commands of an AI in your chats do not know your name, so Git refuses their commits. Write Sam Fox <sam@example.org>, and they carry your name. Empty means no name. A folder that has a name of its own keeps that one.",
+    careful: "The commands of your chats can read this name and this address.",
+    find: "git commit author email user.name user.email identity unknown tell me who you are", takesEffect: "now",
+    control: { kind: "text", longest: 300, like: "^(?:[^<>]+<[^<>\\s]+@[^<>\\s]+>)?$", example: "Sam Fox <sam@example.org>", default: "" }
+  },
   "code.editor": {
     group: "computer", title: "Files open in",
     help: "The page with the changes of a chat has a button for each file. Choose what it does. With more than one JetBrains program, AMC opens the first one that it finds.",
