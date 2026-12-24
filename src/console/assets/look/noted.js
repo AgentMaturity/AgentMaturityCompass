@@ -1,6 +1,6 @@
 // The chats of this browser in which an AI still answers, so that every page of AMC can say when one is ready. The chat page
-// notes a chat when it begins to follow it (chat/flow.js) and takes it out at the end or after Stop. notices.js asks for the
-// ones that ended meanwhile. The note holds the agent and the number of the chat, and no words.
+// notes a chat when it begins to follow it (chat/flow.js) and takes it out at the end or after Stop. notices.js asks how they
+// go on. The note holds the agent, the number of the chat and the time, and no words.
 import { apiNativeRequest, getCurrentUser, withBase } from "../api.js";
 import { store } from "../shell.js";
 import { macApp } from "./parts/account.js";
@@ -19,7 +19,9 @@ const keep = (all) => store(key(), all.length > 0 ? JSON.stringify(all.slice(-MO
 /** The example has made-up answers, and the Mac app has notices of its own. */
 export function note(agent, id) {
   const me = getCurrentUser();
-  if (me && me.userId !== "local-demo" && !macApp()) keep([...noted().filter((one) => one.id !== id), { agent, id }]);
+  if (!me || me.userId === "local-demo" || macApp()) return;
+  const all = noted(), at = all.find((one) => one.id === id)?.at ?? Date.now(); // a page that was loaded again goes on with the old time
+  keep([...all.filter((one) => one.id !== id), { agent, id, at }]);
 }
 export function unnote(id) {
   const all = noted(), others = all.filter((one) => one.id !== id);
@@ -44,8 +46,9 @@ async function tasksOf(agent, ids) {
 
 const pathOf = (agent, id) => `./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat: id.replace(HELPER, "") })}`;
 
-/** The noted chats that nobody writes in any more, as chat/flow.js tells them. They are not noted after that. */
-export async function endedChats() {
+/** The noted chats. `busy`: an AI still answers there, since `at`. The others ended, as chat/flow.js tells them, and are not
+ *  noted after that. */
+export async function readNoted() {
   const all = noted();
   if (all.length === 0) return [];
   const [{ writing }, { endedBadly }] = await Promise.all([import("../chat/live.js"), import("../chat/fails.js")]);
@@ -55,11 +58,22 @@ export async function endedChats() {
     if (!tasks) return []; // AMC does not answer now
     return ids.flatMap((id) => {
       const task = tasks.find(({ taskId }) => taskId === id);
-      if (task && writing(task)) return [];
+      const known = task && { id, revision: task.revision, path: pathOf(agent, id), name: task.named === true ? task.title : "" };
+      if (known && writing(task)) return [{ ...known, busy: true, agent, at: all.find((one) => one.id === id).at, asks: task.approvals?.length > 0 }];
       unnote(id);
-      return task ? [{ id, revision: task.revision, ok: !endedBadly(task) && !["stopped", "failed"].includes(task.state) && task.turnEndReason !== "cancelled",
-        needs: Boolean(task.handed), path: pathOf(agent, id), name: task.named === true ? task.title : "" }] : [];
+      return known ? [{ ...known, ok: !endedBadly(task) && !["stopped", "failed"].includes(task.state) && task.turnEndReason !== "cancelled",
+        needs: Boolean(task.handed) }] : [];
     });
   }));
   return found.flat();
+}
+
+/** What a long answer did so far, as "14 steps: 5 reads, 3 changes", or "". Counts only: a step can name files and commands.
+ *  A chat of a helper program tells no steps. */
+export async function stepsSoFar({ agent, id }) {
+  if (id.startsWith(HELPER)) return "";
+  const [{ events, task }, { turnsOf }, { summary }] = await Promise.all([
+    apiNativeRequest(`/api/v1/native-tasks/${encodeURIComponent(id)}?agentId=${encodeURIComponent(agent)}`), import("../chat/turns.js"), import("../chat/workFacts.js")]);
+  const steps = turnsOf(events, task).at(-1)?.steps ?? [];
+  return steps.length > 0 ? `${task.droppedEvents > 0 ? "at least " : ""}${summary(steps).replace(" · ", ": ")}` : "";
 }

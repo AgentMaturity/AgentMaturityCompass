@@ -20,6 +20,12 @@ export const MESSAGE_SETTINGS = {
     find: "notification notice title private hide", page: true, takesEffect: "now",
     control: { kind: "switch", default: false }
   },
+  "messages.progress": {
+    group: "messages", title: "News during long work",
+    help: "While an answer takes long and you are away, a notice says how long the AI works and how many steps it took. It names no file and no command, and no AI is asked for it. In quiet hours it does not come.",
+    find: "progress status update long running task notification report steps", page: true, takesEffect: "now", pro: true,
+    control: { kind: "choice", values: { never: "Never", "10m": "Every 10 minutes", "30m": "Every 30 minutes", "60m": "Every hour" }, default: "never" }
+  },
   "messages.sound": {
     group: "messages", title: "A sound with each notice",
     help: "Your computer makes the sound. So its volume counts, and its silent mode.",

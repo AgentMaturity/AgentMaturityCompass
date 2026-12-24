@@ -8,7 +8,7 @@ You can give each action other keys, or none, under **Settings**, **Keyboard**, 
 
 AMC can tell you when an answer is ready and when an agent needs you. The title of the tab says it always. Your browser shows a notice after you allow it under **Settings**, **Sounds and messages**. The settings are `messages.answer-ready`, `messages.needs-me` and `messages.show-names`. A notice never holds words of a chat, and it cannot say yes.
 
-You can leave the chat while the AI answers and still hear that the answer is ready, on every page of AMC. `messages.sound` gives each notice the sound of your computer. `messages.quiet` holds notices back in quiet hours, for example `22:00-07:00`, and one notice afterwards says how many there were. A stop of every agent still comes through.
+You can leave the chat while the AI answers and still hear that the answer is ready, on every page of AMC. `messages.sound` gives each notice the sound of your computer. `messages.quiet` holds notices back in quiet hours, for example `22:00-07:00`, and one notice afterwards says how many there were. A stop of every agent still comes through. During long work `messages.progress` can tell you every 10, 30 or 60 minutes how many steps the AI took.
 
 You choose the page AMC opens with (`start.page`): Home, the last chat, a new chat, Approvals or the page you left. A press on Home is still Home.
 

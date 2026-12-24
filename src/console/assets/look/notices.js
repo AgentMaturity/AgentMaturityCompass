@@ -9,7 +9,7 @@ import { apiGet, installConsoleWorker, itemsForMe, withBase } from "../api.js";
 import { chosen } from "../choices.js";
 import { store } from "../shell.js";
 import { say, toast } from "./boxes.js";
-import { endedChats } from "./noted.js";
+import { readNoted, stepsSoFar } from "./noted.js";
 import { macApp } from "./parts/account.js";
 import { quietNow, quietWords } from "./quiet.js";
 
@@ -55,6 +55,9 @@ export function answerWords({ ok, needs, name }, withName) {
   const words = needs ? "An AI asks you something" : ok ? "Your answer is ready" : "An answer ended without a result";
   return withName ? `${words}: ${name?.replace(/\s+/g, " ").trim().slice(0, 60) || "A chat"}.` : `${words}.`;
 }
+
+export const workWords = (minutes, steps, name) =>
+  `${name ? `${name.replace(/\s+/g, " ").trim().slice(0, 60)}: still` : "Still"} working after ${minutes} minutes${steps ? `, ${steps}` : ""}.`;
 
 /* ---- telling it once ---- */
 
@@ -112,6 +115,16 @@ async function answerReady({ id, revision, path, ...how }, others) {
   await tell({ text, tag: id, path, always: wish === "always" });
 }
 
+/** During long work, when the person wants that and no page of AMC is in front. The next one takes the place of the last. In
+ *  quiet hours it is left out: afterwards it would be old. A chat that waits for a yes does not work, and its request was told. */
+async function stillWorking(chat) {
+  const every = parseInt(chosen("messages.progress"), 10), minutes = Math.floor((Date.now() - chat.at) / 60_000);
+  if (!(every > 0) || !(minutes >= every) || chat.asks || inFront() || permission() !== "granted" || quietNow(chosen("messages.quiet"))) return;
+  if ((await claim([`${chat.id}:${chat.revision}:${Math.floor(minutes / every)}`])).length === 0) return;
+  const steps = await stepsSoFar(chat).catch(() => "");
+  await send({ text: workWords(minutes, steps, chosen("messages.show-names") === true && chat.name), tag: chat.id, path: chat.path });
+}
+
 /* ---- requests of agents, a stop, and answers that no page follows ---- */
 
 /** When a person stopped every agent, or 0. A record without a signature does not count (stops.js says so on the page). */
@@ -153,7 +166,7 @@ function watchNews(name, account) {
     if (items.length > 0) await tell({ text: requestWords(items), tag: "amc-requests", path: "./approvals" }, items.length);
   };
   const lookAtChats = async () => {
-    for (const chat of await endedChats()) if (!signal.aborted) await answerReady(chat, channel);
+    for (const chat of await readNoted()) if (!signal.aborted) await (chat.busy ? stillWorking(chat) : answerReady(chat, channel));
   };
   const run = () => {
     if (!inFront()) void look(true);
