@@ -222,6 +222,7 @@
       "help",
       "init",
       "instructions",
+      "instructions add",
       "keys",
       "keys export-public",
       "keys list",
