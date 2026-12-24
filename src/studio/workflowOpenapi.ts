@@ -53,8 +53,8 @@ export function firstApprovalOperations(): Paths {
         "409": { description: "Review the current owner, settings and signed history." } } },
 
     { method: "POST", path: "/policy/approval/edit", summary: "Preview or confirm one approval rule",
-      description: "Send the digest from the house rules. To save, repeat the change with confirmDigest from the preview. A weaker rule needs confirmWeaker too.",
-      sessionOnly: true, nativeIntent: true, body: { ...object({ actionClass: text, requiredApprovals: integer, ttlMinutes: integer,
+      description: "Send the digest from the house rules. To save, repeat the change with confirmDigest from the preview. A weaker rule needs confirmWeaker too. Leave requireDistinctUsers out to keep it as the signed rule has it.",
+      sessionOnly: true, nativeIntent: true, body: { ...object({ actionClass: text, requiredApprovals: integer, ttlMinutes: integer, requireDistinctUsers: flag,
         rolesAllowed: stringList, expectedDigest: digest, confirmDigest: digest, confirmWeaker: { const: true } },
         ["actionClass", "requiredApprovals", "ttlMinutes", "rolesAllowed", "expectedDigest"]), additionalProperties: false },
       data: object({ actionClass: text, name: text, applied: flag, before: object({}), after: object({}), previewDigest: digest,

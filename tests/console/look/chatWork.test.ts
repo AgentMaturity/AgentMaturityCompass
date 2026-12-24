@@ -84,19 +84,18 @@ test("the request describes the action, names the folder and uses one local dead
   expect(unknown).not.toContain("Call the tool");
 });
 
-test("only a shortfall offers owners two ways out and neither link decides the request", () => {
+test("only a shortfall offers owners one way out that does not decide the request", () => {
   const show = (available?: number, roles = ["OWNER"], sentence = "") =>
     shownRequest("ls", ["path: ."], { required: 2, available, roles, sentence });
   const owner = show(1);
   expect(owner).toContain('href="./users"');
   expect(owner).toContain("Invite someone");
-  expect(owner).toContain('href="./house-rules#:~:text=');
-  expect(owner).toContain("Let one yes be enough here");
+  expect(owner).toContain("Invite someone, or say no and write what the AI shall do instead.");
+  expect(owner).not.toMatch(/house-rules|one yes be enough/);
   expect(owner).toContain("Your yes counts here.");
-  expect(owner).toContain("The AI may need to ask again.");
   expect(owner).not.toContain('data-act="decide"');
   expect(show(undefined, ["OWNER"], "Too few people here may say yes, so it cannot run yet. Invite someone."))
-    .toContain("Let one yes be enough here");
+    .toContain("say no and write what the AI shall do instead");
   expect(show(0, ["OPERATOR"])).toContain("Ask an owner");
   for (const other of [show(0, ["OPERATOR"]), show(2), show()]) {
     expect(other).not.toMatch(/Let one yes|href="\.\/users"/);
@@ -422,7 +421,7 @@ test("an eligible starter can review the bound small change while distinct or un
   const solo = { ...high.screen, q: { ...high.screen.q, askedBy: q.askedBy, you: "only_no", canDecide: [] },
     record: { ...high.screen.record, request: { ...high.screen.record.request, requireDistinctUsers: true } } };
   const soloView = String(requests({ task: highTask, stale: false, decisions: { [solo.id]: { ...highTask, id: solo.id, screen: solo } } }));
-  expect(soloView).toContain("Two other people must say yes, so invite someone or change the number in House rules.");
+  expect(soloView).toContain("Two other people must say yes. Invite someone, or say no and write what the AI shall do instead.");
   expect(soloView).not.toContain("Your yes counts");
   expect(permission(read, { ...p, actionClass: "WRITE_HIGH" }, "default").reason).toContain("changed");
 });

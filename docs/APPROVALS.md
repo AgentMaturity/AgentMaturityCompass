@@ -77,7 +77,11 @@ Programs can use `lasts: "small-changes"` in the same decide call, with `weaker:
 
 ### Choose who can decide
 
-An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.
+An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. What you do not change stays as it is: a new time leaves the number and the people alone.
+
+**Each yes must come from a different person** decides whether one person may answer more than once. Where AMC starts a kind of action with different people, such as spending money or changing accounts, the tick stays on. For the other kinds an owner may switch it off after a warning. A rule that asks for two people does not go back to one here.
+
+When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.
 
 Choose **See who decides what** to open **People and roles**. You can also reach it from your picture menu. For local sign-in, people use their password. Owners also need an authenticator app. Owners can use **Change role** or **Take out** for an existing account. See [first account and invitations](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#people-and-programs).
 

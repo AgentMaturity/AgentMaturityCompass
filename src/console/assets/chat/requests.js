@@ -78,17 +78,14 @@ function afterYes({ record: r, q, me }, facts, ended) {
   const note = sentence.replace("Too few people here may say yes, so it cannot run yet. Invite someone.", "").trim();
   const context = note && html`<p>${note}</p>`;
   if (!short) return context;
-  const rule = Object.hasOwn(actions, r.request.actionClass) && actions[r.request.actionClass];
-  const change = rule && facts.required > 1;
+  const several = facts.required > 1;
   const other = q.askedBy?.you && r.request.requireDistinctUsers && facts.required === 2 && !facts.received;
   const why = other ? "Two other people must say yes" : "Too few people here can say yes";
   if (!owner(me)) return html`${context}<p>${why}. Ask an owner to invite someone or review the approval rule.</p>`;
-  return html`${context}<p>${why}${change ? ", so invite someone or change the number in House rules." : ". Invite someone who can approve this."}</p>
-    <div class="actions"><a class="btn" href="./users" target="_blank" rel="noopener">Invite someone</a>
-      ${change && html`<a class="btn" href="./house-rules#:~:text=${encodeURIComponent(rule)}"
-        target="_blank" rel="noopener">Let one yes be enough here</a>`}</div>
-    ${change && html`<p>Under “Who must say yes”, open “${rule}” and review the change before saving.
-      ${facts.yes && "Your yes counts here."} The AI may need to ask again.</p>`}`;
+  // House rules keep two people once a rule asks for two, so no button here may offer less.
+  return html`${context}<p>${why}. ${several ? "Invite someone, or say no and write what the AI shall do instead."
+    : "Invite someone who can approve this."}${several && facts.yes && " Your yes counts here."}</p>
+    <div class="actions"><a class="btn" href="./users" target="_blank" rel="noopener">Invite someone</a></div>`;
 }
 
 const SMALL = "Yes, and all small changes in this chat";

@@ -107,7 +107,7 @@ const edit = (api, body) => apiNativeRequest("/api/v1/policy/approval/edit", {
 async function previewRule(key, api, form) {
   const fields = new FormData(form);
   const request = { actionClass: key, requiredApprovals: Number(fields.get("votes")), ttlMinutes: Number(fields.get("minutes")),
-    rolesAllowed: fields.getAll("roles"), expectedDigest: api.state.house.approvals.digest };
+    rolesAllowed: fields.getAll("roles"), requireDistinctUsers: form.elements.distinct.checked, expectedDigest: api.state.house.approvals.digest };
   if (!request.rolesAllowed.length) return api.toast("Choose who may say yes.");
   const result = await edit(api, request);
   if (!form.isConnected) return;

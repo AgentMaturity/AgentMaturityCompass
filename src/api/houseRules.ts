@@ -2,7 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import YAML from "yaml";
 import { budgetsPath, budgetsSchema, verifyBudgetsConfigSignature } from "../budgets/budgets.js";
-import { approvalPolicyPath, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import { approvalPolicyPath, defaultApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
+import type { ApprovalClassPolicy } from "../approvals/approvalPolicySchema.js";
+import { peopleStayDifferent } from "./houseApproval.js";
 import { actionPolicyPath, verifiedActionPolicy } from "../governor/actionPolicyStore.js";
 import { inspectToolhubContext } from "../toolhub/toolContext.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
@@ -43,9 +45,10 @@ function approvals(workspace: string) {
     const { policy, digest } = loadVerifiedApprovalPolicy(workspace);
     if (policy) {
       // If a signed file omits a class the engine refuses it. Only show explicit rules.
+      const start: Partial<Record<string, ApprovalClassPolicy>> = defaultApprovalPolicy().approvalPolicy.actionClasses;
       const kinds = Object.fromEntries(Object.entries(policy.approvalPolicy.actionClasses).map(([kind, rule]) => {
         return [kind, { votes: rule.requiredApprovals, minutes: rule.ttlMinutes, roles: rule.rolesAllowed,
-          twoPeople: rule.requireDistinctUsers, outcomes: "/api/v1/governor/outcomes" }];
+          twoPeople: rule.requireDistinctUsers, twoPeopleStay: peopleStayDifferent(start[kind], rule), outcomes: "/api/v1/governor/outcomes" }];
       }));
       return { state: "signed" as const, digest, kinds };
     }
