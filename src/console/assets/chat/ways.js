@@ -4,7 +4,7 @@ import { html } from "../look/html.js";
 import { line } from "../look/kit.js";
 import { field, keepDraft, pill, write } from "./bar.js";
 import { now } from "./flow.js";
-import { menu } from "./menus.js";
+import { menu, notReady } from "./menus.js";
 
 /** `name`: in the menu. `short`: on the button. `under`: what stands below the field. */
 const WAYS = [
@@ -53,7 +53,7 @@ export const wayMenuActs = {
     const pro = document.documentElement.dataset.depth === "pro";
     return menu(api, button, "Way of working", html`${WAYS.filter((one) => !one.pro || way === one.way || (pro && ways.includes(one.way))).map((one) =>
       line(one.icon, one.name, { act: "use-way", val: one.way, on: way === one.way, off: !canWork(view, one.way), text: one.text }))}
-      ${why ? html`<p>${why}</p>` : !ways.includes("plan") ? html`<p>Somebody approved this agent with exactly its tools. Two of these ways take some away, so they are not there.</p>`
+      ${why || !view.can.scope.ways ? html`<p>${why || notReady(api.state)}</p>` : !ways.includes("plan") ? html`<p>Somebody approved this agent with exactly its tools. Two of these ways take some away, so they are not there.</p>`
         : !ways.includes("ask-all") && html`<p>The rules of this folder ask before every step.</p>`}
       <p>This counts from your next message. The rules of this folder stay as they are.</p>`, "c-ways");
   },

@@ -7,12 +7,14 @@ import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { handedOver, type HandedOver } from "../studio/handedOver.js";
 import { renderMarkdown } from "../utils/terminalMarkdown.js";
 
-/** The plan that this answer put in front of the person, or null. */
+/** The plan that this answer put in front of the person, or null. Without a readable record there is none to ask about. */
 export function planReady(cwd: string, sessionId: string, ending: { readonly turn?: number; readonly reason: string } | undefined): HandedOver | null {
   if (ending?.turn === undefined) return null;
   const { turn, reason } = ending;
-  const handed = handedOver(cwd, readNativeSessionEvents(cwd, sessionId), [{ turn, reason }]);
-  return handed?.kind === "plan" ? handed : null;
+  try {
+    const handed = handedOver(cwd, readNativeSessionEvents(cwd, sessionId), [{ turn, reason }]);
+    return handed?.kind === "plan" ? handed : null;
+  } catch { return null; }
 }
 
 /** `next` is the next message, as if the person had typed it. */
