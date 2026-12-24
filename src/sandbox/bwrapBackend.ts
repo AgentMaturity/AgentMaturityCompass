@@ -115,14 +115,14 @@ export interface BwrapBind { readonly destination: string; readonly writable: bo
 
 /** The Bubblewrap argv for a pinned layout. Pure, so the generated arguments can be checked on any OS. */
 export function bwrapArgv(layout: { readonly binds: readonly BwrapBind[]; readonly masks: readonly string[];
-  readonly workspace: string; readonly command: readonly string[] }): string[] {
+  readonly workspace: string; readonly command: readonly string[]; /** This folder has no `.amc`, and nothing in the fence can make one. */ readonly noAmc?: boolean }): string[] {
   const amc = join(layout.workspace, ".amc");
   return [BWRAP, ...NAMESPACE_FLAGS, "--json-status-fd", "3", "--seccomp", "4",
     // Create scratch mounts first so a workspace beneath /tmp is not hidden later.
     "--dev", "/dev", "--tmpfs", "/tmp", "--chmod", "1777", "/tmp",
     ...layout.binds.flatMap((bind, index) => [bind.writable ? "--bind-fd" : "--ro-bind-fd", String(index + 5), bind.destination]),
     ...layout.masks,
-    "--tmpfs", amc, "--chmod", "000", amc, "--remount-ro", amc,
+    ...(layout.noAmc ? [] : ["--tmpfs", amc, "--chmod", "000", amc, "--remount-ro", amc]),
     // Do not expose procfs: it could reopen a launcher-owned descriptor via PID 1.
     "--tmpfs", "/proc", "--remount-ro", "/proc", "--remount-ro", "/",
     "--chdir", layout.workspace, "--", ...layout.command];
@@ -289,7 +289,9 @@ export function bwrapBackend(): SandboxBackend {
         if (!masks.ok) return declined(masks.reason);
         const limit = policy.maxProcesses === undefined ? null : processLimit(policy.maxProcesses);
         const capped = limit !== null && process.geteuid?.() !== 0 ? limit : null; // the kernel exempts root from RLIMIT_NPROC
-        const args = bwrapArgv({ binds, masks: [...masks.args, ...covered, ...named], workspace, command: proxy ? relayCommand(command) : command });
+        // Without `.amc` in a folder that stays closed for writing, Bubblewrap could not make the place for this mount, and nothing would start.
+        const amc = join(workspace, ".amc"), noAmc = !existsSync(amc) && !writableRoots.some(root => within(root, amc));
+        const args = bwrapArgv({ binds, masks: [...masks.args, ...covered, ...named], workspace, noAmc, command: proxy ? relayCommand(command) : command });
         if (unconsumedFds(args, descriptors.length).length) throw new Error("A launcher fd would reach the command.");
         launched = true;
         // The limit goes on the launcher, before it creates the user namespace: the kernel then holds this user's

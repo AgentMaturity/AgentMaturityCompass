@@ -2289,7 +2289,7 @@
     {
       "siteId": "src/sandbox/bwrapBackend.ts:rmSync:f311a1459737794d:1",
       "path": "src/sandbox/bwrapBackend.ts",
-      "line": 334,
+      "line": 336,
       "call": "rmSync",
       "source": "if (temporary) rmSync(temporary, { recursive: true, force: true });",
       "status": "blocked-pending",
