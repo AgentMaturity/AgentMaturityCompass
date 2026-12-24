@@ -108,6 +108,14 @@ function aboutTheirScore(set: RulesSet, now: RulesInForce, then: RulesInForce, k
   });
 }
 
+/** What an untouched list gets beside more tools. */
+function stricterList(now: ToolsConfig | null, then: ToolsConfig | null, added: readonly string[]): string[] {
+  const home = (list: ToolsConfig | null): string | undefined => list?.tools.allowedTools.find(({ name }) => name === "bash")?.nativeSandbox?.homeReading;
+  return [...(then?.tools.contentGuard !== undefined && now?.tools.contentGuard === undefined ? ["AMC refuses to write what looks like a key into a file."] : []),
+    ...(home(then) !== undefined && home(now) === undefined ? ["On a Mac, commands read this folder and your tools, and nothing else of your home folder."] : []),
+    ...(added.includes("job_start") ? ["The AI may ask to start a command that goes on in the background, such as a server."] : [])];
+}
+
 /** Everything that changes, for the owner to read before signing. `opened`: the firewall of an earlier switch stays. */
 function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: boolean): Pick<RulesPreview, "kinds" | "added" | "removed" | "words"> {
   const before = kindOutcomes(now), old = offered(now), next = offered(then);
@@ -130,6 +138,7 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
         : `AMC replaces the list of tools with its newest one, because nobody had changed the old one. Files that usually hold secrets are closed. No longer offered: ${removed.join(", ")}.${added.length > 0 ? ` New: ${added.join(", ")}.` : ""}`,
       ...(set === "working" && added.includes("grep") ? ["The AI may then search the text of your files without a question. Files that usually hold keys stay closed."] : []),
       ...(set === "working" && added.includes("skill.load") ? ["An AI may then start a skill by itself, among those that a person accepted."] : []),
+      ...(set === "working" ? stricterList(now.tools, then.tools, added) : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
   if (set === "previous" && opened) words.push("Tools that only read go on working, and the list of tools stays. AMC cannot go back to a workspace where no tool works.");

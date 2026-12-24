@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runProcess } from "../exec/runProcess.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
-import { SEATBELT_NO_OUTSIDE_HELPERS, seatbeltNetworkRules } from "./seatbeltRules.js";
+import { SEATBELT_NO_OUTSIDE_HELPERS, sbplString, seatbeltNetworkRules } from "./seatbeltRules.js";
 import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTypes.js";
 
 /**
@@ -81,11 +81,6 @@ export function realOrLiteral(path: string): string {
   } catch {
     return path;
   }
-}
-
-/** SBPL string literals: only backslash and quote need escaping. */
-export function sbplString(value: string): string {
-  return value.split("\\").join("\\\\").split("\"").join("\\\"");
 }
 
 export function buildSeatbeltProfile(writableRoots: readonly string[], proxyPort: number | null = null): string {

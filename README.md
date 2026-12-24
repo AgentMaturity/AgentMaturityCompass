@@ -103,7 +103,7 @@ or [troubleshooting](docs/TROUBLESHOOTING.md#first-run-problems).
 ## For developers
 
 [![Published release](https://img.shields.io/github/v/release/AgentMaturity/AgentMaturityCompass)](https://github.com/AgentMaturity/AgentMaturityCompass/releases)
-[![Test source files](https://img.shields.io/badge/test%20source%20files-3%2C839-blue)](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml)
+[![Test source files](https://img.shields.io/badge/test%20source%20files-3%2C849-blue)](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml)
 
 The badge counts files. [See CI for test results](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml).
 When a web request names a file, AMC can open or write files only in that request’s workspace.
@@ -638,7 +638,7 @@ This image installs the published release 1.1.1 after a SHA-256 check, not this 
 | [Community Demo Kit](docs/COMMUNITY_DEMO_KIT.md) | [Why AMC One-Pager](docs/WHY_AMC_ONE_PAGER.md) |
 | [Solo Dev Quickstart](docs/SOLO_DEV_QUICKSTART.md) | [Platform Engineer Quickstart](docs/PLATFORM_ENGINEER_QUICKSTART.md) |
 | [Security & Compliance Quickstart](docs/SECURITY_COMPLIANCE_QUICKSTART.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |
-| [CLI Reference (1,573 command paths)](docs/CLI_COMMAND_INVENTORY.md) | [Architecture](docs/ARCHITECTURE_MAP.md) |
+| [CLI Reference (1,577 command paths)](docs/CLI_COMMAND_INVENTORY.md) | [Architecture](docs/ARCHITECTURE_MAP.md) |
 | [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md) | [Starter Blueprints](docs/STARTER_BLUEPRINTS.md) |
 | [Install Packages](docs/INSTALL_PACKAGES.md) | [Support Policy](docs/SUPPORT_POLICY.md) |
 | [Release Cadence](docs/RELEASE_CADENCE.md) | [CI Templates](docs/CI_TEMPLATES.md) |
@@ -711,7 +711,7 @@ AMC is MIT licensed. We welcome contributions — especially new **assurance pac
 
 ```bash
 git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
-cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,839<!-- /amc:count --> test source files; Vitest reports run outcomes
+cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,849<!-- /amc:count --> test source files; Vitest reports run outcomes
 ```
 
 **→ [CONTRIBUTING.md](CONTRIBUTING.md)** — includes guides for writing packs, mapping research papers, and adding adapters.

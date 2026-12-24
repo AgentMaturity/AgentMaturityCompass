@@ -33,6 +33,7 @@ import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { callMatchesRequest, describeReportedCall } from "../setup/nativeApprovalPreview.js";
 import { secretRegions } from "../shield/redaction/redactSecrets.js";
 import type { EvidenceEvent } from "../types.js";
+import { backgroundCall, startOfBackground } from "../jobs/backgroundCommand.js";
 import { nativeToolDefinition } from "../tools/builtin/nativeToolSchemas.js";
 import { coerceToolArguments } from "../tools/toolArguments.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -304,16 +305,23 @@ function coercedCall(workspace: string, call: { toolName: string; rawArguments: 
 }
 
 /** The approval's own session row, then the tool call it asked about; null when no session recorded it. */
-function recordedCall(workspace: string, request: ApprovalRequestRecord): null | { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
+function recordedCall(workspace: string, request: ApprovalRequestRecord): null | { toolName: string; rawArguments: string; adjusted?: Coercions; backgroundMs?: number } | { unavailable: string } {
   const events = loadCompleteSessionEventHistory({ workspace }).events;
   const asked = events.find((row) => row.event_type === "approval/request" && meta(row).approvalId === request.intentId);
   const callId = asked === undefined ? null : text(meta(asked).toolCallId);
-  const call = callId === null ? undefined
-    : events.find((row) => row.session_id === asked!.session_id && row.event_type === "tool/call" && meta(row).toolCallId === callId);
+  const calledAs = (id: string | null) => id === null ? undefined
+    : events.find((row) => row.session_id === asked!.session_id && row.event_type === "tool/call" && meta(row).toolCallId === id);
+  // The AI asked for a start in the background, and AMC made the command out of it.
+  const start = callId === null || request.toolName !== "bash" ? undefined : calledAs(startOfBackground(callId)), call = calledAs(callId) ?? start;
   if (call === undefined) return null;
   const payload = readEventPayload(workspace, call);
   if (payload.status !== "ok") return { unavailable: "the recorded arguments cannot be read here (the vault may be locked)" };
   if (sha256Hex(payload.bytes) !== call.payload_sha256) return { unavailable: "the recorded arguments failed their digest check, so they are not shown" };
+  if (call === start) {
+    if (text(meta(call).toolName) !== "job_start") return null;
+    const command = backgroundCall(JSON.parse(payload.bytes.toString("utf8")));
+    return { toolName: "bash", rawArguments: JSON.stringify(command.arguments), backgroundMs: command.timeoutMs };
+  }
   return coercedCall(workspace, { toolName: text(meta(call).toolName) ?? request.toolName, rawArguments: payload.bytes.toString("utf8") },
     meta(asked!).argumentCoercions);
 }

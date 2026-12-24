@@ -30,6 +30,8 @@ export interface PipelineToolSeamInit {
   readonly registry: ToolRegistry;
   readonly pipeline: ToolPipeline;
   readonly agentId: string;
+  /** Waits until a person has answered the question about a command that was started in the background. */
+  readonly answered?: (startCallId: string, signal: AbortSignal) => Promise<void>;
 }
 
 /**
@@ -218,6 +220,7 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
           ...(request.authority === undefined ? {} : { authority: request.authority }),
           ...(request.refusedBeforeApproval === undefined ? {} : { refusedBeforeApproval: request.refusedBeforeApproval })
         });
+        if (request.toolName === "job_start") await init.answered?.(request.callId, request.signal);
         return toLoopOutcome(outcome, request.signal.aborted);
       } catch (error: unknown) {
         // The pipeline itself threw — a lossy-argument refusal, say. The loop

@@ -6,6 +6,7 @@
  * Not every AI takes every value. A kept choice that an AI lacks steps aside, with a sentence for the person. A choice
  * for this one chat is refused then, never replaced by another value.
  */
+import { COMMANDS } from "./chat/commands.js";
 import type { ChatAi, ChatOptions, ProgramOptions } from "./chat/option.js";
 import { THINKING } from "./chat/thinking.js";
 import { isSettingId, settingAt, SETTING_IDS, type SettingId } from "./register.js";
@@ -16,7 +17,7 @@ export type { ChatAi } from "./chat/option.js";
 export type Choices = Readonly<Record<string, SettingValue>>;
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING };
+const OPTIONS: ChatOptions = { ...THINKING, ...COMMANDS };
 
 /** One setting of one chat. */
 export interface ChatChoice {

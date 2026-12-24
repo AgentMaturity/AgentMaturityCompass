@@ -43,6 +43,8 @@ Some settings count for everybody in a workspace, for example when a copy is too
 - AMC changes nothing for a program that an AI agent started, while its key store is locked, or in a file whose signature it cannot check.
 - Your own comments in the file stay.
 
+The filter that reads what goes to an AI and what comes back has two levels and five kinds of risk. Each text gets a number from 0 to 100. AMC warns from the first level and refuses from the second, when the filter is set to Block. The page Firewall shows both levels under Pro, and it says what the filter would do with five example texts before you save. In a terminal: `amc settings set filter.refuse-from 60`. When you change between Observe, Warn and Block, your levels stay.
+
 A few things need more than one owner, or have a page that explains them better. The settings page shows the way to them: which AIs may work here, who has to approve what, the tools and actions of agents, people and roles, budgets and leases.
 
 ## In a chat

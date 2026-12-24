@@ -1,7 +1,8 @@
+import type { CommandLimitOptions } from "../agent/commandLimits.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { forOneStart, startOptions, type StartOptions } from "../cli/ask/forOneStart.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
-import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
+import { chatChoices, programOptions, type ChatAi } from "../settings/chatSettings.js";
 import { settingsFrom, settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
@@ -38,6 +39,23 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined && level === undefined)) return { flags: more };
   // The note matters where the AI decides, or where the person's own choice does not count.
   return { flags: value === "auto" ? more : { ...more, effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note: level === undefined ? note : note.replace("Your usual choice", "The choice for this chat") } : {}) };
+}
+
+const COMMAND_NUMBERS = ["chat.command-time", "chat.command-output"] as const;
+
+/** The numbers for commands: what counts for this start (`--set`), what was typed, then what a chat that goes on began with, or for a new one what the person usually wants. */
+export function chatCommandLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "set" | "commandMinutes" | "commandOutputKb">, before: CommandLimitOptions | null = null): CommandLimitOptions {
+  const asked = typed.session === undefined ? forOneStart(typed.set) : {};
+  let from = before ?? {};
+  if (typed.session === undefined && typed.forkFrom === undefined) {
+    const mine = settingsOf(terminalPerson(workspace), { workspace });
+    const { commandMinutes: minutes, commandOutputKb: kb } = programOptions("", Object.fromEntries(COMMAND_NUMBERS.map(id => [id, mine.get(id)])));
+    from = { commandMinutes: minutes?.toString(), commandOutputKb: kb?.toString() };
+  }
+  return {
+    commandMinutes: asked["chat.command-time"]?.toString() ?? typed.commandMinutes ?? from.commandMinutes,
+    commandOutputKb: asked["chat.command-output"]?.toString() ?? typed.commandOutputKb ?? from.commandOutputKb
+  };
 }
 
 /**

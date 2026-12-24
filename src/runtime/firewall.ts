@@ -459,6 +459,24 @@ export function defaultRuntimeFirewallPolicy(mode: RuntimeFirewallMode = "warn")
   };
 }
 
+/** What an owner sets. What is left out stays as it is, except `mode`, `enabled` and `failClosedOnMissingPolicy`, which every write names. */
+export interface RuntimeFirewallChange {
+  mode?: RuntimeFirewallMode;
+  enabled?: boolean;
+  failClosedOnMissingPolicy?: boolean;
+  thresholds?: RuntimeFirewallPolicy["thresholds"];
+  rules?: Partial<RuntimeFirewallPolicy["rules"]>;
+  /** Back to the levels and kinds of risk that AMC came with, for a profile that names the whole policy. */
+  usualLevels?: boolean;
+}
+
+/** The next policy. Levels, kinds of risk and what is hidden in records stay when only the mode changes. */
+export function nextRuntimeFirewallPolicy(current: RuntimeFirewallPolicy | null, change: RuntimeFirewallChange): RuntimeFirewallPolicy {
+  const usual = defaultRuntimeFirewallPolicy(change.mode ?? "warn"), base = change.usualLevels === true || current === null ? usual : current;
+  return validateRuntimeFirewallPolicy({ ...base, mode: usual.mode, enabled: change.enabled ?? true, failClosedOnMissingPolicy: change.failClosedOnMissingPolicy ?? true,
+    thresholds: change.thresholds ?? base.thresholds, rules: { ...base.rules, ...change.rules }, updatedAt: usual.updatedAt });
+}
+
 export function validateRuntimeFirewallPolicy(raw: unknown): RuntimeFirewallPolicy {
   const policy = runtimeFirewallPolicySchema.parse(raw) as RuntimeFirewallPolicy;
   if (policy.thresholds.warnAt > policy.thresholds.blockAt) {
@@ -560,13 +578,10 @@ function commitRuntimeFirewallPolicy(
   };
 }
 
-export function writeRuntimeFirewallPolicy(input: {
+export function writeRuntimeFirewallPolicy(input: RuntimeFirewallChange & {
   workspace: string;
   /** A first setup write must never replace a policy added after the user agreed. */
   initialForMove?: string;
-  mode?: RuntimeFirewallMode;
-  enabled?: boolean;
-  failClosedOnMissingPolicy?: boolean;
 }): {
   policy: RuntimeFirewallPolicy;
   path: string;
@@ -583,18 +598,15 @@ export function writeRuntimeFirewallPolicy(input: {
     if (input.initialForMove !== undefined && (!input.initialForMove || previous.integrity !== "uninitialized" || mirrorExists)) {
       throw new Error("The firewall changed while setup was open. Check the current policy before continuing.");
     }
+    let current = previous.payload ?? null;
     if (previous.integrity === "uninitialized" && mirrorExists) {
       const inspected = inspectRuntimeFirewallPolicy(input.workspace);
       if (inspected.integrity === "invalid") {
         throw new Error(`${inspected.reason} Run 'amc firewall migrate-signature --approve-legacy-kind' for a verified legacy policy.`);
       }
+      current = inspected.policy;
     }
-    const policy = validateRuntimeFirewallPolicy({
-      ...defaultRuntimeFirewallPolicy(input.mode ?? "warn"),
-      enabled: input.enabled ?? true,
-      failClosedOnMissingPolicy: input.failClosedOnMissingPolicy ?? true,
-      updatedAt: new Date().toISOString()
-    });
+    const policy = nextRuntimeFirewallPolicy(current, input);
     return commitRuntimeFirewallPolicy(input.workspace, policy, previous,
       input.initialForMove ? { metadata: { setupStartedEventId: input.initialForMove } } : {});
   });

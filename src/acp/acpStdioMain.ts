@@ -1,3 +1,4 @@
+import type { CommandLimits } from "../agent/commandLimits.js";
 import { codexTrialRoute, codexTrialTransport } from "../llm/providers/codexApp.js";
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
@@ -146,6 +147,7 @@ export interface AcpStdioInit {
   readonly tools?: "none" | "workspace" | "web";
   /** `--unsafe-unconfined-shell`: macOS only, see `AgentToolsetOptions.unconfinedShell`. */
   readonly unconfinedShell?: boolean;
+  readonly commandLimits?: CommandLimits;
   /** `--trust-workspace` (SH-SANDBOX-07): consent for this workspace's signed configuration, recorded in the AMC home. */
   readonly trustWorkspace?: boolean;
   /** `--ask-user`: ask_user goes to the client as `_amc/ask_user`, answers signed host-side (WP40). Workspace tools only. */
@@ -434,7 +436,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         ...(validation === undefined ? {} : { validation }),
         ...toolScope })),
       ...(mode ? { composedApproval: mode } : {}),
-      tools, maxSteps, ...shellOptIn, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
+      tools, maxSteps, ...shellOptIn, commandLimits: init.commandLimits, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),

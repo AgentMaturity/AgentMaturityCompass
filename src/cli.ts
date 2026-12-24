@@ -379,6 +379,7 @@ import {
 import { initToolhubConfig } from "./toolhub/toolhubCli.js";
 import { registerToolsCommands } from "./cli-tools-commands.js";
 import { registerSandboxCommands } from "./cli-sandbox-commands.js";
+import { registerFenceCommands } from "./cli-fence-commands.js";
 import { parseActionClasses, parseRiskTier } from "./workorders/workorderCli.js";
 import {
   createWorkOrderAsync,
@@ -13950,6 +13951,7 @@ const fleet = program.command("fleet").description("Fleet operations");
 const agent = program.command("agent").description("Agent registry operations");
 const provider = program.command("provider").description("Provider template operations");
 const sandbox = program.command("sandbox").description("Hardened sandbox execution");
+registerFenceCommands(sandbox);
 
 function parseDimensionThresholds(raw: string | undefined): Partial<Record<1 | 2 | 3 | 4 | 5, number>> {
   if (!raw || raw.trim().length === 0) {

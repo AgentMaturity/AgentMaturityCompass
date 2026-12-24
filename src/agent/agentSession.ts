@@ -15,6 +15,7 @@ import { materializeNativeInputParts, snapshotNativeInputParts, type NativeInput
 import { materializeNativeAudioParts, snapshotNativeAudioParts, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { agentToolset, type AgentToolset, type AgentToolsetOptions } from "./agentToolset.js";
 import type { NativeToolCapability } from "./nativeToolCapabilities.js";
+import type { CommandLimits } from "./commandLimits.js";
 import type { ExplicitShellOptIn } from "../sandbox/nativeShellGate.js";
 import type { NativeValidationPlan, NativeValidationResult } from "./nativeValidation.js";
 import { nativeFailureGuidance, type NativeRunDiagnostic } from "./nativeFailureGuidance.js";
@@ -122,6 +123,7 @@ export interface AgentSessionInit {
   readonly journalAllCalls?: true;
   /** Explicit acceptance of an unconfined macOS shell; see `AgentToolsetOptions.unconfinedShell`. */
   readonly unconfinedShell?: ExplicitShellOptIn;
+  readonly commandLimits?: CommandLimits | undefined;
   /**
    * SH-SANDBOX-07: the host's consent for this workspace's signed configuration, recorded under its source (`true` is
    * the SDK option; `amc acp --trust-workspace` passes "acp-flag"); a headless host may set AMC_TRUST_WORKSPACE=1 instead.
@@ -317,7 +319,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       ...(init.additionalCapabilities === undefined ? {} : { additionalCapabilities: init.additionalCapabilities }),
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
       ...(toolNames === undefined ? {} : { toolNames }),
-      ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }),
+      ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }), commandLimits: init.commandLimits,
       ...(init.askUser === undefined ? {} : { askUser: init.askUser }),
       ...(init.webSearchProvider === undefined ? {} : { webSearchProvider: init.webSearchProvider }),
       ...(init.nativeTerminal === undefined ? {} : { nativeTerminal: init.nativeTerminal }),

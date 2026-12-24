@@ -99,6 +99,7 @@ describe("an owner switches the working rules on, and back", () => {
       "AMC replaces the list of tools with its newest one, because nobody had changed the old one. Files that usually hold secrets are closed."
         + " No longer offered: apply_patch, bash, git.status, git.commit, git.push, http.fetch, process.spawn. New: skill.load.",
       "An AI may then start a skill by itself, among those that a person accepted.",
+      "AMC refuses to write what looks like a key into a file.",
       "A chat that is open now may have to be started again, because the list of tools changes.",
     ]);
 

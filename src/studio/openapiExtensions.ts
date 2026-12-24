@@ -6,6 +6,7 @@ import { chatsOperations } from "./chatsOpenapi.js";
 import { hooksOperations } from "../extensions/hooksOpenapi.js";
 import { addonsOperations } from "../plugins/addonsOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
+import { fenceOperations } from "./fenceOpenapi.js";
 import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
 import { programPassOperations } from "./programPassOpenapi.js";
@@ -32,6 +33,7 @@ export function studioExtensionPaths() {
     ...aiRulesOperations(),
     ...settingsOperations(),
     ...keptSettingsOperations(),
+    ...fenceOperations(),
   };
 }
 

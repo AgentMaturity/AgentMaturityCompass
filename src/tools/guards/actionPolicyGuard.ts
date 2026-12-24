@@ -73,7 +73,8 @@ function actionPolicyVerdict(workspace: string, call: ActionPolicyCall, read?: {
   }
   try {
     const decision = runGovernorCheck({ workspace, agentId: call.agentId, actionClass: call.actionClass, riskTier: "med", mode: call.requestedMode,
-      approvedByPerson: call.approved === true, houseRulesOnly: true, ...(read === undefined ? {} : { inputs: read.inputs() }) });
+      // The command inside job_start meets this verdict as bash and is asked about there; a "never" still counts here.
+      approvedByPerson: call.approved === true || call.name === "job_start", houseRulesOnly: true, ...(read === undefined ? {} : { inputs: read.inputs() }) });
     const failed = decision.conditionResults.filter((condition) => condition.passed === false).map((condition) => condition.conditionId);
     if (!decision.allowed) return { denial: `Action Policy denied ${call.actionClass}: ${decision.reasons.join(" ") || decision.matchedRuleId}`,
       mode: "SIMULATE", sensitive: failed.includes("sensitive-approval"), failed };

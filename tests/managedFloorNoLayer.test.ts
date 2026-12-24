@@ -199,6 +199,15 @@ describe("no organisation floor: decisions identical to base f5677e4a7", () => {
         recorded[kind].governed[key.replace("not.declared", "memory_search")] = reason!.replace("not.declared", "memory_search");
       }
     }
+    // One question for a start in the background: job_start does not ask where the bash inside it asks. A rule that wants a
+    // person's yes then waits for that bash, so a later guard names why job_start is refused in these workspaces.
+    for (const key of Object.keys(recorded.gate)) {
+      if (key.includes("|job_start|") && recorded.gate[key.replace("|job_start|", "|bash|")] === true) recorded.gate[key] = false;
+    }
+    for (const kind of ["coding", "loose"] as const) for (const actionClass of ["WRITE_LOW", "WRITE_HIGH"]) {
+      const { governed } = recorded[kind];
+      governed[`job_start|${actionClass}|EXECUTE`] = governed[`job_start|${actionClass}|SIMULATE`]!;
+    }
     expect(corpus).toEqual(recorded);
   }, 180_000);
 });

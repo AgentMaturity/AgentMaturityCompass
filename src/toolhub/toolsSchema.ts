@@ -190,6 +190,8 @@ export const toolDefinitionSchema = z.object({
     egress: z.object({ allowHosts: z.array(egressHostSchema).min(1).max(256) }).strict().optional(),
     // Exact paths (workspace-relative, absolute or `~/`) the shell may neither read nor write.
     readDeny: z.array(z.string().min(1).max(4096)).max(64).optional(),
+    // On a Mac, closes the rest of the home folder for reading (src/sandbox/homeReading.ts). On Linux it is always closed.
+    homeReading: z.literal("closed").optional(),
     // Processes the shell may add to the user's kernel-charged count at launch (RLIMIT_NPROC); default 256.
     maxProcesses: z.number().int().min(1).max(4096).optional(),
     // HP-17: run the admitted command on a remote execution backend instead of the local one (src/sandbox/remoteExecution.ts).

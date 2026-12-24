@@ -171,18 +171,18 @@ In `.amc/tools.yaml` each file tool holds the names in `deny.paths`, as `**/cust
 names for different tools, the page says so and offers **Make them the same**. A file tool that is switched on later closes
 what the others close.
 
-A command does not use the file tools, so these names do not hold for it by themselves. Where the fence of this AMC can
-close names, the page offers **Close them for commands too**, and commands that are switched on from then on begin that way.
+A command does not use the file tools, so these names do not hold for it by themselves. The page offers
+**Close them for commands too**, and commands that are switched on there begin that way.
 AMC writes the names into `nativeSandbox.hiddenNames`, which needs `version: 4` of the list. Programs that read `.env` when
 they start, for example tests, then fail. What Git has kept can still be read, for example an older `.env`, and so can a file
-that only a pattern by hand closes. Where the fence cannot close names, the page says that commands can still read them.
+that only a pattern by hand closes. Where commands run in a container, AMC cannot close names for them, and the page says so.
 
 ## Never this command, and only these commands
 
 Open **Which commands** in the row about commands. An owner writes a command, for example `git push`, leaves **Never runs**, chooses **Add**, reads
 the change and signs it. From then on no command that begins with these words runs, and nobody is asked. The rule also
-catches `sudo git push`, `/usr/bin/git push`, `cd x && git push` and `bash -c "git push"`. It does not catch every way to
-write a command: `git -C . push` still asks first. The refused step in a chat names the rule.
+catches `sudo git push`, `/usr/bin/git push`, `git -C . push`, `cd x && git push` and `bash -c "git push"`. It does not see
+what a script does inside: such a command still asks first. The refused step in a chat names the rule.
 
 With **Pro** on, an owner can also name the only commands that may run: "Only what begins with this may run" and "Only
 exactly this may run". The first entry of these two lists makes AMC stricter. When the last one goes, every command may run
@@ -244,10 +244,11 @@ without a question**. Every other command asks, as before.
 - **Always asks** holds for every command that begins with these words.
 - **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
   `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
-- **Let agents look around** adds `ls`, `ls -la` and `pwd` in one step.
+- **Let agents look around** adds `ls`, `ls -la`, `pwd`, `git status`, `git status --short`, `git log --oneline -20` and
+  `git branch` in one step.
 
 AMC asks in any case when a command deletes or sends, names a place outside the folder, starts another command, runs in
-another folder, begins with `git`, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with
+another folder, or cannot be read whole, for example because of `>` or `$`. It refuses such an entry with
 the reason, and `node` or `npm` alone, because that would be a yes to everything.
 
 These rules count only in a chat of AMC: on the page of a folder, in the terminal and in an editor. A chat that asks before
@@ -255,8 +256,7 @@ everything still asks. So do hooks of other programs, schedules, helpers and too
 only while all of this is true, and the page says what is missing:
 
 - It runs inside the fence of this computer.
-- The secret files are closed for commands ("Files that stay closed"). The fence of this version cannot do that yet, so for
-  now every command asks.
+- The secret files are closed for commands ("Files that stay closed").
 - One yes is enough for a command. Where two people have to say yes, a rule cannot take the question away.
 - Neither the organisation nor the house rules want a person for each command.
 
