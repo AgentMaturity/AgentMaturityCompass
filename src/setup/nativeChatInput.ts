@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { joinStops } from "../agent/runLimits.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { canonicalImportRefusal } from "../prompt/context/instructionImports.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
@@ -121,6 +122,6 @@ export function withChatSettings<T extends object>(options: T, settings: ChatSet
   for (const key of RESTORED_CHAT_OPTIONS) if (key !== "tools" && current[key] === undefined && settings[key] !== undefined) merged[key] = settings[key];
   // Commander leaves these true unless --no-auto-summary / --no-auto-compact was passed, so only a saved false applies.
   for (const key of ["autoSummary", "autoCompact"] as const) if (settings[key] === false) merged[key] = false;
-  if (current.stop === undefined && settings.stop !== undefined) merged.stop = settings.stop.split(" ");
+  if (settings.stop !== undefined) merged.stop = joinStops(current.stop as readonly string[] | undefined, settings.stop.split(" "));
   return merged as T;
 }

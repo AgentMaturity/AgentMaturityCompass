@@ -1,5 +1,6 @@
 import { CAREFUL_STEPS, recordedLoopSteps } from "../agent/answerSteps.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
+import { joinStops } from "../agent/runLimits.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { chatChoices, programOptions, recordedChoices, type ChatAi } from "../settings/chatSettings.js";
 import { settingsOf } from "../settings/settingsStore.js";
@@ -40,13 +41,16 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
 }
 
-/** When AMC shortens and when it stops a long chat, as the person usually wants it. A flag about one of the two leaves that one to the person, and a chat that goes on keeps what it began with. */
+/** When AMC shortens and when it stops a long chat, as the person usually wants it. A flag about shortening leaves all of that to the person, a typed `--stop` only its own condition, and a chat that goes on keeps what it began with. */
 export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoSummary" | "autoCompact" | "stop">, ai: ChatAi):
   Pick<NativeChatOptions, "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop"> {
   const { contextWindow, compactThreshold, keepRecentSteps, autoCompact } = typed;
-  if (typed.session !== undefined || typed.forkFrom !== undefined) return { contextWindow, compactThreshold, keepRecentSteps, autoCompact, stop: typed.stop };
+  if (typed.session !== undefined || typed.forkFrom !== undefined) {
+    const kept = typed.session === undefined ? undefined : loadChatSettings(workspace, typed.session)?.stop?.split(" ");
+    return { contextWindow, compactThreshold, keepRecentSteps, autoCompact, stop: joinStops(typed.stop, kept) };
+  }
   const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, settingsOf(terminalPerson(workspace), { workspace }))));
-  const stop = typed.stop ?? usual.stop;
+  const stop = joinStops(typed.stop, usual.stop);
   if (contextWindow !== undefined || compactThreshold !== undefined || keepRecentSteps !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow, compactThreshold, keepRecentSteps, autoCompact, stop };
   return { stop, contextWindow: usual.contextWindow?.toString(), compactThreshold: usual.compactThreshold?.toString(), keepRecentSteps: usual.keepRecentSteps?.toString(), autoCompact: usual.autoCompact };
 }
