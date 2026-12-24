@@ -43,6 +43,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
+import { presetChoices } from "../presets/agentPresets.js";
 import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
@@ -139,7 +140,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const explicitApproval = { tools: options.approveTools, risk: options.approveRisk };
   try {
     profile = resolveNativeChatProfile(options, trust.presetsDigest);
-    options = { ...options, ...profile.effectiveOptions };
+    options = { ...options, ...profile.effectiveOptions, ...presetChoices(options, profile.presetSnapshot) };
     validation = resolveNativeValidationSelection(options);
   } catch (error) {
     io.error(error instanceof Error ? error.message : "AMC could not set up this chat. Type amc chat --help."); io.fail(); return;

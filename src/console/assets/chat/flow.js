@@ -36,7 +36,9 @@ export function now(state) {
   const checkNext = state.canCopyChat !== false && fail && !fail.checked && !sent && !state.stale && !state.readOnly && task?.failure && !task.continuedBy
     && !task.helperId && last?.n && last.you && !last.pictures.length && !last.files.length;
   return {
-    ...state, task, turns, waits, busy, writer, checkNext, fail: checkNext ? { ...fail, other: undefined } : fail,
+    ...state, task, turns, waits, busy, writer, checkNext, setup: task ? task.setup && { name: task.setup } : mine ? sent.setup : state.setup,
+    // A copy could get another AI or other settings, and then the name of the set-up would no longer be true.
+    canCopyChat: task?.setup ? false : state.canCopyChat, fail: checkNext ? { ...fail, other: undefined } : fail,
     notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     web: task ? task.tools === "web" : Boolean(state.web),
@@ -91,7 +93,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null
+    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, setup: null, two: null, halted: null
   };
 }
 

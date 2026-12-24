@@ -26,6 +26,7 @@ import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, sug
 import { decide, readRequests } from "./chat/requests.js";
 import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
+import { fromAddress } from "./chat/setups.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
@@ -71,6 +72,7 @@ async function load() {
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
     return { ...state, ...stateFor(state, chat), ...(id === "codex" && { ai: helper }),
       work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent"))), ...(chosen && { folder: chosen }),
+      ...(id === "new" && params.get("setup") && await fromAddress(state, params.get("setup"))),
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {

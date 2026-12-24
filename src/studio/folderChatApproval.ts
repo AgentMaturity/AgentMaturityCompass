@@ -14,6 +14,7 @@ export function folderChatMode(workspace: string, actor: Pick<NativeTaskActor, "
 export function taskApprovalOptions(workspace: string, task: NativeTaskDescriptor):
   Pick<AMCNativeClientOptions, "approvalMode" | "approveTools" | "approveRisk"> {
   if (task.tools !== "workspace") return {};
-  if (task.approvalMode && byActionAllowed(workspace)) return { approvalMode: task.approvalMode };
+  // "Only plan" is stricter than every rule of the workspace, so it counts everywhere.
+  if (task.approvalMode === "plan" || task.approvalMode && byActionAllowed(workspace)) return { approvalMode: task.approvalMode };
   return { approveTools: "WRITE_HIGH", approveRisk: "high" };
 }

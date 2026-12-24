@@ -73,6 +73,7 @@ export function isNativeStudioPath(pathname: string): boolean {
 /** The skills of this computer, and bringing things from another program: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
+    || pathname === "/api/v1/setups" || pathname === "/api/v1/setups/remove"
     || pathname === "/api/v1/other-programs" || pathname === "/api/v1/other-programs/remove"
     || pathname === "/api/v1/helper-kinds" || pathname === "/api/v1/helper-kinds/switch" || pathname === "/api/v1/helper-kinds/claude-code"
     || /^\/api\/v1\/agents\/[^/]+\/(?:details|tests-plan|score-limits)$/.test(pathname) || pathname === "/api/v1/schedules" || pathname === "/api/v1/schedules/step"

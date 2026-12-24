@@ -63,7 +63,7 @@ import { denyPromptByCommandHooks } from "./extensions/nativeCommandHooks.js";
 import { mergeScopedMcpSelection } from "./mcp/mcpScopes.js";
 import { bindNativeMcpResourceStatus, projectNativeResourceStatus, type NativeMcpResourceSource } from "./prompt/context/nativeResourceStatus.js";
 import { explicitPresetCompositionOptions, nativePresetCompositionSources } from "./cli/agentCompositionSources.js";
-import { presetCompositionDigest, resolvePreset, type AgentPreset } from "./presets/agentPresets.js";
+import { presetChoices, presetCompositionDigest, resolvePreset, type AgentPreset } from "./presets/agentPresets.js";
 import { delegationTurnOptions } from "./agent/providers/delegationProviders.js";
 import { foreignDelegateRunner } from "./cli/agentLoopForeignDelegate.js";
 import type { SubagentRunner } from "./agent/subagentSpawn.js";
@@ -285,7 +285,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           io.error("The selected signed preset changed before this turn. Start a new chat after reviewing its current composition."); io.fail(); return;
         }
         (opts.json ? io.error : io.log)(chalk.dim(`composed from preset "${preset.id}": ${preset.description}`));
-        if (preset.toolNames && (opts.approvalMode !== undefined || opts.approvalException !== undefined ||
+        if (preset.toolNames && ((opts.approvalMode !== undefined && opts.approvalMode !== preset.approvalMode) || opts.approvalException !== undefined ||
             (opts.approveTools !== undefined && opts.approveTools.trim().toUpperCase() !== preset.approveTools) ||
             (opts.approveRisk !== undefined && opts.approveRisk.trim().toLowerCase() !== "high"))) {
           io.error("This A4 preset requires its reviewed approval policy. Remove the approval options or review a new plan in A4.");
@@ -293,9 +293,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         }
         // Apply preset approval before constructing policy controls.
         // An explicit --approval-mode replaces the preset's approveTools gate (the mode composes its own); the two flags together are refused below.
-        if (opts.approvalMode !== undefined && opts.approveTools === undefined && preset.approveTools !== undefined) {
+        if (opts.approvalMode !== undefined && opts.approvalMode !== preset.approvalMode && opts.approveTools === undefined && preset.approveTools !== undefined) {
           io.error(chalk.dim(`--approval-mode ${opts.approvalMode} replaces the preset's approveTools ${preset.approveTools}`));
-        } else opts = { ...opts, approveTools: opts.approveTools ?? preset.approveTools };
+        } else opts = { ...opts, approveTools: opts.approveTools ?? preset.approveTools, ...presetChoices(opts, preset) };
       }
       try { opts = applyNativeDelegationPreset(opts, preset?.delegate); }
       catch {
