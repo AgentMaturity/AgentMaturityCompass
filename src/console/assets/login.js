@@ -54,8 +54,8 @@ async function start() {
   const code = takeOwnerCode(), company = ofCompany();
   const me = await whoami();
   if (lockedPerson()) return draw({ step: "locked", locked: lockedPerson() });
-  const full = me && !me.thisComputer;
-  const prompt = demo || full || code ? null : await checkOwner();
+  const full = me && !me.thisComputer, linking = new URLSearchParams(location.search).has("phone"); // from "Add a second step" on the profile
+  const prompt = demo || code || (full && !linking) ? null : await checkOwner();
   const setup = demo || host || full || prompt?.step ? "closed" : await firstOwnerStatus();
   const owner = Boolean(code);
   if (team && full) return draw({ step: "workspaces", me, workspaces: (await apiGet("/host/api/workspaces")).workspaces });

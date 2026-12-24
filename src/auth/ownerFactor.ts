@@ -45,6 +45,7 @@ function load(account: FactorAccount, readOnly = false): State | null {
   const bytes = readContainedOrNull(account.root, file(account), 8192);
   if (!bytes) return null;
   const { state, tag } = JSON.parse(bytes.toString("utf8"));
+  if (state === undefined && tag === undefined) return null; // an owner took the phone off (forgetFactor)
   if (readOnly) return stateSchema.parse(state);
   const expected = mac(rootKey(account, false), account, "state", canonicalize(state)).toString("hex");
   if (!secretEquals(expected, tag)) throw new Error("Authenticator record cannot be verified.");
@@ -79,6 +80,11 @@ export function factorGeneration(account: FactorAccount): string | null {
 
 export function factorConfigured(account: FactorAccount): boolean {
   return load(account) !== null;
+}
+
+/** The phone and the spare codes of this account do not count any more. Another phone can be linked then. */
+export function forgetFactor(account: FactorAccount): void {
+  locked(account, () => writeContained(account.root, file(account), "{}", 0o600));
 }
 
 function fail(account: FactorAccount, state: State) {

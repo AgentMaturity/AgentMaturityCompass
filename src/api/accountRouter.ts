@@ -8,6 +8,9 @@ import { z } from "zod";
 import { respondUsersMutationError } from "../auth/authApi.js";
 import { changeOwnPassword, ownPasswordSchema } from "../auth/ownPassword.js";
 import { changeSignInRules, readSignInRules, signInRulesSchema } from "../auth/signInRules.js";
+import { secondStepOffSchema, secondStepSchema, startSecondStep, takeSecondStepOff } from "../auth/secondStep.js";
+import { PasswordRefusedError } from "../auth/passwordFromOwner.js";
+import { SECOND_STEP_PATH } from "../studio/nativeAdmission.js";
 import { AI_COMPANY_IDS, aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { loadIntegrationsConfig } from "../integrations/integrationStore.js";
 import { trustThisComputer } from "../net/certificates.js";
@@ -96,6 +99,14 @@ async function password(req: IncomingMessage, res: ServerResponse, context: Owne
   apiSuccess(res, await changeOwnPassword(passwords, res, input, executionAllowed));
 }
 
+/** Links a phone to the own account, or takes the one of somebody else off. */
+async function secondStep(pathname: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext) {
+  const { passwords, executionAllowed } = context.nativeTasks ?? {};
+  if (!passwords || !executionAllowed) throw notUnderstood();
+  return pathname === SECOND_STEP_PATH ? startSecondStep(passwords, res, await ownerInput(req, context, secondStepSchema, NOTHING))
+    : takeSecondStepOff(passwords, await ownerInput(req, context, secondStepOffSchema, NOTHING), executionAllowed);
+}
+
 /** Reads or changes the rules for signing in. Any owner may, also from another computer of the network, as with roles. */
 async function signInRules(method: string, req: IncomingMessage, context: OwnerRouteContext) {
   const { passwords, executionAllowed } = context.nativeTasks ?? {};
@@ -113,12 +124,16 @@ export async function handleAccountRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/account/network/devices" && method === "POST") { await openTo(req, context); apiSuccess(res, otherDevices(context.workspace)); return true; }
     if (pathname === "/api/v1/account/organisation" && method === "GET") { apiSuccess(res, organisationView()); return true; }
     if (pathname === "/api/v1/account/password" && method === "POST") { await password(req, res, context); return true; }
+    if ((pathname === "/api/v1/account/second-step" || pathname === "/api/v1/account/second-step/off") && method === "POST") { apiSuccess(res, await secondStep(pathname, req, res, context)); return true; }
     if (pathname === "/api/v1/account/sign-in-rules" && (method === "GET" || method === "POST")) { apiSuccess(res, await signInRules(method, req, context)); return true; }
     return false;
   } catch (error) {
     if (res.headersSent) return true; // the check of the sign-in has answered
     if (respondUsersMutationError(req, error, (status, body) => apiError(res, status, body.error, body.code))) return true;
-    if (error instanceof SettingsError) apiError(res, error.statusCode, error.message, error.code);
+    if (error instanceof PasswordRefusedError) {
+      if (error.retryAfterSeconds) res.setHeader("retry-after", String(error.retryAfterSeconds));
+      apiError(res, error.status, error.message, error.status === 429 ? "TOO_MANY_TRIES" : "CODE_WRONG");
+    } else if (error instanceof SettingsError) apiError(res, error.statusCode, error.message, error.code);
     else answerRefusal(res, error);
     return true;
   }

@@ -80,7 +80,7 @@ function spaces({ me, workspaces }) {
     <div class="w-me">${face(me.username, 28)}<span>${me.username}</span>${signOut}</div></div>`;
 }
 
-function second({ step, host, prompt, company }) {
+function second({ step, host, prompt, company, me }) {
   const link = step === "link", recovery = step === "recovery";
   const label = link ? "Setup code" : recovery ? "Recovery code" : "Six-digit code";
   return html`<form id="ownerForm" method="post" data-act="check">
@@ -95,7 +95,7 @@ function second({ step, host, prompt, company }) {
         <small>Enter the six numbers your authenticator app shows for AMC.</small>`}</div>
     ${error}<button id="ownerContinue" type="submit" class="btn go">${link || step === "enroll" ? "Continue" : recovery ? "Replace authenticator" : "Sign in"}</button>
     ${!link && step !== "enroll" && html`<button type="button" class="btn quiet" id="ownerSwitch" data-act="switchCode">
-      ${recovery ? "Use my authenticator" : "Use a recovery code"}</button>`}${back}${companyLine(company)}</form>`;
+      ${recovery ? "Use my authenticator" : "Use a recovery code"}</button>`}${me && !me.thisComputer ? btn("Not now", { to: "./profile", quiet: true }) : back}${companyLine(company)}</form>`;
 }
 
 function folder({ step, codes }) {
@@ -124,7 +124,7 @@ function protectForm(data) {
 function protect(data) {
   const [n, title, reason] = {
     first: [0, "Make your account", "Your name stands beside each decision. Next, add your phone."],
-    enroll: [1, data.replacing ? "Add your new phone" : "Protect your workspace", "Add your phone so AMC can check it is you."],
+    enroll: [1, data.replacing ? "Add your new phone" : data.prompt.member ? "Add your phone" : "Protect your workspace", data.prompt?.member ? "From now on AMC asks for six numbers from it when you sign in." : "Add your phone so AMC can check it is you."],
     backup: [2, "Save your recovery codes", "One code and your password let you add a new phone."]
   }[data.step];
   return html`<div class="auth-card"><div class="w-runh">

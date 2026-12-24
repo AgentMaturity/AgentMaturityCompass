@@ -30,6 +30,18 @@ While AMC is locked, every request of this sign-in gets 401 with the code `LOCKE
 
 What a lock does not do: somebody who can open the files of this computer can still read them, so use the lock of your computer too. Whoever types `amc` in a terminal here can still open the chats by a link. A sign-in by a link, by a company or in a hosted workspace has no password here, so it cannot be locked. Sign out instead.
 
+## A second step at the sign-in
+
+An owner always signs in with the password and six numbers from an app on the phone. Everybody else can add this second step in **Your profile**, **How you sign in**, **Add a second step**: type your password, scan the picture, type the six numbers and keep the eight recovery codes. Your other sign-ins end. In a terminal AMC asks for the six numbers too.
+
+An owner can ask it of everybody in **People and roles**, **Rules for signing in**, **Who needs a second step**. All who have no phone linked are signed out, and their next sign-in begins with linking one. The owner's own phone must be linked first. Every owner reads a notice when somebody links a phone.
+
+Lost your phone? Sign in and choose **Use a recovery code**. Without the codes, ask an owner: **Take the second step off** beside your name in People needs the six numbers of that owner. You and the other owners read who did it. Nobody can take the second step off an owner.
+
+The signed list of accounts says who has a second step. When the file of the phone is missing or damaged, AMC refuses the sign-in and never goes on with the password alone. Every AMC that opens this folder must have this version. An older one drops the second step and the rule when it saves the list.
+
+`POST /api/v1/account/second-step` checks the password and starts the linking, `POST /api/v1/account/second-step/off` is for owners, and `POST /api/v1/account/sign-in-rules` takes `hours` and `secondStep`. Each change writes a signed row, never with a key or a code.
+
 ## Module API least-privilege policy
 
 Studio authorizes protected `/api/v1` requests before dispatching them to a module router.

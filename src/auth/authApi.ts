@@ -1,6 +1,6 @@
 import { assertAccountMade, newOwner, recordNaming } from "./firstPerson.js";
 import { checkNames, InvalidName, NameConflict } from "./printedName.js";
-import { matchesSignedEnrollment } from "./ownerFactor.js";
+import { factorGeneration, matchesSignedEnrollment } from "./ownerFactor.js";
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ import { currentRequestSession } from "./sessionAuthority.js";
 import { ofThisFolder, OLD_SESSION_COOKIE, parseCookieHeader, sessionCookie, issueSessionToken, issueSessionTokenAsync, verifySessionToken, type SessionPayload } from "./sessionTokens.js";
 import { hashPassword, padFailedVerify, passwordHashNeedsUpgrade, PasswordPolicyError, rehashPassword, verifyPassword } from "./passwordHash.js";
 import { vaultStatus } from "../vault/vault.js";
-import { createUserRecord, normalizeUsername, UsernamePolicyError, usersFileSchema, type SignInRule, type UserRecord, type UsersFile } from "./userSchema.js";
+import { createUserRecord, normalizeUsername, UsernamePolicyError, needsSecondStep, usersFileSchema, type SignInRule, type UserRecord, type UsersFile } from "./userSchema.js";
 import type { UserRole } from "./roles.js";
 import { enforceRoleOrAdmin, type AccessContext } from "./rbac.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
@@ -244,12 +244,18 @@ export function revokeUser(params: {
   return changeUserSync(params.workspace, params.username, (user) => ({ ...user, status: "REVOKED" as const }));
 }
 
+/** An owner who becomes something else keeps the second step. A file that cannot be read stops the sign-in, as it does for everybody (secondStep.ts). */
+function keptPhone(workspace: string, { userId, username, roles }: UserRecord, next: readonly UserRole[]): { secondStep?: true } {
+  if (!roles.includes("OWNER") || next.includes("OWNER")) return {};
+  try { return factorGeneration({ kind: "workspace", root: workspace, userId, username }) ? { secondStep: true } : {}; } catch { return { secondStep: true }; }
+}
+
 export function setUserRoles(params: {
   workspace: string;
   username: string;
   roles: UserRole[];
 }): UserRecord {
-  return changeUserSync(params.workspace, params.username, (user) => ({ ...user, roles: params.roles }));
+  return changeUserSync(params.workspace, params.username, (user) => ({ ...user, roles: params.roles, ...keptPhone(params.workspace, user, params.roles) }));
 }
 
 interface UsersPublicationSnapshot { bytes: Buffer | null; signature: Buffer | null }
@@ -437,7 +443,7 @@ export async function revokeUserAsync(input: Parameters<typeof revokeUser>[0], o
 export async function setUserRolesAsync(input: Parameters<typeof setUserRoles>[0], opts: UsersMutationOptions = {}): Promise<UserRecord> {
   const params = { ...input, roles: [...input.roles] };
   return recorded(params.workspace, "roles", opts, await mutateUsersConfigAsync(params.workspace,
-    current => withChangedUser(current!, params.username, (user) => ({ ...user, roles: params.roles })), opts));
+    current => withChangedUser(current!, params.username, (user) => ({ ...user, roles: params.roles, ...keptPhone(params.workspace, user, params.roles) })), opts));
 }
 
 /**
@@ -606,7 +612,7 @@ export async function createTrackedSessionAsync(params: Parameters<typeof create
   // A provider await must not publish the authority of a user revoked or changed while signing was pending.
   if (requested.authSource === "LOCAL_USER") {
     const current = activeUserRecord(requested.workspace, requested.userId);
-    if (current === null || !localSessionAssurance(requested.workspace, issued.payload) ||
+    if (current === null || !localSessionAssurance(requested.workspace, issued.payload, needsSecondStep(current, signInRule(requested.workspace))) ||
         current.username !== requested.username || current.passwordChangedTs !== requested.passwordChangedTs
       || !sessionRolesMatch(current, issued.payload)) {
       throw new Error("local session authority changed while signing");
@@ -640,7 +646,7 @@ export async function createSessionAsync(params: Parameters<typeof createSession
 /** Password entry points must prove an enrolled owner factor. Direct signed operator sessions use no password. */
 export async function createPasswordSession(params: Parameters<typeof createSessionAsync>[0] & Pick<Parameters<typeof createTrackedSession>[0], "seen"> & { ownerGeneration?: string; waitForAudit?: boolean }) {
   const { workspace, user, ttlMs, scope, ownerGeneration } = params;
-  if (user.roles.includes("OWNER") && !ownerGeneration) throw new Error("A current authenticator code is required.");
+  if (needsSecondStep(user, signInRule(workspace)) && !ownerGeneration) throw new Error("A current authenticator code is required.");
   return createTrackedSessionAsync({ workspace, userId: user.userId, username: user.username, roles: user.roles,
     ttlMs: withinRule(ttlMs, signInRule(workspace)), scope, authSource: "LOCAL_USER", passwordChangedTs: user.passwordChangedTs, ownerGeneration,
     seen: params.seen, waitForAudit: params.waitForAudit, authentication: ownerGeneration ? "totp" : "password" });
@@ -655,9 +661,10 @@ function sessionRolesMatch(user: UserRecord, payload: SessionPayload): boolean {
   return [...user.roles].sort().join("\n") === [...payload.roles].sort().join("\n");
 }
 
+/** `needed` comes from the signed list. A session that a link of this computer opened has its own narrow rights and no second step. */
 export function localSessionAssurance(workspace: string, payload: Pick<SessionPayload,
-  "roles" | "authentication" | "userId" | "username" | "ownerGeneration">) {
-  if (!payload.roles.includes("OWNER") || payload.authentication === "operator") return true;
+  "scope" | "authentication" | "userId" | "username" | "ownerGeneration">, needed: boolean) {
+  if (!needed || payload.scope === "this_computer" || payload.authentication === "operator") return true;
   if (payload.authentication !== "totp" || !payload.ownerGeneration) return false;
   try {
     return matchesSignedEnrollment({ kind: "workspace", root: workspace, username: payload.username,
@@ -735,7 +742,7 @@ function verifyStoredSession(params: {
     if (!sessionRolesMatch(user, verified.payload)) {
       return { ok: false, payload: null, error: "session roles changed" };
     }
-    if (!localSessionAssurance(params.workspace, verified.payload)) {
+    if (!localSessionAssurance(params.workspace, verified.payload, needsSecondStep(user, users.signIn))) {
       return { ok: false, payload: null, error: "owner sign-in required" };
     }
     if (user.passwordChangedTs !== verified.payload.passwordChangedTs) {

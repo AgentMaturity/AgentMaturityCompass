@@ -39,7 +39,7 @@ export function dispatchSessionActive(workspace: string, creator: string, reques
     if (!creator.startsWith("LOCAL_USER:") || !signerIds || !credentialSignersStillCurrent(workspace, "session", signerIds)) return false;
     const user = activeUserRecord(workspace, creator.slice("LOCAL_USER:".length));
     if (!user?.roles.includes("OWNER") || !localSessionAssurance(workspace, { userId: user.userId, username: user.username,
-      roles: user.roles, authentication: session.ownerGeneration ? "totp" : "operator", ownerGeneration: session.ownerGeneration })) return false;
+      authentication: session.ownerGeneration ? "totp" : "operator", ownerGeneration: session.ownerGeneration }, true)) return false;
     let live = false;
     forEachSessionRecord(workspace, (_, row) => {
       if (row.authSource !== "LOCAL_USER" || row.userId !== user.userId || row.username !== user.username ||

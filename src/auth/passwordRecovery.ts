@@ -61,7 +61,7 @@ async function assertPersonHere(workspace: string, io: Terminal): Promise<void> 
   if (!vaultStatus(workspace).unlocked) throw new Error(say.vault);
 }
 
-/** The owner that the name means, from the signed list, with a phone that was linked once. */
+/** The person that the name means, from the signed list, with a phone that was linked once. */
 async function ownerWithCodes(workspace: string, name: string): Promise<{ person: UserRecord; account: FactorAccount }> {
   let users: UserRecord[];
   try { users = listVerifiedUsers(workspace).users; } catch { return refuse(workspace, "list of accounts damaged", say.damagedList); }
@@ -71,7 +71,7 @@ async function ownerWithCodes(workspace: string, name: string): Promise<{ person
   if (person.status !== "ACTIVE") return refuse(workspace, "switched off", say.switchedOff(person.username), person);
   const account: FactorAccount = { kind: "workspace", root: workspace, userId: person.userId, username: person.username };
   let codes: boolean;
-  try { codes = person.roles.includes("OWNER") && factorConfigured(account); }
+  try { codes = (person.roles.includes("OWNER") || person.secondStep === true) && factorConfigured(account); }
   catch { return refuse(workspace, "file of the codes damaged", say.damagedCodes(person.username), person); }
   return codes ? { person, account } : refuse(workspace, "no spare codes", say.noCodes(person.username), person);
 }

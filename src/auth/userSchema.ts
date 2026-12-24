@@ -19,12 +19,14 @@ export const userRecordSchema = z.object({
   /** Set by `amc user password`: a session token carries the value it was minted under and stops verifying once it changes. */
   passwordChangedTs: z.number().int().optional(),
   /** HP-40 (D3): the printed name on electronic signatures; absent means the username is printed. */
-  fullName: z.string().min(1).max(256).optional()
+  fullName: z.string().min(1).max(256).optional(),
+  /** A phone is linked, and the sign-in asks for its six numbers (secondStep.ts). An owner always needs them. An older AMC drops this field when it saves the list. */
+  secondStep: z.boolean().optional()
 });
 
 /** What other people read about a change of an account (ownerNotices.ts). `unread` holds the user ids that have not read it yet. */
 const ownerNoticeSchema = z.object({
-  /** new-password, new-owner or owner-gone. Plain text here, so a kind that a later version adds does not make the list unreadable. */
+  /** new-password, new-owner, owner-gone, phone-linked or step-off. Plain text here, so a kind that a later version adds does not make the list unreadable. */
   kind: z.string().min(1),
   ts: z.number().int(),
   userId: z.string().min(1),
@@ -38,7 +40,9 @@ const ownerNoticeSchema = z.object({
 /** What an owner decided about signing in with a password. An older AMC does not know it and drops it when it saves the list. */
 const signInRuleSchema = z.object({
   /** At most so many hours. Absent: eight. */
-  hours: z.number().int().min(1).max(24).optional()
+  hours: z.number().int().min(1).max(24).optional(),
+  /** Everybody needs a second step. Absent: only owners, and people who linked a phone. */
+  secondStep: z.boolean().optional()
 });
 export type SignInRule = z.infer<typeof signInRuleSchema>;
 
@@ -53,6 +57,9 @@ export const usersFileSchema = z.object({
 export type UserStatus = z.infer<typeof userStatusSchema>;
 export type UserRecord = z.infer<typeof userRecordSchema>;
 export type UsersFile = z.infer<typeof usersFileSchema>;
+/** Whether a password alone is too little for this person. It reads the signed list and nothing else, so it also works while the vault is locked. */
+export const needsSecondStep = (user: Pick<UserRecord, "roles" | "secondStep">, rule: SignInRule | undefined): boolean =>
+  user.roles.includes("OWNER") || user.secondStep === true || rule?.secondStep === true;
 export type OwnerNotice = z.infer<typeof ownerNoticeSchema>;
 
 /**

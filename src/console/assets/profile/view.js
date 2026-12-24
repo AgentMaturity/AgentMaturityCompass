@@ -20,13 +20,14 @@ function badge(person, workspace, personal) {
     <p>${word(28)}<span>${personal ? "Decisions are recorded under this name" : "Sign in with your own account."}</span></p></div></div>`;
 }
 
-function ways(isOwner) {
-  const rows = [["pass", 12, "Your password", "At least 12 characters. When you change it, all your other sign-ins end.", "Change it"]];
-  if (isOwner) rows.push(["phone", 6, "Six numbers from your phone", "An app on your phone shows them. An owner needs them at sign-in.", "How to use another phone"],
+function ways(isOwner, second) {
+  const rows = [["pass", 12, "Your password", "At least 12 characters. When you change it, all your other sign-ins end.", "Change it", "password-open"]];
+  if (second) rows.push(["phone", 6, "Six numbers from your phone", `An app on your phone shows them. ${isOwner ? "An owner needs" : "You need"} them at sign-in.`, "How to use another phone", "how"],
     ["codes", 8, "Eight recovery codes", recoveryCode]);
-  return html`<div><h2>How you sign in</h2><ul class="y-ways">${rows.map(([key, n, title, text, how]) => html`
+  else rows.push(["phone", 6, "A second step", "An app on your phone shows six numbers. With them, your password alone lets nobody in.", "Add a second step", "step-open"]);
+  return html`<div><h2>How you sign in</h2><ul class="y-ways">${rows.map(([key, n, title, text, how, act]) => html`
     <li><span class="y-${key}" aria-hidden="true">${Array.from({ length: n }, () => html`<i>${key === "phone" ? "•" : ""}</i>`)}</span>
-    <div><h3>${title}</h3><p>${text}</p>${how && btn(how, { act: key === "pass" ? "password-open" : "how" })}</div></li>`)}</ul></div>`;
+    <div><h3>${title}</h3><p>${text}</p>${how && btn(how, { act })}</div></li>`)}</ul></div>`;
 }
 
 const plates = (ais) => ais === undefined ? "Looking for your AIs…" : ais === null ? "AMC cannot read your AIs now."
@@ -66,7 +67,7 @@ export function view(state) {
   const { me, workspace = "Local workspace", ais } = state;
   const person = identity(me), personal = account(me), isOwner = owner(me);
   const rows = [["Name for signing in", me.username || person.name], ["Role in the files", me.roles.join(", ")], ["A sign-in lasts", person.length]];
-  if (isOwner) rows.push(["Phone code", "Six numbers, new every 30 seconds"], ["Recovery codes", "AMC keeps only their hashes."]);
+  if (isOwner || me.secondStep) rows.push(["Phone code", "Six numbers, new every 30 seconds"], ["Recovery codes", "AMC keeps only their hashes."]);
   return html`<div class="y-me"><div>${lead(isOwner ? "You are the owner." : "This is you in AMC.", personal ? "Your name stands beside every decision you make." : "This is not a personal account.")}
     <div class="y-may"><div><h2>You may</h2><ul>
     ${person.may.map(([text, path]) => html`<li>${ico("check")}<a class="link" href="${path}">${text}</a></li>`)}
@@ -74,7 +75,7 @@ export function view(state) {
     <div><h2>Nobody may</h2><ul><li class="no">${ico("close")}<span>approve their own plan in a regulated job</span></li></ul></div></div>
     <div class="actions">${personal ? btn("Settings", { go: true, to: "./settings" }) : btn("Sign in", { go: true, to: "./login" })}${canName(me) && btn("Set my name for signatures", { act: "name" })}</div></div>
     ${badge({ ...person, name: me.fullName || person.name }, me.createdTs ? `${workspace}, since ${time(me.createdTs).split(",")[0]}` : workspace, personal)}</div>
-    ${personal && html`<div class="y-two">${ways(isOwner)}
+    ${personal && html`<div class="y-two">${ways(isOwner, isOwner || me.secondStep)}
     <section class="paper y-last"><h2>Your AIs</h2><div class="y-plates">${plates(ais)}</div>
     ${isOwner && !state.remote ? btn("Connect an AI", { to: "./connect?what=ai" }) : html`<p>${connectionNote(me)}</p>`}</section></div>
     ${isOwner && html`<section id="pair" class="block"><h2>Pair another device</h2>

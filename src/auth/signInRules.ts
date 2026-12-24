@@ -2,17 +2,21 @@
 import { z } from "zod";
 import { StepRefusal } from "../studio/localOwner.js";
 import { sessionSigner, type Signer, type SigningRequest } from "../studio/studioPassword.js";
-import { mutateUsersConfigAsync, signInRule } from "./authApi.js";
+import { listVerifiedUsers, mutateUsersConfigAsync, signInRule } from "./authApi.js";
+import { factorGeneration } from "./ownerFactor.js";
+import { revokeUserSessions } from "./sessionRecords.js";
 import { recordUserChange, sessionActor } from "./userAudit.js";
+import type { SignInRule } from "./userSchema.js";
 
 /** The hours that People offers. */
 const RULE_HOURS = [1, 8, 24] as const;
-export const signInRulesSchema = z.strictObject({ hours: z.union(RULE_HOURS.map(hours => z.literal(hours))) });
-export interface SignInRules { readonly hours: number }
+export const signInRulesSchema = z.strictObject({ hours: z.union(RULE_HOURS.map(hours => z.literal(hours))).optional(), secondStep: z.boolean().optional() });
+export interface SignInRules { readonly hours: number; readonly secondStep: boolean }
 
 export function readSignInRules(ctx: SigningRequest): SignInRules {
   ownerHere(ctx);
-  return { hours: signInRule(ctx.workspace)?.hours ?? 8 };
+  const rule = signInRule(ctx.workspace);
+  return { hours: rule?.hours ?? 8, secondStep: rule?.secondStep ?? false };
 }
 
 /** The owner who signed in with a password of this folder. For everybody else it throws. */
@@ -29,11 +33,19 @@ export async function changeSignInRules(ctx: SigningRequest, input: z.infer<type
   const assertAuthorized = (): void => {
     if (!mayWrite() || ownerHere(ctx).userId !== owner.userId) throw new StepRefusal(403, "ACCOUNT_NEEDED", "Your sign-in ended or changed meanwhile. Nothing changed. Sign in again.");
   };
-  if (signInRule(workspace)?.hours !== input.hours) {
+  // Whoever asks it of everybody has done it first.
+  if (input.secondStep && !factorGeneration({ kind: "workspace", root: workspace, userId: owner.userId, username: owner.username })) {
+    throw new StepRefusal(409, "OWN_PHONE_FIRST", "Link your own phone first. Nothing changed.");
+  }
+  const now = signInRule(workspace);
+  if (Object.entries(input).some(([key, value]) => now?.[key as keyof SignInRule] !== value)) {
     const signIn = await mutateUsersConfigAsync(workspace, current => {
       const next = { ...current!.signIn, ...input };
       return { config: { ...current!, updatedTs: Date.now(), signIn: next }, result: next };
     }, { actor, assertAuthorized });
+    if (input.secondStep) {
+      for (const user of listVerifiedUsers(workspace).users) if (!user.roles.includes("OWNER") && !user.secondStep) revokeUserSessions(workspace, user.userId);
+    }
     await recordUserChange(workspace, { action: "sign-in-rules", username: owner.username, userId: owner.userId, signIn, actor });
   }
   return readSignInRules(ctx);

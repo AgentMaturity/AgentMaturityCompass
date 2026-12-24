@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { StudioApiAuthContext } from "./apiDelegation.js";
 import { authenticateUser, sessionFromRequest, signInFrom } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
+import type { LinkPhone } from "../auth/secondStep.js";
 import { sha256Hex } from "../utils/hash.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps } from "./clientAddress.js";
 import type { SigningThrottle } from "./loginThrottle.js";
@@ -12,6 +13,8 @@ export interface SigningRequest {
   clientIp: string;
   trustForwarded: boolean;
   signingThrottle: SigningThrottle;
+  /** Starts linking a phone in this browser (src/auth/secondStep.ts). */
+  linkPhone?: LinkPhone;
   auth: Pick<StudioApiAuthContext, "isAdmin" | "agentId" | "userId" | "sessionAuthSource">;
 }
 

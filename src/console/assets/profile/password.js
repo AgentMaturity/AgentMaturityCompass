@@ -1,4 +1,4 @@
-// "Change it" beside Your password: the old one, the new one, and the six numbers of an owner's phone. What went wrong
+// "Change it" beside Your password: the old one, the new one, and the six numbers of a linked phone. What went wrong
 // stands in the form. When it worked, the page opens again, because this window has a new sign-in then.
 import { apiNativeRequest } from "../api.js";
 import { commandName } from "../login/facts.js";
@@ -23,17 +23,42 @@ const form = (me) => html`<form class="y-invite" data-act="password-save"><h2>Ch
   <label>The password you have now<input id="oldPassword" name="password" type="password" autocomplete="current-password" maxlength="1024" required autofocus></label>
   <label>Your new password (at least 12 characters)<input id="nextPassword" name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
   <label>The new password once more<input id="nextAgain" name="again" type="password" autocomplete="new-password" maxlength="1024" required></label>
-  ${owner(me) && html`<label>The six numbers from your phone<input id="ownCode" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12"></label>`}
+  ${(owner(me) || me.secondStep) && html`<label>The six numbers from your phone<input id="ownCode" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12"></label>`}
   <p id="passwordResult" class="y-wrong" role="alert"></p>
   <div class="actions"><button type="submit" class="btn go">Change my password</button>${close("Not now")}</div>
   <h3>You do not know it any more?</h3>
-  ${owner(me) ? command(`amc user password ${commandName(me.username)} --spare-code`, "In a terminal on the computer where AMC runs. It asks for one of your recovery codes.")
+  ${owner(me) || me.secondStep ? command(`amc user password ${commandName(me.username)} --spare-code`, "In a terminal on the computer where AMC runs. It asks for one of your recovery codes.")
     : html`<p>An owner can set a new one for you on the page People.</p>`}</form>`;
 
+/** Never offer a form whose words somebody in the same network could read on the way. */
+const readable = () => location.protocol !== "https:" && !localStudio(location);
+
 export const passwordActs = {
+  "step-open"(_, __, api) {
+    if (readable()) return api.ask("Add a second step",
+      "Link your phone at the computer where AMC runs, or through an encrypted address. Here somebody in your network could read your password.", close());
+    return api.show(html`<form class="y-invite" data-act="step-start"><h2>Add a second step</h2>
+      <p>You need an app on your phone that shows six numbers, for example Google Authenticator, 1Password or the passwords app of your phone. On the next page you scan a picture with it.</p>
+      <p>From then on AMC asks for the six numbers when you sign in. Your other sign-ins end.</p>
+      <label>Your password<input id="stepPassword" name="password" type="password" autocomplete="current-password" maxlength="1024" required autofocus></label>
+      <p id="passwordResult" class="y-wrong" role="alert"></p>
+      <p>Every AMC that opens this folder must have this version. An older one drops your second step when it saves the list of accounts.</p>
+      <div class="actions"><button type="submit" class="btn go">Link my phone</button>${close("Not now")}</div></form>`, { label: "Add a second step", look: "ask" });
+  },
+  async "step-start"(_, element, api) {
+    const field = element.querySelector("#stepPassword"), place = element.querySelector("#passwordResult");
+    fill(place, html``);
+    try {
+      await apiNativeRequest("/api/v1/account/second-step", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { password: field.value } });
+      location.assign("./login?phone&next=profile");
+    } catch (error) {
+      fill(place, html`${plainErrorText(error)}`);
+      field.value = "";
+      field.focus();
+    }
+  },
   "password-open"(_, __, api) {
-    // Never offer a form whose words somebody in the same network could read on the way.
-    if (location.protocol !== "https:" && !localStudio(location)) return api.ask("Change your password",
+    if (readable()) return api.ask("Change your password",
       "Change your password at the computer where AMC runs, or through an encrypted address. Here somebody in your network could read it.", close());
     return open(api, form(api.me));
   },

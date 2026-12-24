@@ -7,7 +7,7 @@ import { owner, rolesOf } from "../self/facts.js";
 import { close } from "../self/parts.js";
 import { issue, houseRules, stale, stillHere, workspace } from "../self/reads.js";
 import { lasting, password, signInName } from "./facts.js";
-import { editRoles, instructions, invite, reset, ticket } from "./forms.js";
+import { editRoles, instructions, invite, reset, stepOff, ticket } from "./forms.js";
 
 const show = (api, label, content) => api.show(content, { label, look: "ask" });
 const person = (api, name) => api.state.users.find(p => p.username === name);
@@ -35,6 +35,7 @@ export async function refresh(api, me = api.state.me, safe = () => true) {
 }
 
 function explain(error) {
+  if (error.code === "OWN_PHONE_FIRST") return "Link your own phone first.";
   if (error.code === "NAME_TAKEN") return "That name is taken. Choose another name.";
   if (error.code === "A4_USER_DISABLED") return "This name was used before and cannot be used again. Choose another one.";
   if (error.code === "INPUT_INVALID") return "Use 2 to 64 letters, digits, dots, dashes or underscores. Start with a letter or digit.";
@@ -118,6 +119,8 @@ async function saveRoles(name, form, api) {
   await refresh(api);
 }
 
+const saveRule = (api, body) => apiNativeRequest(SIGN_IN_RULES, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body });
+
 const write = action => async (name, form, api) => {
   if (!owner(api.me) || api.state.signedOut || api.state.readOnly || api.state.saving) return;
   api.set({ saving: true });
@@ -143,8 +146,33 @@ export const acts = {
     return signature.saveName(next, form, api, () => acts.openInvite(null, null, api));
   },
   hours: write(async (hours, _, api) => {
-    const signIn = await apiNativeRequest(SIGN_IN_RULES, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { hours: Number(hours) } });
+    const signIn = await saveRule(api, { hours: Number(hours) });
     api.draw({ signIn, message: `From the next sign-in, nobody stays signed in longer than ${lasting(signIn.hours)}.` });
+  }),
+  stepRule(who, _, api) {
+    if (who === (api.state.signIn.secondStep ? "all" : "owners")) return;
+    if (who === "owners") return acts.stepOwners(who, null, api);
+    api.ask("Everybody needs a second step?", "All who have no phone linked are signed out now. At the next sign-in AMC shows them a picture to scan with their phone. Tell them first.",
+      html`${btn("Ask everybody for it", { act: "stepAll" })}${close("Not now")}`);
+  },
+  stepAll: write(async (_, __, api) => {
+    const signIn = await saveRule(api, { secondStep: true });
+    api.shut();
+    api.draw({ signIn, message: "Everybody needs a second step from now on." });
+  }),
+  stepOwners: write(async (_, __, api) => {
+    const signIn = await saveRule(api, { secondStep: false });
+    api.draw({ signIn, message: "Only owners need a second step now. Whoever linked a phone goes on using it." });
+  }),
+  stepOff: (name, _, api) => show(api, "Take the second step off", stepOff(name)),
+  saveStepOff: write(async (username, form, api) => {
+    const code = form.querySelector("#phoneCode"), oneTimeCode = code.value.replace(/\s/g, "");
+    if (!/^\d{6}$/.test(oneTimeCode)) return api.toast("Type the six numbers from your phone.");
+    code.value = "";
+    await apiNativeRequest("/api/v1/account/second-step/off", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { username, oneTimeCode } });
+    api.shut();
+    api.set({ message: `${username} has no second step any more.` });
+    await refresh(api);
   }),
   invite(_, button, api) {
     if (canName(api.state.me) && api.state.users.filter(row => row.status === "ACTIVE").length === 1) return askName(api, true);

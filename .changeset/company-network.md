@@ -13,3 +13,5 @@ Where a company opens encrypted traffic, AMC trusts the certificates that the co
 Settings, This computer, has "Company network" for people who start AMC without a shell. An owner types the proxy, chooses the certificate file, presses "Try it" and reads what works. The settings are signed. Connections can say who opens the traffic to an AI company on its way.
 
 "Lock AMC" in the menu locks every window of the browser until you type your password, and your AIs go on working. "Lock after" in the settings does it by itself after 5 minutes, 15 minutes or 1 hour. "Stay signed in" makes your sign-in shorter, and an owner sets the most hours for everybody in People: 1 hour, 8 hours or 1 day.
+
+Everybody can protect their sign-in with six numbers from a phone app: "Add a second step" on the profile. An owner can ask it of everybody in People, and can take it off for somebody who lost the phone and the recovery codes.

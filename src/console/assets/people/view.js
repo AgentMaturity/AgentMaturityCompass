@@ -43,6 +43,7 @@ function actions(p, s, bar) {
   if (s.readOnly || !owner(s.me) || p.status !== "ACTIVE") return "";
   return html`${!bar && btn("Change role", { act: "roles", val: name })}
     ${name !== s.me.username && !s.shared && btn("New password", { act: "reset", val: name })}
+    ${p.secondStep && !p.roles.includes("OWNER") && !s.shared && btn("Take the second step off", { act: "stepOff", val: name })}
     ${btn(bar ? `Take ${name} out` : "Take out", { act: "revoke", val: name, quiet: true })}`;
 }
 
@@ -56,15 +57,16 @@ function roster(s, active, chosen) {
     ${!s.readOnly && owner(s.me) && btn("Add", { act: "add" })}</div><div class="card table-wrap">
     <table class="y-users"><thead><tr><th>Name for signing in</th><th>Name for signatures</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead>
     <tbody id="userRows">${s.users.map(p => html`<tr><td>${p.username}</td><td>${p.fullName || "Not set"}</td><td>${rolesOf(p.roles)}</td>
-    <td>${p.status === "ACTIVE" ? "Active" : "Taken out"}</td><td><div class="y-do">${actions(p, s, false)}</div></td></tr>`)}</tbody></table>
+    <td>${p.status !== "ACTIVE" ? "Taken out" : p.secondStep ? "Active, second step" : "Active"}</td><td><div class="y-do">${actions(p, s, false)}</div></td></tr>`)}</tbody></table>
     </div></section>`;
 }
 
 /** What an owner decides about signing in, for everybody. */
-const signingIn = ({ signIn }) => html`<section class="block"><h2>Rules for signing in</h2><ul class="card"><li class="y-session">
-    <div><strong>Stay signed in at most</strong><p>After this time everybody types the password again. It counts from the next sign-in. People can choose less in their settings.</p>
-    <p>Every AMC that opens this folder must have this version. An older one drops this rule.</p></div>
-    ${seg("hours", String(signIn.hours), [1, 8, 24].map(hours => [String(hours), lasting(hours)]), "Stay signed in at most")}</li></ul></section>`;
+const signingIn = ({ signIn }) => html`<section class="block"><h2>Rules for signing in</h2><p>Every AMC that opens this folder must have this version. An older one drops these rules when it saves the list of accounts.</p><ul class="card"><li class="y-session">
+    <div><strong>Stay signed in at most</strong><p>After this time everybody types the password again. It counts from the next sign-in. People can choose less in their settings.</p></div>
+    ${seg("hours", String(signIn.hours), [1, 8, 24].map(hours => [String(hours), lasting(hours)]), "Stay signed in at most")}</li>
+    <li class="y-session"><div><strong>Who needs a second step</strong><p>Six numbers from an app on the phone, after the password. People without a linked phone link one at their next sign-in.</p></div>
+    ${seg("stepRule", signIn.secondStep ? "all" : "owners", [["owners", "Only owners"], ["all", "Everybody"]], "Who needs a second step")}</li></ul></section>`;
 
 export function view(s) {
   const pending = waiting(s, "People and roles");

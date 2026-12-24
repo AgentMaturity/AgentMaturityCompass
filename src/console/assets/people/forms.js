@@ -61,6 +61,14 @@ export function reset(name) {
     ${submit("Next")}</form>`;
 }
 
+export function stepOff(name) {
+  return html`<form class="y-invite" data-act="saveStepOff" data-val="${name}">
+    <h2>Take the second step off ${name}?</h2><p>Do this when ${name} has lost the phone and the recovery codes. The old phone stops counting. Then the password alone lets ${name} in, or ${name} links a new phone at the next sign-in when everybody needs one.</p>
+    <p>Ask ${name} in person first. AMC tells ${name} and the other owners who did it.</p>
+    <label>The six numbers from your own phone<input id="phoneCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus></label>
+    ${submit("Take it off")}</form>`;
+}
+
 export function editRoles(user) {
   return html`<form class="y-invite" data-act="saveRoles" data-val="${user?.username ?? ""}">
     <h2>${user ? `Change role for ${user.username}` : "Add a person"}</h2>
