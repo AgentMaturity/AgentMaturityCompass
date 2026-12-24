@@ -7,6 +7,7 @@ import { known, onThisComputer } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
 import { stopWaiting, waitFor, wentOut } from "./later.js";
+import { pinAlong } from "./marks.js";
 import { leavesNow, take } from "./menus.js";
 import { setupProblem, webAccess } from "./setup.js";
 import { takesOver } from "./takeOver.js";
@@ -62,7 +63,9 @@ async function goNext(api, takeOver) {
   api.set({ changing: true, fail: { ...fail, attempt } });
   try {
     const child = await deliver(attempt, chat.task);
-    if (api.state.open !== chat.task.taskId || api.state.signedOut) return;
+    if (api.state.signedOut) return;
+    void pinAlong(api, chat.task.taskId, child.taskId);
+    if (api.state.open !== chat.task.taskId) return;
     api.set({ changing: false, chats: put(api.state.chats, child, chat.task.taskId) });
     const typed = field()?.value ?? "", { files } = api.state; // what the person wrote in the meantime goes along
     if (typed) { keepDraft(child.taskId, typed); keepDraft(chat.task.taskId, ""); }
