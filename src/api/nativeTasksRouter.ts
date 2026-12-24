@@ -16,7 +16,7 @@ export interface NativeTaskApiContext {
   readonly plan?: NativeTaskActor["plan"];
   readonly service: NativeTaskService;
   readonly projectSigner?: ReturnType<typeof import("../studio/studioEsignRoutes.js").projectSigner>;
-  /** Only for the addresses of isOwnerPath, and only when an owner signed in at this computer. */
+  /** Only for the addresses of isOwnerPath and /api/v1/told, and only when an owner signed in at this computer. */
   readonly owner?: LocalOwner;
   readonly principalId: string;
   readonly demo: boolean;

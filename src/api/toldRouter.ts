@@ -1,11 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ToldError } from "../prompt/told/toldInTurn.js";
+import { ToldError, withoutOwnersWords } from "../prompt/told/toldInTurn.js";
 import { holdsAboutYou, partNotes, toldFileName, toldMarkdown, toldSentences } from "../prompt/told/toldText.js";
 import { toldInChat } from "../you/toldChat.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
 
-/** What the AI was told for one answer (docs/WHAT_AN_AI_WAS_TOLD.md). The person comes from the sign-in: somebody else's chat looks like no chat. It reads the signed record and writes nothing. */
+/** What the AI was told for one answer (docs/WHAT_AN_AI_WAS_TOLD.md). The person comes from the sign-in: somebody else's chat looks like no chat. Words that only an owner at this computer opens (src/api/ownerRoute.ts) go to nobody else here either. It reads the signed record and writes nothing. */
 export async function handleToldRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse, { workspace, nativeTasks }: { readonly workspace: string; readonly nativeTasks?: NativeTaskApiContext }
 ): Promise<boolean> {
@@ -19,7 +19,7 @@ export async function handleToldRoute(
     return true;
   }
   try {
-    const told = await toldInChat(workspace, nativeTasks.principalId, chat, Number(question));
+    const all = await toldInChat(workspace, nativeTasks.principalId, chat, Number(question)), told = nativeTasks.owner ? all : withoutOwnersWords(all);
     apiSuccess(res, { ...told, parts: told.parts.map(part => ({ ...part, notes: partNotes(told, part) })), says: toldSentences(told), aboutYou: holdsAboutYou(told), file: { name: toldFileName(told), text: toldMarkdown(told) } });
   } catch (error) {
     if (!(error instanceof ToldError)) throw error;

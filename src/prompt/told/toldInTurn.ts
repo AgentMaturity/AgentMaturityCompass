@@ -33,8 +33,12 @@ export interface ToldPart {
   readonly title: string;
   /** Who wrote it, in words for a person. */
   readonly from: string;
-  /** The words as they went out. Null: they were deleted from the record. */
+  /** The words as they went out. Null: `missing` says why. */
   readonly text: string | null;
+  /** They were deleted from the record, or only an owner of this AMC reads them. */
+  readonly missing: "deleted" | "owner-only" | null;
+  /** How many characters the words have. Null: they were deleted. */
+  readonly length: number | null;
   /** The words hold something that looks like a key, and AMC shows a mark in its place. */
   readonly hidden: boolean;
   /** The message with which the words went out. A later one only names them as unchanged. */
@@ -62,6 +66,12 @@ export interface Told {
   /** How many results of tools went to the AI in the later requests of this answer. */
   readonly results: number;
 }
+
+/** What the files of the folder, the set-up of an agent, a skill or a text of somebody else say: words that only an owner opens elsewhere in AMC too. */
+const OWNER_ONLY: readonly ToldKind[] = ["file", "instruction", "skill", "other"];
+/** The same for somebody who is not an owner: every part is named, and these come without their words. */
+export const withoutOwnersWords = (told: Told): Told =>
+  ({ ...told, parts: told.parts.map(part => part.text === null || !OWNER_ONLY.includes(part.kind) ? part : { ...part, text: null, missing: "owner-only" }) });
 
 export class ToldError extends Error {
   constructor(readonly code: string, readonly statusCode: 400 | 403 | 404 | 409 | 503, message: string) { super(message); }
@@ -138,7 +148,7 @@ const nameless = (names: readonly string[]): readonly [ToldKind, string, string]
 const known = (name: string | null, names: readonly string[] = []): readonly [ToldKind, string, string] =>
   name === null ? nameless(names) : KNOWN[name] ?? (name.startsWith(SKILL_CONTEXT_PREFIX) ? ["skill", `Skill: ${name.slice(SKILL_CONTEXT_PREFIX.length)}`, "Whoever wrote the skill"] : nameless([name]));
 
-type Draft = Omit<ToldPart, "row" | "hidden"> & { readonly at: Row };
+type Draft = Omit<ToldPart, "row" | "hidden" | "missing" | "length"> & { readonly at: Row };
 
 /** One piece as a person reads it: the files of a folder one by one, the lines and the texts about a person one by one. */
 function drafts(piece: Piece, at: Row, since: number, step: number): readonly Draft[] {
@@ -268,6 +278,6 @@ export async function toldInTurn(workspace: string, chat: { readonly sessionId: 
     check: CHECKS[status] ?? "unknown", before: past.counts, results: rows.all.filter(({ event, turn: of, number }) => event.event_type === "tool/result" && of === turn && number > header.number && number < lastSent).length,
     parts: parts.map(({ at, ...part }) => {
       const text = part.text === null ? null : redactSdkText(part.text);
-      return { ...part, text, hidden: text !== part.text, row: { number: at.number, id: at.event.id, sha256: at.event.payload_sha256 } };
+      return { ...part, text, missing: text === null ? "deleted" : null, length: text?.length ?? null, hidden: text !== part.text, row: { number: at.number, id: at.event.id, sha256: at.event.payload_sha256 } };
     }) };
 }

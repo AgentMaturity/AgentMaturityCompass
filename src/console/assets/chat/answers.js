@@ -82,7 +82,7 @@ function more(index, button, api) {
     ${brief && line("agents", "Let an agent do this", { to: brief })}
     ${view.turns[index].say && aloudLines(index)}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
-    ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, word for word" })}
+    ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, and who wrote it" })}
     ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}
     ${could && !from && html`<p class="tiny">This chat used a folder or a picture. AMC can copy only words.</p>`}`);
 }
@@ -156,7 +156,7 @@ async function changeQuestion(index, _, api) {
 const styleLine = (style) => WAYS[style] && html`<div class="c-line"><span>You chose ${WAYS[style]}.</span>${btn("All settings", { to: "./settings#told", quiet: true })}</div>`;
 function toldLine(api) {
   const { turns } = now(api.state), last = turns.length - 1;
-  return last >= 0 && canTell(api, turns[last]) && line("evidence", "What was this AI told?", { act: "told", val: last, text: "Every part, word for word" });
+  return last >= 0 && canTell(api, turns[last]) && line("evidence", "What was this AI told?", { act: "told", val: last, text: "Every part, and who wrote it" });
 }
 const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, kind, text }) =>
   html`<div class="c-line"><span>${text ?? "The words of this line were deleted."}</span>${

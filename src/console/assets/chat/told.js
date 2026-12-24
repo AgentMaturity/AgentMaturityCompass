@@ -10,7 +10,7 @@ import { toldFor } from "./server.js";
 let open = null;
 
 const signed = ({ number, id, sha256 }) => html`<p class="c-small pro">Signed row ${number}, ${id}<br>Checksum of everything in that row: ${sha256}</p>`;
-const part = ({ title, from, text, notes, row }) => html`<details><summary><strong>${title}</strong><small>${from}</small></summary>
+const part = ({ title, from, text, length, notes, row }) => html`<details><summary><strong>${title}</strong><small>${from}${length !== null && `, ${length.toLocaleString("en-US")} characters`}</small></summary>
   ${notes.map((note) => html`<p class="c-small">${note}</p>`)}${text !== null && html`<pre tabindex="0" aria-label="${title}, word for word"><bdi>${text}</bdi></pre>`}${signed(row)}</details>`;
 
 const sheet = (content, buttons = "") => [html`<article class="paper c-page c-told" tabindex="0" aria-label="What this AI was told"><h2 tabindex="-1">What was this AI told?</h2>${content}</article>

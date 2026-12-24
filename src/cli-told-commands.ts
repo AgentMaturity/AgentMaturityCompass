@@ -1,13 +1,18 @@
 import { writeFileSync } from "node:fs";
 import type { Command } from "commander";
+import { usersConfigPath } from "./auth/authApi.js";
 import { resolveAgentId } from "./fleet/paths.js";
-import { chatUnreadable, toldInTurn, type Told } from "./prompt/told/toldInTurn.js";
+import { chatUnreadable, ToldError, toldInTurn, withoutOwnersWords, type Told } from "./prompt/told/toldInTurn.js";
 import { holdsAboutYou, toldLines, toldMarkdown } from "./prompt/told/toldText.js";
 import { resolveLatestSession } from "./session/latestSession.js";
 import { readNativeSessionEvents } from "./session/readNativeSessionEvents.js";
 import { extractEnvelope } from "./session/sessionTypes.js";
 import { toErrorMessage } from "./utils/errors.js";
+import { pathExists } from "./utils/fs.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { unlockSavedForReading } from "./vault/operatorContext.js";
+import { vaultStatus } from "./vault/vault.js";
+import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 
 /** `amc told`, and `/told` in a chat: what an AI was told for one answer (docs/WHAT_AN_AI_WAS_TOLD.md). */
 export async function toldInSession(workspace: string, sessionId: string, question?: number): Promise<Told> {
@@ -15,10 +20,16 @@ export async function toldInSession(workspace: string, sessionId: string, questi
   if (first === undefined) throw new Error("AMC does not find this chat. Type amc sessions list to see the chats of this folder.");
   const agentId = extractEnvelope(first.meta_json) === null ? undefined : (JSON.parse(first.meta_json) as { agentId?: unknown }).agentId;
   if (typeof agentId !== "string") throw chatUnreadable();
-  const told = await toldInTurn(workspace, { sessionId, agentId }, question);
+  await unlockSavedForReading(workspace);
+  const vault = vaultStatus(workspace);
+  const told = await toldInTurn(workspace, { sessionId, agentId }, question).catch((error: unknown) => {
+    throw error instanceof ToldError && error.code === "CHAT_UNREADABLE" && vault.exists && !vault.unlocked
+      ? new Error(`The vault is locked, so AMC cannot read this chat. ${VAULT_UNLOCK_PATHS}.`) : error;
+  });
   if (told === "copied") throw new Error("AMC copied this question from an older chat. Name that chat to see what its AI was told.");
   if (told === "nothing") throw new Error("AMC asked no AI for this question.");
-  return told;
+  // In a folder with accounts, the owner at a terminal is whoever can open the vault.
+  return vault.unlocked || !pathExists(usersConfigPath(workspace)) ? told : withoutOwnersWords(told);
 }
 
 /** The number of a question that a person typed. */

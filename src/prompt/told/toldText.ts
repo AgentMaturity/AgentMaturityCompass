@@ -8,7 +8,7 @@ const joined = (words: readonly string[]): string => words.length < 2 ? words.jo
 
 /** What AMC can say about the whole of it. The first sentence says what a check against the record gave. */
 export function toldSentences({ check, parts, requests, before, results }: Told): readonly string[] {
-  const deleted = parts.filter(({ text }) => text === null), first = requests === 1 ? "this request" : "the first one";
+  const deleted = parts.filter(({ missing }) => missing === "deleted"), first = requests === 1 ? "this request" : "the first one";
   const chat = joined([...some(before.questions, "earlier question with its answer", "earlier questions with their answers"), ...some(before.files, "picture or file", "pictures and files"), ...some(before.toolResults, "result of a tool", "results of tools")]);
   return [
     ...(requests === 1 ? [] : [`AMC asked the AI ${requests} times for this answer.`]),
@@ -25,12 +25,12 @@ export function toldSentences({ check, parts, requests, before, results }: Told)
 }
 
 /** What a person should know about one part. */
-export function partNotes({ message }: Told, { kind, since, step, hidden, text }: ToldPart): readonly string[] {
+export function partNotes({ message }: Told, { kind, since, step, hidden, missing }: ToldPart): readonly string[] {
   return [...(since < message ? [`The AI has had these words since ${question(since)}. This message only said that they still hold.`] : []),
     ...(step > 1 ? [`It came while the AI worked, with request ${step}.`] : []),
     ...(kind === "tools" ? ["The AI also got the exact form of each tool."] : []),
     ...(hidden ? ["Something in it looks like a key, so AMC shows a mark in its place."] : []),
-    ...(text === null ? ["The words were deleted."] : [])];
+    ...(missing === "deleted" ? ["The words were deleted."] : missing === "owner-only" ? ["An owner of this AMC can read these words."] : [])];
 }
 
 /** Whether what the person keeps about themselves stands in it. The page asks before it saves such a file. */
@@ -57,7 +57,7 @@ export function toldMarkdown(told: Told): string {
 /** Without `words` it is the list of the parts. */
 export function toldLines(told: Told, words: boolean): readonly string[] {
   return [`Question ${told.message}, ${told.ai.model}`, ...toldSentences(told), "", ...told.parts.flatMap((part, index) => [
-    `${index + 1}. ${part.title}${part.text === null ? "" : `, ${part.text.length.toLocaleString("en-US")} characters`}`, `   ${part.from}`, ...partNotes(told, part).map(note => `   ${note}`),
+    `${index + 1}. ${part.title}${part.length === null ? "" : `, ${part.length.toLocaleString("en-US")} characters`}`, `   ${part.from}`, ...partNotes(told, part).map(note => `   ${note}`),
     ...(words && part.text !== null ? [...part.text.split("\n").map(line => `   | ${line}`), ""] : [])])];
 }
 export const toldFileName = ({ message, at }: Told): string => `told-question-${message}-${new Date(at).toISOString().slice(0, 10)}.md`;

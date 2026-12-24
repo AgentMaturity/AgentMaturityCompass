@@ -1,6 +1,6 @@
 # What was this AI told?
 
-More than your question goes to an AI: AMC's own rules, the instruction of the agent, the files of the folder, what AMC keeps about you, the tools, the date. This page of a chat shows all of it for one answer, word for word, with who wrote it.
+More than your question goes to an AI: AMC's own rules, the instruction of the agent, the files of the folder, what AMC keeps about you, the tools, the date. This page of a chat shows all of it for one answer, with who wrote it. An owner reads every part word for word.
 
 - **On the page:** press "More" under an answer, then "What was this AI told?". The box behind "Used:" leads there too.
 - **In the terminal:** `amc told` shows the last answer of your newest chat, and `/told` the last one of the chat that you are in.
@@ -46,7 +46,11 @@ A text that looks like a key is shown with a mark in its place, on the page and 
 
 ## Who can see it
 
-In the browser you see your own chats and nobody else's, whatever your role is. You need an account. In the terminal, whoever can run AMC in the folder can read the record of its chats, as with `amc session show`.
+In the browser you see your own chats and nobody else's, whatever your role is. You need an account.
+
+Some words come only for an owner who signed in on the computer where AMC runs: the files of the folder, the instruction of the agent, skills, texts that somebody else wrote for every AI, and parts that AMC cannot name. Everybody else sees that these parts went to the AI, with who wrote them, how long they are and the signed row, and the sentence "An owner of this AMC can read these words." The saved file holds the same.
+
+In the terminal it works alike. In a folder without accounts you see everything. In a folder with accounts you see everything when the vault opens for you. Otherwise the words of these parts stay away.
 
 A chat with Claude Code or Codex has no such page. Those programs put their request together themselves, and AMC does not see it.
 
@@ -54,4 +58,4 @@ Reading it writes nothing.
 
 ## For programs
 
-`GET /api/v1/told?chat=<id>&question=3` gives the same with the parts, their rows and the file. `amc told --json` gives the parts in the terminal.
+`GET /api/v1/told?chat=<id>&question=3` gives the same with the parts, their rows and the file. A part without words has `text: null`, and `missing` says why: `deleted` or `owner-only`. `amc told --json` gives the parts in the terminal.
