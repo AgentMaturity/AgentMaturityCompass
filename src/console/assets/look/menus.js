@@ -4,6 +4,7 @@ import { plainCode } from "../plainError.js";
 import { themeChoice } from "../shell.js";
 import { show } from "./boxes.js";
 import { html } from "./html.js";
+import { keyWords } from "./keys.js";
 import { face, line, seg } from "./kit.js";
 import { PLACES, workspaceName } from "./places.js";
 
@@ -33,6 +34,7 @@ export function openPersonMenu(me) {
     ${line("people", "People and roles", { to: "./users" })}
     ${line("list", "House rules", { to: "./house-rules" })}
     ${line("sliders", "Settings", { to: "./settings" })}
+    ${line("list", "Keyboard shortcuts", { act: "amc-keys", text: keyWords("shortcuts") })}
     ${line("toolbox", "All tools", { to: "./toolbox" })}
     ${me?.userId === "local-demo" && html`${line("agents", "Check my agent", { to: "./agent?agent=default" })}
       ${line("list", "How AMC works", { to: "./home?guide=1" })}`}
