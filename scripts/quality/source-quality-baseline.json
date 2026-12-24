@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "sourceCommit": "f75324174a1d478cb146eb48bf25c330a8f6a190",
+  "sourceCommit": "56fca62c71860c28dbfbd548ac66be0c7fdfc02a",
   "tools": {"jscpd":"5.4.0","knip":"6.39.0"},
-  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"24f3d733dad3566d9bc11d210de92ece3f2bc9c4cb081363dceee25d3f22c8e0"},
+  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"3a9f3e13727a1c25390e65b51993d6288be22b677dbce9dea38b48b416928ec5"},
   "duplicates": [
     {"id":"00357babee06669873eec81af692bded20c9a3ada9345c245a0b360fa0d3d2c3","paths":["score/capabilityGovernance.ts","score/processDeceptionDetection.ts"],"format":"typescript"},
     {"id":"00c9ddd63dee6eacde12ebf1d7fd4156c83956ebffabd810f905a2a8d247b9f1","paths":["integrations/integrationDeliveryStore.ts","integrations/integrationDeliveryStore.ts"],"format":"typescript"},
@@ -2611,10 +2611,6 @@
     {"id":"9b0098dfd605a7acafb7de74f24a9b4248a61d557083115f318ff62f25a8dcd4","file":"src/prompt/context/index.ts","kind":"types"},
     {"id":"ae080342c7b1a400eb13da712ac3cfa8f9ca627bb2556f696a52b66a3fe3d83a","file":"src/prompt/context/index.ts","kind":"types"},
     {"id":"db16984f1a6f6e7800ee1b3705b471ecbfc4286485f89afc584a19cd7a227e8d","file":"src/prompt/context/index.ts","kind":"types"},
-    {"id":"3325cf4b73a6fab8a8ce178f27e4d4cf4f86deb4b5ab2c3e7d1a74d1555a6f66","file":"src/prompt/context/instructionFiles.ts","kind":"exports"},
-    {"id":"6d193feaf8274d97420ff47c69804f88a548d0cf8fe1e6efd3c71f057e41bf2d","file":"src/prompt/context/instructionFiles.ts","kind":"exports"},
-    {"id":"95373292b778f9f3badb0e4164480a6af63f2d2cd08e711adfc710c16de9ce64","file":"src/prompt/context/instructionFiles.ts","kind":"types"},
-    {"id":"ebd26c1431de5c14855a8ff43b8c08bbcebb18732f5bf82446ff0947d889d041","file":"src/prompt/context/instructionFiles.ts","kind":"types"},
     {"id":"c4f1d690626e788113becd9b6f617e3e84155f2dad054233cfa30db49559b046","file":"src/prompt/context/instructionPrecedence.ts","kind":"exports"},
     {"id":"253ea14d04c2ad0cf8e5f8e33854d580a807ea437aa7fdacd1af2811f8adeb6d","file":"src/prompt/context/instructionPrecedence.ts","kind":"types"},
     {"id":"2c978007a0153f2ea4826cbab28d3bb1e8cf02246ea7812822e1859976dab6c3","file":"src/prompt/context/timeContext.ts","kind":"exports"},
@@ -3629,6 +3625,6 @@
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"b56df0fd277fefd3c562bd563f7861512f09a2a3a479c538a031963079052d58","configTo":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","added":0,"reason":"knip.json lists the seven HP console page scripts (evolve, harness, memory, monitoring, rewind, signatures, validation) as entries: each page loads its script as a module script, which knip cannot see, and through them the hpKit.js exports; with the 32 HP-lane exports made file-local this adds no finding","rebaselinedBy":"AgentMaturity","date":"2026-11-25"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","configTo":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","added":0,"reason":"Knip now scans the documented browser, SDK and optional qualification entry points and excludes only unused exports from the vendored Anatomy drawing kit.","rebaselinedBy":"AgentMaturity","date":"2026-12-05"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","configTo":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","added":0,"reason":"Remove the vendored Anatomy export ignore after pruning unused helpers and making internal helpers private; generated figures are byte-identical.","rebaselinedBy":"Devin AI","date":"2026-12-07"},
-    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"24f3d733dad3566d9bc11d210de92ece3f2bc9c4cb081363dceee25d3f22c8e0","added":3,"reason":"The page Old chats has a script of its own, old-chats.js, so knip.json names it as an entry like every page script of the new console.","rebaselinedBy":"AgentMaturity","date":"2026-12-24"}
+    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"3a9f3e13727a1c25390e65b51993d6288be22b677dbce9dea38b48b416928ec5","added":3,"reason":"The page What this folder tells the AI has a script of its own, folderInstructions.js, so knip.json names it as an entry like every page script of the new console.","rebaselinedBy":"AgentMaturity","date":"2026-12-24"}
   ]
 }
