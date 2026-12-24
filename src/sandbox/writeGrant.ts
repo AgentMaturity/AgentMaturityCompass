@@ -197,8 +197,8 @@ export function refuseWhatLeadsOutside(grant: WriteGrant): void {
   if (grant.sockets.length + grant.pipes.length > 0) throw new FenceStop("A program left a socket file or a pipe in this folder, and this kind of run cannot close it. Stop that program or delete the file, then try again.");
 }
 
-/** The same look in one go, for a caller that cannot wait. */
-export function writeGrantAtOnce(question: WriteGrantQuestion, limits: Limits = writeGrantLimits): WriteGrant {
+/** The same look in one go, for a caller that cannot wait. AMC answers nobody meanwhile, so it takes two seconds at most. */
+export function writeGrantAtOnce(question: WriteGrantQuestion, limits: Limits = { ...writeGrantLimits, milliseconds: 2_000 }): WriteGrant {
   const steps = look(question, limits);
   for (let step = steps.next(); ; step = steps.next()) if (step.done) return step.value;
 }
