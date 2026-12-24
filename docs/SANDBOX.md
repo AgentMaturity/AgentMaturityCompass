@@ -340,7 +340,9 @@ it, and Git lists its files as not permitted.
 folder holds no name, a commit stops, and AMC says what to type in your own terminal:
 `git config user.name "Your name"` and `git config user.email "you@example.org"`.
 Or give the commands of all your chats your name: **Settings**, **Tools and connections**,
-**Your name in commits of an AI**, or `amc settings set code.chat-name "Sam Fox <sam@example.org>"`.
+**Your name in commits of an AI**. The terminal and an account in the
+browser each keep their own, so for chats in the terminal use
+`amc settings set code.chat-name "Sam Fox <sam@example.org>"`.
 **Use my name from Git** fills it in. It is your own setting, off at first. The commands get
 it as `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` and the two for the committer, so they can read
 it. The signed row of a command says that these names were there and not what they hold. A
@@ -494,7 +496,7 @@ On the page **What an AI may do**, in the row **Run commands**, an owner also se
   their own time.
 - In Pro, under **After the web**, what happens once a chat read a web page, got the answer
   of another program or ran a command that reached a web site. AMC cannot tell whether such a
-  text holds orders for the AI. So commands that run without a question ask again until the
+  text holds orders for the AI. So commands that a rule lets run without a question ask again until the
   chat ends, also after a restart, and also in a chat that goes on from this one. The
   question says why. `afterWeb: usual` in `nativeSandbox` ends that, and asks for a tick.
   `sitesAfterWeb: closed` also closes the open web sites for the commands of such a chat.

@@ -35,6 +35,6 @@ export function afterWeb(s, one, may) {
   const { asks, closes } = care, set = (next, words) => change({ limits: { afterWeb: { ...care, ...next } } }, words);
   return html`<details class="i-which pro" id="which-afterWeb"${(s.which === "afterWeb" || location.hash === "#afterWeb") && html` open`}><summary>After the web</summary>
     <p>A web page or the answer of another program can hold orders for the AI. AMC cannot tell whether a text is harmless. It only remembers that one came in, until the chat ends. A command that reached a web site counts too.</p>
-    <p>${asks ? "Commands that run without a question ask again in such a chat." : "Commands that run without a question go on without one in such a chat."}</p>${may && set({ asks: !asks }, asks ? "Ask no more than usual" : "Ask again after the web")}
+    <p>${asks ? "Commands that a rule lets run without a question ask again in such a chat." : "Commands that a rule lets run without a question go on without one in such a chat."}</p>${may && set({ asks: !asks }, asks ? "Ask no more than usual" : "Ask again after the web")}
     <p>${closes ? "Commands reach no web site any more in such a chat, also after one of them reached a site." : "Commands can still reach the open web sites in such a chat."}</p>${may && set({ closes: !closes }, closes ? "Leave the open web sites open" : "Close the web sites then")}</details>`;
 }

@@ -5,7 +5,7 @@ import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 
 type Fence = ToolDefinition["nativeSandbox"];
 const HOME_OPEN = "On a Mac, commands can read your home folder again, except the places where programs keep keys.";
-const WEB = "After a chat read something from the web or from another program,", ASKS_NOT = `${WEB} commands that run without a question go on without one.`, SITES_STAY = `${WEB} its commands can still reach the open web sites.`;
+const WEB = "After a chat read something from the web or from another program,", ASKS_NOT = `${WEB} commands that a rule lets run without a question go on without one.`, SITES_STAY = `${WEB} its commands can still reach the open web sites.`;
 const minutes = (count: number): string => count === 1 ? "1 minute" : `${count} minutes`;
 const times = (fence: Fence): { readonly usual: number; readonly longest: number } => ({ ...USUAL_TIMES, ...fence?.times });
 const programs = (fence: Fence): number => fence?.maxProcesses ?? DEFAULT_MAX_PROCESSES;
@@ -16,7 +16,7 @@ export function fenceChange({ nativeSandbox: was }: ToolDefinition, { nativeSand
   const [old, now] = [times(was), times(is)];
   return [...(was.homeReading === is.homeReading ? [] : [is.homeReading === undefined ? HOME_OPEN : "On a Mac, commands read this folder and your tools, and nothing else of your home folder."]),
     ...(old.longest === now.longest ? [] : [`A command runs for ${minutes(now.longest)} at most. It was ${minutes(old.longest)}.`]), ...(old.usual === now.usual ? [] : [`AMC stops a command after ${minutes(now.usual)} when the AI names no other time. It was ${minutes(old.usual)}.`]),
-    ...(was.afterWeb === is.afterWeb ? [] : [is.afterWeb === undefined ? `${WEB} commands that run without a question ask again in that chat.` : ASKS_NOT]),
+    ...(was.afterWeb === is.afterWeb ? [] : [is.afterWeb === undefined ? `${WEB} commands that a rule lets run without a question ask again in that chat.` : ASKS_NOT]),
     ...(was.sitesAfterWeb === is.sitesAfterWeb ? [] : [is.sitesAfterWeb === undefined ? SITES_STAY : `${WEB} its commands reach no web site any more.`]),
     ...(programs(was) === programs(is) ? [] : [`A command starts up to ${programs(is)} programs at once. It was ${programs(was)}.`])];
 }
