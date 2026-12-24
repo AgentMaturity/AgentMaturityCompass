@@ -78,7 +78,7 @@ export function dataClassEnforcement(workspace: string): "enforced at redaction"
 function profileFromAnswers(input: { projectId: string; workspaceId: string; agentId: string; answers: readonly A4Answer[] }): unknown {
   const fact = (name: AdaptFact) => {
     const answer = factAnswer(input.answers, name);
-    const value = FACTS[name] === "list" ? factList(answer?.value) : factTerm(answer?.value);
+    const value = FACTS[name] === "list" ? factList(answer?.value, name) : factTerm(answer?.value);
     return { value, provenance: "asserted", source: `a4:${input.projectId}${answer === undefined ? "" : `@r${answer.answeredAtRevision}`}`, reviewedBy: null };
   };
   return {
@@ -163,8 +163,8 @@ export function understandAdapt(input: { workspace: string; projectId: string; w
   } catch (error) {
     compileError = { code: errorCodeOf(error, "COMPILE_FAILED"), message: (error instanceof Error ? error.message : String(error)).slice(0, 500) };
   }
-  const stations = (factList(factAnswer(input.answers, "stations")?.value) ?? []) as Station[];
-  const jurisdictions = factList(factAnswer(input.answers, "jurisdictions")?.value);
+  const stations = (factList(factAnswer(input.answers, "stations")?.value, "stations") ?? []) as Station[];
+  const jurisdictions = factList(factAnswer(input.answers, "jurisdictions")?.value, "jurisdictions");
   const register = [...new Map(stations.flatMap((station) => getRegisterEntriesForStation(station)).map((entry) => [entry.id, {
     id: entry.id, instrument: entry.instrument, jurisdiction: entry.jurisdiction, status: entry.status, bindingForce: entry.bindingForce, verified: entry.verified,
     openQuestions: entry.openQuestions.length }])).values()];

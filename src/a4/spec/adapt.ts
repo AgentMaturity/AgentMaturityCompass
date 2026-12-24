@@ -128,9 +128,12 @@ export function catalogTerms(): Record<keyof typeof VOCABULARY_OF, string[]> | n
 const TERM = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const MAX_TERMS = 64;
 const unknown = (entry: string): boolean => entry.toLowerCase() === "unknown";
-/** A list fact: its distinct terms, or null (unknown) when empty or "unknown". */
-export function factList(value: unknown): string[] | null {
-  const entries = listValue(value).filter((entry) => !unknown(entry));
+const acceptsNone = (fact: AdaptFact): boolean => ["domains", "entityTypes", "useCases", "dataClasses"].includes(fact);
+/** Only an explicit lone "none" asserts an empty set. Blank answers still mean unknown. */
+export function factList(value: unknown, fact?: AdaptFact): string[] | null {
+  const raw = listValue(value);
+  if (raw.length === 1 && raw[0] === "none" && (fact === undefined || acceptsNone(fact))) return [];
+  const entries = raw.filter((entry) => !unknown(entry));
   return entries.length === 0 ? null : [...new Set(entries)];
 }
 /** A one-term fact, or null (unknown). */
@@ -156,14 +159,16 @@ export function answerGaps(answers: readonly A4Answer[], carried: ReadonlyMap<st
   const { missing, stale } = askGaps(QUESTIONS, answers);
   const invalid: string[] = (Object.keys(FACTS) as AdaptFact[]).filter((fact) => {
     const value = factAnswer(answers, fact)?.value;
-    const terms = FACTS[fact] === "list" ? factList(value) ?? [] : [factTerm(value)].filter((term): term is string => term !== null);
+    const raw = listValue(value);
+    if (raw.includes("none")) return !acceptsNone(fact) || raw.length !== 1 || (Array.isArray(value) && value.length !== 1);
+    const terms = FACTS[fact] === "list" ? factList(value, fact) ?? [] : [factTerm(value)].filter((term): term is string => term !== null);
     if (terms.length > MAX_TERMS || terms.some((term) => !TERM.test(term))) return true;
     // A term the member typed for this fact must be one the catalog knows (a jurisdiction carried from Aspire's markets is
     // not checked here: it is changed at Aspire).
     const known = fact in VOCABULARY_OF && factAnswer(answers, fact)?.questionId === fact ? catalogTerms()?.[fact as keyof typeof VOCABULARY_OF] : undefined;
     if (known !== undefined && terms.some((term) => !known.includes(term))) return true;
     if (fact === "stations") return terms.some((term) => !(STATIONS as readonly string[]).includes(term));
-    return fact === "primaryStation" && terms.length > 0 && !(factList(values.get("stations")) ?? []).includes(terms[0]!);
+    return fact === "primaryStation" && terms.length > 0 && !(factList(values.get("stations"), "stations") ?? []).includes(terms[0]!);
   });
   invalid.push(...memoryPolicyFields(values).invalid);
   const accept = textValue(values.get("acceptWidenings"));
@@ -630,7 +635,7 @@ export function adaptItems(state: A4ReadinessState, query: A4ReadinessQuery): A4
   const regulated = isRegulated(state, query.floor);
   const unknownFacts = (Object.keys(FACTS) as AdaptFact[]).filter((fact) => {
     const value = factAnswer(answers, fact)?.value;
-    return FACTS[fact] === "list" ? factList(value) === null : factTerm(value) === null;
+    return FACTS[fact] === "list" ? factList(value, fact) === null : factTerm(value) === null;
   });
   return [
     askCodes.length === 0 ? item("ask_complete", "READY")

@@ -77,7 +77,10 @@ const line = (label: string, value: readonly string[] | string | null): string =
 function contextPluginText(input: { projectId: string; revisionNo: number; answers: readonly A4Answer[]; clocks: ReadonlyArray<{ clockId: string }> }): string {
   const values = answerValues(input.answers);
   const list = (id: string): string[] => listValue(values.get(id));
-  const fact = (name: Parameters<typeof factAnswer>[1]): string[] | null => factList(factAnswer(input.answers, name)?.value);
+  const fact = (name: Parameters<typeof factAnswer>[1]): string[] | string | null => {
+    const terms = factList(factAnswer(input.answers, name)?.value, name);
+    return terms?.length === 0 ? "none named by the owner" : terms;
+  };
   const source = `a4:${input.projectId}@r${input.revisionNo}`;
   const section = (name: string, lines: string[]): string => [`# A4 context: ${name}`, ...lines].join("\n");
   return [

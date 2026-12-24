@@ -155,7 +155,7 @@ export function adaptFacts(spec: Record<string, unknown>, answers: readonly A4An
   const reviews = gatePolicyOf(chain).gates["adapt.completion"].requiredReviews;
   const register = (Array.isArray(facts?.register) ? facts.register : []) as Array<{ id: string; verified: boolean }>;
   const clocks = facts?.clocks ?? [];
-  const jurisdictions = factList(factAnswer(answers, "jurisdictions")?.value);
+  const jurisdictions = factList(factAnswer(answers, "jurisdictions")?.value, "jurisdictions");
   const memory = memoryPolicyFields(answerValues(answers)).fields;
   const permissions = understandingCurrent(spec, answers) ? permissionsOf(spec) : null;
   return [
@@ -274,7 +274,7 @@ function propose(ctx: A4ProducerContext): A4ProducerResult {
   if (plan === null) throw fail(409, "A4_NOT_READY", "The answers did not compile into a plan; change them and run Understand again.",
     { reasonCodes: ["PLAN_MISSING", `COMPILE_ERROR:${facts.compileError?.code ?? "UNKNOWN"}`] });
   const values = answerValues(answers);
-  const fact = (name: Parameters<typeof factAnswer>[1]) => factList(factAnswer(answers, name)?.value);
+  const fact = (name: Parameters<typeof factAnswer>[1]) => factList(factAnswer(answers, name)?.value, name);
   const diff = proposalDiff(ctx.state, plan);
   const { build: _build, review: _review, ...carried } = spec;
   const next = { ...carried, answers, schema: ADAPT_SPEC_SCHEMA, answersDigest: answersDigestOf(answers), profile: facts.profile, plan, diff,

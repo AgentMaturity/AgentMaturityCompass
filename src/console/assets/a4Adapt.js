@@ -245,7 +245,7 @@ function renderDataHandling(ctx) {
   // Propose records whether redaction was confirmed for the declared classes ("enforced at redaction"). Only what is true today
   // is said: a field AMC does not enforce says so, with no promise about later versions.
   const enforcedWords = { none: "not enforced by AMC", advisory: "advice only: AMC does not enforce it" };
-  const rows = declared === null ? [] : [["Data classes", declared.dataClasses, declared.dataClassesEnforcement ?? "none"], ["Residency", declared.residency, "none"],
+  const rows = declared === null ? [] : [["Data classes", declared.dataClasses?.length === 0 ? "None named by the owner" : declared.dataClasses, declared.dataClassesEnforcement ?? "none"], ["Residency", declared.residency, "none"],
     ["Retention", declared.retention, "none"], ["Processors", declared.processors, "none"],
     ["Memory policy", buildOf(ctx)?.memoryPolicy?.policy?.retentionTag, "advisory"]]
     .map(([field, value, enforced]) => [esc(field), esc(shown(value)), `${esc(enforcedWords[enforced] ?? enforced)} ${smallCode(enforced)}`]);

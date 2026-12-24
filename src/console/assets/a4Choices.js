@@ -22,7 +22,7 @@ const labels = {
   regulated: "Regulated", standard: "Standard", native: "AMC’s built-in tools", "claude-code": "Claude Code",
   "generic-http": "HTTP gateway", other: "Other integration", pi: "Pi", compose: "Docker Compose",
   helm: "Kubernetes with Helm", not_required: "Approval is not required", required: "Approval is required",
-  unknown: "I’m not sure"
+  none: "None of these", unknown: "I’m not sure"
 };
 const help = {
   stations: "Choose every sector this agent will work in. Use a second sector if the work crosses industries.",
@@ -56,18 +56,22 @@ const toolLabels = {
   terminal_send: "Send terminal input", terminal_signal: "Signal a terminal", terminal_resize: "Resize a terminal",
   terminal_close: "Close a terminal", acp_delegate: "Ask another agent", acp_delegate_permission: "Review another agent’s request"
 };
-const toolLabel = name => Object.hasOwn(toolLabels, name) ? toolLabels[name] + " (" + name + ")" : name;
-const choiceLabel = (id, name) => id === "tools" ? toolLabel(name) : labelFor(name);
+const toolLabel = (name, plain) => Object.hasOwn(toolLabels, name) ? toolLabels[name] + (plain ? "" : " (" + name + ")") : name;
+export const choiceLabel = (id, name, plain = false) => id === "tools" ? toolLabel(name, plain) : labelFor(name);
 
-function toolDetails(ctx, name) {
-  const tool = ctx.toolScope.tools.find(item => item.name === name);
-  if (!tool) return "";
+export function toolLimits(tool, action = tool.actionClass) {
+  const name = tool.name;
   const limits = [["Paths", tool.paths], ["Excluded", tool.deniedPaths], ["Hosts", tool.hosts], ["Programs", tool.binaries]]
     .filter(([, items]) => Array.isArray(items) && items.length)
     .map(([label, items]) => label + " " + items.join(", "));
   if (name === "job_start") limits.push("Also needs Run a command.");
   if (name === "acp_delegate_permission") limits.push("Also needs Ask another agent.");
-  return '<small class="a4-q-help muted">' + [tool.actionClass, ...limits].map(esc).join(" · ") + "</small>";
+  return [action, ...limits].filter(Boolean).join(" · ");
+}
+
+function toolDetails(ctx, name) {
+  const tool = ctx.toolScope.tools.find(item => item.name === name);
+  return tool ? '<small class="a4-q-help muted">' + esc(toolLimits(tool)) + "</small>" : "";
 }
 
 /** The approved revision names the tools. Only the very same signed policy can explain their limits. */
@@ -115,7 +119,7 @@ function choices(ctx, question) {
     return { values: stations.filter(term => carried.includes(term)), single: true, uncertain: true };
   }
   if (ctx.stage === "adapt" && Array.isArray(question.terms)) return {
-    values: question.terms, single: id === "riskClass", uncertain: true
+    values: ["useCases", "entityTypes", "dataClasses", "domains"].includes(id) ? [...question.terms, "none"] : question.terms, single: id === "riskClass", uncertain: true
   };
   const values = ctx.options?.choices?.[ctx.stage]?.[id];
   if (Array.isArray(values)) return { values, single: id !== "stations", uncertain: false };
@@ -127,7 +131,7 @@ function canDisplay(answer, spec) {
   const raw = answer.value;
   if (typeof raw !== "string" && (spec.single || !Array.isArray(raw) || raw.some(value => typeof value !== "string"))) return false;
   const selected = entries(raw);
-  if (spec.single && selected.length > 1 || selected.includes("unknown") && selected.length > 1) return false;
+  if (spec.single && selected.length > 1 || (selected.includes("unknown") || selected.includes("none") && spec.values.includes("none")) && selected.length > 1) return false;
   return selected.every(value => spec.values.includes(value) || (spec.uncertain && value === "unknown"));
 }
 
@@ -223,7 +227,7 @@ export function bindChoices(root, focus) {
       if (select) return set(select.value ? [select.value] : []);
       if (target.checked) {
         for (const other of items) {
-          if (target !== other && (target.value === "unknown" || other.value === "unknown")) other.checked = false;
+          if (target !== other && (["unknown", "none"].includes(target.value) || ["unknown", "none"].includes(other.value))) other.checked = false;
         }
       }
       set(items.filter(item => item.checked).map(item => item.value));
