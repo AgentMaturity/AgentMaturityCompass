@@ -15,7 +15,7 @@ import { connect, firstSend } from "./chat/connect.js";
 import { enterLooks, finderActs } from "./chat/finder.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
-import { find, firstWords, list, listBox, nameOfChat } from "./chat/list.js";
+import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js";
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
@@ -140,7 +140,7 @@ let person = null;
 function render(state) {
   if (state.example) return sample(state.agent, state.agreed, clinicOwner(person));
   const view = now(state), isNew = !view.task && view.turns.length === 0;
-  return html`<div class="c-room${isNew && " is-new"}"><aside class="c-list" aria-label="Your chats">${list(state)}</aside>
+  return html`<div class="c-room${isNew && " is-new"}"${columnLook(state)}>${column(state)}
     <section class="c-talk">${isNew ? fresh(view, person) : conversation(view, person)}</section></div>`;
 }
 
@@ -305,8 +305,7 @@ const acts = {
     if (words) { keepDraft("new", words); keepDraft(open, ""); } // typed for a chat that was closed meanwhile
     await openChat(api, "new");
     field()?.focus();
-  },
-  chats: (_, __, api) => api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" })
+  }
 };
 
 void start({
