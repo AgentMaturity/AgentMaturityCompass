@@ -12,7 +12,7 @@ const EXAMPLES: readonly { readonly id: string; readonly title: string; readonly
 ];
 
 /** Levels and kinds of risk from the screen. */
-export type FilterLevels = Pick<RuntimeFirewallPolicy, "thresholds"> & { readonly rules?: Partial<RuntimeFirewallPolicy["rules"]> };
+type FilterLevels = Partial<Pick<RuntimeFirewallPolicy, "thresholds">> & { readonly rules?: Partial<RuntimeFirewallPolicy["rules"]> };
 interface FilterExample { readonly id: string; readonly title: string; readonly text: string; readonly risk: number; readonly action: RuntimeFirewallDecision["action"] }
 
 /** `action` is what the filter would do when it is set to Block. */

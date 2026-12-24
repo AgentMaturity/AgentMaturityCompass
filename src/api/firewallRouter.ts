@@ -25,11 +25,11 @@ const firewallMigrationBodySchema = z.object({
   approveLegacyArtifactKind: z.literal(true)
 }).strict();
 
-/** The levels on the screen of somebody who has not saved them. AMC judges its own examples with them and records nothing. */
+/** AMC judges its own examples and records nothing: with the signed levels, or with those on the screen of an owner who has not saved them. */
 const examplesBodySchema = z.strictObject({
   examples: z.literal(true),
   thresholds: z.strictObject({ warnAt: z.number().min(0).max(100), blockAt: z.number().min(0).max(100) })
-    .refine(({ warnAt, blockAt }) => warnAt <= blockAt, "The first number must not be higher than the second."),
+    .refine(({ warnAt, blockAt }) => warnAt <= blockAt, "The first number must not be higher than the second.").optional(),
   rules: z.strictObject({ promptInjection: z.boolean(), secretExposure: z.boolean(), destructiveAction: z.boolean(), piiLeakage: z.boolean(), payloadAnomaly: z.boolean() }).partial().optional()
 });
 
@@ -92,7 +92,8 @@ export async function handleFirewallRoute(
   req: IncomingMessage,
   res: ServerResponse,
   workspace = process.cwd(),
-  revalidateAuthority?: () => boolean
+  revalidateAuthority?: () => boolean,
+  roles: ReadonlySet<string> = new Set()
 ): Promise<boolean> {
   if (!pathname.startsWith("/api/v1/firewall")) return false;
   const currentActor = () => {
@@ -179,7 +180,8 @@ export async function handleFirewallRoute(
       }>(req);
       if (body.examples === true) {
         const levels = examplesBodySchema.safeParse(body);
-        if (levels.success) apiSuccess(res, tryFirewallExamples(workspace, { thresholds: levels.data.thresholds, ...(levels.data.rules ? { rules: levels.data.rules } : {}) }));
+        if (levels.success && (levels.data.thresholds ?? levels.data.rules) !== undefined && !roles.has("OWNER")) apiError(res, 403, "Only an owner tries other levels.");
+        else if (levels.success) apiSuccess(res, tryFirewallExamples(workspace, { ...(levels.data.thresholds ? { thresholds: levels.data.thresholds } : {}), ...(levels.data.rules ? { rules: levels.data.rules } : {}) }));
         else apiError(res, 400, levels.error.issues[0]?.message ?? "These levels cannot be tried.");
         return true;
       }

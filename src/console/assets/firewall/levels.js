@@ -26,8 +26,8 @@ export async function strictness({ levels, examples, use }) {
   const tryThem = async () => {
     const now = onScreen(form), turn = ++asked;
     try {
-      const { mode, examples: judged } = (await apiPost("/api/v1/firewall/check", { examples: true, thresholds: Object.fromEntries(Object.entries(LEVELS).map(([id, [name]]) => [name, now[id]])),
-        rules: Object.fromEntries(Object.entries(KINDS).map(([id, name]) => [name, now[id]])) })).data;
+      const { mode, examples: judged } = (await apiPost("/api/v1/firewall/check", { examples: true, ...(!off && { thresholds: Object.fromEntries(Object.entries(LEVELS).map(([id, [name]]) => [name, now[id]])),
+        rules: Object.fromEntries(Object.entries(KINDS).map(([id, name]) => [name, now[id]])) }) })).data;
       if (turn !== asked) return; // a later move has asked again
       fill(examples, el("p", { class: "muted", text: `Examples. Press one to put it into the field.${mode === "block" ? "" : " Each says what happens in the mode Block."}` }),
         judged.map(({ title, text, risk, action }) => el("button", { type: "button", class: "secondary", on: { click: () => use(text) } }, title, el("small", { text: `Risk ${risk}: ${DOES[action]}` }))));
