@@ -107,7 +107,9 @@ export async function handleToolsRoute(
       try {
         const { listGuardrailsWithRuntimeStatus } = await import('../enforce/guardrailRuntimeBindings.js');
         const list = listGuardrailsWithRuntimeStatus(workspace);
-        apiSuccess(res, { guardrails: list, total: list.length });
+        const { inputGuardMode } = await import('../enforce/untrustedInputGuard.js');
+        const guard = inputGuardMode(workspace);
+        apiSuccess(res, { guardrails: list, total: list.length, untrustedInputGuard: guard.unreadable ? null : guard.mode });
       } catch (err) {
         apiError(res, guardrailErrorStatus(err), guardrailErrorMessage(err, 'Guardrails list failed'));
       }

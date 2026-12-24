@@ -24,6 +24,8 @@ You choose from which risk the filter warns and refuses, and which kinds of risk
 
 On a Mac, commands in a new coding folder read this folder and your tools, and nothing else of your home folder. In an older folder an owner adds `homeReading: closed` under `nativeSandbox` in `.amc/tools.yaml` and signs it. On both systems more places with keys are closed for commands, among them those of `gh`, Terraform, Okta and PyPI. Programs from uv, pipx and Poetry are found.
 
+Settings, "After an AI read something from a stranger", switches the care for Claude Code and Gemini CLI: AMC asks again before the AI sends something or changes something bigger, only notes it, or works as usual. It was a terminal command before.
+
 freeze-exception: SH-UI - `amc sandbox try` Try the fence around commands: three fixed tries, or a command of your own after --.
 freeze-exception: SH-UI - `amc sandbox downloads` Show how much space the downloads of commands take, such as packages of a build.
 freeze-exception: SH-UI - `amc sandbox downloads empty` Delete the downloads of commands of this folder. The next build downloads what it needs again.
