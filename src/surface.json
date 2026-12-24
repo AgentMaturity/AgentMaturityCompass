@@ -376,6 +376,7 @@
       "session accept-head",
       "session anchor",
       "session changes",
+      "session commit",
       "session compact",
       "session export",
       "session latest",
