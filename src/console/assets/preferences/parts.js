@@ -10,10 +10,11 @@
 //           Until it has answered `data` is undefined. An error becomes null: AMC cannot read it now
 //   acts    what its buttons do (look/frame.js). note(api, id, patch) puts what an act found out beside the data
 import { copies } from "./parts/copies.js";
+import { fence } from "./parts/fence.js";
 import { here } from "./parts/here.js";
 import { places } from "./parts/places.js";
 
-export const PARTS = [copies, here, places];
+export const PARTS = [fence, copies, here, places];
 export const partsFor = (me) => me.thisComputer ? [] : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

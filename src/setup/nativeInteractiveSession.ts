@@ -46,6 +46,7 @@ import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefau
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
+import { chatOwnCommands, OWN_COMMAND_HELP } from "./nativeChatOwnCommand.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
@@ -464,6 +465,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (text === "/help") {
         showScope();
         for (const command of NATIVE_INTERACTIVE_COMMANDS) io.log(`/${command.name} — ${command.description}`);
+        io.log(OWN_COMMAND_HELP);
         const available = extensions.prepareTurn().commands;
         if (available.length) io.log("Signed extension commands: " + available.map(command => `/${command.name}`).join(", "));
         const skills = [...skillNames()];
@@ -615,11 +617,18 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     };
     const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
       say, log: io.log, error: io.error, question, amc: execute });
+    const typedCommands = chatOwnCommands({ workspace: cwd, agentId: guide.agentId }, { say, log: io.log, error: io.error });
     while (!closed) {
       const typedLine = await question("you> ");
       if (typedLine === null) break;
       let entered = typedLine, text = entered.trim();
       if (text.length === 0) continue;
+      if (typedCommands.is(entered)) {
+        const stop = new AbortController();
+        cancelActiveCommand = () => { stop.abort(); };
+        try { await typedCommands.run(entered, stop.signal); } finally { cancelActiveCommand = null; }
+        continue;
+      }
       if (text.startsWith("/") && (entered[0] !== "/" || !/^\/[a-z][a-z0-9_-]{0,63}(?::[a-z0-9][a-z0-9_-]{0,63})?(?:[ \t]+[\s\S]*)?$/.test(text))) {
         io.error("Slash commands must start at the first character and use lowercase names (ns:name for a namespaced command). /help lists commands."); continue;
       }
@@ -682,7 +691,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         ...(approvalClass === undefined && !modeGated ? [] : ["--interactive-approvals"]), ...(tools === "workspace" ? ["--interactive-ask-user"] : []),
         "--keep-open", "--json", "--stream",
         ...(forkFrom !== null ? ["--fork-from", forkFrom] : sessionId === null ? [] : ["--session", sessionId]), "--", "-"],
-        { interactiveApprovals: approvalClass !== undefined || modeGated, askUser: tools === "workspace", stream: true, stdin: prompt });
+        { interactiveApprovals: approvalClass !== undefined || modeGated, askUser: tools === "workspace", stream: true, stdin: text.startsWith("/") ? prompt : typedCommands.goAlong(prompt) });
       const result = parseNativeChatResult({ stdout: outcome.stdout, truncated: outcome.truncated,
         requestedSessionId: priorSession, forkFrom: pendingFork, previousSummary, childVaultLocked: outcome.vaultLocked });
       if (!result.ok) {

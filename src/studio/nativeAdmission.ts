@@ -66,7 +66,7 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/mcp/servers" || pathname === "/api/v1/native-tasks" || pathname.startsWith("/api/v1/native-tasks/")
     || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
-    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/")
+    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/") || pathname === "/api/v1/fence/try"
     || isOwnerPath(pathname);
 }
 
