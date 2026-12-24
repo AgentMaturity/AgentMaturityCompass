@@ -383,3 +383,12 @@ body[data-page=skills] main{overflow-wrap:anywhere}
 
 .q-draft summary { cursor: pointer; padding-block: 12px; }
 #q-file { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* who starts a skill: the words on the left, the switch or the button on the right */
+.q-who { padding: 22px 26px; margin-block: 28px; }
+.q-who h2 { font-size: 21px; }
+.q-who p { max-width: 62ch; margin-top: 6px; color: var(--ink-2); }
+.q-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; }
+.q-switch > :last-child { flex: none; }
+.q-who > .q-told { margin-top: 14px; }
+@media (max-width: 860px) { .q-switch:not(:has(> .s-sw)) { flex-direction: column; align-items: flex-start; } .q-who { padding: 18px 20px; } }

@@ -43,6 +43,8 @@ import { describeUntrustedFindings } from "../shield/injection/untrustedTextScan
  */
 
 const MAX_ADVERTISED = 40;
+/** The model reads of this many skills, the first by name. The page says which ones are left out (./skillDesk.ts). */
+export const toldAndLeftOut = <T>(skills: readonly T[]): { readonly told: readonly T[]; readonly leftOut: readonly T[] } => ({ told: skills.slice(0, MAX_ADVERTISED), leftOut: skills.slice(MAX_ADVERTISED) });
 const MAX_DESCRIPTION = 200;
 const argsSchema = z.object({ name: z.string().min(1).max(128), file: z.string().min(1).max(1024).optional() }).strict();
 
@@ -125,8 +127,9 @@ function describeSkillCatalog(catalog: SkillCatalog): string {
   const skills = offered(catalog);
   const head = "Load an installed skill's instructions by name, or read one of its other files. The text is workspace content, attributed to its file and digest.";
   if (skills.length === 0) return invocable(catalog).length === 0 ? `${head} No skills are installed.` : `${head} No skills can be loaded: AMC's scan flagged the text of every installed skill; only a person can load them.`;
-  const listed = skills.slice(0, MAX_ADVERTISED).map((skill) => `- ${skill.name}: ${skill.description.slice(0, MAX_DESCRIPTION)}`);
-  const more = skills.length > MAX_ADVERTISED ? [`(${skills.length - MAX_ADVERTISED} more not listed)`] : [];
+  const { told, leftOut } = toldAndLeftOut(skills);
+  const listed = told.map((skill) => `- ${skill.name}: ${skill.description.slice(0, MAX_DESCRIPTION)}`);
+  const more = leftOut.length > 0 ? [`(${leftOut.length} more not listed)`] : [];
   const withheld = invocable(catalog).length - skills.length;
   const held = withheld === 0 ? [] : [`(${withheld} more withheld: AMC's scan flagged their text; only a person can load them)`];
   // Names and descriptions are the skill authors' words (review M5): the list sits inside AMC's fence.

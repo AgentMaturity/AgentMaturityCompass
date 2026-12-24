@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import { basename, resolve, sep } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { toolsClosedWith } from "../agent/nativeToolCapabilities.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
@@ -9,7 +9,10 @@ import { isClosedPath } from "../toolhub/closedPaths.js";
 import { addressesIn, describeAddresses, rememberAddresses, type SkillAddresses } from "./skillAddresses.js";
 import { finishCatalog, skillReader, SKILL_CATALOG_LIMITS, type Skill } from "./skillCatalog.js";
 import { readSkillDeciders, type SkillDecider } from "./skillDeciders.js";
+import { toldAndLeftOut } from "./skillLoadTool.js";
 import { scanSkill } from "./skillPrompt.js";
+import { readSkillSwitches, SKILL_SWITCHES_REL, type OnlyWhenAsked } from "./skillSwitches.js";
+import { skillToolState, type SkillToolState } from "./skillToolGrant.js";
 import { governedSkillSteps, type GovernedSkill, type HeldSkill, type SkillInspection, type SkillReading } from "./skillTiers.js";
 import { placeBefore, removedSkills, type RemovedSkill } from "./skillsRemoved.js";
 import { skillTreeDigest, TREE_CHANGED, type SkillFolderFile } from "./skillTree.js";
@@ -39,9 +42,22 @@ export interface SkillCard {
   readonly acceptedBy: string | null;
   readonly acceptedUser: string | null;
   readonly acceptedAt: string | null;
+  /** What keeps an AI from starting it by itself: its own file, the switch for all skills, or the one for this skill. */
+  readonly onlyWhenAsked: OnlyWhenAsked | null;
+}
+/** Whether an AI starts skills by itself here. */
+interface SkillsByItself {
+  /** Is the tool for it in the signed list of tools? "unverified": AMC cannot rely on that list. */
+  readonly tool: SkillToolState;
+  /** The switch for all skills: an AI starts one only when a person types its name. */
+  readonly onlyWhenAsked: boolean;
+  /** How many skills the AI is told about at the start of a chat, and which ones are left out for want of room. */
+  readonly told: number;
+  readonly leftOut: readonly string[];
 }
 interface SkillList {
   readonly skills: readonly SkillCard[];
+  readonly byItself: SkillsByItself;
   /** What kept AMC from reading a whole folder. */
   readonly notes: readonly string[];
 }
@@ -202,7 +218,8 @@ function whenLoaded(skill: GovernedSkill, flagged: boolean): Pick<SkillCard, "st
   const { tier } = skill.governance;
   return { state: "ready", why: [
     tier === "signed" ? "It is signed with a key that this computer trusts." : tier === "reviewed" ? "This version was accepted on this computer." : "It belongs to this project, and this folder is trusted.",
-    ...(skill.userInvocable === false ? [`Only the AI can start it, not a person with /${skill.name}.`] : []),
+    ...(skill.userInvocable !== false ? [] : [skill.disableModelInvocation === true ? "Only an AI could start it, and no AI may start it by itself, so nobody uses it now."
+      : `Only the AI can start it, not a person with /${skill.name}.`]),
     ...((skill.disallowedTools ?? []).length === 0 ? [] : ["It switches tools off: a chat with tools uses it only when AMC has every tool that it names."])
   ].join(" ") };
 }
@@ -233,7 +250,7 @@ function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: Sk
   return { place, ...(inspection && { inspection }), decided: memory.review(place, digest)?.decision ?? null, ...(skill === undefined ? {} : { skill }), card: {
     name: oneLine(name), about: oneLine(skill?.description ?? ""), from: memory.from(name, place, digest, scope), state, why,
     start: state === "ready" && skill?.userInvocable !== false ? `/${name}` : null,
-    files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest) } };
+    files: scan?.files.length ?? (skill?.kind === "command" ? 1 : 0), digest, ...memory.accepted(place, digest), onlyWhenAsked: one.governance.onlyWhenAsked ?? null } };
 }
 
 function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillReading): SkillEntry {
@@ -243,10 +260,10 @@ function entryOfRemoved(removed: RemovedSkill, memory: Memory, reading: SkillRea
     instructions: scanSkill(skill, files.find(file => file.path === basename(skill.sourcePath))?.bytes.toString("utf8") ?? "") };
   return { place, decided: null, skill, removed, ...(inspection && { inspection }), card: { name: skill.name, about: oneLine(skill.description), from: memory.from(skill.name, place, digest, "amc"),
     state: "refused", why: "It was removed. AMC keeps its files, and accepting it brings it back.", start: null,
-    files: files.length || 1, digest, acceptedBy: null, acceptedUser: null, acceptedAt: null } };
+    files: files.length || 1, digest, acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null } };
 }
 
-interface Desk { readonly entries: readonly SkillEntry[]; readonly notes: readonly string[] }
+interface Desk { readonly entries: readonly SkillEntry[]; readonly notes: readonly string[]; readonly allOnlyWhenAsked: boolean }
 
 function* readDesk(workspace: string, name: string | undefined, read: SkillReading["read"]): Generator<void, Desk> {
   const inspections = new Map<string, SkillInspection>();
@@ -261,10 +278,13 @@ function* readDesk(workspace: string, name: string | undefined, read: SkillReadi
   const version = ({ card }: SkillEntry): string => `${card.name}\n${card.digest}`;
   // One card for a version: the one that stands, or the one removed last.
   const seen = new Set(standing.map(version));
+  const switches = readSkillSwitches();
   const removed = removedSkills(resolveAmcHome(), { read, ...(name !== undefined && { onlyName: name }) }).map(one => entryOfRemoved(one, memory, reading)).filter(one => !seen.has(version(one)) && seen.add(version(one)));
   return {
     entries: [...standing, ...removed].sort((a, b) => a.card.name.localeCompare(b.card.name)),
+    allOnlyWhenAsked: switches === "corrupt" || switches.all !== undefined,
     notes: [
+      ...(switches === "corrupt" ? [`AMC cannot read ${join(resolveAmcHome(), SKILL_SWITCHES_REL)}, so no AI starts a skill by itself. Move that file aside, then choose again.`] : []),
       ...(admitFolderContent(resolve(workspace)).loaded ? [] : ["Nobody has trusted this project's folder on this computer, so the skills in it are not read. To trust it, run in the terminal: amc trust workspace"]),
       ...found.filter((one): one is HeldSkill => one.name.startsWith("*")).map(one => sentence(`AMC could not read ${oneLine(one.sourcePath) || "everything"}: ${inPlainWords(one.reason)}`))
     ]
@@ -275,10 +295,15 @@ export function lookUpSkills(workspace: string, name: string, read = skillReader
   return finishCatalog(readDesk(workspace, name, read));
 }
 
-const cards = ({ entries, notes }: Desk): SkillList => ({ skills: entries.map(one => one.card), notes });
+/** A skill with `paths` is told about later in a chat, so it is not counted here. */
+function byItself(workspace: string, { entries, allOnlyWhenAsked }: Desk): SkillsByItself {
+  const { told, leftOut } = toldAndLeftOut(entries.filter(({ card, skill }) => card.state === "ready" && card.onlyWhenAsked === null && skill?.paths === undefined));
+  return { tool: skillToolState(workspace), onlyWhenAsked: allOnlyWhenAsked, told: told.length, leftOut: leftOut.map(one => one.card.name) };
+}
+const cards = (workspace: string, desk: Desk): SkillList => ({ skills: desk.entries.map(one => one.card), byItself: byItself(workspace, desk), notes: desk.notes });
 
 export function listSkills(workspace: string): SkillList {
-  return cards(finishCatalog(readDesk(workspace, undefined, skillReader(false))));
+  return cards(workspace, finishCatalog(readDesk(workspace, undefined, skillReader(false))));
 }
 
 /** Let Studio serve other requests between batches without sharing a catalog between people. */
@@ -286,7 +311,7 @@ export async function listSkillsForPage(workspace: string): Promise<SkillList> {
   const walk = readDesk(workspace, undefined, skillReader(false));
   let count = 0;
   for (let step = walk.next(); ; step = walk.next()) {
-    if (step.done) return cards(step.value);
+    if (step.done) return cards(workspace, step.value);
     if (++count % 32 === 0) await setImmediate();
   }
 }

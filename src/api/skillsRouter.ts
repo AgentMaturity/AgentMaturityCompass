@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { listSkillsForPage, showSkill, type SkillCard } from "../skills/skillDesk.js";
+import { planByItself, planOneByItself, type ByItselfStep } from "../skills/skillByItself.js";
 import { planKeptSkill, planSkillDecision, type SkillStep } from "../skills/skillSteps.js";
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
@@ -9,12 +10,16 @@ import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteConte
 
 /**
  * The skills of this computer in the browser (docs/NATIVE_SKILLS.md): which work, which wait and why, one of them to read,
- * the decision about it, and a way of working kept from a chat. The password is read from the body, checked once and
+ * the decision about it, whether an AI may start it by itself, and a way of working kept from a chat. The password is read from the body, checked once and
  * blanked; it stands in no answer, log or row.
  */
 const digest = z.string().regex(/^[a-f0-9]{64}$/), password = z.string().min(1).max(1_024);
 const decisionBody = z.strictObject({ decision: z.enum(["accept", "remove"]), digest, password });
 const keptBody = z.strictObject({ name: z.string(), about: z.string(), text: z.string(), password });
+
+/** Closing takes something away from the AI, so it needs no password. Opening does. */
+const byItselfBody = z.union([z.strictObject({ byItself: z.literal(false) }), z.strictObject({ byItself: z.literal(true), password })]);
+const oneByItselfBody = z.union([z.strictObject({ byItself: z.literal(false), digest }), z.strictObject({ byItself: z.literal(true), digest, password })]);
 
 const NOTHING_CHANGED = "Nothing was changed.", NOTHING_SAVED = "Nothing was saved.";
 
@@ -52,6 +57,22 @@ async function decide(context: OwnerRouteContext, owner: LocalOwner, { step, ski
   }
 }
 
+/** Changes who may start a skill, in the same order: planned, password when something opens, then a row before each change. False when the sign-in ended. */
+async function switchByItself(context: OwnerRouteContext, owner: LocalOwner, steps: readonly ByItselfStep[], given: string | undefined, about: string): Promise<boolean> {
+  if (given !== undefined && steps.length > 0) await owner.confirm(given, { about, nothing: NOTHING_CHANGED });
+  for (const { row, run } of steps) {
+    if (context.revalidateAuthority?.() === false) return false;
+    const who = { by: "page", user: owner.userId, username: owner.username };
+    await writeStudioAuditEventAsync({ workspace: context.workspace, auditType: row.auditType, severity: "MEDIUM", payload: { ...who, ...row.payload } });
+    try { await run(); } catch (error) {
+      const refused = error instanceof StepRefusal;
+      await writeStudioAuditEventAsync({ workspace: context.workspace, auditType: "SKILL_DECISION_FAILED", severity: "MEDIUM", payload: { ...who, ...row.payload, decision: row.auditType, reason: refused ? error.code : "UNKNOWN" } });
+      throw refused ? error : new StepRefusal(409, "SKILL_NOT_SAVED", "AMC could not finish this. Open the list again and look at its state.");
+    }
+  }
+  return context.revalidateAuthority?.() !== false;
+}
+
 export async function handleSkillsRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   /** Reads the body, plans, decides and answers with the skill as it is then. */
@@ -73,6 +94,23 @@ export async function handleSkillsRoute(pathname: string, method: string, req: I
     }
     if (pathname === "/api/v1/skills" && method === "POST") {
       return await answer(keptBody, NOTHING_SAVED, 201, ({ name, about, text }) => ({ step: planKeptSkill(workspace, { name, about, text }), skill: name, decision: "keep" }));
+    }
+    if (pathname === "/api/v1/skills/by-itself" && method === "POST") {
+      const owner = ownerOf(context), input = await ownerInput(req, context, byItselfBody, NOTHING_CHANGED);
+      try {
+        const steps = planByItself(workspace, input.byItself, owner.username);
+        if (await switchByItself(context, owner, steps, "password" in input ? input.password : undefined, "skills by itself")) apiSuccess(res, await listSkillsForPage(workspace));
+      } finally { if ("password" in input) input.password = ""; }
+      return true;
+    }
+    const switching = pathParam(pathname, "/api/v1/skills/:name/by-itself");
+    if (switching && method === "POST") {
+      const skill = nameIn(switching.name!), owner = ownerOf(context), input = await ownerInput(req, context, oneByItselfBody, NOTHING_CHANGED);
+      try {
+        const steps = planOneByItself(workspace, skill, input.digest, input.byItself, owner.username);
+        if (await switchByItself(context, owner, steps, "password" in input ? input.password : undefined, `skill ${skill} by itself`)) apiSuccess(res, showSkill(workspace, skill, input.digest)?.skill);
+      } finally { if ("password" in input) input.password = ""; }
+      return true;
     }
     const one = pathParam(pathname, "/api/v1/skills/:name");
     if (one && method === "GET") {

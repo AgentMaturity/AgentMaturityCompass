@@ -297,8 +297,35 @@ same way when the instructions name it.
 - The text arrives inside AMC's fence, and the session record names the file and its digest, never its text.
 
 `skill.load` is a tool like any other, so it runs only where the signed tools policy lists it
-(`name: skill.load`, `actionClass: READ_ONLY`). The policies that `amc init` writes do not. Without it, a person can still
-start a skill with `/name`, and the model has its instructions but not its other files.
+(`name: skill.load`, `actionClass: READ_ONLY`). Without it, a person can still start a skill with `/name`, and the model has
+its instructions but not its other files. An owner adds it with one press or one command, as the next section says.
+
+## The AI picks a skill, or only when you ask
+
+An AI can start a fitting skill by itself. You can also keep that for you, for one skill or for all of them. Then the AI starts
+a skill only when you type its name.
+
+- **In the browser.** The page **Skills** says how it is now. While the signed list of tools lacks the tool, it has the button
+  **Let it pick**. An owner types the password, and AMC adds `skill.load` to that list, keeps your comments in it, and signs it.
+  Afterwards the same place has the switch **Only when I ask**. The page of one skill has **Only when I ask for it**.
+- **In the terminal.** `amc skills by-itself on` and `amc skills by-itself off` do the same for all skills. With a name at the
+  end they do it for one: `amc skills by-itself off weekly-report`.
+
+Closing needs no password, because it only takes something away. It counts at once, also in a chat that is open. Opening needs
+the password and counts from the next chat on, because the AI reads the list of skills when a chat starts. When AMC had to add
+the tool, chats that are open and use the folder have to be started again.
+
+It works in chats that use the folder of the workspace, and in the terminal. A chat without a folder has no tools, so you type
+the name there.
+
+A switch belongs to the place of a skill, so it stays when the skill changes. AMC keeps the switches in
+`<AMC home>/state/skill-switches.json`, for all folders on this computer. When AMC cannot read that file, no AI starts a skill by
+itself, and the page names the file. A skill whose own file says `disable-model-invocation: true` stays closed until you change
+that file. A skill with `user-invocable: false` cannot be closed this way, because then nobody could start it.
+
+The AI hears of 40 skills at the start of a chat, the first by name. The page Skills names the ones left out. Close some that
+the AI does not need, and there is room for others. Each change leaves a signed row (`SKILL_SWITCHED`, `SKILL_TOOL_ADDED`)
+with the name and the fingerprints, never the text.
 
 ## Command files, frontmatter fields and `$ARGUMENTS`
 

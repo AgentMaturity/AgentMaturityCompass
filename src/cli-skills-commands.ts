@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import type { Command } from "commander";
 import { resolveAmcHome } from "./credentials/credentialsPaths.js";
 import { describeUntrustedFindings } from "./shield/injection/untrustedTextScan.js";
+import { planByItself, planOneByItself } from "./skills/skillByItself.js";
 import { readClaudePluginManifest } from "./skills/claudePlugins.js";
 import { checkGitPluginSource, withFetchedPlugin, type GitPluginSource } from "./skills/pluginGitFetch.js";
 import { scanSkill } from "./skills/skillPrompt.js";
@@ -15,7 +16,9 @@ import { SKILL_SIGNATURE_FILE } from "./skills/skillTree.js";
 import { pathBudget } from "./skills/skillPathGlob.js";
 import { agentDecisionRefusal, readSkillTrust, recordAddedPlugin, recordSkillReview } from "./skills/skillTrustStore.js";
 import { workspaceSkillRoots } from "./skills/skillTurn.js";
+import { appendOpsAuditEvent } from "./ops/audit.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
+import { vaultStatus } from "./vault/vault.js";
 import { confirmOperatorFactor, interactiveOperator, operatorRefusalText } from "./vault/operatorContext.js";
 
 /**
@@ -55,7 +58,8 @@ function line(entry: GovernedSkill | HeldSkill, overBudget: ReadonlySet<string> 
   const state = "state" in entry ? `not loaded (${entry.state}): ${entry.reason}` : `loads (${g.tier})`;
   const shadows = g.shadows.length === 0 ? "" : `; shadows ${g.shadows.map(clean).join(", ")}`;
   const fetched = g.source === undefined ? "" : `; fetched from ${clean(g.source)}`;
-  return `${clean(entry.name)}: ${state} [${g.scope}${g.origin === null ? "" : `, ${g.origin}`}; ${clean(entry.sourcePath)}${fetched}${shadows}${budget}]`;
+  const asked = "state" in entry || g.onlyWhenAsked === undefined ? "" : g.onlyWhenAsked === "file" ? "; only when you ask (its file says so)" : "; only when you ask";
+  return `${clean(entry.name)}: ${state}${asked} [${g.scope}${g.origin === null ? "" : `, ${g.origin}`}; ${clean(entry.sourcePath)}${fetched}${shadows}${budget}]`;
 }
 
 const summary = (entry: GovernedSkill | HeldSkill): Record<string, unknown> => ({ name: entry.name, sourcePath: entry.sourcePath,
@@ -177,6 +181,27 @@ async function addPlugin(path: string | undefined, opts: AddPluginOptions, perso
   await withFetchedPlugin(source, resolveAmcHome(), process.cwd(), fetched => addFrom(fetched.tree, opts, person, { source, check: fetched.check, place: fetched.place }));
 }
 
+/** `amc skills by-itself on|off [name]`: opening asks the person as a review does; closing only takes something away. */
+async function byItself(choice: string, name: string | undefined, person: PersonCheck): Promise<void> {
+  if (choice !== "on" && choice !== "off") throw new Error("Say on or off. For example: amc skills by-itself on");
+  const on = choice === "on", workspace = process.cwd(), who = "a person in the terminal";
+  const plan = () => name === undefined ? planByItself(workspace, on, who) : planOneByItself(workspace, name, undefined, on, who);
+  const what = name === undefined ? "skills" : clean(name);
+  if (plan().length === 0) { console.log(on ? `An AI may start ${what} by itself already.` : `Already so: ${what} only when you type a name.`); return; }
+  if (on && name === undefined) console.log(GRANT_WORDS);
+  if (on || !vaultStatus(workspace).unlocked) {
+    const refused = await person(workspace, choice, `${on ? "let an AI start" : "stop an AI from starting"} ${what} by itself`);
+    if (refused !== null) throw new Error(refused);
+  }
+  for (const { row, run } of plan()) {
+    appendOpsAuditEvent({ workspace, auditType: row.auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, ...row.payload } });
+    await run();
+  }
+  console.log(on ? `An AI may start ${what} by itself now, in the next chat that uses this folder.`
+    : `An AI starts ${name === undefined ? "a skill" : what} only when you type ${name === undefined ? "its name" : `/${what}`} now. This counts at once.`);
+}
+const GRANT_WORDS = "When it is missing there, AMC adds one tool to the signed list of this folder: reading a skill that somebody here accepted. Start open chats that use this folder again afterwards.";
+
 export function registerSkillsCommands(program: Command, person: PersonCheck = personConfirms): void {
   const skills = program.command("skills").description("List skills with their tier and source, review the ones waiting, sign them, add a Claude Code plugin");
   skills.command("list").description("Every skill AMC found here: loaded ones with their tier, the rest with why not").option("--json", "JSON output")
@@ -186,6 +211,8 @@ export function registerSkillsCommands(program: Command, person: PersonCheck = p
   skills.command("review <name>").description("Show a skill's text and scan result; --accept or --reject records your decision for that exact version")
     .option("--accept <digest>", "accept the version with this tree digest").option("--reject <digest>", "reject the version with this tree digest").option("--json", "JSON output")
     .action(async (name: string, opts: { accept?: string; reject?: string; json?: boolean }) => { await review(name, opts, person).catch(fail); });
+  skills.command("by-itself <on|off> [name]").description("Let an AI start skills by itself, or only when you type a name; for all skills, or for one")
+    .action(async (choice: string, name: string | undefined) => { await byItself(choice, name, person).catch(fail); });
   skills.command("sign <name>").description("Write SKILL.sig.json over the skill's tree digest with your signing key")
     .requiredOption("--key <file>", "private key (PEM)").requiredOption("--pubkey <file>", "the matching public key (PEM)")
     .action(async (name: string, opts: { key: string; pubkey: string }) => { await sign(name, opts, person).catch(fail); });

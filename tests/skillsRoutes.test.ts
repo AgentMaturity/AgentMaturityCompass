@@ -88,7 +88,8 @@ describe("reading", () => {
     const list = await send("GET");
     expect([list.status, list.headers["cache-control"]]).toEqual([200, "no-store"]);
     expect(list.data).toEqual({ skills: [{ name: "letters", about: "About letters.", from: "AMC's own folder", state: "waiting", why: expect.any(String), start: null, files: 1,
-      digest: expect.stringMatching(/^[a-f0-9]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null }], notes: expect.any(Array) });
+      digest: expect.stringMatching(/^[a-f0-9]{64}$/), acceptedBy: null, acceptedUser: null, acceptedAt: null, onlyWhenAsked: null }],
+      byItself: { tool: "missing", onlyWhenAsked: false, told: 0, leftOut: [] }, notes: expect.any(Array) });
     const [card] = list.data.skills;
     for (const path of ["/letters", `/letters?digest=${card.digest}`]) {
       const { status, data } = await send("GET", path);
@@ -179,6 +180,53 @@ describe("a decision", () => {
     expect([late.status, late.code]).toEqual([409, "SKILL_CHANGED"]);
     expect((await cardOf("letters")).state).not.toBe("ready");
     expect(rows().map(row => [row.auditType, row.reason])).toEqual([["SKILL_DECIDED", undefined], ["SKILL_DECISION_FAILED", "SKILL_CHANGED"]]);
+  });
+});
+
+describe("only when I ask", () => {
+  const all = (body: unknown, who?: LocalOwner | null) => send("POST", "/by-itself", body, who);
+  const one = async (name: string, byItself: boolean, password?: string) => send("POST", `/${name}/by-itself`, { byItself, digest: (await cardOf(name)).digest, ...(password && { password }) });
+
+  it("lets the AI pick after the password, adds the tool once, and closes again without one", async () => {
+    expect((await all({ byItself: true })).code).toBe("INPUT_INVALID");
+    expect((await all({ byItself: true, password: WRONG })).code).toBe("PASSWORD_WRONG");
+    expect([rows(), (await send("GET")).data.byItself.tool]).toEqual([[], "missing"]);
+    const open = await all({ byItself: true, password: RIGHT });
+    expect([open.status, open.data.byItself]).toEqual([200, { tool: "listed", onlyWhenAsked: false, told: 0, leftOut: [] }]);
+    const asked = tries.length, closed = await all({ byItself: false });
+    expect([closed.data.byItself.onlyWhenAsked, tries.length]).toEqual([true, asked]);
+    expect((await all({ byItself: true, password: RIGHT })).data.byItself.onlyWhenAsked).toBe(false);
+    const who = { by: "page", user: "u-asha", username: "asha" };
+    expect(rows()).toEqual([expect.objectContaining({ auditType: "SKILL_TOOL_ADDED", ...who, tool: "skill.load", toolsSha256Before: expect.stringMatching(/^[a-f0-9]{64}$/), toolsSha256After: expect.stringMatching(/^[a-f0-9]{64}$/) }),
+      expect.objectContaining({ auditType: "SKILL_SWITCHED", ...who, skill: null, byItself: false }), expect.objectContaining({ auditType: "SKILL_SWITCHED", ...who, skill: null, byItself: true })]);
+    expect(everything()).not.toContain(RIGHT);
+  }, 60_000);
+
+  it("closes and opens one skill, and says when its file or the switch for all stands in the way", async () => {
+    skill("letters");
+    writeFileSync(join(skill("quiet"), "SKILL.md"), "---\nname: quiet\ndescription: Q.\ndisable-model-invocation: true\n---\nSay it.\n");
+    writeFileSync(join(skill("inner"), "SKILL.md"), "---\nname: inner\ndescription: I.\nuser-invocable: false\n---\nSay it.\n");
+    expect((await one("letters", false)).data.onlyWhenAsked).toBe("skill");
+    expect((await one("letters", true)).code).toBe("INPUT_INVALID");
+    expect((await one("letters", true, RIGHT)).data.onlyWhenAsked).toBeNull();
+    expect([(await one("quiet", true, RIGHT)).error, (await one("inner", false)).code]).toEqual(["Its own file says so. To change it, change the file. Nothing was changed.", "SKILL_ONLY_AI"]);
+    await all({ byItself: false });
+    expect((await one("letters", true, RIGHT)).code).toBe("SKILL_ALL_CLOSED");
+    expect(rows().map(row => [row.auditType, row.skill, row.byItself])).toEqual([["SKILL_SWITCHED", "letters", false], ["SKILL_SWITCHED", "letters", true], ["SKILL_SWITCHED", null, false]]);
+  });
+
+  it("is refused for anybody but the owner, for an AI's process, without signing, and where AMC only reads", async () => {
+    skill("letters");
+    expect((await all({ byItself: false }, null)).code).toBe("ACCOUNT_NEEDED");
+    vi.stubEnv("CLAUDECODE", "1");
+    for (const answer of [await all({ byItself: false }), await all({ byItself: true, password: RIGHT }), await one("letters", false)]) expect([answer.status, answer.code]).toEqual([403, "AGENT_REFUSED"]);
+    clearAgentMarkersForTest();
+    vi.stubEnv("AMC_NO_SIGN", "1");
+    expect((await all({ byItself: true, password: RIGHT })).error).toBe("AMC runs without signing here, so it changed nothing.");
+    vi.stubEnv("AMC_NO_SIGN", "");
+    writable = false;
+    expect((await all({ byItself: false })).code).toBe("READ_ONLY");
+    expect([tries, rows()]).toEqual([[], []]);
   });
 });
 

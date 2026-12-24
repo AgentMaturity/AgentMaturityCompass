@@ -11,6 +11,7 @@ import { inspectSkillTree, skillTreeDigest, TREE_CHANGED, type SkillFolderFile }
 import { verifySkillSignature, type SignatureVerdict } from "./skillSignature.js";
 import { readSkillTrust, realSkillPath, reviewKey, type SkillTrustOptions, type SkillTrustStore } from "./skillTrustStore.js";
 import { scanSkillFiles, type SkillTreeScan } from "./skillTreeScan.js";
+import { onlyWhenAsked, readSkillSwitches, type OnlyWhenAsked, type SkillSwitches } from "./skillSwitches.js";
 import { pluginSkillLayers } from "./claudePlugins.js";
 
 /**
@@ -51,6 +52,8 @@ interface SkillGovernance {
   readonly accepted?: true;
   /** HP-30: for a plugin fetched with `--git`, "<url> at <commit>". */
   readonly source?: string;
+  /** What keeps the model from starting it by itself: its own file, or a switch of a person (./skillSwitches.ts). */
+  readonly onlyWhenAsked?: OnlyWhenAsked;
 }
 export interface GovernedSkill extends Skill { readonly governance: SkillGovernance }
 export interface HeldSkill {
@@ -110,6 +113,7 @@ export interface SkillReading {
 interface Context {
   readonly reading?: SkillReading;
   readonly store: SkillTrustStore | "corrupt";
+  readonly switches: SkillSwitches | "corrupt";
   readonly floorAllowsUnreviewed: boolean;
   readonly personal: readonly PersonalFolder[];
 }
@@ -165,8 +169,9 @@ const named = (skill: Skill, namespace: string | undefined): Skill => namespace 
 
 interface Entry { readonly winner: GovernedSkill | HeldSkill; readonly shadows: string[]; readonly alsoHeld: readonly HeldSkill[] }
 
-function govern(skill: Skill, layer: SkillScope, ctx: Context, source?: string): GovernedSkill | HeldSkill {
-  const at = realSkillPath(skill.directory ?? skill.sourcePath);
+function govern(read: Skill, layer: SkillScope, ctx: Context, source?: string): GovernedSkill | HeldSkill {
+  const at = realSkillPath(read.directory ?? read.sourcePath), closedBy = onlyWhenAsked(ctx.switches, at, read.disableModelInvocation === true);
+  const skill: Skill = closedBy === null ? read : { ...read, disableModelInvocation: true };
   const personal = layer === "amc" ? ctx.personal.find(one => at.startsWith(one.folder)) : undefined;
   const files: SkillFolderFile[] = [];
   const scope = personal?.scope ?? layer, checked = inspectSkillTree(skill, files, ctx.reading?.read), tree = checked.digest;
@@ -187,7 +192,7 @@ function govern(skill: Skill, layer: SkillScope, ctx: Context, source?: string):
   };
   ctx.reading?.inspect(skill, inspection);
   const decision = decide(skill, scope, checked, legacy, ctx, inspection);
-  const governance: SkillGovernance = { tier: decision.tier, scope, treeSha256: tree, origin, shadows: [], ...(decision.load && decision.accepted ? { accepted: true as const } : {}), ...(source === undefined ? {} : { source }) };
+  const governance: SkillGovernance = { tier: decision.tier, scope, treeSha256: tree, origin, shadows: [], ...(decision.load && decision.accepted ? { accepted: true as const } : {}), ...(source === undefined ? {} : { source }), ...(closedBy === null ? {} : { onlyWhenAsked: closedBy }) };
   return decision.load ? { ...skill, governance }
     : { name: skill.name, kind: skill.kind, sourcePath: skill.sourcePath, state: decision.state, reason: decision.reason, governance, skill };
 }
@@ -221,7 +226,7 @@ export function governedSkillCatalog(roots: readonly string[], opts: GovernOptio
 export function* governedSkillSteps(roots: readonly string[], opts: GovernOptions, reading?: SkillReading): Generator<void, GovernedSkillCatalog> {
   const store = readSkillTrust(opts);
   const personal = personalFolders(opts);
-  const ctx: Context = { store, personal, ...(reading && { reading }), floorAllowsUnreviewed: managedExtensionRefusal(loadManagedState(), "unreviewedSkills") === null };
+  const ctx: Context = { store, switches: readSkillSwitches(opts), personal, ...(reading && { reading }), floorAllowsUnreviewed: managedExtensionRefusal(loadManagedState(), "unreviewedSkills") === null };
   const isPersonal = (root: string): boolean => personal.some(one => one.folder === realSkillPath(root) + sep);
   const home = roots.filter(isPersonal), project = roots.filter(root => !isPersonal(root));
   // Read apart when both are there, so a large or broken home cannot empty the project's own skills.

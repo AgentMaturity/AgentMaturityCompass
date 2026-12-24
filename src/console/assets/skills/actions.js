@@ -1,7 +1,7 @@
 import { change, get, loadMine, problem, writes } from "../mine/common.js";
 import { onReturn } from "../self/reads.js";
 import { detailPath } from "./facts.js";
-import { password } from "./view.js";
+import { letItPick, password } from "./view.js";
 
 export const loadList = ({ me }) => loadMine(me, "skills", () => get("skills"));
 export const loadPaper = (name, digest) => ({ me }) => loadMine(me, "skills", async () => {
@@ -37,7 +37,24 @@ async function decide(decision, form, api) {
   api.draw({ paper: { ...paper, skill }, result: skill.why });
 }
 
+const askToPick = (api, name) => api.show(letItPick(name, !name && api.state.byItself.tool === "missing"), { label: "Confirm your decision", look: "ask" });
+
+/** For all skills when `name` is empty, else for the one on the page. */
+async function setByItself(name, byItself, api, password) {
+  const secret = password && { password };
+  if (!name) {
+    const list = await change(api, "skills/by-itself", { byItself, ...secret });
+    api.shut();
+    return api.draw({ ...list, result: byItself ? "Your AIs may pick a skill by themselves, from the next chat on." : "An AI starts a skill only when you type its name. This counts at once." });
+  }
+  const { paper } = api.state, skill = await change(api, detailPath(name) + "/by-itself", { byItself, digest: paper.skill.digest, ...secret });
+  api.shut();
+  api.draw({ paper: { ...paper, skill, limits: { ...paper.limits, onlyWhenYouAsk: !!skill.onlyWhenAsked } },
+    result: byItself ? "Your AIs may pick it by themselves, from the next chat on." : "An AI starts it only when you type its name. This counts at once." });
+}
+
 export const skillActs = {
+  "q-pick": (_, b, api) => askToPick(api, ""),
   "q-group": (value, _, api) => {
     api.draw({ group: Number(value) });
     document.getElementById("q-list").focus();
@@ -54,7 +71,11 @@ export const skillActs = {
     }
     confirmSkill(api, "accept", api.state.paper.skill.name);
   },
-  ...writes({ "q-confirm": decide })
+  ...writes({ "q-confirm": decide, "q-only": (name, control, api) => control.getAttribute("aria-checked") === "true" ? askToPick(api, name ?? "") : setByItself(name ?? "", false, api),
+    "q-let": async (name, form, api) => {
+      const password = takePassword(form);
+      if (password) await setByItself(name ?? "", true, api, password);
+    } })
 };
 
 export function watch(main, api) {

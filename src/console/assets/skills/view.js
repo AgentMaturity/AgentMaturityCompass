@@ -22,6 +22,37 @@ function box(all, readOnly) {
   </div>`;
 }
 
+/** A switch that says what it closes. `off`: something else decides, and `help` says what. */
+const toggle = (id, title, help, on, { val, off } = {}) => html`<div class="q-switch"><div><h2 id="${id}-title">${title}</h2><p id="${id}-help">${help}</p></div>
+  <button type="button" class="s-sw" role="switch" id="${id}" data-act="q-only" ${val !== undefined && html`data-val="${val}"`} aria-checked="${String(on)}"
+    aria-labelledby="${id}-title" aria-describedby="${id}-help"${off && html` disabled`}><i></i>${on ? "On" : "Off"}</button></div>`;
+
+const where = "This works in chats that use the folder of this workspace, and in the terminal. In other chats you type the name.";
+/** Who starts a skill: the AI by itself, or only the person. It stands here once there is a skill that works. */
+export function whoStarts({ byItself, skills, readOnly }) {
+  if (!byItself || !skills.some(k => k.state === "ready")) return "";
+  const { tool, onlyWhenAsked, told, leftOut } = byItself;
+  if (tool === "unverified") return html`<section class="pane q-who"><h2>An AI starts a skill only when you type its name.</h2>
+    <p>The signed list of tools does not verify, so AMC adds nothing to it. In a terminal, check it with this command.</p>${cmd("amc tools verify", null)}</section>`;
+  if (tool === "missing") return html`<section class="pane q-who q-switch"><div><h2>An AI starts a skill only when you type its name.</h2>
+    <p>It can also pick the one that fits by itself. ${where}</p></div>${!readOnly && btn("Let it pick", { act: "q-pick" })}</section>`;
+  return html`<section class="pane q-who">${toggle("q-all", "Only when I ask", onlyWhenAsked ? "An AI starts a skill only when you type its name." : "An AI picks the skill that fits by itself. " + where, onlyWhenAsked, { off: readOnly })}
+    ${!onlyWhenAsked && html`<p class="pro q-told">The AI hears of ${told} ${told === 1 ? "skill" : "skills"} at the start of a chat.${leftOut.length > 0 &&
+      ` ${leftOut.length === 1 ? "This one is" : `These ${leftOut.length} are`} left out: ${leftOut.join(", ")}. To make room, open a skill and choose “Only when I ask for it”.`}</p>`}</section>`;
+}
+
+const ASKED = {
+  file: "Its own file says so. To change it, change the file.",
+  all: "An AI starts no skill by itself now. You can change that on the page Skills.",
+  skill: "An AI starts it only when you type its name."
+};
+/** The same for one skill. One that only the AI can start has no such switch: then nobody could use it. */
+function whoStartsThis({ paper: { skill: k, limits }, readOnly }) {
+  if (k.state !== "ready" || limits.notInTheMenu) return "";
+  return html`<section class="pane q-who">${toggle("q-this", "Only when I ask for it", ASKED[k.onlyWhenAsked] ?? "Where AIs pick skills by themselves, they may pick this one too.",
+    !!k.onlyWhenAsked, { val: k.name, off: readOnly || ["file", "all"].includes(k.onlyWhenAsked) })}</section>`;
+}
+
 const row = k => html`<li><a class="q-row ${k.state === "refused" && "soft"}" ${k.digest && html`href="${skillLink(k)}"`}>
   <strong>${titleOf(k.name)}<small>/${k.name}</small></strong><span class="q-what">${k.about}</span>
   <span class="q-meta"><span>${k.from}</span><span>${k.why}</span></span>
@@ -49,6 +80,7 @@ export function listView(s) {
         btn(action, { go: true, to: action === "Open a chat" ? "./chat" : skillLink(list[0]) })}
       ${!s.readOnly && btn("Write one", { to: write })}</div>
       ${s.notes.map(note => html`<p class="soft q-note">${note}</p>`)}</div>${box(list, s.readOnly)}</div>
+    ${whoStarts(s)}
     ${list.length > 0 && rows(list, s.group)}
     <section class="q-more"><div><h2>More skills</h2><ul class="q-rows">
       ${!s.readOnly && html`<li><a class="q-way" href="${write}">${ico("edit")}<span><strong>Write one</strong>
@@ -111,6 +143,7 @@ export function paperView(s) {
     <div class="q-stage q-one"><i class="q-sun" data-lamp="1.2"></i>
       <div class="q-desk">${sheet(s)}${found(s)}</div><i class="q-rear"></i>
       <section class="q-fixed" aria-label="Your decision">${decision(s)}</section></div>
+    ${whoStartsThis(s)}
     <section class="pro"><h2>The file itself</h2>${facts([["Place", p.place], ["Fingerprint", k.digest || "Unavailable"]])}
       ${cmd("amc skills review " + k.name, "The whole text and its fingerprint") }${cmd("amc skills list", "Every skill and its state")}</section>`;
 }
@@ -121,8 +154,17 @@ export function password(decision, name, skipped = false) {
     <p>${decision === "remove" ? "This takes the skill out of use. AMC keeps its files." :
       "This lets your AIs use these instructions. The decision covers this version across workspaces on this computer."}</p>
     ${skipped && html`<p>You did not open every file. Check them before deciding.</p>`}
-    <form data-act="q-confirm" data-val="${decision}"><label class="field-in" for="q-word">Your password</label>
-      <input id="q-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
-      <div class="actions"><button type="submit" class="btn go">${label}</button>${btn("Not now", { act: "amc-shut" })}</div>
-    </form>`;
+    ${secret("q-confirm", decision, label)}`;
+}
+const secret = (act, val, label) => html`<form data-act="${act}" data-val="${val}"><label class="field-in" for="q-word">Your password</label>
+  <input id="q-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+  <div class="actions"><button type="submit" class="btn go">${label}</button>${btn("Not now", { act: "amc-shut" })}</div></form>`;
+
+/** Before an AI may start skills by itself: all of them (`name` is empty), or this one. */
+export function letItPick(name, adds) {
+  return html`<h2 tabindex="-1">Let it pick</h2>
+    <p>${name ? `An AI may then start ${name} by itself.` : "An AI may then start a skill by itself when it fits. It reads only skills that somebody here accepted."}</p>
+    ${adds && html`<p>AMC adds one tool to the signed list: reading a skill that somebody here accepted. Chats that are open now and use this folder have to be started again, and open questions for a yes end.</p>`}
+    ${!name && html`<p>You can take this back at any time, without a password.</p>`}
+    ${secret("q-let", name, "Let it pick")}`;
 }
