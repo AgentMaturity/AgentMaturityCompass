@@ -4,6 +4,8 @@
 that follows the execution contract ([Execution API](sdk/EXECUTION_API.md)). Everything below is true of the current
 source build. The stub provider runs no model; its output is a synthetic demonstration, never a real-model result.
 
+For one question and only its answer, use the shorter `amc ask` ([Ask one question](ASK.md)).
+
 ## Who approves tool calls
 
 `amc agent-loop run` reports the effective approval setting on stderr before dispatch. If you
@@ -217,4 +219,5 @@ Validation packages leave out a session with an erased input, an erased input th
 - Not `--input-format stream-json`: a multi-turn stdio protocol already exists, `amc acp` ([ACP](ACP.md)).
 - Not a structured-output contract (`--json-schema`): a post-hoc check on the final message would not be one. Deferred
   until the loop's validation seam can enforce it.
-- Not a cost figure: usage in the summary is read back from the recorded rows; cost stays `not-derived`.
+- Not a bill. The result holds the usage that the AI company reported and an estimate of the cost, where AMC knows the
+  price of the model. The company's own bill counts.

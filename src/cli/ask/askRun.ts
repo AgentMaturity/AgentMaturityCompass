@@ -1,0 +1,173 @@
+/**
+ * `amc ask`: one question, and only the answer. It runs `agent-loop run` in this process with an output of its own, so
+ * every check of a run in a script stays in force. It opens the key of the folder, finds the AI and gives the tools.
+ */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { Command } from "commander";
+import inquirer from "inquirer";
+import { resolveAgentId } from "../../fleet/paths.js";
+import { chatDefaults, usualThinking } from "../../setup/nativeChatDefaults.js";
+import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
+import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
+import { homeFolder } from "../../setup/homeFolder.js";
+import { openKeptFolder } from "../../vault/keptFolder.js";
+import { rememberNobodyHere } from "../../vault/nobodyHere.js";
+import { interactiveOperator } from "../../vault/operatorContext.js";
+import { unlockWithPassphraseFile } from "../../vault/passphraseFile.js";
+import { unlockVault, vaultExists, vaultStatus } from "../../vault/vault.js";
+import { registerAgentCommands } from "../../cli-agent-commands.js";
+import type { AgentLoopCliIo } from "../../cli-agent-options.js";
+import { readHeadlessPrompt, readProcessStdin, RUN_EXIT_CODES } from "../agentLoopOutputOptions.js";
+import { AskAnswer, askJson, plainLine, recordLines, type AskOutput, type AskResult } from "./askAnswer.js";
+import { earlierRecord, findAi, splitAi, type AskAi } from "./askAi.js";
+import { setupDeps } from "./askSetup.js";
+import { AskRefusal, FAULT, LOCKED, NEW_FOLDER, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
+
+export const ASK_TOOLS = ["none", "read", "ask"] as const;
+
+export interface AskOptions {
+  readonly ai?: string; readonly provider?: string; readonly model?: string; readonly baseUrl?: string; readonly credential?: string;
+  readonly file?: readonly string[]; readonly image?: readonly string[];
+  readonly tools?: typeof ASK_TOOLS[number]; readonly stop?: readonly string[];
+  readonly continue?: boolean; readonly from?: string;
+  readonly json?: boolean; readonly events?: boolean; readonly quiet?: boolean;
+}
+
+export interface AskHost {
+  readonly write: (text: string) => void;
+  readonly error: (line: string) => void;
+  readonly exit: (code: number) => void;
+  readonly readStdin: NonNullable<AgentLoopCliIo["readStdin"]>;
+  /** What `amc chat` does for a person in a new folder. */
+  readonly setUp: (workspace: string, agentId: string) => unknown;
+}
+
+export const askHost = (setUp: AskHost["setUp"]): AskHost => ({ setUp, readStdin: readProcessStdin,
+  write: text => { process.stdout.write(text); }, error: line => { console.error(line); }, exit: code => { process.exitCode = code; } });
+
+function conflict(opts: AskOptions): string | null {
+  if (opts.json && opts.events) return "Choose one of --json and --events.";
+  if (opts.continue && opts.from !== undefined) return "Choose one of --continue and --from.";
+  if (opts.ai !== undefined && (opts.provider !== undefined || opts.model !== undefined)) return "Name the AI once: --ai <company>/<model>, or --provider with --model.";
+  return null;
+}
+
+/** The home folder itself never becomes a workspace: AMC goes to its own folder there, and makes it only for a person. */
+function goToFolder(person: () => boolean): void {
+  let own: string | null;
+  try { own = homeFolder(person() ? "chat" : "status"); } catch (error) { throw new AskRefusal(error instanceof Error ? error.message : NEW_FOLDER); }
+  if (own !== null) process.chdir(own);
+}
+
+/** The typed question with its files, then the text from the pipe. A name with an @ counts only where a person typed it. */
+async function questionOf(words: readonly string[], opts: AskOptions, host: AskHost): Promise<string> {
+  const typed = words.join(" ").trim(), fromPipe = typed === "" || typed === "-";
+  const attached = attachMentionedFiles(process.cwd(), fromPipe ? "" : typed, opts.file);
+  if (attached.refused.length > 0) throw new AskRefusal(attached.refused.join("\n"));
+  for (const note of attached.notes) host.error(note);
+  const said: string[] = [];
+  const read = await readHeadlessPrompt({ log: host.error, error: line => { said.push(plainLine(line)); }, fail: () => undefined, readStdin: host.readStdin },
+    { promptParts: fromPipe ? (typed === "-" ? ["-"] : []) : [attached.prompt] });
+  if (read === null || read === "") throw new AskRefusal(read === null && said.length > 0 ? said.join("\n") : NO_QUESTION);
+  for (const note of said) host.error(note); // How much came through the pipe.
+  return fromPipe ? read + attached.prompt : read;
+}
+
+async function openKey(folder: string, person: boolean, host: AskHost): Promise<void> {
+  if (!vaultExists(folder) || (process.env.AMC_VAULT_PASSPHRASE ?? "") !== "" || vaultStatus(folder).unlocked) return;
+  if ((process.env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim() !== "") {
+    unlockWithPassphraseFile(folder);
+    if (!vaultStatus(folder).unlocked) throw new AskRefusal(WRONG_FILE);
+    return;
+  }
+  if (!person) {
+    const kept = openKeptFolder(folder, host.error);
+    if (!kept.opened) throw new AskRefusal(LOCKED[kept.reason]);
+    return;
+  }
+  const deps = defaultChatVaultDeps();
+  const passphrase = await chatVaultPassphrase(folder, { ...deps, ask: async (_folder, opens) => {
+    // The question goes to the error output: the output holds only the answer, and it may be a file.
+    try {
+      return (await inquirer.createPromptModule({ input: process.stdin, output: process.stderr })<{ passphrase: string }>([{ type: "password", name: "passphrase", mask: "*",
+        message: "Passphrase of this folder:", validate: (value: string) => opens(value) || "That passphrase does not open this folder." }])).passphrase;
+    } catch { return null; }
+  } });
+  if (passphrase === null) throw new AskRefusal(STAYED_LOCKED);
+  unlockVault(folder, passphrase);
+}
+
+function toolArgs(folder: string, opts: AskOptions, tools: string): string[] {
+  const wanted = opts.tools ?? (tools === "workspace" ? "read" : "none");
+  if (wanted === "none") return ["--tools", "none"];
+  if (tools !== "workspace") throw new AskRefusal(NO_TOOL_RULES);
+  return ["--tools", "workspace", "--approval-mode", wanted === "read" ? "plan" : "default"];
+}
+
+async function runQuestion(argv: readonly string[], question: string, opts: AskOptions, host: AskHost, answer: AskAnswer, agentId: string): Promise<number> {
+  const held: string[] = [];
+  let failed = false, code: number | null = null;
+  const io: AgentLoopCliIo = {
+    log: line => { if (opts.events) host.write(`${line}\n`); answer.line(line); },
+    // A question for a yes has to be read while it waits. Everything else is shown only when no answer comes.
+    error: line => {
+      const plain = plainLine(line), waits = answer.started ? waitsForYes(plain, agentId) : null;
+      if (waits !== null) host.error(waits); else held.push(plain);
+    },
+    fail: () => { failed = true; }, exit: one => { code ??= one; }, readStdin: async () => question
+  };
+  const program = new Command().exitOverride();
+  registerAgentCommands(program, io);
+  await program.parseAsync(["agent-loop", "run", ...argv, "--output-format", "stream-json", "--", "-"], { from: "user" });
+  if (answer.refused !== null) {
+    const why = held.filter(line => !/^(approval mode|workspace trusted)/i.test(line));
+    throw new AskRefusal(why.join("\n") || answer.refused || FAULT);
+  }
+  return failed ? RUN_EXIT_CODES.failed : code ?? RUN_EXIT_CODES.ok;
+}
+
+export async function runAsk(words: readonly string[], opts: AskOptions, host: AskHost): Promise<void> {
+  let ai: AskAi | null = null, result: AskResult | null = null;
+  const person = (): boolean => interactiveOperator({ workspace: process.cwd() }).ok;
+  const out: AskOutput = { error: host.error, live: !opts.json && !opts.events && process.stdout.isTTY === true, write: opts.json || opts.events ? () => undefined : host.write };
+  const answer = new AskAnswer(out);
+  try {
+    const wrong = conflict(opts);
+    if (wrong !== null) throw new AskRefusal(wrong);
+    goToFolder(person);
+    if (opts.tools === "ask" && !person()) throw new AskRefusal(NOBODY_FOR_A_YES);
+    const question = await questionOf(words, opts, host), folder = process.cwd();
+    if (!existsSync(join(folder, ".amc"))) {
+      if (!person()) throw new AskRefusal(NEW_FOLDER);
+      host.setUp(folder, "default");
+      host.error(SET_UP);
+    }
+    await openKey(folder, person(), host);
+    if (!person()) rememberNobodyHere(folder, host.error); // Also where a named file or the environment opened it.
+    const agentId = resolveAgentId(folder), earlier = opts.continue || opts.from !== undefined ? earlierRecord(folder, agentId, opts.from) : null;
+    const named = opts.ai !== undefined ? splitAi(opts.ai) : opts.provider !== undefined || opts.model !== undefined ? { provider: opts.provider, model: opts.model }
+      : { provider: earlier?.ai?.provider, model: earlier?.ai?.model ?? undefined };
+    const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
+    ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
+    const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model);
+    const thinking = usualThinking(folder, earlier === null ? {} : { forkFrom: earlier.id }, { ...ai, tools }).flags.effort;
+    const exitCode = await runQuestion(["--provider", ai.provider, ...(ai.model === null ? [] : ["--model", ai.model]),
+      ...(opts.baseUrl === undefined ? [] : ["--base-url", opts.baseUrl]), ...(opts.credential === undefined ? [] : ["--credential", opts.credential]),
+      "--max-tokens", maxTokens, ...toolArgs(folder, opts, tools), ...(thinking === undefined ? [] : ["--effort", thinking]),
+      ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...(opts.image ?? []).flatMap(file => ["--image", file]), ...(opts.stop ?? []).flatMap(limit => ["--stop", limit])],
+      question, opts, host, answer, agentId);
+    result = answer.result(exitCode);
+    if (opts.json) host.write(askJson(ai, result));
+    answer.finish(result);
+    if (!opts.quiet && !opts.json && !opts.events && result.record !== null) host.error(recordLines(ai, result.record));
+    host.exit(exitCode);
+  } catch (error) {
+    const refusal = error instanceof AskRefusal ? error.message : FAULT;
+    if (opts.json && result === null) host.write(askJson(ai, null, refusal));
+    else if (opts.events && answer.refused === "") host.write(`${JSON.stringify({ type: "error", message: refusal, exitCode: 1, sessionId: null })}\n`);
+    host.exit(1);
+    if (!(error instanceof AskRefusal)) throw error;
+    host.error(refusal);
+  }
+}

@@ -1,0 +1,41 @@
+/** Commands for work without a person in front of it: one question from a script, and AMC inside an editor. */
+import { Option, type Command } from "commander";
+import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
+
+const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
+const more = (flags: string, words: string): Option => new Option(flags, words).helpGroup("More:");
+
+/** `amc -p "…"`, as other assistants have it, is `amc ask "…"`. */
+export function withShortForm(argv: readonly string[]): string[] {
+  return argv[2] === "-p" ? [...argv.slice(0, 2), "ask", ...argv.slice(3)] : [...argv];
+}
+
+function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
+  program.command("ask")
+    .description("Ask one question and get only the answer.")
+    .argument("[question...]", "your question; text from a pipe goes along with it")
+    .option("--ai <company/model>", "the AI to ask, for example ollama/llama3.2")
+    .option("--file <name>", "take a file of this folder along; repeat it for more", collect)
+    .option("--json", "print one JSON object for a program")
+    .option("--continue", "go on with the newest question of this folder, in a copy")
+    .addOption(more("--from <record>", "go on with this record, in a copy"))
+    .addOption(more("--provider <id>", "the AI company alone; with --model it is the same as --ai"))
+    .addOption(more("--model <name>", "the model alone"))
+    .addOption(more("--base-url <address>", "the address of your own AI server"))
+    .addOption(more("--credential <name>", "the name of the key to use, never the key"))
+    .addOption(more("--tools <what>", "none, read (the files of this folder) or ask (a change waits for a yes)").choices(["none", "read", "ask"]))
+    .addOption(more("--image <file>", "take a picture along; repeat it for more").argParser(collect))
+    .addOption(more("--stop <limit>", "stop at a limit, for example max-cost-usd:0.50 or timeout-ms:60000; repeat it for more").argParser(collect))
+    .addOption(more("--events", "print every event as one line of JSON"))
+    .addOption(more("--quiet", "leave out the line with the record"))
+    .addHelpText("after", "\nExamples:\n  amc ask --ai ollama/llama3.2 \"What is in this folder?\"\n  cat error.log | amc ask \"Why did this fail?\"\n  amc ask --continue \"And how do I repair it?\"\n\nThe answer goes to the output, everything else to the error output. amc -p is short for amc ask.\nGuide: docs/ASK.md")
+    .action(async (words: string[], opts: AskOptions) => {
+      const { askHost, runAsk } = await import("./cli/ask/askRun.js");
+      await runAsk(words, opts, askHost(setUp));
+    });
+}
+
+export function registerAutomationCommands(program: Command, setUp: AskHost["setUp"]): void {
+  process.argv = withShortForm(process.argv);
+  registerAsk(program, setUp);
+}
