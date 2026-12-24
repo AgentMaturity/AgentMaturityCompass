@@ -7,7 +7,7 @@ import { btn } from "../look/kit.js";
 import { plainErrorText } from "../plainError.js";
 
 const PATH = "/api/v1/changes/put-back", MOMENT = 120_000; // milliseconds: many files take a while
-const WHAT = { back: "The text from before comes back.", again: "The AI removed it. It comes back.", gone: "The AI made it. It goes away.", already: "It is back already." };
+const WHAT = { back: "The text from before comes back.", again: "It is not there now. It comes back.", gone: "The AI made it. It goes away.", already: "It is back already." };
 const listed = (words) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 export const sentence = (answer, paths) => `I put ${paths.length === 1 ? "this file" : "these files"} back to the state before ${answer ? `your answer ${answer}` : "this chat"}: ${paths.join(", ")}.`;
 
@@ -35,9 +35,12 @@ export function putBackView({ answer, files, stays, otherSteps }) {
     : html`<div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`}`;
 }
 
-/** A quiet chat holds the record of this folder open. The next question opens it again by itself. */
-async function letGo() {
-  for (const task of await chats()) if (task.sessionId && ["idle", "failed"].includes(task.state)) await act(task, "release");
+/** A quiet chat holds the record of this folder open. The next question opens it again by itself. Some chats AMC cannot let
+ *  go, such as an example or one that another window uses. They stop nothing here: AMC looks for an open chat again before a change. */
+export async function letGo() {
+  for (const task of await chats()) if (task.sessionId && ["idle", "failed"].includes(task.state)) {
+    try { await act(task, "release"); } catch (error) { if (error.status === 401) throw error; }
+  }
 }
 
 /** The presses of the page. `reload` reads the list of the page again. */
@@ -58,6 +61,11 @@ export function putBackActs({ chat, agent, reload }) {
         return api.toast(wordsOf(error), { stay: true });
       }
       api.show(putBackView(asked), { label: "Put files back", look: "ask" });
+    },
+    // For a person who is no owner: the command works only while no chat of this folder is open.
+    "h-back-copy": async (words, button, api) => {
+      await api.copy(words, { button });
+      await letGo().catch((error) => { if (error.status === 401) throw error; });
     },
     "h-yes": async (_, form, api) => {
       const field = form.elements.password, password = field.value, { answer, head, files } = asked;

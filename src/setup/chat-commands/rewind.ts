@@ -1,10 +1,11 @@
-import { planSessionRewind, REWIND_CONFLICT_WORDS } from "../../session/sessionRewind.js";
+import { planSessionRewind } from "../../session/sessionRewind.js";
 import { assertRewindCanRun, executeSessionRewindBesideOthers } from "../../session/sessionRewindApply.js";
-import { sessionChanges } from "../../session/sessionRewindChanges.js";
+import { answerOf, chatHistory, filesOfAnswer } from "../../session/sessionRewindChanges.js";
+import { STAYS } from "../../studio/putFilesBack.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
 import type { ChatCommand } from "./command.js";
 
-const DOES = { restore: "gets its text from before back", recreate: "comes back, the AI removed it", remove: "goes away, the AI made it", already: "is back already" } as const;
+const DOES = { restore: "the text from before comes back", recreate: "comes back, it is not there now", remove: "goes away, the AI made it", already: "is back already" } as const;
 
 /**
  * The files of one answer, or of the whole chat, go back to what they held before it. The same plan, the same checks and the
@@ -20,17 +21,17 @@ export const rewind: ChatCommand = {
     if (!operator.ok) throw new Error(`Only a person at a terminal can put files back, and ${operatorRefusalText(operator)}. No file was changed.`);
     assertRewindCanRun();
     if (chat.sessionId === null) { chat.say("Nothing changed in this chat yet."); return; }
-    const { answer, files } = sessionChanges(chat.workspace, chat.sessionId, words === "chat" ? {} : { answer: words === "" ? "last" : Number(words) });
+    const rows = chatHistory(chat.workspace, chat.sessionId), { answer } = answerOf(rows, words === "chat" ? undefined : words === "" ? "last" : Number(words));
+    const files = filesOfAnswer(chat.workspace, rows, answer);
     if (files.length === 0) { chat.say(`${answer === null ? "This chat" : `Answer ${answer}`} changed no file with the file tools of AMC.`); return; }
     const plan = planSessionRewind(chat.workspace, chat.sessionId, answer === null ? 0 : answer - 1, null, files.map(({ path }) => path));
     const before = answer === null ? "this chat" : `answer ${answer}`, todo = plan.files.filter(({ action }) => action !== "already");
-    const all = answer === null ? [] : sessionChanges(chat.workspace, chat.sessionId, { lines: 1 }).files;
     chat.say(`Back to the state before ${before}:`);
     for (const { path, action } of plan.files) {
-      const later = all.find((file) => file.path === path)?.answers.filter((of) => of > answer!) ?? [];
+      const later = files.find((file) => file.path === path)?.later ?? [];
       chat.say(`  ${path}: ${DOES[action]}.${action !== "already" && later.length > 0 ? ` What answer ${later.join(", ")} wrote in it goes too.` : ""}`);
     }
-    for (const { path, reason } of plan.conflicts) chat.say(`  ${path} stays as it is: ${REWIND_CONFLICT_WORDS[reason]}.`);
+    for (const { path, reason } of plan.conflicts) chat.say(`  ${path}: ${STAYS[reason]}`);
     if (plan.uncoveredCalls > 0) chat.say("What a command or another program changed stays as it is.");
     if (todo.length === 0) { chat.say("Nothing to put back."); return; }
     chat.say("What the AI wrote in these files is gone afterwards.");

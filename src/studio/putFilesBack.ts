@@ -11,7 +11,8 @@ import { changedMeanwhile, StepRefusal, type LocalOwner } from "./localOwner.js"
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 
 const NOTHING = "No file was changed.";
-const STAYS: Readonly<Record<RewindConflictReason, string>> = {
+/** Why a file stays, for the page and the terminal chat. */
+export const STAYS: Readonly<Record<RewindConflictReason, string>> = {
   "changed-since": "It changed after this answer, by you or by a program. It stays as it is.",
   "other-session": "Another chat changed it afterwards. It stays as it is.",
   "symlink-or-protected": "The rules of this folder close it, or it is a link now. It stays as it is.",
@@ -22,7 +23,6 @@ const STAYS: Readonly<Record<RewindConflictReason, string>> = {
 };
 const STOPPED: Partial<Record<SessionRewindRefused["code"], string>> = {
   LIVE_WRITER: `Another chat of this folder is open. Close it there, then try again. ${NOTHING}`,
-  TURN: "AMC cannot go back to this answer. Choose another one.",
   NOT_FOUND: "AMC could not find this chat. Open the chat list again.",
   PRE_IMAGE: `AMC could not read a copy that it kept. ${NOTHING} Try again.`,
   PLATFORM: `AMC cannot put files back on Windows yet. ${NOTHING}`

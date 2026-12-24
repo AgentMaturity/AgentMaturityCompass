@@ -1,8 +1,8 @@
 /**
  * HP-06: `amc session rewind <session> --to-turn N`, the plan. Every file the session's native file tools (fs.write,
  * fs.edit, apply_patch) changed after turn N goes back to its kept pre-image (src/tools/builtin/fileCheckpoint.ts), only
- * when the file still holds the bytes the session last recorded for it (or already holds its earlier content, after a
- * rewind that did not finish). Anything else is a conflict; with any conflict nothing is written unless the person asks
+ * when the file holds bytes that the session recorded for it after turn N: the last ones, or earlier ones that a rewind
+ * put back (a rewind that did not finish left its earlier content already). Anything else is a conflict; with any conflict nothing is written unless the person asks
  * for the clean files only. Applying a plan is ./sessionRewindApply.ts; the record it leaves is ./sessionRewindEvidence.ts.
  *
  * Fences before any byte is read back or written: the session and turn N verify (signed history), every row the plan
@@ -52,7 +52,7 @@ type RewindAction = "restore" | "recreate" | "remove" | "already";
 export interface RewindFile {
   readonly path: string;
   readonly action: RewindAction;
-  /** What the file must hold now: the session's last recorded afterSha256 (null: the session deleted it). */
+  /** What the file holds now, and must still hold right before the change: a state that the session recorded (null: there is no file). */
   readonly fromSha256: string | null;
   /** What it is put back to (null: the session created it, so it is removed). */
   readonly toSha256: string | null;
@@ -129,7 +129,7 @@ function assertNoLiveWriter(events: readonly EvidenceEvent[]): void {
   for (const [sessionId, row] of last) {
     if (readSessionWriter(row)?.state !== "active") continue;
     try { assertSessionOwnerAvailable(row); }
-    catch { throw new SessionRewindRefused("LIVE_WRITER", `Session ${sessionId} is still being written by a running agent. Stop it (or let it finish), then run the rewind again.`); }
+    catch { throw new SessionRewindRefused("LIVE_WRITER", `A chat of this folder is still open (${sessionId}). Close it, or wait 15 minutes until AMC lets go of it, then try again. Nothing was changed.`); }
   }
 }
 
@@ -190,7 +190,8 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
   for (const [path, first] of firstTs) {
     const mine = changes.filter((change) => change.path === path);
     const head = mine[0]!, last = mine.at(-1)!;
-    if (head.beforeSha256 === null && last.afterSha256 === null) continue; // created and removed again: nothing to undo
+    // Created and removed again: nothing to undo. A file that somebody chose by name keeps its line in the list.
+    if (only === undefined && head.beforeSha256 === null && last.afterSha256 === null) continue;
     const conflict = (reason: RewindConflictReason) => { conflicts.push({ path, reason }); };
     const checkpoint = checkpoints.find((entry) => entry.meta.callId === head.callId && entry.payload.path === path
       && entry.payload.beforeSha256 === head.beforeSha256);
@@ -212,10 +213,11 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
     if (others.some((change) => change.path === path && change.row.ts >= first)) { conflict("other-session"); continue; }
     const now = digestOrUnknown(full);
     const already = now === head.beforeSha256;
-    if (!already && now !== last.afterSha256) { conflict("changed-since"); continue; }
+    // Every state of the file that this chat recorded after turn N is safe to replace: AMC or the chat wrote it.
+    if (!mine.some((change) => change.beforeSha256 === now || change.afterSha256 === now)) { conflict("changed-since"); continue; }
     const mode = typeof checkpoint.payload.mode === "number" ? checkpoint.payload.mode : null;
-    files.push({ path, action: already ? "already" : head.beforeSha256 === null ? "remove" : last.afterSha256 === null ? "recreate" : "restore",
-      fromSha256: last.afterSha256, toSha256: head.beforeSha256, bytes: Number(checkpoint.payload.bytes ?? 0), mode,
+    files.push({ path, action: already ? "already" : head.beforeSha256 === null ? "remove" : now === null ? "recreate" : "restore",
+      fromSha256: now, toSha256: head.beforeSha256, bytes: Number(checkpoint.payload.bytes ?? 0), mode,
       flags: surfaceFlags(path, mode, hooks), checkpointEventId: checkpoint.row.id, commitmentEventId: commitment?.id ?? null });
   }
   const uncoveredCalls = after.filter((row) => row.event_type === "tool/call" && !FILE_TOOLS.has(String(metaOf(row).toolName))

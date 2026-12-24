@@ -10,7 +10,7 @@ import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import { answerWriters } from "../session/answerWriters.js";
 import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
 import { messageCounter } from "../session/forkWords.js";
-import { changesOf, chatHistory, ChangesRefused, type ChangedFile } from "../session/sessionRewindChanges.js";
+import { changesOf, chatHistory, ChangesRefused, filesOfAnswer, type ChangedFile } from "../session/sessionRewindChanges.js";
 import { turnOf, wordsOf } from "../session/sessionRewind.js";
 import type { EvidenceEvent } from "../types.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -93,9 +93,8 @@ export function filesToPutBack(workspace: string, chat: NativeTaskDescriptor, me
   if (chat.sessionId === null) return { toTurn: 0, files: [] };
   const rows = chatHistory(workspace, chat.sessionId), messages = messagesOf(workspace, rows), turn = message === undefined ? null : messages.get(message);
   if (turn === undefined) throw noAnswer(message!);
-  const files = turn === 0 ? [] : changesOf(workspace, chat.sessionId, rows, { lines: 1 }).files.filter(({ answers }) => turn === null || answers.includes(turn));
-  return { toTurn: turn ? turn - 1 : 0, files: files.map(({ path, answers }) => ({ path,
-    later: turn === null ? [] : [...messages].filter(([, of]) => of > turn && answers.includes(of)).map(([number]) => number) })) };
+  const files = turn === 0 ? [] : filesOfAnswer(workspace, rows, turn);
+  return { toTurn: turn ? turn - 1 : 0, files: files.map(({ path, later }) => ({ path, later: [...messages].filter(([, of]) => later.includes(of)).map(([number]) => number) })) };
 }
 
 export function chatChanges(workspace: string, chat: NativeTaskDescriptor, message?: number): ChatChanges {

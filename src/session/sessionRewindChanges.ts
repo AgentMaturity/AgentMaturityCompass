@@ -170,9 +170,11 @@ function linesOfFile(record: ChatRecord, path: string, mine: readonly Change[], 
   if (isClosedPath(path)) return CLOSED_FILE;
   const before = record.textOf(mine[0]!.beforeSha256, path), after = record.textOf(mine.at(-1)!.afterSha256, path);
   if (before !== null && after !== null) return compared(path, before, after, lines);
-  const edits = mine.map((change) => record.editOf(change, lines));
+  // An edit without lines, such as an empty new file, says nothing about the others.
+  const all = mine.map((change) => ({ change, edit: record.editOf(change, lines) })), some = all.filter(({ edit }) => edit === null || edit.added !== 0 || edit.removed !== 0);
+  const told = some.length > 0 ? some : all, edits = told.map(({ edit }) => edit);
   const missing = edits.findIndex((edit) => edit?.text == null);
-  if (missing >= 0) return edits[missing] ?? notKept(record.reasonOf(before === null ? mine[0]! : mine[missing]!));
+  if (missing >= 0) return edits[missing] ?? notKept(record.reasonOf(before === null ? mine[0]! : told[missing]!.change));
   const cut = edits.some((edit) => edit!.cut);
   const sum = (key: "added" | "removed"): number | null => cut ? null : edits.reduce((all, edit) => all + edit![key]!, 0);
   return { added: sum("added"), removed: sum("removed"), text: edits.map((edit) => edit!.text).join("\n"), cut, edits: mine.length > 1, why: null };
@@ -193,26 +195,48 @@ export function chatHistory(workspace: string, sessionId: string): readonly Evid
 export const sessionChanges = (workspace: string, sessionId: string, wanted: ChangesWanted = {}): SessionChanges =>
   changesOf(workspace, sessionId, chatHistory(workspace, sessionId), wanted);
 
-export function changesOf(workspace: string, sessionId: string, rows: readonly EvidenceEvent[], wanted: ChangesWanted = {}): SessionChanges {
-  const turns = [...new Set(rows.filter((row) => row.event_type === "turn/start").map(turnOf))];
-  const last = turns.at(-1) ?? 0, answer = wanted.answer === "last" ? last : wanted.answer ?? null;
+/** What the file tools did to each file, in one answer or in all these rows, without reading any text. */
+export function filesTouched(workspace: string, rows: readonly EvidenceEvent[], answer: number | null = null): ReadonlyMap<string, readonly Change[]> {
+  const files = new Map<string, Change[]>();
+  for (const change of changesIn(workspace, answer === null ? rows : rows.filter((row) => turnOf(row) === answer))) {
+    if (!FILE_TOOLS.has(change.tool)) continue;
+    const mine = files.get(change.path);
+    if (mine === undefined) files.set(change.path, [change]); else mine.push(change);
+  }
+  return files;
+}
+/** Made and removed again, or put back to what it was. */
+const asBefore = (mine: readonly Change[]): boolean => mine[0]!.beforeSha256 === mine.at(-1)!.afterSha256;
+
+/** The files that one answer or the whole chat changed, each with the later answers that changed it too: what "Put back" is about. */
+export function filesOfAnswer(workspace: string, rows: readonly EvidenceEvent[], answer: number | null): readonly { readonly path: string; readonly later: readonly number[] }[] {
+  const all = filesTouched(workspace, rows);
+  return [...answer === null ? all : filesTouched(workspace, rows, answer)].filter(([, mine]) => !asBefore(mine)).map(([path]) => ({ path,
+    later: answer === null ? [] : [...new Set(all.get(path)!.map((change) => turnOf(change.row)))].filter((of) => of > answer) }));
+}
+
+/** The number of the answer that somebody asked about, null for the whole chat, and how many answers there are. */
+export function answerOf(rows: readonly EvidenceEvent[], wanted: ChangesWanted["answer"]): { readonly answer: number | null; readonly answers: number } {
+  const turns = [...new Set(rows.filter((row) => row.event_type === "turn/start").map(turnOf))], last = turns.at(-1) ?? 0, answer = wanted === "last" ? last : wanted ?? null;
   if (answer !== null && answer !== last && !turns.includes(answer)) throw new ChangesRefused("ANSWER_UNKNOWN", `This chat has no answer ${answer}. Its last answer is number ${last}.`);
+  return { answer, answers: turns.length };
+}
+
+export function changesOf(workspace: string, sessionId: string, rows: readonly EvidenceEvent[], wanted: ChangesWanted = {}): SessionChanges {
+  const { answer, answers } = answerOf(rows, wanted.answer);
   try {
     const asked = answer === null ? rows : rows.filter((row) => turnOf(row) === answer);
-    const changes = changesIn(workspace, asked).filter((change) => FILE_TOOLS.has(change.tool));
     const record = new ChatRecord(workspace, rows);
-    const paths = [...new Set(changes.map((change) => change.path))].filter((path) => wanted.path === undefined || path === wanted.path);
-    const files = paths.flatMap((path): ChangedFile[] => {
-      const mine = changes.filter((change) => change.path === path);
+    const files = [...filesTouched(workspace, rows, answer)].filter(([path]) => wanted.path === undefined || path === wanted.path).flatMap(([path, mine]): ChangedFile[] => {
       const before = mine[0]!.beforeSha256, after = mine.at(-1)!.afterSha256;
-      if (before === after) return []; // made and removed again, or put back to what it was
+      if (asBefore(mine)) return [];
       return [{ path, kind: before === null ? "new" : after === null ? "removed" : "changed", answers: [...new Set(mine.map((change) => turnOf(change.row)))], calls: mine.map((change) => change.callId),
         ...linesOfFile(record, path, mine, wanted.lines) }];
     });
     const refused = new Set(asked.filter((row) => row.event_type === "tool/result" && metaOf(row).outcome === "DENIED").map((row) => metaOf(row).toolCallId));
     const otherSteps = asked.filter((row) => row.event_type === "tool/call" && !refused.has(metaOf(row).toolCallId)
       && !FILE_TOOLS.has(String(metaOf(row).toolName)) && !READ_ONLY_TOOLS.has(String(metaOf(row).toolName))).length;
-    return { sessionId, answer, answers: turns.length, files, otherSteps };
+    return { sessionId, answer, answers, files, otherSteps };
   } catch (error) {
     if (error instanceof SessionRewindRefused && error.code === "UNREADABLE") {
       throw new ChangesRefused("UNREADABLE", "AMC could not read the record of this chat, so no changes are shown. If this folder is locked, unlock it with: amc vault unlock");

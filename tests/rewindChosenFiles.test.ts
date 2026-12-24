@@ -63,7 +63,7 @@ test("the command puts back the one file that was named, and the record says tha
 test("/rewind shows the files, names the later answer that goes too, and changes nothing without the word", async () => {
   for (const answer of ["yes", "", null]) {
     const said = await typed("2", answer);
-    expect(said).toContain(`${inOut("a.txt")}: gets its text from before back. What answer 4 wrote in it goes too.`);
+    expect(said).toContain(`${inOut("a.txt")}: the text from before comes back. What answer 4 wrote in it goes too.`);
     expect(said).toContain("What the AI wrote in these files is gone afterwards.");
     expect(said).toMatch(/No file was changed\.$/);
   }
@@ -92,7 +92,7 @@ test("/rewind puts the files of an answer back and leaves what a person wrote si
   expect([text("a.txt"), text("b.txt"), process.cwd()]).toEqual(["a0\n", "b3\n", folder.workspace]);
   writeFileSync(folder.out("b.txt"), "mine\n");
   const whole = await typed("chat", "rewind", undo);
-  expect(whole).toContain(`${inOut("b.txt")} stays as it is: the file changed after the session last wrote it`);
+  expect(whole).toContain(`${inOut("b.txt")}: It changed after this answer, by you or by a program`);
   expect(whole).toContain("Nothing to put back.");
   expect(text("b.txt")).toBe("mine\n");
 }, 60_000);

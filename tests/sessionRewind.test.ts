@@ -170,7 +170,7 @@ describe("amc session rewind, end to end", () => {
     live.open({ agentId: "default", harnessVersion: "rewind-live", compositionDigest: "fixture", policyDigest: "fixture" });
     try {
       // MUTATION: skip assertNoLiveWriter and the plan is made while another agent writes.
-      expect(() => planSessionRewind(workspace, parent, 1)).toThrow(/still being written by a running agent/);
+      expect(() => planSessionRewind(workspace, parent, 1)).toThrow(/A chat of this folder is still open/);
     } finally { live.close({ reason: "test" }); }
     // note.txt becomes a link to another allowed file holding the same bytes the session last wrote.
     writeFileSync(out("real-note.txt"), "v2\n");
