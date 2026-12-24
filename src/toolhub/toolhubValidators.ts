@@ -409,9 +409,10 @@ function locationRefusal(workspace: string, resolvedPath: string, allow: string[
     return `path '${relWithDot}' not in allowlist`;
   }
   // Asked for the name with and without `./` in front, so a deny holds at the top of the workspace as it does in a folder.
-  // Case-insensitive, so a deny holds against `.AMC` on a case-insensitive volume; it can only deny more.
-  const names = rel ? [rel, `./${rel}`] : [relWithDot];
-  if (deny.some((pattern) => names.some((name) => globToRegex(normalizePattern(pattern), "i").test(name)))) {
+  // Case-insensitive, so a deny holds against `.AMC` on a case-insensitive volume, and letters with accents are compared in
+  // one spelling, whichever of the two the disk or the pattern uses. Both can only deny more.
+  const names = (rel ? [rel, `./${rel}`] : [relWithDot]).map((name) => name.normalize("NFC"));
+  if (deny.some((pattern) => names.some((name) => globToRegex(normalizePattern(pattern).normalize("NFC"), "i").test(name)))) {
     return `path '${relWithDot}' blocked by denylist`;
   }
   return null;
