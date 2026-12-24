@@ -34,7 +34,7 @@ import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
 import { quantile } from "./robustStats.js";
 import { captureLeadingIndicators } from "./leadingIndicators.js";
-import { computeNextRefreshTs, withSchedulerOutcome } from "./renewalCadence.js";
+import { withSchedulerOutcome } from "./renewalCadence.js";
 import { parseWindowToMs } from "../utils/time.js";
 import { listAgents } from "../fleet/registry.js";
 import { loadOrgConfig } from "../org/orgStore.js";
@@ -641,7 +641,7 @@ export function schedulerRunNow(params: {
     {
       status: "OK",
       reason: "",
-      ts: computeNextRefreshTs(policy, now())
+      ts: now()
     }
   );
   saveForecastSchedulerState(params.workspace, state);

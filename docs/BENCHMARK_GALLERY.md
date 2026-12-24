@@ -58,7 +58,7 @@ See: `amc-action/README.md` for the complete workflow, and `.github/workflows/am
 | Domain packs | 40 |
 | Framework adapters | 16 |
 | Scoring modules | 74+ |
-| CLI command paths | 1,577 |
+| CLI command paths | 1,579 |
 
 These numbers come from the actual repo, not marketing material.
 

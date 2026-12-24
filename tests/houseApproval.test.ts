@@ -55,7 +55,8 @@ test("an owner previews one class, cannot weaken a quorum, and must confirm the 
     if (requiredApprovals) expect(await edit({ ...change, actionClass, requiredApprovals: requiredApprovals - 1 }))
       .toMatchObject({ status: 409, code: "APPROVAL_FLOOR" });
   }
-  expect((await edit({ ...change, requireDistinctUsers: false })).status).toBe(400);
+  expect(await edit({ ...change, requireDistinctUsers: false })).toMatchObject({ status: 409, code: "APPROVAL_FLOOR" });
+  expect((await edit({ ...change, requireDistinctUsers: "no" })).status).toBe(400);
   expect((await edit({ ...change, rolesAllowed: ["AGENT"] })).status).toBe(400);
   expect(await edit({ ...change, actionClass: "SECURITY" })).toMatchObject({ code: "APPROVAL_FLOOR" });
   const preview = await edit(change);
@@ -77,8 +78,37 @@ test("an owner previews one class, cannot weaken a quorum, and must confirm the 
   const updated = loadVerifiedApprovalPolicy(workspace);
   expect(updated.policy!.approvalPolicy.actionClasses.WRITE_LOW!.requireDistinctUsers).toBe(true);
   expect(await edit({ ...low, expectedDigest: updated.digest, requiredApprovals: 1 })).toMatchObject({ code: "APPROVAL_FLOOR" });
+  const off = { ...low, expectedDigest: updated.digest, requireDistinctUsers: false }, view = await edit(off);
+  expect(view.data!.weaker).toEqual(["One person may answer more than once."]);
+  expect(await edit({ ...off, confirmDigest: view.data!.previewDigest })).toMatchObject({ code: "CONFIRM_WEAKER" });
+  expect(await edit({ ...off, confirmDigest: view.data!.previewDigest, confirmWeaker: true })).toMatchObject({ status: 200 });
+  expect(loadVerifiedApprovalPolicy(workspace).policy!.approvalPolicy.actionClasses.WRITE_LOW!.requireDistinctUsers).toBe(false);
   appendFileSync(approvalPolicyPath(workspace), "\n");
   expect(await edit({ ...low, expectedDigest: updated.digest })).toMatchObject({ status: 409, code: "RULES_CHANGED" });
+}, 60000);
+
+test("in a folder where one own yes counts, a new time changes nothing else", async () => {
+  const start = defaultApprovalPolicy(), classes = start.approvalPolicy.actionClasses;
+  const solo = { ...classes.WRITE_HIGH!, requiredApprovals: 1, requireDistinctUsers: false, ttlMinutes: 15 };
+  initApprovalPolicy(workspace, { ...start, approvalPolicy: { ...start.approvalPolicy, actionClasses: { ...classes, WRITE_HIGH: solo } } });
+  const digest = loadVerifiedApprovalPolicy(workspace).digest;
+  const change = { actionClass: "WRITE_HIGH", requiredApprovals: 1, ttlMinutes: 10, rolesAllowed: solo.rolesAllowed, expectedDigest: digest };
+  const rules = await (await fetch(api.url + "/api/v1/console/house-rules", { headers })).json() as
+    { data: { approvals: { kinds: Record<string, { twoPeople: boolean; twoPeopleStay: boolean }> } } };
+  expect(rules.data.approvals.kinds.WRITE_HIGH).toMatchObject({ twoPeople: false, twoPeopleStay: false });
+  expect(rules.data.approvals.kinds.DEPLOY).toMatchObject({ twoPeople: true, twoPeopleStay: true });
+  const view = await edit(change);
+  expect(view.data!.weaker).toEqual([]);
+  expect(await edit({ ...change, confirmDigest: view.data!.previewDigest })).toMatchObject({ status: 200 });
+  const saved = loadVerifiedApprovalPolicy(workspace);
+  expect(saved.policy!.approvalPolicy.actionClasses.WRITE_HIGH).toEqual({ ...solo, ttlMinutes: 10 });
+  // An owner may ask for different people again, and then they stay.
+  const on = { ...change, requiredApprovals: 2, requireDistinctUsers: true, expectedDigest: saved.digest }, stricter = await edit(on);
+  expect(stricter.data!.weaker).toEqual([]);
+  expect(await edit({ ...on, confirmDigest: stricter.data!.previewDigest })).toMatchObject({ status: 200 });
+  const { digest: expectedDigest } = loadVerifiedApprovalPolicy(workspace);
+  expect(await edit({ ...on, requireDistinctUsers: false, expectedDigest })).toMatchObject({ code: "APPROVAL_FLOOR" });
+  expect(await edit({ ...on, requiredApprovals: 1, expectedDigest })).toMatchObject({ code: "APPROVAL_FLOOR" });
 }, 60000);
 
 test("another number for bigger changes ends the rule that one yes is enough for a command", async () => {

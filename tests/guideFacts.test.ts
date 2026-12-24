@@ -51,6 +51,7 @@ const views: [string, string, ...string[]][] = [
   ["industrypacks", "Industry Packs", "Pick your field", "Open"],
   ["runtime", "Live runs", "What is running now", "Agent sessions"],
   ["about-you", "About you", "Who may read it", "See it as an AI gets it"],
+  ["schedules", "Schedules", "Plan a question"],
   ["skills", "Skills", "Write one", "Bring some from another assistant"],
   ["bring", "Bring your things", "Claude Code and Codex", "Paste what any assistant knows about you"],
   ["profile", "Your profile", "How you sign in", "End it"],

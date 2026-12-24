@@ -15,9 +15,137 @@ Open **Approvals** and choose **For you**. Open a request and read the exact act
 
 In a terminal, start with `amc approvals list --agent <agentId> --status pending`. Follow the [CLI steps](#cli) to inspect the request and sign in as the reviewer.
 
+### What a question tells you
+
+A question about a command says first what the command does, in plain words, for example "Runs the tests of this project." The words are AMC's own. AMC makes them from the signed call each time. They stand in Chat, in Approvals and in the terminal chat.
+
+- For `npm test` and `npm run build`, the line of `package.json` follows, as text. When the command changes the folder first, AMC says that it did not look the line up.
+- A line that begins with "Careful:" names a word that deletes, overwrites, sends or skips a check, such as `-r`, `--force`, `--hard` or `--no-verify`.
+- The last line says what the command can reach: the internet, or only the sites that an owner allowed, and which files it can change. It comes from the signed rules that AMC reads when the command starts.
+- "The AI wrote:" marks what the AI says about its own command. AMC does not check it.
+
+AMC never says that a command is safe. When it has no words for a program, or cannot read the whole command, it says so. For a web page, the question shows the whole address, because an address can carry words out of the folder.
+
+### Say no, and what the AI should do instead
+
+In **Chat**, **No, because …** stands beside **Yes, once** and **No**. Write one sentence, for example "Use pnpm here, not npm", and press Enter. In **Approvals**, choose **No** and write into the same field. In the terminal chat, type `n` and Enter; the next line asks for your words, and Enter alone adds none.
+
+The AI reads the sentence in quotes and goes on without the step. The words stand in your signed answer and in the answer that the AI got, both in the record of the chat. The AI does not get your name. Programs that ask through AMC's hooks get the words with the refusal.
+
+AMC does not take words that look like a password or a key, and no more than 1,000 characters. The AI gets no words from an answer that nobody signed in for outside the chat's own terminal. Work that goes on after you left stops at a no, and your words stand in the record.
+
+### Answer several questions at once
+
+When two or more questions about calls wait for you, **Approvals** shows **Answer several at once**. Open a question and read it in its place. Only then it gets a tick, **Answer it with the others**. **Yes to 3** or **No to 3, because …** answers all that you ticked, 10 at most. The sentence of a no goes to each of the AIs that asked.
+
+AMC records one signed answer for each question, bound to what the page showed you. Each line says how it ended: "Recorded.", "Somebody was faster." or "It changed. Open it again." When AMC does not answer, the page stops and leaves the other ticks as they are.
+
+These have no tick, and you answer them by themselves: a question that needs a signature or a password, a new list of allowed AIs, and each step that puts something live, changes security or accounts, spends money or sends data out. There is no way to tick everything at once, because each question deserves a look.
+
+### Get the same question once more
+
+A no by mistake, or a question that ran out, is not the end of the step. In **Chat**, the last answer shows **Ask me again** at a step that a person refused or that nobody answered. In the terminal chat, type `/again`.
+
+Both send a message for you, for example "Please try this step again, exactly as before: `npm test`." The message ends with "(AMC wrote this line for you.)", and it is no yes. The AI sends the step again and AMC asks as before. When a person said no, the new question says so, for example "You said no to this same step at 14:02." The first no stays in the record.
+
+A step that a rule stopped has no button, because a yes would not change that. When AMC cannot show the step in one line, or it holds something that looks like a key, the message names it without its words.
+
+### Say yes for the whole chat
+
+An agent often runs the same command again and again, for example `npm test`. In **Chat**, **Yes, for this chat** stands beside **Yes, once**. The same command in the same folder then runs without a question until this chat ends, 8 hours at most. In the terminal chat, type `a` and Enter.
+
+**What it covers.** One command, word for word, in one folder and one chat. Another command, folder, chat or agent asks. A copy of the chat begins without it. What the agent says about the command and its time limit do not count.
+
+**When AMC asks each time.** The button is not there, and AMC refuses it as well, when:
+
+- the step needs more than one person, a signature or a password;
+- AMC cannot read the command whole, for example because it holds `$(…)`;
+- the command deletes, moves or sends, such as `rm`, `mv`, `git push`, `git reset --hard` or `npm publish`;
+- the command would run without AMC's fence;
+- the chat asks before every step, or a rule wants a person for it, such as **Always asks** for a command.
+
+**See it and end it.** Above the message box, Chat says "2 steps run without a question in this chat." Open that line to see them and choose **End it now**. **Approvals** shows the same list to the person who said yes, to the person whose chat it is and to owners. In the terminal chat, `/allowed` lists them and `/allowed end 1` ends the first one. The yes also ends when the rules or the version of AMC change, and when the person who gave it loses the role.
+
+**In the records.** Every step still gets its own signed question and its own signed answer. The answer names the yes that it stands on, for example "On the yes of Ada from 14:02". It does not count as the answer of a person who signed in, so it is no vote for anything else. Two signed records, one for the yes and one for its end, stand in `.amc/governor/standing-yes/`. They hold a fingerprint of the step and not its words.
+
+Programs can use `lasts: "chat"` in `POST /approvals/requests/{id}/decide`, `GET /api/v1/approvals/standing` and `POST /api/v1/approvals/standing/{id}/end`.
+
+### Let small changes run without a question
+
+An agent that writes code changes one file after another. With **Yes, and all small changes in this chat**, it changes files in this folder without asking until the chat ends, 8 hours at most. Every change still gets its own signed question and its own signed answer. **Put my files back** in the menu of the chat brings back what the files held before.
+
+**An owner allows it first, once for each folder.** When an owner presses the button in a folder for the first time, Chat shows what it means and one tick: "People may do this in this folder. Yes, make it weaker." An owner can do the same ahead of time in **House rules**, under **Small changes without a question**. After that, everybody whose one yes is enough sees the button. In the terminal chat, type `s` and Enter; the letter is there once an owner has allowed it.
+
+**What it covers.** New and changed files that the agent writes with AMC's own file tools, inside this folder and this chat.
+
+**When AMC still asks.**
+
+- Commands, sending, deleting and moving, and tools of a server.
+- Files that decide what programs start: `package.json` and files like it, lock files, build and test settings such as `Makefile`, `Dockerfile`, `*.config.js` and `.eslintrc.js`, and the folders `.github`, `.vscode`, `.husky` and others.
+- Files that tell an AI what to do: `CLAUDE.md`, `AGENTS.md`, `AMC.md` and files like them, skills and commands in `.agents`, and the text files that such a file brings in with a line like `@docs/rules.md`. For these text files AMC reads the instruction files of the main folder and of the folders above the text file.
+- Everything, when the rules ask more than one person about each change or the chat asks before every step.
+
+If you also allow a command for the same chat, such as `npm test`, the agent can change a test and run it without a question.
+
+**See it and end it.** Above the message box, Chat says "Small changes run without a question." Press **Ask me again** to end it for this chat. In the terminal chat, use `/allowed` and `/allowed end 1`. An owner ends it for the whole folder, and in every chat at once, with **End it** in **House rules**. It also ends when that owner loses the role.
+
+Programs can use `lasts: "small-changes"` in the same decide call, with `weaker: true` when a signed-in owner also allows it for the folder. `POST /api/v1/approvals/standing/small-changes` allows it for the folder alone.
+
+### Answer in any terminal
+
+Type `amc approvals` in the folder of the workspace. AMC asks for your name and password, and an owner also for the code of the authenticator. Then it shows each question that waits, with the same words as in Chat. Type one letter and press Enter: `y` yes, `a` yes for this chat, `n` no, `s` later, `q` stop. After `n` you can write what the agent should do instead.
+
+`amc approvals --watch` stays open and shows the next question when it comes. When somebody else answers first, AMC says so and goes on.
+
+- The sign-in stays in the memory of this program and ends when you stop. AMC writes no file for it.
+- In a folder without accounts there is no password. The person at the terminal answers there, where the rules let one person decide.
+- Requests for a signature, plans, notes for memory and questions that the terminal cannot show whole are answered on the page. AMC shows the address.
+- A script or an AI cannot use this command. It needs a person at a terminal.
+
+### See everything that runs without a question
+
+**Approvals** shows **Runs without a question** under **For you**, as soon as there is something to show. In a terminal, type `amc approvals allowed`. Both read the same list:
+
+- each step, and all small changes, that a person let run for one chat;
+- for owners, each signed exception from a rule, with its last day, who asked for it and why;
+- for owners, each note that work in a terminal was started with (`--approval-exception`), while that work runs and has used it. It says what kinds of action the note covers and until when.
+
+**End it.** On the page, choose **End it now** or **End the exception**. In the terminal, type the number of the line, or `amc approvals allowed end 2` when you know it. AMC says what it ended and asks again from then on. A note has no button: it ends with the work that it was given to, or on its day.
+
+You see the yeses that you gave and those in your own chats. Owners see all of them. A script or an AI cannot use the command. Programs with a sign-in use `GET /api/v1/approvals/standing`.
+
+### See what earlier answers say
+
+When somebody answered the same step in the last 30 days, the question says so, for example "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." The same step means the same command in the same folder, whatever the AI wrote about it. Every no is counted beside the yeses.
+
+- **Ideas for fewer questions** under **For you** shows owners the commands that got a yes five times or more and never a no. Commands that delete, move or send, that AMC cannot read whole or that hold a key are left out.
+- **How answers were given** under **Decided**, in **Pro**, counts your answers, how many were a no and how many came within 5 seconds. Owners and auditors also read the counts of other people, sorted by name.
+
+AMC counts from the signed records each time, over at most 500 questions, and writes nothing down. A command from the chats and answers of other people counts, but its words are not shown. None of this says that a yes was right.
+
+### Choose whether a yes runs it for real
+
+In **House rules**, choose **Pro** and look at **What a yes can do**. It names nine kinds of action and what a yes leads to in this workspace: **For real after a yes**, **Only tried out**, **Runs on its own** or **Does not run**.
+
+A new workspace only tries out calls that reach the network, so a web page does not open even after a yes. An owner changes that at **Reaching the network** with **Change this**: choose **For real**, write why, choose a day to look at it again, and read **Preview change** before **Sign this change**. The same form closes it again.
+
+- The rule counts for every agent and for the whole kind, so tools of other services that reach the internet then run for real as well.
+- It does not change who has to say yes. The preview says how many people that are.
+- When the day in **Look again on** has passed, the page says so. The note changes nothing by itself.
+- Going live, security settings, money, taking data out and access have no button here. They change in the signed file only, and AMC refuses them over the API as well.
+- A kind that your organisation forbids on this computer stays closed.
+
+### Choose which acts need a signature
+
+**House rules**, **Signatures**, in **Pro**, lists every kind of act. An act with a tick needs a yes with a password and a written meaning, for example "Approval" or "Review". An owner at this computer can add acts there. Taking a signature away needs the terminal: `amc esign policy install`. See [Electronic signatures](ELECTRONIC_SIGNATURES.md).
+
 ### Choose who can decide
 
-An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.
+An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. What you do not change stays as it is: a new time leaves the number and the people alone.
+
+**Each yes must come from a different person** decides whether one person may answer more than once. Where AMC starts a kind of action with different people, such as spending money or changing accounts, the tick stays on. For the other kinds an owner may switch it off after a warning. A rule that asks for two people does not go back to one here.
+
+When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.
 
 Choose **See who decides what** to open **People and roles**. You can also reach it from your picture menu. For local sign-in, people use their password. Owners also need an authenticator app. Owners can use **Change role** or **Take out** for an existing account. See [first account and invitations](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#people-and-programs).
 
@@ -147,7 +275,7 @@ or role; a deny only ever stops an action. Inbox and Studio displays still list 
 
 No mode lets a call run without the person that an agent's own rules ask for. In `plan`, where nobody is asked, such a call does not run. See [stricter rules for one agent](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#stricter-rules-for-one-agent).
 
-`amc agent-loop run` and `agent-loop chat` take `--approval-mode <plan|default|accept-edits|untrusted>`, the
+`amc agent-loop run`, `agent-loop chat` and `amc acp` take `--approval-mode <plan|default|accept-edits|untrusted|refuse>`, the
 operator-facing form of the gate, comparable to Claude Code's `plan`/`default`/`acceptEdits` and Codex's
 `untrusted`/`on-request`. A mode only narrows. It sits on top of the signed tools policy, the compiled policy's
 approval classes, every guard, every freeze and the signed Action Policy; none of those is removed by any mode.
@@ -158,6 +286,16 @@ approval classes, every guard, every freeze and the signed Action Policy; none o
 | `default` | every call outside `READ_ONLY` (file edits, the shell, network, deploys, secrets) | what a human allows, where [the signed rules let a yes run it](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/GOVERNOR.md#what-a-yes-does-here); AMC simulates the rest |
 | `accept-edits` | as `default`, except `WRITE_LOW` (the file tools' workspace edits) | `WRITE_LOW` gets no question, so it runs only where the signed rules run it without a person, and AMC simulates it otherwise; the shell still asks. AMC does not pre-approve "filesystem-looking" shell commands by inspecting their text |
 | `untrusted` | every call, `READ_ONLY` included, except `ask_user` | as `default` |
+| `refuse` | nobody | what the signed rules run without a person; each step that `default` would ask about is refused at once |
+
+**Work without a person.** Start work from a script or at night with `--approval-mode refuse`:
+
+```sh
+amc agent-loop run "Read the notes and write down what is missing" --tools workspace --approval-mode refuse
+```
+
+A step that needs a yes does not wait. AMC refuses it at once, and the AI reads "Nobody is here to say yes, so AMC did not do this step. Do what you can without it, and say at the end what is missing." No question stays open that somebody could answer later. The refusal is in the signed record of the chat. A yes for a whole chat does not count in this mode. `dontAsk` is another name for it.
+
 
 A call that carries an authorization intent is still asked under its own signed class, as with `--approve-tools`;
 a call without one is raised under `WRITE_HIGH`, risk `high`. A tool whose class the composition cannot name is
@@ -166,9 +304,9 @@ gated. `--approval-mode` composes its own gate, so it refuses `--approve-tools`,
 In `agent-loop chat` the same precedence holds: a preset's `approveTools` is replaced by an explicit mode, and
 only an explicit `--approve-tools`/`--approve-risk` beside the mode is refused; a gating mode's requests are
 reviewed in the chat terminal exactly as `--approve-tools` requests are.
-`never`, `bypass`, `yolo`, `dontAsk`, `auto` and `danger-full-access` are refused by name: AMC has no bypass mode
+`never`, `bypass`, `yolo`, `auto` and `danger-full-access` are refused by name: AMC has no bypass mode
 (omit the flag for no gate outside a regulated profile, or use `plan` to run nothing), and no classifier that can
-allow. `on-failure` is refused until the sandbox denial-to-escalation loop exists.
+allow. For `never`, AMC points to `refuse`, because in other programs the word can also mean that everything runs. `on-failure` is refused until the sandbox denial-to-escalation loop exists.
 
 Two combinations are refused rather than weakened. An out-of-process delegate (`--delegate-provider <foreign>`,
 from the flag or a signed preset) runs outside this run's gate and SIMULATE narrowing, so any `--approval-mode` with
@@ -203,7 +341,7 @@ was the one key typed after the prompt appeared, followed by a separate Enter: t
 cleared, and a key in the prompt's first 0.3 seconds, any second key (a typo taken back included), pasted text and a
 key that arrives together with its Enter all make the answer not count. The decision is
 signed in the chat process and recorded as `authentication: "terminal"`, with the OS account as the reviewer, role
-OWNER and a reason saying nobody signed in. The engine checks again that the process has a terminal on stdin, carries
+OWNER and a reason saying nobody signed in, or the words you wrote after `n`. The engine checks again that the process has a terminal on stdin, carries
 no agent marker and is not in agent mode, and that both rules allow one approver; no CLI flag selects this path, and the
 agent's run (which has no terminal) cannot take it. The approval binds those arguments and is used up by that one
 call. A terminal approval is never counted toward a request that needs two approvals, different people or a role other
@@ -240,7 +378,7 @@ merely because instructions were printed. Ctrl-C cancels the waiting native turn
 
 The list command searches only a case-insensitive stable request-ID fragment. It filters status, action class, approval risk tier, effective mode, inclusive RFC3339 or epoch-millisecond creation bounds, deterministic order, and a 1-200 row limit. It does not search tool names, raw arguments, intent or work-order IDs, reviewer identities, decision reasons, commands, MCP servers, prompts, payloads, credentials, Vault references, tokens, absolute paths, or destination URLs. `show` is the explicit authenticated local detail command for an approver who needs to inspect signed request context.
 
-Every list result is the same schema-versioned projection used by Studio and `GET /approvals/requests`. It reports normalized filters, aggregate inventory counts, total matches, returned rows, truncation, and generic integrity reason codes. The result says `derivedView: true`, `recorded: false`, and `proofEligible: false`: it is not a new activity record and cannot tell you whether the approved action ran.
+Every list result is the same schema-versioned projection used by Studio and `GET /approvals/requests`. It reports normalized filters, aggregate inventory counts, total matches, returned rows, truncation, and generic integrity reason codes. The result says `derivedView: true`, `recorded: false`, and `proofEligible: false`: it is not a new activity record and cannot tell you whether the approved action ran. `amc approvals list --json` adds `kinds`: the kind of each step in words, by the ID of its question. What the step does is not there, because nobody signed in.
 
 Before filtering, AMC audits every canonical request, decision, consumption record, and detached signature. Invalid signatures, malformed artifacts, filename or agent binding failures, unknown request references, duplicate bindings, or detached signatures without their artifact fail closed with an empty result. A narrow filter cannot hide corrupt activity and then imply a complete history. Current policy/context drift remains visible on each historical row, but does not rewrite the integrity of the signed historical inventory.
 

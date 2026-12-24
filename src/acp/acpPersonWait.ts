@@ -54,6 +54,9 @@ export class PersonWaits {
     this.byCall.set(event.toolCallId, { kind: "approval", approvalRequestId: event.approvalRequestId, expiresTs });
   }
 
+  /** A wait that somebody else counts ended (src/agent/helperQuestions.ts). */
+  settled(toolCallId: string): void { this.byCall.delete(toolCallId); }
+
   /** The same seam, ending the wait when its answer (grant, denial, expiry, withdrawal or failure) settles. */
   track(seam: ToolApprovalSeam): ToolApprovalSeam {
     return { request: async ask => { try { return await seam.request(ask); } finally { this.byCall.delete(ask.toolCallId); } } };

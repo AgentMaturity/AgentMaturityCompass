@@ -14,8 +14,9 @@ import type { ActionClass } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 
-/** The kinds for which a yes can make the call run: a change to a file, and an action such as sending or deleting. */
-export type WorkingKind = Extract<ActionClass, "WRITE_LOW" | "WRITE_HIGH">;
+/** The kinds for which a yes can make the call run: a change to a file, an action such as sending or deleting, and a web page. */
+export type WorkingKind = Extract<ActionClass, "WRITE_LOW" | "WRITE_HIGH" | "NETWORK_EXTERNAL">;
+/** What every new folder starts with. An owner switches the network on by itself, in House rules. */
 const WORKING_KINDS: readonly WorkingKind[] = ["WRITE_LOW", "WRITE_HIGH"];
 
 const defaultTool = (name: string): ToolDefinition => defaultToolsConfig().tools.allowedTools.find((tool) => tool.name === name)!;
@@ -41,11 +42,13 @@ function searchRows(): ToolDefinition[] {
 /**
  * The same policy, except that a call of these kinds runs for real once people approved exactly that call
  * (`executeOnApproval`); without their yes it stays SIMULATE. For WRITE_HIGH the approval stands in for the owner's
- * execution ticket. A rule that may not execute, or that is sensitive, cannot run on a yes and stays as it is.
+ * execution ticket. A rule that may not execute, or that is sensitive, cannot run on a yes and stays as it is. The network
+ * is the exception: its rule starts closed, so naming that kind opens it, for calls with a yes only.
  */
 export function withWorkingYes(policy: ActionPolicy, kinds: readonly WorkingKind[] = WORKING_KINDS): ActionPolicy {
   return { ...policy, actions: policy.actions.map((rule) =>
-    !kinds.some((kind) => kind === rule.actionClass) || !rule.allowExecute || rule.sensitive ? rule
+    !kinds.some((kind) => kind === rule.actionClass) || rule.sensitive || (!rule.allowExecute && rule.actionClass !== "NETWORK_EXTERNAL") ? rule
+      : rule.actionClass === "NETWORK_EXTERNAL" ? { ...rule, allowExecute: true, executeOnApproval: true, requireExecTicket: false }
       : rule.actionClass === "WRITE_HIGH" ? { ...rule, executeOnApproval: true, requireExecTicket: false } : { ...rule, executeOnApproval: true }) };
 }
 
@@ -58,10 +61,13 @@ const NO_KEYS_IN_FILES = { version: 3, contentGuard: { secrets: "refuse" } } as 
 /** Start a command that runs on, look at it and stop it. The command itself is asked about, and fenced, as bash. */
 export const BACKGROUND_TOOLS: readonly ToolDefinition[] = [{ name: "job_start", actionClass: "WRITE_HIGH" }, ...["job_list", "job_output", "job_kill"].map((name) => ({ name, actionClass: "READ_ONLY" as const }))];
 
-/** The tool list of a new workspace: its files, the tools that list names and search text, and the skills. No shell and nothing that uses the network. */
+/**
+ * The tool list of a new workspace: its files, the tools that list names and search text, the skills, and
+ * `delegate`, which gives an AI helpers only in a chat where a person switched them on. No shell and nothing that uses the network.
+ */
 export function startingToolsConfig(): ToolsConfig {
   const { tools } = defaultToolsConfig();
-  return toolsConfigSchema.parse({ tools: { ...tools, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(), ...searchRows(), SKILLS] } });
+  return toolsConfigSchema.parse({ tools: { ...tools, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(), ...searchRows(), SKILLS, { name: "delegate", actionClass: "READ_ONLY" }] } });
 }
 
 /** The line for commands: in the fence of this computer, changing files only in this folder, without the internet and, on a Mac, without the rest of the home folder. */
@@ -98,7 +104,9 @@ const EARLIER_DEFAULT_LISTS: ReadonlySet<string> = new Set([
   "13314a2a6b8942d15f0124867dd7edb9537d74be3f22e7efdc3393113dcd74f3", // from 17 February 2026
   "fe830cd7ba8a30367d6e332300051ddf36820db0bef86ce34517f759ec26a9f7", // from 25 August 2026
   "5c905e75193056ed990b41424c28c79ae10920f70682141e58d9dad1b7d83549", // from 25 August 2026, until 8 November 2026
-  "5a161408f4bedc309e897277cf5862afdb51e0caa013135da3b7da05f334c95f"  // the starting list from 23 December 2026, without grep
+  "5a161408f4bedc309e897277cf5862afdb51e0caa013135da3b7da05f334c95f", // the starting list from 23 December 2026, without grep
+  "2427c006f2fa75cc9615ecec520f598880981e0570c95aa72c3729900dc22b66", // the starting list of 25 December 2026, with grep and fewer closed names
+  "31e1d60e590ed1853bd5509c2e9542541faac4641d1cd8bd7f0a896e22cf79f6"  // the starting list of 25 December 2026, without helpers
 ]);
 /** Whether a tool list is one that AMC wrote by itself and nobody touched. */
 export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));

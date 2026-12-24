@@ -22,6 +22,7 @@ import { isPersonOnlyProvider, NativeTaskServiceError, type NativeTaskActor, typ
   type NativeTaskView } from "./nativeTaskTypes.js";
 import { assertQueueText, queueTerminal, queueView, taskQueue, type QueueHead, type QueueSource, type QueueState } from "./taskQueueStore.js";
 import { workflowRunner } from "./nativeWorkflow.js";
+import { planLimit, planMonth, planRefusal } from "./planAdmission.js";
 
 export interface InternalTaskService extends NativeTaskService {
   start(...args: [...Parameters<NativeTaskService["start"]>, source?: QueueSource]): Promise<NativeTaskView>;
@@ -97,7 +98,11 @@ function unresolved(workspace: string, d: NativeTaskDescriptor): boolean {
 
 export function superviseNativeTasks(hooks: SupervisorHooks) {
   const { workspace, environment, service, descriptors } = hooks;
+  // Two values. The switch is for "Keep working after I leave" and for questions from another program. A plan has the
+  // signature of an owner instead, so it needs no switch. Commands without a fence turn off both.
   const enabled = environment.AMC_DETACHED_TASKS === "1" && !service.shellOptIn;
+  const planned = (head: QueueHead) => !!head.admission.scheduleId && !head.admission.workflow?.permit;
+  const runs = (head: QueueHead) => enabled || (planned(head) && !service.shellOptIn);
   const store = taskQueue(workspace), held = new Map<string, string>(), pending = new Set<string>();
   const inFlight = new Map<string, Promise<void>>(), finished = new Set<string>();
   const checkers = new Map<string, FileChecker>();
@@ -108,7 +113,11 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   let closing = false, nextScan = 0, nextDraftCheck = 0, draftWarning = false;
   let recovering: Promise<void> | undefined;
   const settleChild = settleDraft(hooks);
-  const workflows = workflowRunner(workspace, store, service, descriptors, (actor, input) => assertAdmission(actor, input, false));
+  const workflows = workflowRunner(workspace, store, service, descriptors, (actor, input, plan) => {
+    assertAdmission(actor, input, false, plan);
+    const limit = plan && (planLimit(workspace, actor.agentId) ?? planMonth(workspace, actor.principalId, input.provider));
+    if (limit) no(limit);
+  });
   function authority(principalId: string): void {
     if (!enabled || closing || resolveSessionStoreBackend(workspace) !== "sqlite")
       no("Detached tasks need the local SQLite pilot with the confined runtime. Ask the workspace owner to enable it.");
@@ -117,9 +126,14 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       no("A current local workspace owner and verified trust settings are required.");
     assertNativeStorageAdmission(workspace);
   }
-  function assertAdmission(actor: NativeTaskActor, input: NativeTaskStartRequest, trial: boolean): void {
+  function assertAdmission(actor: NativeTaskActor, input: NativeTaskStartRequest, trial: boolean, plan = false): void {
     if (actor.thisComputer || actor.demo || trial || input.input || isPersonOnlyProvider(input.provider)) no("Use a text task with an operator connection.");
-    authority(actor.principalId);
+    if (plan) {
+      const why = closing ? "AMC is closing." : planRefusal(workspace, !!service.shellOptIn,
+        { ownerUserId: actor.principalId.startsWith(operator) ? actor.principalId.slice(operator.length) : "", agentId: actor.agentId, provider: input.provider });
+      if (why) no(why);
+      assertNativeStorageAdmission(workspace);
+    } else authority(actor.principalId);
     assertQueueText(input);
     if (killSwitchDenial(workspace, { kind: "model", agentId: actor.agentId, providerId: input.provider }))
       no("A stop switch prevents this task from running.");
@@ -133,7 +147,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     return head;
   }
   function admitDispatch(d: NativeTaskDescriptor, head: QueueHead): void {
-    assertAdmission(actorOf(d), head.admission.input, false);
+    assertAdmission(actorOf(d), head.admission.input, false, planned(head));
     if (head.admission.scheduleId) workflows.authorize(head);
     hooks.assertToolPin(d);
     if (Date.now() - head.createdTs > 24 * 3600_000 || head.createdTs > Date.now() + 5000)
@@ -311,7 +325,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       return finish(head, descriptors.read(id)!, "CANCELLED", head.reason ?? "CANCELLED");
     }
     // The pilot switch affects dispatch only. A previously requested stop must still reach a recorded teardown.
-    if (!enabled) { pending.delete(id); return; }
+    if (!runs(head)) { pending.delete(id); return; }
     if (!authorized(d, head)) {
       if (mine && hooks.active(id)?.client) service.cancel(actor, id, d.revision);
       return;
@@ -372,7 +386,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   }
   function tick(): void {
     if (closing) return;
-    if (enabled) workflows.tick();
+    if (!service.shellOptIn) workflows.tick();
     if (!recovering && Date.now() >= nextDraftCheck) {
       const startup = !nextDraftCheck || draftWarning;
       nextDraftCheck = Date.now() + 60_000;
@@ -386,8 +400,9 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
       try {
         for (const d of descriptors.scan()) if (d.detached && !d.archivedAt && !pending.has(d.taskId) && !finished.has(d.taskId)) {
           try {
-            const head = checked(d, enabled);
-            if (enabled || head.state === "CANCELLING") pending.add(d.taskId);
+            let head = checked(d, enabled);
+            if (!enabled && runs(head)) head = checked(d, true);
+            if (runs(head) || head.state === "CANCELLING") pending.add(d.taskId);
           } catch {
             if (!notified.has(d.taskId)) process.stderr.write("A task's queue record is unavailable. Review its retention and evidence.\n");
             notified.add(d.taskId);
@@ -436,6 +451,7 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
     },
     stopDraftPair: id => stopPair(workspace, id, settleChild),
     ...(enabled ? { triggerWorkflow: workflows.trigger } : {}),
+    ...(service.shellOptIn ? {} : { startPlan: workflows.start }),
     async configuration(actor) {
       const config = await service.configuration(actor);
       if (actor.thisComputer) return config;

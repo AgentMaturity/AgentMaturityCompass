@@ -27,6 +27,7 @@ import { projectAcpTurnState, type AcpCommittedTurn } from "./acpSessionPageStat
 import { executionStatusFor } from "../execution/executionStatus.js";
 import { projectNativeMcpStatus } from "../mcp/nativeMcpStatus.js";
 import type { TurnEndReason } from "../session/sessionTypes.js";
+import { stopHelper } from "./acpHelperStop.js";
 import type { SteeringOwner, SteeringResult } from "../agent/steering.js";
 import { negotiatedPersonWaitBeatMs, personWaitBeacon } from "./acpPersonWait.js";
 import { LIVE_TEXT_FORMAT } from "./acpLiveText.js";
@@ -244,6 +245,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       case "_amc/session/events": return sessionEvents(params);
       case "_amc/session/withdraw": return withdrawSubmission(params);
       case "_amc/session/steer": return steerTurn(params);
+      case "_amc/session/stop-helper": return stopHelper(params, entryFor(params), init);
       case "_amc/session/mcp": return mcpStatus(params);
       case "session/prompt": return prompt(params, signal, id);
     }
