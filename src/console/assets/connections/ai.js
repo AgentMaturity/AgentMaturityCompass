@@ -6,6 +6,7 @@ import { table } from "../look/parts/table.js";
 import { installed } from "../home/routes.js";
 import { nameOf, PLAN, same, SMALL } from "../chat/ais.js";
 import { amount, buckets, count, family, when } from "./facts.js";
+import { endWarning } from "../chat/aiFacts.js";
 import { inMenu, left } from "./aiMore.js";
 import { back, chat, info, lede, open, plug } from "./parts.js";
 
@@ -104,6 +105,7 @@ export function aiDetails(s, c) {
     s.plan.expiresAt ? `It ends at ${when(s.plan.expiresAt,s.now)}.` : "It lasts at most one hour."}` :
     local ? c.text : `${c.text} ${env ? "AMC reads this key from the computer. Change it where AMC starts." :
       "AMC never shows the saved key again."}`;
+  const ends = s.models?.models.find(({ id }) => id === c.model)?.ends;
   const buttons = html`${plan && html`<a class="btn" href="https://chatgpt.com/codex/settings/usage" target="_blank"
     rel="noopener noreferrer">Manage usage</a>`}
     ${can && !plan && !local && !env && btn("Use a new key", { act: "choose", val: "key" })}
@@ -115,7 +117,7 @@ export function aiDetails(s, c) {
     lines: html`${plug({ name: "Your own chats", icon: "chat", text: c.model || "Choose an AI in Chat", to: "./chat?chat=new" })}
       ${pairs.map(row => plug({ name: s.names?.[row.agentId]?.agentName || row.agentId, icon: "agents", text: "Used it this month",
         fig: amount(row), to: "./agent?agent=" + encodeURIComponent(row.agentId) }))}`,
-    more: html`<div class="l-do"><section><h2>${plan ? "How much is left?" : local ? "Where does it run?" : "Does the key still work?"}</h2>
+    more: html`${ends && html`<p role="status">${ico("alert", 18)} ${endWarning({ ...c, ends })}</p>`}<div class="l-do"><section><h2>${plan ? "How much is left?" : local ? "Where does it run?" : "Does the key still work?"}</h2>
       <p>${plan ? "OpenAI sets your limits and shows your usage." : local ? c.text : "The test costs nothing. No AI gets a question."}</p>
       ${!plan && s.usage?.known && html`<p>${c.price ? amount(c.price) + " this month." : "No question yet this month."}
         ${pairs.length > 0 && count(pairs.length, "agent") + " used it this month."}</p>`}
