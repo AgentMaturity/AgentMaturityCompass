@@ -8,7 +8,7 @@ import { KEYS, keyCaps, works } from "./keys.js";
 import { choicesNow } from "./menus.js";
 
 const ICONS = { shortcuts: "list", settings: "sliders", "new-chat": "plus", stop: "stopped", "copy-answer": "copy", "choose-ai": "sliders",
-  "next-chat": "chat", "chat-before": "chat", "waiting-chat": "approvals" };
+  "next-chat": "chat", "chat-before": "chat", "waiting-chat": "approvals", "chat-list": "list" };
 /** The look and the detail, as in the menu behind the picture. The one that counts now is left out. */
 const CHOICES = [
   ["amc-look", "dark", "Make AMC dark", "theme colour color night mode look"], ["amc-look", "light", "Make AMC light", "theme colour color day mode look"],
@@ -34,7 +34,7 @@ export const lookInside = (me, typed) => me && !me.thisComputer && me.userId !==
 async function chats() {
   const [{ tasks }, { nameOfChat }, { alive }] = await Promise.all([apiNativeRequest("/api/v1/native-tasks"), import("../chat/list.js"), import("../chat/turns.js")]);
   return tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt)
-    .map((task) => ({ to: `./chat?chat=${encodeURIComponent(task.taskId)}`, name: nameOfChat(task, {}), text: "Chat", icon: "chat" }));
+    .map((task) => ({ to: `./chat?chat=${encodeURIComponent(task.taskId)}`, name: nameOfChat(task, {}), text: task.settings?.["chat.private"] === true ? "Private chat" : "Chat", icon: "chat" }));
 }
 async function agents() {
   const { data } = await apiGet("/api/v1/fleet/inventory?light=1");
