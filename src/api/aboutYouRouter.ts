@@ -9,7 +9,7 @@ import { isKnownAi } from "../you/aboutYouCompanies.js";
 import { addLines, changeLine, forgetLine } from "../you/aboutYouLines.js";
 import { aboutYouAllowed, assertAboutYouAllowed, browserPerson, NOBODY } from "../you/aboutYouPerson.js";
 import { answerAsk, assertPress, countPress, type Ask } from "../you/aboutYouSignals.js";
-import { ABOUT_YOU_KINDS, ABOUT_YOU_LIMITS, AboutYouError, changeAboutYou, choiceSchema, providerId, readAboutYou, removeAboutYou, WORK_KINDS, type AboutYou } from "../you/aboutYouStore.js";
+import { ABOUT_YOU_KINDS, ABOUT_YOU_LIMITS, AboutYouError, changeAboutYou, choiceSchema, menuSchema, providerId, readAboutYou, removeAboutYou, WORK_KINDS, type AboutYou } from "../you/aboutYouStore.js";
 import { firstNumberOf, ownChat, recentUses, usedAboutYou } from "../you/aboutYouUsed.js";
 import { aboutYouView } from "../you/aboutYouView.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError, pathParam } from "./apiHelpers.js";
@@ -26,7 +26,7 @@ const choices = z.strictObject({
   on: z.boolean().optional(),
   // The list a page had read can hold an AI that this AMC does not know.
   hiddenFrom: z.strictObject({ was: z.array(providerId).max(40), is: z.array(knownAi).max(40) }).optional(),
-  order: z.strictObject({ was: z.array(choiceSchema).max(40), is: z.array(aiChoice).max(40) }).optional(),
+  order: z.strictObject({ was: z.array(menuSchema).max(40), is: z.array(menuSchema.extend({ provider: knownAi })).max(40) }).optional(),
   work: z.partialRecord(z.enum(WORK_KINDS), aiChoice.nullable()).optional()
 }).refine(something);
 const press = z.strictObject({ signal: z.string().max(100), chat: z.string().max(200) });

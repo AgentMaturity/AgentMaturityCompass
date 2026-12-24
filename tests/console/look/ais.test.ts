@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AI_COMPANIES } from "../../../src/llm/aiCompanies.js";
-import { COMPANIES, PROGRAMS, companyOf, goesTo, keepNext, known, modelOf, nameOf, onThisComputer, recall, remember, stays } from "../../../src/console/assets/chat/ais.js";
-import { aiFor, usable, whyNot } from "../../../src/console/assets/chat/flow.js";
+import { COMPANIES, PROGRAMS, companyOf, goesTo, keepNext, known, modelOf, nameOf, onThisComputer, pickName, recall, remember, stays, useNames } from "../../../src/console/assets/chat/ais.js";
+import { aiFor, inMenu, usable, whyNot } from "../../../src/console/assets/chat/flow.js";
 import { factsLine, pricesNote } from "../../../src/console/assets/chat/aiFacts.js";
 import { MODEL_SERVERS } from "./keyStandIn.js";
 
 const ai = (provider: string, more = {}) => ({ provider, model: "m-1", name: "", leaves: null, pictures: null, ...more });
 
 beforeEach(() => {
+  useNames([]);
   for (const name of ["localStorage", "sessionStorage"]) {
     const kept = new Map<string, string>();
     vi.stubGlobal(name, { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) });
@@ -36,6 +37,28 @@ describe("the names of the AIs", () => {
   test("an AI on this computer and one of many makers is called by its model", () => {
     expect([nameOf(ai("ollama", { model: "qwen3:4b" })), nameOf(ai("groq", { name: "Llama 4" })), modelOf(ai("anthropic", { name: "Claude Opus 5.6" })), nameOf(ai("stub"))])
       .toEqual(["qwen3:4b", "Llama 4", "Claude Opus 5.6", "Made-up answers"]);
+  });
+});
+
+describe("the menu and the own names", () => {
+  const providers = ["anthropic", "openai", "ollama"].map(id => ({ id, local: id === "ollama", credential: { configured: id !== "openai" } }));
+  const can = (...ais: object[]) => ({ providers, start: { ais } });
+  const models = (list: { model: string }[]) => list.map(({ model }) => model);
+
+  test("the menu holds the person's own AIs in their order, two of one company too, and without an order the last six", () => {
+    for (let n = 1; n <= 8; n += 1) remember(ai("ollama", { model: `m-${n}` }));
+    expect(models(inMenu(can()))).toEqual(["m-8", "m-7", "m-6", "m-5", "m-4", "m-3"]);
+    const own = can(ai("anthropic", { model: "large" }), ai("openai"), ai("anthropic", { model: "small" }));
+    expect(models(inMenu(own))).toEqual(["large", "small"]); // OpenAI has no key
+    expect(models(inMenu(can(ai("anthropic", { model: "large" })), ai("anthropic", { model: "large" })))).toEqual(["m-8", "m-7", "m-6", "m-5", "m-4", "m-3"]);
+  });
+
+  test("an own name belongs to one AI, and the real name stays known", () => {
+    useNames([{ provider: "anthropic", model: "small", called: "Quick one" }, { provider: "anthropic", model: "large" }]);
+    const small = ai("anthropic", { model: "small" });
+    expect([nameOf(small), pickName(small), modelOf(small)]).toEqual(["Quick one", "Quick one", "small"]);
+    expect(nameOf(ai("anthropic", { model: "large" }))).toBe("Claude");
+    expect(JSON.stringify(remember(small))).not.toContain("Quick");
   });
 });
 

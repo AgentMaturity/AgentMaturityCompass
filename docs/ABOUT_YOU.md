@@ -44,7 +44,11 @@ Every new chat begins with the first AI of your order that can answer now: in ev
 amc models first anthropic claude-opus-5-6
 ```
 
-The order holds one AI of each company, so another model of the same company takes the place of the old one. An AI without a key, or one that the rules of the workspace do not allow, is passed over, and the new chat says so. You can still choose another AI for one chat. That choice counts for this chat only. `amc chat` uses the order when you name no provider, model, address or key. A chat that you open again keeps its own AI.
+The order is also the menu "Which AI should answer?" in Chat, and it can hold several AIs of one company. Open an AI on Connections to put it there, to take it out, or to give it your own name, such as "Quick one". Its real name always stands below. Only you see your names: no AI gets them, and the record of a chat keeps the real name. Without an order the menu shows the last six AIs that this browser knows.
+
+On Connections, "Who does what" keeps an AI for texts, research, code, data or plans. Each one gets a button above the first question of a new chat, and a press on it takes that AI. AMC never guesses the kind of work from your words.
+
+An AI without a key, or one that the rules of the workspace do not allow, is passed over, and the new chat says so. You can still choose another AI for one chat. That choice counts for this chat only. `amc chat` uses the order when you name no provider, model, address or key. A chat that you open again keeps its own AI.
 
 `amc models first` changes the order that the terminal uses. The section "In the terminal" says when that is the same one as in your browser. `amc me` shows it.
 

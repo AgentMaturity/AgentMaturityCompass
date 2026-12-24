@@ -171,7 +171,7 @@ describe("amc me", () => {
     const { said } = await amcMe();
     expect(said).toContain("You paused your lines, so AMC adds them to no message. Old chats keep the words they were given.");
     expect(said).toContain("These get no lines: OpenAI, OpenRouter.");
-    expect(said).toContain("Your AIs, first one first: Claude, ChatGPT.");
+    expect(said).toContain("Your AIs, first one first: Claude (claude-x), ChatGPT (gpt-x).");
     expect(said).toContain("Your choice: For texts, ask Claude first.");
     expect(said.match(/Noticed, not used yet: .*/g)).toEqual(["Noticed, not used yet: You pressed As steps in two chats."]);
     expect(said).not.toContain("gets the lines that are on");

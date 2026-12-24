@@ -18,6 +18,7 @@ const AIS: Readonly<Record<AiId, readonly [name: string, company: string]>> = {
   ondevice: ["the small AI", HERE], stub: ["the stand-in AI", HERE]
 };
 
+export const AI_IDS: readonly string[] = Object.keys(AIS);
 const find = (ai: string): readonly [string, string] | undefined => Object.hasOwn(AIS, ai) ? AIS[ai as AiId] : undefined;
 export const isKnownAi = (ai: string): boolean => find(ai) !== undefined;
 export const aiName = (ai: string): string => find(ai)?.[0] ?? ai;

@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
+import { changeChoices } from "../src/you/aboutYouChoices.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { addUser, initUsersConfig, listVerifiedUsers, usersConfigPath } from "../src/auth/authApi.js";
 import { registerModelsCommands } from "../src/cli-models-commands.js";
@@ -51,6 +52,15 @@ test("a new chat gets the order of the person who is signed in, and of nobody el
   expect(chatStartOf(null)).toBeNull();
 });
 
+test("a new chat gets the own names and the AI for each kind of work, and not a choice whose line is off", () => {
+  const one = "11111111-1111-4111-8111-111111111111", mine = { ...claude, called: "Quick one" };
+  changeAboutYou(one, value => changeChoices(value, { order: { was: [], is: [mine, gpt] }, work: { code: gpt, write: claude } }));
+  expect(asBrowser(one)).toEqual({ start: { ais: [mine, gpt], work: { code: gpt, write: claude } } });
+  const line = "a".repeat(32);
+  changeAboutYou(one, value => ({ ...value, work: { code: { ...gpt, line } } }));
+  expect(asBrowser(one)).toEqual({ start: { ais: [mine, gpt] } });
+});
+
 test("a file that AMC cannot read chooses nothing", async () => {
   order(THIS_COMPUTER, claude);
   writeFileSync(join(home, "state", "about-you", `${THIS_COMPUTER}.json`), "{");
@@ -64,11 +74,12 @@ test("amc models first puts one AI in front, and says where that counts", async 
   const said = await type("first", "Claude", "claude-x");
   expect(said).toContain("Claude (claude-x) answers first in every new chat of this terminal now.");
   expect(said).toContain("Your account in the browser has its own order.");
+  changeAboutYou(THIS_COMPUTER, value => ({ ...value, order: value.order.map(ai => ({ ...ai, called: "Slow one" })) }));
   await type("first", "openai", "gpt-x");
-  await type("first", "anthropic", "claude-y"); // another model of the same company takes the place of the old one
-  expect((await usualAis(workspace)).map(({ name, model }) => [name, model])).toEqual([["Claude", "claude-y"], ["OpenAI", "gpt-x"]]);
+  await type("first", "anthropic", "claude-y"); // another model of the same company stands before the old one
+  expect((await usualAis(workspace)).map(({ name, model }) => [name, model])).toEqual([["Claude", "claude-y"], ["OpenAI", "gpt-x"], ["Claude", "claude-x"]]);
   expect(await type("first", "nobody", "x")).toContain('AMC does not know the company "nobody"');
-  expect(readAboutYou(THIS_COMPUTER)).toMatchObject({ order: [{ model: "claude-y" }, { model: "gpt-x" }] });
+  expect(readAboutYou(THIS_COMPUTER)).toMatchObject({ order: [{ model: "claude-y" }, { model: "gpt-x" }, { model: "claude-x", called: "Slow one" }] });
 });
 
 test("the account with the name of the computer account has one order for the terminal and the browser", async () => {

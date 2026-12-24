@@ -14,4 +14,6 @@ AMC shows what is left at OpenRouter and DeepSeek. Open the AI on Connections an
 
 Another AI can take over by itself when yours does not answer. Tick the companies in the settings under "When my AI does not answer, go on with", or type `amc settings set ai.fallback openai gemini`. The next AI in your order then gets the chat without a question, and the chat says who did not answer and who did. Without a tick AMC asks you, as before. It also asks when the words of the chat would leave this computer for the first time, and after a key was refused.
 
+The menu "Which AI should answer?" holds your own AIs in your own order, also several of one company. Open an AI on Connections to put it into the menu or to take it out, and to give it a name of your own. The real name always stands below, and no AI and no record gets your name for it. When you choose an AI for texts, research, code, data or plans on Connections, a button for it stands above the first question of a new chat.
+
 freeze-exception: SH-UI - `amc models first` Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6.

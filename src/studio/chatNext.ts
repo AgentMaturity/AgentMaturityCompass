@@ -83,7 +83,7 @@ export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: Nat
   for (const choice of prefs.order.slice(current + 1)) {
     const offered = config.providers.find(p => p.id === choice.provider), model = choice.model;
     if (!offered || offered.id === "stub" || offered.credential?.configured === false || (chat.tools === "web" && !offered.web?.available)
-      || (offered.models && !offered.models.some(m => m.id === model)) || (offered.id === chat.provider && model === chat.model)) continue;
+      || (offered.models && !offered.models.some(m => m.id === model)) || mainAi(offered.id) === mainAi(chat.provider)) continue; // the same company has the same trouble
     const provider = offered.id;
     try {
       assertChosenAi(actor, { provider, model, tools: chat.tools });

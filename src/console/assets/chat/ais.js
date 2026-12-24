@@ -29,8 +29,14 @@ export const onThisComputer = (ai) => madeUp(ai) || ai.provider === SMALL || Obj
 export const companyOf = (ai) => PROGRAMS[ai.provider] ?? company(ai)?.[0] ?? ai.provider;
 /** The long name: which model it is. */
 export const modelOf = (ai) => (madeUp(ai) ? "Made-up answers" : ai.name || ai.model || companyOf(ai));
+let own = [];
+/** The names that the person gave to AIs on Connections. They stand on pages only: nothing sends them to an AI. */
+export const useNames = (order) => { own = (order ?? []).filter(({ called }) => called); };
+export const calledOf = (ai) => own.find((one) => same(one, ai))?.called ?? "";
 /** The short name, at the head of an answer. */
-export const nameOf = (ai) => company(ai)?.[1] ?? modelOf(ai);
+export const nameOf = (ai) => calledOf(ai) || (company(ai)?.[1] ?? modelOf(ai));
+/** Where somebody chooses between AIs: the own name, or which model it is. */
+export const pickName = (ai) => calledOf(ai) || modelOf(ai);
 /** True only when it is known that no word leaves the computer. */
 export const stays = (ai) => madeUp(ai) || ai.provider === SMALL || (onThisComputer(ai) && ai.leaves === false);
 

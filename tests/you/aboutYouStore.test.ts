@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ABOUT_YOU_LIMITS, AboutYouError, changeAboutYou, NOTHING_KEPT, readAboutYou, removeAboutYou, whyDamaged, type AboutYou } from "../../src/you/aboutYouStore.js";
+import { changeChoices } from "../../src/you/aboutYouChoices.js";
 import { addLines, changeLine, forgetLine } from "../../src/you/aboutYouLines.js";
 import { setMode } from "../../src/mode/mode.js";
 import { canonicalize } from "../../src/utils/json.js";
@@ -30,6 +31,23 @@ describe("the file of one person", () => {
   test("nothing is kept until the person says something, and reading makes no file", () => {
     expect(read()).toMatchObject({ on: true, lines: [], order: [], work: {}, hiddenFrom: [] });
     expect(existsSync(join(home, "state"))).toBe(false);
+  });
+
+  test("two AIs never have one name, no AI gets the name of another one, and a file without names still opens", () => {
+    const claude = { provider: "anthropic", model: "claude-x" }, here = { provider: "ollama", model: "qwen3" };
+    const save = (...is: { provider: string; model: string; called?: string }[]) => changeAboutYou(PERSON, value => changeChoices(value, { order: { was: value.order, is } }), options());
+    save(claude, here);
+    expect(read()).toMatchObject({ order: [claude, here] }); // as an older AMC wrote it
+    save({ ...claude, called: "Quick one" }, { ...here, called: "At home" });
+    expect(read()).toMatchObject({ order: [{ called: "Quick one" }, { called: "At home" }] });
+    expect(refusal(() => save({ ...claude, called: "Quick one" }, { ...here, called: " quick  ONE " })).message).toBe("You have an AI with this name already.");
+    for (const called of ["Claude", "anthropic", "GPT", "ChatGPT", "claude-x"]) {
+      expect(refusal(() => save(claude, { ...here, called }))).toMatchObject({ code: "NAME_TAKEN", statusCode: 409 });
+    }
+    save({ ...claude, called: "Claude" }, { ...here, called: "Ollama" }); // their own names
+    expect(() => save({ ...claude, called: "one\u202Etwo" }, here)).toThrow();
+    expect(() => save({ ...claude, called: "x".repeat(41) }, here)).toThrow();
+    expect(read()).toMatchObject({ order: [{ called: "Claude" }, { called: "Ollama" }] });
   });
 
   test("a kept line is in the person's own file, which only they can read, under a random number", () => {

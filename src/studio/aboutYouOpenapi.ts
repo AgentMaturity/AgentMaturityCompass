@@ -14,6 +14,7 @@ const id = { ...text, pattern: "^[a-f0-9]{32}$" };
 const kind = { ...text, enum: [...ABOUT_YOU_KINDS] };
 const sentence = { ...text, minLength: 1, description: `At most ${ABOUT_YOU_LIMITS.lineCharacters} characters. Words with an address, a number or a key that points to a person are refused.` };
 const choice = only({ provider: text, model: text });
+const inMenu = only({ provider: text, model: text, called: { ...text, minLength: 1, maxLength: 40, description: "The person's own name for this AI. No AI and no record of a chat gets it." } }, ["provider", "model"]);
 const byWork = (value: object) => some(Object.fromEntries(WORK_KINDS.map(work => [work, value])));
 const newLine = only({ kind, text: sentence });
 const newList = (item: object) => only({ was: list(item, 40), is: list(item, 40) });
@@ -25,7 +26,7 @@ const view = {
   goesAlong: { anyOf: [full({ text, lines: integer, characters: integer }), { type: "null" }],
     description: "Word for word what goes along with a message now, null when nothing does. A line of the kind tools stays with AMC. characters counts the lines and not the words AMC puts before them. An AI of a company with gets false in companies gets none of it." },
   noticed: list(full({ signal: text, count: integer, chats: integer, kind, text, because: text, ask: { ...id, description: "The number of the question that waits for an answer." } })),
-  order: list(choice), work: object(Object.fromEntries(WORK_KINDS.map(work => [work, choice]))), hiddenFrom: stringList,
+  order: list(inMenu), work: object(Object.fromEntries(WORK_KINDS.map(work => [work, choice]))), hiddenFrom: stringList,
   companies: list(full({ name: text, ais: stringList,
     gets: { ...flag, description: "Whether hiddenFrom leaves the lines to the AIs of this company. It stays true during a pause and where allowed is false: goesAlong says what goes along now." } })),
   limits: full({ lines: integer, lineCharacters: integer, onCharacters: integer })
@@ -44,8 +45,8 @@ export function aboutYouOperations(): Paths {
     { method: "GET", path: "/about-you", summary: "Read what AMC keeps about the signed-in person", data: full(view),
       description: "Always the own file of the person who signed in. No role reads the file of somebody else. The admin token and the demo read an empty one." },
     { method: "PATCH", path: "/about-you", ...write, summary: "Pause the lines, hide them from AI companies, or set the first choices",
-      description: "hiddenFrom and order take the whole new list as is, and the list that the page had read as was. When that is not the list of now, nothing changes. work changes the kinds it names, and null takes the choice for a kind away.",
-      body: some({ on: flag, hiddenFrom: newList(text), order: newList(choice), work: byWork({ anyOf: [choice, { type: "null" }] }) }) },
+      description: "hiddenFrom and order take the whole new list as is, and the list that the page had read as was. When that is not the list of now, nothing changes. work changes the kinds it names, and null takes the choice for a kind away. Two AIs never have one name, and no AI gets the name of another one.",
+      body: some({ on: flag, hiddenFrom: newList(text), order: newList(inMenu), work: byWork({ anyOf: [choice, { type: "null" }] }) }) },
     { method: "DELETE", path: "/about-you", ...write, summary: "Delete everything AMC keeps about the signed-in person",
       description: "Only hiddenFrom stays, so that no company reads again without a new yes. Signed records of old chats keep the words that the AI was given.", body: only({ confirmed: { const: true } }) },
     { method: "POST", path: "/about-you/lines", ...write, summary: "Keep one line, or several together or none of them",

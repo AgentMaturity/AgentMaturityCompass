@@ -49,7 +49,7 @@ function show(workspace: string, person: string): string {
     ...(view.goesAlong === null ? [] : ["In your own chats, the AI gets the lines that are on."]),
     ...(lines.some(line => line.kind === "tools") ? ["AMC keeps the lines about your tools for itself. No AI gets them."] : []),
     ...(without.length === 0 ? [] : [`These get no lines: ${without.join(", ")}.`]),
-    ...(view.order.length === 0 ? [] : [`Your AIs, first one first: ${view.order.map(ai => aiName(ai.provider)).join(", ")}.`]),
+    ...(view.order.length === 0 ? [] : [`Your AIs, first one first: ${view.order.map(ai => `${ai.called ?? aiName(ai.provider)} (${ai.model})`).join(", ")}.`]),
     ...chosen.map(text => `Your choice: ${text}`),
     ...view.noticed.map(({ because }) => `Noticed, not used yet: ${because}`)
   ].join("\n");
