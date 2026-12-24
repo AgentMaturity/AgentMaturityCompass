@@ -66,6 +66,7 @@ import { handleLifecycleRoute } from './lifecycleRouter.js';
 import { handleExampleRoute } from '../studio/exampleRuns.js';
 import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
+import { handleChangesRoute } from './changesRouter.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
@@ -180,6 +181,11 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleSkillsRoute
+  },
+  {
+    id: 'changes', description: "What a chat changed in the files of this folder, for the person of the chat (docs/AGENT_LOOP_CONTINUITY.md)",
+    prefixes: ['/api/v1/changes'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleChangesRoute
   },
   {
     id: 'bring',
