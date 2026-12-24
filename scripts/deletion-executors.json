@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1509,
+      "line": 1511,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1515,
+      "line": 1517,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2301,
+      "line": 2305,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2368,7 +2368,7 @@
     {
       "siteId": "src/session/handoffDraft.ts:rmSync:f76d2a359e334814:1",
       "path": "src/session/handoffDraft.ts",
-      "line": 102,
+      "line": 109,
       "call": "rmSync",
       "source": "catch (error) { closeSync(fd); rmSync(temp, { force: true }); throw error; }",
       "status": "blocked-pending",
@@ -2506,9 +2506,18 @@
       "reason": "restoreMove removes a file created after the recorded snapshot when that snapshot had no copy. The signed before-state and identity checks do not by themselves authorize deletion under a hold."
     },
     {
+      "siteId": "src/setup/nativeChatEditor.ts:rmSync:526067f4c584025b:1",
+      "path": "src/setup/nativeChatEditor.ts",
+      "line": 46,
+      "call": "rmSync",
+      "source": "finally { if (folder !== null) try { rmSync(folder, { recursive: true, force: true }); } catch { /* only this person can read it, and the system clears its temporary folder */ } }",
+      "status": "non-data-exempt",
+      "reason": "editWords made this private temporary folder itself with mkdtemp a moment before. It holds only the words of a message that is not sent yet, which go back into the box of the chat; no answer and no record."
+    },
+    {
       "siteId": "src/setup/starterProfiles.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/setup/starterProfiles.ts",
-      "line": 359,
+      "line": 340,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2548,7 +2557,7 @@
     {
       "siteId": "src/skills/skillSessionGuard.ts:removeContained:ceffc7dc099886c3:1",
       "path": "src/skills/skillSessionGuard.ts",
-      "line": 118,
+      "line": 121,
       "call": "removeContained",
       "source": "if (this.opts.persist !== false && this.opts.sessionId !== undefined && this.broken === null) removeContained(homeOf(this.opts), fileOf(this.opts));",
       "status": "blocked-pending",
@@ -2558,7 +2567,7 @@
     {
       "siteId": "src/skills/skillSessionGuard.ts:removeContained:13963a6b77294591:1",
       "path": "src/skills/skillSessionGuard.ts",
-      "line": 156,
+      "line": 159,
       "call": "removeContained",
       "source": "removeContained(home, rel);",
       "status": "blocked-pending",
@@ -2713,7 +2722,7 @@
     {
       "siteId": "src/tools/builtin/fsWritePrimitives.ts:unlinkSync:756beeb345cd9c23:1",
       "path": "src/tools/builtin/fsWritePrimitives.ts",
-      "line": 202,
+      "line": 215,
       "call": "unlinkSync",
       "source": "unlinkSync(change.full);",
       "status": "blocked-pending",

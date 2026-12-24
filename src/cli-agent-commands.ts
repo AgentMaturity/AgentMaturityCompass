@@ -111,7 +111,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
   registerAgentGuideCommands(group, io);
 
   for (const parent of [group, program]) withLeaseFileOption(withContinuityChatOptions(withReasoningAndRouteOptions(parent
-    .command("chat")
+    .command("chat [question...]")
     .option("--agent <id>", "Choose which agent to use.")
     .description("Ask an AI a question and continue the chat here.")
     .option("--validation-config <path>", "operator JSON containing named public checks")
@@ -150,7 +150,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--no-auto-compact", "turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--session <id>", "resume this unsealed session; each turn verifies before acquiring its writer")
     .option("--fork-from <id>", "create a child of this verified parent on the first task")
-    .action(async (opts: import("./setup/nativeInteractiveSession.js").NativeChatOptions & { continue?: boolean }, command: Command) => {
+    .action(async (question: string[], opts: import("./setup/nativeInteractiveSession.js").NativeChatOptions & { continue?: boolean }, command: Command) => {
       const { runNativeInteractiveSession } = await import("./setup/nativeInteractiveSession.js");
       const agentId = selectedAgentOption(command);
       if (opts.continue) {
@@ -158,7 +158,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         const session = continuedSession(io, { workspace: process.cwd(), agentId: resolveAgentId(process.cwd(), agentId) });
         if (session === null) return; else opts = { ...opts, session };
       }
-      await runNativeInteractiveSession({ ...opts, agentId, workspace: process.cwd() }, io);
+      await runNativeInteractiveSession({ ...opts, agentId, workspace: process.cwd(), question: question.join(" ") }, io);
     })));
 
   withMcpPromptRunOptions(withLeaseFileOption(withContinuityRunOptions(withBreadthRunOptions(withReasoningAndRouteOptions(group
@@ -326,11 +326,11 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         io.error(error instanceof Error ? error.message : "Native extension admission refused."); io.fail(); return;
       }
       // Resolve `/name` before composition so its skill enters the signed system prompt.
-      const skillTurn = prepareSkillTurn({
+      const skillTurn = await (await import("./skills/ready/change.js")).withItsChange(prepareSkillTurn({
         workspace: process.cwd(),
         prompt: rawPrompt, acceptedBy: "cli",
         ...(opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome })
-      });
+      }), { workspace: process.cwd(), chat: opts.session ?? opts.forkFrom, folder: (opts.tools ?? preset?.tools) === "workspace" });
       if (!skillTurn.ok) {
         io.error(chalk.red(skillTurn.reason));
         io.fail();
@@ -663,7 +663,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         try { outcome = await runner.runComposedTurn({
           sessionId: turnSessionId,
           ...(opts.session === undefined ? {} : { resume: { claimant, ...(opts.takeoverExpiredWriter === undefined ? {} : { takeover: { reason: opts.takeoverExpiredWriter } }) } }),
-          ...(opts.forkFrom !== undefined ? { forkFrom: { parentSessionId: opts.forkFrom, claimant } } : continuity.handoff === null ? {} : { forkFrom: { parentSessionId: continuity.handoff.parentSessionId, claimant, inheritConversation: false as const, handoffNote: continuity.handoff.note } }), // HL-22
+          ...(opts.forkFrom !== undefined ? { forkFrom: { parentSessionId: opts.forkFrom, claimant, ...(opts.forkWords ? { words: {} } : {}) } } : continuity.handoff === null ? {} : { forkFrom: { parentSessionId: continuity.handoff.parentSessionId, claimant, inheritConversation: false as const, handoffNote: continuity.handoff.note } }), // HL-22
           ...(opts.keepOpen ? { keepOpen: true } : {}),
           ...(continuity.planMode ? { planMode: { withheldTools: workspaceToolset?.planModeWithheld ?? [] } } : {}),
           ...(continuity.runLimits === undefined ? {} : { runLimits: continuity.runLimits }),

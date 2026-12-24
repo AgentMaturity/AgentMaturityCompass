@@ -18,7 +18,7 @@ describe("some lines of a file go along with a question", () => {
   const file = (...names: string[]) => attachMentionedFiles(folder, "why?", names);
 
   it("takes only these lines and says which", () => {
-    expect(file("src/app.ts:2-3")).toEqual({ prompt: "why?\n\nAttached file src/app.ts, lines 2 to 3:\n```\ntwo\nthree\n```", notes: ["Attached src/app.ts:2-3 (2 lines)."], refused: [] });
+    expect(file("src/app.ts:2-3")).toEqual({ prompt: "why?\n\nAttached file src/app.ts, lines 2 to 3:\n```\ntwo\nthree\n```", notes: ["Attached src/app.ts:2-3 (2 lines)."], refused: [], pictures: [] });
     expect(file("src/app.ts:4").prompt).toContain("Attached file src/app.ts, line 4:\n```\nfour\n```");
     expect(file("src/app.ts:3-900").prompt).toContain("lines 3 to 4:\n```\nthree\nfour\n```");
     expect(file("src/app.ts:1", "src/app.ts:3").prompt).toMatch(/one[^]*three/);

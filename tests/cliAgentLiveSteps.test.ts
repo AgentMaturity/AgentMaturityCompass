@@ -1,0 +1,109 @@
+/** The program that answers sends each step of the signed record to the terminal chat: once, in order, and only the new ones. */
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { liveWords, startLiveSteps } from "../src/cli-agent-live-steps.js";
+import { SessionService } from "../src/session/sessionService.js";
+import { readStepLine, openSteps, stepLines, type StepFrame } from "../src/setup/nativeChatSteps.js";
+import { todoTool } from "../src/tools/builtin/todoTool.js";
+import type { EvidenceEvent } from "../src/types.js";
+import { initWorkspace } from "../src/workspace.js";
+
+const sessionId = "steps-of-a-chat";
+let workspace: string, writer: SessionService, sent: string[], stop: () => void;
+beforeEach(() => {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "a-passphrase-of-this-test");
+  workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-live-steps-")));
+  initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+  writer = new SessionService(workspace);
+  writer.open({ sessionId, agentId: "default", harnessVersion: "fixture", compositionDigest: "fixture", policyDigest: "fixture" });
+  writer.startTurn({ trigger: "user" }); writer.startStep();
+  sent = []; stop = () => {};
+});
+afterEach(() => { stop(); writer.disposeWithoutClosing(); rmSync(workspace, { recursive: true, force: true }); vi.unstubAllEnvs(); });
+
+const step = (id: string, toolName: string, args: object, content: string, outcome: "OK" | "ERROR" | "DENIED" = "OK") => {
+  writer.recordToolCall({ toolCallId: id, toolName, dispatch: "native", parentToken: null, args: JSON.stringify(args) });
+  writer.recordToolResult({ toolCallId: id, outcome, exitCode: outcome === "ERROR" ? 1 : 0, timedOut: false, denied: outcome === "DENIED", content });
+};
+const watch = (rows: () => readonly EvidenceEvent[] = () => writer.readEvents()) => { stop = startLiveSteps({ sessionId, readEvents: rows }, workspace, line => { sent.push(line); }); };
+/** The words of the AI begin, so every step before them has to go out now. */
+const now = () => { liveWords(true); liveWords(false); };
+const frames = (): StepFrame[] => sent.map(line => readStepLine(line.replace(/\n$/, ""))!);
+const kinds = () => frames().map(one => one.kind);
+
+test("only the steps of this answer go out, each once and in order, before the words of the AI", () => {
+  step("old", "fs.read", { path: "old.txt" }, "an earlier answer");
+  writer.endStep({ stopReason: "end_turn", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn();
+  watch();
+  expect(frames()).toEqual([{ kind: "chat", sessionId }]);
+  writer.startTurn({ trigger: "user" }); writer.startStep();
+  step("a", "fs.read", { path: "src/app.ts" }, "1\tone\n2\ttwo");
+  writer.recordToolCall({ toolCallId: "b", toolName: "bash", dispatch: "native", parentToken: null, args: JSON.stringify({ command: "npm test" }) });
+  now(); now();
+  expect(frames().slice(1)).toMatchObject([{ kind: "begun", id: "a", tool: "fs.read", target: "src/app.ts" }, { kind: "ended", id: "a", at: 1, ending: "done", all: 2, lines: [] },
+    { kind: "begun", id: "b", tool: "bash", target: "npm test" }]);
+  // Nothing stands inside the words of the AI. The last step comes from the store, when the record is closed.
+  liveWords(true);
+  writer.recordToolResult({ toolCallId: "b", outcome: "ERROR", exitCode: 1, timedOut: false, denied: false, content: "2 tests failed" });
+  expect(sent).toHaveLength(4);
+  liveWords(false);
+  stop();
+  expect(frames().at(-1)).toMatchObject({ kind: "ended", id: "b", ending: "failed", said: "exit 1: 2 tests failed" });
+  expect(sent).toHaveLength(5);
+});
+
+test("a change goes out with its lines, a key in it stays hidden, and thinking is not sent", () => {
+  watch();
+  writer.recordAssistantBlock({ blockIndex: 0, blockKind: "thinking", stopReason: null, content: "secret thoughts" } as never);
+  const key = `sk-ant-api03-${"x".repeat(90)}AA`;
+  step("w", "fs.write", { path: "new.txt", content: `one\n${key}\n` }, "created new.txt");
+  step("e", "fs.edit", { path: "a.txt", find: "x", replace: "y" }, `edited a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,30 +1,30 @@\n-x\n+y\n${Array.from({ length: 30 }, (_, at) => ` line ${at}`).join("\n")}\n[amc: an older read is stale]`);
+  step("s", "bash", { command: `curl -H "x-api-key: ${key}" x` }, "ok");
+  now();
+  expect(sent.join("")).not.toContain(key);
+  expect(sent.join("")).not.toContain("secret thoughts");
+  const [created, edited] = frames().filter(one => one.kind === "ended");
+  expect(created).toMatchObject({ lines: ["+one", expect.stringMatching(/^\+\[REDACTED/)], all: 2 });
+  expect(edited).toMatchObject({ all: 33, at: 2 });
+  expect(edited!.kind === "ended" && edited!.lines.slice(0, 3)).toEqual(["@@ -1,30 +1,30 @@", "-x", "+y"]);
+  expect(edited!.kind === "ended" && edited!.lines).toHaveLength(20);
+});
+
+test("the to-do list goes out with its words, and a list that changed again does not end the view", async () => {
+  watch();
+  const record = (_execution: unknown, meta: Record<string, unknown>) => { writer.recordProjectedEvidence({ eventType: "audit", payload: JSON.stringify(meta), meta: { agentId: "default", ...meta } }); };
+  const tool = todoTool({ sessionId, record: record as never });
+  const write = async (content: string) => { await tool.body({ agentId: "default", workspace, toolName: "todo", arguments: { items: [{ id: "a", content, status: "in_progress" }] } } as never); };
+  await write("Write the tests");
+  now();
+  expect(frames().at(-1)).toEqual({ kind: "list", name: "todo", items: [{ text: "Write the tests", status: "in_progress" }] });
+  await write("Run the tests");
+  writeFileSync(join(workspace, ".amc", "native-tools", sessionId, "todo.json"), "{}");
+  step("a", "fs.read", { path: "src/app.ts" }, "text");
+  now();
+  expect(kinds().slice(-2)).toEqual(["begun", "ended"]);
+});
+
+test("a row that cannot be checked ends the view with one sentence, and nothing else", () => {
+  let broken = false;
+  watch(() => { const rows = [...writer.readEvents()]; return broken ? [...rows.slice(0, -1), { ...rows.at(-1)!, writer_sig: "ab".repeat(64) }] : rows; });
+  step("a", "fs.read", { path: "a" }, "text");
+  broken = true;
+  now(); now(); stop();
+  expect(kinds()).toEqual(["chat", "lost"]);
+  expect(stepLines(frames().at(-1)!, 80).join(" ")).toMatch(/^AMC could not check the record while it was written, so it shows no steps\./);
+});
+
+test("/show opens one step of the last answer, the last one or all of them, from the record", () => {
+  step("a", "fs.read", { path: "src/app.ts" }, "1\tone\n2\ttwo\u001b[2J");
+  step("b", "bash", { command: "npm test" }, "all\ngood");
+  expect(openSteps(workspace, sessionId, 1)).toEqual(["1. ✓ Read src/app.ts", "    1\tone", "    2\ttwo\\u001b[2J"]);
+  expect(openSteps(workspace, sessionId, "last")).toEqual(["2. ✓ Ran npm test", "    all", "    good"]);
+  expect(openSteps(workspace, sessionId, "all")).toHaveLength(6);
+  expect(openSteps(workspace, sessionId, 7)).toEqual(["The last answer had 2 steps. Type a number from 1 to 2."]);
+  writer.endStep({ stopReason: "end_turn", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn(); writer.startTurn({ trigger: "user" });
+  expect(openSteps(workspace, sessionId, "last")).toEqual(["2. ✓ Ran npm test", "    all", "    good"]);
+  expect(openSteps(workspace, sessionId, 7)).toEqual(["That answer had 2 steps. Type a number from 1 to 2."]);
+});

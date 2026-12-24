@@ -146,9 +146,11 @@ function evaluateCanonicalRequest(input: {
       reasonCode: "TOOL_NOT_ALLOWED",
     };
   }
-  if (input.request.searchesContent && !findToolDefinition(input.tools, "grep")) {
+  // AMC's own search leaves closed files out. The search of another program opens them, so a row that closes files refuses it.
+  const grep = input.request.searchesContent ? findToolDefinition(input.tools, "grep") : null;
+  if (input.request.searchesContent && (grep === null || (grep.deny?.paths?.length ?? 0) > 0)) {
     return { request: input.request, actionClass: tool.actionClass, outcome: "deny", reasonCode: "TOOL_NOT_ALLOWED",
-      reason: "The signed tool list does not offer grep. A search opens every file it finds, also files that stay closed." };
+      reason: `${grep === null ? "The signed tool list does not offer grep." : "The signed tool list keeps files closed to grep."} A search opens every file it finds, also files that stay closed.` };
   }
   const minimum = input.request.minimumActionClass;
   if (minimum && ACTION_CLASS_RANK[tool.actionClass] < ACTION_CLASS_RANK[minimum]) {

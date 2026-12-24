@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "sourceCommit": "0ddc4745ce7ef57a057ab09d8d3dd56ca465c028",
+  "sourceCommit": "f9482fb2aeb08ff407e7ccb2644f21cebe6659df",
   "tools": {"jscpd":"5.4.0","knip":"6.39.0"},
-  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"bc9ac0f1032ecd345393d86c733eba40ea6d9fdf05a9ceb1e29591ed6d38bdc4"},
+  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"ff32327c3f90329572a30c89c16065cf67d42ffc18088de7efc8e3f3e0ca2a28"},
   "duplicates": [
     {"id":"00357babee06669873eec81af692bded20c9a3ada9345c245a0b360fa0d3d2c3","paths":["score/capabilityGovernance.ts","score/processDeceptionDetection.ts"],"format":"typescript"},
     {"id":"00c9ddd63dee6eacde12ebf1d7fd4156c83956ebffabd810f905a2a8d247b9f1","paths":["integrations/integrationDeliveryStore.ts","integrations/integrationDeliveryStore.ts"],"format":"typescript"},
@@ -1441,12 +1441,8 @@
     {"id":"288092f6033a8d59a7df0b9d419d5fde63d292cb516067e82fe7afb12339debe","file":"src/cli/claimLabelHooks.ts","kind":"exports"},
     {"id":"fdfa2c888fdb28ba5274472ff493a6729306e00c09f419e59308ddd7c4b31d9d","file":"src/cli/claimLabelHooks.ts","kind":"exports"},
     {"id":"d2775b5aaf7b9ff0b8a99ddf572f0f976dbff810cf585ad4fa7bf090b6f6aadd","file":"src/cli/claimOutput.ts","kind":"exports"},
-    {"id":"3619590682d3f918005fb9578e8065db5ecb5c88fae36484b076a20a14f0e172","file":"src/cliFormat.ts","kind":"exports"},
-    {"id":"7274125ba223b3d5cc3315aaa52af97a8a09811485c0f8b67c915bec424b4721","file":"src/cliFormat.ts","kind":"exports"},
-    {"id":"e3a200ac0ba47c64f70b7c414a96c5f6548928743a67040534745fd10e019b40","file":"src/cliFormat.ts","kind":"exports"},
     {"id":"377d0ef6cef9fdcf0ed7fddf14c9d82df076ff4680f1da06b88fa7f84dd19645","file":"src/cliUx.ts","kind":"exports"},
     {"id":"dce75051a84a6661598144338fc6346d32680b5c8db005305bf96792d056baf9","file":"src/cliUx.ts","kind":"exports"},
-    {"id":"e180ca67029ab6a7c1fcb378d7596163fce82eb236888d91b08ccae07de658d1","file":"src/cliUx.ts","kind":"exports"},
     {"id":"4687c36d089d1b685460cc2020e97dbe0c374736fe014e10b82bd5eaabb344fd","file":"src/cliUx.ts","kind":"types"},
     {"id":"630356e87927c05ff6aeaa5f24c4605da2574d1738ba34776eb3fa5fd1c824ba","file":"src/cliUx.ts","kind":"types"},
     {"id":"92569e29b50020caffba6e1330b48333e05c48e6a2834d93ea75207291cd767d","file":"src/cliUx.ts","kind":"types"},
@@ -3480,7 +3476,6 @@
     {"id":"9ddbcdb49b3c930ad0e54d2214edb625e823efea137db8baa9ed82308eb63689","scan":"dead-code","reason":"Retain the existing public terminal seam token for kernel extension compatibility; production mounts the facade through terminalServices.","acceptedBy":"AgentMaturity","date":"2026-10-30"},
     {"id":"9e255070e35caa3de8254fbe6bdf2384d85325115c3ffc0b572934bfb93d9c2d","scan":"dead-code","reason":"the unsigned-store FIFO test creates a named pipe with the system mkfifo binary; Node has no mkfifo API","acceptedBy":"AgentMaturity","date":"2026-11-03"},
     {"id":"9f532f6a2142ad75466394c6d6ca089f5739f4fd570a0e719d7e9337788cfa90","scan":"duplicates","reason":"P2-08 (Codex) async publication producer: per-store prepare, verify and publish steps are written inline under each store's own authority checks; extracting shared signing or publication helpers is a reviewed follow-up, not part of landing","acceptedBy":"AgentMaturity","date":"2026-10-27"},
-    {"id":"a08bc6e61acc2af7fb519c23d16e0f0134a48586d5944b1381d279eedc082a95","scan":"dead-code","reason":"src/console/assets/chat/flow.js aiFor — The ladder worker owns this chat module and its current local call.","acceptedBy":"AgentMaturity","date":"2026-12-23"},
     {"id":"a1631157df9829cc74a552f0bfda9edd130c5ef383d55adfd4957ab4e1dbf558","scan":"dead-code","reason":"scripts/qualify-honesty.mjs — honestyReplay.test.ts exercises the separate qualification and verification programs.","acceptedBy":"AgentMaturity","date":"2026-12-23"},
     {"id":"a27b8e0c6f27e15f6cd0f32d3bc0f2490bbe7d3173e234b79aa2b87205f3d2c5","scan":"duplicates","reason":"P2-08 (Codex) async publication producer: per-store prepare, verify and publish steps are written inline under each store's own authority checks; extracting shared signing or publication helpers is a reviewed follow-up, not part of landing","acceptedBy":"AgentMaturity","date":"2026-10-27"},
     {"id":"a39c4749e250b329696da56e2378d983e7ec3fb4669acddb55c40f41ecddddd7","scan":"dead-code","reason":"src/attest/offlineChecker.ts describeInboxReplay — copy-build-assets.mjs bundles this AMCManifest export for check-evidence.html.","acceptedBy":"AgentMaturity","date":"2026-12-23"},
@@ -3639,6 +3634,6 @@
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"b56df0fd277fefd3c562bd563f7861512f09a2a3a479c538a031963079052d58","configTo":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","added":0,"reason":"knip.json lists the seven HP console page scripts (evolve, harness, memory, monitoring, rewind, signatures, validation) as entries: each page loads its script as a module script, which knip cannot see, and through them the hpKit.js exports; with the 32 HP-lane exports made file-local this adds no finding","rebaselinedBy":"AgentMaturity","date":"2026-11-25"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","configTo":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","added":0,"reason":"Knip now scans the documented browser, SDK and optional qualification entry points and excludes only unused exports from the vendored Anatomy drawing kit.","rebaselinedBy":"AgentMaturity","date":"2026-12-05"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","configTo":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","added":0,"reason":"Remove the vendored Anatomy export ignore after pruning unused helpers and making internal helpers private; generated figures are byte-identical.","rebaselinedBy":"Devin AI","date":"2026-12-07"},
-    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"bc9ac0f1032ecd345393d86c733eba40ea6d9fdf05a9ceb1e29591ed6d38bdc4","added":3,"reason":"The December 2026 redesign replaces the console pages. knip.json names every page script of the new console as an entry, so code that only one page uses counts as used, and the scripts of removed pages are gone.","rebaselinedBy":"AgentMaturity","date":"2026-12-23"}
+    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"ff32327c3f90329572a30c89c16065cf67d42ffc18088de7efc8e3f3e0ca2a28","added":3,"reason":"The December 2026 redesign replaces the console pages. knip.json names every page script of the new console as an entry, so code that only one page uses counts as used, and the scripts of the old pages leave the list.","rebaselinedBy":"AgentMaturity","date":"2026-12-24"}
   ]
 }

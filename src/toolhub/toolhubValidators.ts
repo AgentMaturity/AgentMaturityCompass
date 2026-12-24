@@ -2,6 +2,7 @@ import { policyParser } from "../config/policyParser.js";
 import { nativeSandboxPermitMatches, type NativeSandboxValidationPermit } from "../sandbox/nativeSandboxBinding.js";
 import { cleanLabel } from "../utils/untrustedFence.js";
 import { readFileSync, realpathSync } from "node:fs";
+import { pathPatterns } from "./pathPatterns.js";
 import { protectedPathReason } from "./protectedPaths.js";
 import {
   BINARY_ARGUMENTS,
@@ -55,15 +56,6 @@ export interface VerifiedToolsConfigSnapshot {
   config: ToolsConfig | null;
 }
 
-function globToRegex(glob: string, flags = ""): RegExp {
-  const escaped = glob
-    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    .replace(/\*\*/g, "::GLOBSTAR::")
-    .replace(/\*/g, "[^/]*")
-    .replace(/::GLOBSTAR::/g, ".*");
-  return new RegExp(`^${escaped}$`, flags);
-}
-
 export function toolsConfigPath(workspace: string): string {
   return join(workspace, ".amc", "tools.yaml");
 }
@@ -109,8 +101,10 @@ const equalToolsBytes = (a: Buffer | null, b: Buffer | null) => a === null ? b =
 function captureToolsConfigPlan(workspace: string, replacement?: Uint8Array, options: ToolsConfigPairOptions = {}) {
   const file = options.explicitPath ? resolve(workspace, options.explicitPath) : toolsConfigPath(workspace);
   const copy = replacement === undefined ? undefined : Buffer.from(replacement), onlyIfMissing = options.onlyIfMissing === true;
-  const beforePublish = options.beforePublish, assertInputsCurrent = options.assertInputsCurrent;
-  beforePublish?.();
+  const assertInputsCurrent = options.assertInputsCurrent;
+  // Every way to a signed list of tools comes through here, so each of them is the owner's.
+  const beforePublish = (): void => { options.beforePublish?.(); assertOwnerMode(workspace, "tools sign"); };
+  beforePublish();
   const previous = withToolsConfigLock(file, () => readToolsConfigPair(file));
   if (onlyIfMissing && previous.config !== null) throw new Error("tools config appeared while initializing; retry");
   const bytes = copy ?? previous.config;
@@ -118,7 +112,7 @@ function captureToolsConfigPlan(workspace: string, replacement?: Uint8Array, opt
   refuseInvalidDenyPatterns(toolsConfigSchema.parse(YAML.parse(bytes.toString("utf8")) as unknown));
   const original = captureConfigSignatureAuthority(workspace, "tools config"); // No key initialization under the tools lock.
   const digest = sha256Hex(bytes);
-  const beforeSign = () => { beforePublish?.(); assertInputsCurrent?.(); original.assertCurrent(); assertOrgPairsCurrent(previous.before); };
+  const beforeSign = () => { beforePublish(); assertInputsCurrent?.(); original.assertCurrent(); assertOrgPairsCurrent(previous.before); };
   beforeSign(); return { workspace, file, bytes, digest, replacement: copy !== undefined, previous, original, beforePublish, assertInputsCurrent, beforeSign };
 }
 function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>, signature: string, checkedCurrent?: () => void) {
@@ -130,11 +124,11 @@ function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>
       throw new Error("prepared tools signature does not match its original config authority");
   };
   assertSignatureCurrent();
-  const assertCurrent = () => { plan.beforePublish?.(); assertSignatureCurrent(); assertOrgPairsCurrent(published ?? plan.previous.before); };
+  const assertCurrent = () => { plan.beforePublish(); assertSignatureCurrent(); assertOrgPairsCurrent(published ?? plan.previous.before); };
   const publishObserved = (recorded: (path: string) => void) => {
     let expected = plan.previous.before;
     const signatureBytes = Buffer.from(toolsSignatureBytes(digest, signature));
-    const guard = () => { plan.beforePublish?.(); plan.assertInputsCurrent?.(); assertSignatureCurrent(); assertOrgPairsCurrent(expected); };
+    const guard = () => { plan.beforePublish(); plan.assertInputsCurrent?.(); assertSignatureCurrent(); assertOrgPairsCurrent(expected); };
     const committed: string[] = []; let attemptedPath = plan.replacement ? file : sigPath;
     try {
       for (const member of plan.replacement ? [{ path: file, bytes }, { path: sigPath, bytes: signatureBytes }] : [{ path: sigPath, bytes: signatureBytes }]) {
@@ -152,7 +146,7 @@ function completeToolsConfigPlan(plan: ReturnType<typeof captureToolsConfigPlan>
   return { bytes: Buffer.from(bytes), digestSha256: digest, assertCurrent, publish(recorded?: (path: string) => void) {
     if (recorded !== undefined) return withToolsConfigLock(file, () => publishObserved(recorded));
     return withToolsConfigLock(file, () => {
-      plan.beforePublish?.(); plan.assertInputsCurrent?.(); assertSignatureCurrent();
+      plan.beforePublish(); plan.assertInputsCurrent?.(); assertSignatureCurrent();
       const signatureBytes = Buffer.from(toolsSignatureBytes(digest, signature));
       assertOrgPairsCurrent(plan.previous.before);
       const committed: string[] = []; let attemptedPath = plan.replacement ? file : sigPath;
@@ -374,10 +368,6 @@ export function findToolDefinition(config: ToolsConfig, toolName: string): ToolD
   return config.tools.allowedTools.find((tool) => tool.name === toolName) ?? null;
 }
 
-function normalizePattern(pattern: string): string {
-  return pattern.replaceAll("\\", "/");
-}
-
 /**
  * Whether a path may be used under the allow and deny patterns, decided on the path as named AND on its real location
  * (the real path of its deepest existing ancestor plus the rest), with the workspace in real-path form on that side.
@@ -411,18 +401,7 @@ function locationRefusal(workspace: string, resolvedPath: string, allow: string[
 
   const relativePath = relative(workspace, resolvedPath);
   const rel = relativePath ? normalize(relativePath).replace(/\\/g, "/") : "";
-  const relWithDot = rel ? (rel.startsWith(".") ? rel : `./${rel}`) : "./";
-
-  if (allow.length > 0 && !allow.some((pattern) => globToRegex(normalizePattern(pattern)).test(relWithDot))) {
-    return `path '${relWithDot}' not in allowlist`;
-  }
-  // Asked for the name with and without `./` in front, so a deny holds at the top of the workspace as it does in a folder.
-  // Case-insensitive, so a deny holds against `.AMC` on a case-insensitive volume; it can only deny more.
-  const names = rel ? [rel, `./${rel}`] : [relWithDot];
-  if (deny.some((pattern) => names.some((name) => globToRegex(normalizePattern(pattern), "i").test(name)))) {
-    return `path '${relWithDot}' blocked by denylist`;
-  }
-  return null;
+  return pathPatterns(allow, deny)(rel);
 }
 
 export function hostAllowedForTool(tool: ToolDefinition, hostname: string): boolean {

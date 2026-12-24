@@ -6,6 +6,8 @@
 //
 // Every character goes through html`…`. A link leads to an http address only and says where. A picture is never loaded.
 // The work grows with the length of the text and no faster, also for a text that was made to be slow.
+import { chosen } from "../choices.js";
+import { coloured } from "./code.js";
 import { html } from "./html.js";
 import { ico } from "./icons.js";
 
@@ -228,11 +230,28 @@ function table(lines, from, { live }) {
   let end = from + 2;
   while (end < lines.length && lines[end].includes("|")) end += 1;
   const rows = lines.slice(from + 2, end).map(cellsOf).filter((cells) => !live || cells.some(Boolean));
-  return [html`<div class="w-table" tabindex="0" role="region" aria-label="Table"><table><thead>${row("th", cellsOf(lines[from]))}</thead><tbody>${
-    rows.map((cells) => row("td", cells))}</tbody></table></div>`, end];
+  const head = cellsOf(lines[from]), whole = !live || end < lines.length;
+  return [html`<div class="w-sheet"><div class="w-table" tabindex="0" role="region" aria-label="Table"><table><thead>${row("th", head)}</thead><tbody>${
+    rows.map((cells) => row("td", cells))}</tbody></table></div>${whole && copyButton(asSheet([head, ...rows], sides.length), "Copy the table")}</div>`, end];
 }
 
-function fence(lines, from) {
+const copyButton = (text, label) => html`<button type="button" class="icon-btn" data-act="amc-copy" data-val="${text}" aria-label="${label}">${ico("copy", 18)}</button>`;
+
+/** A line of text with its signs in place of their names. What stands in a cell without its marks. Tabs between the cells and a line for each row: a sheet takes them apart. */
+const SIGNS = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+export const withSigns = (text) => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => SIGNS[name]).replace(/\s+/g, " ");
+const cellText = (text) => withSigns(String(html`${inline(text)}`).replace(/<[^>]+>/g, (tag) => (tag === "<br>" ? " " : "")));
+const asSheet = (rows, width) => rows.map((cells) => Array.from({ length: width }, (_, at) => cellText(cells[at] ?? "")).join("\t")).join("\n");
+
+/** What a finished block can be beside the chat (chat/made.js): a page, a drawing, a document, or nothing. */
+export function madeKind(language, text) {
+  const name = language.toLowerCase(), draws = /^\s*(?:<\?xml[^>]*>\s*)?(?:<!doctype[^>]*>\s*)?<svg[\s>]/i.test(text);
+  if (name === "svg" || (draws && ["xml", "html", "code"].includes(name))) return "drawing";
+  if (["html", "htm"].includes(name) || (name === "code" && /^\s*<!doctype html/i.test(text))) return "page";
+  return ["md", "markdown"].includes(name) ? "document" : "";
+}
+
+function fence(lines, from, { live, found }) {
   const [, sign, about] = FENCE.exec(lines[from]);
   const margin = indentOf(lines[from]);
   const closes = (line) => /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(sign);
@@ -240,8 +259,12 @@ function fence(lines, from) {
   while (end < lines.length && !closes(lines[end])) end += 1;
   const text = lines.slice(from + 1, end).map((line) => dedent(line, margin)).join("\n");
   const language = /^\s*([\w+#.-]{1,20})/.exec(about)?.[1] ?? "Code";
-  return [html`<div class="w-code"><div class="w-head"><span>${language}</span><button type="button" class="icon-btn" data-act="amc-copy" data-val="${
-    text}" aria-label="Copy the code">${ico("copy", 18)}</button></div><pre tabindex="0"><code>${text}</code></pre></div>`, end + 1];
+  const whole = !live || end < lines.length; // as long as the words arrive the block is drawn again and again
+  const kind = !live && end < lines.length && text.trim() ? madeKind(language, text) : "";
+  if (kind) found?.push({ kind, text });
+  return [html`<div class="w-code"><div class="w-head"><span>${language}</span>${kind && html`<button type="button" class="w-show" data-act="made" data-val="${kind}" aria-label="Show it: a ${kind}">Show it</button>`}<label class="w-wrap"><input type="checkbox"${
+    chosen("look.code-wrap") === true && html` checked`}>Wrap</label>${copyButton(text, "Copy the code")}</div><pre tabindex="0"><code>${
+    whole ? coloured(text, language) : text}</code></pre></div>`, end + 1];
 }
 
 function quote(lines, from, options) {
@@ -314,11 +337,11 @@ function halfLines(lines, from) {
 }
 
 /** The rules for what stands inside a block. Only the end of the whole text can still grow. */
-const deeper = ({ live, depth }, lines, end, tight) => ({ live: live && end >= lines.length, depth: depth + 1, tight });
+const deeper = ({ live, depth, found }, lines, end, tight) => ({ live: live && end >= lines.length, depth: depth + 1, tight, found });
 
 function blockAt(lines, at, options) {
   const line = lines[at];
-  if (FENCE.test(line)) return fence(lines, at);
+  if (FENCE.test(line)) return fence(lines, at, options);
   if (HEAD.test(line)) {
     const title = HEAD.exec(line)[1].trimEnd().replace(/(?:^|[ \t])#+$/, "");
     return [title && html`<p class="w-h">${strong(inline(title, options))}</p>`, at + 1];
@@ -344,7 +367,14 @@ function parse(lines, options) {
   return drawn;
 }
 
-const blocks = (text, live) => parse(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"), { live, depth: 0, tight: false });
+const blocks = (text, live, found) => parse(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"), { live, depth: 0, tight: false, found });
+
+/** The blocks of a complete answer that can be shown beside the chat, in their order: [{ kind, text }]. */
+export function madeIn(text) {
+  const found = [];
+  if (/^[ \t>*+\-\d.)]*(?:`{3}|~{3})/m.test(String(text ?? ""))) blocks(text, false, found);
+  return found;
+}
 
 export function words(text, { live = false } = {}) {
   return html`${blocks(text, live)}`;

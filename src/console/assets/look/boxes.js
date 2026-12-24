@@ -139,5 +139,11 @@ export function startBoxes() {
       }
     }
     fill(pop.querySelector(".pop-in"), html``); // nothing that a person typed into a box stays in the page
+    // A field that has the focus back can still lack the caret: Chromium leaves it in the closed box, and letters are lost.
+    const back = document.activeElement;
+    if (back?.matches("input, textarea")) {
+      back.blur();
+      back.focus({ preventScroll: true });
+    }
   });
 }

@@ -236,6 +236,42 @@ A signed-in owner or operator on this computer can read their own
 first question, last finished answer, its SHA-256 fingerprint, and folder and skill notes.
 A draft saves nothing. See [Skills](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NATIVE_SKILLS.md) and [Agent projects](A4_FORGE.md).
 
+Type `@` in a chat with a folder, or choose **A file of the folder** behind the plus button, to put the name of a file into
+your message. The AI reads the file with its own tool, and the record shows that step. The page gets the names from
+`GET /api/v1/native-tasks/files?agentId=…`, for a signed-in owner or operator on this computer only. It returns
+`{files, more}` with at most 5,000 names, the newest first. It leaves out what the signed rules close for the AI,
+what `.gitignore` names, links, build folders, and files that can hold keys or passwords.
+
+Type `/` in an empty message to find what the chat can do, your own questions and your skills. **Keep** under a question of
+yours puts it into that list. Up to 50 questions of up to 500 characters stand in your account as the setting `start.questions`.
+They are personal words, so AMC does not sign them before you send one. A word in square brackets, such as `[customer]`, is a blank.
+AMC marks the first one, and Tab goes to the next. When a blank is still open, AMC says so once before it sends your message.
+
+The line under an answer says how long it took and what it cost. `GET /api/v1/native-tasks/{taskId}/timeline?agentId=…` gives
+both: the times of the rows, `cost` with `{usd, estimate}` at each `turn/end`, and `cost` with `{usd, estimate, unpriced}` for the
+whole chat. `estimate` says that a price comes from a price list and not from the provider. An answer with a request whose price
+AMC does not know has no `cost`. `unpriced` counts such requests, and then `usd` is only the part that is known.
+
+**What it was thinking** above an answer opens the words that the AI wrote for itself before it answered, when its company gives
+them. They stand there with Pro, or when **How much of the work you see** in the settings says every step. A `turn/end` with
+`thinking: true` has such words. `GET /api/v1/native-tasks/{taskId}/timeline?agentId=…&answer=…` takes the `eventHash` of that row
+and returns `thoughts` with `{text, cut, gone}`. AMC hides keys and passwords that it recognises. `cut` says that the text was longer
+than 256 KB, and `gone` that a part is not kept any more. The words of the chat, a copy of it and a saved file stay without them.
+
+While an answer is written and its end is out of sight, **To the newest line** goes there. With **Follow the new words** in the
+settings the page goes along by itself until you scroll up. Mark words of an answer and choose **Ask about these words** to put them
+into your message as a quote, up to 2,000 characters. **Read it aloud** stands under **More** at an answer. It takes only a voice that
+works on this computer, so the answer does not leave it. Code and tables are left out, and the voice says so. The settings `look.follow`,
+`look.voice` and `look.voice-speed` belong to this. AMC does not record that you listened or scrolled.
+
+Of a long result of a step the chat holds the beginning and the end. The step says how long the whole result is, and **Show all of
+it** and **Save as a file** read the rest with `GET /api/v1/native-tasks/{taskId}/output?agentId=…&locator=…`. The `locator` stands
+in the shortened result and must belong to a step of this chat. The answer is `{text, bytes}`: AMC compares the bytes with the signed
+step first and hides keys and passwords that it recognises in the whole text. It refuses with `OUTPUT_LARGE` over 1 MiB,
+`OUTPUT_BINARY` when the result is not text, `OUTPUT_GONE` when AMC does not keep it any more, `OUTPUT_UNREADABLE` when it could not
+check it, and `OUTPUT_UNKNOWN` when it belongs to no step of the chat. `amc session spill-read <locator>` reads a large one in the
+terminal, piece by piece. This route needs an account with the role owner or operator.
+
 After a recorded AI connection, key or allowance failure, read `GET /api/v1/native-tasks/{taskId}/next?agentId=…`.
 It returns one choice from your order in About you, or null. This checks local settings
 and rules. It cannot tell whether a server will answer. No message goes out on this read.

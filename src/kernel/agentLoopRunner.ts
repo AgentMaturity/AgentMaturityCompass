@@ -60,6 +60,7 @@ import type { HttpTransport } from "../llm/adapter/transport.js";
 import type { RequestEncoderRegistry } from "../llm/request/requestEncoder.js";
 import type { LiveTextPreviewEvent } from "../llm/adapter/liveTextPreview.js";
 import type { AgentPromptProfileOptions } from "../prompt/agentPromptProfile.js";
+import type { ForkWords } from "../session/forkWords.js";
 import type { SessionService } from "../session/sessionService.js";
 import { nativeStartNotice, startNativeSessionService } from "../session/nativeSessionService.js";
 import { materializeNativeImages, snapshotNativeImages, type NativeImageInput } from "../attachments/nativeImageInput.js";
@@ -213,7 +214,7 @@ export interface ComposedTurnOptions {
     readonly reconcileAdapters?: ReadonlyMap<string, ReconcileAdapter>;
   };
   /** Open a NEW session whose open row names this parent's verified final row. */
-  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant; readonly inheritConversation?: false; readonly handoffNote?: string };
+  readonly forkFrom?: { readonly parentSessionId: string; readonly claimant: RecoveryClaimant; readonly inheritConversation?: false; readonly handoffNote?: string; readonly words?: ForkWords };
   /**
    * Leave the session unsealed at exit so another process can resume it. The
    * turn is still sealed; only the session-level seal is deferred. Default
@@ -467,8 +468,8 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
     ({ service: session, report: resumed, closedTools } = resumeSession({ workspace: options.workspace, sessionId: options.sessionId, ...options.resume, ...identity, legacyCompositionDigest: (skills) => compositionDigestOf(options, profile, skills) }));
   } else if (options.forkFrom !== undefined) {
     refuseForkOfMovedSession(options.workspace, options.forkFrom.parentSessionId);
-    const { parentSessionId, claimant, inheritConversation, handoffNote } = options.forkFrom;
-    ({ service: session, parent, closedTools } = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, leaseToken: options.leaseToken, ...identity }));
+    const { parentSessionId, claimant, inheritConversation, handoffNote, words } = options.forkFrom;
+    ({ service: session, parent, closedTools } = forkSession({ workspace: options.workspace, parentSessionId, claimant, inheritConversation, handoffNote, words, leaseToken: options.leaseToken, ...identity }));
   } else {
     session = startNativeSessionService(options.workspace, { sessionId: options.sessionId ?? randomUUID(), ...identity, ...nativeLeaseFields(options.workspace, options.agentId, options.leaseToken) });
   }
