@@ -10,6 +10,7 @@ import { renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
 import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChatResult.js";
 import { isActionClass } from "../governor/actionCatalog.js";
 import { approvalModeGatedClasses, parseApprovalMode } from "../approvals/approvalModes.js";
+import { askAboutPlan, planReady } from "./nativeChatPlanReady.js";
 import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED, togglePlanMode } from "./nativeChatPlanMode.js";
 import { reviewNativeMcpConfigurations, NativeMcpConfigError } from "./nativeMcpConfig.js";
 import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
@@ -326,7 +327,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     }
     const planRefusal = chatPlanRefusal({ tools, delegate: options.delegate === true, validating: validation !== undefined });
     const planStart = initialPlanMode(cwd, options, planRefusal);
-    let planMode = planStart.on;
+    let planMode = planStart.on, nextTyped: string | null = null;
     if (options.plan === true && planRefusal !== null) { io.error(planRefusal); io.fail(); return; }
     let maxTokens = options.maxTokens ?? defaults.maxTokens;
     let model = guide.model!;
@@ -459,7 +460,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
     if (options.session !== undefined) io.log("The first answer includes earlier answers from this chat.");
     say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
-    const handleBuiltin = async (text: string): Promise<boolean> => {
+    const handleBuiltin = async (text: string): Promise<boolean | string> => {
       if (text === "/exit") return true;
       if (text === "/help") {
         showScope();
@@ -471,7 +472,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         return false;
       }
       if (text === "/mcp") { for (const line of mcpView.render()) io.log(line); return false; }
-      if (text === "/plan") { const next = togglePlanMode(planMode, planRefusal); planMode = next.on; (next.refused ? io.error : say)(next.message); return false; }
+      if (text.startsWith("/plan ") && planRefusal === null) { planMode = true; return text.slice("/plan ".length); }
+      if (text === "/plan" || text.startsWith("/plan ")) { const next = togglePlanMode(planMode, planRefusal); planMode = next.on; (next.refused ? io.error : say)(next.message); return false; }
       if (text === "/status") {
         const scope: string[] = [];
         const toolset = tools === "workspace" ? toolsetNow() : null;
@@ -616,7 +618,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
       say, log: io.log, error: io.error, question, amc: execute });
     while (!closed) {
-      const typedLine = await question("you> ");
+      const typedLine: string | null = nextTyped ?? await question("you> ");
+      nextTyped = null;
       if (typedLine === null) break;
       let entered = typedLine, text = entered.trim();
       if (text.length === 0) continue;
@@ -627,7 +630,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (name === "steer") { io.error("Steering needs a running task. Type /steer followed by your message while the task is working."); continue; }
       if (NATIVE_INTERACTIVE_COMMANDS.some(command => command.name === name)) {
         const own = CHAT_COMMANDS.find(command => command.name === name);
-        if (own === undefined && text !== `/${name}` && text !== "/fork cancel" && name !== "model") { io.error(`/${name} prompts for its inputs; use /help.`); continue; }
+        if (own === undefined && text !== `/${name}` && text !== "/fork cancel" && name !== "model" && name !== "plan") { io.error(`/${name} prompts for its inputs; use /help.`); continue; }
         try {
           const done = await runNativeInteractiveCommand({ workspace: cwd, command: name!, sessionId },
             async () => own === undefined ? handleBuiltin(text) : own.run(text.slice(name!.length + 1).trim(), commandView()));
@@ -713,12 +716,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         for (const block of unshown) for (const line of renderMarkdown(block, process.stdout.columns ?? null)) io.log(line);
       }
       previousSummary = summary;
-      const ending = freshEndings.at(-1);
+      const ending = freshEndings.at(-1), plan = planMode ? planReady(cwd, sessionId, ending) : null;
       // HP-04: an unchecked or failed-check turn's status sits right under the reply, in plain words.
       for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) io.log(chalk.yellow(describeTurnCheck(row)));
-      say(`${provider === "stub" ? "Made-up answers" : model} · ` + renderTurnFooter({ recorded: shownLive || fresh.length > 0, turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
+      say(`${provider === "stub" ? "Made-up answers" : model} · ` + renderTurnFooter({ recorded: plan !== null || shownLive || fresh.length > 0, turn: ending?.turn, ending: plan ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
-      if (!(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
+      if (!((plan !== null || (outcome.code === 0 && ending?.reason === "complete")) && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
       if (tools === "workspace") for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
       // Exit codes 3-6 (cancelled, bounded, blocked, side effects unsettled; src/cli/agentLoopOutputOptions.ts) are
       // recorded outcomes, not failed turns. 3-5 show in the recorded ending below; 6 is a `complete` ending whose
@@ -727,13 +730,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if ((outcome.code !== 0 && !(outcome.code !== null && outcome.code >= 3 && outcome.code <= 6)) || outcome.truncated || summary.driverStatus === "failed") {
         io.error("AMC could not finish. Type /inspect or /verify to check what AMC recorded.");
         io.fail();
-      } else if (outcome.cancelRequested || ending?.reason !== "complete" || sideEffectsUnsettled) {
+      } else if (outcome.cancelRequested || (plan === null && ending?.reason !== "complete") || sideEffectsUnsettled) {
         const why = sideEffectsUnsettled && ending?.reason === "complete" ? "the session's side effects did not all settle (a refused, unknown or still-open receipt; exit code 6)" : ending?.reason ?? "no recorded turn ending";
         io.log(`Task completion is not established: ${why}${outcome.cancelRequested ? "; cancellation was requested" : ""}. Driver idle only means it can accept another explicit task; no retry was sent.`);
       }
       // A request cancelled mid-flight leaves unknown token usage, which the signed default policy blocks (smoke H-2).
       const usageNotice = outcome.cancelRequested ? nativeUnknownUsageNotice(cwd, guide.agentId) : null;
       if (usageNotice !== null) io.error(`The next model request may be refused: ${usageNotice}`);
+      if (plan !== null) { const reply = await askAboutPlan(plan, ending?.reason === "blocked", { log: io.log, question, columns: process.stdout.columns ?? null }); planMode = reply.planMode; nextTyped = reply.next ?? null; }
     }
     if (forkFrom !== null) {
       if (unresolvedOutcome) io.error("The attempted fork has no admitted child result. Do not repeat it blindly; inspect the parent's recorded lineage before choosing a continuation.");
