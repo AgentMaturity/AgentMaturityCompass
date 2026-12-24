@@ -16,15 +16,18 @@ const canRepair = (repairs) => repairs?.length > 0 && html`<div class="s-problem
   <ul>${repairs.map(({ says }) => html`<li>${says}</li>`)}</ul><p class="tiny">Nothing is removed. AMC keeps a record of the repair.</p>
   <div class="actions">${btn("Repair this AMC", { act: "here-repair", go: true })}</div></div>`;
 
+const isOwner = (me) => me?.roles?.includes("OWNER") === true;
 const REPAIRS = "/api/v1/computer/repairs";
 /** Only the owner at this computer gets a list. For everybody else the commands are enough. */
 const readRepairs = () => apiNativeRequest(REPAIRS).then(({ repairs }) => repairs, () => []);
 
 async function check(api) {
-  const [answer, repairs] = await Promise.all([readApi("/api/v1/config/doctor").catch(() => null), api.me?.roles?.includes("OWNER") ? readRepairs() : []]);
+  const [answer, repairs] = await Promise.all([readApi("/api/v1/config/doctor").catch(() => null), isOwner(api.me) ? readRepairs() : []]);
   const rows = Array.isArray(answer?.checks) ? answer.checks : null;
   note(api, "here", { result: rows, needs: answer?.needs ?? [], repairs, checked: checks(rows) });
 }
+
+let report = "";
 
 export const here = {
   id: "here", group: "computer",
@@ -32,9 +35,10 @@ export const here = {
     const [version, config] = await Promise.all([apiGet("/api/v1/health").then((health) => health.version), readApi("/api/v1/config/status").catch(() => null)]);
     return { version, config };
   },
-  lines: (data) => [
+  lines: (data, { me }) => [
     { title: "Version", text: `${data?.version ? `AMC ${data.version}. ` : ""}AMC does not look for a newer one.`, control: btn("Where to get AMC", { to: "https://agentmaturity.co/" }), find: "update upgrade release number about" },
-    { title: "Check this AMC", text: "The check covers the set-up, the keys and the running parts.", result: data?.checked, control: btn("Check this AMC", { act: "here-check", go: true }), find: "doctor diagnose problem health broken repair" }
+    { title: "Check this AMC", text: "The check covers the set-up, the keys and the running parts.", result: data?.checked, control: btn("Check this AMC", { act: "here-check", go: true }), find: "doctor diagnose problem health broken repair" },
+    ...(isOwner(me) ? [{ title: "Get help", text: "A report says which AMC you have, what the check found and what the log holds. AMC sends it nowhere.", control: btn("Make a report", { act: "here-report" }), find: "bug feedback support log error crash" }] : [])
   ],
   more: (data, { origin }) => html`${canRepair(data?.repairs)}${data?.needs?.map(need(data.repairs))}${data?.needs?.some(({ id, run }) => run && !data.repairs?.some(({ check }) => check === id)) && html`<p class="tiny">Type a command in a terminal, in the folder ${data.config?.workspace ?? "of this workspace"}.</p>`}
     ${data?.result?.length > 0 && html`<div class="pro block"><h3>What AMC checked</h3>
@@ -52,6 +56,19 @@ export const here = {
       const { repairs } = await apiNativeRequest(REPAIRS, { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { ids } });
       await check(api);
       api.toast(repairs.every(({ done }) => done) ? "Repaired. The check ran again." : "AMC could not repair everything. The check ran again and shows what is left.");
+    },
+    async "here-report"(_, __, api) {
+      api.say("Making the report…");
+      const { text } = await apiNativeRequest("/api/v1/computer/report");
+      report = text;
+      api.show(html`<h2 tabindex="-1">Your report</h2><p>Read it before you give it to somebody. AMC takes out what looks like a key, a password or a sign-in link.</p>
+        <pre tabindex="0" aria-label="The report">${text}</pre>
+        <div class="actions">${btn("Save the report", { act: "here-save", go: true })}${btn("Copy the report", { act: "amc-copy", val: text })}${btn("Close", { act: "amc-shut", quiet: true })}</div>`,
+      { label: "Your report", look: "s-report" });
+    },
+    async "here-save"(_, __, api) {
+      const { saveText } = await import("../../chat/save.js");
+      api.toast(`Saved as ${saveText("AMC report", report, "txt")} with your downloads.`);
     },
     async "here-gateway"(_, __, api) {
       const studio = await apiGet("/status").then((status) => status?.studio, () => null);

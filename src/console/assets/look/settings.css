@@ -3,6 +3,12 @@
 .s-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .page > .s-tools { margin-top: 32px; }
 .s-find { display: flex; flex: 1 1 320px; align-items: center; gap: 12px; padding: 0 20px; border: 1px solid var(--edge); border-radius: var(--r-pill); background: var(--sunk); }
+.s-problem h3 { font-size: 18px; }
+.s-problem ul { margin: 8px 0; padding-left: 20px; list-style: disc; }
+.s-problem .actions { margin-top: 14px; }
+.s-report { width: min(860px, 100vw - 40px); margin: auto; }
+.s-report .pop-in { padding: 28px; }
+.s-report pre { margin: 16px 0; padding: 14px; max-height: 46vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.5 var(--mono); border-radius: var(--r-ctl); background: var(--sunk); }
 .s-find:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
 .s-find input { flex: 1; min-width: 0; min-height: 52px; padding: 0; border: 0; outline: 0; background: none; font-size: 18px; text-overflow: ellipsis; }
 .s-find input::-webkit-search-cancel-button { filter: grayscale(1); }

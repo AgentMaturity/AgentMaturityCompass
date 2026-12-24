@@ -11,6 +11,8 @@ amc doctor --strict
 amc doctor --strict --json
 # Explicitly allow notary signing and gateway model requests (charges may apply):
 amc doctor --live-probes
+# Print a text for somebody who helps:
+amc doctor --report
 ```
 
 ## Readiness modes
@@ -76,6 +78,10 @@ is not a governed-turn receipt, complete platform acceptance or release gate.
 Doctor prints what needs a look first: one plain sentence for each problem, and the command that helps. The PASS/FAIL/WARN rows with their direct fix hints follow.
 
 In the browser, open **Settings**, choose **This computer** and press **Check this AMC**. The same sentences stand under the result, each with its command to copy. Choose Pro to see every row.
+
+## A report for somebody who helps
+
+An owner presses **Make a report** on the same page, reads the text, and saves or copies it. In a terminal, `amc doctor --report` prints the same text. It holds the version of AMC and Node.js, the system, the rows that need a look and at most 200 lines from the end of the log. AMC takes out what looks like a key, a password, a sign-in link or a mail address, and writes `~` for your home folder. Read it before you pass it on. AMC sends it nowhere. `amc logs` still prints the log as it is.
 
 ## Repairs
 

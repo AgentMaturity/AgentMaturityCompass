@@ -10,6 +10,8 @@ export function computerOperations(): Paths {
     { method: "POST", path: "/computer/repairs", sessionOnly: true, nativeIntent: true, summary: "Do the repairs that the owner read",
       description: "A repair closes a file to other people or adds a missing file of AMC. None removes a file or signs a rule. AMC writes a signed record first.",
       body: only({ ids: { ...stringList, minItems: 1, maxItems: 20 } }), data: full({ repairs: list(full({ ...one, done: flag })) }),
-      responses: { ...refused, "409": { description: "Something changed meanwhile, or AMC is locked and cannot write the record." } } }
+      responses: { ...refused, "409": { description: "Something changed meanwhile, or AMC is locked and cannot write the record." } } },
+    { method: "GET", path: "/computer/report", sessionOnly: true, summary: "Make a text for somebody who helps. AMC sends it nowhere",
+      description: "Versions, what the check found and the end of the log. Keys, passwords, sign-in links, mail addresses and the name of the home folder are taken out.", data: full({ text }), responses: refused }
   ]);
 }
