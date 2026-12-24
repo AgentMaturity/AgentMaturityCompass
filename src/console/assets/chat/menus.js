@@ -12,6 +12,7 @@ import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
 import { helperGroup, scope } from "./programView.js";
+import { factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
 import { fitTo } from "./tune.js";
@@ -39,7 +40,7 @@ let offered = [], picked = take;
 const offer = (ai, now) => {
   offered.push(ai);
   return line(madeUp(ai) ? "eye" : onThisComputer(ai) ? "computer" : "cloud", modelOf(ai), {
-    act: "take", val: offered.length - 1, text: whereTo(ai), on: now ? same(ai, now) : undefined
+    act: "take", val: offered.length - 1, text: html`${whereTo(ai)}${factsLine(ai)}`, on: now ? same(ai, now) : undefined
   });
 };
 function whereTo(ai) {
@@ -94,8 +95,8 @@ async function models(provider, _, api) {
   }
   const { ai } = api.state, first = ({ id }) => id !== found.suggested;
   const all = [...found.models].sort((one, two) => first(one) - first(two));
-  api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, name, leaves = null, pictures = null }) =>
-    offer({ provider, model: id, name, leaves, pictures }, ai))}`, look);
+  api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, ...facts }) =>
+    offer({ leaves: null, pictures: null, ...facts, provider, model: id }, ai))}${pricesNote(all)}`, look);
 }
 
 /** Filters the lines below it (`seek` in chat.js). `skill`: the letters after a slash. */
