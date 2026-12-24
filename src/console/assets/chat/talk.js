@@ -10,6 +10,7 @@ import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
+import { tookOver } from "./takeOver.js";
 import { clock, costOf, over } from "./turns.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
@@ -154,8 +155,9 @@ function change(turns, index) {
 
 function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
+  const by = tookOver(now.task, turn, index);
   const said = turn.say || turn.steps.length > 0 || (last && now.task && cut(now.task, turn.say));
-  return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn)}${
+  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${
     waits ? writingNow(turn, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${

@@ -188,10 +188,12 @@ export async function halt(api) {
 
 /* ---- the same question once more ---- */
 
+/** Whether this window asked the last question of the chat. */
+export const askedHere = (task) => Boolean(last && last.taskId === task?.taskId && last.id === task.lastClientRequestId);
+
 /** The files of a question that is asked again. After a reload AMC knows only their names. Then the person adds them again. */
 function filesOf(turn, task) {
-  const own = last && last.taskId === task?.taskId && last.id === task.lastClientRequestId;
-  const files = own && last.text === turn.you ? last.files : [];
+  const files = askedHere(task) && last.text === turn.you ? last.files : [];
   return files.length === turn.files.length + turn.pictures.length ? files : null;
 }
 

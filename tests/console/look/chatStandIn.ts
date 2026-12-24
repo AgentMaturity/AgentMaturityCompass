@@ -66,7 +66,7 @@ const FIELDS: Record<string, readonly string[]> = {
   start: ["validation", "clientRequestId", "agentId", "provider", "model", "tools", "toolsDigest", "prompt", "input", "maxSteps", "maxTokens", "settings"],
   turn: ["clientRequestId", "expectedRevision", "prompt", "input"], cancel: ["expectedRevision"], release: ["expectedRevision"],
   resume: ["expectedRevision"], verify: ["expectedRevision"], archive: ["expectedRevision"], title: ["title"], forget: ["expectedRevision", "confirmed"],
-  fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces", "settings", "tools"]
+  fork: ["clientRequestId", "expectedRevision", "words", "upTo", "provider", "model", "maxTokens", "replaces", "settings", "tools", "takeOver"]
 };
 const id = () => randomBytes(32).toString("hex");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -99,6 +99,8 @@ export class ChatStandIn {
   /** The AIs that the person put in order, or null: nobody with an account. */
   order: { provider: string; model: string }[] | null = null;
   skills: Json[] | null = null;
+  /** The AI that AMC suggests after an answer that failed. */
+  next: Json | null = null;
   /** Answers one request in place of the stand-in. "gone": the line is cut before AMC took it. "lost": after it took it. */
   instead: (action: string, body: Body, chat?: Chat) => { status: number; body: unknown } | "gone" | "lost" | undefined = () => undefined;
 
@@ -367,6 +369,7 @@ export class ChatStandIn {
       const events = chat.ends.flatMap(({ turn, at }) => [{ index: turn * 6, type: "turn/end", ts: at, eventHash: id() }, { index: turn * 6 + 1, type: "turn/seal", ts: at, eventHash: id() }]);
       return done(200, { taskId: chat.view.taskId, eventCount: events.length, headEventHash: id(), events, truncated: false, review: "not-needed" });
     }
+    if (action === "next") return done(200, this.next);
     const cursor = Number(url.searchParams.get("cursor") ?? 0);
     return done(200, { task: this.#shown(chat), events: chat.events.slice(cursor), truncated: false });
   }
@@ -427,7 +430,8 @@ export class ChatStandIn {
     if (body.tools && chat.view.tools === "workspace") return refuse(409, "NATIVE_FORK_FOLDER", "This chat works in a folder. Start a new chat for the web, or for a chat without a folder.");
     const ai = { provider, model, tools: body.tools as ChatView["tools"] ?? chat.view.tools }, chosen = this.#chosen(ai, body, refuse, chat.view.settings ?? {});
     if (!chosen) return;
-    const view = this.#view({ ...ai, ...chosen, state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
+    const tookOver = body.takeOver ? { provider: chat.view.provider, message: Number(body.upTo) + 1 } : chat.view.tookOver;
+    const view = this.#view({ ...ai, ...chosen, ...(tookOver && { tookOver }), state: "idle", clientRequestId: body.clientRequestId!, lastClientRequestId: body.clientRequestId!, title: replaces ? chat.view.title : firstWords(events[0]?.text ?? "New chat") });
     const next: Chat = { view, events: events.map((event) => ({ ...event })), ends: [], words: "", held: false, readers: new Set() };
     this.#set(next, {});
     this.chats.set(view.taskId, next);

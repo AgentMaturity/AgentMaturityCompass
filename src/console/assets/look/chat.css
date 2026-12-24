@@ -323,6 +323,11 @@
   margin-top: 14px;
 }
 
+.c-note > .ico + span {
+  flex: 1;
+  min-width: 0;
+}
+
 .c-cut {
   font-weight: 600;
 }

@@ -263,6 +263,6 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   leave();
   const wish = api.state.wishId && api.state.wishId === task.lastClientRequestId && !fail && task.turnEndReason === "complete";
   const offered = api.state.offered ?? (wish ? turnsOf(chat.events, task).at(-1)?.n : null);
-  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail, stopping: false });
+  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail: fail && { ...fail, live: true }, stopping: false });
   await learnMore(api);
 }

@@ -92,6 +92,10 @@ export const acts = {
   ...Object.assign({}, ...PARTS.map((part) => part.acts)),
   "set-switch": (id, _, api) => change(api, id, !settingAt(api, id).value),
   "set-choice": (named, _, api) => change(api, named.split("=", 1)[0], named.slice(named.indexOf("=") + 1)),
+  "set-tick"(named, _, api) {
+    const [id, key] = named.split("="), { value } = settingAt(api, id);
+    return change(api, id, value.includes(key) ? value.filter((one) => one !== key) : [...value, key]);
+  },
   "set-words": (id, form, api) => change(api, id, typedValue(settingAt(api, id), form.elements.words.value)),
   async "set-back"(id, _, api) {
     await change(api, id, null);
