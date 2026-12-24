@@ -65,7 +65,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("tidying many chats", 
       expect(asked).toBe(0);
       await box(page).getByRole("button", { name: "Delete 3 chats" }).click();
       await box(page).getByRole("heading", { name: "The words of 2 chats are deleted." }).waitFor();
-      expect(await box(page).innerText()).toMatch(/ten lines: A legal hold keeps this chat\./);
+      expect(await box(page).innerText()).toMatch(/ten lines\s+A legal hold keeps this chat\./);
       await picture(page, "tidy-done-1440-dark");
       await page.keyboard.press("Escape");
       expect(await names(page)).toEqual(["Holiday opening hours", "Explain the new vaccine rules", "The supplier contract in ten lines", "The price list"]);

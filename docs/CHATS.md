@@ -49,7 +49,7 @@ Press **Tidy** above the list. Every chat gets a box to tick. **Tick what is old
 - **Close for good** ends them, after a question. This makes room when you have 256 chats. The message that says so has the button **Choose chats to close**: it ticks the oldest chats that you put away.
 - **Delete the words** deletes them as [below](#delete-a-chat), after a question with the number.
 
-AMC takes one chat after the other and says how far it is. You can stop in between, also by closing the box: what is done stays done, the rest stays as it was. A chat that AMC has to keep does not stop the others. At the end AMC names it, with the reason. After deleting it also names each chat that still holds the same words, because one was copied from the other.
+AMC takes one chat after the other and says how far it is. You can stop in between, also by closing the box: what is done stays done, the rest stays as it was. A chat that AMC has to keep does not stop the others. At the end AMC names it, with the reason. After deleting it also names the chats of your list that can still hold the same words, because one was copied from the other, or says that there is one that you cannot tick.
 
 Left out, and said in the question: chats that are writing or wait for a yes, and when you delete or close, the chats of the terminal and of a helper. The words of a chat that worked in a folder or on the web stay in the record.
 
@@ -108,7 +108,7 @@ To delete the words of one chat, AMC moves the records up to its last one into t
 
 Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.
 
-Closing the window ends nothing, because AMC deletes only after your press. The list says **Private** below its name. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
+Closing the window ends nothing, because AMC deletes only after your press. In the list, **Private** stands below the name of such a chat. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
 
 The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. A private chat that you go on with in the terminal gets an ordinary copy there.
 
