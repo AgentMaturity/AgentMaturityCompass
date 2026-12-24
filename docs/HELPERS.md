@@ -109,7 +109,7 @@ Press **Look at it** to see one helper as AMC would save it. Above its words sta
 | `disallowedTools` | These tools are taken off the list. |
 | `maxTurns` | The most steps, 256 at most. |
 | `skills` | The same names. AMC needs a skill of that name. |
-| A mode that never asks | Left out. The helper asks as the chat does. |
+| A mode that never asks, or changes files without asking | Left out. The helper asks as the chat does. |
 | `model`, `hooks`, `mcpServers`, `memory` | Left out. |
 
 AMC does not copy a file that holds what looks like a key, and it follows no links. The audit log keeps the fingerprint of the old file and of the new one.

@@ -19,7 +19,7 @@ import { MAX_AGENT_DEFINITION_STEPS, MAX_DESCRIPTION_CHARS } from "./agentDefini
 const MOST = 100, FILE_BYTES = 64 * 1024;
 /** The names of Claude Code's tools, and the tool of AMC that does the same. */
 const TOOLS: Readonly<Record<string, string>> = { Read: "fs.read", LS: "ls", Glob: "glob", Grep: "grep", Edit: "fs.edit", MultiEdit: "fs.edit", Write: "fs.write", Bash: "bash", WebFetch: "web_fetch", WebSearch: "web_search", TodoWrite: "todo", Skill: "skill.load" };
-const MODES: Readonly<Record<string, string>> = { plan: "plan", default: "default", acceptEdits: "accept-edits" };
+const MODES: Readonly<Record<string, string>> = { plan: "plan", default: "default" };
 const WITHOUT_ASKING = new Set(["bypassPermissions", "dontAsk", "auto"]);
 /** Lines of a file that AMC does not follow. */
 const STAYS: Readonly<Record<string, string>> = {
@@ -40,21 +40,32 @@ export interface ClaudeHelper {
   readonly leftOut: readonly Stays[];
 }
 
-/** What stands between the two lines of dashes. Claude Code also takes a sentence with a colon in it, which is no YAML. */
+/**
+ * What stands between the two lines of dashes. Claude Code also takes a sentence with a colon in it, which is no YAML.
+ * AMC then reads line by line, and only where each line is one key with its value: a line that it does not understand may
+ * be the one that takes a tool away.
+ */
 function topOf(text: string): { readonly top: Record<string, unknown>; readonly body: string } | null {
   const [, head, body] = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*))?$/.exec(text) ?? [];
   if (head === undefined) return null;
   let top: unknown;
   try { top = YAML.parse(head, { maxAliasCount: 0 }); }
   catch {
-    if (/^\s*-\s/m.test(head)) return null; // a list that AMC cannot read may be the one that takes tools away
-    top = Object.fromEntries(head.split(/\r?\n/).flatMap(line => { const [, key, value] = /^([A-Za-z]+):[ \t]*(.*)$/.exec(line) ?? []; return key === undefined ? [] : [[key, value]]; }));
+    const lines = head.split(/\r?\n/).filter(line => !/^\s*(?:#|$)/.test(line)).map(line => /^([\w-]+):[ \t]*(.*)$/.exec(line));
+    if (lines.includes(null)) return null;
+    const pairs = lines.map(line => [line![1]!, line![2]!] as const);
+    if (new Set(pairs.map(([key]) => key)).size < pairs.length) return null; // of two equal keys one would be lost
+    top = Object.fromEntries(pairs);
   }
   return top !== null && typeof top === "object" && !Array.isArray(top) ? { top: top as Record<string, unknown>, body: body ?? "" } : null;
 }
 
 /** A list, or names with commas between them. A comma inside brackets belongs to its name: `Bash(git log, git diff)`. */
 const namesIn = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : typeof value === "string" ? value.split(/,(?![^(]*\))/) : []).map(one => one.trim()).filter(Boolean);
+
+/** Whether AMC understands each name in such a list: a tool, perhaps with its limit in brackets. */
+const readable = (value: unknown): boolean => value === undefined || value === null
+  || (typeof value === "string" || Array.isArray(value)) && namesIn(value).every(one => /^[\w.:*-]+(?:\(.*\))?$/.test(one));
 
 function whyNoTool(name: string): string {
   if (/^(?:Task|Agent)\b/.test(name)) return "A helper in AMC sends out no helpers.";
@@ -65,6 +76,7 @@ function whyNoTool(name: string): string {
 function kindFrom(text: string, fileName: string, taken: ReadonlySet<string>): Pick<ClaudeHelper, "kind" | "leftOut"> | string {
   const read = topOf(text);
   if (read === null) return "AMC could not read the lines at its top.";
+  if (!readable(read.top.tools) || !readable(read.top.disallowedTools)) return "AMC could not read which tools it may use.";
   const { top, body } = read, leftOut: Stays[] = [], leave = (what: string, why: string): void => { leftOut.push({ what: cleanLabel(what), why }); };
 
   const own = (typeof top.name === "string" ? top.name : fileName).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "helper";
@@ -86,7 +98,8 @@ function kindFrom(text: string, fileName: string, taken: ReadonlySet<string>): P
   if (tools?.length === 0) return "It works only with tools that AMC does not give to a helper.";
 
   const mode = typeof top.permissionMode === "string" ? top.permissionMode : undefined, permissionMode = mode !== undefined && Object.hasOwn(MODES, mode) ? MODES[mode]! : null;
-  if (mode !== undefined && permissionMode === null) leave("When it asks you", WITHOUT_ASKING.has(mode) ? "This helper wanted to work without asking. AMC leaves that out." : "AMC does not know this way of asking.");
+  if (mode !== undefined && permissionMode === null) leave("When it asks you", WITHOUT_ASKING.has(mode) ? "This helper wanted to work without asking. AMC leaves that out."
+    : mode === "acceptEdits" ? "This helper wanted to change files without asking. AMC leaves that out, and the helper asks as the chat does." : "AMC does not know this way of asking.");
   if (top.model !== undefined && top.model !== "inherit") leave("Its own AI", "A helper works with the AI of the chat.");
 
   const turns = Number(top.maxTurns), maxSteps = top.maxTurns !== undefined && Number.isSafeInteger(turns) && turns >= 1 ? Math.min(turns, MAX_AGENT_DEFINITION_STEPS) : null;
