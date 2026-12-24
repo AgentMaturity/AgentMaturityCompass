@@ -104,12 +104,11 @@ export async function start({ page, title, place = page, load = async () => ({})
         startNotices(me);
         telling = true;
       }
-      const byItself = openedByItself(), demo = me?.userId === "local-demo";
-      if (me?.thisComputer ? !WITHOUT_ACCOUNT.includes(page) : demo && NOT_IN_PRACTICE.includes(page)) {
-        return byItself ? location.replace("./home") : accountPage(demo ? practiceView : undefined);
-      }
+      const byItself = openedByItself(), notHere = (view) => byItself ? location.replace("./home") : accountPage(view);
+      if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page)) return notHere();
+      if (me?.userId === "local-demo" && NOT_IN_PRACTICE.includes(page)) return notHere(practiceView);
       // A link of the terminal or the Mac app opens a chat. It goes on to the page that the person chose, if they chose one.
-      if (me && startReady && chosen("start.page") && page === "chat" && globalThis.amcGoToStart("chat")) return;
+      if (me && startReady && chosen("start.page") && page === "chat" && globalThis.amcGoToStart?.("chat")) return;
       if (me) rememberPage();
       if (me && keep) {
         await load(api);
