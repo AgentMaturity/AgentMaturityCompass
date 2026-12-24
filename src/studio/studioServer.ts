@@ -198,14 +198,14 @@ import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import YAML from "yaml";
 import {
   activeUserRecord, setOwnFullName, addUserAsync, revokeUserAsync, setUserRolesAsync, createUsersMutationGuard, ownerNoticesFor, publicUsersMutationRecord, readOwnerNoticesAsync, respondUsersMutationError, sessionActor,
-  clearSessionCookie,
   listUsers as listHumanUsers,
   revokeSessionByToken,
   sessionFromRequest,
+  signInFrom,
   verifyUsersConfigSignature, verifyTrackedSessionToken
 } from "../auth/authApi.js";
 import { manageSignIns } from "../auth/sessionRecords.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { clearSignIn } from "../auth/browserSignIn.js";
 import { accountRequest, InvalidName, nameRequest } from "../auth/printedName.js";
 import { noticesReadSchema } from "../auth/ownerNotices.js";
 import { passwordFromOwnerSchema, PasswordRefusedError, setPasswordAsOwner } from "../auth/passwordFromOwner.js";
@@ -1348,7 +1348,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       const accountOnly = pathname.startsWith("/api/v1/a4/");
       const outside = !isThisComputerRoute(pathname, method, req.url);
       if (outside || !pathname.startsWith("/auth/")) {
-        const cookie = parseCookieHeader(req.headers.cookie, "amc_session");
+        const cookie = signInFrom(options.workspace, req.headers.cookie);
         if (cookie && !secretEquals(req.headers["x-amc-admin-token"], options.token) &&
             verifyTrackedSessionToken({ workspace: options.workspace, token: cookie, acceptScope: "this_computer" }).payload?.scope === "this_computer" &&
             (outside || regulatedWorkspace(options.workspace) || (accountOnly && peopleState(options.workspace) !== "first"))) {
@@ -1734,7 +1734,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       if ((pathname === "/auth/sessions" && req.method === "GET") || (pathname === "/auth/logout" && req.method === "POST")) {
         const raw = req.method === "POST" ? await readBody(req, options.maxRequestBytes ?? 1_048_576) : undefined;
         const { ok, payload } = sessionFromRequest({ workspace: options.workspace, req });
-        const token = parseCookieHeader(req.headers.cookie, "amc_session");
+        const token = signInFrom(options.workspace, req.headers.cookie);
         const result = manageSignIns(options.workspace, token, ok && !!payload && !payload.scope && payload.userId !== "local-demo", raw);
         if (result) {
           if (req.method === "POST" && result.status === 200) orgSse.checkClients();
@@ -1749,7 +1749,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           });
         }
         orgSse.checkClients();
-        clearSessionCookie(res, "/", requestUsesHttps(req, trustForwarded));
+        clearSignIn(options.workspace, req, res, requestUsesHttps(req, trustForwarded));
         clearPairingCookie(res);
         if (payload) await nativeTaskService?.endPlanChats?.("session:LOCAL_USER:" + payload.userId);
         const outcome = payload ? await endSignIns(options.workspace, {

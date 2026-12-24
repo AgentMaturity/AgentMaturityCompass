@@ -1,7 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import type { StudioApiAuthContext } from "./apiDelegation.js";
-import { authenticateUser, sessionFromRequest } from "../auth/authApi.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { authenticateUser, sessionFromRequest, signInFrom } from "../auth/authApi.js";
 import type { UserRole } from "../auth/roles.js";
 import { sha256Hex } from "../utils/hash.js";
 import { ipAllowedByCidrs, LOOPBACK_CIDRS, requestUsesHttps } from "./clientAddress.js";
@@ -23,7 +22,7 @@ export function sessionSigner(ctx: SigningRequest): Signer | null {
   const { auth } = ctx;
   if (auth.isAdmin || auth.agentId !== null || auth.sessionAuthSource !== "LOCAL_USER" || !auth.userId) return null;
   const session = sessionFromRequest({ workspace: ctx.workspace, req: ctx.req });
-  const token = parseCookieHeader(ctx.req.headers.cookie, "amc_session");
+  const token = signInFrom(ctx.workspace, ctx.req.headers.cookie);
   if (!session.ok || session.payload === null || session.authSource !== "LOCAL_USER" || !token || session.payload.userId !== auth.userId) return null;
   return { userId: session.payload.userId, username: session.payload.username, roles: [...session.payload.roles] as UserRole[], sessionToken: token,
     sessionIssuedTs: session.payload.issuedTs };

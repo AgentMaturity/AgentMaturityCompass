@@ -6,7 +6,8 @@ function setPairingCookie(res: ServerResponse, token: string, maxAgeSeconds: num
 }
 
 export function clearPairingCookie(res: ServerResponse): void {
-  res.setHeader("set-cookie", "amc_pairing=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
+  // Signing out clears the sign-in in the same answer, so this line stands beside that one.
+  res.appendHeader("set-cookie", "amc_pairing=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
 }
 
 export function claimPairingForResponse(params: {

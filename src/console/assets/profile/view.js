@@ -51,8 +51,8 @@ function signIns({ sessions }, person) {
   return html`<section class="y-in block"><div class="head"><h2>Where you are signed in</h2>
     ${rows.some(row => !row.here) && btn("End all the others", { act: "endOthers" })}</div>
     ${rows.length ? html`<ul class="card">${rows.map(row => html`<li class="y-session">
-      <div><strong>${row.here ? "This window" : "Another sign-in"}</strong>
-      <p>Since ${time(row.since)}. Ends by itself on ${time(row.until)}.</p></div>
+      <div><strong>${row.here ? "This window" : row.browser ? `${row.browser} ${row.place}` : "Another sign-in"}</strong>
+      <p>${row.browser && row.system !== "a computer" && `${row.here ? `${row.browser} on` : "On"} ${row.system}. `}Since ${time(row.since)}. Ends by itself on ${time(row.until)}.</p></div>
       ${btn("End it", { act: "endSession", val: row.id })}</li>`)}</ul>` :
       html`<div class="card y-session"><div><strong>This window</strong><p>${person.window}</p>
       <p>AMC cannot read your sign-ins now.</p></div>${btn("End it", { act: "amc-out" })}</div>`}

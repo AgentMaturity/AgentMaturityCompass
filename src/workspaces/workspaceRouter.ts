@@ -44,7 +44,8 @@ import {
 } from "./hostDb.js";
 import { issueTrackedHostSession, legacyHostSessionLink, parentSessionCurrent } from "./hostSessionLink.js";
 import { verifyHostSessionToken } from "./hostAuth.js";
-import { parseCookieHeader, type SessionPayload } from "../auth/sessionTokens.js";
+import { seenFrom } from "../auth/browserSignIn.js";
+import { OLD_SESSION_COOKIE, parseCookieHeader, SESSION_COOKIE_OF_A_FOLDER, type SessionPayload } from "../auth/sessionTokens.js";
 import { createTrackedSessionAsync, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 import { createWorkspaceLeaseAdmission } from "./workspaceLeaseAdmission.js";
@@ -416,11 +417,16 @@ function parseUrlEncodedForm(raw: string): Record<string, string> {
   return out;
 }
 
+/** This server signs people in under its own cookies and checks those. The AMC behind it would read the cookie of a folder first, which could name another person. */
+function withoutFolderSignIns(cookies: string): string {
+  return cookies.split(";").filter(part => !SESSION_COOKIE_OF_A_FOLDER.test(part.split("=", 1)[0]!.trim())).join(";");
+}
+
 function replaceSessionCookie(cookieHeader: string | undefined, token: string): string {
   const retained = (cookieHeader ?? "")
     .split(";")
     .map((part) => part.trim())
-    .filter((part) => part.length > 0 && !part.startsWith("amc_session="));
+    .filter((part) => part.length > 0 && !part.startsWith(`${OLD_SESSION_COOKIE}=`));
   retained.push(`amc_session=${encodeURIComponent(token)}`);
   return retained.join("; ");
 }
@@ -538,7 +544,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
     return workspaceApis.withSessionWrite(workspaceId, async () => {
       if (!proof) { writeControlError(res, 401, "sign in again"); return false; }
       const workspaceDir = manager.withWorkspace(workspaceId, (context) => context.workspaceDir);
-      const issued = await createTrackedSessionAsync({ workspace: workspaceDir, ...user, ...proof, roles, ttlMs: 8 * 60 * 60_000, authSource: "WORKSPACE_ROUTER" });
+      const issued = await createTrackedSessionAsync({ workspace: workspaceDir, ...user, ...proof, roles, ttlMs: 8 * 60 * 60_000, authSource: "WORKSPACE_ROUTER", seen: seenFrom(res.req) });
       if (workspaceApis.blocked(workspaceId) || !workspaceSessionAuthorityCurrent(options.hostDir, workspaceId, issued.payload)) {
         revokeSessionByToken({ workspace: workspaceDir, token: issued.token });
         writeControlError(res, 401, "workspace session authority changed");
@@ -552,6 +558,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
   const server = createServer(async (req, res) => {
     if (workspaceApis.closing) { writeControlError(res, 503, "workspace router is stopping"); return; }
     bindAnswerWorkspace(res, options.hostDir);
+    if (req.headers.cookie) req.headers.cookie = withoutFolderSignIns(req.headers.cookie);
     try {
       const url = requestUrl(req, res);
       if (!url) return;

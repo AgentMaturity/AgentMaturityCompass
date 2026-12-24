@@ -618,7 +618,7 @@ process.stdin.on("data", (chunk) => { password += chunk; }).on("end", async () =
     } catch { /* The owner may still use a separate setup code. */ }
     const response = await fetch(process.argv[1] + "/auth/login", { method: "POST", redirect: "error", headers: { "content-type": "application/json" },
       body: JSON.stringify({ username, password, deviceProof }), signal: AbortSignal.timeout(15000) });
-    const pattern = response.status === 202 ? /^amc_owner_check=(mfa1_[A-Za-z0-9_-]{43});/ : /^amc_session=([A-Za-z0-9%._~-]+);/;
+    const pattern = response.status === 202 ? /^amc_owner_check=(mfa1_[A-Za-z0-9_-]{43});/ : /^amc_session(?:_[0-9a-f]{10})?=([A-Za-z0-9%._~-]+);/;
     const cookie = response.ok && response.headers.getSetCookie().map((line) => pattern.exec(line)?.[1]).find(Boolean);
     if (!cookie) { console.error("Console sign-in refused: HTTP " + response.status); process.exit(response.status === 401 || response.status === 403 ? 3 : 1); }
     console.log(cookie);

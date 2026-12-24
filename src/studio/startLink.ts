@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { recordChatLink, createTrackedSessionAsync, setSessionCookie, verifyTrackedSessionToken, revokeSessionByToken } from "../auth/authApi.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { recordChatLink, createTrackedSessionAsync, signInFrom, verifyTrackedSessionToken, revokeSessionByToken } from "../auth/authApi.js";
+import { giveSignIn, seenFrom } from "../auth/browserSignIn.js";
 import { takeStartCode } from "../auth/startCodes.js";
 import { loadLanMode, verifyLanModeSignature } from "../pairing/lanMode.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -63,17 +63,17 @@ export async function startLink(workspace: string, req: IncomingMessage, res: Se
     const { code } = input.parse(JSON.parse(await read()));
     const person = allowed() && takeStartCode(workspace, "chat", code, false);
     if (!person) return null;
-    const previous = parseCookieHeader(req.headers.cookie, "amc_session");
+    const previous = signInFrom(workspace, req.headers.cookie);
     if (previous && verifyTrackedSessionToken({ workspace, token: previous }).ok) return takeStartCode(workspace, "chat", code) ? { ok: true, kept: true } : null;
     const session = await createTrackedSessionAsync({ workspace, userId: person.userId, username: person.username, roles: ["OPERATOR"],
-      scope: "this_computer", authSource: "LOCAL_USER", passwordChangedTs: person.passwordChangedTs });
+      scope: "this_computer", authSource: "LOCAL_USER", passwordChangedTs: person.passwordChangedTs, seen: seenFrom(req) });
     token = session.token;
     if (!takeStartCode(workspace, "chat", code)) return null;
     if (person.namedTs !== undefined) await recordChatLink(workspace, person.userId);
     await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW",
       payload: { username: person.username, userId: person.userId, scope: "this_computer" } });
     if (!allowed() || !verifyTrackedSessionToken({ workspace, token, acceptScope: "this_computer" }).ok) return null;
-    setSessionCookie(res, token, 28800);
+    giveSignIn(workspace, req, res, token, 28800);
     token = undefined;
     return { ok: true };
   } catch { return null; }

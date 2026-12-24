@@ -21,6 +21,10 @@ export interface SessionStoreRecord {
   revokedTs?: number;
   tokenSha256?: string;
   authSource?: "LOCAL_USER" | "WORKSPACE_ROUTER";
+  /** Two words from the head of the sign-in, for the list on the profile page. They never reach a signed record. */
+  seenAs?: { browser: string; system: string };
+  /** The browser ran on the computer of AMC. */
+  here?: boolean;
 }
 
 export function sessionsDir(workspace: string): string {
@@ -94,15 +98,34 @@ export function manageSignIns(workspace: string, token: string | null | undefine
   }
 }
 
+type SignIn = { id: string; since: number; until: number; here: boolean; browser?: string; system?: string; place?: string };
+
+/** `beside`: the reader sits at the computer of AMC. From elsewhere AMC cannot say whether two browsers share a computer. */
+function whereSeen({ seenAs, here }: SessionStoreRecord, beside: boolean): Pick<SignIn, "browser" | "system" | "place"> {
+  if (!seenAs) return {};
+  const place = seenAs.system === "a phone" ? "on a phone" : here ? (beside ? "on this computer" : "on the computer that runs AMC") :
+    beside ? "on another computer" : "on a computer";
+  return { browser: seenAs.browser, system: seenAs.system, place };
+}
+
+/** The sign-ins a person can still use, for `amc account`. */
+export function countSignIns(workspace: string, userId: string): number {
+  let count = 0;
+  forEachSessionRecord(workspace, (_, record) => {
+    if (record.userId === userId && record.revoked === false && !record.pendingLogin && !record.terminalProof && record.expiresTs > Date.now()) count++;
+  });
+  return count;
+}
+
 /** A public selector never doubles as the bearer credential or as a filesystem path. */
 function ownSessions(params: Credential, end?: { everywhere: true } | { id: string }): {
-  sessions: { id: string; since: number; until: number; here: boolean }[]; ended: number; logoutHere: boolean;
+  sessions: SignIn[]; ended: number; logoutHere: boolean;
 } {
   return retiring(params.workspace, () => {
     const current = uniqueRecord(params);
     const now = Date.now(), me = current.record;
     if (me.revoked || me.pendingLogin || me.expiresTs <= now) throw new SignInChanged();
-    const sessions: { id: string; since: number; until: number; here: boolean }[] = [];
+    const sessions: SignIn[] = [];
     let ended = 0, logoutHere = false;
     forEachSessionRecord(params.workspace, (path, record) => {
       if (record.userId !== me.userId || record.authSource !== me.authSource || record.username !== me.username ||
@@ -110,7 +133,7 @@ function ownSessions(params: Credential, end?: { everywhere: true } | { id: stri
           typeof record.sessionId !== "string" || (record.revoked && !pendingLogin(record))) return;
       const id = sha256Hex("amc/window/v1:" + record.sessionId), here = path === current.path;
       const visible = !record.terminalProof && !record.pendingLogin && !record.revoked;
-      if (visible) sessions.push({ id, since: record.issuedTs, until: record.expiresTs, here });
+      if (visible) sessions.push({ id, since: record.issuedTs, until: record.expiresTs, here, ...whereSeen(record, me.here === true) });
       if (!end || ("id" in end && (!visible || end.id !== id))) return;
       if (here) { logoutHere = "id" in end; return; }
       markRevoked(path, record);

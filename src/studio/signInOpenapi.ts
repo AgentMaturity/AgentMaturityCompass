@@ -40,7 +40,8 @@ function passwordFlow(host: boolean): Control[] {
       responses: { "404": { description: "No such sign-in." } } }) });
   return [
     ...(!host ? [{ method: "GET", path: "/auth/sessions", access: "session", summary: "List your live sign-ins",
-      data: { type: "array", items: object({ id: text, since: integer, until: integer, here: flag }) } } satisfies Control] : []),
+      description: "here: true marks the one of this request. browser, system and place are words for reading. A sign-in without a known browser has none of them.",
+      data: { type: "array", items: object({ id: text, since: integer, until: integer, here: flag, browser: text, system: text, place: text }, ["id", "since", "until", "here"]) } } satisfies Control] : []),
     login(prefix + "/auth/login"), logout(prefix + "/auth/logout"),
     ...(host ? [login(prefix + "/login"), logout(prefix + "/logout")] : []),
     { method: "GET", path: challenge, access: "public", summary: "Read the pending sign-in step for " + where,

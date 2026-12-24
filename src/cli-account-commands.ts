@@ -3,10 +3,13 @@ import { canConfirmLocalPin, monitorPinStatus, pinMonitorKey, PinDeclined } from
 import type { Command } from "commander";
 import { homedir } from "node:os";
 import { relative } from "node:path";
-import { listUsers } from "./auth/authApi.js";
+import { listUsers, listVerifiedUsers } from "./auth/authApi.js";
 import { ensureFirstPerson, peopleState } from "./auth/firstPerson.js";
 import { factorConfigured } from "./auth/ownerFactor.js";
 import { protectCommand } from "./auth/ownerProofCli.js";
+import { countSignIns, revokeUserSessions } from "./auth/sessionRecords.js";
+import { cliActor, recordUserChange } from "./auth/userAudit.js";
+import { terminalPerson } from "./you/aboutYouPerson.js";
 import { issueStartCode, startPerson } from "./auth/startCodes.js";
 import { offerMonitorPin } from "./cli-trust-pin-command.js";
 import { openPrivately, verifiedStudio } from "./setup/openPrivately.js";
@@ -85,10 +88,37 @@ export async function chatAtTerminal(workspace: string): Promise<boolean> {
   return true;
 }
 
+/** Who sits at this terminal: the account named as the computer account, or the only one there is. */
+function accountHere(workspace: string): UserRecord | undefined {
+  const active = listVerifiedUsers(workspace).users.filter(user => user.status === "ACTIVE"), here = terminalPerson(workspace);
+  return active.find(user => user.userId === here) ?? (active.length === 1 ? active[0] : undefined);
+}
+
+function openVault(workspace: string, locked: string): void {
+  if (vaultStatus(workspace).unlocked) return;
+  if (!process.env.AMC_VAULT_PASSPHRASE) throw new Error(locked);
+  unlockVault(workspace);
+}
+
+const signIns = (count: number) => count === 1 ? "1 sign-in" : `${count} sign-ins`;
+
+async function signOutEverywhere(workspace: string): Promise<void> {
+  if (peopleState(workspace) === "nobody") throw new Error("This folder has no account, so nobody is signed in.");
+  const person = accountHere(workspace);
+  if (!person) throw new Error("AMC cannot tell which account is yours here. Sign in and end your sign-ins under Your profile.");
+  openVault(workspace, "AMC signs this change with the keys of this folder. Type amc account --sign-out again. Then answer y, or type your vault passphrase.");
+  const count = countSignIns(workspace, person.userId);
+  revokeUserSessions(workspace, person.userId);
+  await recordUserChange(workspace, { action: "signed-out", username: person.username, userId: person.userId, actor: cliActor() });
+  say(count ? `AMC ended ${signIns(count)} of ${person.username}, in all browsers.` : `${person.username} was not signed in anywhere.`);
+}
+
 export function registerAccountCommand(program: Command): void {
-  program.command("account").description("Make your account and keep your chats on this computer").action(async () => {
+  program.command("account").description("Make your account and keep your chats on this computer")
+    .option("--sign-out", "end your sign-ins to this folder in all browsers").action(async (options: { signOut?: boolean }) => {
     const workspace = process.cwd();
     if (!linkTerminal(workspace)) throw new Error("Type amc account in your own terminal on this computer.");
+    if (options.signOut) return signOutEverywhere(workspace);
     const studio = await verifiedStudio(workspace);
     if (!studio) throw new Error("Start AMC in this folder with amc. Then type amc account.");
     const { base } = studio;
@@ -98,14 +128,14 @@ export function registerAccountCommand(program: Command): void {
         say("Your account exists. Link your phone now:");
         await protectCommand().parseAsync(["--", owner.username], {from:"user"});
       }
-      say("This folder has an account. Sign in at " + base + "/console/login");
+      const person = accountHere(workspace);
+      say(person ? `You are ${person.username}, ${person.roles.includes("OWNER") ? "an owner of" : "a person in"} this folder. You have ${signIns(countSignIns(workspace, person.userId))} open.`
+        : "This folder has an account.");
+      say("Sign in at " + base + "/console/login");
     } else {
       if (!eligible(workspace)) throw new Error("This workspace needs a named owner. Run amc user init --username <you> in the workspace folder.");
       if (!studio.links) throw new Error(noLinks);
-      if (!vaultStatus(workspace).unlocked) {
-        if (!process.env.AMC_VAULT_PASSPHRASE) throw new Error("AMC signs your account with the keys of this folder. Type amc account again. Then answer y, or type your vault passphrase.");
-        unlockVault(workspace);
-      }
+      openVault(workspace, "AMC signs your account with the keys of this folder. Type amc account again. Then answer y, or type your vault passphrase.");
       await ensureFirstPerson(workspace);
       say("AMC opens the page where you make your account. Your chats stay yours.");
       await showLink(workspace, base, "owner", true);

@@ -72,7 +72,7 @@ For unattended use, open the signing vault with `AMC_VAULT_PASSPHRASE_FILE` or `
 
 An owner can include your full name when adding your account. If it is blank, you can set it once through `POST /users/full-name`. Check the spelling first. AMC uses it on signatures. Choose a name different from anyone else's full name or sign-in name.
 
-When signed in to a workspace, `GET /auth/sessions` lists your sign-ins by start and expiry time. The one you are using has `here: true`. Send a listed `id` to `POST /auth/logout` to end that sign-in. Send `{"everywhere":true}` to end the others and stay signed in here. This leaves separate company dashboard sign-ins and API keys in place.
+When signed in to a workspace, `GET /auth/sessions` lists your sign-ins by start and expiry time, with the browser and where it ran: "Chrome on this computer", "Safari on another computer". AMC keeps these words beside the sign-in and never a network address. The one you are using has `here: true`. Send a listed `id` to `POST /auth/logout` to end that sign-in. Send `{"everywhere":true}` to end the others and stay signed in here. `amc account --sign-out` in the terminal ends all of them, in every browser. Each folder has a sign-in of its own, so you can have two projects open in one browser. This leaves separate company dashboard sign-ins and API keys in place.
 
 ### Change a house rule
 

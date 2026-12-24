@@ -1,8 +1,9 @@
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
-import { activeUserRecord, authenticateUser, clearSessionCookie, createPasswordSession, listVerifiedUsers, pendingBrowserLoginIsCurrent, setSessionCookie,
+import { clearSignIn, doubledSignIn, giveSignIn, seenFrom } from "../auth/browserSignIn.js";
+import { parseCookieHeader, sessionCookie } from "../auth/sessionTokens.js";
+import { activeUserRecord, authenticateUser, createPasswordSession, listVerifiedUsers, pendingBrowserLoginIsCurrent, signInFrom,
   verifyTrackedSessionToken, type LoginRehashOutcome } from "../auth/authApi.js";
 import { normalizeUsername, type UserRecord } from "../auth/userSchema.js";
 import { nameForRecord } from "../auth/passwordRecoveryWords.js";
@@ -17,10 +18,12 @@ import { publishWithRetirement, SignInActivationFailed, SignInChanged, SignInRes
 
 function previousBrowserSignIn(workspace: string, cookies?: string): string | null {
   if (!cookies) return null;
-  const entries = cookies.split(";").filter(row => row.split("=", 1)[0]?.trim() === "amc_session");
-  if (!entries.length) return null;
-  const token = parseCookieHeader(cookies, "amc_session");
-  if (entries.length !== 1 || !token) throw new SignInChanged();
+  if (doubledSignIn(workspace, cookies)) throw new SignInChanged();
+  const token = signInFrom(workspace, cookies);
+  if (!token) {
+    if (parseCookieHeader(cookies, sessionCookie(workspace)) !== null) throw new SignInChanged();
+    return null;
+  }
   const current = verifyTrackedSessionToken({ workspace, token, acceptScope: "this_computer" });
   if (current.payload?.scope === "this_computer") return null;
   if (current.error === "session expired" || current.error === "session revoked") return null;
@@ -41,7 +44,7 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
     let previous: string | null;
     try { previous = previousBrowserSignIn(workspace, req.headers.cookie); }
     catch {
-      clearSessionCookie(res, "/", secure);
+      clearSignIn(workspace, req, res, secure);
       return send(400, { error: "The previous sign-in could not be verified. Sign in again." });
     }
     const previousDigest = previous === null ? null : sha256Hex(previous);
@@ -111,7 +114,7 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
       }
     }
     if (!prior) pending.clear(req);
-    const session = await createPasswordSession({ workspace, user, ownerGeneration, waitForAudit: true });
+    const session = await createPasswordSession({ workspace, user, ownerGeneration, waitForAudit: true, seen: seenFrom(req) });
     const maxAgeSec = Math.max(60, Math.floor((session.payload.expiresTs - Date.now()) / 1000));
     const assertCurrent = (priorToken?: string | null) => {
       if (res.destroyed || res.headersSent || req.aborted) throw new SignInChanged();
@@ -133,7 +136,7 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
       if (interrupted) return send(503, { error: "Studio could not save the sign-in. Check the workspace and try again." });
       return send(409, { error: "The sign-in changed before it could finish. Sign in again." });
     }
-    setSessionCookie(res, session.token, maxAgeSec, "/", secure);
+    giveSignIn(workspace, req, res, session.token, maxAgeSec, secure);
     send(200, { ok: true, user: { userId: user.userId, username: user.username, roles: user.roles } });
   };
   return { handle, clear: pending.clear };

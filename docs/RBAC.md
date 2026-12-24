@@ -14,7 +14,7 @@ AMC Studio enforces local-first role-based access control using signed `/.amc/us
 - Passwords are stored as salted scrypt hashes in `/.amc/users.yaml`.
 - `/.amc/users.yaml` is signed (`/.amc/users.yaml.sig`) by auditor key.
 - If users signature is invalid, Studio enters read-only protection for write endpoints.
-- Console authentication uses `POST /auth/login` and HttpOnly `amc_session` cookie.
+- Console authentication uses `POST /auth/login` and an HttpOnly cookie. Its name is `amc_session_` and ten letters that stand for the folder.
 - Admin bootstrap token remains available for CLI/emergency operations.
 - Internal `/api/v1` routes reject agent and lease credentials even when those credentials carry gateway or ToolHub scopes.
 

@@ -12,7 +12,7 @@ export type UserChangeActor = { kind: "cli"; osUser: string; by?: { userId: stri
   /** The person typed a spare code of the account in a terminal (`amc user password --spare-code`). */
   | { kind: "spare-code"; osUser: string; codesLeft: number };
 export interface UserChange {
-  action: "first-person" | "named" | "init" | "add" | "revoke" | "roles" | "password" | "full-name";
+  action: "first-person" | "named" | "init" | "add" | "revoke" | "roles" | "password" | "full-name" | "signed-out";
   fullName?: string;
   username: string;
   userId: string;

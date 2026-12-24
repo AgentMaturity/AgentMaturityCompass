@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { credentialSignersStillCurrent, currentCredentialSigners } from "../keys/purposeCredentialSignature.js";
-import { activeUserRecord, forEachSessionRecord, localSessionAssurance, sessionFromRequest } from "./authApi.js";
-import { parseCookieHeader, type SessionPayload } from "./sessionTokens.js";
+import { activeUserRecord, forEachSessionRecord, localSessionAssurance, sessionFromRequest, signInFrom } from "./authApi.js";
+import type { SessionPayload } from "./sessionTokens.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 
@@ -19,7 +19,7 @@ function fingerprint(requestId: string, tokenHash: string, user: Account, signer
 }
 
 export function bindDispatchSession(workspace: string, req: IncomingMessage, creator: string, requestId: string): DispatchSession | undefined {
-  const token = parseCookieHeader(req.headers.cookie, "amc_session");
+  const token = signInFrom(workspace, req.headers.cookie);
   const { ok, authSource, payload } = sessionFromRequest({ workspace, req });
   if (!ok || !payload || !token || authSource !== "LOCAL_USER" || payload.scope || payload.parentSession ||
     !payload.roles.includes("OWNER") || creator !== "LOCAL_USER:" + payload.userId ||

@@ -11,7 +11,7 @@ import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js
 import { sha256Hex } from "../utils/hash.js";
 import { isA4CommentScopeRoute, isThisComputerRoute } from "../studio/nativeAdmission.js";
 import { currentRequestSession } from "./sessionAuthority.js";
-import { parseCookieHeader, issueSessionToken, issueSessionTokenAsync, verifySessionToken, type SessionPayload } from "./sessionTokens.js";
+import { ofThisFolder, OLD_SESSION_COOKIE, parseCookieHeader, sessionCookie, issueSessionToken, issueSessionTokenAsync, verifySessionToken, type SessionPayload } from "./sessionTokens.js";
 import { hashPassword, padFailedVerify, passwordHashNeedsUpgrade, PasswordPolicyError, rehashPassword, verifyPassword } from "./passwordHash.js";
 import { vaultStatus } from "../vault/vault.js";
 import { createUserRecord, normalizeUsername, UsernamePolicyError, usersFileSchema, type UserRecord, type UsersFile } from "./userSchema.js";
@@ -567,6 +567,7 @@ export function createTrackedSession(params: {
   parentSession?: SessionPayload["parentSession"];
   /** LOCAL_USER: the passwordChangedTs of the user record the password was checked against. */
   passwordChangedTs?: number;
+  seen?: Pick<SessionStoreRecord, "seenAs" | "here">;
 }): { token: string; payload: SessionPayload } {
   return storeTrackedSession(params, issueSessionToken(params));
 }
@@ -585,7 +586,8 @@ function storeTrackedSession(params: Parameters<typeof createTrackedSession>[0],
     ...(issued.payload.scope === "user_password" && { terminalProof: true }),
     ...(waitForAudit ? { pendingLogin: true } : {}),
     tokenSha256: sha256Hex(issued.token),
-    authSource: params.authSource
+    authSource: params.authSource,
+    ...params.seen
   };
   ensureDir(sessionsDir(params.workspace));
   pruneSessions(sessionsDir(params.workspace));
@@ -632,12 +634,12 @@ export async function createSessionAsync(params: Parameters<typeof createSession
 }
 
 /** Password entry points must prove an enrolled owner factor. Direct signed operator sessions use no password. */
-export async function createPasswordSession(params: Parameters<typeof createSessionAsync>[0] & { ownerGeneration?: string; waitForAudit?: boolean }) {
+export async function createPasswordSession(params: Parameters<typeof createSessionAsync>[0] & Pick<Parameters<typeof createTrackedSession>[0], "seen"> & { ownerGeneration?: string; waitForAudit?: boolean }) {
   const { workspace, user, ttlMs, scope, ownerGeneration } = params;
   if (user.roles.includes("OWNER") && !ownerGeneration) throw new Error("A current authenticator code is required.");
   return createTrackedSessionAsync({ workspace, userId: user.userId, username: user.username, roles: user.roles,
     ttlMs, scope, authSource: "LOCAL_USER", passwordChangedTs: user.passwordChangedTs, ownerGeneration,
-    waitForAudit: params.waitForAudit, authentication: ownerGeneration ? "totp" : "password" });
+    seen: params.seen, waitForAudit: params.waitForAudit, authentication: ownerGeneration ? "totp" : "password" });
 }
 
 function sessionRolesMatch(user: UserRecord, payload: SessionPayload): boolean {
@@ -742,6 +744,14 @@ function verifyStoredSession(params: {
     authSource: session.authSource
   };
 }
+/** The sign-in of this folder in a browser. The cookie of an older version counts while the folder has no live one of its own name. */
+export function signInFrom(workspace: string, cookies: string | undefined): string | null {
+  const own = parseCookieHeader(cookies, sessionCookie(workspace)), old = parseCookieHeader(cookies, OLD_SESSION_COOKIE);
+  const before = old && ofThisFolder(workspace, old) ? old : null;
+  if (!own || !before) return own || before;
+  const live = (token: string) => verifyTrackedSessionToken({ workspace, token, acceptScope: ["this_computer", "a4_comment"] }).ok;
+  return !live(own) && live(before) ? before : own;
+}
 
 export function sessionFromRequest(params: {
   workspace: string;
@@ -752,7 +762,7 @@ export function sessionFromRequest(params: {
   error?: string;
   authSource?: "LOCAL_USER" | "WORKSPACE_ROUTER";
 } {
-  const token = parseCookieHeader(params.req.headers.cookie, "amc_session");
+  const token = signInFrom(params.workspace, params.req.headers.cookie);
   if (!token) {
     return {
       ok: false,
@@ -765,24 +775,4 @@ export function sessionFromRequest(params: {
   return currentRequestSession(params.req, verifyTrackedSessionToken({ workspace: params.workspace, token,
     acceptScope: [isA4CommentScopeRoute(pathname, params.req.method ?? "GET") ? "a4_comment" : undefined,
       isThisComputerRoute(pathname, params.req.method ?? "GET") ? "this_computer" : undefined] }));
-}
-
-export function clearSessionCookie(res: ServerResponse, path = "/", secure = false): void {
-  res.setHeader(
-    "set-cookie",
-    `amc_session=; HttpOnly${secure ? "; Secure" : ""}; SameSite=Strict; Path=${path}; Max-Age=0`
-  );
-}
-
-export function setSessionCookie(
-  res: ServerResponse,
-  token: string,
-  maxAgeSeconds: number,
-  path = "/",
-  secure = false
-): void {
-  res.setHeader(
-    "set-cookie",
-    `amc_session=${encodeURIComponent(token)}; HttpOnly${secure ? "; Secure" : ""}; SameSite=Strict; Path=${path}; Max-Age=${Math.max(60, maxAgeSeconds)}`
-  );
 }
