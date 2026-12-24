@@ -10,6 +10,7 @@ import { trackRequest } from "./actionFeedback.js";
 import { plainCode, plainErrorText } from "./plainError.js";
 import { showOwnerNotices } from "./ownerNotices.js";
 import { desktopPreview, windowsPreview } from "./a4Html.js";
+import { COVERED, refusal } from "./look/coverRule.js";
 
 // A sandbox can expose the property but throw when its getter runs.
 export async function installConsoleWorker(scope = "./") {
@@ -243,6 +244,12 @@ let writes = 0, wroteAt = -Infinity;
 export function justSaved() { return writes > 0 || Date.now() - wroteAt < 5000; }
 
 async function request(path, options) {
+  // While names are covered (look/cover.js) nobody can say yes or no: every write is refused that is not on its list.
+  const covered = refusal(path, options);
+  if (covered) {
+    globalThis.window?.dispatchEvent?.(new Event("amc-covered"));
+    throw new ConsoleApiError(covered, 428, COVERED);
+  }
   const write = (options?.method || "GET") !== "GET";
   // A change (an approval decided, a request filed) makes the kept count of open approvals stale: ask again next time.
   if (write) { forgetPendingCount(); writes += 1; }
