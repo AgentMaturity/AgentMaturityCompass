@@ -54,7 +54,7 @@ function whoStartsThis({ paper: { skill: k, limits }, readOnly }) {
 }
 
 /** In the group "Waiting": a box at each skill that an owner may accept from the list, and why not at the others. */
-const tick = (k, ticked) => k.fitsTheList ? html`<label class="q-tick"><input type="checkbox" data-tick="${k.digest}" data-name="${k.name}"${ticked.includes(k.digest) && html` checked`}>
+const tick = (k, ticked) => k.fitsTheList ? html`<label class="q-tick"><input type="checkbox" id="tick-${k.digest}" name="tick" data-tick="${k.digest}" data-name="${k.name}"${ticked.includes(k.digest) && html` checked`}>
   <span class="sr">Tick ${k.name}</span></label>` : html`<span class="q-tick soft">Open this one and read it.</span>`;
 const row = (k, ticked) => html`<li${ticked && html` class="q-pickable"`}>${ticked && tick(k, ticked)}<a class="q-row ${k.state === "refused" && "soft"}" ${k.digest && html`href="${skillLink(k)}"`}>
   <strong>${titleOf(k.name)}<small>/${k.name}</small></strong><span class="q-what">${k.about}</span>
@@ -67,9 +67,9 @@ export const ticks = n => btn(n ? `Use the ${n === 1 ? "one" : n} I ticked` : "U
 function rows(all, s) {
   const froms = [...new Set(all.map(k => k.from))].sort();
   return html`<section><h2 id="q-list" tabindex="-1">All of them</h2>
-    ${all.length > 4 && html`<div class="q-tools"><label class="q-find">${ico("search", 20)}<span class="sr">Search your skills</span><input id="q-find" type="search" maxlength="200"
+    ${all.length > 4 && html`<div class="q-tools"><label class="q-find">${ico("search", 20)}<span class="sr">Search your skills</span><input id="q-find" name="find" type="search" maxlength="200"
       placeholder="A name or a word" autocomplete="off" value="${s.find ?? ""}"></label>${seg("q-kind", s.kind ?? "all", KINDS, "Show")}
-      ${froms.length > 1 && html`<label class="q-from"><span>From</span><select id="q-from"><option value="">everywhere</option>${froms.map(from =>
+      ${froms.length > 1 && html`<label class="q-from"><span>From</span><select id="q-from" name="from"><option value="">everywhere</option>${froms.map(from =>
         html`<option value="${from}"${from === s.from && html` selected`}>${from}</option>`)}</select></label>`}</div>`}
     <div id="q-shown">${shown(s)}</div></section>`;
 }
