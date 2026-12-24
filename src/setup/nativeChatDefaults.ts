@@ -1,4 +1,5 @@
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
+import { instructionNote } from "../cli-instructions-commands.js";
 import { forOneStart, startOptions, type StartOptions } from "../cli/ask/forOneStart.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
@@ -53,6 +54,9 @@ export interface ChatTold {
 }
 
 export const NOT_ABOUT_ME = "The AI gets nothing that AMC knows about you. The rules of this folder still count.";
+/** What a chat says at its start about what its AI is told. */
+export const startNotes = (workspace: string, tools: string, told: ChatTold): readonly string[] =>
+  [...(told.aboutMe ? [] : [NOT_ABOUT_ME]), ...(tools === "workspace" ? instructionNote(workspace) : [])];
 /** What the program that asks the AI has to know of it. */
 export const aboutYouEnvOf = (told: ChatTold): ReturnType<typeof chatAboutYouEnv> => chatAboutYouEnv(told.aboutMe, told.style === OWN_WAY);
 

@@ -31,6 +31,18 @@ export function instructionLines(workspace: string): string[] {
   ].map(escapeTerminalControls);
 }
 
+const NAMED = 3;
+const some = (names: readonly string[]): string => names.length <= NAMED + 1 ? names.join(", ") : `${names.slice(0, NAMED).join(", ")} and ${names.length - NAMED} more`;
+/** What a chat in the terminal says at its start, when its AI works with the folder: which files it gets, and which one does not count. */
+export function instructionNote(workspace: string): string[] {
+  const { files, trusted } = folderInstructions(workspace), named = (states: readonly FolderInstruction["state"][]): string[] => files.filter(({ state }) => states.includes(state)).map(({ name }) => name);
+  if (files.length === 0) return [];
+  if (!trusted) return ["The instruction files of this folder do not count until you trust it. /instructions shows them."];
+  const goes = named(["counts"]), out = named(["too-long", "no-room", "unreadable"]);
+  return [`${goes.length === 0 ? "No instruction file of this folder counts." : `The AI gets the instruction files of this folder: ${some(goes)}.`}${
+    out.length === 0 ? "" : ` ${out.length === 1 ? "This one does" : "These do"} not count: ${some(out)}.`} /instructions shows them.`].map(escapeTerminalControls);
+}
+
 export function registerInstructionsCommands(program: Command): void {
   /** Runs it for the folder of this terminal and prints the answer, or what went wrong. */
   const answer = async (work: (workspace: string) => string | Promise<string>): Promise<void> => {

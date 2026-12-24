@@ -43,7 +43,7 @@ import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness 
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, type ChatRoute } from "./nativeChatRoute.js";
-import { aboutYouEnvOf, NOT_ABOUT_ME, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
+import { aboutYouEnvOf, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatBox } from "./nativeChatBox.js";
@@ -440,7 +440,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       : "Type /help for commands. Tab completes them. Ctrl+J starts a new line. The up arrow brings earlier questions. Ctrl+C stops the AI, empties the box or leaves."));
     say(chalk.dim("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it."));
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
-    if (!told.aboutMe) say(NOT_ABOUT_ME);
+    startNotes(cwd, route.tools, told).forEach(say);
     if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
     const old = options.session ?? options.forkFrom;
     if (old !== undefined) showEnd(old);

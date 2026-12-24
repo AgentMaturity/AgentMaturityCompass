@@ -3,7 +3,7 @@
 A folder can hold files that every AI reads before your question, such as `AGENTS.md` or `CLAUDE.md`. This page shows them, says which ones count, and lets an owner change them.
 
 - **On the page:** Settings, "What every AI is told", "This folder", "Open". The page "What shapes an agent" and "Find" lead there too.
-- **In the terminal:** `amc instructions`, and `/instructions` in a chat. Both name the full path of each file. To change a file there, use your own editor. `amc instructions --json` gives the same list to a program.
+- **In the terminal:** `amc instructions`, and `/instructions` in a chat. Both name the full path of each file. A chat with the tools for this folder also says at its start which files its AI gets, and which one does not count. To change a file there, use your own editor. `amc instructions --json` gives the same list to a program.
 
 ## The list
 
