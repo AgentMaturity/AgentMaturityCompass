@@ -29,6 +29,7 @@
 .s-none, .s-hidden { margin-top: 26px; color: var(--ink-2); }
 .s-part .y-lines { margin-top: 22px; }
 .s-part .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+[data-depth=pro] .s-part .y-lines li.pro { display: grid !important; }
 .s-part [data-result] { margin-top: 18px; }
 .s-where { color: var(--ink-2); }
 .s-problem { margin-top: 22px; padding: 14px 18px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); }

@@ -47,7 +47,7 @@ export const copies = {
     ...(canMeasure(me) ? [{ title: "Space for records", text: "This reads the stored files and can take a while.", result: data?.space, control: btn("Measure space", { act: "copies-measure" }), find: "disk size storage megabytes full" }] : [])
   ],
   more: () => html`${cmd("amc backup create --workspace . --out copy.amcbackup", "Makes a locked copy at any place. AMC_BACKUP_PASSPHRASE_FILE names the file with its password.")}
-    ${cmd(VERIFY, `Checks that copy with the same password. ${TRUST}`)}${cmd("amc maintenance stats", "How much space AMC uses.")}`,
+    ${cmd(VERIFY, "Checks that copy with the same password.")}${cmd("amc maintenance stats", "How much space AMC uses.")}`,
   acts: {
     "copies-ask": (_, __, api) => api.ask("Make a copy", "The copy holds everything in this workspace: records, chats, rules and the locked keys. It goes into the folder “AMC copies” in your home folder.", form),
     "copies-make": make,

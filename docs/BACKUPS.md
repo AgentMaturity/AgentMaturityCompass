@@ -25,7 +25,15 @@ The copy goes into the folder `AMC copies` in your home folder, always under a n
 
 An operator sees when AMC last made a copy, and that it is older than the days in **When a copy is too old**. AMC makes no copy while it is locked, while it only reads, or while an AI agent runs the command. `GET` and `POST /api/v1/keeping/copies` answer the page.
 
-In a terminal, a copy goes to any place that you name.
+## How long records stay
+
+With **Pro**, the same group has three numbers: **Keep the words** (words of chats and calls), **Move records into the archive**, and **Keep the notes of checks**. A shorter time makes AMC less strict, so AMC asks a second time. **Who asks for more days** names the law or the organisation behind the smallest number that counts here, and AMC refuses a smaller one. The rules of laws in AMC are drafts that an expert has not reviewed yet.
+
+AMC removes nothing by itself. **Show what would go** counts first. **Tidy up now** then removes the words of older records for good, and moves older records into the archive. The signed line that says what happened, when and by whom stays. Words that must not be deleted stay as well, and AMC never deletes an archive file. In a terminal: `amc settings list records`, `amc retention run --dry-run` and `amc retention run`.
+
+## In a terminal
+
+A copy goes to any place that you name.
 
 Keep the password file private and outside the workspace. Store the copy separately. To check who signed it, pass `--pubkey` with the auditor key you recorded independently.
 
