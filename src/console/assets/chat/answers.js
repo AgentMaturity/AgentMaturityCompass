@@ -5,6 +5,7 @@ import { withWork } from "./setup.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
+import { LANGUAGES } from "../mine/facts.js";
 import { known, modelOf } from "./ais.js";
 import { ask, newNumber } from "./ask.js";
 import { now, openChat, refresh } from "./flow.js";
@@ -16,10 +17,6 @@ import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "
 import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { clock, over, wordsOnly } from "./turns.js";
 
-const LANGUAGES = {
-  de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", tr: "Turkish", ar: "Arabic",
-  hi: "Hindi", zh: "Chinese"
-};
 const turnAt = (api, index) => now(api.state).turns[index];
 const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 
