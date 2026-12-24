@@ -4,8 +4,8 @@ import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { again, ask } from "./ask.js";
 import { act } from "./server.js";
+import { GO_ON } from "./studyWords.js";
 
-const GO_ON = "Go on where you stopped.";
 const isMoney = ({ condition }) => condition === "max-cost-usd";
 const amount = (stop, n) => isMoney(stop) ? `${n.toFixed(2)} dollars` : `${n.toLocaleString("en-US")} tokens`;
 /** Why the AI was stopped inside one answer. */

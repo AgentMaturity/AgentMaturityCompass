@@ -5,6 +5,7 @@ import { canKeep } from "./keptQuestions.js";
 import { isPrivate } from "./private.js";
 import { requests, waitingLine } from "./requests.js";
 import { isReport, reportText, studyPlan, studyQuestion } from "./study.js";
+import { GO_ON } from "./studyWords.js";
 import { thinking, work } from "./workSeen.js";
 import { checks, whatChanged } from "./workView.js";
 // The conversation: the questions, the answers, and what stands under an answer.
@@ -30,7 +31,7 @@ export const WISHES = {
   shorter: "Make it shorter.", simpler: "Say it in simpler words.", steps: "Give me the steps.", again: "Try again."
 };
 const WISH_LABELS = { shorter: "Shorter", simpler: "Simpler", steps: "As steps" };
-export const GO_ON = "Go on where you stopped.";
+export { GO_ON };
 /** What AMC knew about the person, in the order of its kinds. */
 const KINDS = {
   name: "your name", work: "your work", answers: "how you like answers", language: "your language", tools: "which AI for what"
