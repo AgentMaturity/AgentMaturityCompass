@@ -242,7 +242,8 @@ export function approvalRules({ stage, project }) {
 /* ---- the three checks of a job ---- */
 
 const PLACES = { US: "the United States", "US-CA": "California", "US-CO": "Colorado", "US-NYC": "New York City", "US-NY": "New York", "US-TX": "Texas", "US-IL": "Illinois", EU: "the European Union", IN: "India", INT: "more than one country" };
-export const placeName = (id) => PLACES[id] ?? id;
+const REGION = new Intl.DisplayNames(["en"], { type: "region" });
+export const placeName = (id) => PLACES[id] ?? (/^[A-Z]{2}$/.test(id) ? REGION.of(id) : id);
 export const RISK_WORDS = { low: "low", med: "medium", high: "high", critical: "very high" };
 /** The marked words of the paper: what each says, and whether AMC misses it. */
 export function marks(ctx) {

@@ -112,6 +112,7 @@ describe("the three marked words", () => {
   test("a place that nobody named is a gap, not a guess", () => {
     expect(marks(base())).toEqual([{ words: "high", gap: false }, { words: "strict", gap: false }, { words: "a country you have not named", gap: true }]);
     expect(placeName("XX")).toBe("XX");
+    expect(placeName("DE")).toBe("Germany");
   });
   test("answers that hang on each other go out together", () => {
     expect(riskAnswers("low")).toEqual([{ questionId: "riskTier", value: "low" }, { questionId: "governance", value: "standard" }]);
