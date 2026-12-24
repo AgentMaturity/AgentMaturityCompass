@@ -24,10 +24,11 @@ function wish(name, choices, atRest) {
   return choices.includes(value) ? value : ofComputer()[name];
 }
 
+/** With 12 hours a space that never breaks stands before AM and PM. */
 export function clock(at, { seconds = false } = {}) {
   if (!known(at)) return "time unknown";
   const time = new Date(at), hour = time.getHours(), rest = `:${two(time.getMinutes())}${seconds ? `:${two(time.getSeconds())}` : ""}`;
-  return wish("clock", ["24h", "12h"], "24h") === "24h" ? two(hour) + rest : `${hour % 12 || 12}${rest} ${hour < 12 ? "AM" : "PM"}`;
+  return wish("clock", ["24h", "12h"], "24h") === "24h" ? two(hour) + rest : `${hour % 12 || 12}${rest}\u00a0${hour < 12 ? "AM" : "PM"}`;
 }
 
 /** `year: false` leaves the year out where it is plain. `name` puts the day of the week in front. */
