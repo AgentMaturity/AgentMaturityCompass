@@ -10,6 +10,7 @@ import { number } from "../home/facts.js";
 import { workspaceName } from "../look/places.js";
 import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
+import { writing } from "./live.js";
 import { requestTitle } from "./workFacts.js";
 
 export function permission(s, pointer, agent) {
@@ -109,12 +110,15 @@ function card(task, p, slot) {
     <p>${link(task.agentId, id)}</p></article>`;
 }
 
+/** "It can run now" is old once the answer is there: the step above says what happened. */
+const afterwards = (result, task) => result?.happened === "allowed" && !writing(task) ? "" : result?.detail;
+
 export function requests({ task, decisions = {}, stale }) {
   if (!task || task.trial) return "";
   const entries = Object.values(decisions).filter(d => d.taskId === task.taskId && d.revision === task.revision);
   return html`${entries.filter(d => d.result || d.sending && !task.approvals?.some(p => p.approvalRequestId === d.id))
     .map(d => html`<article role="status" class="c-work"><strong>${d.result?.title || "Recording your answer…"}</strong>
-      <p>${d.result?.detail}</p>${link(task.agentId, d.id)}</article>`)}
+      <p>${afterwards(d.result, task)}</p>${link(task.agentId, d.id)}</article>`)}
     ${task.approvalError || stale ? html`<p>AMC could not confirm pending requests. <a href="./approvals">Open Approvals</a></p>` :
     task.approvals?.map(p => {
       const d = entries.find(entry => entry.id === p.approvalRequestId);
