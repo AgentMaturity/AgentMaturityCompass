@@ -54,10 +54,11 @@ function question<S extends z.ZodType>(req: IncomingMessage, schema: S): z.outpu
   return parsed.data;
 }
 
-function chatOf(req: IncomingMessage, { workspace, nativeTasks }: OwnerRouteContext, { chat, agentId }: Pick<z.infer<typeof asked>, "chat" | "agentId">): NativeTaskDescriptor {
+/** `alone`: only for looking, also a chat that went on working after its person left. */
+function chatOf(req: IncomingMessage, { workspace, nativeTasks }: OwnerRouteContext, { chat, agentId }: Pick<z.infer<typeof asked>, "chat" | "agentId">, alone = false): NativeTaskDescriptor {
   if (!nativeTasks || !directChatPerson(req, nativeTasks)) throw new StepRefusal(403, "CHAT_PRIVATE", "Open AMC on the computer where it runs.");
   const { principalId, demo, admissionActor } = nativeTasks;
-  const found = personalChat(workspace, chat, { principalId, demo, agentId: resolveAgentId(workspace, agentId), ...(admissionActor.thisComputer ? { thisComputer: true } : {}) }, true);
+  const found = personalChat(workspace, chat, { principalId, demo, agentId: resolveAgentId(workspace, agentId), ...(admissionActor.thisComputer ? { thisComputer: true } : {}) }, alone);
   if (found === null) throw new StepRefusal(404, "CHAT_UNKNOWN", "AMC could not find this chat. Open the chat list again.");
   return found;
 }
@@ -81,12 +82,12 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
   res.setHeader("cache-control", "no-store");
   try {
     if (pathname === "/api/v1/changes" && method === "GET") {
-      const { answer, ...which } = question(req, asked), chat = chatOf(req, context, which);
+      const { answer, ...which } = question(req, asked), chat = chatOf(req, context, which, true);
       apiSuccess(res, chatChanges(context.workspace, chat, answer));
       return true;
     }
     if (pathname === "/api/v1/changes/git" && method === "GET") {
-      const which = question(req, asked), chat = chatOf(req, context, which);
+      const which = question(req, asked), chat = chatOf(req, context, which, true);
       if (chat.tools !== "workspace" || which.answer !== undefined) throw new StepRefusal(409, "CHAT_NO_FOLDER", "This chat does not work in the folder.");
       // The Git folder holds more than this chat: a file that the signed rules close to the AI keeps its text here too.
       const denied = pathsDeniedByPolicy(context.workspace), closed = (path: string): boolean => denied("fs.read", join(context.workspace, path));
