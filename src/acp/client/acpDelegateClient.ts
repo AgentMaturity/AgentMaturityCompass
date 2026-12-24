@@ -33,7 +33,7 @@ import { cleanLabel, fenceUntrusted } from "../../utils/untrustedFence.js";
 import { createAcpConnection, type AcpConnection } from "../acpConnection.js";
 import { ACP_ERROR, AcpFailure } from "../acpErrors.js";
 import { acpProtocolVersion, checkAcpDefinition } from "../acpSchema.js";
-import { delegateLaunch, pinLabel, type HostsDelegate } from "./hostsConfig.js";
+import { delegateLaunch, helperNetworkRefusal, pinLabel, type HostsDelegate } from "./hostsConfig.js";
 
 const GRACE_MS = 2_000;
 /** Every byte the agent writes to stdout counts here, so a flood of updates cannot outgrow memory. */
@@ -84,7 +84,7 @@ export function delegateRefusal(workspace: string, delegate: HostsDelegate): str
   const trust = workspaceTrustVerdict(workspace);
   if (trust.state !== "trusted") return "this folder's signed configuration is not trusted on this machine, so its delegates are not started. Review it and run: amc trust workspace";
   if (delegate.executablePin === undefined) return `delegate ${delegate.id} has not been reviewed; review and sign .amc/hosts.yaml with: amc acp sign-hosts`;
-  return null;
+  return helperNetworkRefusal(delegate);
 }
 
 function shellQuote(word: string): string {

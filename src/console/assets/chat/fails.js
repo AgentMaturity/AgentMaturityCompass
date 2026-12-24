@@ -85,6 +85,12 @@ const FAILS = {
     ["Open the record", { to: "./evidence?agent=default" }]],
   rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
     `${KEPT} Another AI can answer them.`, other(at)],
+  proxyUnreadable: () => ["AMC cannot use the proxy that this computer names.", html`${KEPT} Nothing was sent. In the terminal, <code>amc doctor</code> says why.`, AGAIN],
+  proxyAway: () => ["AMC does not reach the proxy of your company.", `${KEPT} Nothing was sent. Ask whoever looks after your network.`, AGAIN],
+  proxySignIn: () => ["The proxy of your company wants a name and a password.",
+    html`${KEPT} Nothing was sent. Put them into <code>HTTPS_PROXY</code> in your own shell and start AMC there. AMC does not show or store them.`, AGAIN],
+  proxyRefuses: ({ ai }) => [`The proxy of your company does not let requests to ${companyOf(ai)} through.`,
+    `${KEPT} Nothing was sent. Ask whoever looks after your network.`, AGAIN],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
   untrusted: () => ["This computer does not trust this folder yet.",
     html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
@@ -118,7 +124,8 @@ const KINDS = {
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
   DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced",
   DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking",
-  AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong"
+  AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong",
+  PROXY_UNREADABLE: "proxyUnreadable", PROXY_AWAY: "proxyAway", PROXY_SIGN_IN: "proxySignIn", PROXY_REFUSES: "proxyRefuses"
 };
 
 /** The list of the AIs of a company: two companies have none, and only an owner may ask for the others. */

@@ -19,7 +19,11 @@ const words = {
   OLD_SPENDING_LIMIT: "Your spending limit was signed for an older form of this request. Look at it and sign it again: amc budgets sign.",
   DEVICE_LENGTH: "This is too long for the small AI. Ask in fewer words or choose another AI.",
   DEVICE_MARK: "The small AI cannot read the signs <| . Take them out and send it again.",
-  THINKING_LIMIT: "The AI used the whole length for thinking. Ask a smaller question."
+  THINKING_LIMIT: "The AI used the whole length for thinking. Ask a smaller question.",
+  PROXY_UNREADABLE: "AMC cannot use the proxy that this computer names. Nothing was sent. In the terminal, amc doctor says why.",
+  PROXY_AWAY: "AMC does not reach the proxy of your company. Nothing was sent. Ask whoever looks after your network.",
+  PROXY_SIGN_IN: "The proxy of your company wants a name and a password. Nothing was sent. Put them into HTTPS_PROXY in your own shell. AMC does not show or store them.",
+  PROXY_REFUSES: "The proxy of your company does not let requests to this AI through. Nothing was sent. Ask whoever looks after your network."
 } as const;
 export type AiCode = keyof typeof words;
 export const aiCodes = Object.keys(words) as [AiCode, ...AiCode[]];
@@ -69,6 +73,7 @@ export function recordedAiFailure(plan: boolean, code: string, message: string):
     case "INVALID_REQUEST": return message?.endsWith(words.DEVICE_LENGTH) ? "DEVICE_LENGTH" : message === words.THINKING_LIMIT ? "THINKING_LIMIT" : "AI_CANNOT";
     case "TRANSPORT": case "TIMEOUT": return "NO_CONTACT";
     case "RATE_LIMIT": case "SERVER": return "AI_BUSY";
+    case "PROXY_UNREADABLE": case "PROXY_AWAY": case "PROXY_SIGN_IN": case "PROXY_REFUSES": return code;
     default: return null;
   }
 }

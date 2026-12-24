@@ -21,6 +21,7 @@
  * carries `body` as a `Buffer` the adapter receives rather than produces, and
  * the runtime is what puts it there.
  */
+import { assertWayOut, wayOutFailure } from "../../net/networkFailure.js";
 
 /** One outbound request. `body` is transmitted verbatim. */
 export interface HttpRequest {
@@ -134,6 +135,7 @@ async function* readableToIterable(stream: ReadableStream<Uint8Array>, cancelOnR
  * becomes a place where behaviour hides.
  */
 export const fetchTransport: HttpTransport = async (request) => {
+  assertWayOut(request.url);
   const response = await fetch(request.url, {
     method: request.method,
     headers: { ...request.headers },
@@ -142,7 +144,7 @@ export const fetchTransport: HttpTransport = async (request) => {
     body: new Uint8Array(request.body),
     ...(request.signal !== undefined ? { signal: request.signal } : {}),
     ...(request.redirect === undefined ? {} : { redirect: request.redirect })
-  });
+  }).catch(wayOutFailure(request.url));
   return {
     status: response.status,
     headers: lowercaseHeaders(response.headers),

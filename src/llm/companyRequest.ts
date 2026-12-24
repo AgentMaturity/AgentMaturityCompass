@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { assertManagedDirectModel } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
+import { assertWayOut, wayOutFailure } from "../net/networkFailure.js";
 import { checkEgress } from "../residency/checkEgress.js";
 import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
@@ -53,7 +54,8 @@ export function assertMayAsk(workspace: string, providerId: string, url: string)
 /** The one way out: nothing is sent where `assertMayAsk` throws, and no answer can send AMC to another address. */
 export async function askCompany(workspace: string, providerId: string, url: string, init: RequestInit): Promise<Response> {
   assertMayAsk(workspace, providerId, url);
-  return fetch(url, { ...init, redirect: "error" });
+  assertWayOut(url);
+  return fetch(url, { ...init, redirect: "error" }).catch(wayOutFailure(url));
 }
 
 async function ask({ workspace, providerId, origin, list, key, signal }: CompanyRequest, path: string, query: Readonly<Record<string, string>>): Promise<Response> {
