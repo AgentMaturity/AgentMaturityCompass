@@ -14,6 +14,13 @@ export function chatsOperations(): Paths {
       description: "Changes up to 200 chats together. null takes a mark off. The chats themselves do not change, and nothing is signed.",
       body: only({ chats: { type: "object", minProperties: 1, maxProperties: 200, additionalProperties: object({ away: { type: ["integer", "null"], minimum: 0 } }) } }),
       responses: { ...nobody, "400": { description: "AMC did not understand the change. Nothing changed." },
-        "409": { description: "AMC cannot change the file, or it holds 2,000 marks." }, "503": { description: "Another window is changing the marks. Try again." } } }
+        "409": { description: "AMC cannot change the file, or it holds 2,000 marks." }, "503": { description: "Another window is changing the marks. Try again." } } },
+    { method: "POST", path: "/chats/search", summary: "Find words in what was said in the person's own chats", sessionOnly: true, nativeIntent: true, query: { agentId: text },
+      description: "Looks for about three seconds, the newest chat first, and keeps nothing of the search. To go on, send the same words with after.",
+      body: { ...object({ words: { ...text, minLength: 2, maxLength: 200 }, after: { ...text, description: "The value of after in the answer before." } }, ["words"]), additionalProperties: false },
+      data: full({ hits: { type: "array", items: full({ number: text, name: text, at: integer, line: { ...text, description: "Up to 160 characters around the words, with secrets hidden." } }) },
+        after: { type: ["string", "null"], description: "Set when the time was over before all chats were looked at." },
+        unread: { ...integer, description: "How many chats held words that AMC could not read." } }),
+      responses: { ...nobody, "400": { description: "Fewer than 2 or more than 200 letters." } } }
   ]);
 }

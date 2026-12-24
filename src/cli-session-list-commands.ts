@@ -1,5 +1,5 @@
 /**
- * The chats of a person at the terminal: `amc sessions list`, and `amc session open`, `rename`, `away` and `back`. The rows
+ * The chats of a person at the terminal: `amc sessions list`, and `amc session open`, `rename`, `away`, `back` and `find`. The rows
  * come from src/session/chatRows.ts; docs/CHATS.md explains the commands. `open` starts `amc chat`, which checks the
  * chat itself before it writes in it.
  */
@@ -10,6 +10,7 @@ import { assertChatPerson, chatBy, chatsNamed, listChats, renameChat, shortNumbe
 import { prepareForkConversation } from "./session/forkConversation.js";
 import { loadChatSettings } from "./setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "./setup/nativeChatVault.js";
+import { searchChats, searchWords } from "./studio/nativeTaskSearch.js";
 import { markChats } from "./studio/nativeTaskLocalData.js";
 import { isPersonOnlyProvider, type NativeTaskProvider } from "./studio/nativeTaskTypes.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
@@ -82,21 +83,35 @@ function goOn(workspace: string, list: ChatList, row: ChatRow): { readonly args:
   return { args: ["--session", row.sessionId!, ...(loadChatSettings(workspace, row.sessionId!) === null ? ai : [])] };
 }
 
+/** Every chat of the person in which the words were said, each as soon as it is found. */
+async function findSaid(workspace: string, list: ChatList, words: string, tell: (line: string) => void): Promise<void> {
+  const short = shortNumbers(list.rows), rows = new Map(list.rows.map(row => [row.number, row]));
+  let after: string | undefined, found = 0, unread = 0;
+  do {
+    const part = await searchChats(workspace, list.rows, words, { after });
+    for (const { number, line } of part.hits) { tell(rowLine(rows.get(number)!, short.get(number)!)); tell(`    ${line}`); }
+    found += part.hits.length; unread += part.unread; after = part.after ?? undefined;
+  } while (after !== undefined);
+  if (found === 0) tell("These words were not said in your chats. To look in the names, type: amc sessions list <words>");
+  if (unread > 0) tell(`AMC could not read the words of ${unread === 1 ? "1 chat" : `${unread} chats`}.`);
+  for (const note of list.notes) tell(note);
+}
+
 export function registerSessionListCommands(session: Command, start: StartAmc = startAmc): void {
+  const withList = async (command: Command, act: (list: ChatList, workspace: string) => Promise<void> | void): Promise<void> => {
+    const workspace = process.cwd(), { agent } = command.opts<{ agent?: string }>();
+    try {
+      assertChatPerson(workspace);
+      await openVaultForChats(workspace);
+      await act(listChats(workspace, resolveAgentId(workspace, agent)), workspace);
+    } catch (error) {
+      console.error(chalk.red(oneLineText(error instanceof Error ? error.message : String(error), 1024)));
+      process.exitCode = 1;
+    }
+  };
   const person = (command: Command, act: (list: ChatList, row: ChatRow, workspace: string, name: string) => Promise<void> | void): Command => command
     .option("--agent <id>", "Choose which agent's chats to use.")
-    .action(async (chat: string, ...rest: unknown[]) => {
-      const workspace = process.cwd(), { agent } = (rest.at(-1) as Command).opts<{ agent?: string }>();
-      try {
-        assertChatPerson(workspace);
-        await openVaultForChats(workspace);
-        const list = listChats(workspace, resolveAgentId(workspace, agent));
-        await act(list, chatBy(list.rows, chat), workspace, String(rest[0]));
-      } catch (error) {
-        console.error(chalk.red(oneLineText(error instanceof Error ? error.message : String(error), 1024)));
-        process.exitCode = 1;
-      }
-    });
+    .action((chat: string, ...rest: unknown[]) => withList(rest.at(-1) as Command, (list, workspace) => act(list, chatBy(list.rows, chat), workspace, String(rest[0]))));
   const mark = (list: ChatList, row: ChatRow, workspace: string, away: number | null): string => {
     if (list.person === null) throw new Error(list.notes[0]);
     markChats(list.person, { [row.number]: { away } }, { workspace });
@@ -120,4 +135,10 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
     mark(list, row, workspace, null);
     say(`Back in the list: “${row.name}”`);
   });
+  session.command("find <words...>").description("Find the chats in which you or the AI said these words.")
+    .option("--agent <id>", "Choose which agent's chats to use.")
+    .action((words: string[], _options: unknown, command: Command) => withList(command, async (list, workspace) => {
+      searchWords(words.join(" "));
+      await findSaid(workspace, list, words.join(" "), say);
+    }));
 }

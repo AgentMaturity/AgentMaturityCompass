@@ -6,6 +6,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { known, nameOf } from "./ais.js";
+import { fitSaid, saidPart } from "./finder.js";
 import { writing } from "./live.js";
 import { isAway, shown } from "./marks.js";
 import { alive, clock, dayOf } from "./turns.js";
@@ -72,7 +73,7 @@ export function list({ archived, listNotice = "", ...state }, field = "c-find") 
   archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
   notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || chats.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
       <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>
-    <div class="c-days">${archived ? elsewhere(state) : html`${days(chats, state)}${toElsewhere(state)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p></div>`
+    <div class="c-days">${archived ? elsewhere(state) : html`${days(chats, state)}${toElsewhere(state)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}</div>`
     : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>${toElsewhere(state)}`}`;
 }
 /** The same list in a box, where the window has no room for the column. */
@@ -80,12 +81,13 @@ export const listBox = (state) => html`<div class="c-listpop">${list(state, "c-f
 
 /** Hides the chats that do not have the words in their name. Returns how many are left. */
 export function find(host) {
-  const wanted = host.querySelector("[data-find]")?.value.trim().toLowerCase() ?? "";
-  const entries = [...host.querySelectorAll(".c-days li")];
+  const typed = host.querySelector("[data-find]")?.value.trim() ?? "", wanted = typed.toLowerCase();
+  const entries = [...host.querySelectorAll(".c-days li:not(.c-hit)")];
   for (const one of entries) one.hidden = !one.querySelector(".c-open").textContent.toLowerCase().includes(wanted);
   for (const part of host.querySelectorAll(".c-days section")) part.hidden = !part.querySelector("li:not([hidden])");
   const left = entries.filter((one) => !one.hidden).length;
   const none = host.querySelector("[data-no-hit]");
   if (none) none.hidden = left > 0 || !wanted;
+  fitSaid(host, typed);
   return left;
 }

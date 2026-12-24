@@ -106,3 +106,14 @@ it("answers an agent process with a refusal only", async () => {
     expect(out).toBe("Only a person can open this list.");
   }
 });
+
+it("finds the chats in which words were said, in the browser and in the terminal", async () => {
+  const me = account(COMPUTER_ACCOUNT), { taskId } = browserChat(me, [{ asked: "What shall I plant?", answered: "Plant basil beside the tomatoes." }]), id = terminalChat(["Write the March invoice", "Add the tomatoes"]);
+  const { out, failed } = await amc("session", "find", "the", "TOMATOES");
+  expect(failed).toBe(false);
+  expect(out).toMatch(new RegExp(`^ *${id.slice(0, 4)}  Write the March invoice .*\\n +Add the tomatoes\\n *${taskId.slice(0, 4)}  What shall I plant\\? .*\\n +Plant basil beside the tomatoes\\.$`));
+  expect((await amc("session", "find", "holiday")).out).toBe("These words were not said in your chats. To look in the names, type: amc sessions list <words>");
+  expect(await amc("session", "find", "x")).toMatchObject({ failed: true, out: expect.stringContaining("Type at least 2 letters.") });
+  vi.stubEnv("CLAUDECODE", "1");
+  expect(await amc("session", "find", "tomatoes")).toMatchObject({ failed: true, out: expect.stringContaining("Only a person can open this list.") });
+});

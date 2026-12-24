@@ -6,7 +6,10 @@ You can put a chat away without ending it. It leaves the list, stands under **Pu
 
 The terminal knows your chats by name. `amc sessions list` shows the ones you began in the browser and the ones of the terminal, and words after it find a chat by its name. `amc session open`, `rename`, `away` and `back` go on with a chat, name it and sort it. `amc chat --continue` passes over chats of the browser and names the command that copies the newest one.
 
+You can find a chat by words that were said in it. In the list, press **Look in what was said too** or Enter. In the terminal, type `amc session find <words>`. AMC keeps no list of the words and writes down nowhere what you looked for. New route: `POST /api/v1/chats/search`.
+
 freeze-exception: SH-UI - `amc session open` Go on with one of your chats. Name it by its number or its name.
 freeze-exception: SH-UI - `amc session rename` Give one of your chats another name. An empty name ("") brings back its first words.
 freeze-exception: SH-UI - `amc session away` Put a chat away. It leaves the list and does not end.
 freeze-exception: SH-UI - `amc session back` Bring a chat that you put away back into the list.
+freeze-exception: SH-UI - `amc session find` Find the chats in which you or the AI said these words.

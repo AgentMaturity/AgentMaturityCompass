@@ -12,6 +12,7 @@ import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
+import { enterLooks, finderActs } from "./chat/finder.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, listBox, nameOfChat } from "./chat/list.js";
@@ -208,6 +209,7 @@ function mount(main, api) {
   }, { signal });
   document.addEventListener("input", ({ target }) => seek(target, api), { signal });
   document.addEventListener("keydown", (event) => {
+    enterLooks(event, api);
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
     event.preventDefault();
     offeredLines(event.target).find((line) => !line.hidden)?.click();
@@ -251,6 +253,7 @@ const acts = {
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,
   ...markActs,
+  ...finderActs,
   ...admissionActs,
   ...setupActs,
   ...answerActs,

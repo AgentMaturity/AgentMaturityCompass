@@ -99,6 +99,8 @@ export class ChatStandIn {
   skills: Json[] | null = null;
   /** What the account keeps about the list of chats, or null: this AMC does not keep it, so the browser does. */
   marks: Record<string, { away?: number }> | null = {};
+  /** After so many chats the time of one search is over. */
+  searchedAtOnce = 256;
   /** Answers one request in place of the stand-in. "gone": the line is cut before AMC took it. "lost": after it took it. */
   instead: (action: string, body: Body, chat?: Chat) => { status: number; body: unknown } | "gone" | "lost" | undefined = () => undefined;
 
@@ -267,6 +269,16 @@ export class ChatStandIn {
         if (away === null) delete this.marks[chatId]; else this.marks[chatId] = { away };
       }
       done(200, { marks: this.marks, ...(method === "GET" && { problem: null, closed: [...this.chats.values()].filter(({ view, gone }) => !gone && view.archived).length }) });
+      return true;
+    }
+    if (path === "/api/v1/chats/search") {
+      if (this.marks === null) { refuse(403, "CHAT_PRIVATE"); return true; }
+      const { words, after } = body as { words: string; after?: string }, all = this.#list(true), seen = all.findIndex(({ taskId }) => taskId === after) + 1;
+      const looked = all.slice(seen, seen + this.searchedAtOnce), hits = looked.flatMap(({ taskId, title, updatedAt }) => {
+        const line = JSON.stringify(this.chats.get(String(taskId))).includes(words) && `…and here stands ${words} in the middle of a line…`;
+        return line ? [{ number: taskId, name: title, at: updatedAt, line }] : [];
+      });
+      done(200, { hits, after: seen + looked.length < all.length ? looked.at(-1)!.taskId : null, unread: 0 });
       return true;
     }
     if (path.includes("/native-tasks") || path.includes("/connections/")) {

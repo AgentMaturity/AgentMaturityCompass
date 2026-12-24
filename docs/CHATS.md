@@ -12,6 +12,14 @@ Open the menu of a chat (the three dots) and choose **Put it away**. The chat le
 
 AMC takes 256 chats that are not closed. A chat that you put away counts among them. To make room, close chats for good.
 
+## Find words that were said
+
+Type in **Search your chats**. The list shows the chats whose name holds these letters. **Look in what was said too**, or Enter, looks in your messages and in the answers: also in chats that you put away or closed for good. You get each chat once, the newest first, with its day and the line around the words. A press opens it.
+
+Capital letters and accents make no difference. When you type two words or more, all of them must stand in the same message or answer. AMC hides keys and passwords that it recognizes in the line.
+
+A search looks for about three seconds. When there are more chats, press **Go on searching**. AMC keeps no list of the words in your chats, so it reads them anew each time. It writes down nowhere what you looked for, and no AI gets the words. Words that were deleted are not found. The page finds the chats that you began in the browser with this agent, the terminal finds those of the terminal too.
+
 ## Your chats in the terminal
 
 `amc sessions list` shows your chats by name, newest first: the ones you began in the browser and the ones of the terminal. A name is the one you gave, or the first words of the chat. The letters in front are the start of the chat's number.
@@ -19,6 +27,7 @@ AMC takes 256 chats that are not closed. A chat that you put away counts among t
 | Type this | What happens |
 | --- | --- |
 | `amc sessions list invoice march` | Shows the chats whose name holds these words, the put-away ones too |
+| `amc session find tomatoes water` | Shows the chats in which these words were said, with the line |
 | `amc sessions list --away` | Shows what you put away |
 | `amc session open 3f2a` | Goes on with the chat |
 | `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
@@ -46,5 +55,6 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | --- | --- |
 | `GET /api/v1/chats/marks?agentId=` | Your marks, and how many chats with this agent are closed for good |
 | `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back |
+| `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on |
 
 Only an owner or operator who signed in at this computer can use these addresses, and only for their own list. Changes need the proof of the open page, as all changes in Chat do.

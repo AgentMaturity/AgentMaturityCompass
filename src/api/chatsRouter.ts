@@ -1,6 +1,7 @@
 /**
- * A person's own list of chats: what is put away. The person comes from the sign-in at this computer and never from the
- * request, and nothing here writes a record of work (src/studio/nativeTaskLocalData.ts).
+ * A person's own list of chats: what is put away, and the words that were said in them. The person comes from the
+ * sign-in at this computer and never from the request, and nothing here writes a record of work
+ * (src/studio/nativeTaskLocalData.ts, src/studio/nativeTaskSearch.ts).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -8,6 +9,8 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { directChatPerson } from "../studio/chatDraft.js";
 import { NativeTaskDescriptors, visible } from "../studio/nativeTaskDescriptors.js";
 import { chatMarks, chatNumber, markChange, markChats } from "../studio/nativeTaskLocalData.js";
+import { nativeTaskNames } from "../studio/nativeTaskNames.js";
+import { LONGEST_SEARCH, searchChats } from "../studio/nativeTaskSearch.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "../studio/nativeTaskTypes.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
@@ -17,6 +20,7 @@ const PREFIX = "/api/v1/chats";
 const MOST_AT_ONCE = 200;
 const changes = z.strictObject({ chats: z.record(chatNumber, markChange)
   .refine(chats => Object.keys(chats).length > 0 && Object.keys(chats).length <= MOST_AT_ONCE) });
+const search = z.strictObject({ words: z.string().max(LONGEST_SEARCH * 2), after: chatNumber.optional() });
 const agentQuery = z.strictObject({ agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/).optional() });
 
 export async function handleChatsRoute(
@@ -34,7 +38,8 @@ export async function handleChatsRoute(
   /** The person with the agent whose chats the page shows. */
   const actor = (): NativeTaskActor => {
     const { agentId } = agentQuery.parse(Object.fromEntries(query));
-    return { principalId: native.principalId, demo: false, agentId: resolveAgentId(workspace, agentId) };
+    // The session of this computer sees plain chats only (`visible`).
+    return { principalId: native.principalId, thisComputer: native.admissionActor?.thisComputer, demo: false, agentId: resolveAgentId(workspace, agentId) };
   };
   try {
     if (pathname === `${PREFIX}/marks` && method === "GET") {
@@ -46,6 +51,15 @@ export async function handleChatsRoute(
       const input = await bodyJsonSchema(req, changes);
       if (context.revalidateAuthority?.() === false) return true;
       apiSuccess(res, { marks: markChats(person, input.chats) });
+    } else if (pathname === `${PREFIX}/search` && method === "POST") {
+      const me = actor(), { words, after } = await bodyJsonSchema(req, search);
+      if (context.revalidateAuthority?.() === false) return true;
+      const descriptors = new NativeTaskDescriptors(workspace), mine = new Map(descriptors.list(true).filter(chat => chat.continuedBy === undefined && visible(me, chat))
+        .sort((a, b) => b.updatedAt - a.updatedAt).map(descriptor => [descriptor.taskId, { descriptor }]));
+      const found = await searchChats(workspace, [...mine.values()].map(({ descriptor }) => ({ number: descriptor.taskId, sessionId: descriptor.sessionId })), words, { after });
+      const names = nativeTaskNames(workspace, descriptors), chats = found.hits.map(({ number }) => mine.get(number)!);
+      names.look(chats);
+      apiSuccess(res, { ...found, hits: found.hits.map((hit, index) => ({ ...hit, name: names.title(chats[index]!), at: chats[index]!.descriptor.updatedAt })) });
     } else apiError(res, 404, "AMC does not know this address.", "NOT_FOUND");
   } catch (error) { sendFailure(res, error); }
   return true;
