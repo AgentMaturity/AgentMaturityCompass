@@ -70,12 +70,32 @@ export function declaredAiMatches(row: DestinationRecordV1, id: string | undefin
   return !!id && idsOf(row).includes(id) && aiRoute(id)?.origin === url.origin;
 }
 
-export function declaredAis(registry: DestinationRegistryV1): Array<{
-  id: string; name: string; provider: string; place: string; basisKind: string | null; onThisComputer: boolean
+export function aiDeclarationsOf(registry: DestinationRegistryV1): AiDeclaration[] {
+  return aisSchema.parse(registry.destinations.filter(ownerAi).flatMap(row => idsOf(row).map(provider => ({
+    provider, jurisdiction: row.region!.jurisdiction, ...(row.transferBasis ? { basis: row.transferBasis } : {})
+  }))));
+}
+
+export function aiChanges(before: readonly AiDeclaration[], wanted: readonly AiDeclaration[]): {
+  added: string[]; changed: string[]; removed: string[];
+} {
+  const added: string[] = [], changed: string[] = [];
+  for (const ai of wanted) {
+    const prior = before.find(row => row.provider === ai.provider);
+    if (!prior) added.push(ai.provider);
+    else if (prior.jurisdiction !== ai.jurisdiction || canonicalize(prior.basis ?? null) !== canonicalize(ai.basis ?? null))
+      changed.push(ai.provider);
+  }
+  return { added, changed, removed: before.filter(ai => !wanted.some(row => row.provider === ai.provider)).map(ai => ai.provider) };
+}
+
+export function declaredAis(registry: DestinationRegistryV1, details = false): Array<{
+  id: string; name: string; provider: string; place: string; basisKind: string | null; onThisComputer: boolean; reference?: string; reviewedBy?: string
 }> {
   return registry.destinations.filter(ownerAi).flatMap(row => idsOf(row).map(provider => {
     const route = aiRoute(provider);
     return { id: row.destinationId, provider, name: route?.name ?? provider, place: row.region!.jurisdiction,
+      ...(details && row.transferBasis && { reference: row.transferBasis.reference, reviewedBy: row.transferBasis.reviewedBy }),
       basisKind: row.transferBasis?.kind ?? null, onThisComputer: route?.onThisComputer === true };
   }));
 }
@@ -95,8 +115,7 @@ export function pageList(registry: DestinationRegistryV1): boolean {
   if (registry.destinations.some(row => row !== storage && !ownerAi(row) && canonicalize(row) !== canonicalize(practiceDestination(place))
     && !(isDeviceDestination(row) && row.region?.jurisdiction === place))) return false;
   try {
-    const ais = aisSchema.parse(rows.flatMap(row => idsOf(row).map(provider => ({ provider, jurisdiction: row.region!.jurisdiction,
-      ...(row.transferBasis ? { basis: row.transferBasis } : {}) }))));
+    const ais = aiDeclarationsOf(registry);
     return canonicalize(rows) === canonicalize(aiDestinations(ais, place, ais.map(a => a.jurisdiction)));
   } catch { return false; }
 }
