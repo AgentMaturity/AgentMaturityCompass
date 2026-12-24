@@ -23,7 +23,7 @@ export const stranger = {
     text: data === null || data?.mode === null ? "AMC cannot read this setting now, so it asks again." : "A web page or the answer of a tool server can hold orders for the AI. AMC can ask you again before the AI sends something or changes something bigger. This counts for Claude Code and Gemini CLI.",
     control: data?.mode && (me.roles?.includes("OWNER") ? seg("stranger-set", data.mode, Object.entries(MODES), "After an AI read something from a stranger") : html`<span>${MODES[data.mode]}</span>`),
     find: "untrusted input prompt injection web page tool server mcp guard taint rule of two" }],
-  more: () => html`<div class="pro"><p>AMC cannot tell whether a text is harmless. It only remembers that one came in, until the chat ends. When the same chat also read a secret file, AMC refuses to send. Codex gets the note only. Chats of AMC itself do not know this setting yet.</p>
+  more: () => html`<div class="pro"><p>AMC cannot tell whether a text is harmless. It only remembers that one came in, until the chat ends. When the same chat also read a secret file, AMC refuses to send. Codex gets the note only. In chats of AMC itself, commands that run without a question ask again then. An owner changes that under <a href="./ai-rules#afterWeb">Run commands</a>.</p>
     ${cmd("amc guardrails profile untrusted-input-guard --mode enforce", "The same in a terminal. The other modes are log-only and off.")}</div>`,
   acts: {
     "stranger-set"(mode, __, api) {

@@ -86,7 +86,7 @@ const shown = (key: string, items: readonly string[]): string => [...new Set(ite
   .filter((item, _at, all) => !(item.endsWith("/") && all.includes(item.slice(0, -1)))).join(", ");
 /** One tool's line without its lists and without the examples and notes, which decide nothing. */
 const rest = ({ allow, deny, nativeSandbox, questions: _questions, ruleExamples: _examples, why: _why, source: _source, removeWhen: _until, reviewBy: _review, ...tool }: ToolDefinition, fenced = true): string => canonicalize({ ...tool,
-  fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null, egress: null, localServers: null, homeReading: null, times: null, maxProcesses: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
+  fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null, egress: null, localServers: null, homeReading: null, times: null, maxProcesses: null, afterWeb: null, sitesAfterWeb: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
 
 /** AMC's filter sees the name of a site and not what goes there, so the owner reads this with every site. */
 const SENDS_TOO = "A command can also send something to a site that is open, not only load from it.";
@@ -95,7 +95,7 @@ const serverWords = (reach: readonly number[]): string => `Commands may start se
 const FROM_NETWORK = "Such a server may also be reached from other devices in your network when it listens on every address of this Mac.";
 /** What a fence lets commands do that ran without files to change before. Whatever is not usual in it has its own words. */
 const fenceWords = (fence: Fence): string => wordsOfFence(fence, fenceExtras(fence));
-function wordsOfFence({ egress, writableDirectories, kind: _kind, hiddenNames: _hidden, homeReading: _home, remote, readDeny, maxProcesses: _programs, times: _times, localServers, ...others }: Fence, extras: string): string {
+function wordsOfFence({ egress, writableDirectories, kind: _kind, hiddenNames: _hidden, homeReading: _home, remote, readDeny, maxProcesses: _programs, times: _times, afterWeb: _web, sitesAfterWeb: _sites, localServers, ...others }: Fence, extras: string): string {
   const wide = writableDirectories.filter((place) => place !== "."), whole = wide.length < writableDirectories.length, more = Object.keys(others);
   const change = whole ? `Commands can change files in this folder.${wide.length > 0 ? ` They can also change files in: ${wide.join(", ")}.` : ""}` : wide.length > 0 ? `Commands can change files in: ${wide.join(", ")}.` : "Commands can change no file here.";
   return `${change}${remote ? ` ${remoteWords(remote)}` : ""}${readDeny?.length ? ` They may not open: ${readDeny.join(", ")}.` : ""}${extras}${egress ? ` They can reach: ${egress.allowHosts.join(", ")}. ${SENDS_TOO}` : ""}${localServers ? ` ${serverWords(localServers.reach)}` : ""}${more.length > 0 ? ` The list also sets ${more.join(", ")} for them.` : ""}`;

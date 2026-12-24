@@ -135,7 +135,8 @@ const TOOLS_RULES: Rules = [
   [/\]\.questions\.always$/, REMOVED_WEAKER],
   [/\]\.maxBytes$/, CEILING],
   [/\]\.(requireExecTicket|denyByDefault)$/, FALSE_WEAKER],
-  [/\]\.nativeSandbox\.(homeReading|times)$/, REMOVED_WEAKER],
+  [/\]\.nativeSandbox\.(homeReading|times|sitesAfterWeb)$/, REMOVED_WEAKER],
+  [/\]\.nativeSandbox\.afterWeb$/, ADDED_WEAKER],
   [/\]\.nativeSandbox\.times\.\w+$/, CEILING],
   [/\]\.nativeSandbox\.maxProcesses$/, { kind: "ceiling", absent: DEFAULT_MAX_PROCESSES }],
   [/^contentGuard$/, REMOVED_WEAKER], // HL-06: a profile that drops the write-content guard weakens; one that adds it does not

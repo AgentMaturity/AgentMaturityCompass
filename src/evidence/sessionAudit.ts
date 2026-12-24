@@ -1,3 +1,5 @@
+import { workspaceAfterEditChecks } from "../agent/verifyOnStop.js";
+import { AFTER_WEB } from "../enforce/ownChatInput.js";
 import { lastChainCheck, rememberCheck, type ChainCheck } from "./chainCheck.js";
 import { callPaper } from "./callPaper.js";
 import { personAnswered } from "./recordStrength.js";
@@ -304,8 +306,18 @@ function coercedCall(workspace: string, call: { toolName: string; rawArguments: 
   return { toolName: call.toolName, rawArguments: JSON.stringify(again.arguments), adjusted: again.coercions };
 }
 
+/** A check that a person set, and not the AI: its row holds the fingerprint of the call, and the signed list its words. Null: none of them, or the list says something else by now. */
+function checkOfPerson(workspace: string, events: readonly EvidenceEvent[], callId: string): { toolName: string; rawArguments: string; check: string } | null {
+  const row = events.find((one) => one.event_type === "audit" && one.meta_json.includes(callId) && meta(one).phase === "check-start" && meta(one).callId === callId);
+  const plan = row === undefined ? null : workspaceAfterEditChecks(workspace), about = row === undefined ? {} : meta(row);
+  const check = plan?.checks.find(({ id }) => id === about.checkId);
+  if (check === undefined || about.toolName !== "bash") return null;
+  const rawArguments = JSON.stringify({ command: check.command, timeoutMs: check.timeoutMs });
+  return sha256Hex(rawArguments) === about.argumentsSha256 ? { toolName: "bash", rawArguments, check: check.title } : null;
+}
+
 /** The approval's own session row, then the tool call it asked about; null when no session recorded it. */
-function recordedCall(workspace: string, request: ApprovalRequestRecord): null | { toolName: string; rawArguments: string; adjusted?: Coercions; backgroundMs?: number } | { unavailable: string } {
+function recordedCall(workspace: string, request: ApprovalRequestRecord): null | { toolName: string; rawArguments: string; adjusted?: Coercions; backgroundMs?: number; afterWeb?: true; check?: string } | { unavailable: string } {
   const events = loadCompleteSessionEventHistory({ workspace }).events;
   const asked = events.find((row) => row.event_type === "approval/request" && meta(row).approvalId === request.intentId);
   const callId = asked === undefined ? null : text(meta(asked).toolCallId);
@@ -313,7 +325,7 @@ function recordedCall(workspace: string, request: ApprovalRequestRecord): null |
     : events.find((row) => row.session_id === asked!.session_id && row.event_type === "tool/call" && meta(row).toolCallId === id);
   // The AI asked for a start in the background, and AMC made the command out of it.
   const start = callId === null || request.toolName !== "bash" ? undefined : calledAs(startOfBackground(callId)), call = calledAs(callId) ?? start;
-  if (call === undefined) return null;
+  if (call === undefined) return callId === null ? null : checkOfPerson(workspace, events, callId);
   const payload = readEventPayload(workspace, call);
   if (payload.status !== "ok") return { unavailable: "the recorded arguments cannot be read here (the vault may be locked)" };
   if (sha256Hex(payload.bytes) !== call.payload_sha256) return { unavailable: "the recorded arguments failed their digest check, so they are not shown" };
@@ -322,8 +334,9 @@ function recordedCall(workspace: string, request: ApprovalRequestRecord): null |
     const command = backgroundCall(JSON.parse(payload.bytes.toString("utf8")));
     return { toolName: "bash", rawArguments: JSON.stringify(command.arguments), backgroundMs: command.timeoutMs };
   }
-  return coercedCall(workspace, { toolName: text(meta(call).toolName) ?? request.toolName, rawArguments: payload.bytes.toString("utf8") },
+  const shown = coercedCall(workspace, { toolName: text(meta(call).toolName) ?? request.toolName, rawArguments: payload.bytes.toString("utf8") },
     meta(asked!).argumentCoercions);
+  return "unavailable" in shown || text(meta(asked!).question)?.endsWith(AFTER_WEB) !== true ? shown : { ...shown, afterWeb: true };
 }
 
 /**
@@ -378,7 +391,7 @@ export function approvalCallFor(workspace: string, request: ApprovalRequestRecor
     const derived = secretKinds(JSON.stringify(shown), "");
     if (derived.length > 0) return { withheld: derived, digest, approveHere: false };
     // Approve is offered only for a call shown whole (M3), as the terminal allows a local decision only then.
-    return { ...shown, digest, approveHere: shown.complete, ...(call.adjusted === undefined ? {} : { adjusted: adjustedWords(call.adjusted) }) };
+    return { ...shown, digest, approveHere: shown.complete, ...(call.adjusted === undefined && call.check === undefined ? {} : { adjusted: [call.check === undefined ? "" : `This is the check "${call.check}". A person set it, not the AI.`, call.adjusted === undefined ? "" : adjustedWords(call.adjusted)].filter(Boolean).join(" ") }) };
   } catch (error) {
     void error; // its text can name host paths; the card gets a fixed reason
     return { unavailable: "the call could not be shown here", approveHere: false };
@@ -390,7 +403,7 @@ type ShownCall = { readonly aiReview?: string; readonly paper?: ReturnType<typeo
   readonly digest?: string;
   /** Whether a console card may offer Approve: only for a call shown whole and with nothing secret-shaped in it. */
   readonly approveHere?: boolean;
-  /** HP-14: in words, which fields AMC converted before the question (the call shown is the converted one). */
+  /** In words: which fields AMC converted before the question (HP-14, the call shown is the converted one), why it asks although a rule lets the call run, and that a check of a person asks. */
   readonly adjusted?: string };
 
 /**

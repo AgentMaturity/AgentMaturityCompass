@@ -129,6 +129,7 @@ export function decideTarget(host: string, port: number, defaultPort: number, ad
     return { allowed: false, entries, reason: `${signed.reason}${resolvesInward}` };
   }
   for (const list of narrowings) {
+    if (list.length === 0) return { allowed: false, reason: "web sites are closed for commands since this chat read something from the web or from another program, and a new chat reaches them again" };
     if (!decideEgress(host, addresses, { allowHosts: entriesForPort(list, port, defaultPort) }).allowed) {
       return { allowed: false, reason: `${host} is outside the narrower list this session set, so it stays blocked until the session ends (a new session uses the signed list)` };
     }

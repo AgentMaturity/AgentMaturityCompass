@@ -15,6 +15,10 @@ export const USUAL_TIMES = { usual: 2, longest: 10 } as const;
 const minutes = z.number().int().min(1).max(USUAL_TIMES.longest);
 
 export const fenceFields = {
+  /** After a chat read something from the web or another program (src/enforce/ownChatInput.ts): commands that run without a question go on without one. */
+  afterWeb: z.literal("usual").optional(),
+  /** After the same: commands reach no web site any more in that chat. */
+  sitesAfterWeb: z.literal("closed").optional(),
   /** How long a command may run: without a word of the AI (`usual`), and at most. The checks of the folder and a command in the background have their own time. */
   times: z.strictObject({ usual: minutes, longest: minutes }).refine(({ usual, longest }) => usual <= longest, "the usual time must not be higher than the longest").optional(),
   /** Files that a command may neither read nor change, wherever they lie here, written as in `deny.paths` of the file tools. */

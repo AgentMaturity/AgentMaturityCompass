@@ -6,7 +6,7 @@ import { account, owner, rolesOf, time } from "../self/facts.js";
 import { close, lead, waiting } from "../self/parts.js";
 import { commandServers } from "./commandServers.js";
 import { commandSites, siteTicks } from "./commandSites.js";
-import { commandLimits, keysInFiles } from "./fenceLimits.js";
+import { afterWeb, commandLimits, keysInFiles } from "./fenceLimits.js";
 import { myChecks } from "./myChecks.js";
 
 const mayChange = s => owner(s.me) && !!s.me.nativeCsrfToken && !s.readOnly;
@@ -112,7 +112,7 @@ function sites(s, one) {
       ${broad.length > 0 && html`<h3>Programs that work through ToolHub</h3><p>Here a name also opens every site below it.</p><ul class="i-list">${broad.map(name => html`<li><code dir="auto">${name}</code></li>`)}</ul>`}</div>`}</details>`;
 }
 
-const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${commandSites(s, one, mayChangeList(s))}${commandServers(s, one, mayChangeList(s))}${commandLimits(s, one, mayChangeList(s))}${closed(s, one)}${sites(s, one)}${myChecks(s, one, mayChangeList(s))}${keysInFiles(s, one, mayChangeList(s))}</div>${action(s, one, one.title)}</li>`;
+const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${commandSites(s, one, mayChangeList(s))}${commandServers(s, one, mayChangeList(s))}${commandLimits(s, one, mayChangeList(s))}${afterWeb(s, one, mayChangeList(s))}${closed(s, one)}${sites(s, one)}${myChecks(s, one, mayChangeList(s))}${keysInFiles(s, one, mayChangeList(s))}</div>${action(s, one, one.title)}</li>`;
 
 function tool(s, one) {
   return [html`<strong>${one.label}</strong><br><code>${one.name}</code>`, one.kind,
@@ -189,7 +189,7 @@ export const broughtForm = ({ file, rules, without, had, allowed }) => html`<for
   <div class="actions">${rules.length > 0 && html`<button class="btn go" type="submit">Read what changes</button>`}${close(rules.length > 0 ? "Cancel" : "Close")}</div></form>`;
 
 const checkQuestion = one => one.keep ? one.instead ? "Change this check?" : one.keep.length === 1 ? "Add this check?" : "Add these checks?" : one.remove ? "Remove this check?" : "Change when AMC checks?";
-const question = ({ checks, limits, keys, on, commands, rule, looking, back, closed: files, reach, servers, site, sentences, bring, ownYes: own }) => checks ? checkQuestion(checks) : keys !== undefined ? keys ? "Keep keys out of files?" : "Let an AI write keys into files?" : limits ? limits.numbers ? "Change these numbers?" : limits.home === "open" ? "Open your home folder for commands?" : "Close your home folder for commands?" : sentences || bring ? "Add these rules?" : servers ? servers.port ? servers.on ? "Let commands use this port?" : "Close this port for commands?" : servers.on ? "Let commands start servers?" : "Let commands start no servers?" : reach ? reach.on ? "Let commands reach this?" : "Close this for commands?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const question = ({ checks, limits, keys, on, commands, rule, looking, back, closed: files, reach, servers, site, sentences, bring, ownYes: own }) => checks ? checkQuestion(checks) : keys !== undefined ? keys ? "Keep keys out of files?" : "Let an AI write keys into files?" : limits ? limits.afterWeb ? "Change what happens after the web?" : limits.numbers ? "Change these numbers?" : limits.home === "open" ? "Open your home folder for commands?" : "Close your home folder for commands?" : sentences || bring ? "Add these rules?" : servers ? servers.port ? servers.on ? "Let commands use this port?" : "Close this port for commands?" : servers.on ? "Let commands start servers?" : "Let commands start no servers?" : reach ? reach.on ? "Let commands reach this?" : "Close this for commands?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 const ANSWERED = { never: "refused", asks: "asks first", free: "runs without a question", open: "not refused" };
 /** Last week again. The numbers come first, and each step is for Pro. Its words are text and nothing else. */
 const week = ({ words, shown }) => html`<h3>Last week with this change</h3>${words.map(text => html`<p>${text}</p>`)}

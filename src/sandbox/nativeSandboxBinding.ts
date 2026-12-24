@@ -80,6 +80,8 @@ export function createNativeSandboxBash(options: {
   readonly hasJobs?: BashToolDeps["hasJobs"];
   readonly limits?: BashToolDeps["limits"];
   readonly record: (execution: ToolExecution, outcome: SandboxOutcome) => void;
+  /** Whether the web sites are closed for this chat now (src/enforce/ownChatInput.ts). */
+  readonly closesSites?: () => boolean;
   /** Records each egress proxy decision; without it a signed egress allowlist refuses the call. */
   readonly recordEgress?: (execution: ToolExecution, row: ShellEgressRow) => void;
 }): ToolDefinition {
@@ -109,7 +111,7 @@ export function createNativeSandboxBash(options: {
       const policy = { ...nativeShellSandboxPolicy(workspace, timeoutMs, execution.signal, scrubValues, admission.policySha256),
         egressScope: { workspace, agentId: execution.agentId }, outputBytes: outputBytes(options.limits),
         // A rule may have narrowed this session's list; it can only remove hosts (sessionEgress.ts).
-        egressNarrowing: sessionEgressNarrowing(execution.ownerStep?.sessionId),
+        egressNarrowing: [...(options.closesSites?.() === true ? [[]] : []), ...sessionEgressNarrowing(execution.ownerStep?.sessionId)],
         egressHowToAllow: allowInSignedRules,
         // A background job's buffer and the call's full capture (HL-20) both receive the same scrubbed text.
         ...(options.onOutput || capture ? { onOutput: (stream: "stdout" | "stderr", text: string) => { options.onOutput?.(execution, stream, text); capture?.(stream, text); } } : {}),

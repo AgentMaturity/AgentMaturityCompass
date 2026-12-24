@@ -39,6 +39,8 @@ export interface ApprovalAskDisplay {
   readonly arguments?: Readonly<Record<string, unknown>>;
   /** A command that runs on in the background, and for how long at most. AMC says it, not the AI. */
   readonly backgroundMs?: number;
+  /** AMC asks because this chat read something from the web before. */
+  readonly afterWeb?: true;
 }
 
 /** One permission question. */

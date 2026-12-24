@@ -5,7 +5,7 @@ import { UnverifiableToolEvidence } from "./unverifiableToolEvidence.js";
 export { UnverifiableToolEvidence };
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
 import { runCodeTool } from "../codemode/runCodeTool.js";
-import { ruleTargetLog } from "../rules/ruleTargetLog.js";
+import { ruleTargetLog } from "../rules/ruleTargetLog.js"; import { chatCare } from "../enforce/ownChatInput.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
 import type { CommandLimits } from "./commandLimits.js";
@@ -304,7 +304,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     .map(capability => [capability.name, capability]));
 
   const ledger = new ReadBeforeEditLedger();
-  const recorder = options.recorder;
+  const recorder = options.recorder, care = chatCare(workspace, () => recorder?.readEvents?.() ?? null);
   let stepScope: { turn: number; step: number; signal: AbortSignal;
     offer?: { canonicalNames: ReadonlySet<string>; wireNames: ReadonlySet<string>; digest: string } } | undefined;
   const stepEvidence = (owner: { sessionId: string; turn: number; step: number; callId: string }, toolName: string, offered: boolean) => {
@@ -483,7 +483,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const fullCapture = fullCaptures({ workspace, sessionId: () => options.sessionId, skip: execution => background.ownsShell(execution), writer: () => recorder?.retainOversizeInput === undefined ? null : recorder as FullCaptureWriter });
   if (shell.decision === "confined") registry.define(createNativeSandboxBash({
     workspace,
-    scrubValues, fullCapture, hasJobs: background.offered, limits: options.commandLimits,
+    scrubValues, fullCapture, hasJobs: background.offered, limits: options.commandLimits, closesSites: care.closesSites,
     onRun: onShellRun,
     // The per-call refusal stays: availability at composition is a prerequisite, not proof.
     onOutput: (execution, _stream, text) => background.outputShell(execution, text),
@@ -652,7 +652,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       : { authorizeClasses: () => new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace),
         ...(options.approvalMode === "default" || options.approvalMode === "untrusted" ? ["WRITE_LOW"] : [])]) }),
     // Read per call: the CLI binds its session writer after composing.
-    managedApproval: managedApprovalFor(workspace),
+    managedApproval: managedApprovalFor(workspace), asksAgain: care.asksAgain,
     authorizationContext: () => {
       let evidenceRefs: string[] = [];
       try {

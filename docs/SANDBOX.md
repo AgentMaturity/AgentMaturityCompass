@@ -486,6 +486,14 @@ On the page **What an AI may do**, in the row **Run commands**, an owner also se
   goes up to ten. The usual time counts when the AI names none. A person can choose less
   for their own chats. The checks of the folder and a command in the background have
   their own time.
+- In Pro, under **After the web**, what happens once a chat read a web page, got the answer
+  of another program or ran a command that reached a web site. AMC cannot tell whether such a
+  text holds orders for the AI. So commands that run without a question ask again until the
+  chat ends, also after a restart, and also in a chat that goes on from this one. The
+  question says why. `afterWeb: usual` in `nativeSandbox` ends that, and asks for a tick.
+  `sitesAfterWeb: closed` also closes the open web sites for the commands of such a chat.
+  A new chat begins without either. A rule that lets a command run without a question
+  counts in the chats of the page and of an editor. The chat in the terminal asks anyway.
 
 In the row **Change files**, **Keys and passwords** sets `contentGuard`: AMC refuses to write
 what looks like a key into a file. It does not look at what a command writes.

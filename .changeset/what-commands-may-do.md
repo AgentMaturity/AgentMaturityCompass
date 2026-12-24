@@ -10,6 +10,8 @@ On a Mac an owner can also let commands start servers on this computer, for exam
 
 The same page now has switches for what stood only in the file before: whether commands on a Mac may read the rest of your home folder, how long a command runs and how many programs it starts, and whether AMC refuses to write a key into a file.
 
+When a chat read something from the web or from another program, commands that run without a question ask again in it, and the question says why. An owner can switch that off, or also close the web sites for commands then. A question about one of your own checks now shows its command on the page **Approvals**, so you can say yes to it there.
+
 freeze-exception: SH-UI - `amc sandbox servers` Show whether commands may start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers on` Let commands start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers off` Let commands start no servers.

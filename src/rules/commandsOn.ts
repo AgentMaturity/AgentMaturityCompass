@@ -37,7 +37,7 @@ function commandLine(now: ToolsConfig, earlier: Earlier): CommandLine {
   const here = byName(now).get("bash"), before = here === undefined ? lastList(earlier, "bash").list : undefined;
   const last = here ?? before?.tools.allowedTools.find(({ name }) => name === "bash") ?? fencedCommandTool();
   const { questions, ...line } = last, always = questions?.always === undefined ? {} : { questions: { always: questions.always } };
-  const { remote: _remote, egress: _egress, localServers: _servers, ...fence } = last.nativeSandbox ?? FENCE, then = before?.tools.version ?? now.tools.version;
+  const { remote: _remote, egress: _egress, localServers: _servers, afterWeb: _web, ...fence } = last.nativeSandbox ?? FENCE, then = before?.tools.version ?? now.tools.version;
   const hidden = FENCE_HIDES_NAMES ? { hiddenNames: [...new Set([...SECRET_PATHS, ...namesOfToday(now)])] } : {};
   return { tool: { ...line, ...always, nativeSandbox: { ...fence, homeReading: "closed", ...hidden } }, version: FENCE_HIDES_NAMES ? 4 : then > now.tools.version ? then : now.tools.version };
 }
