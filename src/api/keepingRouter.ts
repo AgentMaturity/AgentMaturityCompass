@@ -30,62 +30,62 @@ function floors(workspace: string) {
 
 export async function handleKeepingRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
-  const { workspace } = context, at = `${method} ${pathname}`;
+  const { workspace } = context;
   const copies = () => ({ folder: copyFolder(), copies: listCopies(workspace), plan: planState(workspace) });
   try {
     const owner = ownerOf(context);
     // Asked again right before something happens. When the sign-in ended, it has answered already.
     const still = (nothing: string): void => { if (context.revalidateAuthority?.() === false) throw new StepRefusal(403, "SESSION_REQUIRED", `Your sign-in ended. ${nothing}`); };
-    if (at === "GET /api/v1/keeping/copies") { apiSuccess(res, copies()); return true; }
-    if (at === "POST /api/v1/keeping/copies") {
+    if (pathname === "/api/v1/keeping/copies" && method === "GET") { apiSuccess(res, copies()); return true; }
+    if (pathname === "/api/v1/keeping/copies" && method === "POST") {
       const body = await ownerInput(req, context, newCopy, NO_COPY);
       still(NO_COPY);
       const made = await makeCopy(workspace, body.password);
       apiSuccess(res, { made, ...copies() });
       return true;
     }
-    if (at === "POST /api/v1/keeping/copies/try") {
+    if (pathname === "/api/v1/keeping/copies/try" && method === "POST") {
       const { file, password: word } = await ownerInput(req, context, oldCopy, NOTHING);
       apiSuccess(res, await tryCopy(workspace, file, word));
       return true;
     }
-    if (at === "POST /api/v1/keeping/copies/plan") {
+    if (pathname === "/api/v1/keeping/copies/plan" && method === "POST") {
       const plan = await ownerInput(req, context, planSchema, NOTHING);
       still(NOTHING);
       setPlan(workspace, plan, owner.userId);
       apiSuccess(res, copies());
       return true;
     }
-    if (at === "POST /api/v1/keeping/copies/plan/end") {
+    if (pathname === "/api/v1/keeping/copies/plan/end" && method === "POST") {
       await ownerInput(req, context, z.strictObject({}), NOTHING);
       still(NOTHING);
       endPlan(workspace, owner.userId);
       apiSuccess(res, copies());
       return true;
     }
-    if (at === "GET /api/v1/keeping/times") { apiSuccess(res, floors(workspace)); return true; }
-    if (at === "GET /api/v1/keeping/locks") { apiSuccess(res, locksOf(workspace)); return true; }
-    if (at === "POST /api/v1/keeping/locks/key") {
+    if (pathname === "/api/v1/keeping/times" && method === "GET") { apiSuccess(res, floors(workspace)); return true; }
+    if (pathname === "/api/v1/keeping/locks" && method === "GET") { apiSuccess(res, locksOf(workspace)); return true; }
+    if (pathname === "/api/v1/keeping/locks/key" && method === "POST") {
       await ownerInput(req, context, z.strictObject({}), NOTHING);
       still(NOTHING);
       await newWordsKey(workspace);
       apiSuccess(res, locksOf(workspace));
       return true;
     }
-    if (at === "GET /api/v1/keeping/requests") {
+    if (pathname === "/api/v1/keeping/requests" && method === "GET") {
       const simple = summarizeDsarRequests(listDsarForCli({ workspace }).requests).pending;
       apiSuccess(res, { requests: listSubjectRequests(workspace), simple });
       return true;
     }
-    if (at === "GET /api/v1/keeping/holds") { apiSuccess(res, holdsFor(workspace, owner)); return true; }
-    if (at === "POST /api/v1/keeping/holds") {
+    if (pathname === "/api/v1/keeping/holds" && method === "GET") { apiSuccess(res, holdsFor(workspace, owner)); return true; }
+    if (pathname === "/api/v1/keeping/holds" && method === "POST") {
       const wish = await ownerInput(req, context, newHold, NOTHING);
       still(NOTHING);
       placeHold(workspace, owner, wish);
       apiSuccess(res, holdsFor(workspace, owner));
       return true;
     }
-    if (at === "POST /api/v1/keeping/holds/end") {
+    if (pathname === "/api/v1/keeping/holds/end" && method === "POST") {
       const { id, password: word } = await ownerInput(req, context, oldHold, NOTHING);
       assertMayEnd(workspace, owner, id);
       await owner.confirm(word, { about: "ending a hold on deleting", nothing: NOTHING });

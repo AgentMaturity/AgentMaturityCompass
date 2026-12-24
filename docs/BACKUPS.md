@@ -26,11 +26,13 @@ The copy goes into the folder `AMC copies` in your home folder, always under a n
 
 An operator sees when AMC last made a copy, and that it is older than the days in **When a copy is too old**. AMC makes no copy while it is locked, while it only reads, or while an AI agent runs the command. `GET` and `POST /api/v1/keeping/copies` answer the page.
 
-The page lists the newest eight copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It changes nothing and says so when the password is wrong or the copy is damaged. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
+The page lists the newest five copies in that folder. **Try it** opens one with its password and compares every file in it with the signed list. It changes nothing and says so when the password is wrong or the copy is damaged. When rules or holds are newer than the copy, the page adds that AMC gives its files back for reading only.
 
 **Get it back** shows the command `amc backup open <name>`. It asks for the password of the copy and puts the files into a new folder beside it, or into the one that `--to` names. It never writes over anything. It works in any folder where AMC is set up, so also on another computer. There AMC shows which key signed the copy and asks whether it is yours, or takes the key that you recorded with `--pubkey`. The files are for reading: do not start AMC in that folder. `amc backup list` names the copies on this computer.
 
 The words of chats in a copy are locked twice, with the password of the copy and with the passphrase of the workspace. Keep both. `amc vault passphrase` sets a passphrase that you know when AMC made one for you. To put a whole workspace back into its place, use `amc backup restore` as described under [Scheduled recovery copies](#scheduled-recovery-copies).
+
+A copy keeps the words that were there when it was made. When you delete the words of a chat later, or end a private chat, older copies still hold them. Delete those copies yourself.
 
 ## Copies that AMC makes by itself
 

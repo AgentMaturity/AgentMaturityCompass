@@ -76,7 +76,7 @@ async function setPlan(api, end, body, said) {
   api.toast(said);
 }
 
-const MOST = 8;
+const MOST = 5;
 /** The newest copies in the folder. Older ones stay there, and AMC deletes none of them. */
 const listed = ({ copies: all }) => html`${table(["Made", "Size", "Name", "What you can do"], all.slice(0, MOST).map(({ file, madeTs, bytes }) => [
   time(madeTs), `${(bytes / 1_000_000).toLocaleString("en-GB", { maximumFractionDigits: 1 })} MB`, html`<code>${file}</code>`,
@@ -95,6 +95,7 @@ async function attempt(file, field, api) {
   api.shut();
   note(api, "copies", { made: `The copy of ${time(madeTs)} is whole. AMC opened it and compared all ${files.toLocaleString("en-GB")} files.${
     current ? "" : " It is older than the rules or holds that count now, so AMC gives its files back for reading only."}` });
+  api.toast("The copy opens with this password.");
 }
 
 export const copies = {

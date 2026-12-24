@@ -32,13 +32,13 @@ const stamp = (now: Date): string => `${now.getFullYear()}-${two(now.getMonth() 
 const PLANNED = "-plan.amcbackup";
 export interface CopyCard { readonly file: string; readonly madeTs: number; readonly bytes: number; readonly planned: boolean }
 
-/** The copies of this workspace in the folder, the newest first. Only names, days and sizes: nothing is opened. */
+/** The copies of this workspace in the folder, the newest first. Only names, days and sizes: nothing is opened. The page puts such a name into a command, so only plain letters count. */
 export function listCopies(workspace: string): CopyCard[] {
   const folder = copyFolder(), start = nameStart(workspace);
   let names: string[];
   try { names = readdirSync(folder); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
-  return names.filter(name => name.startsWith(start) && name.endsWith(".amcbackup")).flatMap(file => {
+  return names.filter(name => name.startsWith(start) && /^[A-Za-z0-9_.-]+\.amcbackup$/.test(name)).flatMap(file => {
     const found = statSync(join(folder, file), { throwIfNoEntry: false });
     return found?.isFile() ? [{ file, madeTs: Math.round(found.mtimeMs), bytes: found.size, planned: file.endsWith(PLANNED) }] : [];
   }).sort((a, b) => b.madeTs - a.madeTs);
