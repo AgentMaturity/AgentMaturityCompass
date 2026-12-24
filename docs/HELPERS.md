@@ -199,6 +199,24 @@ AMC knows the program by its fingerprint. After an update it does not start it, 
 
 **Remove** takes it off the list. The program stays on your computer. AMC names no programs, loads none from the web, and signs in nowhere for you. The list is the signed file `.amc/hosts.yaml`, which [ACP delegates](ACP_DELEGATES.md) explains with everything else it can hold.
 
+## Save a set-up under a name
+
+A set-up is an AI with your words, its tools and its limits, for example "Careful reader". An owner makes one on the page **Agents** with **New set-up**: a name, what the AI should know and do, the AI, and whether it may use the folder. Pro also has a line about when to use it, the tools, when it asks, the most steps, how hard it thinks, and the helpers.
+
+You look at the entry first, then **Sign and save** puts it into the signed file `.amc/agents.yaml`. Your words stand there too, so whoever can read the folder can read them. AMC does not save a line that looks like a key. Keep keys in Connections.
+
+**Start a chat** on the page Agents begins one, and so does the list of AIs in a chat, under **Set-ups**. In a terminal, `amc chat --preset "Careful reader"` does the same.
+
+- The values come from the signed file. One chat can be stricter than its set-up, for example with fewer steps or without helpers, and not looser. In the terminal the options that you type still count, as before.
+- A set-up with its own list of tools cannot have helpers.
+- **Before every step** asks you each time. **Never: it only reads and plans** lets it change nothing.
+- A chat keeps its set-up. When an owner changes or removes the set-up, that chat stays readable and cannot go on. Start a new one.
+- When the signed list of tools changes, an owner opens a set-up with its own list of tools and signs it again.
+
+The record of the chat holds the name and the fingerprint of the set-up. The audit log holds who saved or removed it. An entry that needs something that only the terminal has, for example a second AI to fall back on, works there and stands on the page in Pro.
+
+The file has two optional fields for this: `approvalMode` (`default`, `untrusted` or `plan`) and `effort` (`off`, `low`, `medium`, `high` or `max`). An entry without them keeps its fingerprint.
+
 ## Hear of a worse score
 
 An owner opens the page of an agent, **Watch the score**, and presses **Warn me**. Three numbers say which drop counts:

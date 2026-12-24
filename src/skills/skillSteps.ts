@@ -89,7 +89,7 @@ export function planSkillDecision(workspace: string, name: string, digest: strin
  * The line of the first key in a text from a chat, or null: known by its shape, or by a word such as "api key" or
  * "password" beside it. "If the password is wrong" holds none, so a word with a digit must stand there too.
  */
-function keyLineIn(text: string): number | null {
+export function keyLineIn(text: string): number | null {
   const at = text.split("\n").findIndex(line => /(?<!\S)(?=\S{4})\S*\d/.test(line) && identifiersIn(line).includes("a key or a password"));
   return keyLineOf(text) ?? (at < 0 ? null : at + 1);
 }
