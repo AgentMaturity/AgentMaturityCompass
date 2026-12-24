@@ -6,24 +6,25 @@
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
-import { acts as answerActs } from "./chat/answers.js";
+import { acts as answerActs, recap } from "./chat/answers.js";
 import { retryBox } from "./chat/admission.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
 import { atActs, atSign, findFile } from "./chat/atFile.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
-import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
+import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
-import { agent, agentLabel, sample } from "./chat/taskAddress.js";
+import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
-import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
+import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { plans } from "./chat/workView.js";
+import { keepChoices } from "./chat/kept.js";
 import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
@@ -69,8 +70,10 @@ async function load() {
     const chat = ["codex", "new"].includes(id) ? null : await read(id);
     const folder = id === "new" && params.get("folder") === "1";
     const chosen = folder && can.scope?.ready && !can.demo && can.scope.digest;
-    return { ...state, ...stateFor(state, chat), ...(id === "codex" && { ai: helper }),
-      work: folder || Boolean(chat && (withWork(chat.task) || params.has("agent"))), ...(chosen && { folder: chosen }),
+    const start = stateFor(state, chat);
+    if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // the person chooses the folder again
+    return { ...state, ...start, ...(id === "codex" && { ai: helper }),
+      work: folder || start.work || Boolean(chat && params.has("agent")), ...(chosen && !start.notice && { folder: chosen, web: false }),
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -129,7 +132,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      ${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      ${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : html`${recap(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -174,6 +177,7 @@ function mount(main, api) {
   void suggest(api);
   followOpen(api);
   twoAgain(state);
+  if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
   if (state.fresh) queueMicrotask(() => sendNext(api)); // one drawing must not start inside another
   if (!first) return;
   first = false;

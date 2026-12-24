@@ -5,10 +5,11 @@ import { grow } from "../look/words.js";
 import { COMPANIES, PLAN, known, madeUp, offerOf, recall } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
+import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
-import { withWork, workingRules } from "./setup.js";
+import { webAccess, withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
 import { alive, timesOf, turnsOf } from "./turns.js";
 
@@ -83,15 +84,27 @@ function badEnd(state, { task, events }, ai) {
   });
 }
 
+const RULES_CHANGED = "The rules of the folder changed. Choose the folder again.";
+/** What this window kept for a new chat, as far as it still counts. Work after leaving is never brought back. */
+function begun({ can, chats }) {
+  const usual = aiFor(can, chats?.[0]), kept = can.demo ? {} : keptChoices();
+  const ai = kept.ai && available(can, kept.ai) ? kept.ai : usual, own = !kept.ai || ai === kept.ai;
+  const folder = kept.folder && kept.folder === can.scope?.digest && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null;
+  return {
+    ai, folder, work: Boolean(folder), web: !folder && Boolean(kept.web) && webAccess(can, ai).available, settings: staying(kept.settings),
+    tune: own ? kept.tune ?? {} : {}, notice: kept.folder && kept.folder !== can.scope?.digest ? RULES_CHANGED : ""
+  };
+}
+
 /** The state for one chat, or for a new one. */
 export function stateFor(state, chat) {
-  const ai = chat ? known(chat.task) : aiFor(state.can, state.chats?.[0]), open = chat?.task.taskId ?? "new";
+  const start = chat ? null : begun(state), ai = chat ? known(chat.task) : start.ai, open = chat?.task.taskId ?? "new";
   return {
     open, chat, ai, offered: null, wishId: null, steering: false, changing: false, stale: false, pending: null, reviews: null,
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null
+    times: [], used: [], ask: null, files: [], fresh: false, next: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null, ...start
   };
 }
 

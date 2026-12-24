@@ -24,7 +24,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
     await page.getByText("74 files. The first 50 stand here. Type more of the name.").first().waitFor();
     await picture(page, `files-${width}-${colorScheme}`);
     expect(await page.locator('#pop [data-act="at-take"]').count()).toBe(50);
-    expect(await page.locator("#live").innerText()).toContain("74 files.");
+    await expect.poll(() => page.locator("#live").innerText()).toContain("74 files.");
     await page.keyboard.type("app");
     expect(await page.locator('#pop [data-act="at-take"] strong').allInnerTexts()).toEqual(["app.ts", "readme.md"]);
     await page.keyboard.press("Enter");
@@ -46,6 +46,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a file of the folder"
     await search(page).waitFor();
     await page.keyboard.press("Escape");
     expect(await words(page)).toBe("Write to anna@example.com @");
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("c-in"); // the caret is back in the message
     await page.keyboard.type("home");
     expect(await words(page)).toBe("Write to anna@example.com @home");
   }, inFolder));

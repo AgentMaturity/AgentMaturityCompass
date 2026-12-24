@@ -11,6 +11,7 @@ import { field, keepDraft, write } from "./bar.js";
 import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
+import { staying } from "./kept.js";
 import { helperGroup, scope } from "./programView.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
 import { fitTo } from "./tune.js";
@@ -168,7 +169,7 @@ async function goOnWith(api, ai, next) {
   api.shut();
   remember(ai);
   checkWeb(api, ai);
-  if (noFolder(api.state, ai)) api.set({ folder: null });
+  if (noFolder(api.state, ai)) api.set({ folder: null, settings: staying(api.state.settings) });
   if (api.state.fail) return again(api, ai);
   api.draw({ ai, next, fresh: false });
   field()?.focus();
@@ -232,7 +233,7 @@ function use(what, _, api) {
   api.shut();
   if (view.chat || view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
   if (Boolean(folder) === Boolean(view.folder) && web === view.web) return undefined;
-  api.draw({ web, folder, settings: {}, work: Boolean(folder) || api.state.work });
+  api.draw({ web, folder, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
   else url.searchParams.delete("folder");

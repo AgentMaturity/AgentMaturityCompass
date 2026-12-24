@@ -555,6 +555,14 @@
   padding: 4px 0 18px;
 }
 
+.c-recap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+
 /* ---- a new chat: one question in the middle of the light ---- */
 
 .is-new .c-list {

@@ -105,6 +105,55 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     }, { chats });
   });
 
+  /* ---- after a break, and after a reload ---- */
+
+  test("after eight hours one press asks for a recap, once, and not before", () => {
+    const hour = 3_600_000, talk = ["One", "First.", "Two", "Second.", "Three", "Third."];
+    const chats = clinic({ say: () => ({ text: "You wanted three things." }) });
+    const old = chats.add(talk, { at: Date.now() - 9 * hour, title: "This morning" }), young = chats.add(talk, { at: Date.now() - 7 * hour, title: "At noon" });
+    const short = chats.add(talk.slice(0, 4), { at: Date.now() - 9 * hour, title: "Two only" });
+    const button = (page: Page) => page.getByRole("button", { name: "What happened here?" });
+    return withChat(browser, async ({ page, console: base }) => {
+      await page.getByText("This asks the AI once more.").waitFor();
+      await picture(page, "recap-1440-dark");
+      await field(page).fill("My own words");
+      await button(page).click();
+      await complete(page);
+      expect(await last(page).locator(".c-you").innerText()).toContain("What happened here? In at most five short lines");
+      expect(chats.sent.filter(({ path }) => path.endsWith("/turn"))).toHaveLength(1);
+      expect(await button(page).count()).toBe(0);
+      expect(await field(page).inputValue()).toBe("My own words");
+      for (const { view } of [young, short]) {
+        await page.goto(`${base}/chat?chat=${view.taskId}`);
+        await last(page).waitFor();
+        await page.waitForTimeout(300);
+        expect(await button(page).count()).toBe(0);
+      }
+    }, { chats, at: `?chat=${old.view.taskId}` });
+  });
+
+  test("a reload of a new chat keeps the AI, the folder and the steps, another AI keeps the steps, and the first question ends it", () => {
+    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) });
+    return withChat(browser, async ({ page }) => {
+      await press(page, /^What it may use/);
+      await box(page).getByRole("button", { name: /^A folder/ }).click();
+      await press(page, /^What it may use/);
+      await box(page).locator('[name="maxSteps"]').fill("5");
+      await box(page).getByRole("button", { name: "Use these settings" }).click();
+      await field(page).fill("Read the notes");
+      await press(page, /^Which AI answers/);
+      await box(page).getByRole("button", { name: /^GPT-5.5/ }).click();
+      await page.reload();
+      await page.getByRole("button", { name: "What it may use: a folder" }).waitFor();
+      expect(await page.locator(".c-pill.who").innerText()).toContain("GPT-5.5");
+      await field(page).press("Enter");
+      await expect.poll(() => chats.sent.find(({ path }) => path.endsWith("/native-tasks"))?.body).toMatchObject({ provider: "openai", tools: "workspace", maxSteps: 5, prompt: "Read the notes" });
+      await complete(page);
+      await press(page, "New chat");
+      await page.getByRole("button", { name: "What it may use: only this chat" }).waitFor();
+    }, { chats, at: "?chat=new" });
+  });
+
   /* ---- change a question ---- */
 
   const LONG = Array.from({ length: 300 }, (_, at) => `12:0${at % 10} line ${at} of a log`).join("\n");

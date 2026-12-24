@@ -11,3 +11,5 @@ The next message can be written while an answer is still being written. It waits
 In a chat with a folder, typing @ opens the list of its files. The one that is picked stands in the message with its name, and the AI reads it with its own tool. The same list stands behind the plus button. AMC leaves out files that can hold keys or passwords.
 
 Change under one of your own questions brings its words back, so that you can ask it better. The chat goes on in a copy with everything that stood before it, and the old chat stays. A question of more than twelve lines shows its beginning, with Show all of it.
+
+A reload of a new chat keeps the AI, the web, the folder and the limits that were chosen, and another AI keeps the limits. When the last answer is more than eight hours old, What happened here? asks for a recap of the chat.

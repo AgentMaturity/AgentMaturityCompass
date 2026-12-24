@@ -11,6 +11,7 @@ import { firstWords } from "./list.js";
 import { writing } from "./live.js";
 import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
+import { dropChoices } from "./kept.js";
 import { archive, deliver } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { carried, chosenFor, fitTo } from "./tune.js";
@@ -131,6 +132,7 @@ async function arrived(api, sent, task) {
   const all = put(api.state.chats, task, sent.open), written = !writing(task);
   last = { ...sent, taskId: task.taskId };
   moveList(sent.open, task.taskId);
+  if (sent.open === "new") dropChoices();
   // The chat never began. AMC knows this number now, and would only say again that it failed: the next try gets another one.
   if (written && task.history?.status === "not-started") {
     return failed(api, sent, endedBadly(task) ?? "unknown", { why: task.error }, { ...sent, id: newNumber(), copy: newNumber() });
