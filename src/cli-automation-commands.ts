@@ -30,6 +30,7 @@ function registerAsk(program: Command, setUp: AskHost["setUp"]): void {
     .addOption(more("--tools <what>", "none, read (the files of this folder) or ask (a change waits for a yes)").choices(["none", "read", "ask"]))
     .addOption(more("--image <file>", "take a picture along; repeat it for more").argParser(collect))
     .addOption(more("--stop <limit>", "stop at a limit, for example max-cost-usd:0.50 or timeout-ms:60000; repeat it for more").argParser(collect))
+    .addOption(more("--tell [channel]", "send a message when the question has ended, to one channel or to those that are switched on for it"))
     .addOption(more("--events", "print every event as one line of JSON"))
     .addOption(more("--quiet", "leave out the line with the record"))
     .addHelpText("after", "\nExamples:\n  amc ask --ai ollama/llama3.2 \"What is in this folder?\"\n  cat error.log | amc ask \"Why did this fail?\"\n  amc ask --continue \"And how do I repair it?\"\n\nThe answer goes to the output, everything else to the error output. amc -p is short for amc ask.\nGuide: docs/ASK.md")

@@ -25,6 +25,7 @@ import { askForShape } from "./askShape.js";
 import { setupDeps } from "./askSetup.js";
 import { AskRefusal, FAULT, LOCKED, NEW_FOLDER, NO_QUESTION, NO_TOOL_RULES, NOBODY_FOR_A_YES, SET_UP, STAYED_LOCKED, waitsForYes, WRONG_FILE } from "./askWords.js";
 import { readShape } from "./shapeFile.js";
+import { tellOrQuestion, tellReady } from "./tellReady.js";
 
 export const ASK_TOOLS = ["none", "read", "ask"] as const;
 
@@ -34,6 +35,8 @@ export interface AskOptions {
   readonly tools?: typeof ASK_TOOLS[number]; readonly stop?: readonly string[];
   readonly continue?: boolean; readonly from?: string;
   readonly shape?: string;
+  /** A message when the question has ended: in the channels for this moment, or in one that is named. */
+  readonly tell?: string | true;
   readonly json?: boolean; readonly events?: boolean; readonly quiet?: boolean;
 }
 
@@ -133,7 +136,8 @@ async function runQuestion(argv: readonly string[], question: string, opts: AskO
   return failed ? RUN_EXIT_CODES.failed : code ?? RUN_EXIT_CODES.ok;
 }
 
-export async function runAsk(words: readonly string[], opts: AskOptions, host: AskHost): Promise<void> {
+export async function runAsk(typed: readonly string[], opts: AskOptions, host: AskHost): Promise<void> {
+  const { words, tell } = tellOrQuestion(opts.tell, typed);
   let ai: AskAi | null = null, result: AskResult | null = null;
   const person = (): boolean => interactiveOperator({ workspace: process.cwd() }).ok;
   const out: AskOutput = { error: host.error, live: !opts.json && !opts.events && process.stdout.isTTY === true, write: opts.json || opts.events ? () => undefined : host.write };
@@ -155,7 +159,8 @@ export async function runAsk(words: readonly string[], opts: AskOptions, host: A
       if (!kept.opened) throw new AskRefusal(LOCKED[kept.reason]);
     });
     if (!person()) rememberNobodyHere(folder, host.error); // Also where a named file or the environment opened it.
-    const agentId = resolveAgentId(folder), earlier = opts.continue || opts.from !== undefined ? earlierRecord(folder, agentId, opts.from) : null;
+    const agentId = resolveAgentId(folder), told = tell === undefined ? null : tellReady(folder, agentId, tell, host.error);
+    const earlier = opts.continue || opts.from !== undefined ? earlierRecord(folder, agentId, opts.from) : null;
     const named = opts.ai !== undefined ? splitAi(opts.ai) : opts.provider !== undefined || opts.model !== undefined ? { provider: opts.provider, model: opts.model }
       : { provider: earlier?.ai?.provider, model: earlier?.ai?.model ?? undefined };
     const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
@@ -169,6 +174,7 @@ export async function runAsk(words: readonly string[], opts: AskOptions, host: A
       if (opts.json) host.write(askJson(ai, end, problem ?? undefined)); else if (value !== null) host.write(`${JSON.stringify(value)}\n`);
       if (problem !== null) host.error(problem);
       if (!opts.quiet && !opts.json && end.record !== null) host.error(recordLines(ai, end.record));
+      await told?.(end, opts.quiet);
       host.exit(end.exitCode);
       return;
     }
@@ -181,6 +187,7 @@ export async function runAsk(words: readonly string[], opts: AskOptions, host: A
     if (opts.json) host.write(askJson(ai, result, undefined, answer.notes(exitCode).join(" ") || null));
     answer.finish(result);
     if (!opts.quiet && !opts.json && !opts.events && result.record !== null) host.error(recordLines(ai, result.record));
+    await told?.(result, opts.quiet);
     host.exit(exitCode);
   } catch (error) {
     const refusal = error instanceof AskRefusal ? error.message : FAULT;

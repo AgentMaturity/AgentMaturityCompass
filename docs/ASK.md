@@ -77,6 +77,19 @@ You can also take the command from the page. Choose "Pro" for the detail, open t
 from a script". The box shows two commands to copy: one asks the last question again, the other goes on with the chat
 in a copy. The commands hold the words of your question.
 
+## A message when it has ended
+
+`amc ask --tell teams "…"` sends a message to the channel `teams` when the question has ended, so you can go away meanwhile. An owner adds
+channels in AMC under Connections, Messages ([Connectors](CONNECTORS.md)). `--tell` without a name takes every channel that is switched on there for
+"A question that you asked with --tell has ended". Put the question last.
+
+- The message holds the time, the agent, how it ended and the number of the record. It never holds words of the question or the answer.
+- A name that AMC does not know is refused before the question goes out.
+- A message that does not go out changes nothing about the answer or the end code. One line on the error output names it.
+- In agent mode (`amc mode`) the channels of the page stay silent, and AMC says so.
+
+To start a program of your own instead, use a hook at `Stop` ([Hooks](NATIVE_HOOKS.md)).
+
 ## The record
 
 After the answer comes one line:
