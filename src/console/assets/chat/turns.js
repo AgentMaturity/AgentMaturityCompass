@@ -24,10 +24,10 @@ export const over = task => Boolean(task && (task.trial || task.queue || task.ar
 const goesWith = (event, turn) => turn && !turn.say && turn.steps.length === 0
   && (event.attachment ? true : turn.you === "" && turn.pictures.length > 0);
 
-function step(turn, { toolCallId: id, text, kind, status = "" }) {
+function step(turn, { toolCallId: id, text, kind, status = "", refused }) {
   const known = id ? turn.steps.findIndex((one) => one.id === id) : -1;
   const title = kind === "tool" ? text : turn.steps[known]?.text || "Tool update";
-  const next = { id, text: title, status, ...(text && text !== title && { output: text }) };
+  const next = { id, text: title, status, ...(text && text !== title && { output: text }), ...(refused && { refused }) };
   return known < 0 ? [...turn.steps, next] : turn.steps.map((one, index) => (index === known ? next : one));
 }
 

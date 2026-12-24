@@ -15,6 +15,14 @@ Open **Approvals** and choose **For you**. Open a request and read the exact act
 
 In a terminal, start with `amc approvals list --agent <agentId> --status pending`. Follow the [CLI steps](#cli) to inspect the request and sign in as the reviewer.
 
+### Say no, and what the AI should do instead
+
+In **Chat**, **No, because …** stands beside **Yes, once** and **No**. Write one sentence, for example "Use pnpm here, not npm", and press Enter. In **Approvals**, choose **No** and write into the same field. In the terminal chat, type `n` and Enter; the next line asks for your words, and Enter alone adds none.
+
+The AI reads the sentence in quotes and goes on without the step. The words stand in your signed answer and in the answer that the AI got, both in the record of the chat. The AI does not get your name. Programs that ask through AMC's hooks get the words with the refusal.
+
+AMC does not take words that look like a password or a key, and no more than 1,000 characters. The AI gets no words from an answer that nobody signed in for outside the chat's own terminal. Work that goes on after you left stops at a no, and your words stand in the record.
+
 ### Choose who can decide
 
 An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.
@@ -203,7 +211,7 @@ was the one key typed after the prompt appeared, followed by a separate Enter: t
 cleared, and a key in the prompt's first 0.3 seconds, any second key (a typo taken back included), pasted text and a
 key that arrives together with its Enter all make the answer not count. The decision is
 signed in the chat process and recorded as `authentication: "terminal"`, with the OS account as the reviewer, role
-OWNER and a reason saying nobody signed in. The engine checks again that the process has a terminal on stdin, carries
+OWNER and a reason saying nobody signed in, or the words you wrote after `n`. The engine checks again that the process has a terminal on stdin, carries
 no agent marker and is not in agent mode, and that both rules allow one approver; no CLI flag selects this path, and the
 agent's run (which has no terminal) cannot take it. The approval binds those arguments and is used up by that one
 call. A terminal approval is never counted toward a request that needs two approvals, different people or a role other

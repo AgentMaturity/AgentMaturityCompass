@@ -288,6 +288,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       web: ref("NativeTaskWeb"), text: string, recordId: string,
       provider: { ...string, description: "Who wrote this answer. In a copied chat it is the AI that wrote it, not the AI of the copy." }, model: string,
       at: { ...integer, description: "When this answer was written." }, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
+      refused: { ...object({ by: { type: "string", enum: ["person", "nobody", "rule"] }, words: string }, ["by"]), description: "On the result of a step that AMC did not let run: a person said no, with the words when there are some, nobody answered, or a rule stopped it." },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
     }, ["cursor", "kind", "text", "evidence"]),

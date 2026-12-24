@@ -33,12 +33,14 @@ function controls(s, f) {
 function form(s, f) {
   const gate = s.screen === "gate", memory = s.screen === "memory";
   const reason = s.step !== "cancel" && !memory;
-  const limit = gate ? 2000 : 1000;
-  const prompt = gate ? ({ yes: "Why is this right?", no: "Why not?", change: "What should change?" })[s.step] : "Your reason (optional)";
+  const limit = gate ? 2000 : 1000, no = s.screen === "call" && s.step === "no"
+    && /^(apr_|hook-)/.test(s.record.request.intentId); // the questions of an AI at work
+  const prompt = gate ? ({ yes: "Why is this right?", no: "Why not?", change: "What should change?" })[s.step] : no ? "Why not, or what instead? The AI reads this." : "Your reason (optional)";
   return html`<form data-act="save" id="d-answer">
     <h2 data-result>${titles[s.step]}</h2>
     ${s.screen === "call" && s.step === "yes" && html`<p>${remaining(f)} ${f.requirement}</p><p>${f.after}</p>`}
-    ${reason && html`<p>${gate ? "AMC needs your reason in writing. " : ""}Your reason goes into the record with your name. Write no passwords here.</p>
+    ${reason && html`<p>${gate ? "AMC needs your reason in writing. " : ""}${no ? "It also goes into the record with your name."
+      : "Your reason goes into the record with your name."} Write no passwords here.</p>
       <label>${prompt}<textarea name="reason" id="why" rows="4" maxlength="${limit}" ${gate && html`required`}>${s.reason || ""}</textarea></label>
       <span class="small" id="d-count">${s.reason?.length || 0} of ${limit}</span>`}
     ${s.step === "cancel" && html`<p>This ends the question. It cannot be reopened.</p>`}

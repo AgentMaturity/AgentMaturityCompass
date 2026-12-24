@@ -103,7 +103,7 @@ async function confirm(api, s, out, reason) {
 async function failure(api, s, error, sent, reason) {
   if (!stillHere(api)) return;
   const failed = text => { if (stillHere(api)) api.draw({ error: text, busy: false, reason }); };
-  if (error?.status === 429 || error?.code === "PASSWORD_REFUSED") {
+  if (error?.status === 429 || ["PASSWORD_REFUSED", "REASON_LOOKS_SECRET", "REASON_TOO_LONG"].includes(error?.code)) {
     api.draw({ busy: false, refusal: message(error), reason });
     return;
   }

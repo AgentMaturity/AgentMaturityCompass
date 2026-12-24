@@ -123,6 +123,8 @@ export interface NativeTaskEvent {
   /** Who wrote this answer, and when. A copied answer keeps the AI that wrote it. Absent when the record does not say. */
   readonly provider?: string; readonly model?: string; readonly at?: number;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
+  /** On the result of a step that AMC did not let run: who stopped it, from the signed record. */
+  readonly refused?: import("./refusedSteps.js").RefusedStep;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** Metadata derived from authenticated original payload bytes, not a draft or an upload receipt. */

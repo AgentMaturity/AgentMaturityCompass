@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Browser } from "@playwright/test";
 import { BUSY_MAC, OWNER, pageIsThere, startBrowser, withLook } from "./standIn.js";
 import { decide, permission, requests } from "../../../src/console/assets/chat/requests.js";
+import { whynot } from "../../../src/console/assets/chat/no.js";
 import { checks, plans, steps } from "../../../src/console/assets/chat/workView.js";
 import { list } from "../../../src/console/assets/chat/list.js";
 import { stepLine } from "../../../src/console/assets/chat/workFacts.js";
@@ -141,6 +142,45 @@ test.each(["yes", "no"])("a slow %s takes one vote and displays the server recei
   expect(outcome).not.toContain('data-act="decide"');
 });
 
+test("a no takes words for the AI, and keeps the field when AMC does not take them", async () => {
+  const { p, screen } = request();
+  const slot = { id: screen.id, taskId: "abcdefgh", revision: 1, screen };
+  const task: Record<string, unknown> = { agentId: "default", taskId: slot.taskId, revision: 1, approvals: [p] };
+  const state = { open: slot.taskId, chat: { task }, decisions: { [screen.id]: slot } as Record<string, object> };
+  const set = (patch: object) => Object.assign(state, patch);
+  const api = { me: screen.me, state, set, draw: set };
+  const shown = () => String(requests({ task, decisions: state.decisions, stale: false }));
+  vi.stubGlobal("window", { location: { pathname: "/console/chat" } });
+  vi.stubGlobal("CSS", { escape: String });
+  vi.stubGlobal("document", { querySelectorAll: () => [], getElementById: () => null, querySelector: () => null });
+  const sent: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/auth/me")) return Response.json(screen.me);
+    if (!url.endsWith("/decide")) return url.endsWith(screen.id) ? Response.json(screen.record) : Response.json({ ok: true, data: screen.waiting });
+    sent.push(JSON.parse(String(init.body)).reason);
+    return sent.length === 1 ? Response.json({ code: "REASON_LOOKS_SECRET", error: "words" }, { status: 400 })
+      : Response.json({ approval: { approvalRequestId: screen.id, status: "DENIED" }, sentence: "It did not run." });
+  });
+  await (await import("../../../src/console/assets/api.js")).whoami();
+  expect(shown()).toContain("No, because …");
+  whynot(screen.id, null, api);
+  expect(shown()).toContain("Why not, or what instead? The AI reads this.");
+  expect(shown()).not.toContain("Yes, once");
+  const form = (value: string) => ({ isConnected: true, elements: { reason: { value } },
+    dataset: { request: screen.id, binding: screen.record.requestBindingDigestSha256 } });
+  await decide("no", form(" Use <this> key "), api);
+  expect(shown()).toContain("This looks like a password or a key.");
+  expect(shown()).toContain('value="Use &lt;this&gt; key"');
+  await decide("no", form("Use pnpm here, not npm."), api);
+  expect(sent).toEqual(["Use <this> key", "Use pnpm here, not npm."]);
+  expect(shown()).toContain("“Use pnpm here, not npm.”");
+  expect(shown()).not.toContain("This work stops here.");
+  task.queue = { state: "RUNNING" };
+  expect(shown()).toContain("This work stops here. Your words stand in the record.");
+  state.decisions = { [screen.id]: { ...slot, saying: true } };
+  expect(shown()).not.toContain("The AI reads this.");
+});
+
 test("steps, plans and outputs are escaped, unavailable results and interrupted checks never pass", () => {
   const name = "<b>" + "x".repeat(1000);
   const lines = Array.from({ length: 100 }, () => ({ text: name, output: name, status: "unknown" }));
@@ -237,6 +277,35 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Folder work in Chat",
       expect(votes).toBe(1);
     }
   }, { colorScheme: step === "yes" ? "dark" : "light" }));
+
+  test("No, because opens a field that keeps its words over a redraw, and Enter sends them", () => withLook(browser, async ({ page, answers, console: base }) => {
+    const { p, screen } = request();
+    answers.chat.folder = true;
+    const chat = answers.chat.add(["Install it"], { tools: "workspace", provider: "stub", toolsDigest: digest, state: "running", approvals: [p] });
+    answers.instead = path => path.endsWith("/waiting") ? { status: 200, body: { ok: true, data: screen.waiting } }
+      : path.endsWith(screen.id) ? { status: 200, body: screen.record } : false;
+    const sent: unknown[] = [];
+    await page.route("**/decide", async route => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ json: { approval: { approvalRequestId: screen.id, status: "DENIED" }, sentence: "It did not run." } });
+    });
+    await page.goto(base + "/chat?chat=" + chat.view.taskId);
+    await page.getByRole("button", { name: "No, because …" }).click();
+    const field = page.getByLabel("Why not, or what instead? The AI reads this.");
+    expect(await field.evaluate(input => input === document.activeElement)).toBe(true);
+    await field.fill("Use pnpm here, not npm");
+    chat.events.push({ kind: "tool", cursor: 2, toolCallId: "r", text: "fs.read", status: "completed", evidence: "committed" });
+    chat.view = { ...chat.view, nextCursor: 2, updatedAt: chat.view.updatedAt + 1 };
+    await page.getByText("Read a file", { exact: true }).waitFor();
+    expect(await field.inputValue()).toBe("Use pnpm here, not npm");
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await field.press("Enter");
+    await page.getByText("You said no.").waitFor();
+    expect(sent).toEqual([{ decision: "DENY", reason: "Use pnpm here, not npm", expectedRequestDigestSha256: screen.record.requestBindingDigestSha256 }]);
+  }));
 
   test("a folder starts in Simple with real agent names and no second AI picker", () =>
     withLook(browser, async ({ page, answers, console: base }) => {

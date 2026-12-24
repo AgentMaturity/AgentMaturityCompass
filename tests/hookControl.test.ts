@@ -707,7 +707,8 @@ describe("AXR-22 signed hook approvals", () => {
     evaluateProviderHookControl(refused.input());
     expect(refused.requests()).toHaveLength(1);
     refused.decide("DENIED");
-    expect(evaluateProviderHookControl(refused.input())).toMatchObject({ decision: "deny", reason: expect.stringContaining("DENIED") });
+    expect(evaluateProviderHookControl(refused.input())).toMatchObject({ decision: "deny", reason: expect.stringContaining(
+      'AMC signed approval denied: DENIED. The person wrote: "Reviewed exact hook call" Follow it.') });
     const expired = fixture(provider);
     evaluateProviderHookControl(expired.input());
     expect(expired.requests()).toHaveLength(1);

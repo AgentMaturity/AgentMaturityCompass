@@ -6,6 +6,7 @@ import { approvalOutcome, approvalOutcomeFields } from "../approvals/approvalOut
 import { approvalRuleForAction, loadApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
+import { denialWordsRefusal, terminalReason } from "../approvals/seam/denialWords.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { readNativeApprovalActor } from "./nativeApprovalIdentity.js";
 import { callMatchesRequest, describeReportedCall, parseReportedCall, type ReportedCall } from "./nativeApprovalPreview.js";
@@ -141,6 +142,16 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       });
     });
   };
+  /** What a person adds to a no: "" for nothing, null when the line was closed. AMC asks again when it cannot take the words. */
+  const askWhyNot = async (signal: AbortSignal): Promise<string | null> => {
+    for (;;) {
+      const words = (await ask("Why not, or what instead? The agent reads it. Press Enter for nothing. ", signal))?.trim();
+      if (words === undefined) return null;
+      const refusal = denialWordsRefusal(words);
+      if (refusal === null) return words;
+      options.error(refusal);
+    }
+  };
   /** y then Enter at this terminal allows this one call, n refuses it, anything else stops the turn. Signed in this process. */
   const decideHere = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal): Promise<void> => {
     const prompt = "Allow this once? Type y (yes) or n (no), then Enter; anything else stops this turn: ";
@@ -149,6 +160,9 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const word = (answer ?? "").trim().toLowerCase();
     const decision = word === "y" || word === "yes" ? "APPROVED" : word === "n" || word === "no" ? "DENIED" : null;
     if (decision === null || signal.aborted) { options.log("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
+    const words = decision === "DENIED" ? await askWhyNot(signal) : "";
+    if (closed || cancelled || channelLost) return;
+    if (words === null || signal.aborted) { options.log("Stopping this turn; nothing was allowed."); cancelTurn(); return; }
     const current = loadPending(workspace, event);
     if (current.status !== "PENDING" || current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while you were reviewing it; no decision recorded");
     options.unlockVault?.();
@@ -156,10 +170,10 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     decideApprovalForIntent({ workspace, agentId: item.request.agentId, approvalId: item.request.approvalRequestId,
       decision, mode: item.request.effectiveMode, reviewerAuthentication: "terminal", username: account, userId: account, userRoles: ["OWNER"],
       expectedRequestDigestSha256: approvalRequestBindingDigest(item.request),
-      reason: `${decision === "APPROVED" ? "Allowed" : "Refused"} by typing at the interactive chat terminal of OS account ${account}; nobody signed in.` });
+      reason: words || terminalReason(decision === "APPROVED", account) });
     options.log(decision === "APPROVED"
       ? `Allowed once. Recorded as approved at this terminal by ${account} (no sign-in); it covers only this call. ${approvalOutcomeFields(workspace, item.request.agentId, item.request.approvalRequestId).sentence ?? ""}`
-      : "Refused. Recorded at this terminal; the agent is told no and the turn goes on.");
+      : `Refused. Recorded at this terminal; the agent is told no${words ? " and reads your words" : ""}, and the turn goes on.`);
   };
   const handle = async (event: Raised): Promise<void> => {
     if (closed || cancelled || channelLost) return;

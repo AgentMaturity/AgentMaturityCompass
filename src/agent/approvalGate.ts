@@ -37,6 +37,7 @@
  */
 import { NOBODY_TO_ASK } from "../tools/toolPipelineTypes.js";
 import type { AuthorizationIntentResult } from "../actions/authorize.js";
+import { saidSentence } from "../approvals/seam/denialWords.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import type { ActionClass } from "../types.js";
@@ -105,7 +106,7 @@ function refusalText(decision: ApprovalDecision, toolName: string): string {
   return (
     `[amc:approval] "${toolName}" was not approved (answer: ${decision.answer}, ` +
     `decided by: ${decision.answeredBy}). Reason: ${decision.reason} ` +
-    `Approval id: ${decision.approvalId}.`
+    `Approval id: ${decision.approvalId}.${saidSentence(decision.said)}`
   );
 }
 
@@ -164,7 +165,8 @@ export function gateToolCallsOnApproval(
       const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, intent,
         where: `from inside the program of call ${execution.rootCallId}`, signal: execution.signal,
         legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments } });
-      return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } : null;
+      return decision.proceed ? { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] }
+        : decision.said === undefined ? null : { refused: saidSentence(decision.said) };
     }
   });
   return {

@@ -10,6 +10,7 @@ import { number } from "../home/facts.js";
 import { workspaceName } from "../look/places.js";
 import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
+import { noButton, noForm } from "./no.js";
 import { requestTitle } from "./workFacts.js";
 
 export function permission(s, pointer, agent) {
@@ -103,18 +104,22 @@ function card(task, p, slot) {
     <p class="pro">${id} · ${p.actionClass} · ${p.riskTier} · ${p.requestDigestSha256}</p>
     ${why ? html`<p role="status">${why}</p>` : !facts ? html`<p>Reading the request…</p>` : slot.sending
       ? html`<p role="status">Recording your answer…</p>`
+      : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
       : html`<div class="actions c-vote glass">${["yes", "no"].map(step => html`<button type="button" class="btn"
         data-act="decide" data-val="${step}" data-request="${id}" data-binding="${r.requestBindingDigestSha256}">${
-        step === "yes" ? "Yes, once" : "No"}</button>`)}</div>`}
+        step === "yes" ? "Yes, once" : "No"}</button>`)}${noButton(id)}</div>`}
     <p>${link(task.agentId, id)}</p></article>`;
 }
+
+const said = (words, stops) => html`${words && html`<p>“${words}”</p>`}${
+  stops && html`<p>This work stops here.${words && " Your words stand in the record."}</p>`}`;
 
 export function requests({ task, decisions = {}, stale }) {
   if (!task || task.trial) return "";
   const entries = Object.values(decisions).filter(d => d.taskId === task.taskId && d.revision === task.revision);
   return html`${entries.filter(d => d.result || d.sending && !task.approvals?.some(p => p.approvalRequestId === d.id))
     .map(d => html`<article role="status" class="c-work"><strong>${d.result?.title || "Recording your answer…"}</strong>
-      <p>${d.result?.detail}</p>${link(task.agentId, d.id)}</article>`)}
+      <p>${d.result?.detail}</p>${d.result?.step === "no" && said(d.result.reason, task.queue)}${link(task.agentId, d.id)}</article>`)}
     ${task.approvalError || stale ? html`<p>AMC could not confirm pending requests. <a href="./approvals">Open Approvals</a></p>` :
     task.approvals?.map(p => {
       const d = entries.find(entry => entry.id === p.approvalRequestId);
@@ -168,12 +173,15 @@ export async function decide(step, button, api) {
     draw(patch) { this.set(patch); } };
   api.set({ decisions: { ...api.state.decisions, [id]: { ...slot, sending: true } } });
   const pending = api.state.decisions[id];
-  const form = { isConnected: button.isConnected, elements: {} };
+  // "No, because …" is a form with one field. The two buttons have no words.
+  const words = button.elements?.reason?.value.trim() ?? "";
+  const form = { isConnected: button.isConnected, elements: { reason: { value: words } } };
   api.draw({});
   try {
     await decisionActs.save("", form, pane);
     const { result, refusal, error } = pane.state;
-    update(api, pending, result ? { result, sending: false } :
+    // AMC did not take the words. The question still waits, so the person can write them again.
+    update(api, pending, result ? { result, sending: false } : refusal && words ? { note: refusal, words, sending: false } :
       { error: error || refusal || "Check the record in Approvals before trying again.", sending: false });
   } catch (error) {
     update(api, pending, { error: message(error), sending: false });

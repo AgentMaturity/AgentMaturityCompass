@@ -165,6 +165,8 @@ export interface ApprovalDecision {
   readonly answeredBy: string;
   /** Why, in words. The only place an `unavailable` explains itself. */
   readonly reason: string;
+  /** What the person wrote with a no. The signed decision holds it, and the asker hands it to the AI in quotes. */
+  readonly said?: string;
   /** The approvals-engine chain this came from, or null when none was raised. */
   readonly approvalRequestId: string | null;
   /** The two signed rows, so a caller can cite the pair without re-reading the log. */

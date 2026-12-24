@@ -36,16 +36,23 @@ export function callTitle(agent, tool) {
   return agent + " wants to " + action;
 }
 
+const UNANSWERED = "This step needed a yes and did not get one.";
 const simulated = step => /^SIMULATE\b/.test(step.output || "");
 
-/** Why a step did not run, for a person; "" when AMC let it through. The engine writes "[amc] <stage> denied: <reason>". */
+/**
+ * Why a step did not run, for a person; "" when AMC let it through. The signed record says that, never the words of the step,
+ * because a command can print them. For a rule the engine also writes "[amc] <stage> denied: <reason>".
+ */
 export function stopped(step) {
+  if (!step.refused) return "";
+  const { by, words } = step.refused;
+  if (by === "person") return words ? "Somebody said no: " + words : "Somebody said no to this step.";
+  if (by === "nobody") return UNANSWERED;
   const [, stage, reason] = /^\[amc\] (visibility|approval|guard|authorization) denied: ([\s\S]+)$/.exec(step.output || "") ?? [];
   const unread = /requires reading "([^"\n]+)" first/.exec(reason ?? "")?.[1];
   if (unread) return `The AI had not read ${unread.split(/[\\/]/).at(-1)} in this chat. AMC lets it change a file only after it has read it.`;
-  const said = reason === "approval denied" ? "Somebody said no to this step." : "This step needed a yes and did not get one.";
-  return { approval: said, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
-    authorization: "The rules of this workspace do not allow it." }[stage] ?? "";
+  return { approval: UNANSWERED, visibility: "This chat does not offer that tool.", guard: "A safety rule of AMC does not allow it.",
+    authorization: "The rules of this workspace do not allow it." }[stage] ?? "AMC did not let this step run.";
 }
 
 export function stepLine(step) {

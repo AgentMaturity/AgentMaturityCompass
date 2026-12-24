@@ -80,3 +80,4 @@ ol.c-work { padding-inline-start: 0; }
   border-radius: 50%;
   background: var(--wait-mark);
 }
+.c-request .c-why { display: grid; gap: 8px; }

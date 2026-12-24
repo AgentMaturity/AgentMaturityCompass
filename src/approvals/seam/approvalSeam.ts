@@ -85,6 +85,7 @@ interface Settled {
   readonly answeredBy: string;
   readonly reason: string;
   readonly approvalRequestId: string | null;
+  readonly said?: string;
 }
 
 export class ApprovalSeam {
@@ -200,6 +201,7 @@ export class ApprovalSeam {
       proceed: settled.answer === "allow",
       answeredBy: settled.answeredBy,
       reason: settled.reason,
+      ...(settled.said === undefined ? {} : { said: settled.said }),
       approvalRequestId: settled.approvalRequestId,
       requestEventId: requestRef.eventId,
       answerEventId: answerRef.eventId
@@ -262,6 +264,7 @@ export class ApprovalSeam {
       answer: verdict.answer,
       answeredBy: "approvals-engine",
       reason: verdict.reason,
+      ...(verdict.said === undefined ? {} : { said: verdict.said }),
       approvalRequestId: verdict.approvalRequestId
     };
   }

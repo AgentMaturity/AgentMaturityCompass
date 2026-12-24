@@ -44,6 +44,7 @@ import {
   type ApprovalPollSchedule,
   type ApprovalWaitRuntime
 } from "./approvalSeamTypes.js";
+import { denialWords } from "./denialWords.js";
 
 export interface EngineApprovalInput {
   readonly workspace: string;
@@ -64,6 +65,8 @@ export interface EngineVerdict {
   readonly answer: ApprovalAnswer;
   readonly approvalRequestId: string | null;
   readonly reason: string;
+  /** What the person wrote with a no, for the asker. The signed decision holds it; the answer row does not repeat it. */
+  readonly said?: string;
 }
 
 function messageOf(error: unknown): string {
@@ -233,7 +236,8 @@ function settle(
   quorum: { required: number; received: number }
 ): EngineVerdict {
   if (status === "DENIED") {
-    return { answer: "deny", approvalRequestId, reason: "an approver denied the request" };
+    const said = denialWords(input.workspace, input.agentId, approvalRequestId);
+    return { answer: "deny", approvalRequestId, reason: "an approver denied the request", ...(said === null ? {} : { said }) };
   }
   if (status === "EXPIRED") {
     // The signed request's TTL passed: the same words as the belt-and-braces branch, whichever side noticed first.
