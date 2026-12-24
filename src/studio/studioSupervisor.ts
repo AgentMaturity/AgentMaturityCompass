@@ -40,6 +40,7 @@ import {
   writeStudioState,
   type StudioState
 } from "./studioState.js";
+import { withFirmProxy } from "./firmProxy.js";
 import { firstOwnerChannel, type FirstOwnerChannel } from "./firstOwner.js";
 import { assertDesktopSettings, DESKTOP_SESSION_PROTOCOL, DesktopSettingsError, studioSignatures } from "./studioSettings.js";
 export { DESKTOP_SESSION_PROTOCOL, DesktopSettingsError };
@@ -647,7 +648,7 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   const child = spawn(process.execPath, args, {
     detached: true,
     stdio: ["ignore", outFd, errFd],
-    env: studioUpdateEnv(workspace)
+    env: withFirmProxy(workspace, studioUpdateEnv(workspace))
   });
   // P0-62: a daemon that dies during startup is reported at once with its exit, and a live one is given
   // STUDIO_DAEMON_START_MS, not a fixed 6 s that a loaded host can outlast while the daemon is still booting.

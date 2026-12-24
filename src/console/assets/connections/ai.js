@@ -78,7 +78,8 @@ export function shelf(s, { ai, known }) {
     ${helpers(s)}
     <div class="block pro">${table(["AI","Exact model","Answer limit"], ai.map(c =>
       [c.name, c.model || "Choose in Chat", c.kind === PLAN ? "Set by OpenAI" : c.provider === SMALL ? "1,024 tokens" :
-        s.can?.limits?.maxTokens ? `${s.can.limits.maxTokens} tokens` : "Not known"]))}</div>`;
+        s.can?.limits?.maxTokens ? `${s.can.limits.maxTokens} tokens` : "Not known"]))}
+      ${s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>`;
 }
 
 function notes(s, c) {
@@ -122,7 +123,7 @@ export function aiDetails(s, c) {
       ${btn("Put them in order", { to: "./integrations?view=ais" })}
       ${can && !c.blocked && btn("Use in a new chat", { act: "model", val: c.id })}</section>${notes(s,c)}</div>
       <div class="pro block">${info([["Exact model", c.model || "Not chosen"], c.variable && ["Key name", c.variable],
-        c.kind === "key" && ["Keys per company","One"]])}</div>` };
+        c.kind === "key" && ["Keys per company","One"]])}${!local && s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>` };
 }
 
 export function chooser(s) {

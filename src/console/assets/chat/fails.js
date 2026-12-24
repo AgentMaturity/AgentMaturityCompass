@@ -45,9 +45,11 @@ const FAILS = {
   planless: (at) => ["OpenAI does not let this account use its plan in AMC.", `${KEPT} An AI with a key can answer them.`, other(at)],
   signin: () => ["OpenAI asks you to sign in again.", `${KEPT} They go out when you are signed in.`,
     ["Sign in to ChatGPT", { act: "ways", val: "chatgpt" }]],
-  away: ({ ai, other: next }) => (next && onThisComputer(next)
+  away: ({ ai, other: next, through }) => (next && onThisComputer(next)
     ? [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} You can try another AI.`, other({ other: next })]
-    : [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} Check the internet connection of this computer.`, AGAIN]),
+    : [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} ${through ? `AMC asks through the proxy ${through}. Check the connection, or ask the people who run the proxy.`
+      : "Check the internet connection of this computer."}`, AGAIN]),
+  proxy: ({ why }) => ["Nothing was sent.", `${KEPT} ${String(why ?? "").replace(/ Nothing was sent\.$/, "")}`, AGAIN],
   off: ({ ai }) => [`${companyOf(ai)} does not answer.`, `${KEPT} Start ${companyOf(ai)} on this computer, then try again.`, AGAIN],
   fault: ({ ai, returnsAt }) => [`${nameOf(ai)} cannot answer right now.`,
     `${KEPT} ${returnsAt ? `Try again ${moment(returnsAt)}.` : "Try again in a minute."}`, AGAIN],
@@ -102,7 +104,7 @@ const FAILS = {
 const KINDS = {
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
   NATIVE_READ_ONLY: "signatures", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
-  NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
+  NATIVE_PROXY_UNUSABLE: "proxy", PROXY_UNUSABLE: "proxy", NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
   NATIVE_TASK_CONTINUED: "window", NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
@@ -130,7 +132,7 @@ const NO_COPY = /^NATIVE_FORK_/;
 /** Why a chat never began: AMC says it in a sentence, without a code. */
 const NEVER_BEGAN = [
   [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
-  [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"]
+  [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"], [/ proxy .*Nothing was sent\.$|kind of proxy/, "proxy"]
 ];
 
 /** What a refused request means. AMC gave no answer at all when there is no status. */
@@ -169,7 +171,7 @@ export function failCard(fail) {
   const next = fail.kind !== "aiRules" && fail.next;
   if (next) return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2>
     <div class="actions">${btn("Ask " + next.name + " instead" + (next.online ? ", online" : ""), { act: "ask-next", go: true })}
-      ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p></div></div>`;
+      ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${fail.kind === "away" && fail.through ? `AMC asks through the proxy ${fail.through}. ` : ""}${next.sentence}</p></div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
     <div class="actions">${btn(help[0], { ...help[1], go: true })}</div></div></div>`;
 }

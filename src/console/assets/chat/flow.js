@@ -78,7 +78,7 @@ export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => task
   .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
 
 export const failOf = ({ can }, kind, ai, more) => ({
-  kind, ai, owner: can.owner, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
+  kind, ai, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
 });
 
 /** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the
@@ -91,7 +91,7 @@ function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: kind === "locked" ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
+    why: ["locked", "proxy"].includes(kind) ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
   });
 }
 
