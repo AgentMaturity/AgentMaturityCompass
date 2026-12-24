@@ -57,7 +57,7 @@ function question<S extends z.ZodType>(req: IncomingMessage, schema: S): z.outpu
 function chatOf(req: IncomingMessage, { workspace, nativeTasks }: OwnerRouteContext, { chat, agentId }: Pick<z.infer<typeof asked>, "chat" | "agentId">): NativeTaskDescriptor {
   if (!nativeTasks || !directChatPerson(req, nativeTasks)) throw new StepRefusal(403, "CHAT_PRIVATE", "Open AMC on the computer where it runs.");
   const { principalId, demo, admissionActor } = nativeTasks;
-  const found = personalChat(workspace, chat, { principalId, demo, agentId: resolveAgentId(workspace, agentId), ...(admissionActor.thisComputer ? { thisComputer: true } : {}) });
+  const found = personalChat(workspace, chat, { principalId, demo, agentId: resolveAgentId(workspace, agentId), ...(admissionActor.thisComputer ? { thisComputer: true } : {}) }, true);
   if (found === null) throw new StepRefusal(404, "CHAT_UNKNOWN", "AMC could not find this chat. Open the chat list again.");
   return found;
 }
@@ -96,7 +96,8 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     }
     if (pathname === "/api/v1/changes/files" && method === "GET") {
       const { in: folder = "", find = "", hidden, ...which } = question(req, files), chat = folderChatOf(req, context, which);
-      const changed = new Set(filesToPutBack(context.workspace, chat).files.map(({ path }) => path));
+      let changed = new Set<string>();
+      try { changed = new Set(filesToPutBack(context.workspace, chat).files.map(({ path }) => path)); } catch (error) { if (!(error instanceof ChangesRefused)) throw error; } // without the marks the list still helps
       const list = find.trim() === "" ? folderList(context.workspace, folder, hidden === "1", changed) : await findFiles(context.workspace, find, hidden === "1", changed);
       if (context.revalidateAuthority?.() !== false) apiSuccess(res, list);
       return true;

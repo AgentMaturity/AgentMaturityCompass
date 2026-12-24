@@ -27,9 +27,10 @@ export function directChatSession(req: IncomingMessage, native?: NativeTaskApiCo
   return isDirectPerson(req, person, "OWNER") || isDirectPerson(req, person, "OPERATOR");
 }
 
-export function personalChat(workspace: string, taskId: string, actor: NativeTaskActor): NativeTaskDescriptor | null {
+/** `alone`: also a chat that went on working after its person left. */
+export function personalChat(workspace: string, taskId: string, actor: NativeTaskActor, alone = false): NativeTaskDescriptor | null {
   const chat = new NativeTaskDescriptors(workspace).read(taskId);
-  return chat && visible(actor, chat) && !chat.demo && !chat.trial && !chat.detached ? chat : null;
+  return chat && visible(actor, chat) && !chat.demo && !chat.trial && (alone || !chat.detached) ? chat : null;
 }
 
 interface UsedSkill { name: string; digest: string; review?: true }
