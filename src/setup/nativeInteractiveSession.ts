@@ -38,6 +38,7 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { nativeUnknownUsageNotice } from "../budgets/nativeBudgetAdmission.js";
 import { VAULT_LOCKED_PREFIX } from "../vault/vaultLockedError.js";
 import { chatVaultPassphrase } from "./nativeChatVault.js";
+import { NO_PROXY_WARNING, proxyProblem, withFirmProxy } from "../studio/firmProxy.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
@@ -232,11 +233,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     try {
       // Consent is recorded at chat admission. Later turns must never approve a changed workspace themselves.
       // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
-      const env: NodeJS.ProcessEnv = { ...runtimeChildEnv(process.env, true), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
+      const env: NodeJS.ProcessEnv = { ...withFirmProxy(cwd, runtimeChildEnv(process.env, true)), ...(vaultPassphrase === null ? {} : { AMC_VAULT_PASSPHRASE: vaultPassphrase }),
         ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream ? { [LIVE_FRAME_ENV]: "1" } : {}) };
       if (args[0] === "agent-loop" && args[1] === "run") delete env[TRUST_WORKSPACE_ENV];
       const command = steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args;
-      running = spawn(process.execPath, [...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...command], {
+      running = spawn(process.execPath, [...(env.NODE_USE_ENV_PROXY === "1" ? [NO_PROXY_WARNING] : []), ...process.execArgv, resolve(entry), ...(selectedAgentId === null ? [] : ["--agent", selectedAgentId]), ...command], {
         cwd, env, shell: false,
         stdio: [display.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe", ...(ipc ? ["ipc" as const] : [])]
       });
@@ -666,6 +667,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         try { assertNativeInteractiveSelection(cwd, guide.agentId, selectedHistory); }
         catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session selection changed; use /resume again.")); continue; }
       }
+      const around = proxyProblem(cwd, process.env, provider);
+      if (around !== null) { io.error(around); continue; }
       chatDisplay.beginTurn();
       // Once per chat, from this process's own readiness check (never from the child's output); not on a resumed session.
       if (!confinementShown && tools === "workspace" && options.session === undefined) {

@@ -13,6 +13,7 @@ import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError } from "../studio/nativeAdmission.js";
 import { chatGPTConnection, ChatGPTSessionEnded, type OwnerScope } from "../identity/chatgpt/session.js";
+import { TryLater } from "../identity/chatgpt/keptSignIn.js";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskStart } from "../studio/nativeTaskTypes.js";
 import { matchesTrialConnection, trialChecksDigest, trialContext, trialReview } from "../studio/nativeTrial.js";
@@ -203,6 +204,7 @@ export async function handleTrial(route: A4Route, projectId: string, run: boolea
       const connection = chatGPTConnection(ownerScope(route));
       secret = await connection.grant(body.model!, binding.connectionId!, assertCurrent).catch(error => {
         if (error instanceof ChatGPTSessionEnded) throw a4Fail(409, "A4_CHATGPT_RECONNECT", error.message);
+        if (error instanceof TryLater) throw a4Fail(503, "A4_CHATGPT_LATER", error.message);
         throw a4Fail(409, "A4_CHATGPT_RECONNECT", "Your connection changed. Sign in and review the task again.");
       });
     }
