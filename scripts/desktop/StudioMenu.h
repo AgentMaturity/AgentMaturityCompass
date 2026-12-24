@@ -3,7 +3,7 @@
 // The pages that a menu, a notice or a link may open: a fixed list, and one chat by its number.
 static NSString * const AMCCheckPage = @"assets/desktop-check.html"; // the checker that comes with AMC (copy-build-assets.mjs)
 static BOOL AMCKnownPage(NSString *page) {
-  return [@[@"chat?chat=new", @"approvals", @"evidence", @"settings", AMCCheckPage] containsObject:page] || ([page isKindOfClass:NSString.class] &&
+  return [@[@"chat?chat=new", @"approvals", @"evidence", @"settings", @"stop-all", AMCCheckPage] containsObject:page] || ([page isKindOfClass:NSString.class] &&
     [[NSPredicate predicateWithFormat:@"SELF MATCHES %@", @"chat[?](agent=[a-z0-9][a-z0-9_-]{0,127}&)?chat=[a-zA-Z0-9_-]{8,128}"] evaluateWithObject:page]);
 }
 
@@ -42,13 +42,6 @@ static BOOL AMCKnownPage(NSString *page) {
 
 - (void)runMenuScript:(NSString *)reason done:(void (^)(id))done {
   [self runScript:@"return desktopMenu(expected,why);" with:@{@"why":reason ?: NSNull.null} done:done];
-}
-
-- (void)seeStop:(NSMenuItem *)item {
-  [self openAMC:nil];
-  NSString *detail = @"AMC blocks new work across this workspace. Work already sent may finish.";
-  if ([item.representedObject length]) detail = [detail stringByAppendingFormat:@"\n\nReason given\n%@", item.representedObject];
-  [self tell:@"Everything is stopped" detail:detail];
 }
 
 - (void)stopAgents:(id)sender {
@@ -120,7 +113,7 @@ static BOOL AMCKnownPage(NSString *page) {
   [menu addItemWithTitle:summary action:nil keyEquivalent:@""].enabled = NO;
   if (self.keepsAwake) [menu addItemWithTitle:@"Keeping this Mac awake" action:nil keyEquivalent:@""].enabled = NO;
   self.stopLabel.hidden = !stopped;
-  if (stopped) [self addItem:@"See what stopped" action:@selector(seeStop:) key:@"" to:menu].representedObject = status[@"reason"];
+  if (stopped) page(@"See what stopped", @"stop-all"); // who, when and why, and an owner opens work again there
   else [self addItem:limited ? @"Stop every agent (needs an account)" : @"Stop every agent" action:@selector(stopAgents:) key:@"" to:menu].enabled =
     ready && !limited && !self.stoppingAgents;
   [menu addItem:NSMenuItem.separatorItem];

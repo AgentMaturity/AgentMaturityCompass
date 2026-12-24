@@ -123,6 +123,9 @@ static void picture(TestApp *app) {
   assert(says(@{@"count": @2, @"working": @1}, @"Two things need you", @"1 agent is working", all, YES));
   app.accountItem.hidden = YES;
   assert(says(nil, @"Open AMC to check approvals", @"AMC could not check what is running", all, YES));
+  // After a stop the menu leads to the page that says who stopped the work and why, and where an owner opens it again.
+  assert(says(@{@"count": @0, @"working": @0, @"stopped": @YES}, @"Nothing needs you", @"Everything is stopped · No agent is working", @"See what stopped", YES));
+  assert([seen.menu.itemArray[3].representedObject isEqual:@"stop-all"] && AMCKnownPage(@"stop-all") && !app.stopLabel.hidden);
   app.statusItem = nil;
 }
 

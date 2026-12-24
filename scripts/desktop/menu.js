@@ -45,7 +45,6 @@ async function desktopMenu(origin, reason) {
   // who, agents and asked are for desktopNews: my agents that work now, and what waits for my decision.
   // busy keeps the Mac awake: what the menu counts, and my chats that are being answered, also while the menu cannot count.
   const result = {count:null,rows:[],working:null,busy:null,stopped:!!globalStop,who:person.username,agents:[],asked:null};
-  if (globalStop && typeof globalStop.reason === "string") result.reason = globalStop.reason.slice(0,500);
   if (typeof person.username === "string" && person.username && waiting?.person?.username === person.username &&
       !waiting.truncated && Array.isArray(waiting.items) &&
       ["approvals","projects","memory","evidence"].every(k => ["ok","off","not_allowed"].includes(waiting.sources?.[k])) &&
