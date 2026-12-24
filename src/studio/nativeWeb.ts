@@ -5,11 +5,13 @@ import { managedApprovalRequirement, managedFloorDenial } from "../managed/manag
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { killSwitchDenial } from "../runtime/killSwitch.js";
 import { actionPolicyOutcomes, actionPolicyState } from "../tools/guards/actionPolicyGuard.js";
-import { ownPlace } from "../llm/workspaceAis.js";
+import { webRulesFor } from "../llm/web/webRequestRules.js";
+import { AIS_BROKEN, AisRefused, ownPlace, readAis } from "../llm/workspaceAis.js";
+import type { SettingValue } from "../settings/settingTypes.js";
 import { ordinaryWorkspace } from "./regulatedWorkspace.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration } from "./nativeTaskTypes.js";
 
-export type WebOption = { available: boolean; message: string; cost?: string };
+export type WebOption = { available: boolean; message: string; cost?: string; most?: number; closed?: number };
 const unchecked = "AMC could not check the rules here, so web search is off.";
 const account = "Sign in to an account before using the web.";
 const unsupported = "This AI cannot look things up from AMC yet.";
@@ -63,18 +65,22 @@ export function isSignedIn(actor: NativeTaskActor): boolean {
   return !actor.demo && !actor.thisComputer && /^session:(LOCAL_USER|WORKSPACE_ROUTER):\S+$/.test(actor.principalId);
 }
 
-export function requireWeb(workspace: string, actor: NativeTaskActor, request: { tools: string; provider: string }): void {
+export function requireWeb(workspace: string, actor: NativeTaskActor, request: { tools: string; provider: string; settings?: Readonly<Record<string, SettingValue>> }): void {
   if (request.tools !== "web") return;
   if (!isSignedIn(actor)) throw new NativeTaskServiceError("WEB_BLOCKED", 403, account);
   if (!webCompany(request.provider)) throw new NativeTaskServiceError("WEB_UNAVAILABLE", 400, unavailable(request.provider));
   const refused = atOwnAddress(workspace, request.provider) ?? webRefusal(workspace, actor.agentId);
   if (refused) throw new NativeTaskServiceError("WEB_BLOCKED", 403, refused);
+  try { webRulesFor(workspace, request.settings); } catch (error) {
+    throw new NativeTaskServiceError("WEB_SITES", 409, error instanceof AisRefused ? error.message : AIS_BROKEN);
+  }
 }
 
 type Providers = NativeTaskConfiguration["providers"];
 export function webOptions(workspace: string, actor: NativeTaskActor, providers: Providers): Providers {
   const person = isSignedIn(actor);
-  let refused: string | null | undefined;
+  let refused: string | null | undefined, limits: Pick<WebOption, "most" | "closed"> = {};
+  try { const { most, never } = readAis(workspace).file.ais.search; limits = { most, closed: never.length }; } catch { /* atOwnAddress says it, and the web is closed */ }
   return providers.map(provider => {
     const company = webCompany(provider.id);
     const reason = !person ? account : !company ? unavailable(provider.id)
@@ -82,7 +88,7 @@ export function webOptions(workspace: string, actor: NativeTaskActor, providers:
       : !provider.credential?.configured ? "Add a key for " + company + " to use the web."
       : refused === undefined ? refused = webRefusal(workspace, actor.agentId) : refused;
     return { ...provider, web: reason ? { available: false, message: reason } : {
-      available: true, cost: company + " takes about one cent for each search, plus the text it reads.",
+      available: true, ...limits, cost: company + " takes about one cent for each search, plus the text it reads.",
       message: company + " looks things up. Your question goes to " + company + ", as in every chat with " + (company === "Anthropic" ? "Claude." : "OpenAI.")
     } };
   });

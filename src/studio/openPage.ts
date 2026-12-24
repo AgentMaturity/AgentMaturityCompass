@@ -18,6 +18,7 @@ import { governedGet, isTextual, labelUntrusted, MovedRefusal, redactFetched, ty
 import { decodeEntities, renderHtml } from "../tools/builtin/nativeToolBreadth/htmlToMarkdown.js";
 import { HARD_MAX_BYTES, NativeToolRefusal } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import { sha256Hex } from "../utils/hash.js";
+import { siteAbove, siteName } from "../utils/siteName.js";
 import { isSignedIn, webRefusal } from "./nativeWeb.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 
@@ -77,7 +78,9 @@ type Asked = { readonly workspace: string; readonly actor: NativeTaskActor; read
 async function fetchPage({ workspace, actor, resolve }: Asked, start: URL): Promise<GovernedResponse> {
   const signal = AbortSignal.timeout(WAIT_MS);
   let url = start;
+  const closed = readAis(workspace).file.ais.search.never.map(site => siteName(site) ?? site);
   for (let hop = 0; ; hop++) {
+    if (siteAbove(canonicalHost(url.hostname), closed) !== undefined) throw no("PAGE_REFUSED", 403, "An owner closed this site for AMC here.");
     try {
       return await governedGet({ tool: TOOL, url: url.href, workspace, agentId: actor.agentId, maxBytes: HARD_MAX_BYTES, signal, timeoutMs: WAIT_MS, ...(resolve ? { resolve } : {}),
         policy: { origins: new Set([url.origin]), hosts: [canonicalHost(url.hostname)], maxBytes: HARD_MAX_BYTES, policyDigestSha256: "" },

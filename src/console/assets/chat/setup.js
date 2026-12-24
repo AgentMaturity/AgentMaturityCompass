@@ -28,12 +28,18 @@ export function workingRules({ can, agent: id }) {
 const allowed = (can, task, check) => can.validation?.ready && can.scope.ready
   && can.scope.tools.some(t => t.name === check.requiredTool) && (!task?.toolNames || task.toolNames.includes(check.requiredTool));
 
-export function webAccess(can, ai) {
+/** `view`: the chat, or the choices for a new one, so that the text names the number that counts there.
+ *  @param {{ task?: { tools: string, settings?: Record<string, unknown> }, tune?: Record<string, unknown> }} [view] */
+export function webAccess(can, ai, { task, tune } = {}) {
   const web = offerOf(can, ai)?.web;
   const available = web?.available === true && !can.executionBlocked;
   const message = can.executionBlocked ? can.boundary || "AMC cannot start work here."
     : web?.message || (ai ? "This AI cannot search the web here." : "Choose an AI to see if it can search.");
-  return { available, text: available ? [message, "Up to 3 searches for each answer.", web.cost].filter(Boolean).join(" ") : message };
+  const most = web?.most ?? 3, id = "web.searches";
+  const wanted = Number(tune?.[id] ?? (task?.tools === "web" ? task.settings?.[id] : chosen(id)) ?? 3), count = Math.min(wanted, most);
+  const limit = `Up to ${count} ${count === 1 ? "search" : "searches"} for each answer.${wanted > most ? " The workspace allows no more." : ""}`;
+  const closed = web?.closed > 0 && `An owner closed ${web.closed} ${web.closed === 1 ? "site" : "sites"} for every search.`;
+  return { available, text: available ? [message, limit, closed, web.cost].filter(Boolean).join(" ") : message };
 }
 
 /** The web in a chat with this AI. null: wanted, and this AI cannot search. The next AI may be able to. */
@@ -105,11 +111,11 @@ function permissions({ scope, limits, shell }, folder, task) {
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
 }
 
-export function folderOptions({ can, task, settings = {}, ai, files, web = false, folder = !web }) {
+export function folderOptions({ can, task, tune = undefined, settings = {}, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task)}
+    ${web ? html`<p>${webAccess(can, ai, { task, tune }).text}</p>` : permissions(can, folder, task)}
     <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>
@@ -129,14 +135,14 @@ export function folderOptions({ can, task, settings = {}, ai, files, web = false
       <pre>${JSON.stringify(limits, null, 2)}</pre></details></div></form>`;
 }
 
-export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false }) {
+export function taskSetup({ can, ai, tune = undefined, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false }) {
   const offer = offerOf(can, ai);
   return html`<details id="nativeTaskSettingsMore" class="c-work"><summary>Task settings</summary>
     ${agents.length > 1 && html`<form class="simple-only" data-act="agent"><label>Agent<select name="agent" id="c-agent" required>
       ${!agents.some(a => a.agentId === id) && html`<option value="" selected disabled>Choose an agent</option>`}
       ${agents.map(a => html`<option value="${a.agentId}"${a.agentId === id && html` selected`}>${a.agentName || a.agentId}</option>`)}
     </select></label><button class="btn" type="submit">Start a chat with this agent</button></form>`}
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, null)}
+    ${web ? html`<p>${webAccess(can, ai, { tune }).text}</p>` : permissions(can, folder, null)}
     <button type="button" class="btn" data-act="folder-settings">Choose folder access and limits</button>
     <div class="pro"><form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
       pattern="[a-z0-9][a-z0-9_\\-]*"></label><button class="btn">Check setup</button></form>

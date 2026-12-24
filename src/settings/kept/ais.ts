@@ -1,7 +1,8 @@
-/** `.amc/ais.yaml`: where questions for the AI companies go (src/llm/workspaceAis.ts), and whether AMC opens pages that people paste. */
+/** `.amc/ais.yaml`: where questions for the AI companies go (src/llm/workspaceAis.ts), whether AMC opens pages that people paste, and what a web search may reach. */
 import { join } from "node:path";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { AIS_FILE, AIS_SIGNATURE, AIS_START, AisRefused, aisPair, parseAis, readAis, type AisFile } from "../../llm/workspaceAis.js";
+import { MOST_SEARCHES, SEARCH_LIMIT } from "../../llm/web/webLimits.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { appendOpsAuditEvent } from "../../ops/audit.js";
 import { prepareFileSignatureWithAuditor } from "../../org/orgSigner.js";
@@ -32,7 +33,8 @@ async function write(workspace: string, bytes: Buffer, stillSame: () => void, ch
 /** Every company whose questions would go somewhere else than now: also back to the company itself. The owner says yes to that. */
 const moved = (before: AisFile, after: AisFile): string[] => [...new Set([...Object.keys(before.ais.addresses), ...Object.keys(after.ais.addresses)])]
   .filter(company => before.ais.addresses[company] !== after.ais.addresses[company]);
-const weaker = (before: AisFile, after: AisFile): string[] => [...moved(before, after), ...(after.ais.pages && !before.ais.pages ? ["pages"] : [])];
+const weaker = (before: AisFile, after: AisFile): string[] => [...moved(before, after), ...(after.ais.pages && !before.ais.pages ? ["pages"] : []),
+  ...(after.ais.search.most > before.ais.search.most ? ["most"] : []), ...before.ais.search.never.filter(site => !after.ais.search.never.includes(site))];
 
 export const aisKeeper = keeper<AisFile>({
   file: AIS_FILE, make: "amc models address",
@@ -50,6 +52,20 @@ export const aisKeeper = keeper<AisFile>({
       careful: "The site gets a request from this computer. The page is the text of a stranger, and AMC marks it so for the AI. AMC never opens an address in your own network.",
       find: "web fetch url link site read browse internet paste", takesEffect: "now",
       control: { kind: "switch", default: false }
+    },
+    "web.most-searches": {
+      at: "ais.search.most", group: "workspace", title: "The most web searches for one answer",
+      help: "Nobody here can choose more for a chat with Claude or OpenAI. A person who chose more gets this number.",
+      careful: "The company takes about one cent for each search.",
+      find: "web search limit number max uses cost", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: MOST_SEARCHES, default: SEARCH_LIMIT }
+    },
+    "web.closed-sites": {
+      at: "ais.search.never", group: "workspace", title: "Sites that no web search reaches",
+      help: "One name for each line, like example.org. It closes every name below it too. It counts for the search of Claude and OpenAI in a chat, and for pages that people paste.",
+      careful: "The names go to the company of the AI with every question that may search. The tool rules decide which sites an agent opens in a folder.",
+      find: "web search block domain blocked forbidden deny list sites", pro: true, takesEffect: "now",
+      control: { kind: "list", entries: "site", most: 50, longest: 253, default: [] }
     }
   },
   read: readAis,

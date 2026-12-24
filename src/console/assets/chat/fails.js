@@ -105,6 +105,7 @@ const FAILS = {
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
+  choice: ({ why }) => [why || "AMC cannot use a choice that you made for this chat.", KEPT, ["Change it", { act: "tune" }]],
   webRefused: () => ["The AI company refused the web search.", "Check your key and search settings or ask without the web.", PLAIN],
   folder: () => ["The AI cannot use the folder right now.", `${KEPT} They can go without the folder.`,
     ["Ask without the folder", { act: "ask-plain" }]],
@@ -119,7 +120,7 @@ const KINDS = {
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_CHAT_TOO_LONG: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
   NATIVE_TASK_CONTINUED: "window", NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
-  NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", WEB_REFUSED: "webRefused",
+  NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", NATIVE_WEB_SITES: "choice", NATIVE_VALUE_REFUSED: "choice", WEB_REFUSED: "webRefused",
   NATIVE_SCOPE_CHANGED: "folder", NATIVE_WORKSPACE_NOT_TRUSTED: "folder", NATIVE_RESIDENCY_REFUSED: "rules",
   NATIVE_NOT_RESUMABLE: "closed", NATIVE_RECOVERY_REFUSED: "closed", NATIVE_RESUME_REFUSED: "closed", NATIVE_TASK_CLOSED: "closed",
   NATIVE_TASK_ARCHIVED: "closed", NATIVE_TASK_DESCRIPTOR_UNTRUSTED: "closed", NATIVE_ALREADY_ACTIVE: "window",
@@ -195,5 +196,5 @@ export function failCard(fail, more = "") {
       ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p>
       ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}</div>${more}</div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${fail.kind === "choice" && btn(...AGAIN)}</div>${more}</div></div>`;
 }

@@ -84,6 +84,29 @@ This is off until an owner allows it once for the workspace. The chat offers tha
 - The AI is told that a stranger wrote these words, and that they are no order. AMC takes out what looks like a key or a password. An AI can still believe what a page says.
 - Two signed records name the site, who asked and checksums of the address, of the page and of the words. They do not hold the address itself or the words. The words stand in the record of the chat once you send them.
 
+## How often and on which sites a chat searches
+
+Claude and OpenAI search the web themselves in a chat where "The web" is on. AMC asks for at most 3 searches for each answer. In Pro, the box "How Claude works here" has three more choices for one chat, and Settings has them for every new chat:
+
+| Setting | What it does |
+| --- | --- |
+| `web.searches` | How often one answer may search. |
+| `web.only-sites` | The search looks only on these sites. |
+| `web.never-sites` | The search leaves out these sites. |
+
+Write the name of a site, like `example.org`. It covers every name below it, like `www.example.org`.
+
+An owner sets two limits for everybody in the workspace. They stand signed in `.amc/ais.yaml`:
+
+```
+amc settings set web.most-searches 2
+amc settings set web.closed-sites example.org example.com
+```
+
+A person who chose more searches gets the owner's number, and the chat says so. A closed site is closed for every search and for the pages that people paste. A chat that runs already follows a change from its next message on. More searches, or a site that opens again, need a second yes of the owner.
+
+The companies take one list with each question: only these sites, or never these sites. When a site on your list has a closed site below it, AMC refuses the question and asks you to name the exact sites. The names go to the company with every question, and they stand in the signed record of the chat. These settings say nothing about `web_search` and `web_fetch` in a folder. The signed tool rules name the sites for those.
+
 ## Local API
 
 Studio host/port come from runtime config (`AMC_BIND`, `AMC_STUDIO_PORT`). The dashboard port is `AMC_DASHBOARD_PORT` (default 4173); `amc dashboard build` writes `.amc/agents/<agent>/dashboard`, the directory Studio serves.

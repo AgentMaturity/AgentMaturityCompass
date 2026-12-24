@@ -441,8 +441,8 @@ export class LlmRuntime {
       recorder.observeSettlement(settlement => preview.settled(settlement));
       const binding = toolNames === null ? null : new ProviderToolBinding(toolNames);
       try {
-        const web: WebReply = { sources: [], failed: false };
         const limit = searchLimit({ ...route, params: spec.params });
+        const web: WebReply = { limit, sources: [], failed: false };
         const prior = limit && spec.params.webContinuation ? continuationSchema.parse(spec.params.webContinuation) : undefined;
         const heard = { ...response, reportModel: recorder.hearModel };
         const stream = !limit ? route.adapter.decode(heard) : route.providerId === "anthropic"

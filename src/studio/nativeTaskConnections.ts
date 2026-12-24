@@ -1,5 +1,5 @@
 import type { Entry } from "./nativeTaskEntry.js";
-import { placeOf, shownHost } from "../llm/workspaceAis.js";
+import { placeOf, readAis, shownHost } from "../llm/workspaceAis.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
 import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
@@ -43,7 +43,7 @@ export function operatorRef(workspace: string, provider: NativeTaskDescriptor["p
 }
 /** Address and key together, to see whether a program that runs still has the ones that count. */
 export function placeStamp(workspace: string, provider: NativeTaskDescriptor["provider"]): string {
-  try { const place = placeOf(workspace, provider); return `${place?.baseUrl ?? ""} ${place?.keyName ?? ""}`; } catch { return "unreadable"; }
+  try { const place = placeOf(workspace, provider); return `${place?.baseUrl ?? ""} ${place?.keyName ?? ""} ${JSON.stringify(readAis(workspace).file.ais.search)}`; } catch { return "unreadable"; }
 }
 
 /** The name of the key for a program that starts now. The entry keeps the place, so a change of the address starts the program again (nativeTaskWake.ts). */

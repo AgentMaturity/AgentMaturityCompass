@@ -218,7 +218,7 @@ const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
 };
 
 function may(_, button, api) {
-  const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai);
+  const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai, view);
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
   const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`

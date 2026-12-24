@@ -18,7 +18,7 @@ import { isSessionEnvelope, SESSION_ENVELOPE_META_KEY, SESSION_GENESIS, type Ses
 import type { ActionClass, EvidenceEvent, SessionRecord } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
-import { SEARCH_LIMIT, WEB_AUDIT, searchFee } from "../llm/web/webLimits.js";
+import { MOST_SEARCHES, WEB_AUDIT, searchFee } from "../llm/web/webLimits.js";
 import { nativeUsdUnits } from "./nativeUsdAmount.js";
 
 export const NATIVE_BUDGET_RESERVATION = "NATIVE_BUDGET_RESERVATION";
@@ -324,7 +324,7 @@ export function projectBudgetUsage(rows: readonly EvidenceEvent[], agentId: stri
       if (meta.maxSearches !== undefined && !neverSent) {
         const maximum = usageNumber(meta.maxSearches), report = searches.get(headerId);
         const reported = report && !failed && settled && report.session_id === header.session_id ? usageNumber(budgetMeta(report).counted) : null;
-        if (!maximum || maximum > SEARCH_LIMIT || !Number.isSafeInteger(maximum)) throw new Error("Invalid search reservation");
+        if (!maximum || maximum > MOST_SEARCHES || !Number.isSafeInteger(maximum)) throw new Error("Invalid search reservation");
         const n = reported !== null && Number.isSafeInteger(reported) && reported <= maximum ? reported : maximum;
         if (reservation.ts >= dayStart) {
           if (settled) result.daily.toolExecutes.NETWORK_EXTERNAL += n;

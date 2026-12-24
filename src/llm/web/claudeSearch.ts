@@ -2,7 +2,7 @@ import { parseProviderFrame } from "../../utils/json.js";
 import { containsCredential } from "../adapter/credentialGuard.js";
 import { sseEvents } from "../adapter/sse.js";
 import { LlmError } from "../llmFailure.js";
-import { continuationSchema, SEARCH_LIMIT, type Continuation } from "./webLimits.js";
+import { continuationSchema, type Continuation } from "./webLimits.js";
 
 export type Json = Record<string, unknown>;
 export function object(value: unknown): Json {
@@ -32,6 +32,8 @@ interface Source {
   readonly citation?: { block: number; start: number; end: number };
 }
 export interface WebReply {
+  /** The most searches that the request allowed. */
+  readonly limit: number;
   sources: Source[];
   failed: boolean;
   searched?: boolean;
@@ -43,7 +45,7 @@ export interface WebReply {
 /** Keep hosted calls out of the native tool stream. The ordinary decoder still checks text, signatures, stops and usage. */
 export async function* claudeSearch(body: AsyncIterable<Uint8Array>, reply: WebReply, prior?: Continuation, secret: string | null = null): AsyncGenerator<Uint8Array> {
   const blocks: Json[] = [], calls = new Set<string>();
-  const limit = prior?.remaining ?? SEARCH_LIMIT;
+  const limit = reply.limit;
   let open: Json | undefined, partial = "", visible = 0, textBlock = 0, paused = false, attempts = 0;
   for (const block of prior?.blocks ?? []) {
     if (block.type === "server_tool_use" && typeof block.id === "string") calls.add(block.id);

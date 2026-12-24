@@ -11,6 +11,7 @@ import { z } from "zod";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { siteName } from "../utils/siteName.js";
 import { aiWords } from "./aiFailures.js";
 import { AI_COMPANIES, companyKeyName } from "./aiCompanies.js";
 import { isLoopbackHttp } from "./loopbackHttp.js";
@@ -18,6 +19,7 @@ import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "./providers/ollamaContract.js";
 import { openaiCompatibleRouteFor } from "./providers/openaiCompatibleRoutes.js";
 import { STUDIO_LOCAL_PROVIDERS } from "./studioProviders.js";
+import { MOST_SEARCHES, SEARCH_LIMIT } from "./web/webLimits.js";
 
 export const AIS_FILE = ".amc/ais.yaml", AIS_SIGNATURE = `${AIS_FILE}.sig`;
 const MAX_BYTES = 64 * 1024;
@@ -97,7 +99,12 @@ const fileSchema = z.strictObject({ ais: z.strictObject({
   /** For a company: the address, a space, and the name of its key. */
   addresses: z.record(z.string(), z.string().max(400)).default({}),
   /** Whether AMC may open pages that people paste into a chat (src/studio/openPage.ts). */
-  pages: z.boolean().default(false)
+  pages: z.boolean().default(false),
+  /** For the web search of a chat (src/llm/web/webRequestRules.ts): the most searches for one answer, and sites that no search and no pasted page reaches. */
+  search: z.strictObject({
+    most: z.number().int().min(1).max(MOST_SEARCHES).default(SEARCH_LIMIT),
+    never: z.array(z.string().refine(site => siteName(site) !== null)).max(50).default([])
+  }).prefault({})
 }) });
 export type AisFile = z.output<typeof fileSchema>;
 

@@ -50,7 +50,7 @@ export const pageWords = (files) => files.filter(({ page }) => page).map(({ text
 
 const place = () => document.getElementById("c-page");
 export function showPage(api) {
-  if (place()) fill(place(), pageCard({ ...api.state, task: api.state.chat?.task ?? null }));
+  if (place()) fill(place(), html`${pageCard({ ...api.state, task: api.state.chat?.task ?? null })}`);
 }
 
 /** Reads one page and puts its words beside the message. `asked`: the address as it stands in the message. */

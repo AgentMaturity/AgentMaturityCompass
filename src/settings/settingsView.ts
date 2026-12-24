@@ -50,7 +50,7 @@ export function settingsView(person: string | null, options: PersonalFileOptions
 
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
 export function chatView(person: string | null, ai: ChatAi): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string })[] } {
-  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once).map(choice => {
+  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once && (ai.tools === "web" || !id.startsWith("web."))).map(choice => {
     const setting = settingAt(choice.id);
     return { ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] };
   }) };
