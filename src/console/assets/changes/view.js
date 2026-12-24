@@ -2,7 +2,7 @@
 import { known, madeUp, nameOf } from "../chat/ais.js";
 import { moment } from "../chat/turns.js";
 import { html } from "../look/html.js";
-import { btn, seg } from "../look/kit.js";
+import { btn, cmd, seg } from "../look/kit.js";
 import { back, lede } from "../look/parts/facts.js";
 import { pairsOf, rowsOf } from "./lines.js";
 
@@ -44,7 +44,7 @@ export function behind(file, facts) {
 }
 
 const KIND = { new: "New file", removed: "Removed", changed: "" };
-function fileView(file, at, { data, side }) {
+function fileView(file, at, { data, side, scope, owner }) {
   const words = behind(file, data.facts ?? []);
   return html`<li><details class="h-file" id="h-file-${at}"${data.files.length <= OPEN_AT_ONCE && html` open`}>
     <summary><h2><bdi>${file.path}</bdi></h2>${KIND[file.kind] && html`<span class="h-kind">${KIND[file.kind]}</span>`}${counts(file)}</summary>
@@ -53,6 +53,7 @@ function fileView(file, at, { data, side }) {
     ${file.why && html`<p>${file.why}</p>`}
     ${file.text && linesView(file, side)}
     ${file.cut && html`<p class="soft">More lines changed than AMC shows here. Open the file to see them all.</p>`}
+    ${owner && scope !== "git" && data.files.length > 1 && html`<div class="h-do">${btn(html`Put back<span class="sr"> ${file.path}</span>`, { act: "h-back", val: file.path })}</div>`}
   </details></li>`;
 }
 
@@ -70,6 +71,19 @@ function headline({ scope, answer, data }) {
 const others = ({ otherSteps }) => otherSteps > 0 && html`<p class="h-note">The AI also took ${many(otherSteps, "other step")}, such as a command. What a command changed is not in this list.${
   html`<span class="pro"> All open changes shows that too, if this is a Git folder.</span>`}</p>`;
 
+const quoted = (path) => `'${path.replaceAll("'", "'\\''")}'`;
+/** For an owner in a terminal: the same files, back to the same point. */
+export const command = ({ back, files }) => `amc session rewind ${back.session} --to-turn ${back.toTurn}${files.map(({ path }) => ` --file ${quoted(path)}`).join("")}`;
+
+/** Who may put files back sees the button. Everybody else reads whom to ask. */
+function putBack({ scope, data, owner, done }) {
+  if (scope === "git" || !data?.files.length || !data.back) return "";
+  return html`${done && html`<p class="h-note" data-result role="status">${done.back.length > 0 && html`${done.back.length === 1 ? "This file is" : "These files are"} back: ${done.back.join(", ")}. The message field of your chat holds a sentence that tells the AI. `}${
+    done.left.length > 0 && `AMC could not put back ${done.left.join(", ")}, because it changed at that moment.`}</p>`}
+    ${owner ? html`<div class="h-all">${btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}</div>`
+    : html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command.</p>${cmd(command(data), null)}</div>`}`;
+}
+
 export function changesView(state) {
   const { chat, agent, answer, scope, side, data, failure } = state;
   const scopes = [answer && ["answer", `Answer ${answer}`], ["chat", "Whole chat"], ["git", "All open changes"]].filter(Boolean);
@@ -81,5 +95,6 @@ export function changesView(state) {
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-scope", val: scope })}</div>`}
     ${data?.working && html`<p class="h-note">The AI still works in this chat, so more can come. ${btn("Look again", { act: "h-scope", val: scope, quiet: true })}</p>`}
     ${data && others(data)}
+    ${putBack(state)}
     <ol class="h-files">${data?.files.map((file, at) => fileView(file, at, state))}</ol>`;
 }

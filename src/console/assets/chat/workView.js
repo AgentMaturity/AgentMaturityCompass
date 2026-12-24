@@ -25,9 +25,9 @@ export function steps(list, finished = false) {
     ${finished ? html`<details class="c-work"><summary>${summary(list)}</summary>${lines}</details>` : lines}`;
 }
 
-/** The page Changes for one answer, or for the whole chat. Only a chat in a folder has one. */
-export const changesLink = (task, answer) => `./changes?${new URLSearchParams({ ...(task.agentId && task.agentId !== "default" && { agent: task.agentId }),
-  chat: task.taskId, ...(answer && { answer }) })}`;
+/** The page Changes for one answer, or for the whole chat. Only a chat in a folder has one. `back`: it asks at once what to put back. */
+export const changesLink = (task, answer, back = false) => `./changes?${new URLSearchParams({ ...(task.agentId && task.agentId !== "default" && { agent: task.agentId }),
+  chat: task.taskId, ...(answer && { answer }), ...(back && { back: "1" }) })}`;
 export const whatChanged = (turn, task) => task.tools === "workspace" && changedFiles(turn.steps)
   && html`<a class="c-act" href="${changesLink(task, turn.n)}">${ico("file", 18)}What changed</a>`;
 

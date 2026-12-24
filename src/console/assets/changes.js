@@ -1,8 +1,9 @@
-// The page Changes: what an answer or a chat changed in the files of this folder (src/api/changesRouter.ts). It only reads.
+// The page Changes: what an answer or a chat changed in the files of this folder (src/api/changesRouter.ts), and putting them back.
 import { apiNativeRequest } from "./api.js";
+import { putBackActs, wordsOf } from "./changes/putBack.js";
 import { changesView } from "./changes/view.js";
 import { start } from "./look/frame.js";
-import { plainErrorText } from "./plainError.js";
+import { owner } from "./self/facts.js";
 
 const query = new URLSearchParams(location.search);
 const chat = query.get("chat") ?? "", agent = query.get("agent") || "default", answer = /^[1-9]\d{0,5}$/.test(query.get("answer") ?? "") ? query.get("answer") : null;
@@ -16,24 +17,32 @@ async function read(scope) {
     return { scope, failure: "", data: await apiNativeRequest(`/api/v1/changes${scope === "git" ? "/git" : ""}?${which}`, { signal: AbortSignal.timeout(60_000) }) };
   } catch (error) {
     if (error.status === 401) throw error;
-    return { scope, data: null, failure: /^(CHAT_|CHANGES_|INPUT_INVALID)/.test(error.code ?? "") ? error.message : plainErrorText(error) };
+    return { scope, data: null, failure: wordsOf(error) };
   }
 }
 
 const pro = () => document.documentElement.dataset.depth === "pro";
 const wide = matchMedia("(min-width: 1000px)");
+let scopeNow = answer ? "answer" : "chat", asks = query.get("back") === "1"; // the menu of the chat leads straight to the question
+const show = (scope) => read(scopeNow = scope);
+const back = putBackActs({ chat, agent, reload: () => show(scopeNow) });
 
 void start({
   page: "changes", title: "Changes", place: "chat", render: changesView,
-  load: async () => ({ chat, agent, answer, side: pro() && wide.matches, ...await read(answer ? "answer" : "chat") }),
+  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), side: pro() && wide.matches, done: null, ...await show(scopeNow) }),
   acts: {
-    "h-scope": async (scope, _, api) => { api.draw(await read(scope)); api.say(document.querySelector(".lede h1")?.innerText ?? ""); },
-    "h-side": (side, _, api) => api.draw({ side: side === "two" })
+    "h-scope": async (scope, _, api) => { api.draw({ ...await show(scope), done: null }); api.say(document.querySelector(".lede h1")?.innerText ?? ""); },
+    "h-side": (side, _, api) => api.draw({ side: side === "two" }),
+    ...back
   },
   // Two columns belong to Pro. Whoever goes back to Simple gets one column again.
   mount: (_, api) => {
     const look = new MutationObserver(() => { if (!pro() && api.state.side) api.draw({ side: false }); });
     look.observe(document.documentElement, { attributeFilter: ["data-depth"] });
+    if (asks) {
+      asks = false;
+      document.querySelector('[data-act="h-back"][data-val=""]')?.click();
+    }
     return () => look.disconnect();
   }
 });

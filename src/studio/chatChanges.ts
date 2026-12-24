@@ -36,6 +36,8 @@ export interface ChatChanges {
   readonly working: boolean;
   /** The newest row of the record that this list was made from. */
   readonly head: string | null;
+  /** For `amc session rewind`: the chat in the record, and the last turn that stays. */
+  readonly back: { readonly session: string; readonly toTurn: number } | null;
 }
 
 /** The page shows a list. What is too long for it keeps its name and loses its lines. */
@@ -77,15 +79,27 @@ function saidYes(workspace: string, agentId: string, rows: readonly EvidenceEven
   };
 }
 
+const noAnswer = (message: number): ChangesRefused => new ChangesRefused("ANSWER_UNKNOWN", `This chat has no answer ${message}. Open the chat again.`);
+
+/** The files of one answer, or of the whole chat, with the turn before it: what "Put back" goes back to. */
+export function filesToPutBack(workspace: string, chat: NativeTaskDescriptor, message?: number): { readonly toTurn: number; readonly files: readonly { readonly path: string; readonly later: readonly number[] }[] } {
+  if (chat.sessionId === null) return { toTurn: 0, files: [] };
+  const rows = chatHistory(workspace, chat.sessionId), messages = messagesOf(workspace, rows), turn = message === undefined ? null : messages.get(message);
+  if (turn === undefined) throw noAnswer(message!);
+  const files = turn === 0 ? [] : changesOf(workspace, chat.sessionId, rows, { lines: 1 }).files.filter(({ answers }) => turn === null || answers.includes(turn));
+  return { toTurn: turn ? turn - 1 : 0, files: files.map(({ path, answers }) => ({ path,
+    later: turn === null ? [] : [...messages].filter(([, of]) => of > turn && answers.includes(of)).map(([number]) => number) })) };
+}
+
 export function chatChanges(workspace: string, chat: NativeTaskDescriptor, message?: number): ChatChanges {
   const working = chat.pendingTurn;
-  if (chat.sessionId === null) return { answer: message ?? null, files: [], otherSteps: 0, facts: [], working, head: null };
+  if (chat.sessionId === null) return { answer: message ?? null, files: [], otherSteps: 0, facts: [], working, head: null, back: null };
   const rows = chatHistory(workspace, chat.sessionId), messages = messagesOf(workspace, rows);
   const turn = message === undefined ? undefined : messages.get(message);
-  if (message !== undefined && turn === undefined) throw new ChangesRefused("ANSWER_UNKNOWN", `This chat has no answer ${message}. Open the chat again.`);
+  if (message !== undefined && turn === undefined) throw noAnswer(message);
   const head = rows.at(-1)?.event_hash ?? null;
   // Turn 0: these words were copied from another chat, and no work came along with them.
-  if (turn === 0) return { answer: message ?? null, files: [], otherSteps: 0, facts: [], working, head };
+  if (turn === 0) return { answer: message ?? null, files: [], otherSteps: 0, facts: [], working, head, back: null };
   const changes = changesOf(workspace, chat.sessionId, rows, { lines: MAX_LINES, ...(turn === undefined ? {} : { answer: turn }) });
   const numbers = new Map([...messages].map(([number, of]) => [of, number])), writers = answerWriters(rows), checks = projectTurnChecks(rows);
   const files = forPage(changes.files, saidYes(workspace, chat.agentId, rows)).map((file) => ({ ...file, answers: file.answers.map((of) => numbers.get(of) ?? of) }));
@@ -96,5 +110,5 @@ export function chatChanges(workspace: string, chat: NativeTaskDescriptor, messa
       provider: writer?.provider ?? null, model: writer?.model ?? null,
       checks: status === "changed-and-checked-pass" ? "passed" : status === "changed-and-checked-fail" ? "failed" : null };
   });
-  return { answer: message ?? null, files, otherSteps: changes.otherSteps, facts, working, head };
+  return { answer: message ?? null, files, otherSteps: changes.otherSteps, facts, working, head, back: { session: chat.sessionId, toTurn: turn ? turn - 1 : 0 } };
 }

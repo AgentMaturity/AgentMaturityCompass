@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { handleChangesRoute } from "../src/api/changesRouter.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
@@ -138,7 +139,7 @@ test("what is too long for the page keeps its name", () => {
 test("the same answers from the source, and the checked record behind them", async () => {
   const task = new NativeTaskDescriptors(f.workspace).read(chat)!;
   expect(chatChanges(f.workspace, task, 2)).toMatchObject({ answer: 2, files: [{ path: "workspace/output/b.txt", answers: [2] }], facts: [{ answer: 2, provider: "stub" }] });
-  expect(chatChanges(f.workspace, { ...task, sessionId: null, pendingTurn: true })).toEqual({ answer: null, files: [], otherSteps: 0, facts: [], working: true, head: null });
+  expect(chatChanges(f.workspace, { ...task, sessionId: null, pendingTurn: true })).toEqual({ answer: null, files: [], otherSteps: 0, facts: [], working: true, head: null, back: null });
   expect(() => chatChanges(f.workspace, { ...task, sessionId: "gone" })).toThrow("AMC has no chat with this number in this folder.");
   expect(changesOperations()).toHaveProperty(["/api/v1/changes/git", "get"]);
   expect(readFileSync(join(f.workspace, "workspace", "output", "a.txt"), "utf8")).toBe("one\n<script>x</script>\n");
@@ -148,11 +149,12 @@ test("the route itself, for the person of the chat and for others", async () => 
   const task = new NativeTaskDescriptors(f.workspace).read(chat)!, userId = task.principalId.replace("session:LOCAL_USER:", "");
   const auth = { userId, username: "x", nativeCsrfToken: "x", sessionAuthSource: "LOCAL_USER", roles: new Set(["OPERATOR"]) };
   const native = (over = {}) => ({ principalId: task.principalId, demo: false, admissionActor: {}, currentAuth: () => ({ ...auth, ...over }) });
-  const ask = async (url: string, nativeTasks: unknown = native(), path = "/api/v1/changes") => {
+  const ask = async (url: string, nativeTasks: unknown = native(), path = "/api/v1/changes", sent?: object) => {
+    const method = sent === undefined ? "GET" : "POST";
     const got = { status: 200, body: "" };
     const res = { setHeader: () => undefined, writeHead: (status: number) => { got.status = status; return res; }, end: (body: string) => { got.body = body; }, set statusCode(status: number) { got.status = status; } };
-    const req = { url: `${path}?${url}`, method: "GET", headers: { host: "127.0.0.1:1" }, socket: { remoteAddress: "127.0.0.1", localAddress: "127.0.0.1", localPort: 1 } };
-    const mine = await handleChangesRoute(path, "GET", req as never, res as never, { workspace: f.workspace, nativeTasks: nativeTasks as never });
+    const req = Object.assign(Readable.from(sent === undefined ? [] : [Buffer.from(JSON.stringify(sent))]), { url: `${path}?${url}`, method, headers: { host: "127.0.0.1:1", "content-type": "application/json", ...(sent && { origin: "http://127.0.0.1:1", "x-amc-native-intent": "task-workspace-v1", "x-amc-native-csrf": "x" }) }, socket: { remoteAddress: "127.0.0.1", localAddress: "127.0.0.1", localPort: 1 } });
+    const mine = await handleChangesRoute(path, method, req as never, res as never, { workspace: f.workspace, nativeTasks: nativeTasks as never });
     return { mine, status: got.status, body: got.body === "" ? null : JSON.parse(got.body) as { code?: string; error?: string; data?: { files: { path: string }[] } } };
   };
   expect((await ask(`chat=${chat}&answer=2`)).body?.data?.files.map(({ path }) => path)).toEqual(["workspace/output/b.txt"]);
@@ -167,4 +169,13 @@ test("the route itself, for the person of the chat and for others", async () => 
   expect(git.status).toBe(FENCE ? 200 : 409);
   if (FENCE) expect(git.body?.data?.files.find(({ path }) => path === "plan.txt")).toMatchObject({ text: null, why: "The rules of this folder close this file." });
   expect((await ask(`chat=${chat}`, native(), "/api/v1/changes/other")).mine).toBe(false);
+  // Putting files back is the owner's, with the password, and never while AMC may only read.
+  const back = "/api/v1/changes/put-back", asOwner = (over = {}) => ({ ...native(), executionAllowed: () => true, owner: { userId, username: "x", confirm: () => Promise.reject(new Error("no password was asked for")) }, ...over });
+  const body = { chat, files: ["workspace/output/b.txt"], head: "0".repeat(64), password: "x" };
+  expect(await ask(`chat=${chat}`, native(), back)).toMatchObject({ status: 403, body: { code: "ACCOUNT_NEEDED" } });
+  expect(await ask("", native(), back, body)).toMatchObject({ status: 403, body: { code: "ACCOUNT_NEEDED" } });
+  expect(await ask("", asOwner({ executionAllowed: () => false }), back, body)).toMatchObject({ status: 403, body: { code: "READ_ONLY" } });
+  expect(await ask("", asOwner(), back, { ...body, files: [] })).toMatchObject({ status: 400 });
+  expect((await ask(`chat=${chat}`, asOwner(), back)).status, "the chat stands open").toBe(409);
+  expect((await ask("", asOwner(), back, body)).status).toBe(409);
 }, 120_000);

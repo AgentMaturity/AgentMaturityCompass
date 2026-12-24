@@ -119,7 +119,7 @@ function stillAsPlanned(execution: ToolExecution, ledger: ReadBeforeEditLedger, 
  */
 type FileChange<Before> =
   | { readonly kind: "write"; readonly full: string; readonly path: string; readonly before: Before | null; readonly after: Buffer; readonly mode?: number; readonly makeFolders: boolean }
-  | { readonly kind: "remove"; readonly full: string; readonly path: string; readonly before: Buffer };
+  | { readonly kind: "remove"; readonly full: string; readonly path: string; readonly before: Before };
 
 export type PlannedChange = FileChange<Buffer>;
 /** The HTTP writer needs only the previous digest; native tools already hold the bytes for their diffs. */

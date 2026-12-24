@@ -4,4 +4,6 @@
 
 You can see what the AI changed in your files, line by line. Type `/diff` in `amc chat` for the last answer, `/diff chat` for the whole chat, or `/diff git` for all open changes of a Git folder. `amc session changes` shows the same outside the chat. On the page, press "What changed" under an answer: you see the files, the lines, which AI answered and who said yes. The list comes from the signed record of the chat, which AMC checks first. Keys are hidden, and files that usually hold keys are shown by name only.
 
+You can put your files back. An owner presses "Put back" beside a file, or "Put my files back" in the menu of the chat. AMC first shows what happens to each file, then asks for the password. In `amc chat`, type `/rewind` or `/undo`. `amc session rewind` takes `--file` for single files. A file that somebody changed since stays as it is, and the signed record names who put the files back.
+
 freeze-exception: SH-UI - `amc session changes` Show what a chat changed in your files, line by line.

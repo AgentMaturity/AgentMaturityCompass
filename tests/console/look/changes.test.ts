@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Browser } from "@playwright/test";
 import { pairsOf, rowsOf } from "../../../src/console/assets/changes/lines.js";
+import { putBackView } from "../../../src/console/assets/changes/putBack.js";
 import { behind, changesView, linesView } from "../../../src/console/assets/changes/view.js";
 import { changedFiles, summary } from "../../../src/console/assets/chat/workFacts.js";
 import { recordMenu } from "../../../src/console/assets/chat/record.js";
@@ -12,7 +13,8 @@ pageIsThere("changes");
 const file = { path: "notes/a.txt", kind: "changed", added: 1, removed: 1, text: "@@ -3,3 +3,3 @@\n a\n-b\n+<script>alert(1)</script>\n c\n@@ -20,2 +20,3 @@\n x\n+y\n+z\n\\ No newline at end of file",
   cut: false, edits: false, why: null, answers: [3], yes: [{ name: "Sam", at: new Date().setHours(14, 2, 0, 0) }] };
 const facts = [{ answer: 3, at: 1, provider: "anthropic", model: "claude-x", checks: "passed" }];
-const state = { chat: "a".repeat(64), agent: "default", answer: "3", scope: "answer", side: false, failure: "", data: { files: [file], facts, otherSteps: 0, working: false } };
+const state = { chat: "a".repeat(64), agent: "default", answer: "3", scope: "answer", side: false, failure: "", owner: true, done: null,
+  data: { files: [file], facts, otherSteps: 0, working: false, back: { session: "s-1", toTurn: 2 } } };
 
 test("the lines carry the numbers they have in the file, also in the middle of it", () => {
   expect(rowsOf(file.text).map(({ kind, old, now, words }) => [kind, old, now, words])).toEqual([
@@ -59,6 +61,7 @@ test("the chat links to the changes of an answer that changed a file, and to no 
   expect(whatChanged({ n: 2, steps: [step("fs.write a.txt")] }, { ...task, tools: "none" })).toBe(false);
   const inMenu = (steps: object[], over = {}) => String(recordMenu({ task: { ...task, state: "idle", history: {}, ...over }, turns: [{ n: 1, steps }], archived: false, can: { scope: {} } }));
   expect(inMenu([step("fs.write a.txt")])).toContain(`href="./changes?agent=clinic&amp;chat=${"b".repeat(64)}"`);
+  expect(inMenu([step("fs.write a.txt")])).toMatch(/&amp;back=1"[^]*Put my files back/);
   expect(inMenu([step("fs.read a.txt")])).not.toContain("What changed");
   expect(inMenu([step("fs.write a.txt")], { tools: "none" })).not.toContain("What changed");
   for (const nothing of [step("fs.read a.txt"), step("apply_patch", "failed", "[amc] approval denied: no"), step("fs.write a", "completed", "SIMULATE fs.write")]) expect(changedFiles([nothing])).toBe(false);
@@ -69,10 +72,65 @@ test("the chat links to the changes of an answer that changed a file, and to no 
   expect(diff).not.toContain('">--- a/');
 });
 
+test("an owner sees Put back, and everybody else reads whom to ask and the command", () => {
+  const page = String(changesView({ ...state, data: { ...state.data, files: [file, { ...file, path: "b.txt" }] } }));
+  expect(page).toContain("Put all back");
+  expect(page).toContain('Put back<span class="sr"> notes/a.txt</span>');
+  expect(page).not.toContain("amc session rewind");
+  const other = String(changesView({ ...state, owner: false, data: { ...state.data, files: [{ ...file, path: "it's.txt" }] } }));
+  expect(other).toContain("Only an owner of this workspace can put files back. Ask one, or run this command.");
+  expect(other).toContain("amc session rewind s-1 --to-turn 2 --file &#39;it&#39;\\&#39;&#39;s.txt&#39;");
+  expect(other).not.toContain('data-act="h-back"');
+  expect(String(changesView({ ...state, scope: "git" }))).not.toContain("h-back");
+});
+
+test("the box says what happens to each file before it asks for the password, and asks for none when nothing can go back", () => {
+  const plan = { answer: 3, files: [{ path: "a.txt", what: "back", later: [4, 5] }, { path: "b.txt", what: "gone", later: [] }], stays: [{ path: "c.txt", why: "It stays as it is." }], otherSteps: 1 };
+  const box = String(putBackView(plan));
+  for (const words of ["Put 2 files back?", "What answers 4 and 5 wrote in it goes too.", "The AI made it. It goes away.", "What a command or another program changed stays as it is.", "What the AI wrote in these files is gone afterwards."]) {
+    expect(box).toContain(words);
+    expect(box.indexOf(words)).toBeLessThan(box.indexOf('type="password"'));
+  }
+  expect(String(putBackView({ ...plan, files: [{ path: "a.txt", what: "already", later: [4] }] }))).not.toContain('type="password"');
+});
+
 describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () => {
   let browser: Browser;
   beforeAll(async () => { browser = await startBrowser(); });
   afterAll(async () => { await browser?.close(); });
+
+  test("an owner puts a file back: the quiet chat is let go first, a wrong password changes nothing, and the chat gets a sentence for the AI", { timeout: BUSY_MAC }, async () => {
+    const said: string[] = [], plan = { files: [{ path: file.path, what: "back", later: [] }], stays: [], otherSteps: 0, head: "f".repeat(64) };
+    await withLook(browser, async ({ page, console: base, trouble }) => {
+      const quiet = { taskId: "quiet-chat-0001", sessionId: "s-1", state: "idle", revision: 4, userId: "owner", tools: "workspace", agentId: "default" };
+      await page.route(/\/api\/v1\/changes\?/, (route) => route.fulfill({ json: { ok: true, data: state.data } }));
+      await page.route(/\/api\/v1\/native-tasks\?/, (route) => { said.push("chats"); return route.fulfill({ json: { ok: true, data: { tasks: [quiet, { ...quiet, taskId: "busy-chat-00001", state: "running" }] } } }); });
+      await page.route(/\/api\/v1\/native-tasks\/[^/]+\/release/, (route) => { said.push(`release ${route.request().url().match(/native-tasks\/([^/]+)/)![1]}`); return route.fulfill({ json: { ok: true, data: { ...quiet, state: "released" } } }); });
+      await page.route("**/api/v1/changes/put-back**", (route) => {
+        if (route.request().method() === "GET") { said.push("plan"); return route.fulfill({ json: { ok: true, data: plan } }); }
+        const { password, ...body } = route.request().postDataJSON();
+        said.push(JSON.stringify(body));
+        return password === "right" ? route.fulfill({ json: { ok: true, data: { files: [{ path: file.path, done: true }], record: "r" } } })
+          : route.fulfill({ status: 403, json: { ok: false, error: "That is not your password. No file was changed.", code: "PASSWORD_WRONG" } });
+      });
+      await page.goto(`${base}/changes?chat=${state.chat}&answer=3&back=1`);
+      const box = page.getByRole("dialog"), word = box.getByLabel("Your password");
+      await box.getByText("The text from before comes back.").waitFor();
+      await word.fill("wrong");
+      await page.keyboard.press("Enter");
+      await box.getByText("That is not your password. No file was changed.").first().waitFor();
+      expect(await word.inputValue()).toBe("");
+      await word.fill("right");
+      await box.getByRole("button", { name: "Put it back" }).click();
+      await page.getByText("This file is back: notes/a.txt.").waitFor();
+      await page.waitForFunction(() => !document.body.textContent!.includes("That is not your password")); // no old refusal beside the success
+      expect(await box.isVisible()).toBe(false);
+      const sent = JSON.stringify({ chat: state.chat, answer: 3, head: plan.head, files: [file.path] });
+      expect(said).toEqual(["chats", "release quiet-chat-0001", "plan", sent, sent]);
+      expect(await page.evaluate(() => Object.values(sessionStorage).join("|"))).toContain("I put this file back to the state before your answer 3: notes/a.txt.");
+      expect(trouble.filter((line) => !line.includes("403"))).toEqual([]);
+    });
+  });
 
   test("a person reads the changes with the keyboard, in Simple and in Pro, on a phone too", { timeout: BUSY_MAC }, async () => {
     const asked: string[] = [];

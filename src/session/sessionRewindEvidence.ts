@@ -58,7 +58,8 @@ export function rewindForFork(workspace: string, parentSessionId: string, parent
   if (head === undefined) return null;
   const mine = rewindRows(workspace).filter((entry) => entry.meta.auditType === REWIND_FINISHED_AUDIT && entry.meta.subjectId === parentSessionId);
   if (mine.some((entry) => entry.payload === null)) throw new Error(`${UNREADABLE}; the fork was not created. Unlock the vault (amc vault unlock) and try again.`);
-  const finished = mine.filter((entry) => entry.payload!.parentHeadEventHash === head.event_hash).at(-1);
+  // Chosen files alone do not make the folder what it was after that turn.
+  const finished = mine.filter((entry) => entry.payload!.parentHeadEventHash === head.event_hash && entry.payload!.chosen !== true).at(-1);
   if (finished === undefined) return null;
   if (readSessionWriter(head)?.state === "active") assertSessionOwnerAvailable(head);
   const failed = (Array.isArray(finished.payload!.outcomes) ? finished.payload!.outcomes as Outcome[] : []).filter((outcome) => outcome.status === "failed").length;
@@ -193,10 +194,11 @@ export function describeSessionRewinds(workspace: string, sessionId: string, ses
   for (const finished of ops.filter((entry) => entry.meta.auditType === REWIND_FINISHED_AUDIT && entry.meta.subjectId === sessionId)) {
     if (finished.payload === null) { lines.push(`A rewind of this session (record ${finished.row.id}) could not be read; unlock the vault to see it.`); continue; }
     const intended = ops.find((entry) => entry.row.id === finished.payload!.intendedEventId);
-    const by = (intended?.payload?.by ?? {}) as { user?: unknown; host?: unknown };
-    lines.push(`Files rewound to turn ${String(finished.payload.toTurn)} on ${new Date(finished.row.ts).toISOString()} by ${String(by.user)} on ${String(by.host)} `
-      + `(at a terminal, no sign-in): ${rewindSummary(finished, intended)}. `
-      + `This session's rows are unchanged; continue from that turn with amc agent-loop chat --fork-from ${sessionId}.`);
+    const by = (intended?.payload?.by ?? {}) as { user?: unknown; host?: unknown; how?: unknown };
+    const chosen = finished.payload.chosen === true;
+    lines.push(`${chosen ? "Chosen files" : "Files"} rewound to turn ${String(finished.payload.toTurn)} on ${new Date(finished.row.ts).toISOString()} by ${String(by.user)} on ${String(by.host)} `
+      + `(${by.how === "signed-in-owner" ? "signed in as an owner, with the password" : "at a terminal, no sign-in"}): ${rewindSummary(finished, intended)}. `
+      + `This session's rows are unchanged; ${chosen ? "the session goes on as it is." : `continue from that turn with amc agent-loop chat --fork-from ${sessionId}.`}`);
   }
   for (const intended of unfinished(ops, sessionId)) {
     const files = Array.isArray(intended.payload?.files) ? intended.payload!.files as RewindFileEntry[] : [];
@@ -206,7 +208,7 @@ export function describeSessionRewinds(workspace: string, sessionId: string, ses
       try { return read?.status === "ok" ? String((JSON.parse(read.bytes.toString("utf8")) as { path?: unknown }).path) : "(path unreadable)"; } catch { return "(path unreadable)"; }
     });
     lines.push(`A rewind to turn ${String(intended.payload?.toTurn)} was started on ${new Date(intended.row.ts).toISOString()} and did not finish (record ${intended.row.id}). `
-      + `It listed ${files.length} file(s): ${paths.join(", ") || "none"}. Run amc session rewind ${sessionId} --to-turn ${String(intended.payload?.toTurn)} again to finish it; files already back are counted as done.`);
+      + `It listed ${files.length} file(s): ${paths.join(", ") || "none"}. Run amc session rewind ${sessionId} --to-turn ${String(intended.payload?.toTurn)}${intended.payload?.chosen === true ? " again with --file for each of them" : " again"} to finish it; files already back are counted as done.`);
   }
   for (const row of sessionRows.filter((entry) => entry.event_type === "audit" && metaOf(entry).auditType === FORK_AFTER_REWIND_AUDIT)) {
     const meta = metaOf(row);

@@ -77,10 +77,12 @@ export interface RewindPlan {
   readonly uncoveredCalls: number;
   /** A rewind of this session that was started and has no finished record. */
   readonly unfinishedIntendedEventId: string | null;
+  /** Only the files that the person chose. The folder is then not as it was after turn N, so no copy of the chat goes on from it. */
+  readonly chosen?: true;
 }
 
 export class SessionRewindRefused extends Error {
-  constructor(readonly code: "NOT_FOUND" | "TURN" | "FORK" | "LIVE_WRITER" | "CONFLICTS" | "PRE_IMAGE" | "PERSON" | "UNREADABLE" | "CONFIRM" | "PLATFORM" | "INTERRUPTED", message: string) {
+  constructor(readonly code: "NOT_FOUND" | "TURN" | "FORK" | "LIVE_WRITER" | "CONFLICTS" | "PRE_IMAGE" | "PERSON" | "UNREADABLE" | "CONFIRM" | "PLATFORM" | "INTERRUPTED" | "CHOICE", message: string) {
     super(message); this.name = "SessionRewindRefused";
   }
 }
@@ -162,20 +164,20 @@ function surfaceFlags(path: string, mode: number | null, hooks: ReadonlySet<stri
   ];
 }
 
-/** Work out what a rewind to `toTurn` would do. Reads only; writes nothing. */
-export function planSessionRewind(workspace: string, sessionId: string, toTurn: number, unfinishedIntendedEventId: string | null = null): RewindPlan {
+/** Work out what a rewind to `toTurn` would do. Reads only; writes nothing. `only`: these files and no other. */
+export function planSessionRewind(workspace: string, sessionId: string, toTurn: number, unfinishedIntendedEventId: string | null = null, only?: readonly string[]): RewindPlan {
   const events = loadCompleteSessionEventHistory({ workspace }).events;
   const rows = events.filter((row) => row.session_id === sessionId && extractEnvelope(row.meta_json) !== null);
   if (rows.length === 0) throw new SessionRewindRefused("NOT_FOUND", `No native session ${sessionId} in this workspace.`);
-  let prefix: readonly EvidenceEvent[];
-  try { prefix = selectForkPrefix(rows, toTurn).rows; }
+  let prefix: readonly EvidenceEvent[] = [];
+  try { if (only === undefined) prefix = selectForkPrefix(rows, toTurn).rows; }
   catch { throw new SessionRewindRefused("TURN", `Turn ${toTurn} is not a finished turn of this session. Pick a turn from amc session show ${sessionId}.`); }
   // Read first: an unreadable row (a locked vault) is reported as such, before the fork preflight reads the same payloads.
   const after = rows.filter((row) => turnOf(row) > toTurn);
-  const changes = changesIn(workspace, after).filter((change) => FILE_TOOLS.has(change.tool));
+  const changes = changesIn(workspace, after).filter((change) => FILE_TOOLS.has(change.tool) && only?.includes(change.path) !== false);
   const checkpoints = after.filter((row) => row.event_type === "audit" && metaOf(row).auditType === FILE_CHECKPOINT_AUDIT)
     .map((row) => ({ row, meta: metaOf(row), payload: payloadOf(workspace, row) }));
-  try { prepareForkConversation(workspace, prefix); }
+  try { if (only === undefined) prepareForkConversation(workspace, prefix); }
   catch (error) { throw new SessionRewindRefused("FORK", `The conversation cannot continue from turn ${toTurn}, so nothing was rewound: ${error instanceof Error ? error.message : String(error)}`); }
   assertNoLiveWriter(events);
   const firstTs = new Map<string, number>();
@@ -218,5 +220,5 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
   }
   const uncoveredCalls = after.filter((row) => row.event_type === "tool/call" && !FILE_TOOLS.has(String(metaOf(row).toolName))
     && !READ_ONLY_TOOLS.has(String(metaOf(row).toolName))).length;
-  return { workspace, sessionId, toTurn, parentHeadEventHash: rows.at(-1)!.event_hash, files, conflicts, uncoveredCalls, unfinishedIntendedEventId };
+  return { workspace, sessionId, toTurn, parentHeadEventHash: rows.at(-1)!.event_hash, files, conflicts, uncoveredCalls, unfinishedIntendedEventId, ...(only === undefined ? {} : { chosen: true as const }) };
 }
