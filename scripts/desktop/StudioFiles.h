@@ -23,7 +23,7 @@ static BOOL AMCIsCaseFile(NSURL *file) {
 - (void)chooseCaseFile:(id)sender {
   if (!self.pageReady) return;
   [self openAMC:nil];
-  [self chooseFilesForCheck:YES multiple:NO completion:^(NSArray<NSURL *> *files) {
+  [self chooseFilesForCheck:YES multiple:NO on:self.window completion:^(NSArray<NSURL *> *files) {
     // The sheet must be gone before the page opens.
     if (files.count) dispatch_async(dispatch_get_main_queue(), ^{ [self checkFile:files.firstObject]; });
   }];
@@ -49,7 +49,7 @@ static BOOL AMCIsCaseFile(NSURL *file) {
 
 // WebKit on macOS requires its delegate to offer the chooser. The page itself says which files it takes and how many;
 // only the checker, which reads one saved file on this Mac, gets a shorter list here.
-- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
+- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple on:(NSWindow *)window completion:(void (^)(NSArray<NSURL *> *))finish {
   NSOpenPanel *panel = [NSOpenPanel openPanel];
   panel.canChooseDirectories = NO;
   panel.canChooseFiles = YES;
@@ -63,7 +63,7 @@ static BOOL AMCIsCaseFile(NSURL *file) {
   }
   panel.message = check ? @"Choose the saved file to check on this Mac." :
     @"Choose what to add. Nothing is sent before you send it.";
-  [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
+  [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse result) {
     finish(result == NSModalResponseOK ? panel.URLs : nil);
   }];
 }
@@ -71,22 +71,23 @@ static BOOL AMCIsCaseFile(NSURL *file) {
 - (void)webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
   initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))finish {
   NSURL *page = webView.URL;
-  if (webView != self.webView || !frame.isMainFrame || ![self isConsoleURL:page] ||
-      parameters.allowsDirectories || self.window.attachedSheet != nil) {
+  NSWindow *window = [self windowOf:webView];
+  if (!window || !frame.isMainFrame || ![self isConsoleURL:page] ||
+      parameters.allowsDirectories || window.attachedSheet != nil) {
     finish(nil);
     return;
   }
   BOOL check = [self isChecker:page];
-  if (check && AMCFileInHand) {
+  if (check && AMCFileInHand && webView == self.webView) {
     NSURL *file = AMCFileInHand;
     AMCFileInHand = nil;
     finish(@[file]);
     return;
   }
-  [self chooseFilesForCheck:check multiple:(!check && parameters.allowsMultipleSelection) completion:^(NSArray<NSURL *> *files) {
+  [self chooseFilesForCheck:check multiple:(!check && parameters.allowsMultipleSelection) on:window completion:^(NSArray<NSURL *> *files) {
     // The chat gets its own address while the panel is open. The files still belong to it, but never to another page.
     NSURL *here = webView.URL;
-    finish(webView == self.webView && [self isConsoleURL:here] && [here.port isEqual:page.port] && [here.path isEqual:page.path] ? files : nil);
+    finish([self windowOf:webView] && [self isConsoleURL:here] && [here.port isEqual:page.port] && [here.path isEqual:page.path] ? files : nil);
   }];
 }
 
@@ -106,28 +107,29 @@ static BOOL AMCIsCaseFile(NSURL *file) {
   decisionHandler(WKDownloadRedirectPolicyCancel);
 }
 
-- (void)refuseFile {
+- (void)refuseFileFrom:(WKWebView *)page {
   NSAlert *alert = [NSAlert new];
   alert.messageText = @"AMC did not save this file";
   alert.informativeText = @"The Mac app saves text, tables, PDF, zip and AMC files. Open this page in your browser to save it.";
   [alert addButtonWithTitle:@"OK"];
   [alert addButtonWithTitle:@"Open in Browser"];
-  [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse choice) {
-    if (choice == NSAlertSecondButtonReturn) [self openInBrowser:nil];
+  [alert beginSheetModalForWindow:[self windowOf:page] completionHandler:^(NSModalResponse choice) {
+    if (choice == NSAlertSecondButtonReturn && [self isConsoleURL:page.URL]) [self openOutside:page.URL];
   }];
 }
 
 - (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response suggestedFilename:(NSString *)filename completionHandler:(void (^)(NSURL *))finish {
-  if (![self isConsoleURL:self.webView.URL] || ![self isEvidenceURL:response.URL] || self.window.attachedSheet != nil) {
+  NSWindow *window = [self windowOf:download.webView];
+  if (!window || ![self isConsoleURL:download.webView.URL] || ![self isEvidenceURL:response.URL] || window.attachedSheet != nil) {
     finish(nil);
     return;
   }
   NSString *name = [response.URL.scheme isEqualToString:@"blob"] ? AMCBlobFilename(filename) : @"Check AMC evidence.html";
-  if (name == nil) { finish(nil); [self refuseFile]; return; }
+  if (name == nil) { finish(nil); [self refuseFileFrom:download.webView]; return; }
   NSSavePanel *panel = [NSSavePanel savePanel];
   panel.nameFieldStringValue = name;
   panel.message = @"Choose a new file. AMC keeps existing files unchanged.";
-  [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
+  [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse result) {
     NSURL *target = panel.URL;
     if (result != NSModalResponseOK || !target.isFileURL) { finish(nil); return; }
     if (![target.pathExtension.lowercaseString isEqualToString:name.pathExtension] || [[NSFileManager defaultManager] fileExistsAtPath:target.path]) {

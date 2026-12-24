@@ -13,15 +13,18 @@ static BOOL AMCKnownPage(NSString *page) {
   [self.window makeKeyAndOrderFront:nil];
 }
 
+// In the window in front.
 - (void)openPage:(NSMenuItem *)sender {
-  [self openAMC:nil];
-  [self loadPage:sender.representedObject];
+  NSWindow *front = self.frontWindow;
+  if (front == self.window) [self openAMC:nil];
+  [self loadPage:sender.representedObject in:[self pageOf:front]];
 }
 
-- (void)loadPage:(NSString *)page {
+- (void)loadPage:(NSString *)page { [self loadPage:page in:self.webView]; }
+- (void)loadPage:(NSString *)page in:(WKWebView *)view {
   if (self.busy || ![self.mode isEqual:@"workspace"] || !self.studioURL || !AMCKnownPage(page)) return;
   NSURL *url = [NSURL URLWithString:page relativeToURL:[NSURL URLWithString:self.studioURL]];
-  [self.webView loadRequest:[NSURLRequest requestWithURL:url.absoluteURL]];
+  [view loadRequest:[NSURLRequest requestWithURL:url.absoluteURL]];
 }
 
 // Runs a function of menu.js in the open page, in a world of its own.

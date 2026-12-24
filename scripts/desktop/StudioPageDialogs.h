@@ -2,21 +2,22 @@
 static NSString * const AMCPrintMessage = @"amcPrint";
 
 @implementation AMCStudioDelegate (PageDialogs)
-// Only a page of AMC itself, in the window that a person sees, and one sheet at a time.
+// Only a page of AMC itself, in a window that a person sees, and one sheet at a time.
 - (BOOL)mayShow:(WKFrameInfo *)frame from:(WKWebView *)webView {
-  return webView == self.webView && frame.isMainFrame && [self isConsoleURL:frame.request.URL] && [self isConsoleURL:webView.URL] &&
-    self.window.visible && !self.window.attachedSheet && !self.terminating;
+  NSWindow *window = [self windowOf:webView];
+  return window && frame.isMainFrame && [self isConsoleURL:frame.request.URL] && [self isConsoleURL:webView.URL] &&
+    window.visible && !window.attachedSheet && !self.terminating;
 }
 
 // Tests answer in place of the person.
-- (void)showSheet:(NSAlert *)alert done:(void (^)(NSModalResponse))done { [alert beginSheetModalForWindow:self.window completionHandler:done]; }
+- (void)showSheet:(NSAlert *)alert on:(NSWindow *)window done:(void (^)(NSModalResponse))done { [alert beginSheetModalForWindow:window completionHandler:done]; }
 
 - (void)webView:(WKWebView *)webView runJavaScriptAlertPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))done {
   if (![self mayShow:frame from:webView]) { done(); return; }
   NSAlert *alert = [NSAlert new];
   alert.messageText = message;
   [alert addButtonWithTitle:@"OK"];
-  [self showSheet:alert done:^(NSModalResponse choice) { done(); }];
+  [self showSheet:alert on:[self windowOf:webView] done:^(NSModalResponse choice) { done(); }];
 }
 
 - (void)webView:(WKWebView *)webView runJavaScriptConfirmPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))done {
@@ -25,7 +26,7 @@ static NSString * const AMCPrintMessage = @"amcPrint";
   alert.messageText = message;
   [alert addButtonWithTitle:@"No"];
   [alert addButtonWithTitle:@"Yes"];
-  [self showSheet:alert done:^(NSModalResponse choice) { done(choice == NSAlertSecondButtonReturn); }];
+  [self showSheet:alert on:[self windowOf:webView] done:^(NSModalResponse choice) { done(choice == NSAlertSecondButtonReturn); }];
 }
 
 // WebKit has no public way to hear print(). So the page's own print() asks the app.
@@ -37,19 +38,21 @@ static NSString * const AMCPrintMessage = @"amcPrint";
 }
 
 - (void)userContentController:(WKUserContentController *)pages didReceiveScriptMessage:(WKScriptMessage *)message {
-  if ([message.name isEqual:AMCPrintMessage] && [self mayShow:message.frameInfo from:message.webView]) [self printPage:nil];
+  if ([message.name isEqual:AMCPrintMessage] && [self mayShow:message.frameInfo from:message.webView]) [self print:message.webView];
 }
 
-- (NSPrintOperation *)printOperation {
+- (NSPrintOperation *)printOperationOf:(WKWebView *)page {
   NSPrintInfo *info = [NSPrintInfo.sharedPrintInfo copy];
   info.verticallyCentered = NO;
-  NSPrintOperation *print = [self.webView printOperationWithPrintInfo:info];
-  print.view.frame = self.webView.bounds; // without a size the paper stays empty
+  NSPrintOperation *print = [page printOperationWithPrintInfo:info];
+  print.view.frame = page.bounds; // without a size the paper stays empty
   return print;
 }
 
-- (void)printPage:(id)sender {
-  if ([self pageReady] && self.window.visible)
-    [[self printOperation] runOperationModalForWindow:self.window delegate:nil didRunSelector:NULL contextInfo:NULL];
+- (void)print:(WKWebView *)page {
+  NSWindow *window = [self windowOf:page];
+  if ([self pageReadyIn:window] && window.visible)
+    [[self printOperationOf:page] runOperationModalForWindow:window delegate:nil didRunSelector:NULL contextInfo:NULL];
 }
+- (void)printPage:(id)sender { [self print:self.frontPage]; }
 @end

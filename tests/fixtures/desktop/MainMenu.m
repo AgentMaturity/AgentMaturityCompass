@@ -239,6 +239,7 @@ int main(void) {
       assert(item.action ? !item.target || [item.target respondsToSelector:item.action] : [headings containsObject:item.title]);
     });
     assert([find(menu, @"New Chat").representedObject isEqual:@"chat?chat=new"]);
+    assert([find(menu, @"New Window").keyEquivalent isEqual:@"N"]);
     assert([find(menu, @"New Chat").keyEquivalent isEqual:@"n"] && [find(menu, @"Settings…").keyEquivalent isEqual:@","]);
 
     // While AMC starts, nothing that needs a page can be pressed.
@@ -253,6 +254,7 @@ int main(void) {
     app.busy = YES;
     NSArray *needs = @[@"New Chat", @"Settings…", @"Back", @"Forward", @"Bigger", @"Smaller", @"Open in Browser", @"Print…", @"Reload", @"Stop AMC", @"Try the Demo"];
     for (NSString *title in needs) assert(![app validateMenuItem:find(menu, title)]);
+    assert(![app validateMenuItem:find(menu, @"New Window")]);
     for (NSMenuItem *item in [app applicationDockMenu:NSApp].itemArray) assert(!item.enabled);
 
     app.busy = NO;
@@ -266,6 +268,7 @@ int main(void) {
     for (NSMenuItem *item in [app applicationDockMenu:NSApp].itemArray) assert(item.enabled);
     window.attachedSheet = app;
     for (NSString *title in needs) assert(![app validateMenuItem:find(menu, title)]);
+    assert([app validateMenuItem:find(menu, @"New Window")]); // an open question holds up its own window only
     window.attachedSheet = nil;
 
     // Without an account nobody can stop every agent. In the demo the pages of the workspace are not there.

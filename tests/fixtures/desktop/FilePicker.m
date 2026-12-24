@@ -6,6 +6,7 @@
 @interface FileRequest : NSObject
 @property (copy) NSURL *URL;
 @property BOOL isMainFrame, allowsMultipleSelection, allowsDirectories;
+@property (weak) id webView; // of a download
 @end
 @implementation FileRequest
 @end
@@ -14,21 +15,25 @@
 @property BOOL received, check, multiple, cancel;
 @property (copy) NSString *leaveFor; // where the page is when the person has chosen
 @property NSUInteger refused;
+@property (weak) id askedOn, refusedFrom;
 @end
 @implementation TestApp
-- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish {
+- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple on:(NSWindow *)window completion:(void (^)(NSArray<NSURL *> *))finish {
     self.check = check;
     self.multiple = multiple;
     self.received = YES;
+    self.askedOn = window;
     if (self.leaveFor) [(FileRequest *)(id)self.webView setURL:[NSURL URLWithString:self.leaveFor relativeToURL:[NSURL URLWithString:self.studioURL]].absoluteURL];
     finish(self.cancel ? nil : @[[NSURL fileURLWithPath:@"/tmp/example.json"]]);
 }
-- (void)refuseFile { self.refused++; }
+- (void)refuseFileFrom:(WKWebView *)page { self.refused++; self.refusedFrom = page; }
 @end
 
 int main(void) {
   @autoreleasepool {
+    [NSApplication sharedApplication];
     TestApp *app = [TestApp new];
+    app.window = [NSWindow new];
     if (![app respondsToSelector:@selector(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:)]) return 1;
     app.studioURL = @"http://127.0.0.1:3232/console/";
     FileRequest *request = [FileRequest new];
@@ -75,6 +80,7 @@ int main(void) {
       NSURLResponse *response = [[NSURLResponse alloc] initWithURL:[NSURL URLWithString:from] MIMEType:nil expectedContentLength:0 textEncodingName:nil];
       answered = 0;
       app.refused = 0;
+      request.webView = request;
       request.URL = [NSURL URLWithString:@"chat" relativeToURL:[NSURL URLWithString:app.studioURL]].absoluteURL;
       [app download:(id)request decideDestinationUsingResponse:response suggestedFilename:name
         completionHandler:^(NSURL *target) { answered += target ? 9 : 1; }];
@@ -82,6 +88,17 @@ int main(void) {
     };
     if (!turnsAway(@"blob:http://127.0.0.1:3232/abc", @"page.html") || app.refused != 1) return 11;
     if (!turnsAway(@"blob:http://127.0.0.1:3233/abc", @"page.html") || app.refused != 0) return 12;
+    // Another window of AMC works in the same way, with the question on that window. A view that AMC did not make gets nothing.
+    app.leaveFor = nil;
+    keeps = YES;
+    if (!accepts(@"chat", YES) || app.askedOn != app.window) return 13;
+    app.webView = (id)[FileRequest new];
+    if (accepts(@"chat", YES) || app.received || turnsAway(@"blob:http://127.0.0.1:3232/abc", @"page.html") != YES || app.refused != 0) return 14;
+    AMCWindow *second = [AMCWindow new];
+    second.page = (id)request;
+    AMCWindows = [@[second] mutableCopy];
+    if (!accepts(@"chat", YES) || app.askedOn != second) return 15;
+    if (!turnsAway(@"blob:http://127.0.0.1:3232/abc", @"page.html") || app.refused != 1 || app.refusedFrom != request) return 16;
   }
   return 0;
 }

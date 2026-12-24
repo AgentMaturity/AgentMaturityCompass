@@ -91,6 +91,19 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)goTo:(NSString *)page words:(NSString *)words;
 - (void)mayNotify:(void (^)(BOOL yes))done;
 @end
+@interface AMCStudioDelegate (Windows)
+- (void)dressWindow:(NSWindow *)window;
+- (WKWebView *)putPageInto:(NSWindow *)window configuration:(WKWebViewConfiguration *)configuration;
+- (NSWindow *)windowOf:(WKWebView *)page;
+- (WKWebView *)pageOf:(NSWindow *)window;
+- (NSArray<NSWindow *> *)allWindows;
+- (NSWindow *)frontWindow;
+- (WKWebView *)frontPage;
+- (BOOL)mayOpenWindow;
+- (void)openWindow:(NSURL *)url;
+- (void)closeMoreWindows;
+- (void)tellPageProblem:(WKWebView *)page url:(NSURL *)url;
+@end
 @interface AMCStudioDelegate (Files) <WKDownloadDelegate>
 - (BOOL)isEvidenceURL:(NSURL *)url;
 - (void)giveFileToChecker;
@@ -106,6 +119,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 
 @interface AMCStudioDelegate (PageDialogs) <WKScriptMessageHandler>
 - (BOOL)mayShow:(WKFrameInfo *)frame from:(WKWebView *)webView;
+- (void)showSheet:(NSAlert *)alert on:(NSWindow *)window done:(void (^)(NSModalResponse))done;
 - (void)hearPrint:(WKWebViewConfiguration *)configuration;
 @end
 
@@ -244,6 +258,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)keepMyWork:(id)sender {
   if (self.terminating || self.accountItem.hidden || self.busy || self.window.attachedSheet || ![self.mode isEqual:@"workspace"] ||
       ![self isConsoleURL:self.webView.URL] || !self.overlay.hidden) return;
+  [self openAMC:nil];
   NSUInteger epoch = self.workspaceEpoch;
   NSAlert *alert = [NSAlert new];
   alert.messageText = @"Make an account?";
@@ -409,7 +424,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
   NSURL *url = action.request.URL;
-  BOOL source = webView == self.webView && action.sourceFrame.isMainFrame &&
+  BOOL source = [self windowOf:webView] && action.sourceFrame.isMainFrame &&
     [self isConsoleURL:action.sourceFrame.request.URL] && [self isConsoleURL:webView.URL];
   BOOL link = AMCFollowLink(source, action.navigationType == WKNavigationTypeLinkActivated,
                             action.request.HTTPMethod, action.shouldPerformDownload);
@@ -429,29 +444,30 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     decisionHandler(accepted ? WKNavigationActionPolicyDownload : WKNavigationActionPolicyCancel);
     return;
   }
-  BOOL local = [self isConsoleURL:url];
-  if (action.targetFrame && (local || [url.absoluteString isEqual:@"about:blank"])) {
+  BOOL local = [self isConsoleURL:url], another = link && local && (action.modifierFlags & NSEventModifierFlagCommand);
+  if (action.targetFrame && !another && (local || [url.absoluteString isEqual:@"about:blank"])) {
     decisionHandler(WKNavigationActionPolicyAllow);
     return;
   }
   decisionHandler(WKNavigationActionPolicyCancel);
   if (!link || (action.targetFrame && !action.targetFrame.isMainFrame)) return;
-  if (local) [webView loadRequest:action.request];
+  if (another) [self openWindow:url];
+  else if (local) [webView loadRequest:action.request];
   else [self openOutside:url];
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)response decisionHandler:(void (^)(WKNavigationResponsePolicy))decide {
   NSURL *url = response.response.URL;
   BOOL local = [self isConsoleURL:url] || [url.absoluteString isEqual:@"about:blank"];
-  decide(webView == self.webView && local && response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
+  decide([self windowOf:webView] && local && response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
 }
 
 - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
-  [self clearStatus];
+  if (webView == self.webView) [self clearStatus];
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
-  if ([self isConsoleURL:webView.URL]) {
+  if (webView == self.webView && [self isConsoleURL:webView.URL]) {
     self.webView.hidden = NO;
     self.overlay.hidden = YES;
     [self refreshStatus];
@@ -460,28 +476,30 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 }
 
 - (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
-  [self consoleDidNotLoad:error];
+  [self page:webView didNotLoad:error];
 }
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
-  [self consoleDidNotLoad:error];
+  [self page:webView didNotLoad:error];
 }
 
-- (void)consoleDidNotLoad:(NSError *)error {
+- (void)page:(WKWebView *)page didNotLoad:(NSError *)error {
   // A cancelled load (another one replaced it, or a link went to the browser) is not a failure.
   if (error.code == NSURLErrorCancelled || error.code == 102) return;
-  [self showProblem:@"AMC could not open this page. Try again." action:@"Retry"];
+  if (page == self.webView) [self showProblem:@"AMC could not open this page. Try again." action:@"Retry"];
+  else [self tellPageProblem:page url:error.userInfo[NSURLErrorFailingURLErrorKey]];
 }
 
 - (void)reload:(id)sender {
   if (self.busy || self.terminating) return;
+  WKWebView *page = self.frontPage;
   if (self.studioURL == nil) [self retry:sender];
-  else if (self.webView.URL != nil && [self isConsoleURL:self.webView.URL]) [self.webView reload];
-  else [self.webView loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:self.studioURL]]];
+  else if ([self isConsoleURL:page.URL]) [page reload];
+  else [page loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:self.studioURL]]];
 }
 
 - (void)openInBrowser:(id)sender {
-  NSURL *url = self.webView.URL != nil && [self isConsoleURL:self.webView.URL] ? self.webView.URL : (self.studioURL ? [NSURL URLWithString:self.studioURL] : nil);
+  NSURL *here = self.frontPage.URL, *url = [self isConsoleURL:here] ? here : (self.studioURL ? [NSURL URLWithString:self.studioURL] : nil);
   if (url != nil && AMCBrowserLink(url)) [self openOutside:url];
   else [self tell:@"AMC is not running" detail:@"Start AMC first, then open the console in your browser."];
 }
@@ -606,14 +624,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
                                               backing:NSBackingStoreBuffered
                                                 defer:NO];
   [self.window setTitle:AMCAppName];
-  self.window.releasedWhenClosed = NO;
-  self.window.titleVisibility = NSWindowTitleHidden;
-  self.window.titlebarAppearsTransparent = YES;
-  self.window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
-  self.window.toolbar = [[NSToolbar alloc] initWithIdentifier:@"AMC"];
-  self.window.toolbar.showsBaselineSeparator = NO;
-  self.window.backgroundColor = AMCGround();
-  self.window.minSize = NSMakeSize(MIN(1024, visible.width), MIN(640, visible.height));
+  [self dressWindow:self.window];
   if (![self.window setFrameUsingName:@"AMCWorkspace"]) [self.window center];
   [self.window setFrameAutosaveName:@"AMCWorkspace"];
 
@@ -623,21 +634,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
   [self hearPrint:configuration];
   [self hearChoices:configuration];
-  self.webView = [[WKWebView alloc] initWithFrame:[[self.window contentView] bounds] configuration:configuration];
-  [self.webView setNavigationDelegate:self];
-  [self.webView setUIDelegate:self];
-  self.webView.underPageBackgroundColor = AMCGround();
-  self.webView.translatesAutoresizingMaskIntoConstraints = NO;
-
-  [[self.window contentView] addSubview:self.webView];
-  // Native title strip owns dragging. Never cover a page control with the traffic lights.
-  NSLayoutGuide *layout = self.window.contentLayoutGuide;
-  [NSLayoutConstraint activateConstraints:@[
-    [self.webView.topAnchor constraintEqualToAnchor:layout.topAnchor],
-    [self.webView.leadingAnchor constraintEqualToAnchor:layout.leadingAnchor],
-    [self.webView.trailingAnchor constraintEqualToAnchor:layout.trailingAnchor],
-    [self.webView.bottomAnchor constraintEqualToAnchor:layout.bottomAnchor]
-  ]];
+  self.webView = [self putPageInto:self.window configuration:configuration];
   [[self.window contentView] addSubview:[self buildOverlay:[[self.window contentView] bounds]]];
   [self restoreView];
   [self.window makeKeyAndOrderFront:nil];
@@ -678,6 +675,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 }
 
 - (void)showProgress:(NSString *)text {
+  [self closeMoreWindows]; // the sign-in changes, or AMC stops
   self.window.backgroundColor = AMCGround();
   self.overlay.hidden = NO;
   self.overlay.problem = NO;
@@ -728,6 +726,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 @end
 
 #import "StudioMenu.h"
+#import "StudioWindows.h"
 #import "StudioFiles.h"
 #import "StudioMainMenu.h"
 #import "StudioFolders.h"

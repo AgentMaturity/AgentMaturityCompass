@@ -19,11 +19,11 @@
 @property BOOL loaded;
 @end
 @implementation TestApp
-- (void)showSheet:(NSAlert *)alert done:(void (^)(NSModalResponse))done {
+- (void)showSheet:(NSAlert *)alert on:(NSWindow *)window done:(void (^)(NSModalResponse))done {
   [self.shown addObject:[[@[alert.messageText] arrayByAddingObjectsFromArray:[alert.buttons valueForKey:@"title"]] componentsJoinedByString:@"|"]];
   done(self.answer);
 }
-- (void)printPage:(id)sender { self.printed++; }
+- (void)print:(WKWebView *)page { self.printed++; }
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation { self.loaded = YES; }
 @end
 
@@ -93,7 +93,7 @@ int main(int argc, const char *argv[]) {
     app.studioURL = @"http://127.0.0.1:3232/console/";
 
     // The words reach the paper. With a path as argument they are printed into that file.
-    NSPrintOperation *print = [app printOperation];
+    NSPrintOperation *print = [app printOperationOf:app.webView];
     assert(NSEqualRects(print.view.frame, app.webView.bounds));
     if (argc > 1) {
       NSWindow *real = [[NSWindow alloc] initWithContentRect:app.webView.frame styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];

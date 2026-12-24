@@ -20,4 +20,6 @@ Ask from any program: choose a key in **AMC**, **This Mac**, **Quick Question Ke
 
 Links open the Mac app at one place: `amc://chat/new`, `amc://chat/<number>`, `amc://approvals`, `amc://evidence` and `amc://settings`. A link can bring words for a new chat. AMC shows you all of them first and sends nothing.
 
+**File**, **New Window** (Shift-Command-N) opens another window with a chat, up to eight. Hold Command and press a link to open its page in a new window.
+
 Double-click a case file (`.amcaudit`) and the Mac app opens its checker with the file in it. You type the check code and read whether the file was changed. **File**, **Check a File** does the same.

@@ -15,9 +15,10 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
 - (NSUserDefaults *)choices { return NSUserDefaults.standardUserDefaults; }
 
 // AMC runs and shows one of its pages. Nothing that needs a page works before that, or below an open question.
-- (BOOL)pageReady {
-  return self.studioURL && self.overlay.hidden && !self.busy && !self.terminating && !self.window.attachedSheet &&
-    [self isConsoleURL:self.webView.URL];
+- (BOOL)pageReady { return [self pageReadyIn:self.window]; }
+- (BOOL)pageReadyIn:(NSWindow *)window {
+  return self.studioURL && (window != self.window || self.overlay.hidden) && !self.busy && !self.terminating && !window.attachedSheet &&
+    [self isConsoleURL:[self pageOf:window].URL];
 }
 
 // Only pages of the workspace that is open now. The list can still hold the demo, another folder, or a sign-in at another address.
@@ -25,10 +26,10 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
   return item && ![self.leftPages containsObject:item] && [self isConsoleURL:item.URL] && [item.URL.path hasPrefix:[NSURL URLWithString:self.studioURL].path];
 }
 
-- (void)pageBack:(id)sender { if ([self canGo:self.webView.backForwardList.backItem]) [self.webView goBack]; }
-- (void)pageForward:(id)sender { if ([self canGo:self.webView.backForwardList.forwardItem]) [self.webView goForward]; }
+- (void)pageBack:(id)sender { if ([self canGo:self.frontPage.backForwardList.backItem]) [self.frontPage goBack]; }
+- (void)pageForward:(id)sender { if ([self canGo:self.frontPage.backForwardList.forwardItem]) [self.frontPage goForward]; }
 
-// Tags: 1 bigger, -1 smaller, 0 actual size. Kept on this Mac.
+// Tags: 1 bigger, -1 smaller, 0 actual size. Kept on this Mac, for every window.
 - (void)resizePage:(NSMenuItem *)sender {
   NSInteger now = lround(self.webView.pageZoom * 100);
   [self.choices setInteger:AMCPageSize(now, sender.tag) forKey:AMCPageSizeKey];
@@ -44,30 +45,37 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
 - (void)restoreView {
   NSUserDefaults *defaults = self.choices;
   NSInteger size = [defaults integerForKey:AMCPageSizeKey];
-  self.webView.pageZoom = (size ? MAX(75, MIN(200, size)) : 100) / 100.0;
-  self.window.level = [defaults boolForKey:AMCKeepOnTopKey] ? NSFloatingWindowLevel : NSNormalWindowLevel;
+  for (NSWindow *window in self.allWindows) {
+    [self pageOf:window].pageZoom = (size ? MAX(75, MIN(200, size)) : 100) / 100.0;
+    window.level = [defaults boolForKey:AMCKeepOnTopKey] ? NSFloatingWindowLevel : NSNormalWindowLevel;
+  }
   self.statusItem.visible = [[self chosen:@"window.menu-bar"] isEqual:@"on"];
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
   SEL action = item.action;
-  BOOL seen = [self pageReady] && self.window.visible;
+  NSWindow *front = self.frontWindow;
+  WKWebView *page = [self pageOf:front];
+  BOOL seen = [self pageReadyIn:front] && front.visible;
   if (action == @selector(keepOnTop:)) {
     item.state = [self.choices boolForKey:AMCKeepOnTopKey] ? NSControlStateValueOn : NSControlStateValueOff;
     return YES;
   }
   if (action == @selector(pressChoice:))
     item.state = [[self chosen:item.representedObject[0]] isEqual:item.representedObject[1]] ? NSControlStateValueOn : NSControlStateValueOff;
-  if (action == @selector(openPage:) || action == @selector(chooseCaseFile:)) return [self pageReady] && [self.mode isEqual:@"workspace"];
+  if (action == @selector(newWindow:)) return self.mayOpenWindow;
+  if (action == @selector(openPage:)) return [self pageReadyIn:front] && [self.mode isEqual:@"workspace"];
+  if (action == @selector(chooseCaseFile:)) return [self pageReady] && [self.mode isEqual:@"workspace"];
   if (action == @selector(stopAgents:)) return [self pageReady] && [self.mode isEqual:@"workspace"] && self.accountItem.hidden && self.stopLabel.hidden;
-  if (action == @selector(pageBack:)) return seen && [self canGo:self.webView.backForwardList.backItem];
-  if (action == @selector(pageForward:)) return seen && [self canGo:self.webView.backForwardList.forwardItem];
+  if (action == @selector(pageBack:)) return seen && [self canGo:page.backForwardList.backItem];
+  if (action == @selector(pageForward:)) return seen && [self canGo:page.backForwardList.forwardItem];
   if (action == @selector(resizePage:)) {
-    NSInteger now = lround(self.webView.pageZoom * 100);
+    NSInteger now = lround(page.pageZoom * 100);
     return seen && AMCPageSize(now, item.tag) != now;
   }
   if (action == @selector(printPage:)) return seen;
-  if (action == @selector(openInBrowser:) || action == @selector(keepMyWork:)) return [self pageReady];
+  if (action == @selector(openInBrowser:)) return [self pageReadyIn:front];
+  if (action == @selector(keepMyWork:)) return [self pageReady];
   if (action == @selector(clearRecent:)) return self.recentMenu.numberOfItems > 1;
   if (action == @selector(openWorkspace:)) item.state = self.folder ? NSControlStateValueOff : NSControlStateValueOn;
   if (action == @selector(chooseFolder:) || action == @selector(openRecent:) || action == @selector(openWorkspace:) || action == @selector(reload:) || action == @selector(switchWorkspace:) || action == @selector(stopStudio:))
@@ -117,6 +125,7 @@ static NSInteger AMCPageSize(NSInteger now, NSInteger direction) {
 
   NSMenu *fileMenu = add(@"File");
   [self addPage:@"chat?chat=new" title:@"New Chat" key:@"n" to:fileMenu];
+  [self addItem:@"New Window" action:@selector(newWindow:) key:@"N" to:fileMenu];
   [self addFoldersTo:fileMenu];
   [fileMenu addItem:NSMenuItem.separatorItem];
   [self addItem:@"Check a File…" action:@selector(chooseCaseFile:) key:@"" to:fileMenu];

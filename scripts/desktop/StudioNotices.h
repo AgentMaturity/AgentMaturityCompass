@@ -26,7 +26,7 @@ static NSActivityOptions AMCActivityFor(NSNumber *working, BOOL watches, BOOL aw
 // A program without an app around it ends here, so tests have a center of their own.
 - (UNUserNotificationCenter *)noticeCenter { return UNUserNotificationCenter.currentNotificationCenter; }
 - (void)hearNotices { self.noticeCenter.delegate = self; }
-- (BOOL)inFront { return NSApp.active && self.window.visible && !self.window.miniaturized; }
+- (BOOL)inFront { return NSApp.active && self.frontWindow.visible && !self.frontWindow.miniaturized; }
 - (BOOL)watches { return ![[self chosen:@"messages.answer-ready"] isEqual:@"never"] || [[self chosen:@"messages.needs-me"] isEqual:@"on"]; }
 
 // macOS asks the person once, and only after a tick.

@@ -23,7 +23,7 @@
 - (void)tell:(NSString *)message detail:(NSString *)detail { [self.told addObject:message]; }
 - (void)refreshStatus {}
 - (void)loadPage:(NSString *)page { [self.went addObject:page]; }
-- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple completion:(void (^)(NSArray<NSURL *> *))finish { self.choosers++; finish(check && !multiple && self.chosen ? @[self.chosen] : nil); }
+- (void)chooseFilesForCheck:(BOOL)check multiple:(BOOL)multiple on:(NSWindow *)window completion:(void (^)(NSArray<NSURL *> *))finish { self.choosers++; finish(check && !multiple && self.chosen ? @[self.chosen] : nil); }
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation { self.loaded = YES; }
 @end
 

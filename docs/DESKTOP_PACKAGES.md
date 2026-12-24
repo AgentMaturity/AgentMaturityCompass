@@ -143,7 +143,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 ### Menus, quitting and errors
 
 - **AMC** menu: About, which shows the version, the Node.js in use, the runtime folder, the workspace folder, the launcher log and the console account; Settings (Command-comma); [This Mac](#how-the-app-starts-stops-and-stays-awake); [Notices](#notices); Services; Hide (Command-H) and Quit (Command-Q).
-- **File**: New Chat (Command-N), Open Folder (Command-O), Open Recent, My Workspace, Show Folder in Finder, [Check a File](#check-a-case-file), Print (Command-P) and Close Window (Command-W). **View**: Back (Command-[) and Forward (Command-]), Reload (Command-R), Bigger, Smaller and Actual Size (Command with plus, minus and 0), and full screen (Control-Command-F). AMC keeps the size of the page, from 75 to 200 percent, on this Mac.
+- **File**: New Chat (Command-N), [New Window](#work-in-more-windows) (Shift-Command-N), Open Folder (Command-O), Open Recent, My Workspace, Show Folder in Finder, [Check a File](#check-a-case-file), Print (Command-P) and Close Window (Command-W). **View**: Back (Command-[) and Forward (Command-]), Reload (Command-R), Bigger, Smaller and Actual Size (Command with plus, minus and 0), and full screen (Control-Command-F). AMC keeps the size of the page, from 75 to 200 percent, on this Mac.
 - **Studio**: Open in Browser (Shift-Command-O), Keep my work, Try the Demo or Open My Workspace, Stop AMC, Show Logs. **Window**: Minimize (Command-M), Zoom, Keep on Top, Bring All to Front. **Help**: AMC Help (opens https://agentmaturity.co/docs/) and Show Logs.
 - Items that need a page of your workspace are grey while AMC starts and in the demo. A right click on the Dock icon offers New Chat, What Needs You and, with an owner account, Stop Every Agent.
 - **Print** under an answer and Command-P open the print window of the Mac, where you can also save a PDF. When a page asks "Are you sure?" or warns you, the question stands in the window of AMC. A frame inside a page cannot ask.
@@ -151,6 +151,14 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 - Closing the window leaves AMC open. Use the needle in the menu bar or the Dock icon to reopen it. The number counts decisions you can make. AMC checks every 30 seconds while the workspace is open. A missing number can also mean AMC could not check. The menu shows work in progress and lets an owner stop new work across the workspace after giving a reason. Work already sent may finish. Without an account the menu says whether your AI is answering, and the stop is grey.
 - If startup fails, follow the action on screen. **Show Logs** opens `~/Library/Logs/Agent Maturity Compass/studio-launcher.log` in the standard app.
 - After an update to a new AMC version, the app clears its cached scripts and service workers before the first load, so an old cached console cannot run under the new one. Local storage stays. AMC clears the previous sign-in before opening a workspace.
+
+### Work in more windows
+
+**File**, **New Window** (Shift-Command-N) opens another window with a new chat, up to eight more. Hold Command and press a link: its page opens in a new window. So two chats can answer side by side, or a chat stands next to **Approvals**. All windows share one sign-in and one workspace.
+
+**New Chat**, **Back**, **Bigger**, **Print**, **Reload** and **Open in Browser** mean the window in front. The size of the page and **Keep on Top** hold for every window. The red line that says that everything is stopped stands in the first window.
+
+The other windows close when AMC stops or starts again, and when you open the demo, another folder or an account. Your chats stay. Words that you did not send yet in one of these windows are gone. A page of somebody else still opens in your browser.
 
 ### How the app starts, stops and stays awake
 
