@@ -94,6 +94,18 @@ async function recordReviewerDecision(approvalId: string, opts: ApprovalReviewer
     `Notification: ${delivery.status}${delivery.eventName ? ` (${delivery.eventName})` : ""}`].flat() };
 }
 
+/** The title and the plain words of each waiting step by its id, or null when none waits. A step that AMC cannot show is named by its kind. */
+async function waitingWords(workspace: string, agentId: string, rows: readonly { status: string; approvalRequestId: string }[]) {
+  const waiting = rows.filter(({ status }) => status === "PENDING");
+  if (waiting.length === 0) return null;
+  const { askedWords } = await import("../acp/acpAsk.js");
+  return Object.fromEntries(waiting.flatMap(({ approvalRequestId }) => {
+    // The words are an extra: a question that ended or cannot be read since the list was made has none, and the list stays.
+    try { return [[approvalRequestId, askedWords(workspace, getApprovalInboxItem({ workspace, agentId, approvalRequestId }).request, "PENDING")]]; }
+    catch { return []; }
+  }));
+}
+
 export function registerApprovalCliCommands(program: Command): void {
   const approvals = program.command("approvals").description("Answer what an agent asks, one question after the other.")
     .option("--watch", "stay open and show the next question when it comes").allowExcessArguments()
@@ -127,7 +139,7 @@ export function registerApprovalCliCommands(program: Command): void {
     .option("--order <order>", "newest|oldest", "newest")
     .option("--limit <count>", "maximum rows (1-200)", "50")
     .option("--json", "emit the shared machine-readable activity projection")
-    .action((opts: {
+    .action(async (opts: {
       agent: string;
       status?: string;
       query?: string;
@@ -156,7 +168,9 @@ export function registerApprovalCliCommands(program: Command): void {
         })
       });
       if (opts.json) {
-        console.log(JSON.stringify(result, null, 2));
+        // For editors that draw their own list: what each waiting step does. The rows stay the projection that Studio reads.
+        const words = await waitingWords(process.cwd(), opts.agent, result.requests);
+        console.log(JSON.stringify(words === null ? result : { ...result, words }, null, 2));
         if (!result.integrity.valid) {
           process.exitCode = 2;
         }

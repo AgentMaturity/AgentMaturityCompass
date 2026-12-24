@@ -28,6 +28,8 @@ A question says how it went before: "You allowed this same command 5 times in th
 
 House rules shows under Pro which acts need a signature: a yes with a password and a written meaning. An owner can ask for one more there. Taking one away still needs the terminal.
 
+In an editor that speaks ACP, such as Zed, a question now shows the command or the changed lines and says what the step does. "No, go on" says no to the step and lets the AI continue. "No, and stop" ends the turn. "Yes, once" now lets the turn finish; before, AMC ended it although the answer was signed. In VS Code the list of what waits names each step in words, and choosing one opens `amc approvals` in the terminal.
+
 freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one question after the other.
 
 freeze-exception: SH-UI - `amc approvals allowed` See what runs without a question in this folder, and end it.
