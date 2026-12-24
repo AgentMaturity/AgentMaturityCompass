@@ -69,11 +69,17 @@ function assertAnswered(rows: readonly EvidenceEvent[]): void {
   refuse("DELETE_BROKE_OFF", "The last answer of this chat did not end. Go on with the chat once, then delete it.");
 }
 
-/** The longer of the two times counts, as for a privacy request (src/vault/dsarErasure.ts). */
+/** How long the rules of the folder keep chats. The longer of the two times counts, as for a privacy request (src/vault/dsarErasure.ts). */
+export const keptDays = (workspace: string): number => Math.max(regimeFloor(workspace, "payloads")?.days ?? 0, regimeFloor(workspace, "logs")?.days ?? 0);
+export const cannotSign = (workspace: string): boolean =>
+  process.env.AMC_NO_SIGN === "1" || getMode(workspace) === "agent" || (vaultExists(workspace) && !vaultStatus(workspace).unlocked);
+/** Whether a legal hold counts for every chat of this folder, or AMC cannot tell. */
+export const isHeld = (workspace: string): boolean => (["evidence-payloads", "blobs"] as const).some(kind => holdVerdict({ workspace, target: { kind, sessionHashes: ["0".repeat(64)] } }).verdict !== "clear");
+
 function assertKeptLongEnough(workspace: string, rows: readonly EvidenceEvent[]): void {
   const newest = Math.max(...rows.filter(row => row.payload_path !== null).map(row => row.ts)); // none: -Infinity
   let days = 0;
-  try { days = Math.max(regimeFloor(workspace, "payloads")?.days ?? 0, regimeFloor(workspace, "logs")?.days ?? 0); }
+  try { days = keptDays(workspace); }
   catch { refuse("DELETE_RULES_UNKNOWN", "AMC cannot read how long the rules of this folder keep chats, so it deleted nothing."); }
   const end = newest + days * DAY;
   if (days > 0 && Date.now() < end) refuse("DELETE_TOO_SOON", `The rules of this folder keep chats for at least ${days} days. You can delete this one after ${
@@ -91,7 +97,7 @@ function assertNotHeld(workspace: string, sessionIds: readonly string[]): void {
 export function assertDeletable(workspace: string, chat: ChatToDelete): void {
   if (resolveSessionStoreBackend(workspace) !== "sqlite")
     refuse("DELETE_STORE", "This folder keeps its chats in files or in a shared database. There, AMC cannot delete a single chat yet.");
-  if (process.env.AMC_NO_SIGN === "1" || getMode(workspace) === "agent" || (vaultExists(workspace) && !vaultStatus(workspace).unlocked))
+  if (cannotSign(workspace))
     refuse("DELETE_NO_SIGN", "AMC cannot sign in this folder now, so it deleted nothing.");
   const sessionIds = sessionsOf(chat), records = sessionIds.map(id => recordOf(workspace, id)), rows = records.flat();
   if (records[0]!.length === 0) refuse("DELETE_UNREADABLE", "AMC cannot read the record of this chat, so it deleted nothing.");

@@ -95,6 +95,24 @@ AMC keeps the words, and says so, when:
 
 To delete the words of one chat, AMC moves the records up to its last one into the signed archive, as the usual clean-up does. The other chats keep their words and go on.
 
+## Have a private chat
+
+Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.
+
+Closing the window ends nothing, because AMC deletes only after your press. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. The company of the AI still gets them and has its own rules.
+
+The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. A private chat that you go on with in the terminal gets an ordinary copy there.
+
+AMC refuses before the chat begins where it could not delete the words:
+
+- the chat uses a folder or the web, because AMC keeps the record of that work
+- the AI is Gemini, because AMC keeps its answers in the signed record
+- the rules of the folder keep every chat, a legal hold counts, or the folder is a regulated one
+- the folder keeps its chats in files (JSONL) or in a shared database (Postgres), or AMC cannot sign in it
+- a picture or file is too large for one record
+
+You need an account on this computer. A private chat is never the usual choice, so you choose it each time.
+
 ## Find words that were said
 
 Type in **Search your chats**. The list shows the chats whose name holds these letters. **Look in what was said too**, or Enter, looks in your messages and in the answers: also in chats that you put away or closed for good. You get each chat once, the newest first, with its day and the line around the words. A press opens it.
@@ -152,6 +170,7 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 
 | Request | What it does |
 | --- | --- |
+| `POST /api/v1/native-tasks` | With `"settings":{"chat.private":true}` it begins a private chat |
 | `GET /api/v1/chats/marks?agentId=` | Your marks, and how many chats with this agent are closed for good |
 | `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off. `seen` is the number of messages whose answer you have read, `null` says that there is nothing new. `back` is the number of messages when you brought back an old chat |
 | `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on |

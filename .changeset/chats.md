@@ -26,6 +26,8 @@ A chat whose answer came while you were somewhere else gets a dot in the list, a
 
 You can hide the list of chats beside a chat, bring it back, and make it narrow or wide. New settings: `list.hidden` and `list.width`.
 
+**New private chat** starts a chat whose words go when you end it. AMC asks once, deletes the words and keeps a signed line that the chat took place. The AI gets no lines from **About you** there. Folders, the web and Gemini do not work in a private chat yet.
+
 Old chats can leave the list by themselves after 30 days, 90 days or a year. They stand under **Put away**, and nothing is deleted. Pinned chats and chats that wait for you stay. New setting: `list.put-away-after`, never at first.
 
 freeze-exception: SH-UI - `amc session open` Go on with one of your chats. Name it by its number or its name.

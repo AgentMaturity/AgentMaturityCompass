@@ -12,6 +12,7 @@ import { writing } from "./live.js";
 import { isAway, isPinned, shown } from "./marks.js";
 import { dot, isNew, toNews } from "./news.js";
 import { FILTERS, groupsOf, ORDERS } from "./order.js";
+import { newPrivate } from "./private.js";
 import { tidyable, tidyList } from "./tidy.js";
 import { alive, clock, dayOf } from "./turns.js";
 
@@ -93,7 +94,7 @@ function toElsewhere({ chats, sorted, work, open }) {
 /** `field` is the id of the search field: the column and the box can stand in the page at the same time. */
 export function list({ archived, listNotice = "", ...state }, field = "c-find") {
   const { only = "all" } = state, all = shown(state), chats = only === "all" ? all : all.filter((task) => FITS[only](task, state)), notice = listNotice || state.sorted?.problem;
-  return html`${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
+  return html`${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${!archived && newPrivate(state)}${
   archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
   notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || all.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
       <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${state.tidy ? tidyList({ ...state, archived }, (task) => about(task, state).lines) : html`${!archived && html`${showing(state)}${toNews(state)}`}${toTidy({ ...state, archived })}
@@ -103,7 +104,8 @@ export function list({ archived, listNotice = "", ...state }, field = "c-find") 
 const toTidy = (state) => !state.readOnly && state.sorted && tidyable(state).length > 1
   && html`<button type="button" class="c-act" data-act="tidy" data-val="on">${ico("list", 20)}<span>Tidy</span></button>`;
 /** The list beside the chat. A person can hide it and choose its width (list.hidden, list.width). */
-export const column = (state) => html`<aside class="c-list" aria-label="Your chats">${list(state)}<button type="button" class="c-hide" data-act="hide-list" aria-label="Hide the list of your chats">${ico("back", 18)}</button></aside>`;
+export const column = (state) => html`<aside class="c-list" aria-label="Your chats">${list(state)}${state.chats.length > 0
+  && html`<button type="button" class="c-hide" data-act="hide-list" aria-label="Hide the list of your chats">${ico("back", 18)}</button>`}</aside>`;
 export const columnLook = ({ chats }) => html`${chosen("list.hidden") === true && chats.length > 0 && html` data-list="hidden"`}${["narrow", "wide"].includes(chosen("list.width")) && html` data-list-width="${chosen("list.width")}"`}`;
 /** The same list in a box, where the window has no room for the column. */
 export const listBox = (state) => html`<div class="c-listpop">${list(state, "c-find-box")}</div>`;

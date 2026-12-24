@@ -11,10 +11,10 @@
 .c-hide {
   position: absolute;
   top: 12px;
-  right: -34px;
+  right: -40px;
   display: grid;
   place-items: center;
-  width: 32px;
+  width: 44px;
   height: 44px;
   padding: 0;
   border: 0;
@@ -202,4 +202,48 @@
 /* The line for the person who checks a saved file. */
 .c-hand {
   margin: 14px 0;
+}
+
+/* A private chat: what happens with its words, and the line that says that one is still open. */
+.c-private {
+  display: flex;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 14px 18px;
+  text-align: left;
+}
+
+.c-private p {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.c-private .btn {
+  margin-top: 12px;
+}
+
+.c-private > svg,
+.c-still > svg {
+  flex: none;
+}
+
+.c-still {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: min(100%, 820px);
+  margin: 0 auto;
+  padding: 4px 20px;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.c-still p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
