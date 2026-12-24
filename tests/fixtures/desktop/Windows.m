@@ -19,6 +19,7 @@
 @property (strong) NSWindow *front; // what macOS calls the main window
 @property NSModalResponse answer;
 @property NSUInteger problems, looks;
+@property (strong) NSDictionary *says; // what the launcher says to a start
 @end
 @implementation TestApp
 - (NSWindow *)mainWindow { return self.front; }
@@ -26,7 +27,10 @@
 - (void)openAMC:(id)sender { self.front = self.window; }
 - (void)tell:(NSString *)message detail:(NSString *)detail { [self.told addObject:message]; }
 - (void)openOutside:(NSURL *)url { [self.outside addObject:url.absoluteString]; }
-- (void)runLauncher:(NSString *)mode onLine:(void (^)(NSString *, NSString *))onLine done:(void (^)(int))done {}
+- (void)runLauncher:(NSString *)mode onLine:(void (^)(NSString *, NSString *))onLine done:(void (^)(int))done {
+  for (NSString *key in self.says) onLine(key, self.says[key]);
+  if (self.says) done(0);
+}
 - (void)showProblem:(NSString *)text action:(NSString *)action { self.problems++; }
 - (void)refreshStatus { self.looks++; }
 - (void)showSheet:(NSAlert *)alert on:(NSWindow *)window done:(void (^)(NSModalResponse))done {
@@ -159,6 +163,16 @@ int main(void) {
     closes(^{ app.busy = YES; [app leaveFor:@"/tmp/another" info:@{}]; });
     app.startedStudio = YES; app.startedInstance = @"workspace:1";
     closes(^{ app.terminating = YES; app.busy = YES; [app showProgress:@"Stopping the local server"]; });
+
+    // With a folder of the person the window says which one it is.
+    for (NSString *folder in @[@"/shop", @""]) {
+      app.terminating = app.busy = NO;
+      app.folder = folder.length ? folder : nil;
+      app.says = @{@"AMC_STUDIO_URL": @"http://127.0.0.1:1/console/", @"AMC_TITLE": folder.length ? @"shop" : @"Local workspace"};
+      [app start:@"workspace"];
+      assert([app.window.title hasSuffix:folder.length ? @"· shop" : @"· Local workspace"]);
+      assert(app.window.titleVisibility == (folder.length ? NSWindowTitleVisible : NSWindowTitleHidden));
+    }
   }
   puts("The windows are right");
   return 0;

@@ -49,6 +49,7 @@
 - (void)giveKeyBack { self.held = 0; }
 - (void)tell:(NSString *)message detail:(NSString *)detail { [self.told addObject:detail]; }
 - (void)openAMC:(id)sender {}
+- (void)runLauncher:(NSString *)mode onLine:(void (^)(NSString *, NSString *))onLine done:(void (^)(int))done {}
 @end
 
 int main(void) {
@@ -131,6 +132,29 @@ int main(void) {
     [app refreshStatus];
     [app refreshStatus];
     assert(page.asked.count == pages + 1 && [page.asked.lastObject hasSuffix:@"/approvals"] && ![page.words containsObject:@"early"]);
+
+    // Words that wait do not go to another person or into another folder.
+    for (int person = 0; person < 2; person++) {
+      page.status = @{@"working": @0, @"who": @"one"};
+      [app refreshStatus];
+      page.status = nil;
+      [app putIntoNewChat:@"for one"];
+      AMCFileToCheck = [NSURL fileURLWithPath:@"/one.amcaudit"];
+      if (person) page.status = @{@"working": @0, @"who": @"two"};
+      else {
+        [app leaveFor:nil info:@{}];
+        app.mode = @"workspace";
+        app.studioURL = @"http://127.0.0.1:3232/console/";
+        app.busy = NO;
+        app.overlay.hidden = YES;
+        page.status = @{@"working": @0};
+      }
+      pages = page.asked.count;
+      [app refreshStatus];
+      [app refreshStatus];
+      assert(page.asked.count == pages && ![page.words containsObject:@"for one"] && !AMCWaitingWords && !AMCFileToCheck);
+    }
+    page.status = @{@"working": @0};
 
     // The words of an attempt long ago do not come back in a later chat.
     [app putIntoNewChat:@"old"];

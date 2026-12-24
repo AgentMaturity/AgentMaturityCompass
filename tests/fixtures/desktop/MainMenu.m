@@ -64,17 +64,20 @@
 @property (strong) NSMutableArray<NSString *> *runs, *asked;
 @property (strong) NSDictionary *answers;
 @property (copy) NSString *refuse;
+@property (strong) NSNumber *counted; // what the page answers when AMC counts the work again
 @end
 @implementation TestApp
 - (SMAppService *)loginItem { return nil; }
 - (void)runLauncher:(NSString *)mode onLine:(void (^)(NSString *, NSString *))onLine done:(void (^)(int))done {
   [self.runs addObject:[NSString stringWithFormat:@"%@ %@", mode, self.folder ?: @"-"]];
-  NSDictionary *answer = self.answers[mode];
+  NSMutableDictionary *answer = [self.answers[mode] mutableCopy];
+  if (!self.folder) [answer removeObjectForKey:@"AMC_FOLDER_NEW"]; // My Workspace is never a new folder
   dispatch_async(dispatch_get_main_queue(), ^{
     for (NSString *key in answer) onLine(key, answer[key]);
     done(answer[@"AMC_ERROR"] ? 1 : 0);
   });
 }
+- (void)runMenuScript:(NSString *)reason done:(void (^)(id))done { done(self.busy || !self.counted ? nil : @{@"working": self.counted}); }
 - (void)start:(NSString *)mode { [self.runs addObject:[NSString stringWithFormat:@"start %@ %@", mode, self.folder ?: @"-"]]; }
 - (BOOL)ask:(NSString *)question detail:(NSString *)detail stay:(NSString *)stay go:(NSString *)go {
   [self.asked addObject:detail];
@@ -83,6 +86,8 @@
 - (void)tell:(NSString *)message detail:(NSString *)detail { [self.asked addObject:detail]; }
 - (NSUserDefaults *)choices { return (id)self.store; }
 - (void)openAMC:(id)sender { [self.window makeKeyAndOrderFront:nil]; }
+- (void)buildWindow {}
+- (void)installStatus {}
 @end
 
 static void walk(NSMenu *menu, void (^see)(NSMenuItem *)) {
@@ -121,12 +126,17 @@ static void picture(TestApp *app) {
   app.statusItem = nil;
 }
 
+static void rest(TestApp *app) {
+  for (int i = 0; app.busy && i < 200; i++) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+  assert(!app.busy);
+}
 static NSString *go(TestApp *app, NSString *folder) {
   app.runs = [NSMutableArray array];
   app.asked = [NSMutableArray array];
+  app.window = (id)[Frame new];
   [app enterFolder:folder];
-  for (int i = 0; app.busy && i < 200; i++) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
-  assert(!app.busy);
+  assert(app.window.visible); // also when the person had closed it
+  rest(app);
   return [app.runs componentsJoinedByString:@", "];
 }
 static void running(TestApp *app, NSNumber *working) {
@@ -134,7 +144,8 @@ static void running(TestApp *app, NSNumber *working) {
   app.studioURL = @"http://127.0.0.1:3232/console/";
   app.overlay.hidden = YES;
   app.folderStays = NO;
-  app.working = working;
+  app.working = @0; // read half a minute ago
+  app.counted = working;
 }
 
 // Going from folder to folder, without a launcher, a page or a real preference.
@@ -163,6 +174,17 @@ static void folders(TestApp *app, NSMenu *menu, Page *page) {
   assert([app validateMenuItem:find(menu, @"My Workspace")] && find(menu, @"My Workspace").state == NSControlStateValueOff);
   assert([go(app, one) isEqual:@""]); // open already
 
+  // Records that this Mac did not make bring another question, also when the app starts in that folder.
+  running(app, @0);
+  NSDictionary *strange = @{@"info": @{@"AMC_FOLDER_NEW": @"records"}};
+  app.answers = strange;
+  app.refuse = @"Open";
+  assert([go(app, two) isEqual:[@"info " stringByAppendingString:two]] && [app.folder isEqual:one]);
+  assert([app.asked.firstObject hasPrefix:@"This folder has records that this Mac did not make."] && app.asked.count == 1);
+  assert(![app mayOpen:one info:strange[@"info"]] && [app mayOpen:one info:@{}]);
+  app.refuse = nil;
+  assert([app mayOpen:one info:strange[@"info"]]);
+
   // Running work is asked about first. Unknown counts as running, and an AMC of the terminal is not stopped.
   app.answers = @{};
   running(app, @1);
@@ -174,9 +196,11 @@ static void folders(TestApp *app, NSMenu *menu, Page *page) {
   app.runs = [NSMutableArray array];
   running(app, @2);
   [app switchWorkspace:nil];
+  rest(app);
   assert(!app.runs.count && [app.asked.lastObject isEqual:@"2 agents are working in this folder. Opening the demo stops AMC here."]);
   app.refuse = nil;
   [app switchWorkspace:nil];
+  rest(app);
   assert([app.runs isEqual:@[[@"start demo " stringByAppendingString:one]]]);
   app.folderStays = YES;
   assert([go(app, two) hasSuffix:two] && !app.asked.count && !app.folderStays);
@@ -209,8 +233,41 @@ static void folders(TestApp *app, NSMenu *menu, Page *page) {
   assert([app.retryButton.title isEqual:@"Open My Workspace"]);
   app.runs = [NSMutableArray array];
   [app recover:app.retryButton];
-  for (int i = 0; app.busy && i < 200; i++) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+  rest(app);
   assert([app.runs.lastObject isEqual:@"start workspace -"] && !app.folder && !app.store.kept[AMCFolderKey]);
+
+  // Quitting while AMC leaves a folder does not leave a dead window behind.
+  running(app, @0);
+  app.runs = [NSMutableArray array];
+  [app enterFolder:one];
+  app.terminating = YES;
+  rest(app);
+  app.terminating = NO;
+  assert(app.runs.count == 1 && !app.folder);
+
+  // Quitting counts again too: with "Always Stop" nothing is asked while no agent works.
+  app.startedStudio = YES;
+  app.startedInstance = @"workspace:1:now";
+  [app.store setInteger:1 forKey:AMCQuitChoiceKey];
+  app.working = @3;
+  app.terminateReplied = YES; // nobody quits this test
+  app.runs = [NSMutableArray array];
+  assert([app applicationShouldTerminate:NSApp] == NSTerminateLater && !app.runs.count && app.terminating);
+  for (int i = 0; !app.runs.count && i < 200; i++) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+  assert([app.runs isEqual:@[@"stop -"]] && [app.working isEqual:@0]);
+  app.terminating = NO;
+  [app.store setInteger:2 forKey:AMCQuitChoiceKey];
+  assert([app applicationShouldTerminate:NSApp] == NSTerminateNow);
+
+  // The app starts in the folder from the last time. Somebody else's records can stand there now.
+  app.refuse = @"Open";
+  app.store.kept[AMCFolderKey] = one;
+  app.studioURL = nil;
+  app.answers = strange;
+  app.runs = [NSMutableArray array];
+  [app applicationDidFinishLaunching:[NSNotification notificationWithName:@"start" object:nil]];
+  for (int i = 0; ![app.runs.lastObject hasPrefix:@"start"] && i < 200; i++) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+  assert(![app.runs containsObject:[@"start workspace " stringByAppendingString:one]] && !app.folder);
 }
 
 int main(void) {

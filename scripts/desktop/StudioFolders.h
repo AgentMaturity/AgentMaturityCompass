@@ -38,6 +38,7 @@ static NSString *AMCLeaveQuestion(BOOL runs, NSNumber *working, NSString *what) 
 
 #ifdef AMC_PREVIEW
 - (void)readFolder {}
+- (BOOL)mayOpen:(NSString *)path info:(NSDictionary *)info { return YES; }
 - (void)addFoldersTo:(NSMenu *)menu {}
 - (void)fillRecent {}
 - (void)openWorkspace:(id)sender { [self retry:sender]; }
@@ -90,29 +91,39 @@ static NSString *AMCLeaveQuestion(BOOL runs, NSNumber *working, NSString *what) 
 - (void)openWorkspace:(id)sender { [self enterFolder:nil]; }
 - (void)showFolder:(id)sender { [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:self.workspaceDir isDirectory:YES]]; }
 
+// A folder without records of this Mac gets a question first, when it is chosen and when the app starts in it.
+- (BOOL)mayOpen:(NSString *)path info:(NSDictionary *)info {
+  NSString *state = info[@"AMC_FOLDER_NEW"]; // 1: no .amc there. records: one that this Mac did not make (own-folder.sh)
+  return !state || [self ask:[NSString stringWithFormat:@"Open “%@” in AMC?", path.lastPathComponent] detail:[state isEqual:@"1"] ?
+    @"AMC keeps the records of this folder inside it, in a folder named .amc." :
+    @"This folder has records that this Mac did not make. Did somebody else give it to you? Then do not open it here. Did you rename or move it? Give it its old name and place first."
+    stay:@"Cancel" go:@"Open"];
+}
+
 // Nil is My Workspace. First the launcher checks the new folder, then a person answers, and only then AMC stops here.
 - (void)enterFolder:(NSString *)chosen {
   if (self.busy || self.terminating || self.window.attachedSheet) return;
+  [self openAMC:nil];
   char real[PATH_MAX];
   // The launcher and the Keychain know a folder by its path without links.
   NSString *path = chosen && realpath(chosen.fileSystemRepresentation, real) ? @(real) : chosen;
   NSString *old = self.folder;
-  if ((path == old || [path isEqual:old]) && self.studioURL && [self.mode isEqual:@"workspace"]) { [self openAMC:nil]; return; }
+  if ((path == old || [path isEqual:old]) && self.studioURL && [self.mode isEqual:@"workspace"]) return;
   self.busy = YES;
   NSMutableDictionary<NSString *, NSString *> *info = [NSMutableDictionary dictionary];
   self.folder = path;
   [self runLauncher:@"info" onLine:^(NSString *key, NSString *value) { info[key] = value; } done:^(int status) {
-    if (self.terminating) return;
+    if (self.terminating) { self.busy = NO; return; }
     if (status != 0) {
       self.busy = NO;
       [self tell:@"AMC did not open this folder" detail:info[@"AMC_ERROR"] ?: @"AMC could not check this folder. Try again."];
       return;
     }
-    BOOL yes = (!info[@"AMC_FOLDER_NEW"] || [self ask:[NSString stringWithFormat:@"Open “%@” in AMC?", path.lastPathComponent]
-      detail:@"AMC keeps the records of this folder inside it, in a folder named .amc." stay:@"Cancel" go:@"Open"]) &&
-      [self mayLeave:@"Opening another folder"];
-    if (!yes || self.terminating) { self.busy = NO; [self refreshStatus]; return; }
-    [self leaveFor:path info:info];
+    if (![self mayOpen:path info:info]) { self.busy = NO; [self refreshStatus]; return; }
+    [self countWorkThen:^{
+      if (self.terminating || ![self mayLeave:@"Opening another folder"] || self.terminating) { self.busy = NO; [self refreshStatus]; return; }
+      [self leaveFor:path info:info];
+    }];
   }];
   // The launcher has its surroundings now. Until everybody agreed, this is still the old folder.
   self.folder = old;
@@ -120,10 +131,11 @@ static NSString *AMCLeaveQuestion(BOOL runs, NSNumber *working, NSString *what) 
 
 - (void)leaveFor:(NSString *)path info:(NSDictionary *)info {
   [self showProgress:@"Stopping the local server"];
+  [self forgetWaiting];
   __block NSString *failure = nil;
   [self runLauncher:@"leave" onLine:^(NSString *key, NSString *value) { if ([key isEqual:@"AMC_ERROR"]) failure = value; } done:^(int status) {
-    if (self.terminating) return;
     self.busy = NO;
+    if (self.terminating) return;
     self.studioURL = nil;
     self.mode = @"workspace";
     if (status != 0) {

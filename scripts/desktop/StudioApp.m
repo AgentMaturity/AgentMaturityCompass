@@ -65,6 +65,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)installStatus;
 - (void)clearStatus;
 - (void)refreshStatus;
+- (void)countWorkThen:(void (^)(void))next;
 - (void)openAMC:(id)sender;
 - (void)loadPage:(NSString *)page;
 - (void)runScript:(NSString *)call with:(NSDictionary *)arguments done:(void (^)(id))done;
@@ -88,6 +89,8 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)noteWork:(NSNumber *)working;
 - (BOOL)keepsAwake;
 - (void)openWaitingPage;
+- (void)forgetWaiting;
+- (void)notePerson:(NSString *)who;
 - (void)goTo:(NSString *)page words:(NSString *)words;
 - (void)mayNotify:(void (^)(BOOL yes))done;
 @end
@@ -131,6 +134,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
 - (void)readFolder;
 - (void)addFoldersTo:(NSMenu *)menu;
 - (BOOL)mayLeave:(NSString *)what;
+- (BOOL)mayOpen:(NSString *)path info:(NSDictionary *)info;
 - (void)openWorkspace:(id)sender;
 @end
 
@@ -162,6 +166,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       [self showProblem:info[@"AMC_ERROR"] ?: @"AMC could not check this app. Open an intact copy." action:@"Retry"];
       return;
     }
+    if (![self mayOpen:self.folder info:info]) { [self openWorkspace:nil]; return; }
     self.info = info;
     self.setupDone = [info[@"AMC_SETUP_DONE"] isEqualToString:@"1"];
     [self showFirstRun];
@@ -204,7 +209,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
       NSPipe *answer = [NSPipe pipe];
       task.standardInput = answer;
       task.standardOutput = pipe;
-      BOOL starts = [mode isEqual:@"account"] || [mode isEqualToString:@"workspace"] || [mode isEqualToString:@"demo"];
+      BOOL starts = [mode isEqual:@"account"] || [mode isEqualToString:@"workspace"] || [mode isEqualToString:@"demo"] || [mode isEqual:@"leave"];
       __block BOOL launched = NO;
       dispatch_sync(dispatch_get_main_queue(), ^{
         if (starts && self.terminating) return;
@@ -312,6 +317,7 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     self.studioURL = url.absoluteString;
     NSString *title = out[@"AMC_TITLE"];
     self.window.title = title.length > 0 ? [NSString stringWithFormat:@"%@ · %@", AMCAppName, title] : AMCAppName;
+    self.window.titleVisibility = self.folder ? NSWindowTitleVisible : NSWindowTitleHidden; // with two projects, say which one this is
     self.switchItem.title = ![mode isEqualToString:@"demo"] ? @"Try the Demo" : self.folder ?
       [NSString stringWithFormat:@"Open “%@”", self.folder.lastPathComponent] : @"Open My Workspace";
     [self showProgress:@"Opening your workspace"];
@@ -349,9 +355,13 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
   if (self.busy || self.terminating) return;
   if ([self.mode isEqualToString:@"demo"] || self.mode == nil) {
     [self showFirstRun];
-  } else if ([self mayLeave:@"Opening the demo"]) {
-    [self start:@"demo"];
+    return;
   }
+  self.busy = YES;
+  [self countWorkThen:^{
+    self.busy = NO;
+    if (!self.terminating && [self mayLeave:@"Opening the demo"]) [self start:@"demo"];
+  }];
 }
 
 - (void)stopStudio:(id)sender {
@@ -572,7 +582,13 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self replyTerminate]; });
     return NSTerminateLater;
   }
-  if (!self.startedStudio || !self.startedInstance) return NSTerminateNow;
+  if (!self.startedStudio || !self.startedInstance || [self.choices integerForKey:AMCQuitChoiceKey] == 2) return NSTerminateNow;
+  self.terminating = YES;
+  [self countWorkThen:^{ [self stopAndQuit]; }];
+  return NSTerminateLater;
+}
+
+- (void)stopAndQuit {
   NSUserDefaults *defaults = self.choices;
   NSInteger choice = [defaults integerForKey:AMCQuitChoiceKey];
   if (AMCAskBeforeQuit(choice, self.working)) {
@@ -594,13 +610,12 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     alert.showsSuppressionButton = YES;
     alert.suppressionButton.title = @"Do not ask again (change it in AMC, This Mac)";
     NSModalResponse response = [alert runModal];
-    if (response == NSAlertThirdButtonReturn) return NSTerminateCancel;
+    if (response == NSAlertThirdButtonReturn) { self.terminating = NO; [NSApp replyToApplicationShouldTerminate:NO]; return; }
     BOOL stopChosen = response == (keepFirst ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn);
     choice = stopChosen ? 1 : 2;
     if (alert.suppressionButton.state == NSControlStateValueOn) [defaults setInteger:choice forKey:AMCQuitChoiceKey];
   }
-  if (choice == 2) return NSTerminateNow;
-  self.terminating = YES;
+  if (choice == 2) { [self replyTerminate]; return; }
   [self showProgress:@"Stopping the local server"];
   [self runLauncher:@"stop" onLine:^(NSString *key, NSString *value) {} done:^(int status) {
     if (status == 0) { [self replyTerminate]; return; }
@@ -611,7 +626,6 @@ static NSString * const AMCQuitChoiceKey = @"AMCQuitChoice"; // 0 ask, 1 stop AM
     [self openAMC:nil];
     [self showProblem:@"AMC could not confirm the stop. Check the running copy before trying again." action:@"Retry"];
   }];
-  return NSTerminateLater;
 }
 
 - (void)replyTerminate {

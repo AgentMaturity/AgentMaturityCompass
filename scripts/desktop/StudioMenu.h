@@ -144,6 +144,7 @@ static BOOL AMCKnownPage(NSString *page) {
     if (ticket != self.poll) return;
     self.pendingPoll = 0;
     NSDictionary *status = [value isKindOfClass:NSDictionary.class] ? value : nil;
+    [self notePerson:status[@"who"]];
     [self noteWork:[status[@"working"] isKindOfClass:NSNumber.class] ? status[@"working"] : nil];
     [self renderStatus:status];
     [self lookForNews:status];
@@ -154,6 +155,26 @@ static BOOL AMCKnownPage(NSString *page) {
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
     if (ticket == self.poll && self.pendingPoll == ticket) { self.poll++; self.pendingPoll = 0; [self noteWork:nil]; [self renderStatus:nil]; }
   });
+}
+
+// The number in the menu can be half a minute old, so count again before anything is stopped. No answer means unknown, and
+// unknown counts as work.
+- (void)countWorkThen:(void (^)(void))next {
+  __block BOOL counted = NO;
+  void (^finish)(id) = ^(id status) {
+    if (counted) return;
+    counted = YES;
+    NSNumber *working = [status isKindOfClass:NSDictionary.class] ? status[@"working"] : nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      self.working = [working isKindOfClass:NSNumber.class] ? working : nil;
+      next();
+    });
+  };
+  BOOL busy = self.busy;
+  self.busy = NO; // no script runs while AMC is busy, and this one may
+  [self runMenuScript:nil done:finish];
+  self.busy = busy;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3*NSEC_PER_SEC), dispatch_get_main_queue(), ^{ finish(nil); });
 }
 
 - (void)installStatus {

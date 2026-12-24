@@ -7,6 +7,7 @@ static NSDate *AMCLookSince;         // a look is under way
 static NSString *AMCWaitingPage;     // opens as soon as AMC runs and the person is signed in, within ten minutes
 static NSString *AMCWaitingWords;    // go into the field of that page, a new chat (StudioQuickAsk.h)
 static NSDate *AMCWaitingSince;
+static NSString *AMCPerson;          // who was signed in at the last answer
 static id<NSObject> AMCWork;         // tells macOS not to slow the app down
 static NSActivityOptions AMCWorkKind;
 static NSUInteger AMCBlindLooks;
@@ -96,6 +97,16 @@ static BOOL AMCStillWaits(void) { return AMCWaitingPage && AMCWaitingSince.timeI
   AMCWaitingSince = NSDate.date;
   [self refreshStatus];
 }
+// What still waits belongs to the folder and the person from before.
+- (void)forgetWaiting {
+  AMCWaitingPage = AMCWaitingWords = nil;
+  AMCFileToCheck = nil;
+}
+- (void)notePerson:(NSString *)who {
+  if (![who isKindOfClass:NSString.class]) return;
+  if (AMCPerson && ![AMCPerson isEqual:who]) [self forgetWaiting];
+  AMCPerson = who;
+}
 // AMC answered with a person, so its pages are open.
 - (void)openWaitingPage {
   if (!self.pageReady) return;
@@ -104,7 +115,7 @@ static BOOL AMCStillWaits(void) { return AMCWaitingPage && AMCWaitingSince.timeI
   NSString *page = AMCWaitingPage;
   AMCWaitingPage = nil;
   if (fresh) [self loadPage:page];
-  else { AMCWaitingWords = nil; AMCFileToCheck = nil; }
+  else [self forgetWaiting];
 }
 
 // Two readings without an answer count as "nothing works".
