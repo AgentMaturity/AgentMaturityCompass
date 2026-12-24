@@ -13,3 +13,5 @@ You can choose how hard GPT thinks with an OpenAI key, in the chat, as the usual
 While you wait, the chat says for how long no word has come. When the service is busy or cannot be reached, it says so, counts down to the next try and names which try it is. A chat on the page waits as long as the service asks, up to a minute, as the terminal does.
 
 You can choose how hard the AI thinks at Groq, Mistral, xAI, OpenRouter, Together and Fireworks, and in Ollama, vLLM and llama.cpp on your own computer. AMC offers what the model has. The first line of the choice names the level that the AI takes by itself, where its company says which, and the button beside the message shows the level that you chose.
+
+AMC asks Claude and Gemini for a short summary of what they thought, and keeps it in the signed record. GPT writes one when you choose "Always" in "Ask for a summary of the thinking" (Pro, `chat.summary`). When OpenAI refuses because it has not checked your organisation, the chat says so and asks again without a summary at one press.

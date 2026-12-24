@@ -269,6 +269,10 @@ export async function* decodeResponses(response: HttpResponse, plan = false, web
   }
   return fail("connection ended before a terminal response event");
 }
+/** OpenAI names the field of the request that it does not take. Its own words stay out. */
+function refusesSummary(body: string): boolean {
+  try { return object(object(JSON.parse(body))?.error)?.param === "reasoning.summary"; } catch { return false; }
+}
 export const openaiResponsesAdapter: LlmAdapter = {
   // 4: an incomplete content_filter reply and a refusal part end as REFUSAL (HL-49).
   id: OPENAI_RESPONSES_ADAPTER_ID, version: 5, encoderId: OPENAI_RESPONSES_ENCODER_ID, encoderVersion: 5,
@@ -280,5 +284,8 @@ export const openaiResponsesAdapter: LlmAdapter = {
       body: input.body, ...(input.signal === undefined ? {} : { signal: input.signal }) };
   },
   decode: decodeResponses,
-  describeFailure: input => openaiAdapter.describeFailure?.(input) ?? {}
+  describeFailure: input => {
+    const hint = openaiAdapter.describeFailure?.(input) ?? {};
+    return input.status === 400 && refusesSummary(input.bodyText) ? { ...hint, code: LLM_FAILURE_CODE.INVALID_REQUEST, message: aiWords({ code: "SUMMARY_REFUSED" }, false) } : hint;
+  }
 };

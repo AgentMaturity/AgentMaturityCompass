@@ -24,6 +24,12 @@ export function reasoningItem(item: string): z.infer<typeof reasoning> | null {
   try { return reasoning.parse(JSON.parse(item)); } catch { return null; }
 }
 
+/** The summary inside the closed item, in the words of OpenAI. The row itself stays empty, or the item could not go back. */
+export function summaryOf(value: unknown): string {
+  const read = recorded.safeParse(value), item = read.success && "item" in read.data ? reasoningItem(read.data.item) : null;
+  return (item?.summary ?? []).map(({ text }) => text.trim()).filter(Boolean).join("\n\n");
+}
+
 export function readOpenAIItem(value: unknown, kind: string, empty: boolean): RecordedOpenAIItem | null {
   const result = recorded.safeParse(value);
   if (!result.success) return null;

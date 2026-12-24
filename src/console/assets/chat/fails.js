@@ -64,6 +64,8 @@ const FAILS = {
   toolong: () => ["That is too long for the small AI.", `${KEPT} Ask in fewer words, or let another AI answer.`, CHANGE],
   signs: () => ["The small AI cannot read the signs <|.", `${KEPT} Take them out, then send your words again.`, CHANGE],
   thinking: ({ ai }) => [`${nameOf(ai)} thought until its answer had no room left.`, `${KEPT} Ask for less at once.`, CHANGE],
+  summary: () => ["OpenAI gives summaries only to organisations that it has checked.", `${KEPT} Ask without a summary, or have yours checked at OpenAI.`,
+    ["Ask without a summary", { act: "ask-bare" }]],
   refusal: ({ ai }) => [`${nameOf(ai)} stopped this answer because of its own rules.`,
     `${KEPT} Ask in other words, or let another AI answer.`, CHANGE],
   overlong: ({ ai }) => [`This chat is too long for ${nameOf(ai)}.`, `${KEPT} A new chat has room for them. This one stays as it is.`, NEW],
@@ -117,7 +119,7 @@ const KINDS = {
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
   DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced",
-  DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking",
+  DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking", SUMMARY_REFUSED: "summary",
   AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong"
 };
 

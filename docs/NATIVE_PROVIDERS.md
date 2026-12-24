@@ -132,6 +132,21 @@ Where nothing names a level, the chat offers a few to try, and your usual choice
 
 The first line of "How hard the AI thinks" names the level that the AI takes by itself, for example "The AI decides (Medium)", where its company says which. The button that opens the box says the level that you chose.
 
+### A summary of the thinking
+
+In a chat of the console AMC can ask for a few lines about what the AI thought. The setting `chat.summary` says when: as usual, always or never.
+
+| AI | What AMC sends | As usual |
+| --- | --- | --- |
+| Claude 4.6 and later | `thinking: {type: "adaptive", display: "summarized"}`, only when this Claude thinks anyway or you chose a level | yes |
+| Gemini 2.5 and later | `thinkingConfig.includeThoughts: true`, not when thinking is off | yes |
+| GPT 5 and later, OpenAI's newer way | `reasoning.summary: "auto"` | no, only with "Always" |
+| Other AIs | nothing | |
+
+Asking does not switch the thinking on. Anthropic and Google count the whole thinking, with or without a summary. OpenAI wants to check some organisations before it gives summaries, and refuses the whole question until then. AMC then says so and offers one button that asks again without a summary. It does not do that by itself.
+
+The company writes the summary. It says what the AI thought about, and the signed record keeps it as a part of the thinking. What the AI did stands in the steps. The terminal and other editors get no summary from this setting. Read on the pages of the companies on 2026-12-25, not verified with a key.
+
 ### Room for thinking and the answer
 
 Thinking counts toward the length of an answer, so a chat gets more room when the AI thinks harder. Without a number from you, one answer may take 16,384 tokens, 32,768 from "Hard" on, and 64,000 at "As hard as it can". AMC takes the smallest of three numbers: this one, the longest answer of the model, and what the signed numbers of the folder leave. The longest answer comes from the company's own list of models when AMC has read it, else from AMC's catalog. A model that nobody describes gets 8,192. In a folder, one answer takes at most a quarter of the tokens for one minute, but never less than 16,384 for that reason, and at most the longest answer in a signed price. The number stands in the signed record of each request. An open chat keeps its number. A copy of a chat with a new level gets the room for that level.

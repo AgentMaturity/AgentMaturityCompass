@@ -6,13 +6,22 @@ import { again, ask, newNumber, question } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, put } from "./flow.js";
 import { take } from "./menus.js";
+import { withWork } from "./setup.js";
 
 /** The question begins a new chat, with the same AI. */
-async function inNewChat(api, folder) {
+async function inNewChat(api, folder, tune = {}) {
   const { text, files } = question(api), { ai } = api.state;
   await openChat(api, "new");
-  api.draw({ ai, folder });
+  api.draw({ ai, folder, tune });
   return ask(api, text, files);
+}
+
+/** The same question without the wish for a summary, which OpenAI refused. A chat that keeps its settings cannot go on so. */
+function withoutSummary(_, __, api) {
+  const { task, folder } = now(api.state), tune = { ...api.state.tune, "chat.summary": "never" };
+  if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, tune);
+  api.set({ tune });
+  return again(api, api.state.ai, true);
 }
 
 /** The words go back into the field, so that the person can change them. */
@@ -61,5 +70,6 @@ export const acts = {
   back,
   "ask-other": (_, __, api) => take(api, api.state.fail.other),
   "ask-new": (_, __, api) => inNewChat(api, now(api.state).folder ? api.state.can.scope.digest : null),
+  "ask-bare": withoutSummary,
   "ask-plain": (_, __, api) => inNewChat(api, null)
 };

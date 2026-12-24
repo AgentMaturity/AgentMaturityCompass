@@ -99,8 +99,8 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
           if (attempts) entry.silence = `The AI sent nothing for ${Number(duration[1]) / 60_000} minutes. AMC asked ${asked}.`;
         }
       }
-      const code = d.tools === "web" && (httpStatus === 400 || httpStatus === 403)
-        ? "WEB_REFUSED" : recordedAiFailure(d.provider === "chatgpt", failure.code, failure.message);
+      const known = recordedAiFailure(d.provider === "chatgpt", failure.code, failure.message);
+      const code = known !== "SUMMARY_REFUSED" && d.tools === "web" && (httpStatus === 400 || httpStatus === 403) ? "WEB_REFUSED" : known;
       if (!code) return null;
       if (failure.code === "AUTH") entry.forgetPlan?.();
       const delay = failure.providerRetryAfterMs;

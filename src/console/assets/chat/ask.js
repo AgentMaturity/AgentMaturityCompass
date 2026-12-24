@@ -202,10 +202,10 @@ export function question({ state }) {
 }
 
 /** Sends the last question again: the same one when it never arrived, else a new one with the same words. */
-export async function again(api, ai = api.state.ai) {
+export async function again(api, ai = api.state.ai, changed = false) {
   const { state } = api, { sent } = state, view = now(state);
   if (view.waits) return onceMore(api, sent, ai);
-  const turn = view.turns.at(-1), files = filesOf(turn, view.task), other = !same(ai, view.task);
+  const turn = view.turns.at(-1), files = filesOf(turn, view.task), other = changed || !same(ai, view.task);
   if (!files) {
     api.draw({ ai, fail: null });
     write(turn.you);

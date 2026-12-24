@@ -2,7 +2,8 @@ import { codexTrialRoute, codexTrialTransport } from "../llm/providers/codexApp.
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
 import { closedToolsRow } from "../skills/skillEvidence.js";
-import { personTask, personTransport } from "./acpPersonChat.js";
+import { withSummary } from "../llm/thinkingSummary.js";
+import { chatAnswers, personTask, personTransport } from "./acpPersonChat.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
@@ -304,7 +305,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     init.compaction || init.unconfinedShell || init.askUser || init.webSearchSearxng || init.mcpConfig || init.mcp?.length)) {
     throw new Error("Detached execution needs a confined Studio task under its original owner.");
   }
-  const requestParams = paramsFor(route.providerId, maxTokens, { ...init, model: route.models?.[0] });
+  const answers = chatAnswers(init), model = route.models?.[0], plainParams = paramsFor(route.providerId, maxTokens, { ...init, model });
+  const requestParams = answers === null || model === undefined ? plainParams : withSummary(route.providerId, model, plainParams, answers.summary);
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
   const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);

@@ -29,6 +29,8 @@ const CAN_STOP = ["claude-haiku-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "c
 const DISABLED_ONLY_AT_HIGH_OR_BELOW = ["claude-opus-5", "claude-haiku-5-5"] as const;
 /** "Effort" names medium for these when nobody chooses, and high for every other one that takes a level. */
 const USUALLY_MEDIUM = ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"] as const;
+/** "Troubleshooting thinking": these can stop, and think when nobody says anything. */
+const THINK_UNLESS_STOPPED = ["claude-opus-5", "claude-sonnet-5", "claude-haiku-5-5"] as const;
 /** The newest version on the pages above: 5.6. */
 const READ_UP_TO = 5.6;
 
@@ -61,6 +63,9 @@ export function claudeLevels(model: string): ClaudeLevels {
   return { offered, known: sure ? offered : offered.filter(level => level !== "xhigh" && level !== "max"),
     usual: !sure || !offered.includes("medium") ? null : named(USUALLY_MEDIUM, model) ? "medium" : "high" };
 }
+
+/** Whether this Claude thinks in a request that says nothing about thinking. */
+export const thinksByItself = (model: string): boolean => !claudeLevels(model).offered.includes("off") || named(THINK_UNLESS_STOPPED, model);
 
 /** A refusal in words, typed as the capability refusal the loop and failover already handle. */
 class AnthropicThinkingRefused extends LlmCapabilityError {
