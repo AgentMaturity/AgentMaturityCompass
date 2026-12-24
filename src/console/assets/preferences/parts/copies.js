@@ -113,9 +113,9 @@ export const copies = {
   more: (data) => html`${data?.copies?.length > 0 && listed(data)}${cmd("amc backup create", "Makes a locked copy. It asks for a password.")}
     ${cmd("amc backup try <name>", "Opens a copy and compares every file.")}${cmd("amc maintenance stats", "How much space AMC uses.")}`,
   acts: {
-    "copies-ask": (_, __, api) => api.ask("Make a copy", "The copy holds everything in this workspace: records, chats, rules and the locked keys. To read the chats in it on another computer, you also need the passphrase of this workspace. The copy goes into the folder “AMC copies” in your home folder.", form),
+    "copies-ask": (_, __, api) => api.ask("Make a copy", "The copy holds everything in this workspace: records, chats, rules and the locked keys. To read the chats in it on another computer, you also need the passphrase of this workspace. The copy goes into the folder “AMC copies” in your home folder. While AMC makes it, the pages and your agents wait: some seconds, and longer when there are many records.", form),
     "copies-make": make,
-    "copies-plan-ask": (_, __, api) => api.ask("Copies by themselves", "While AMC runs, it puts a locked copy into the folder “AMC copies” and reads it back. It deletes only older copies that it made this way.", planForm(api.state.data.copies.plan)),
+    "copies-plan-ask": (_, __, api) => api.ask("Copies by themselves", "While AMC runs, it puts a locked copy into the folder “AMC copies” and reads it back. It deletes only older copies that it made this way. While AMC makes one, the pages and your agents wait: some seconds, and longer when there are many records.", planForm(api.state.data.copies.plan)),
     "copies-plan": plan,
     "copies-plan-end": (_, __, api) => setPlan(api, "/end", {}, "AMC makes no more copies by itself. The ones that are there stay."),
     "copies-trying": (file, _, api) => api.ask("Try this copy", `AMC opens ${file} and compares every file in it. It changes nothing.`, passwordOf(file)),

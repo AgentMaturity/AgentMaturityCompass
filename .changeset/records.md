@@ -12,13 +12,13 @@ AMC can make a copy by itself every day or every week while it runs. It reads ea
 
 `amc backup create` needs no options any more. It asks for a password, picks the name and reads the copy back. `amc backup verify` and `amc backup restore` ask a person at a terminal for the password too.
 
-"Do not delete" keeps everything here, or one chat, while a case is open. The page shows what is held, why, by whom and since when. Whoever placed it cannot end it as long as there is another owner. A hold on one chat no longer blocks every deletion in a folder without a tenant, and a hold no longer stops new copies.
+"Do not delete" keeps everything here, or one chat, while a case is open. The page shows what is held, why, by whom and since when. Whoever placed it cannot end it as long as there is another owner. In a folder without a tenant a hold on one chat counts for that chat alone. New copies can be made while something is held.
 
 The page says whether stored words are locked, how old their key is, what a power cut can take, and where the records are. A button makes a new key for new words.
 
 Requests of people for their data stand on a list with the day they are due and the next command. `amc vault dsar list` shows the signed ones as well.
 
-A person can let the words of their closed chats go after 7, 30 or 90 days (`list.words-go-after`).
+A person can let the words of their closed chats go after 7, 30 or 90 days (`list.words-go-after`). This counts for accounts of this AMC that are active.
 
 A lock on words, notes or copies is off only when an owner signed `.amc/ops-policy.yaml` like that. Until then AMC keeps the lock on and names the command `amc ops sign`.
 
