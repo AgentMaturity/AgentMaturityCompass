@@ -39,6 +39,8 @@ import { inspectSpillObject } from "../../session/spill/spillStore.js";
 import { isSpillRef, SPILL_META_KEY } from "../../session/spill/spillTypes.js";
 import { parseRequestHeaderMeta } from "../../session/requestHeaderMeta.js";
 import { bindProviderToolNames, providerToolWireName } from "./providerToolNames.js";
+import { DEEPSEEK_CHAT_ID } from "../providers/deepseekContract.js";
+import { OLLAMA_CHAT_ID } from "../providers/ollamaContract.js";
 import { OLLAMA_CALL_KEY_PREFIX, readOllamaCallKey } from "../providers/ollamaToolIdentity.js";
 import type { HistoryRule } from "../../session/historyRule.js";
 import { historyRuleTwo, replayedAnthropicThinking, replayedOpenAIItem, skippedByRuleTwo } from "./historyRuleTwo.js";
@@ -98,6 +100,9 @@ export interface RequestSourceInput {
   /** This session's committed rows, in commit order. */
   readonly events: readonly EvidenceEvent[];
   readonly model: string;
+  /** Who gets the request, in which format. A copied thought goes back only where it came from (historyRuleTwo.ts). */
+  readonly providerId?: string;
+  readonly encoderId?: string;
   readonly params: Record<string, unknown>;
   readonly systemPromptEventId: string;
   readonly toolSchemaEventId: string | null;
@@ -399,6 +404,8 @@ function assembleRequestSources(input: RequestSourceInput,
   }
   const producers = blockProducers(prefix);
   const ruleTwo = input.historyRule === 2 ? historyRuleTwo(prefix) : null;
+  const wholeThoughts = input.encoderId === OLLAMA_CHAT_ID || (input.encoderId === DEEPSEEK_CHAT_ID && input.toolSchemaEventId !== null);
+  const thoughtsOf = wholeThoughts ? input.providerId ?? null : null;
   for (const entry of entries) {
     if (entry.role === "system") {
       if (entry.part.kind === "image" || entry.part.kind === "audio") return failure("evidence-inconsistent", "Binary input cannot be projected into the system role", notes);
@@ -415,7 +422,7 @@ function assembleRequestSources(input: RequestSourceInput,
       continue;
     }
     // HP-54/HP-53 under rule 2: a partial reply the loop asked again, and Anthropic thinking of an earlier turn.
-    if (ruleTwo !== null && skippedByRuleTwo(ruleTwo, row, entry.part.kind)) continue;
+    if (ruleTwo !== null && skippedByRuleTwo(ruleTwo, row, entry.part.kind, thoughtsOf)) continue;
     const bytes = readInto(row);
     if (!Buffer.isBuffer(bytes)) {
       return bytes;
@@ -451,7 +458,7 @@ function assembleRequestSources(input: RequestSourceInput,
     // HP-09: which provider produced a reasoning part or a tool call, read from the settlement that recorded it, so an
     // encoder can refuse another provider's reasoning or call ids. Metadata only: no encoder puts it on the wire. A part
     // with Gemini provenance already names its origin, and only the Gemini encoders (which require it) accept such a part.
-    const producer = producers.get(row.id);
+    const producer = producers.get(row.id) ?? ruleTwo?.copiedThoughts.get(row.id);
     if ((part.kind === "thinking" || part.kind === "tool_use") && producer !== undefined && part.gemini === undefined) part = { ...part, producer };
     if (ruleTwo !== null && part.kind === "thinking") {
       // HP-53: a current-turn Anthropic thinking block goes back with its recorded signature or data, never re-derived.

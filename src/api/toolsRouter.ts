@@ -6,7 +6,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { KeyProviderError } from '../keys/provider.js';
-import { bodyJson, apiSuccess, apiError, isRequestBodyError, queryParam, pathParam } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, isRequestBodyError, queryParam, pathParam, startingErrorStatus } from './apiHelpers.js';
 import { requestFile, requestRegistryKey } from './requestFile.js';
 import { withWorkspaceScope } from '../enforce/evidenceEmitter.js';
 import { RegistryRefused } from '../registry/staticRegistry.js';
@@ -68,7 +68,7 @@ export async function handleToolsRoute(
         const out = initToolhubConfig(workspace);
         apiSuccess(res, { initialized: true, ...out }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Tools init failed');
+        apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Tools init failed');
       }
       return true;
     }

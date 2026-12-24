@@ -8,6 +8,8 @@ import { ico } from "../look/icons.js";
 import { goesTo, madeUp, modelOf, nameOf } from "./ais.js";
 import { codex, scope } from "./programView.js";
 import { missing, nameOfServer, theirNames } from "./servers.js";
+import { newRules } from "./whole.js";
+import { withoutPrivate } from "./private.js";
 
 const TALLEST = 200; // pixels, as in chat.css
 export const field = () => document.getElementById("c-in");
@@ -96,13 +98,13 @@ export const bar = (view, big) => {
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
     ${ai?.helperId ? html`<i></i>` : html`${allowedPill(view)}
-    <button type="button" class="c-round${Object.keys(view.tune ?? {}).length > 0 || !task && view.servers ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
+    <button type="button" class="c-round${Object.keys(withoutPrivate(view.tune)).length > 0 || !task && view.servers ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
     ${busy && task?.tools === "workspace" && !task.trial && !stopping && html`<button class="c-act" type="submit"
       ${(view.steering || view.stale) && html` disabled`}>Send now</button>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder, view.web, view.mcp)}</p>${problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder, view.web, view.mcp)}</p>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

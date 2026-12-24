@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { renderNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
 import { renderNativeCost } from "../budgets/nativeCostProjection.js";
@@ -84,6 +85,13 @@ export function renderCostLines(summary: NativeChatChildSummary | null): string[
   if (totals.standIn || totals.requests === 0) return [`This chat: ${renderChatUsage(totals)}.`];
   return [`This chat: ${renderChatUsage(totals)}.`, renderNativeCost(record(summary.usage)?.cost),
     "Estimates use the model price list AMC ships with; the AI company’s bill is what counts."];
+}
+
+/** /status lines about the workspace tools, from this process's own readiness check. */
+export function toolsetNotes(readiness: ToolsetReadiness): string[] {
+  const confinement = toolsetConfinementNotice(readiness);
+  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
+    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
 }
 
 /** /status: everything the exit summary and the per-turn lines leave out. */

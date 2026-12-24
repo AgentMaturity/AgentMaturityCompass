@@ -9,6 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
 import { AI_COMPANIES } from "../../llm/aiCompanies.js";
 import { nativeRouteDefaults } from "../../llm/nativeRouteDefaults.js";
+import { requestUrl } from "../../utils/controlHttpResponses.js";
 import {
   NATIVE_MCP_AUTHORIZE_HINT, NativeMcpOAuthRefused, discoverNativeMcpAuthorizationServer, discoverNativeMcpProtectedResource, isLoopbackHttp, nativeMcpOAuthNetwork, type NativeMcpOAuthNetwork,
   nativeMcpOAuthChallenge, nativeMcpOAuthFetch, nativeMcpOAuthUrl, nativeMcpScopes,
@@ -122,7 +123,8 @@ async function loopbackCallback(port: number, signal?: AbortSignal) {
   const outcome = new Promise<URLSearchParams | Error>(resolve => { settle = resolve; });
   let person: ServerResponse | undefined;
   const server = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const url = requestUrl(request, response);
+    if (!url) return;
     if (request.method !== "GET" || url.pathname !== "/callback") { response.writeHead(404).end(); return; }
     response.writeHead(person ? 409 : 200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
     if (person) { response.end("This sign-in is over. Close this window and go back to AMC."); return; }

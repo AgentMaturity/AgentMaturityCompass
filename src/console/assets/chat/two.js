@@ -11,6 +11,7 @@ import { endedBadly, kindOf, whatHappened } from "./fails.js";
 import { now, openChat } from "./flow.js";
 import { nameOfChat } from "./list.js";
 import { follow, pour, tail, writing } from "./live.js";
+import { pinAlong } from "./marks.js";
 import { anotherAi, choices, leavesNow, menu } from "./menus.js";
 import { archive, deliver } from "./send.js";
 import { canMove, read, rename } from "./server.js";
@@ -129,6 +130,7 @@ async function takeOne(which, _, api) {
     api.set({ chats: others, names: { ...names, [two.task.taskId]: nameOfChat(chat.task, names) } });
     // AMC names the second chat after its first words. A name that the person gave to this chat goes along.
     if (canMove(two.task) && two.task.title !== chat.task.title) await rename(two.task, chat.task.title).catch(() => undefined);
+    await pinAlong(api, chat.task.taskId, two.task.taskId);
     await openChat(api, two.task.taskId, "replaceState");
     const { task } = api.state.chat;
     api.draw({ next, chats: [task, ...others.filter(({ taskId }) => taskId !== task.taskId)] });

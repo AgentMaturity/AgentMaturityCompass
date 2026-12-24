@@ -48,8 +48,9 @@ export const taskDescriptorSchema = z.object({
   // IDs to retire on recovery. Before handoff this records the proposed runtime. Once a new writer
   // owns the session this records its predecessors. The per-task claim protects both transitions.
   retiringLeaseIds: z.array(runtimeLeaseId).min(1).max(2).optional(),
-  // P2-13: the parent task and session a forked task's lineage names; omitted likewise.
-  forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200) }).strict().optional(),
+  // P2-13: the parent task and session a forked task's lineage names; omitted likewise. `toolsDigest`: the parent's list
+  // of tools, when the person let the copy begin with the list of today (this record's own `toolsDigest`).
+  forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().optional(),
   // The chat that goes on in place of this one (src/studio/nativeTaskFork.ts); omitted likewise.
   continuedBy: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   // Why the turn of a revision was refused (fixed codes, so its words survive a Studio restart); omitted likewise.
@@ -57,6 +58,8 @@ export const taskDescriptorSchema = z.object({
   // The name that the person gave the chat, sealed (src/studio/nativeTaskNames.ts); omitted likewise.
   // A single visible character may contain several joined emoji. Keep the same sealed bytes and record cap.
   name: z.string().regex(/^[A-Za-z0-9+/]{100,8192}={0,2}$/).optional(),
+  // When its person had the words deleted (src/studio/nativeTaskDelete.ts); omitted likewise. The record stays, in no list.
+  wordsDeletedAt: z.number().int().nonnegative().optional(),
   submissions: z.array(z.object({ clientRequestId: id, bodyHash: z.string().regex(/^[a-f0-9]{64}$/), revision }).strict()).min(1).max(NATIVE_TASK_MAX_MESSAGES)
 }).strict().superRefine((value, ctx) => {
   if (value.retiringLeaseIds && (value.tools !== "workspace" || (value.leaseId && value.retiringLeaseIds.includes(value.leaseId))
@@ -92,7 +95,7 @@ export function withName({ name: _before, ...rest }: NativeTaskDescriptor, name:
 }
 /** A person sees only their own tasks. The session of this computer sees plain chats, and the demo its made-up ones. */
 export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolean {
-  return d.principalId === actor.principalId && d.agentId === actor.agentId &&
+  return d.principalId === actor.principalId && d.agentId === actor.agentId && d.wordsDeletedAt === undefined &&
     (!actor.thisComputer || (d.tools === "none" && !d.detached && !d.trial)) &&
     (!actor.demo || (d.demo && d.provider === "stub" && d.tools === "none"));
 }

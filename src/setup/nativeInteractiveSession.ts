@@ -43,13 +43,14 @@ import { VAULT_LOCKED_PREFIX } from "../vault/vaultLockedError.js";
 import { chatVaultPassphrase } from "./nativeChatVault.js";
 import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
-import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
+import { checkToolsetReadiness, toolsetConfinementNotice } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
+import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
-import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
+import { renderExitSummary, renderTurnFooter, renderStatusLines, toolsetNotes } from "./nativeChatSummary.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, type ChatSettings } from "./nativeChatInput.js";
 import { renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 
@@ -79,6 +80,8 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly reasoningEffort?: string;
   readonly thinkingBudget?: string;
   readonly effort?: string;
+  /** `--set name=value`: chat settings for this start only (docs/SETTINGS.md). */
+  readonly set?: readonly string[];
   readonly cacheRetention?: string;
   readonly maxRetries?: string;
   readonly retryMaxDelay?: string;
@@ -97,13 +100,6 @@ export interface NativeChatIo {
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
   readonly fail: () => void;
-}
-
-/** /status lines about the workspace tools, from this process's own readiness check. */
-function toolsetNotes(readiness: ToolsetReadiness): string[] {
-  const confinement = toolsetConfinementNotice(readiness);
-  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
-    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
 }
 
 /** The per-session detail blocks: usage and cost, diagnostics, and the public validation status. */
@@ -336,6 +332,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.plan === true && planRefusal !== null) { io.error(planRefusal); io.fail(); return; }
     let maxTokens = options.maxTokens ?? defaults.maxTokens;
     let model = guide.model!;
+    try {
+      assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking: [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined) },
+        { provider: provider!, model: guide.model, tools });
+    } catch (error) { io.error(error instanceof Error ? error.message : "AMC cannot use this setting."); io.fail(); return; }
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
     options = { ...options, ...usual.flags };
     const defaultedMode = chatApprovalMode(options, defaults);
@@ -678,7 +678,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       let prompt = entered;
       if (!text.startsWith("/")) {
-        const attached = attachMentionedFiles(cwd, entered, taken.pages);
+        const attached = attachMentionedFiles(cwd, entered, [], taken.pages);
         for (const note of attached.notes) say(note);
         prompt = [attached.prompt, ...taken.texts].join("\n\n");
       }

@@ -4,6 +4,7 @@ import { questionBank } from "../diagnostic/questionBank.js";
 import { publishOrgPairs, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { captureMechanicPair, requireMechanicPair, verifyMechanicPair } from "./mechanicPairs.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { mechanicTargetsSchema, type MechanicTargets } from "./targetSchema.js";
 import { canonicalize } from "../utils/json.js";
 import { loadMechanicTargets, saveMechanicTargets, captureMechanicTargets, prepareMechanicTargets, mechanicRoot } from "./targetsStore.js";
@@ -161,6 +162,12 @@ export function mechanicProfilesPath(workspace: string): string {
 
 export function mechanicProfilesSigPath(workspace: string): string {
   return `${mechanicProfilesPath(workspace)}.sig`;
+}
+
+/** No command signs profiles that a person wrote, so a file with a valid signature is AMC's own text of this or an earlier version. */
+export function assertProfilesStart(workspace: string): void {
+  const path = mechanicProfilesPath(workspace);
+  if (!verifyMechanicProfilesSignature(workspace).valid) assertStartingFile(workspace, path, YAML.stringify(builtInProfiles()));
 }
 
 export function initMechanicProfiles(workspace: string): { path: string; sigPath: string; profiles: MechanicProfiles } {

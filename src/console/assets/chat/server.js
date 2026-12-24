@@ -73,7 +73,31 @@ export async function discover(me) {
 export async function allChats(me, archived = false) {
   const [native, programs] = await Promise.all([chats(archived), agent() === "default" && eligible(me)
     ? apiNativeRequest(PROGRAMS, { signal: AbortSignal.timeout(10000) }).catch(error => ({ error })) : { tasks: [] }]);
-  return { tasks: [...native, ...(programs.tasks ?? []).map(local)], error: programs.error };
+  return { tasks: [...native, ...(programs.tasks ?? []).map(local), ...ofTerminal], error: programs.error };
+}
+
+/* ---- chats that were begun in the terminal. This page reads them. To go on, AMC copies one into a new chat ---- */
+const TERMINAL = "/api/v1/chats/terminal";
+/** The number of a terminal chat is the number of its session. A chat of the browser has a longer one. */
+const isOfTerminal = id => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+let ofTerminal = []; // as the page saw them last: AMC reads the whole record for this list, so the page asks once
+/** `terminal` says how it stands there: open, busy, stopped or closed. */
+const terminalTask = ({ number, name, ai, at, messages, state }) => ({ taskId: number, terminal: state, title: name, provider: ai?.provider ?? "",
+  model: ai?.model ?? null, state: "terminal", revision: messages, updatedAt: at, tools: "none", history: { status: "authenticated" }, agentId: agent() });
+export async function terminalChats() {
+  const { chats: rows, notes } = await apiNativeRequest(`${TERMINAL}?${AGENT}`);
+  ofTerminal = rows.map(terminalTask);
+  return { tasks: ofTerminal, notes };
+}
+async function readTerminal(id) {
+  const { chat, events, droppedEvents } = await apiNativeRequest(`${TERMINAL}/${id}?${AGENT}`), task = { ...terminalTask(chat), droppedEvents };
+  ofTerminal = ofTerminal.map(one => one.taskId === id ? task : one);
+  return { task, events };
+}
+export async function goOnHere(id, clientRequestId) {
+  const task = await change(`${TERMINAL}/${id}/go-on?${AGENT}`, { clientRequestId });
+  if (task.state !== "failed") ofTerminal = ofTerminal.filter(one => one.taskId !== id);
+  return task;
 }
 
 // No automatic second attempt, even for an expired proof.
@@ -93,6 +117,12 @@ const belongs = task => task?.agentId === agent() && /^[a-zA-Z0-9_-]{8,128}$/.te
 export const chats = async (archived = false) =>
   (await apiNativeRequest(`${CHATS}?${AGENT}${archived ? "&includeArchived=true" : ""}`)).tasks.filter(belongs);
 
+/** How the person sorts the list (marks.js). */
+export const chatMarks = () => apiNativeRequest(`/api/v1/chats/marks?${AGENT}`, { signal: AbortSignal.timeout(10000) });
+/** Finds words in what was said (finder.js). They go in the body, so that they stand in no address. */
+export const searchSaid = (words, after) => change(`/api/v1/chats/search?${AGENT}`, { words, after });
+export const keepMarks = (changes) => change("/api/v1/chats/marks", { chats: changes });
+
 export const nextAi = id => apiNativeRequest(`${CHATS}/${id}/next?${AGENT}`, { signal: AbortSignal.timeout(15000) });
 
 export function chatDraft(id, agentId = agent()) {
@@ -107,6 +137,7 @@ export async function read(id, tries = 0) {
       const chat = await apiNativeRequest(programPath(id) + "?cursor=0", { signal: AbortSignal.timeout(15000) });
       return { ...chat, task: local(chat.task) };
     }
+    if (isOfTerminal(id)) return await readTerminal(id);
     if (!/^[a-zA-Z0-9_-]{8,128}$/.test(id)) throw Object.assign(new Error("Unknown chat."), { status: 404 });
     const chat = await apiNativeRequest(`${CHATS}/${id}?${AGENT}&cursor=0`, { signal: AbortSignal.timeout(15000) });
     if (chat.task.history?.status === "unavailable") {
@@ -127,7 +158,7 @@ export async function read(id, tries = 0) {
 }
 
 export const begin = (body) => change(CHATS, { ...body, agentId: agent() });
-/** turn, cancel, release, resume, verify, archive, fork, forget: all of them name the state that the page has seen. */
+/** turn, cancel, release, resume, verify, archive, fork: all of them name the state that the page has seen. */
 export const act = (task, name, more) => change(`${CHATS}/${task.taskId}/${name}?${AGENT}`, { expectedRevision: task.revision, ...more });
 export const rename = (task, title) => change(`${CHATS}/${task.taskId}/title?${AGENT}`, { title });
 export const rows = async (id) => (await apiNativeRequest(`${CHATS}/${id}/timeline?${AGENT}`)).events;
@@ -136,9 +167,20 @@ export const liveAddress = (id) => withBase(id.startsWith("program:") ? programP
 /* What AMC learns next. These two are the only places that know whether it is there. */
 
 /** Names for chats, and copying the words of a chat to another AI: a chat with a name is the sign that AMC does both. */
-export const canMove = (task) => typeof task?.title === "string";
-/** Deleting the words of a chat. AMC has to say so in its options. Until then a chat can only leave the list. */
-export const canForget = (can) => can.forget === true;
+export const canMove = (task) => typeof task?.title === "string" && !task.terminal;
+/** Deleting the words of a chat. Only an account on this computer can do it, the one that also keeps the order of the list. */
+export const canForget = (sorted) => sorted?.here !== true;
+/** What the person has to know first, or a refusal. Nothing changes yet. */
+export const askDeletion = (id) => apiNativeRequest(`/api/v1/chats/${id}/delete-words?${AGENT}`);
+export const deleteWords = (id) => change(`/api/v1/chats/${id}/delete-words?${AGENT}`, { confirmed: true });
+
+/** The whole chat with every word, as `amc session export` writes it: { text, fingerprint, cut, missing }. */
+export const chatFile = (id, as) => apiNativeRequest(`/api/v1/chats/${id}/page?${AGENT}&as=${as}`);
+/** The signed record without the words. The check takes it only in exactly this form. */
+export async function signedRecord(session) {
+  const record = await apiGet(`/api/v1/evidence/sessions/${encodeURIComponent(session)}/export?format=json`);
+  return { text: JSON.stringify(record, null, 2), fingerprint: record.monitorKeyFingerprint };
+}
 
 /* ---- keys of AI companies, a ChatGPT plan, and the AIs on this computer ---- */
 

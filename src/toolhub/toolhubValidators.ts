@@ -26,6 +26,7 @@ import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { defaultToolsConfig, nativeBash, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "./toolsSchema.js";
 import { commandRulesCoverCommand, commandRuleWords, findDeniedCommand, readShellCommand, type CommandRule } from "../enforce/shellCommandJudge.js";
@@ -343,15 +344,22 @@ export function loadVerifiedToolsConfigSnapshot(workspace: string, explicitPath?
   }
 }
 
+/** A caller that hands in a list decided what the file holds. Without one, this is a start, and the owner's file stays. */
+function startingTools(workspace: string, config: ToolsConfig | undefined, onlyIfMissing = false): Buffer {
+  const bytes = Buffer.from(YAML.stringify(toolsConfigSchema.parse(config ?? defaultToolsConfig())), "utf8");
+  if (config === undefined && !onlyIfMissing) assertStartingFile(workspace, toolsConfigPath(workspace), bytes, "amc tools sign");
+  return bytes;
+}
+
 export function initToolsConfig(workspace: string, config?: ToolsConfig): { configPath: string; sigPath: string } {
   assertOwnerMode(workspace, "tools init");
-  const bytes = Buffer.from(YAML.stringify(toolsConfigSchema.parse(config ?? defaultToolsConfig())), "utf8");
+  const bytes = startingTools(workspace, config);
   const plan = captureToolsConfigPlan(workspace, bytes, { beforePublish() { assertOwnerMode(workspace, "tools init"); } });
   return completeToolsConfigPlan(plan, signHexDigest(plan.digest, getSigningKey(workspace, "config-signature"))).publish();
 }
 export async function initToolsConfigAsync(workspace: string, config?: ToolsConfig, opts: Omit<ToolsConfigPairOptions, "explicitPath"> = {}): Promise<{ configPath: string; sigPath: string }> {
   assertOwnerMode(workspace, "tools init");
-  const bytes = Buffer.from(YAML.stringify(toolsConfigSchema.parse(config ?? defaultToolsConfig())), "utf8"), configPath = toolsConfigPath(workspace);
+  const bytes = startingTools(workspace, config, opts.onlyIfMissing), configPath = toolsConfigPath(workspace);
   const caller = opts.beforePublish, assertInputsCurrent = opts.assertInputsCurrent, onlyIfMissing = opts.onlyIfMissing === true;
   const sigPath = await publishToolsConfigAsync(workspace, configPath, bytes, onlyIfMissing, {
     beforePublish() { caller?.(); assertOwnerMode(workspace, "tools init"); }, assertInputsCurrent });

@@ -56,7 +56,9 @@ export async function handleCryptoRoute(
       const { notaryDir: _dir, ...out } = await notaryPubkeyCliAsync({});
       apiSuccess(res, out);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Notary pubkey failed');
+      const message = err instanceof Error ? err.message : 'Notary pubkey failed';
+      if (message.startsWith('Notary key files missing.')) apiError(res, 404, 'There is no notary key here yet. Make one with: amc notary init', 'NOT_FOUND');
+      else apiError(res, 500, message);
     }
     return true;
   }

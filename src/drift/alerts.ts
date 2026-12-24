@@ -10,6 +10,7 @@ import { getSigningKey, getPublicKeyPem, signHexDigest, verifyHexDigestAny } fro
 import { assertKeysetComplete, boundProviderKey, keysetDeclared } from "../keys/keyset.js";
 import { getPurposeKeyHistory, readHistory } from "../keys/signingKeys.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
+import { ensureVaultUnlocked } from "../vault/openVault.js";
 import { getVaultSecret, getVaultSecretReadOnly, setVaultSecret, vaultStatus } from "../vault/vault.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
@@ -299,6 +300,7 @@ function secretKeyFromRef(ref: string): string {
 export function initAlertsConfig(workspace: string): { configPath: string; sigPath: string } {
   return withConfigSignaturePairLock(workspace, () => {
     assertOwnerMode(workspace, "alerts init");
+    ensureVaultUnlocked(workspace);
     requireFirstRules(workspace);
     const path = alertsPath(workspace), config = defaultAlertsConfig();
     for (const channel of config.alerts.channels)
@@ -336,7 +338,7 @@ export async function initAlertsConfigAsync(workspaceInput: string, beforePublis
     assertOwnerMode(workspace, "alerts init");
     if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize alerts configuration signing");
   };
-  maySign();
+  maySign(); ensureVaultUnlocked(workspace);
   const path = alertsPath(workspace), previous = captureOrgPairs([path]), config = defaultAlertsConfig();
   requireFirstRules(workspace);
   const bytes = webhookBytes(config), selected = new Map<string, string>();
@@ -422,6 +424,7 @@ export async function dispatchAlert(workspace: string, payload: AlertPayload): P
   const config = captureVerifiedAlertsConfig(capturedWorkspace).config;
   if (!config.alerts.channels.length) throw new NoAlertChannelError();
   const body = JSON.stringify(payload);
+  ensureVaultUnlocked(capturedWorkspace);
   for (const channel of config.alerts.channels) {
     const secret = getVaultSecret(capturedWorkspace, secretKeyFromRef(channel.secretRef));
     if (!secret) {

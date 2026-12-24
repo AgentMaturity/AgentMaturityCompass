@@ -10,6 +10,7 @@ import { aiDetails, chooser, shelf } from "./ai.js";
 import { channelDetails, channels, messages } from "./messages.js";
 import { servers } from "./servers.js";
 import { addServer } from "./serverAdd.js";
+import { passes } from "./passes.js";
 import { agent, bring, hookDetails, started, tool, toolDetails, wall } from "./plug.js";
 
 function facts(s) {
@@ -54,7 +55,7 @@ function one(s,data) {
     ${d.more}`;
 }
 
-const screens = { messages, servers, "add-server":addServer, ais:shelf, one, agent, wall, bring, tool, ai:chooser };
+const screens = { messages, passes, servers, "add-server":addServer, ais:shelf, one, agent, wall, bring, tool, ai:chooser };
 export function view(s) {
   if (s.signedOut) return html`${lede("You are signed out.")}${btn("Sign in", { to:"./login", go:true })}`;
   if (!s.me || s.loading) return html`${lede("Your connections.")}<p role="status">Checking connections…</p>`;

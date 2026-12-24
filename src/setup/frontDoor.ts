@@ -272,7 +272,7 @@ export async function runFrontDoor(io: FrontDoorIo, announced = false): Promise<
 }
 
 /** Ctrl-C belongs to the child (chat cancels a turn, claude handles its own); this process waits for it to exit. */
-function attached(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): number {
+export function attached(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): number {
   const ignore = (): void => undefined;
   process.on("SIGINT", ignore);
   try {

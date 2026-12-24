@@ -11,6 +11,8 @@ import { healthOf } from "./data.js";
 import { placeActs } from "./places.js";
 import { addActs } from "./serverAdd.js";
 import { serverActs } from "./servers.js";
+import { passActs } from "./passes.js";
+import { instructions } from "./plug.js";
 
 const current = api => ais(api.state).find(c => c.id === api.state.open);
 const patch = (api,body) => apiNativeRequest("/api/v1/about-you", { method:"PATCH", nativeCsrfToken:api.me.nativeCsrfToken, body });
@@ -111,7 +113,7 @@ async function copySetup(text,button,api) {
 }
 
 export const acts = {
-  ...wayActs, ...changeActs, ...serverActs, ...addActs, ...placeActs, choose, model, move, note, remove, confirmed, check, copySetup,
+  ...wayActs, ...changeActs, ...serverActs, ...addActs, ...placeActs, ...passActs, choose, model, move, note, remove, confirmed, check, copySetup,
   ownRecord: async (_,__,api) => {
     const s = api.state, { data } = await apiGet("/api/v1/fleet/inventory?window=30d");
     const ts = [...data.agents, ...data.unregistered].find(a => a.agentId === "default")?.lastSeenTs;

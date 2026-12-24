@@ -113,6 +113,9 @@ const REVIEW_SAYS: Readonly<Record<string, string>> = Object.freeze({ finding: "
 /** The summary line, then each kept finding (reviewer text, so one escaped line each), then how many were dropped. */
 function sayReview(result: CrossVendorReviewResult): void {
   say(`Cross-vendor review recorded: ${REVIEW_SAYS[result.verdict ?? "no-verdict"]}. This is advice; it approves nothing.`);
+  if (result.characters !== undefined && result.characters.read < result.characters.total) {
+    say(`The reviewer read the first ${result.characters.read.toLocaleString("en-US")} of ${result.characters.total.toLocaleString("en-US")} characters. amc review reads a longer change in parts.`);
+  }
   for (const finding of result.findings) say(`  line ${finding.line} (${finding.severity}): ${oneLineText(finding.description, 500)} Quote: "${oneLineText(finding.quote, 300)}"`);
   if (result.findingsDropped > 0) say(`  Dropped ${result.findingsDropped} finding${result.findingsDropped === 1 ? "" : "s"}: malformed, past the eighth, or quoting text not on the line named.`);
 }

@@ -115,7 +115,7 @@ func TestNativeStudioRestart(t *testing.T) {
 				t.Error("unexpected first-owner mode")
 				return
 			}
-			res, err := client.Get(origin + "/console/a4?try=1")
+			res, err := client.Get(origin + "/console/chat")
 			if err != nil {
 				t.Error("no response from Studio")
 				return

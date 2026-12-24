@@ -57,6 +57,7 @@ export abstract class SessionEventWriter {
 
 
   protected sessionIdValue: string | null = null;
+  protected agentIdValue: string | null = null;
   protected runtime: RuntimeName = "amc";
   protected closed = false;
 
@@ -287,6 +288,7 @@ export abstract class SessionEventWriter {
       throw new Error("SessionService.attach called on an opened service");
     }
     this.sessionIdValue = params.sessionId;
+    this.agentIdValue = params.agentId;
     this.runtime = params.runtime ?? "amc";
     this.spill = new SessionSpillPolicy(new SessionSpillStore(this.workspace, params.sessionId), this.spillConfig);
     const rows = this.store.readSessionEvents(params.sessionId).map(row => evidenceWithOpenedMetadata(this.workspace, row));
@@ -315,6 +317,11 @@ export abstract class SessionEventWriter {
     const migration = writerMetaMigration(head);
     if (migration !== null) this.appendSessionEvent({ eventType: "session/migration", typeMeta: migration, surface: { op: "none" }, turn: null, step: null });
     return ref;
+  }
+
+  /** Whose questions leave the computer here, so that a stop for one agent holds. "system" is AMC itself, which a stop lets through: no chat speaks in its name. */
+  get agentForEgress(): { readonly agentId?: string } {
+    return this.agentIdValue === null || this.agentIdValue === "system" ? {} : { agentId: this.agentIdValue };
   }
 
   /** Append a resume-time row outside any turn (P2-12 `tool/reconciled`). */

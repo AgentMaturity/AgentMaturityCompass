@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { fork, type ChildProcess } from "node:child_process";
 import { generateKeyPairSync, randomUUID, sign, verify } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { apiError, apiSuccess } from "../api/apiHelpers.js";
@@ -42,6 +42,8 @@ interface Run {
   id: string; root: string; workspace: string; actor: Person; clientRequestId: string;
   child: ChildProcess; busy: boolean; revision: number; result?: ClinicResult;
   signature?: string; continued?: string; unanswered?: NodeJS.Timeout;
+  /** What a failed step left in the folder. The signed list may be older than that, or missing. */
+  left?: string;
 }
 
 function launch(id: string, workspace: string, actor: Person, clientRequestId: string): Run {
@@ -80,25 +82,43 @@ function ask(run: Run, command: ClinicCommand): Promise<ClinicResult> {
   });
 }
 
-function stopWorker(run: Run): Promise<void> {
+async function stopWorker(run: Run): Promise<void> {
   const worker = run.child;
-  if (worker.exitCode !== null || worker.signalCode !== null) return Promise.resolve();
-  return new Promise(resolve => {
+  if (worker.exitCode === null && worker.signalCode === null) await new Promise<void>(resolve => {
     worker.once("exit", () => resolve());
     worker.kill();
   });
+  releaseLocks(ownFolder(run));
+}
+
+/**
+ * A worker that ends in the middle can leave a lock it held: one file under two names, and AMC removes no file that has a
+ * second name. One of the names stays. A file that has a name outside the folder keeps them all, and with it the example.
+ */
+function releaseLocks(root: string): void {
+  const linked = new Map<string, { links: number; names: string[] }>();
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const name = join(entry.parentPath, entry.name), { dev, ino, nlink } = lstatSync(name);
+    if (nlink > 1) linked.set(`${dev}:${ino}`, { links: nlink, names: [...linked.get(`${dev}:${ino}`)?.names ?? [], name] });
+  }
+  for (const { links, names } of linked.values()) if (names.length === links) for (const name of names.slice(1)) unlinkSync(name);
+}
+
+function ownFolder(run: Run): string {
+  const root = run.root, uid = process.getuid?.();
+  if (realpathSync(root) !== root || root !== join(realpathSync(resolveAmcHome()), "examples", run.id)) throw new Error("Folder changed");
+  if (uid !== undefined && lstatSync(root).uid !== uid) throw new Error("Owner changed");
+  return root;
 }
 
 // The signing key and the trusted owner binding live in Studio, outside the disposable tree.
-function snapshot(run: Run): { path: string; sha256: string | null }[] {
+function snapshot(run: Run, whole = false): { path: string; sha256: string | null }[] {
   const files: { path: string; sha256: string | null }[] = [];
-  const root = run.root;
-  if (realpathSync(root) !== root || root !== join(realpathSync(resolveAmcHome()), "examples", run.id)) throw new Error("Folder changed");
-  const uid = process.getuid?.();
-  if (uid !== undefined && lstatSync(root).uid !== uid) throw new Error("Owner changed");
+  const root = ownFolder(run), uid = process.getuid?.();
   function walk(dir: string): void {
     for (const name of readdirSync(join(root, dir)).sort()) {
-      if (!dir && name === "manifest.json") continue;
+      if (!whole && !dir && name === "manifest.json") continue;
       const path = dir ? dir + "/" + name : name, info = lstatSync(join(root, path));
       if ((uid !== undefined && info.uid !== uid) || info.isSymbolicLink() || (!info.isDirectory() && (!info.isFile() || info.nlink !== 1))) throw new Error("Unexpected member");
       if (info.isDirectory()) { files.push({ path, sha256: null }); walk(path); }
@@ -124,6 +144,11 @@ function remember(run: Run): void {
 }
 
 function checked(run: Run): ReturnType<typeof snapshot> {
+  if (run.left !== undefined) {
+    const all = snapshot(run, true);
+    if (JSON.stringify(all) !== run.left) throw new Error("Example changed");
+    return all;
+  }
   const files = snapshot(run), bytes = manifest(run, files);
   const saved = JSON.parse(readContained(run.root, "manifest.json", 1024 * 1024).toString());
   if (!signing || !run.signature || saved.signature !== run.signature || JSON.stringify(saved.manifest) !== bytes.toString()
@@ -146,17 +171,23 @@ async function removeRun(run: Run): Promise<void> {
 }
 
 async function endUnanswered(run: Run): Promise<void> {
-  if (run.busy || !run.result || !open(run.result)) return;
+  const { result, revision } = run;
+  if (run.busy || !result || !open(result)) return;
   run.busy = true;
   try {
     await stopWorker(run);
-    run.result = { ...run.result, state: "refused" };
+    run.result = { ...result, state: "refused" };
     run.revision++;
     remember(run);
-  } catch { run.result = undefined; } finally { run.busy = false; }
+  } catch {
+    // The list that AMC signed last still says what belongs to the example.
+    run.result = result;
+    run.revision = revision;
+  } finally { run.busy = false; }
 }
 
 async function advance(run: Run, command: ClinicCommand): Promise<void> {
+  const { result, revision } = run;
   run.busy = true;
   clearTimeout(run.unanswered);
   try {
@@ -166,14 +197,22 @@ async function advance(run: Run, command: ClinicCommand): Promise<void> {
     run.revision++;
     remember(run);
   } catch (error) {
-    await stopWorker(run);
     run.result = undefined;
+    await stopWorker(run);
+    // The worker has ended, so this is all that the step left. A removal takes these files and no other.
+    run.left = JSON.stringify(snapshot(run, true));
+    run.result = { taskId: "", killId: "", incidentId: "", reason: "AMC could not finish the example.", ...result, state: "failed" };
+    run.revision = revision || 1;
     throw error;
   } finally { run.busy = false; }
 }
 
+/** An example that waits for an answer cannot go on once its worker has ended. */
+const ended = (run: Run): boolean => !run.child.connected && open(run.result);
+
 function show(run: Run): object {
-  const { state, taskId, approvalRequestId, killId, incidentId, reason, checkCode } = run.result!;
+  const { taskId, approvalRequestId, killId, incidentId, reason, checkCode } = run.result!;
+  const state = ended(run) ? "failed" : run.result!.state;
   return { id: run.id, revision: run.revision, example: true, message, state, taskId,
     approvalRequestId: approvalRequestId ?? null, killId, incidentId, reason, ...(checkCode && { checkCode }) };
 }
@@ -214,7 +253,7 @@ export async function handleExampleRoute(pathname: string, method: string, req: 
       const existing = [...runs.values()].find(r => r.workspace === context.workspace && r.actor.id === actor.id && r.clientRequestId === body.clientRequestId);
       if (existing?.busy) return changed();
       if (existing) {
-        if (!existing.result || (!existing.child.connected && open(existing.result))) return unavailable();
+        if (!existing.result) return unavailable();
         try { checked(existing); } catch { return changed(); }
       }
       if (!existing && [...runs.values()].some(r => r.workspace === context.workspace && r.actor.id === actor.id && r.child.connected)) return changed();
@@ -228,7 +267,7 @@ export async function handleExampleRoute(pathname: string, method: string, req: 
     if (run.actor.id !== actor.id) return denied();
     const result = run.result;
     if (run.busy) return changed();
-    if (!result || (method !== "DELETE" && !run.child.connected && open(result))) return unavailable();
+    if (!result || (method === "POST" && ended(run))) return unavailable();
     if (approvalId && approvalId !== result.approvalRequestId) return absent();
     if (method === "GET") {
       try { checked(run); } catch { return changed(); }

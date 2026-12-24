@@ -116,7 +116,7 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/turn`]: { post: operation("Send the next message of a chat, with the revision you have read and a new request ID. A chat that is not running starts again first.", "NativeTaskResponse", true, "NativeTaskTurn", "202", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/title`]: { post: operation("Give a chat a name, or its first words back", "NativeTaskResponse", true, "NativeTaskTitle", "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/steer`]: { post: operation("Steer an owned running turn at its next safe point and return the disposition", "NativeTaskSteerResponse", true, "NativeTaskSteer", "200", [taskParameter, agentParameter]) },
-    [`${prefix}/{taskId}/fork`]: { post: operation("Start a new chat that comes from this one, empty or with the words so far. Its signed record names this one (P2-13). Copying words to another AI company or replacing the chat requires a direct local session.", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
+    [`${prefix}/{taskId}/fork`]: { post: operation("Start a new chat that comes from this one, empty, with the words so far or with all of it. Its signed record names this one (P2-13). Copying words to another AI company, taking the tools of today or replacing the chat requires a direct local session.", "NativeTaskResponse", true, "NativeTaskFork", "202", [taskParameter, agentParameter]) }
   };
   for (const [action, summary] of [
     ["cancel", "Request cancellation of this task revision. Cancelling a pending local example before session attachment prevents it from starting."],
@@ -185,10 +185,12 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       model: { ...string, minLength: 1, maxLength: 200, description: "Needed with another provider, except stub." },
       maxTokens: { type: "integer", minimum: 1, maximum: CHAT_MAX_TOKENS },
       settings: { ...chatSettings, description: "Choices that change with the new chat. The others stay as they are in the old one." },
-      replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." }
+      replaces: { type: "boolean", const: true, description: "The new chat takes the place of the old one, which ends, names the new one in continuedBy and leaves the list." },
+      whole: { type: "boolean", const: true, description: "Copy the whole conversation with its steps, for the same AI. Of a very long result the copy has the short form that the AI saw." },
+      newTools: { type: "boolean", const: true, description: "With whole: the copy begins under the signed list of tools of today, with the tools of the old chat that are still in it. Its record names the old list too." }
     }, ["clientRequestId", "expectedRevision"]),
-      anyOf: [{ required: ["words"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "replaces"].map(key => ({ required: [key] })) } }],
-      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true. The child keeps the parent's pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model, and starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
+      anyOf: [{ required: ["words"] }, { required: ["whole"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "replaces", "newTools"].map(key => ({ required: [key] })) } }],
+      description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true, or whole: true for replaces and newTools. The child keeps the parent's pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model. Without words and whole it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>
         [phase, { type: "string", enum: ["pending", "succeeded", "failed", "refused", "unknown"] }]))) }),
@@ -201,6 +203,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     }, undefined, ["verdict"]),
     NativeTask: object({ taskId: digest, sessionId: nullableString, agentId: agent, revision: integer,
       title: { ...string, description: "The name that the person gave, or the first words of the first message." },
+      named: { const: true, description: "The person gave the title. Without this field the title holds words of the chat." },
       forkedFrom: { ...digest, description: "The chat that this one comes from." }, continuedBy: { ...digest, description: "The chat that goes on in place of this one. This one takes no more messages." },
       queue: ref("NativeTaskQueue"),
       trial: object({ projectId: string, headSeq: integer, headDigest: digest, answersDigest: digest, contextDigest: digest,
@@ -238,7 +241,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "forkedFrom", "continuedBy"]),
+    }, undefined, ["settings", "failure", "leftOut", "plans", "usage", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },

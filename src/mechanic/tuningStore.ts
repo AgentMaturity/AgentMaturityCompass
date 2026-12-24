@@ -3,6 +3,8 @@ import YAML from "yaml";
 import { publishOrgPairs, prepareOrgPairsAsync, type OrgPairsOptions, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { captureMechanicPair, requireMechanicPair, verifyMechanicPair } from "./mechanicPairs.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
+import { readWholeFile } from "../utils/readWholeFile.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import type { MechanicScope } from "./targetSchema.js";
 import { mechanicTuningSchema, type MechanicTuning } from "./tuningSchema.js";
 import { mechanicRoot } from "./targetsStore.js";
@@ -54,6 +56,7 @@ export function initMechanicTuning(params: {
   sigPath: string;
   tuning: MechanicTuning;
 } {
+  assertTuningStart(params.workspace);
   const tuning = defaultMechanicTuning(params.scope);
   const saved = saveMechanicTuning({
     workspace: params.workspace,
@@ -114,7 +117,16 @@ export async function prepareInitialMechanicTuning(params: Parameters<typeof ini
   const tuning = defaultMechanicTuning({ ...params.scope }), prepared = await prepareMechanicTuning({ workspace: params.workspace, tuning, reason: "initial mechanic tuning" }, options, previous);
   return { bytes: Buffer.from(prepared.bytes), assertCurrent: prepared.assertCurrent, publish() { return { ...prepared.publish(), tuning }; } };
 }
-export async function initMechanicTuningAsync(params: Parameters<typeof initMechanicTuning>[0]) { return (await prepareInitialMechanicTuning(params)).publish(); }
+export async function initMechanicTuningAsync(params: Parameters<typeof initMechanicTuning>[0]) {
+  assertTuningStart(params.workspace);
+  return (await prepareInitialMechanicTuning(params)).publish();
+}
+export function assertTuningStart(workspace: string): void {
+  const path = mechanicTuningPath(workspace), there = readWholeFile(workspace, path, mechanicTuningSchema)?.mechanicTuning;
+  if (there === undefined) return;
+  const { scope, updatedTs } = there;
+  assertStartingFile(workspace, path, YAML.stringify({ mechanicTuning: { ...defaultMechanicTuning(scope).mechanicTuning, updatedTs } }));
+}
 
 export function verifyMechanicTuningSignature(workspace: string) {
   return verifyMechanicPair(workspace, mechanicTuningPath(workspace), "mechanic tuning missing");
