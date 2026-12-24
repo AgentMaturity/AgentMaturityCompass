@@ -15,6 +15,12 @@ import { over } from "./turns.js";
 export const withWork = task => Boolean(task && !task.helperId && !task.terminal && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
 
+/** A chat that only searches with the service of the workspace. For AMC it is work with one tool, and it opens no file. */
+const searches = task => task?.tools === "workspace" && task.toolNames?.length === 1 && task.toolNames[0] === "web_search";
+export const onWeb = task => task?.tools === "web" || searches(task);
+/** The rules under which a new chat with this AI searches with that service, or null: the AI company searches itself, or nobody does. */
+export const searchRules = (can, ai, web) => web && webAccess(can, ai).service ? can.scope.digest : null;
+
 // Older Studio versions report the same missing rule through the terminal command.
 export function workingRules({ can, agent: id }) {
   const message = can?.scope?.message;
@@ -38,6 +44,7 @@ export function webAccess(can, ai, { task, tune } = {}) {
   const most = web?.most ?? 3, id = "web.searches";
   const wanted = Number(tune?.[id] ?? (task?.tools === "web" ? task.settings?.[id] : chosen(id)) ?? 3), count = Math.min(wanted, most);
   const limit = `Up to ${count} ${count === 1 ? "search" : "searches"} for each answer.${wanted > most ? " The workspace allows no more." : ""}`;
+  if (available && web.service) return { available, service: true, text: message };
   const closed = web?.closed > 0 && `An owner closed ${web.closed} ${web.closed === 1 ? "site" : "sites"} for every search.`;
   return { available, text: available ? [message, limit, closed, web.cost].filter(Boolean).join(" ") : message };
 }
@@ -59,7 +66,7 @@ export function checkWeb(api, ai) {
 export const RESTS = "This chat rests. When you send, AMC checks its record first.";
 
 export function setupProblem(view) {
-  const { can, ai, folder, web = view.chat?.task?.tools === "web", work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false } = view;
+  const { can, ai, folder, web = onWeb(view.chat?.task), work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false } = view;
   if (!can) return "";
   if (readOnly) return "Only an operator or owner can send messages.";
   if (pending) return "Refresh status before sending.";
@@ -79,8 +86,8 @@ export function setupProblem(view) {
   }
   if (folder || task?.tools === "workspace") {
     if (!can.scope.ready || can.demo || (task?.toolsDigest ?? folder) !== can.scope.digest)
-      return "The folder permissions changed. Review the settings in a new chat.";
-    if (offer?.tools === false) return "Choose an AI that can use a folder.";
+      return web ? "The rules for the search changed. Start a new chat for the web." : "The folder permissions changed. Review the settings in a new chat.";
+    if (offer?.tools === false) return web ? "This AI cannot search here. Choose another one." : "Choose an AI that can use a folder.";
     if (pin && (!can.validation?.ready || can.validation.configSha256 !== pin.configSha256
       || !pin.checkIds.every(id => can.validation.checks.some(c => c.id === id && allowed(can, task, c)))))
       return "The checks changed. Review them in a new chat.";

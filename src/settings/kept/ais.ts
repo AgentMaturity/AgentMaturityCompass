@@ -37,7 +37,7 @@ const moved = (before: AisFile, after: AisFile): string[] => [...new Set([...Obj
 const paid = (before: AisFile, after: AisFile): string[] => [...new Set([...Object.keys(before.ais.agentKeys), ...Object.keys(after.ais.agentKeys)])]
   .filter(id => before.ais.agentKeys[id] !== after.ais.agentKeys[id]);
 const weaker = (before: AisFile, after: AisFile): string[] => [...moved(before, after), ...paid(before, after), ...(after.ais.pages && !before.ais.pages ? ["pages"] : []),
-  ...(after.ais.search.most > before.ais.search.most ? ["most"] : []), ...before.ais.search.never.filter(site => !after.ais.search.never.includes(site))];
+  ...(after.ais.search.service !== "" && after.ais.search.service !== before.ais.search.service ? ["service"] : []), ...(after.ais.search.most > before.ais.search.most ? ["most"] : []), ...before.ais.search.never.filter(site => !after.ais.search.never.includes(site))];
 
 export const aisKeeper = keeper<AisFile>({
   file: AIS_FILE, make: "amc models address",
@@ -70,9 +70,28 @@ export const aisKeeper = keeper<AisFile>({
       find: "web search limit number max uses cost", pro: true, takesEffect: "now",
       control: { kind: "number", min: 1, max: MOST_SEARCHES, default: SEARCH_LIMIT }
     },
+    "web.search": {
+      at: "ais.search.service", group: "workspace", title: "A search service for agents",
+      help: "The address of a SearXNG server, like https://search.example.org. Every AI that uses tools can then search the web with it. Agents search only when What an AI may do names the same site.",
+      careful: "Whoever runs this service sees the words that agents search for.",
+      find: "web search searxng engine provider server internet own", pro: true, takesEffect: "now",
+      control: { kind: "text", longest: 300, default: "" }
+    },
+    "web.results": {
+      at: "ais.search.results", group: "workspace", title: "Results for one search of an agent",
+      help: "An agent gets at most this many from the search service. More results are more text for the AI to read.",
+      find: "web search searxng number count limit", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 1, max: 20, default: 5 }
+    },
+    "web.wait": {
+      at: "ais.search.wait", group: "workspace", title: "How long a search of an agent may take",
+      help: "After this time AMC gives up, and the agent hears that the search service did not answer.",
+      find: "web search searxng timeout seconds slow", pro: true, takesEffect: "now",
+      control: { kind: "number", min: 5, max: 60, unit: "seconds", default: 20 }
+    },
     "web.closed-sites": {
       at: "ais.search.never", group: "workspace", title: "Sites that no web search reaches",
-      help: "One name for each line, like example.org. It closes every name below it too. It counts for the search of Claude and OpenAI in a chat, and for pages that people paste.",
+      help: "One name for each line, like example.org. It closes every name below it too. It counts for the search of Claude and OpenAI in a chat, for what the search service finds for agents, and for pages that people paste.",
       careful: "The names go to the company of the AI with every question that may search. The tool rules decide which sites an agent opens in a folder.",
       find: "web search block domain blocked forbidden deny list sites", pro: true, takesEffect: "now",
       control: { kind: "list", entries: "site", most: 50, longest: 253, default: [] }

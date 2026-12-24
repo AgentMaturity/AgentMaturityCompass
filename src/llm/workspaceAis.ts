@@ -14,6 +14,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { siteName } from "../utils/siteName.js";
 import { aiWords } from "./aiFailures.js";
 import { AI_COMPANIES, companyKeyName, type AiCompanyId } from "./aiCompanies.js";
+import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import { isLoopbackHttp } from "./loopbackHttp.js";
 import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "./providers/ollamaContract.js";
@@ -82,6 +83,14 @@ export function checkedKeyName(name: string): string {
   return name;
 }
 
+/** The address of a search service, as AMC keeps it. Throws in words. */
+export function searchOrigin(typed: string): string {
+  const origin = typed.includes("://") ? originForEntry(typed) : null;
+  if (origin === null) throw new AisRefused("Write only the address of the search service, like https://search.example.org.");
+  if (origin.startsWith("http://") && !isLoopbackHttp(new URL(origin))) throw new AisRefused("Use an address that begins with https://. Only a program on this computer may use http://, and then as http://127.0.0.1.");
+  return origin;
+}
+
 /** A program on this computer that speaks OpenAI's way needs no key there. */
 export const keyOptional = (provider: string, address: string): boolean =>
   isLoopbackHttp(new URL(address)) && (provider === "ollama" || openaiCompatibleRouteFor(provider) !== null);
@@ -130,6 +139,10 @@ const fileSchema = z.strictObject({ ais: z.strictObject({
   pages: z.boolean().default(false),
   /** For the web search of a chat (src/llm/web/webRequestRules.ts): the most searches for one answer, and sites that no search and no pasted page reaches. */
   search: z.strictObject({
+    /** The search service for agents (src/tools/webSearchService.ts): the address of a SearXNG server, how many results one search gives, and the seconds it may take. */
+    service: z.string().max(300).default(""),
+    results: z.number().int().min(1).max(20).default(5),
+    wait: z.number().int().min(5).max(60).default(20),
     most: z.number().int().min(1).max(MOST_SEARCHES).default(SEARCH_LIMIT),
     never: z.array(z.string().refine(site => siteName(site) !== null)).max(50).default([])
   }).prefault({})
@@ -140,6 +153,7 @@ export type AisFile = z.output<typeof fileSchema>;
 export function parseAis(bytes: Buffer): AisFile {
   const file = fileSchema.parse(YAML.parse(bytes.toString("utf8")));
   assertOneAddressEach(file);
+  if (file.ais.search.service !== "") searchOrigin(file.ais.search.service);
   return file;
 }
 

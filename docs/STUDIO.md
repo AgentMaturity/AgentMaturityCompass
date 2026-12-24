@@ -107,6 +107,26 @@ This is off until an owner allows it once for the workspace. The chat offers tha
 - The AI is told that a stranger wrote these words, and that they are no order. AMC takes out what looks like a key or a password. An AI can still believe what a page says.
 - Two signed records name the site, who asked and checksums of the address, of the page and of the words. They do not hold the address itself or the words. The words stand in the record of the chat once you send them.
 
+## A search service for every AI
+
+Claude and OpenAI search the web themselves in a chat of words. For every other AI that uses tools, and for work in a folder, AMC can ask a [SearXNG](https://docs.searxng.org) server that you or your firm trust. AMC comes with none, and it never asks one that nobody named. The server has to allow the format `json` (`search.formats` in its settings).
+
+An owner does three things, once for the workspace:
+
+1. **Name the service.** Choose "Pro", open **Connections**, then your AIs, and look for **Web search**. In the terminal: `amc settings set web.search https://search.example.org --yes`.
+2. **Let agents use this site.** On **What an AI may do**, under **Which sites**, add `search.example.org` as a site to search with (Pro). A server on this computer needs two lines under `web_search` in `.amc/tools.yaml`, `http://127.0.0.1:8080` and `127.0.0.1`, and then `amc tools sign`.
+3. **Let a yes count.** On **House rules**, under **What a yes can do** (Pro), choose that reaching the network runs for real after a yes. Two people have to say yes to each search. An owner who works alone can make the own yes enough on **What an AI may do**.
+
+Connections and the menu "What may it use in this chat?" say which of these is still missing. **Test it** makes one search for the word "AMC".
+
+A new chat then has **The web** for these AIs too. The AI gets one tool, the search, and no file. AMC shows the words of each search and asks before it goes out. In a chat with a folder, the search is one more tool. A chat that runs already does not change: start a new one. `amc chat --tools workspace` and `amc agent-loop run` use the same service, unless `--web-search-searxng` names another one.
+
+- Whoever runs the service sees the words of each search and the address of the computer that runs AMC. The service gets nothing else from the chat.
+- `web.results` says how many results one search gives at most, from 1 to 20. AMC starts with 5. `web.wait` says how long AMC waits, from 5 to 60 seconds. It starts with 20.
+- Results from a site in `web.closed-sites` never reach the AI.
+- The AI is told that strangers wrote the results. AMC takes out what looks like a key or a password. An AI can still believe what they say.
+- Each search is in the signed record: the service, a checksum of the words, and how many results came back.
+
 ## How often and on which sites a chat searches
 
 Claude and OpenAI search the web themselves in a chat where "The web" is on. AMC asks for at most 3 searches for each answer. In Pro, the box "How Claude works here" has three more choices for one chat, and Settings has them for every new chat:
@@ -128,7 +148,7 @@ amc settings set web.closed-sites example.org example.com
 
 A person who chose more searches gets the owner's number, and the chat says so. A closed site is closed for every search and for the pages that people paste. A chat that runs already follows a change from its next message on. More searches, or a site that opens again, need a second yes of the owner.
 
-The companies take one list with each question: only these sites, or never these sites. When a site on your list has a closed site below it, AMC refuses the question and asks you to name the exact sites. The names go to the company with every question, and they stand in the signed record of the chat. These settings say nothing about `web_search` and `web_fetch` in a folder. The signed tool rules name the sites for those.
+The companies take one list with each question: only these sites, or never these sites. When a site on your list has a closed site below it, AMC refuses the question and asks you to name the exact sites. The names go to the company with every question, and they stand in the signed record of the chat. In a folder these settings do one thing: what the search service finds on a closed site never reaches the AI. The signed tool rules name the sites that `web_search` and `web_fetch` may ask.
 
 ## Local API
 

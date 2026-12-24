@@ -18,6 +18,8 @@ import { placedKey } from "../llm/companyRequest.js";
 import { agentKeys, AisRefused, hostOf, ownAddresses, ownPlace } from "../llm/workspaceAis.js";
 import { assertKeyCanBeKept, CompanyKeyRefused, keepAgentKey, keepCompanyKey, keyPlaceFor, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
 import { companyListFor } from "../llm/companyModels.js";
+import { throughService, webRefusal } from "../studio/nativeWeb.js";
+import { searchState, testSearch, type SearchState } from "../tools/webSearchService.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
@@ -36,6 +38,8 @@ const keyBody = z.discriminatedUnion("action", [
     /** The address of this workspace that the person read on the page, for a key that goes there. */
     address: z.string().max(300).optional() }),
   z.strictObject({ action: z.literal("test"), provider }),
+  /** One search with the search service of this workspace (src/tools/webSearchService.ts). */
+  z.strictObject({ action: z.literal("search-test") }),
   z.strictObject({ action: z.literal("left"), provider }),
   z.strictObject({ action: z.literal("models"), provider: z.enum([...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS]) }),
   z.strictObject({ action: z.literal("remove"), provider, confirmed: z.literal(true) }),
@@ -71,7 +75,7 @@ async function status(route: A4Route, agentId?: string) {
   let own: ReturnType<typeof ownAddresses> = [], mine: ReturnType<typeof agentKeys> = [];
   try { own = ownAddresses(route.workspace); mine = agentKeys(route.workspace).filter(one => one.agentId === agentId); } catch { /* `closed` says it */ }
   const ofAgent = mine.length === 0 ? [] : (await localPerson(route).native.service.describeKeys(agentId)).keys;
-  return { ...(closed === null ? { store: "open" } : { store: "locked", reason: closed.words }), companies: AI_COMPANIES.map((company) => {
+  return { ...(closed === null ? { store: "open" } : { store: "locked", reason: closed.words }), search: searchHere(route.workspace), companies: AI_COMPANIES.map((company) => {
     const at = own.find(({ provider: id }) => id === company.id), { ref, configured, source } = keys.find((key) => key.id === company.id)!;
     const alone = mine.find(one => one.provider === company.id), now = ofAgent.find(key => key.id === company.id);
     return { ...company, saved: configured, ...(alone === undefined ? {} : { agentKey: { name: alone.keyName, saved: now?.configured ?? null, ...(now?.problem === undefined ? {} : { problem: now.problem }) } }), from: source, ...(source === "env" ? { variable: ref } : {}), canList: companyListFor(company.id) !== null,
@@ -111,6 +115,20 @@ const agentKey = (route: A4Route, { provider: id, keyName, key, confirmed }: Ext
   return keepAgentKey(store, route.workspace, id, keyName, key ?? null, confirmed === true);
 });
 
+/** The search service of the workspace, and what keeps agents from using it now. */
+function searchHere(workspace: string): SearchState {
+  const { address, problem } = searchState(workspace), chat = problem === "" ? throughService(workspace, "default") : null;
+  return { address, problem: chat === null || chat.available ? problem : chat.message };
+}
+
+/** Its site gets a request from this computer, so only an owner with an account asks for it, as in the settings. */
+function searchTest(route: A4Route) {
+  const { native } = localPerson(route), agentId = "default";
+  if (native.admissionActor?.thisComputer) throw a4Fail(403, "ACCOUNT_NEEDED", "Make an account first.");
+  const stopped = webRefusal(route.workspace, agentId);
+  return stopped === null ? testSearch(route.workspace, { agentId, person: native.principalId }) : { ok: false, words: stopped };
+}
+
 const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson) => withStore(route, (store) => {
   const key = placedKey(route.workspace, id, (name) => store.resolve(credentialRef(name)));
   if (key === null) throw a4Fail(409, "A4_KEY_MISSING", `No key from ${aiCompany(id).name} is saved yet. Paste one first.`);
@@ -146,6 +164,7 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
     case "agent-key": return agentKey(route, body);
     case "save": return save(route, body.provider, body.key, body.confirmed, body.address);
     case "test": return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
+    case "search-test": return searchTest(route);
     case "left": return companyLeft(route.workspace, body.provider, await savedKey(route, body.provider));
     case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider, localChatPerson) : null);
     case "remove": return remove(route, body.provider);

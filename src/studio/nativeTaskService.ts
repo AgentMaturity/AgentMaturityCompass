@@ -253,7 +253,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
-    const providers = webOptions(workspace, actor, await describeProviders(actor)), { through, words } = proxyHere(workspace, environment);
+    const providers = webOptions(workspace, actor, await describeProviders(actor), ready), { through, words } = proxyHere(workspace, environment);
     return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: { ...LIMITS, ...chatTimes(workspace) }, ...chatStart(actor), ...(words === null || actor.demo ? {} : { proxy: { through, words } }),
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,

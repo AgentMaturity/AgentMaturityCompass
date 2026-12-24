@@ -356,7 +356,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       }) }, message: string }),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
       providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" },
-        web: object({ available: bool, message: string, cost: string, most: { ...integer, description: "The most searches for one answer that an owner allows here." }, closed: { ...integer, description: "How many sites an owner closed for every search." } }, ["available", "message"]),
+        web: object({ available: bool, message: string, cost: string, most: { ...integer, description: "The most searches for one answer that an owner allows here." }, closed: { ...integer, description: "How many sites an owner closed for every search." }, service: { ...bool, description: "The search service of the workspace finds the pages. Start such a chat with tools \"workspace\", the digest of the scope and toolNames [\"web_search\"]." } }, ["available", "message"]),
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] },

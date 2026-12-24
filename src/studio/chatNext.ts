@@ -82,7 +82,7 @@ export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: Nat
   const current = prefs.order.findIndex(choice => choice.provider === chat.provider && choice.model === chat.model);
   for (const choice of prefs.order.slice(current + 1)) {
     const offered = config.providers.find(p => p.id === choice.provider), model = choice.model;
-    if (!offered || offered.id === "stub" || offered.credential?.configured === false || (chat.tools === "web" && !offered.web?.available)
+    if (!offered || offered.id === "stub" || offered.credential?.configured === false || (chat.tools === "web" && (!offered.web?.available || offered.web.service))
       || (offered.models && !offered.models.some(m => m.id === model)) || mainAi(offered.id) === mainAi(chat.provider)) continue; // the same company has the same trouble
     const provider = offered.id;
     try {

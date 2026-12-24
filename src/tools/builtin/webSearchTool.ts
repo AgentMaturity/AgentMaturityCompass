@@ -56,6 +56,10 @@ export interface WebSearchProvider {
   readonly id: string;
   /** The one origin this provider talks to, e.g. `https://search.example.org`. */
   readonly origin: string;
+  /** The most results of one search, whatever the model asks for. */
+  readonly most?: number;
+  /** How long one request may take. */
+  readonly waitMs?: number;
   search(request: WebSearchProviderRequest): Promise<readonly WebSearchResult[]>;
 }
 
@@ -93,6 +97,7 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
       if (execution.effectiveMode === "SIMULATE") {
         return { ok: true, output: `[amc: SIMULATE web_search via ${provider.id}; no request made]` };
       }
+      const wanted = Math.min(args.limit, provider.most ?? args.limit);
       const resource = execution.authorization?.record.resource;
       const egress = { workspace: resolvePath(execution.workspace), agentId: execution.agentId,
         dataClasses: resource ? [...resource.dataClasses] : null, purpose: resource?.purpose ?? null };
@@ -110,6 +115,7 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
           ...(policy.searchCredential ? { privateSearch: { execution, record: options.record } } : {}),
           tool: "web_search", url, policy, maxBytes: policy.maxBytes - spent, ...egress,
           recordEgress: (decision) => options.record(execution, { auditType: "NATIVE_WEB_EGRESS", ...decision }),
+          ...(provider.waitMs === undefined ? {} : { timeoutMs: provider.waitMs }),
           ...(options.resolve ? { resolve: options.resolve } : {}),
           ...(execution.signal ? { signal: execution.signal } : {})
         });
@@ -122,8 +128,8 @@ export function webSearchTool(options: WebSearchToolOptions): ToolDefinition {
       const sections: string[] = [];
       let resultCount = 0;
       for (const text of queries) {
-        const results = (await provider.search({ query: text, limit: args.limit, get, ...(execution.signal ? { signal: execution.signal } : {}) }))
-          .slice(0, args.limit);
+        const results = (await provider.search({ query: text, limit: wanted, get, ...(execution.signal ? { signal: execution.signal } : {}) }))
+          .slice(0, wanted);
         resultCount += results.length;
         const listed = results.length === 0
           ? `[amc: no results for ${text}]`

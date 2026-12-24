@@ -1,4 +1,4 @@
-// More about one AI of the person on the page Connections: what is left at its company, and its place and name in the menu.
+// More about the AIs on the page Connections: what is left at a company, the place and the name in the menu, a server of the firm, and the search service.
 import { apiNativeRequest } from "../api.js";
 import { chosen } from "../choices.js";
 import { readApi } from "../hpKit.js";
@@ -115,6 +115,42 @@ async function addressBackYes(provider, _, api) {
   if (api.me) api.draw({ ...now, result: `Questions go to ${name} itself again.${now.keys.companies.find((one) => one.id === provider).saved === true ? "" : ` AMC has no key from ${name}.`}` });
 }
 
+/* ---- a search service for every AI that uses tools ---- */
+
+const searchForm = () => document.querySelector('form[data-act="searchAt"]')?.elements.namedItem("address").value.trim() ?? "";
+/** Claude and OpenAI search themselves in a chat of words. Every other AI, and every AI in a folder, needs this. */
+export function webSearch(s) {
+  if (!mayName(s) || !s.keys.search) return "";
+  const { address: at, problem } = s.keys.search;
+  return html`<section class="pro block" id="web-search"><h2>Web search</h2>
+    <p>Claude and OpenAI search the web themselves. For every other AI, and for work in a folder, AMC can ask a SearXNG server that you or your firm trust. AMC comes with none.</p>
+    <form data-act="searchAt"><label for="search-at">Address of the search service</label><input class="l-input" id="search-at" name="address" value="${at}" placeholder="https://search.example.org"
+      maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" required><div class="actions"><button class="btn">${at ? "Save" : "Use this service"}</button>${
+    at && html`${btn("Test it", { act: "searchTest" })}${btn("Stop using it", { act: "searchOff", quiet: true })}`}</div></form>
+    ${at && html`<p data-result>${problem || "Agents may search with it. Each search asks first, as House rules say."} ${problem && html`<a class="link" href="${problem.includes("House rules") ? "./house-rules" : "./ai-rules"}">Open that page</a>`}</p>
+      <p>How many results an agent gets, and how long it waits, stand in <a class="link" href="./settings">Settings</a>.</p>`}</section>`;
+}
+
+function askSearch(_, __, api) {
+  const typed = searchForm();
+  let host;
+  try { ({ host } = new URL(typed)); } catch { return api.toast("This is not a whole address. Write it like https://search.example.org."); }
+  api.ask(`Let agents search with ${host}?`, `Whoever runs ${host} sees the words that agents search for, for everybody in this workspace.`,
+    html`${btn("Use it", { act: "searchYes" })}${btn("Leave it", { act: "amc-shut", quiet: true })}`);
+}
+const signSearch = async (api, address, result) => {
+  api.shut();
+  await signKept("web.search", () => address);
+  const now = await again();
+  if (api.me) api.draw({ ...now, result: result(now.keys.search) });
+};
+const searchActs = {
+  searchAt: askSearch,
+  searchYes: (_, __, api) => signSearch(api, searchForm(), ({ problem }) => problem ? "AMC signed the address. Something is left to do, under Web search." : "Agents can search with it now."),
+  searchOff: (_, __, api) => signSearch(api, "", () => "No agent searches with this service any more."),
+  searchTest: async (_, __, api) => { const { words } = await keys("search-test"); if (api.me) api.draw({ result: words }); }
+};
+
 const FEW = 5; // the same as FEW_CHOICES in src/observability/usageReport.ts
 const wait = (ms) => (ms === null ? "Not known" : ms < 1000 ? "Under 1 second" : `${Math.round(ms / 1000)} seconds`);
 /** What the person's own chats say about each AI. AMC counts and names no winner. */
@@ -134,7 +170,7 @@ export function best(s) {
 }
 
 export const moreActs = {
-  address: askAddress, addressYes, addressBack, addressBackYes,
+  ...searchActs, address: askAddress, addressYes, addressBack, addressBackYes,
   left: async (id, _, api) => api.say(await ask(id, api)), // only a press speaks: the setting asks without one
   best: async (_, __, api) => { const found = await myAis(); if (api.me) api.draw({ best: found }); }
 };

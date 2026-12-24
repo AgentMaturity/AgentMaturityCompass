@@ -2,7 +2,7 @@
 // the words that help, and it is kept for a reload and for a sign-in.
 import { ALONE_TEXT_BYTES, composeNativeTaskInput, NATIVE_TEXT_ATTACHMENT_LIMIT } from "../nativeTaskSubmission.js";
 import { admit, capture, reconcile } from "./admission.js";
-import { inKB, RESTS, roomFor, setupProblem, withWork } from "./setup.js";
+import { inKB, RESTS, roomFor, searchRules, setupProblem, withWork } from "./setup.js";
 import { madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
@@ -131,7 +131,8 @@ async function go(api, sent) {
     }
     const before = api.state.chat?.task;
     const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before) && !webMoves(sent.web, before));
-    const chosen = { ...sent, ai, tune: before ? sent.tune : await chosenFor(sent, ai) };
+    const search = before ? null : searchRules(api.state.can, ai, sent.web);
+    const chosen = { ...sent, ai, search, tune: before ? sent.tune : await chosenFor({ ...sent, search }, ai) };
     if (!stillHere(api, sent)) return;
     if (!sent.uncounted && !(before && same(ai, before)) && await uncounted(chosen, ai)) return failed(api, sent, "uncounted", {}, { ...sent, uncounted: true });
     if (exact) api.set({ sent: { ...api.state.sent, ai } });

@@ -141,9 +141,10 @@ export function leavesNow({ turns }, ai) {
 export async function take(api, ai) {
   if (offerOf(api.state.can, ai)?.refused) return api.toast(refused);
   const view = now(api.state), { task, fail } = view, was = task && known(task), bound = view.folder && noFolder(api.state, ai);
-  if (view.web && !webAccess(view.can, ai).available && (task || fail)) {
+  const access = webAccess(view.can, ai);
+  if (view.web && (task ? !access.available || access.service && !same(ai, was) : fail && !access.available)) {
     offered = [ai];
-    return api.ask("Start a new chat", webAccess(view.can, ai).text + " The new chat will use Only this chat.",
+    return api.ask("Start a new chat", `${access.text} ${access.service ? `${nameOf(ai)} does not see what was said here.` : "The new chat will use Only this chat."}`,
       btn("Start a new chat", { act: "take-new", val: 0 }));
   }
   const plain = wordsOnly(fail ? view.turns.slice(0, -1) : view.turns); // a question that failed is not copied but asked again
@@ -199,9 +200,9 @@ export async function plainChat(api, more, text) {
 }
 
 async function takeNew(index, _, api) {
-  const ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
+  const { web } = api.state, ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
   api.shut();
-  if (!await plainChat(api, { ai, files, web: usualWeb(api.state.can, ai) }, text)) return;
+  if (!await plainChat(api, { ai, files, web: webFor(api.state.can, ai, Boolean(web)) || usualWeb(api.state.can, ai) }, text)) return;
   field()?.focus();
 }
 
@@ -222,7 +223,7 @@ const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
 function may(_, button, api) {
   const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai, view);
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
-  const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
+  const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat && access.service && !web ? "The web needs a chat of its own with this AI." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
