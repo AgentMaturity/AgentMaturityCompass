@@ -1,0 +1,60 @@
+/* The list of chats: the pin, copies below the chat that they come from. The column itself stands in chat.css. */
+.c-days li {
+  position: relative;
+}
+
+/* With a mouse the pin shows on the row under it. With the keyboard it shows when it has the focus. */
+.c-pin {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--ink-2);
+  opacity: 0;
+}
+
+.c-pin:hover {
+  color: var(--ink);
+}
+
+.c-pin[aria-pressed=true] {
+  color: var(--ink);
+}
+
+.c-days li:hover > .c-pin,
+.c-pin:focus-visible,
+.c-pin[aria-pressed=true] {
+  opacity: 1;
+}
+
+.c-days li:is(:hover, :focus-within) > .c-open,
+.c-days li:has(> .c-pin[aria-pressed=true]) > .c-open {
+  padding-right: 46px;
+}
+
+/* A finger has no mouse above a row. The menu of the chat has the pin too. */
+@media (hover: none) {
+  .c-pin:not([aria-pressed=true]) {
+    display: none;
+  }
+}
+
+.c-days li[data-below] {
+  margin-left: 16px;
+  border-left: 1px solid var(--line-2);
+}
+
+.c-days li[data-below="2"] {
+  margin-left: 32px;
+}
+
+.c-days li[data-below="3"] {
+  margin-left: 48px;
+}

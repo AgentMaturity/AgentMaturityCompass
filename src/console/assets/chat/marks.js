@@ -1,10 +1,15 @@
-// How a person sorts their own list: which chats are put away. An account keeps it in AMC (src/api/chatsRouter.ts).
+// How a person sorts their own list: which chats are put away, and which ones stand at the top. An account keeps it in AMC (src/api/chatsRouter.ts).
 // Without an account on this computer the browser keeps it.
 //
 // A chat that was put away comes back by itself with its next message: `away` holds the number of messages it had then.
+import { keepChoices } from "../api.js";
+import { line } from "../look/kit.js";
+import { html } from "../look/html.js";
 import { store } from "../shell.js";
 import { openChat } from "./flow.js";
-import { listBox } from "./list.js";
+import { listBox, orderNow } from "./list.js";
+import { menu } from "./menus.js";
+import { FILTERS, ORDERS } from "./order.js";
 import { waitingLine } from "./requests.js";
 import { chats, chatMarks, keepMarks } from "./server.js";
 import { alive } from "./turns.js";
@@ -31,6 +36,7 @@ export const isAway = (task, sorted) => {
   const away = sorted?.marks[task.taskId]?.away;
   return away !== undefined && task.revision <= away && !waitingLine(task);
 };
+export const isPinned = (task, sorted) => sorted?.marks[task.taskId]?.pinned === true;
 export const shown = ({ chats: all, sorted }) => all.filter((task) => !task.archived && !task.continuedBy && alive(task) && !isAway(task, sorted));
 
 /** The box with the chats on a small window shows what the page behind it shows. */
@@ -70,6 +76,11 @@ export async function keep(api, changes) {
   }
 }
 
+/** Another AI, or another try, goes on in a new chat that takes the place of the old one. The pin goes along. */
+export async function pinAlong(api, from, to) {
+  if (from !== to && api.state.sorted?.marks[from]?.pinned) await keep(api, { [from]: { pinned: null }, [to]: { pinned: true } });
+}
+
 /** Another window can have sorted the list meanwhile. */
 export async function marksAgain(api) {
   const sorted = await loadMarks();
@@ -80,7 +91,25 @@ export async function marksAgain(api) {
 /** What stands open after a chat left the list: the newest of the others, or a new one. */
 export const nextOpen = (state) => shown(state)[0]?.taskId ?? "new";
 
+const ORDER_ICONS = { days: "list", name: "edit", ai: "cloud", copies: "copy" }, FILTER_ICONS = { all: "chat", waits: "approvals", folder: "folder" };
+const showList = (_, button, api) => menu(api, button, "Order of your chats", html`${Object.entries(ORDERS).map(([order, words]) =>
+  line(ORDER_ICONS[order], words, { act: "show-order", val: order, on: order === orderNow() }))}<h2 class="menu-head">Which chats</h2>${
+  Object.entries(FILTERS).map(([only, words]) => line(FILTER_ICONS[only], words, { act: "show-only", val: only, on: only === (api.state.only ?? "all") }))}`);
+/** Where the window has no room for the column, the list stood in a box, and it opens again with the choice. */
+function shownAgain(api, patch, words) {
+  api.shut();
+  api.draw(patch);
+  if (!document.querySelector(".c-list")?.getClientRects().length) api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" });
+  api.say(words);
+}
+
 export const markActs = {
+  "show-list": showList,
+  async "show-order"(order, _, api) {
+    await keepChoices({ "list.order": order });
+    shownAgain(api, {}, ORDERS[order]);
+  },
+  "show-only": (only, _, api) => shownAgain(api, { only }, FILTERS[only]),
   async "put-away"(id, _, api) {
     const task = api.state.chats.find((one) => one.taskId === id) ?? api.state.chat?.task;
     api.shut();
@@ -92,6 +121,11 @@ export const markActs = {
   async "bring-back"(id, _, api) {
     if (!document.querySelector(".c-listpop")) api.shut();
     if (await keep(api, { [id]: { away: null } })) api.toast("The chat is back in the list.");
+  },
+  async pin(id, _, api) {
+    const pinned = isPinned({ taskId: id }, api.state.sorted);
+    if (!document.querySelector(".c-listpop")) api.shut();
+    if (await keep(api, { [id]: { pinned: pinned ? null : true } })) api.toast(pinned ? "The pin is off." : "Pinned. The chat stands at the top of the list.");
   },
   /** The list, or the chats that are not in it. */
   async "history-list"(_, __, api) {

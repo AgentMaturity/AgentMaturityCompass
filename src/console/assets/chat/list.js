@@ -4,11 +4,13 @@ import { taskStateLabel } from "../nativeTasksView.js";
 import { withWork } from "./setup.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
+import { chosen } from "../choices.js";
 import { btn } from "../look/kit.js";
 import { known, nameOf } from "./ais.js";
 import { fitSaid, saidPart } from "./finder.js";
 import { writing } from "./live.js";
-import { isAway, shown } from "./marks.js";
+import { isAway, isPinned, shown } from "./marks.js";
+import { FILTERS, groupsOf, ORDERS } from "./order.js";
 import { alive, clock, dayOf } from "./turns.js";
 
 const LONGEST = 60; // characters, as many as AMC gives to a name
@@ -31,20 +33,35 @@ export function nameOfChat({ title, taskId, ...ai }, names) {
 
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
 
-function entry(task, { names, open, chat, decisions, stale }, more = "") {
+function entry(task, { names, open, chat, decisions, stale }, more = "", below = 0) {
   const current = task.taskId === open;
   const wait = waitingLine(current && chat ? chat.task : task, decisions, current && stale);
   const resting = task.archived || !task.queue && ["idle", "released"].includes(task.state);
   const status = resting ? when(task.updatedAt) : withWork(task)
     ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? "is writing" : when(task.updatedAt);
-  return html`<li><button type="button" class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`} data-act="open" data-val="${task.taskId}"${
+  return html`<li${below > 0 && html` data-below="${Math.min(below, 3)}"`}><button type="button" class="c-open" data-native-task-id="${task.taskId}"${wait && html` data-waiting`} data-act="open" data-val="${task.taskId}"${
   task.taskId === open && html` aria-current="true"`}><strong>${nameOfChat(task, names)}</strong><small>${task.helperId && "Helper · "}${nameOf(known(task))} · ${
   wait || status}</small></button>${more}</li>`;
 }
 
-const days = (chats, state) => [...new Set(chats.map(({ updatedAt }) => dayOf(updatedAt)))].map((label) =>
-  html`<section><h2>${label}</h2><ul>${chats.filter(({ updatedAt }) => dayOf(updatedAt) === label)
-    .map((task) => entry(task, state))}</ul></section>`);
+const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", folder: ({ tools }) => tools === "workspace" };
+export const orderNow = () => (Object.hasOwn(ORDERS, chosen("list.order") ?? "") ? chosen("list.order") : "days");
+const pin = (task, name, on) => html`<button type="button" class="c-pin" data-act="pin" data-val="${task.taskId}" aria-label="Pin ${name}" aria-pressed="${String(on)}">${ico("pin", 18)}</button>`;
+
+/** The chats under their headings, in the order that the person chose. */
+function groups(chats, state) {
+  const name = (task) => nameOfChat(task, state.names), pinned = (task) => isPinned(task, state.sorted);
+  return groupsOf(chats, orderNow(), { pinned, name, ai: (task) => nameOf(known(task)) }).map(({ title, rows }) =>
+    html`<section><h2>${title}</h2><ul>${rows.map(({ task, below }) => {
+      const from = below > 0 && chats.find(({ taskId }) => taskId === task.forkedFrom);
+      return entry(task, state, html`${from && html`<span class="sr">A copy of ${name(from)}</span>`}${state.sorted && pin(task, name(task), pinned(task))}`, below);
+    })}</ul></section>`);
+}
+
+/** Which order and which chats the list shows. Pro has the button for it. A choice that hides chats says so in both. */
+const showing = ({ only = "all" }) => html`<div class="pro"><button type="button" class="c-act" data-act="show-list">${ico("sliders", 20)}<span>Show: ${
+  only === "all" ? ORDERS[orderNow()] : FILTERS[only]}</span></button></div>`;
+const showAll = html`<button type="button" class="c-act" data-act="show-only" data-val="all">${ico("back", 20)}<span>Show all chats</span></button>`;
 
 /** The chats that are not in the list: put away by the person, and closed for good. Those can only be read. */
 function elsewhere({ chats, sorted, work, ...state }) {
@@ -68,12 +85,12 @@ function toElsewhere({ chats, sorted, work }) {
 
 /** `field` is the id of the search field: the column and the box can stand in the page at the same time. */
 export function list({ archived, listNotice = "", ...state }, field = "c-find") {
-  const chats = shown(state), notice = listNotice || state.sorted?.problem;
+  const { only = "all" } = state, all = shown(state), chats = only === "all" ? all : all.filter((task) => FITS[only](task, state)), notice = listNotice || state.sorted?.problem;
   return html`${!state.readOnly && btn("New chat", { icon: "plus", act: "new", cls: "c-newb" })}${
   archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
-  notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || chats.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
-      <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>
-    <div class="c-days">${archived ? elsewhere(state) : html`${days(chats, state)}${toElsewhere(state)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}</div>`
+  notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || all.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
+      <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${!archived && showing(state)}
+    <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}${toElsewhere(state)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}</div>`
     : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>${toElsewhere(state)}`}`;
 }
 /** The same list in a box, where the window has no room for the column. */

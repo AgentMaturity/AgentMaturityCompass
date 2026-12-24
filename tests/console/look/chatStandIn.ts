@@ -101,7 +101,7 @@ export class ChatStandIn {
   about: { used: { chat: string; turn: number; lines: { id: string; kind: string; text: string }[] }[]; ask: Json | null } | null = null;
   skills: Json[] | null = null;
   /** What the account keeps about the list of chats, or null: this AMC does not keep it, so the browser does. */
-  marks: Record<string, { away?: number }> | null = {};
+  marks: Record<string, { away?: number; pinned?: true }> | null = {};
   /** After so many chats the time of one search is over. */
   searchedAtOnce = 256;
   /** Answers one request in place of the stand-in. "gone": the line is cut before AMC took it. "lost": after it took it. */
@@ -268,8 +268,9 @@ export class ChatStandIn {
     const refuse = (status: number, code: string, error = `${code} in the words of the server.`) => give(status, { ok: false, error, code });
     if (path === "/api/v1/chats/marks") {
       if (this.marks === null) { refuse(403, "CHAT_PRIVATE", "Sign in on this computer to use this chat."); return true; }
-      for (const [chatId, { away }] of Object.entries((body.chats ?? {}) as Record<string, { away: number | null }>)) {
-        if (away === null) delete this.marks[chatId]; else this.marks[chatId] = { away };
+      for (const [chatId, change] of Object.entries((body.chats ?? {}) as Record<string, { away?: number | null; pinned?: true | null }>)) {
+        const mark = Object.fromEntries(Object.entries({ ...this.marks[chatId], ...change }).filter(([, value]) => value !== null));
+        if (Object.keys(mark).length === 0) delete this.marks[chatId]; else this.marks[chatId] = mark;
       }
       done(200, { marks: this.marks, ...(method === "GET" && { problem: null, closed: [...this.chats.values()].filter(({ view, gone }) => !gone && view.archived).length }) });
       return true;

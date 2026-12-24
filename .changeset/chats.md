@@ -4,6 +4,8 @@
 
 You can put a chat away without ending it. It leaves the list, stands under **Put away**, and comes back with its next message or when you press **Bring it back**. Chats that were closed for good stand in the same place, to read. A finished chat that holds only words can go on in a new one. `docs/CHATS.md` explains it. New routes: `GET` and `POST /api/v1/chats/marks`.
 
+You can pin a chat to the top of the list, on its row or in its menu. With Pro you choose the order of the list (by day, by name, by AI, or copies below their chat) and see only what waits for a yes or only chats with a folder. New setting: `list.order`.
+
 The terminal knows your chats by name. `amc sessions list` shows the ones you began in the browser and the ones of the terminal, and words after it find a chat by its name. `amc session open`, `rename`, `away` and `back` go on with a chat, name it and sort it. `amc chat --continue` passes over chats of the browser and names the command that copies the newest one.
 
 You can find a chat by words that were said in it. In the list, press **Look in what was said too** or Enter. In the terminal, type `amc session find <words>`. AMC keeps no list of the words and writes down nowhere what you looked for. New route: `POST /api/v1/chats/search`.

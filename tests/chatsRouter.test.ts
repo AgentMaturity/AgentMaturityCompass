@@ -17,7 +17,9 @@ test("a person puts a chat away and brings it back, and a colleague's list stays
   expect(await studio.send("POST", "/marks", away)).toMatchObject({ status: 200, data: { marks: { [A]: { away: 2 } } } });
   studio.who = someone(SOMEBODY, "OPERATOR");
   expect((await studio.send("GET", "/marks")).data.marks).toEqual({});
-  await studio.send("POST", "/marks", { chats: { [A]: { away: null } } });
+  expect(await studio.send("POST", "/marks", { chats: { [A]: { pinned: true } } })).toMatchObject({ status: 200, data: { marks: { [A]: { away: 2, pinned: true } } } });
+  expect(await studio.send("POST", "/marks", { chats: { [A]: { pinned: false } } })).toMatchObject({ status: 400 });
+  await studio.send("POST", "/marks", { chats: { [A]: { away: null, pinned: null } } });
   studio.who = someone(PERSON);
   expect((await studio.send("GET", "/marks")).data.marks).toEqual({ [A]: { away: 2 } });
 });

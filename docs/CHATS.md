@@ -12,6 +12,17 @@ Open the menu of a chat (the three dots) and choose **Put it away**. The chat le
 
 AMC takes 256 chats that are not closed. A chat that you put away counts among them. To make room, close chats for good.
 
+## Pin a chat, sort the list and show less
+
+A pinned chat stands at the top of the list, in every order. Point at a chat and press the pin, or open the menu of the chat and choose **Pin it to the top**. When another AI goes on in its place, or you ask the first question again, the pin goes along. A pinned chat that you put away stands under **Put away**, and keeps its pin.
+
+With **Pro** a button above the list says what it shows. Press it to choose:
+
+- the order: by day, by name, by AI, or copies below the chat they come from. A copy whose chat is not in the list stands by itself
+- which chats: all, only what waits for a yes, or only chats with a folder. **Show all chats** brings back the rest
+
+AMC keeps the order as the setting `list.order` (`amc settings set list.order name`). Which chats you see counts until you load the page again.
+
 ## Delete a chat
 
 Open the menu of a chat and choose **Delete this chat**. AMC looks first whether it can, and asks. After your yes it closes the chat for good and deletes its words, the files with them, and its name. The chat leaves your list. In the terminal, type `amc session delete` with the number or the name. No option answers the question for you.
@@ -66,7 +77,7 @@ AMC shows you the browser chats of the account that has the same name as your ac
 
 ## Where AMC keeps your order
 
-One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then. The name that you give a chat of the terminal stands there too, with secrets hidden. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
+One file for each account, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`): `state/chats/<account number>.json`. It holds the number of each chat that you put away and how many messages it had then, and which chats are pinned. The name that you give a chat of the terminal stands there too, with secrets hidden. The name of a browser chat is locked in its own signed record, like its messages. No other words are in the file. It is not signed, because your order says nothing about the work. A signed record of a chat never changes when you sort your list.
 
 The file holds 2,000 marks at most. Without an account on this computer, or when you open AMC from another computer, your browser keeps your order.
 
@@ -75,7 +86,7 @@ The file holds 2,000 marks at most. Without an account on this computer, or when
 | Request | What it does |
 | --- | --- |
 | `GET /api/v1/chats/marks?agentId=` | Your marks, and how many chats with this agent are closed for good |
-| `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back |
+| `POST /api/v1/chats/marks` | Changes up to 200 chats: `{"chats":{"<number>":{"away":3}}}`. `away` is the number of messages the chat has now, `null` brings it back. `"pinned":true` pins, `null` takes the pin off |
 | `POST /api/v1/chats/search?agentId=` | Looks in what was said: `{"words":"tomatoes"}`. `after` in the answer is set when the time was over: send the same words with it to go on |
 | `GET /api/v1/chats/<number>/delete-words?agentId=` | Says whether AMC can delete the words of the chat, and what you should know first. Changes nothing |
 | `POST /api/v1/chats/<number>/delete-words?agentId=` | Deletes the words of a chat that is closed for good: `{"confirmed":true}` |
