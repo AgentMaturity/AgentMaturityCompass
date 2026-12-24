@@ -1,6 +1,7 @@
 /** The tool programs that are on in a folder come along into each new chat of the terminal, without a word typed for it. */
 import { join, resolve } from "node:path";
 import { rmSync } from "node:fs";
+import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("../src/setup/nativeInteractiveCommandAudit.js", () => ({ runNativeInteractiveCommand: async (_input: unknown, run: () => Promise<unknown>) => run() }));
@@ -11,6 +12,7 @@ vi.mock("node:child_process", async original => {
   return { ...real, spawn: (command: string, args: string[], options: object) => (args.includes(resolve(process.argv[1]!)) ? quiet : real).spawn(command, args, options) };
 });
 
+import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { chatWithoutMcp } from "../src/mcp/mcpForChat.js";
 import { runtimeFirewallPolicyPath } from "../src/runtime/firewall.js";
 import { loadChatSettings } from "../src/setup/nativeChatInput.js";
@@ -51,6 +53,17 @@ test("a plain chat starts with them, keeps them, and goes on with exactly these"
   expect((await chat(["one"], { mcp: false })).runs.map(servers)).toEqual([[]]);
   expect((await chat(["one"], { mcp: ["db"], approvalMode: "default" })).runs.map(servers)).toEqual([[file("db"), file("notes")]]);
 }, 120_000);
+
+test("the typed switch reaches the chat, and beside a named server it is refused in either order", () => {
+  const typed = (...argv: string[]) => {
+    const program = new Command(); registerAgentCommands(program);
+    const command = program.commands.find(entry => entry.name() === "agent-loop")!.commands.find(entry => entry.name() === "chat")!;
+    command.exitOverride().configureOutput({ writeErr: () => undefined }).parseOptions(argv);
+    return command.opts<{ mcp?: string[] | false }>().mcp;
+  };
+  expect([typed(), typed("--no-mcp"), typed("--mcp", "db", "--mcp", "notes")]).toEqual([undefined, false, ["db", "notes"]]);
+  for (const argv of [["--no-mcp", "--mcp", "db"], ["--mcp", "db", "--no-mcp"]]) expect(() => typed(...argv)).toThrow("--mcp and --no-mcp cannot be combined.");
+});
 
 test("a chat whose server is gone goes on in a copy", async () => {
   const first = await chat(["one", "two"]), session = flagIn(first, "--session")[1]!;

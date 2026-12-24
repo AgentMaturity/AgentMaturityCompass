@@ -187,6 +187,16 @@ export function resetDelegateStops(_value: string, previous: string[] | false | 
   return false;
 }
 
+const BOTH_MCP = "--mcp and --no-mcp cannot be combined.";
+export function collectMcp(value: string, previous: string[] | false = []): string[] {
+  if (previous === false) throw new InvalidArgumentError(BOTH_MCP);
+  return [...previous, value];
+}
+export function withoutMcp(_value: string, previous: string[] | false | undefined): false {
+  if (Array.isArray(previous)) throw new InvalidArgumentError(BOTH_MCP);
+  return false;
+}
+
 /**
  * SH-SANDBOX-07: admit the workspace's signed configuration before composing native runs or chats. Returns the
  * consented digests on admission and reports the error on refusal.
