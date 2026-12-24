@@ -42,6 +42,10 @@ test("an agent on its way says what it needs from the person who makes it, and f
   expect(says({ step: "reviewed", gates: { completion: { status: "QUORUM_MET" } } })).toBe("Finish this part");
   expect(says({ gates: { direction: { status: "DENIED" }, completion: null } })).toBe("Read why somebody said no");
   expect(says({ gates: { direction: { status: "EXPIRED" }, completion: null } })).toBe("Ask again. Nobody answered in time");
+  // Rules are signed off and only a server could go on: the agent works here, and nobody is sent to questions that lead nowhere.
+  const questions = { step: "asked", blockers: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:target"] }] };
+  expect(says(questions)).toBe("Answer 1 question");
+  expect(says({ ...questions, worksHere: true })).toBe("");
   // Others decide, the AI works, the project rests, or this person does not make it: nothing to do here.
   for (const change of [{ gates: { direction: { status: "PENDING" }, completion: null } }, { step: "direction_approved" }, { hold: true }]) expect(says(change)).toBe("");
   for (const person of [{ username: "ines" }, { username: "omar" }, undefined]) expect(nextFor(row(), project, person)).toBe("");

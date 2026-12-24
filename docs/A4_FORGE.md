@@ -356,7 +356,8 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    request. After a refusal, the next press resumes there. Voters give a reason and choose yes or no beside the plan.
 
    Go live shows ready, test and live as the records confirm each step. AMC never starts the agent itself. If you
-   need a server, the page gives setup steps. Each release shows the agent’s qualifying unsafe tools test since
+   need a server, the page gives setup steps. Without one, an agent that runs on AMC itself still works in **Chat**
+   once its rules are signed off. **Agents** then says **Works here, in Chat**, and the first button opens a chat with it. Each release shows the agent’s qualifying unsafe tools test since
    that release was made. This one test does not identify the package that ran.
 
    The button only moves to, or presses, the page's own control for that step; Studio checks every action again. When a
@@ -420,9 +421,10 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
 6. **Where it stops.** Activate asks for the target (`compose` or `helm`), the destination host, lease scopes, routes,
    models and caps, and Propose records the release draft. Activate has no example to fill (its required answers are
    all checked values), so its fields show examples only. Unless this Studio itself runs under Compose or Helm, the
-   panel beside the way then says **Stopped here**. It offers the steps for a server, to copy or to read, and nothing that
-   could be sent for approval on this Studio: v1 deploys only by restarting the Compose or Helm-hosted Studio that built the agent, so no
-   release can be requested here. What you have are the signed records of Aspire, Assemble and Adapt, and your Activate
+   panel beside the way says **Give it something to do** and opens a chat with an agent that runs on AMC itself. For any
+   other agent it says **Stopped here**. Both offer the steps for a server, to copy or to read, and nothing that could be
+   sent for approval on this Studio: v1 deploys only by restarting the Compose or Helm-hosted Studio that built the
+   agent, so no release can be requested here. What you have are the signed records of Aspire, Assemble and Adapt, and your Activate
    answers. Through the API or the command line, requesting the release approval is refused with
    `409 A4_NOT_READY: not ready: deployment.same_host`. Installing a package into another workspace is P2-40.
 
@@ -896,7 +898,8 @@ the agent's prompt pack.
   BLOCKED (`CONTROL_RESULTS_INTEGRITY_FAILED`) and holds the gates. Readiness and the conformance view check the file
   again on every read, so a results file edited or deleted after Review reads the same way. Nothing in Adapt is an
   observed ref.
-- **Context plugin.** Build writes the members' audience, market, sector, language, accessibility, data-handling and
+- **Context plugin.** Build writes the job from the signed-off brief (name, goals, who gets its answers, limits, what it must
+  never do and what makes an answer good) and the members' audience, market, sector, language, accessibility, data-handling and
   regulatory-note answers as one attributed context plugin (`# A4 context: <section>`, source
   `a4:<projectId>@r<revision>`, order 160, the catalog's notice quoted) to `<agent>/a4/context-plugin.json`. The
   in-process turn uses `extraContextPlugins` of `runComposedTurn`. Studio native tasks also load the signed plugin into

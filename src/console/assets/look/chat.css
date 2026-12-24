@@ -507,8 +507,9 @@
   margin-top: 18px;
 }
 
-/* One green button on the page: when something went wrong, it is the one that helps. */
-.c-talk:has(.c-fail .go) .c-send {
+/* One green button on the page: when something went wrong, it is the one that helps. A button that cannot work is not green. */
+.c-talk:has(.c-fail .go) .c-send,
+.c-send:disabled {
   border-color: var(--btn-edge);
   background: var(--btn);
   color: var(--ink);
@@ -799,3 +800,15 @@
 .c-sources summary { cursor: pointer; padding-block: 10px; min-height: 44px; }
 .c-cited > p:has(+ sup), .c-cited > sup + p { display: inline; }
 .c-cited sup a { padding: 0 .25em; font-weight: 600; }
+/* A chat that takes no more words: one sentence and the way to a new one, where the field stood. */
+.c-over {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 18px 24px;
+}
+.c-over p {
+  margin: 0;
+}

@@ -1,7 +1,7 @@
 // The message bar: the field, what goes along with the words, who answers, and one line that says where the words go.
 import { allow, refused } from "../look/parts/aiRules.js";
 import { getCurrentUser } from "../api.js";
-import { fileReview, setupProblem } from "./setup.js";
+import { fileReview, RESTS, setupProblem } from "./setup.js";
 import { agent } from "./taskAddress.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
@@ -89,7 +89,7 @@ export const bar = (view, big) => {
     ${busy && task?.tools === "workspace" && !task.trial && !stopping && html`<button class="c-act" type="submit"
       ${(view.steering || view.stale) && html` disabled`}>Send now</button>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? modelOf(ai) : "Choose an AI", `Which AI answers: ${ai ? modelOf(ai) : "none yet"}`, { cls: "who" })}${
-    submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem || badFiles)}</div>
+    submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<p class="c-goes">${ai?.helperId
     ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : line(ai, folder, view.web)}</p>${problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;

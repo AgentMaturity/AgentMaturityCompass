@@ -107,7 +107,7 @@ function pro(s,a) {
 function firstAction(s,a) {
   if (a.watched) return btn("How to start watching",{to:"./connect?what=agent",go:true});
   if (!role(s,"OWNER","OPERATOR") || a.stopped || s.kill?.active !== false || s.freeze?.active !== false) return "";
-  return btn("Give it a job",{to:a.project && !a.live ? planUrl(a.project) : "./chat?agent=" + enc(s.id) + "&chat=new&folder=1",go:true});
+  return btn("Give it a job",{to:a.project && !a.live && !a.here ? planUrl(a.project) : "./chat?agent=" + enc(s.id) + "&chat=new&folder=1",go:true});
 }
 
 function runList(s,tasks) {

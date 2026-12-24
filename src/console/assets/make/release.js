@@ -2,6 +2,7 @@
 // is reached when a person has written down a start there. Live is only what the project itself names as deployed.
 // The pack, the keys and the receipts are the Release card of a4Activate.js. It stands below, with every check it has.
 import { safetyWords, TEST_SCOPE } from "../a4Plain.js";
+import { chatWith, worksHere } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, face } from "../look/kit.js";
@@ -36,7 +37,8 @@ const testHours = ({ stageRevision }) => {
 export function releaseWords(ctx, move) {
   const { project, readiness } = ctx, name = project.name ?? "This agent", at = reached(ctx), gate = openGate(ctx);
   if (at === 3 && project.step !== "reviewed") return [`${name} is live.`, "Its records go on here.", "Only what a person has written down says so. AMC never starts anything itself."];
-  if (!serverHere(ctx)) return ["Job, Setup and Rules work here.", "Live work needs a server.", "A live agent runs on the computer where AMC itself runs, and that must be a server. A person starts it there."];
+  if (!serverHere(ctx)) return worksHere(project) ? [`${name} works here.`, "Live work needs a server.", "Give it something to do in Chat. To work without you, it needs a server where AMC runs."]
+    : ["Job, Setup and Rules work here.", "Live work needs a server.", "A live agent runs on the computer where AMC itself runs, and that must be a server. A person starts it there."];
   if (ctx.stage !== project.stage || project.hold) return [...headline(ctx, move), ""];
   if (project.step === "proposed" && gate?.status === "QUORUM_MET") {
     if (second(readiness) === "PENDING") return ["The second question is open.", "They must say yes again.", HOW];
@@ -127,7 +129,12 @@ function releaseStep(ctx, pieces, at, slot, votePlace) {
   return null;
 }
 
-const cannot = (ctx) => html`<section class="pane m-q a4-step-panel" data-state="stop" aria-label="What to do now"><h2 id="a4StartTitle" tabindex="-1">Stopped here</h2>
+const chatNow = (ctx) => html`<section class="pane m-q a4-step-panel" data-state="act" aria-label="What to do now"><h2 id="a4StartTitle" tabindex="-1">Give it something to do</h2>
+  <p class="a4-now">It knows its job and what it must never do. You ask in Chat, and AMC records what it answers and does.</p>
+  <div class="actions">${btn("Open a chat with it", { to: chatWith(ctx.project.agentId), go: true, icon: "chat" })}</div>
+  <p class="a4-now">Real work without you needs a server. An agent cannot move there yet: you make it once more, with the same answers.</p>
+  <div class="actions">${btn("Read the steps", { act: "m-steps", quiet: true })}${btn("Copy the steps for your server person", { act: "m-server", quiet: true })}</div></section>`;
+const cannot = (ctx) => worksHere(ctx.project) ? chatNow(ctx) : html`<section class="pane m-q a4-step-panel" data-state="stop" aria-label="What to do now"><h2 id="a4StartTitle" tabindex="-1">Stopped here</h2>
   <p class="a4-now">An agent cannot move to another computer yet. Your answers here stay readable, and you make the agent once more on the server.</p>
   <div class="actions">${btn("Copy the steps for your server person", { act: "m-server", go: true })}${btn("Read the steps", { act: "m-steps", quiet: true })}</div>
   ${ctx.stage === ctx.project.stage && html`<p class="tiny">This part starts on the server. Nothing here can be sent for approval.</p>`}</section>`;

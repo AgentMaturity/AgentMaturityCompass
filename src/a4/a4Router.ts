@@ -29,6 +29,7 @@ import { projectComments } from "./a4Comments.js";
 import { eraseProjectPrivate } from "./a4Erasure.js";
 import { liveLedgerRowAgent } from "./a4Evidence.js";
 import { LEDGER_BACKEND_INCOMPLETE_MESSAGE, ledgerBackendGap } from "./a4LedgerBackend.js";
+import { worksHere } from "./a4Deploy.js";
 import { A4_EVENT_WINDOW, a4Events } from "./a4Events.js";
 import { deploymentChecks } from "./a4Preflight.js";
 import { acknowledgeItem, assertAllowed, autoHold, changeGatePolicy, evaluateFor, holdProject, loadA4State, reopenStage, requestGateAsync, resumeProject, retireProject,
@@ -313,7 +314,7 @@ function inbox(route: A4Route): void {
     const readiness = viewerReadiness(evaluateFor(route.store, state, route.principal, route.principal ? callOf(route) : {}, headStage(row), now), state, route.native, route.workspace);
     const blockers = readiness.items.filter((entry) => entry.mandatory && entry.status !== "READY" && entry.status !== "COMPLETE")
       .map((entry) => ({ id: entry.id, status: entry.status, kind: entry.kind, reasonCodes: entry.reasonCodes }));
-    return { projectId: row.project_id, agentId: row.agent_id, name: row.name, stage: row.stage, step: row.step, hold: row.hold === 1, status: readiness.status, blockers, allowed: readiness.allowed, gates: readiness.gates };
+    return { projectId: row.project_id, agentId: row.agent_id, name: row.name, stage: row.stage, step: row.step, hold: row.hold === 1, status: readiness.status, blockers, allowed: readiness.allowed, gates: readiness.gates, worksHere: worksHere(state) };
   });
   apiSuccess(route.res, { items });
 }
@@ -516,7 +517,7 @@ function projectRead(route: A4Route, projectId: string, rest: string): boolean {
     const revision = state.revisions.find((row) => row.revision_no === state.project.revision_no) ?? null;
     const aspire = aspireSpecOf(state), safetyTest = query.live.safetyTest === undefined ? deploymentChecks(route.workspace, state.project.agent_id).safetyTest : query.live.safetyTest;
     apiSuccess(route.res, { ...projectView(state.project, state.members, { status: readiness.status, bindingDigest: readiness.bindingDigest }),
-      gateRules: gateRules(state, query), aspireAnswersDigest: answersDigestOf(aspire.answers), aspireRevisionNo: aspire.revisionNo,
+      gateRules: gateRules(state, query), worksHere: worksHere(state), aspireAnswersDigest: answersDigestOf(aspire.answers), aspireRevisionNo: aspire.revisionNo,
       safetyTest, industryPack: state.chain[0]?.body.industryPack ?? null,
       ...(state.chain[0]?.body.fromChat ? { fromChat: state.chain[0].body.fromChat } : {}),
       practice: openedAsPractice(state.chain), practiceActive: state.practice === true, regulated: regulatedOrClosed(route.workspace, state),

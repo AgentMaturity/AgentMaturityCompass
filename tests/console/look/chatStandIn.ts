@@ -97,6 +97,8 @@ export class ChatStandIn {
 
   /** Practice: one made-up AI and nobody who could connect another one. */
   demo = false;
+  /** The agent that the page asks for. */
+  agent = "default";
 
   constructor(patch: Partial<ChatStandIn> = {}) {
     Object.assign(this, patch);
@@ -121,7 +123,7 @@ export class ChatStandIn {
   #view(patch: Partial<ChatView>): ChatView {
     const provider = patch.provider ?? "stub";
     return {
-      taskId: id(), sessionId: id(), agentId: "default", title: "New chat", provider, model: FIRST_MODEL[provider] ?? null, tools: "none", toolsDigest: null,
+      taskId: id(), sessionId: id(), agentId: this.agent, title: "New chat", provider, model: FIRST_MODEL[provider] ?? null, tools: "none", toolsDigest: null,
       maxSteps: 8, maxTokens: 8192, revision: 1, clientRequestId: "", lastClientRequestId: "", state: "idle", createdAt: Date.now(), updatedAt: Date.now(),
       archived: false, turnEndReason: null, error: null, completion: { status: "not-checkable", reason: "no-checks", turn: 1 } as ChatView["completion"],
       validationSelection: null, validation: { status: "not-requested", turn: null, configSha256: null, checks: [] } as unknown as ChatView["validation"],
@@ -283,7 +285,7 @@ export class ChatStandIn {
     });
     const tools = [{ name: "fs.read", actionClass: "READ_ONLY", paths: ["./workspace/**"], deniedPaths: [], hosts: [], binaries: [], nativeSandbox: null }];
     return {
-      schemaVersion: "2026-09-08", agentId: "default", demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
+      schemaVersion: "2026-09-08", agentId: this.agent, demo: this.demo, providers: this.demo ? [provider("stub")] : [...[...LOCAL, ...COMPANIES].map(provider), ...this.#personal()], nativeCsrfToken: "stand-in",
       scope: { ready: this.folder, digest: "f".repeat(64), approvalRequired: true, tools, message: this.folder ? "" : "Workspace tools are unavailable: no signed runtime firewall policy — run: amc firewall enable" },
       limits: { maxActive: 4, maxSteps: 8, maxTokens: 16_384, turnTimeoutMs: 600_000, idleTimeoutMs: 900_000, lifetimeMs: 3_600_000, maxEvents: 512, maxEventBytes: 2_097_152, maxPromptBytes: 16_384 },
       validation: { ready: this.folder, configSha256: "c".repeat(64), message: "Check a file",

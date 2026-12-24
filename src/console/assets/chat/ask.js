@@ -2,7 +2,7 @@
 // the words that help, and it is kept for a reload and for a sign-in.
 import { composeNativeTaskInput } from "../nativeTaskSubmission.js";
 import { admit, capture, reconcile } from "./admission.js";
-import { setupProblem, withWork } from "./setup.js";
+import { RESTS, setupProblem, withWork } from "./setup.js";
 import { madeUp, nameOf, offerOf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
@@ -10,6 +10,7 @@ import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } f
 import { firstWords } from "./list.js";
 import { writing } from "./live.js";
 import { askProgram, stopProgram } from "./program.js";
+import { confirmControl } from "./record.js";
 import { archive, deliver } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { turnsOf } from "./turns.js";
@@ -68,9 +69,11 @@ let last = null; // the question of this window that went out last: AMC gives it
  * @returns false when nothing went out. Then the words still stand in the field.
  */
 export async function ask(api, words, files = [], upTo, wish = false) {
+  // Sending is the press that lets a resting chat go on. When AMC refuses, the state says why, and nothing goes out.
+  if (clean(words) && !api.state.ai?.helperId && setupProblem(api.state) === RESTS) await confirmControl("resume", null, api);
   const { state } = api, text = clean(words), { ai, open } = state;
   if (state.pending || state.steering || state.readOnly) return false;
-  const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state));
+  const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state).replace(RESTS, "AMC could not let this chat go on. Use More to check the record."));
   if (why) return refuse(api, why);
   if (ai?.helperId) return askProgram(api, text, clean(field().value) === text);
   const { body, no } = pack(state, text, files, ai);

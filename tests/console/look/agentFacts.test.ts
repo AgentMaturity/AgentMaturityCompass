@@ -16,7 +16,9 @@ test("the current version decides the review and the stage decides which answers
   expect(path("counts", base)).toBeFalsy();
   expect(answer({ spec: { answers: [{ questionId: "providers", value: ["<b>", "two"] }] } }, "providers")).toBe("<b>, two");
   expect(answer(undefined, "agent")).toBe("");
-  const row = selected(base);
+  const row = selected(base), told = (value: string) => selected({ ...base, aspire: { spec: { answers: [{ questionId: "agent", value }] } } }).job;
+  expect(told(`${row.name}: answer calls`)).toBe("answer calls");
+  expect(told(row.name)).toBe(row.job);
   for (const [status, text] of [["DENIED", "a no"], ["EXPIRED", "ended"], ["CHANGES_REQUESTED", "changes"]]) {
     const gate = { ...project, status };
     const s = { ...base, gates: { gates: [gate] } };
@@ -24,6 +26,12 @@ test("the current version decides the review and the stage decides which answers
     expect(latestGate({ gates: { gates: [{ ...gate, revisionNo: 1 }] } }, row)).toBe("");
     expect(latestGate({ gates: { gates: [{ ...gate, supersededBy: {} }] } }, row)).toBe("");
   }
+});
+test("an agent that works here leads to a chat with it, and a stop comes first", () => {
+  const row = { ...selected(base), here: true };
+  expect(nextStep(row, base)).toEqual(["It works here", expect.stringContaining("Chat"), "Open a chat with it", "./chat?agent=agent0&chat=new"]);
+  expect(nextStep({ ...row, stopped: true }, base)[0]).toBe("Check what happened");
+  expect(nextStep({ ...row, next: "Make a new version" }, base)[0]).toBe("Make a new version");
 });
 test("the owner can stop a registered agent and sees the scope before acting", () => {
   expect(selected(base).mayStop).toBe(true);

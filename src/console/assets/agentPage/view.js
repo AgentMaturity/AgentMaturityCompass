@@ -48,7 +48,7 @@ function whole(a) {
     const done = Math.max(0, Math.min(8, a.done - i * 8));
     const here = Math.floor(a.done / 8) === i;
     return html`<li class="${here ? "way-here" : ""}"><header><strong>${name}</strong>
-    <span class="small soft">${done === 8 ? "Done" : here ? `Step ${done + 1} of 8` : "Later"}</span></header>
+    <span class="small soft">${done === 8 ? "Done" : here ? a.here ? "Needs a server" : `Step ${done + 1} of 8` : "Later"}</span></header>
     <div class="way-t" aria-hidden="true">${Array.from({ length: 8 }, (_, j) =>
       html`<i class="${j < done ? "done" : here && j === done ? "next" : ""}"></i>`)}</div></li>`;
   })}</ol></section>`;

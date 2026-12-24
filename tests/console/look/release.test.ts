@@ -214,6 +214,23 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
     }, {}, { me: world.me, instead: inWorld(world) });
   });
 
+  test("an agent of AMC itself works on such a computer: the first press opens a chat with it", () => {
+    const world = structuredClone(worlds.ready!), at = (path: string) => world.replies[path]!.body.data as Record<string, any>;
+    at("/api/v1/a4/options").workspace.start.deployFromHere = false;
+    const project = at(`/api/v1/a4/projects/${world.id}`);
+    project.worksHere = true;
+    return withLook(browser, async ({ page, console: where }) => {
+      await page.goto(`${where}/a4Project?project=${world.id}`);
+      await says(page, `${project.name} works here. Live work needs a server.`);
+      const press = box(page).getByRole("link", { name: "Open a chat with it" });
+      expect(await press.getAttribute("href")).toBe(`./chat?agent=${project.agentId}&chat=new`);
+      await page.waitForTimeout(700);
+      await picture(page, "release-works-here-1440-dark");
+      await box(page).getByRole("button", { name: "Read the steps" }).click();
+      await page.getByRole("dialog", { name: "What a server needs" }).waitFor();
+    }, {}, { me: world.me, instead: inWorld(world) });
+  });
+
   for (const [width, height, colorScheme] of [[1440, 900, "light"], [1366, 768, "dark"], [1920, 1080, "dark"], [1024, 768, "dark"], [720, 450, "dark"]] as const) test(`nothing leaves the page at ${width} px in ${colorScheme}`, () => open("testPlace", async ({ page }) => {
     expect(await wide(page)).toBe(0);
     await page.waitForTimeout(700);

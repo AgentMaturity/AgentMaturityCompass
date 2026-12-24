@@ -20,8 +20,12 @@ export function firstWords(text) {
 
 /** AMC says so until the first question stands in the record. The page knows its words before. */
 const UNNAMED = "New chat";
-export const nameOfChat = ({ title, taskId, ...ai }, names) => (title !== UNNAMED && title) || names[taskId]
-  || `Chat with ${nameOf(known(ai))}`;
+/** Setup gives an agent its first task in these words. In the list that is the agent's test, not a chat a person began. */
+const FIRST_TASK = /^You are (.+), an agent being/;
+export function nameOfChat({ title, taskId, ...ai }, names) {
+  const name = (title !== UNNAMED && title) || names[taskId], test = name && FIRST_TASK.exec(name);
+  return test ? `${test[1]}: its test in Setup` : name || `Chat with ${nameOf(known(ai))}`;
+}
 
 const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(time) : day(time));
 

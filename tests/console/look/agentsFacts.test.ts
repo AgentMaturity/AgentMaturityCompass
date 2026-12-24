@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { agents, progress } from "../../../src/console/assets/agents/facts.js";
+import { agents, fleetSummary, progress } from "../../../src/console/assets/agents/facts.js";
 const stages = ["aspire", "assemble", "adapt", "activate"];
 const steps = ["asked", "understood", "explained", "proposed", "direction_approved", "built", "reviewed", "completion_approved"];
 test("all 32 completed steps, including the start of each quarter", () => {
@@ -9,6 +9,19 @@ test("all 32 completed steps, including the start of each quarter", () => {
     for (const step of steps) expect(progress({ stage, step }, { blockers: [] })).toBe(++n);
   }
   expect(progress({ stage: "aspire", step: "asked" }, null)).toBeNull();
+});
+test("an agent whose rules are signed off works on a computer that is no server", () => {
+  const p = { agentId: "a", projectId: "p", name: "Reminder writer", stage: "activate", step: "asked" };
+  const item = { projectId: "p", stage: "activate", step: "asked", hold: false, blockers: [{ id: "ask_complete", reasonCodes: ["ANSWER_MISSING:target"] }] };
+  const s = (more: object) => ({ now: 10, kill: { active: false, kills: [] }, inventory: { lastSeenKnown: true, agents: [{ agentId: "a", lastSeenTs: 10 }], unregistered: [] },
+    projects: { projects: [p] }, inbox: { items: [{ ...item, ...more }] } });
+  const [here] = agents(s({ worksHere: true }));
+  expect(here).toMatchObject({ here: true, say: "Works here, in Chat", next: "Give it a job", done: 24 });
+  expect(fleetSummary([here])).toBe("1 at work here");
+  const [server] = agents(s({ worksHere: false })), [held] = agents(s({ worksHere: true, hold: true }));
+  expect(server).toMatchObject({ here: false, say: "Answer 1 question" });
+  expect(fleetSummary([server])).toBe("1 on their way");
+  expect(held.here).toBe(false);
 });
 test("join by agent id and keep live work separate from the next plan", () => {
   const p = { agentId: "a", projectId: "p", name: "<b>", stage: "adapt", step: "proposed", deployedReleaseId: "one" };

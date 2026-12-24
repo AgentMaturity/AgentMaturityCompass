@@ -10,7 +10,7 @@ import { acts as answerActs } from "./chat/answers.js";
 import { retryBox } from "./chat/admission.js";
 import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
-import { bar, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
+import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
@@ -21,11 +21,11 @@ import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
 import { agent, agentLabel, sample } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
-import { withWork, bindSetup, fileReview, setupActs, suggestions, taskSetup } from "./chat/setup.js";
+import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
-import { alive, turnsOf } from "./chat/turns.js";
+import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
@@ -34,7 +34,7 @@ import { btn, cmd } from "./look/kit.js";
 import { keepMyWork } from "./look/parts/account.js";
 import { wayActs } from "./look/parts/ways.js";
 
-const IDEAS = ["Explain what an AI agent is", "Write a short mail", "Plan my week"];
+const IDEAS = ["Explain what an AI agent is", "Write a short mail", "Plan my week"], SHORT = 90; // characters of a pill
 const NAMES_READ = 20; // chats whose first words are read for a name, where the server gives none
 
 /* ---- loading ---- */
@@ -51,12 +51,13 @@ function requested(chats) {
 async function load() {
   const params = new URLSearchParams(location.search);
   if (params.get("sample") === "1" && !params.has("chat")) return { example: true, agent: agent() };
-  const [can, { tasks, error }, programs] = await Promise.all([options(), allChats(person), discover(person)]);
+  const [can, { tasks, error }, programs, agents] = await Promise.all([options(), allChats(person), discover(person),
+    agent() === "default" ? undefined : readAgents(person)]);
   const chats = tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
   const id = requested(chats), open = chats.find(task => task.taskId === id);
   const role = !can.demo && chatRole(person);
   const personal = account(person) && !person.isAdmin && !can.demo && !role;
-  const state = { agent: agent(), project: params.get("project"), score: params.get("tool") === "score",
+  const state = { agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
     canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
     ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {
@@ -93,8 +94,10 @@ async function learnNames(api) {
 
 /* ---- drawing ---- */
 
-function called(name) {
-  return name ? ", " + name : "";
+/** An agent with a job is asked for that job, and what it knows about it. */
+function ideas({ agent: id, agents }) {
+  const job = id !== "default" && agents?.find(a => a.agentId === id)?.primaryTask;
+  return job ? [...(job.length <= SHORT ? [job] : []), "What is your job?", "What must you never do?"] : IDEAS;
 }
 
 /** The way to the other chats, where the window has no room for their column. */
@@ -106,16 +109,16 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
 
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
-  ${projectLink(view)}<h1 id="nativeTasksTitle">${agentLabel(view.agent)}What do you need${called(view.greeting ?? greetingName(me))}?</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${keepMyWork(me)}
-  <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : IDEAS.map((idea) =>
+  ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${bar(view, true)}${keepMyWork(me)}
+  <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
   ${view.work && taskSetup(view)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}</div>`;
 
 const menuButton = work => html`<button type="button" class="c-round" data-act="chat-menu" aria-label="${work ? "More for this chat" : "Name, save or remove this chat"}">${
   ico("more", 22)}</button>`;
-const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent)}${
-  view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you)}</h1>${!view.readOnly && view.task && (view.task.helperId ? html`<button type="button" class="c-round" data-act="save-chat" aria-label="Save this chat as a file">${ico("save", 22)}</button>` : menuButton(view.work))}${projectLink(view)}</header>
+const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
+const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && (view.task.helperId ? html`<button type="button" class="c-round" data-act="save-chat" aria-label="Save this chat as a file">${ico("save", 22)}</button>` : menuButton(view.work))}${projectLink(view)}</header>
   <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${!view.stale && talk(view)}${!view.pending && record(view)}</div>
   <div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
@@ -123,7 +126,8 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
     ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
-      <button class="btn" data-act="new">New chat</button>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      <button class="btn" data-act="new">New chat</button>` : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
+      ${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -279,6 +283,8 @@ const acts = {
   },
   async new(_, __, api) {
     api.shut();
+    const { open, chat } = api.state, words = over(chat?.task) && draft(open);
+    if (words) { keepDraft("new", words); keepDraft(open, ""); } // typed for a chat that was closed meanwhile
     await openChat(api, "new");
     field()?.focus();
   },

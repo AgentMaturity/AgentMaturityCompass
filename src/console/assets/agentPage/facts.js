@@ -1,5 +1,5 @@
 import { agents, describe, jobOf, manualIds } from "../agents/facts.js";
-import { agentUrl, builder, carry, demo, owner, planUrl, workspaceStop } from "../home/facts.js";
+import { agentUrl, builder, carry, chatWith, demo, owner, planUrl, workspaceStop } from "../home/facts.js";
 import { stops, workLink } from "../home/routes.js";
 
 export function selected(s) {
@@ -15,7 +15,9 @@ export function selected(s) {
     s.freeze.incidentIds.some(id => !/^(?:incident_[a-zA-Z0-9_-]+|kill-switch:[a-zA-Z0-9_-]+)$/.test(id) ||
       id === "kill-switch:unreadable" || id === "kill-switch:unverifiable");
   const name = a.name === s.id ? s.config?.agentName || a.name : a.name;
-  const job = answer(s.aspire, "agent") || a.job || jobOf(s.config);
+  // The brief holds "name: job". The name stands above it already.
+  const said = answer(s.aspire, "agent"), told = said.startsWith(name + ": ") ? said.slice(name.length + 2) : said === name ? "" : said;
+  const job = told || a.job || jobOf(s.config);
   const score = !a.watched && (registered || s.id === "default") && !demo(s.me) && !s.me.thisComputer && !s.host && !s.offline &&
     s.me.roles.some(r => ["OPERATOR", "OWNER"].includes(r));
   return { ...a, job, name, registered, unknown, score, stopIds: ids, mayStop: stop && !s.freeze.active && !a.stopped && !partial,
@@ -47,6 +49,7 @@ export function nextStep(a, s) {
   if (a.project?.hold) return ["On hold", a.project.holdReason, "Open the plan", planUrl(a.project)];
   if (a.limit?.ok === false) return ["Check its limit", "AMC checks the available allowance before a call.", "Open the limits", "./budgets"];
   if (a.next === "Make a new version" && !a.live) return [a.next, "A rule or resource changed.", "Open the plan", planUrl(a.project)];
+  if (a.here) return ["It works here", "It knows its job. Give it something to do in Chat. Work without you needs a server.", "Open a chat with it", chatWith(a.agentId)];
   const gate = latestGate(s, a);
   if (gate) return [gate, "Open this version to see the review and decide what to change.", "Open the plan", planUrl(a.project)];
   const quorum = s.readiness?.items?.find(row => row.id === "sod");

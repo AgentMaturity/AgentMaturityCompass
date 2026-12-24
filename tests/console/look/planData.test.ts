@@ -131,6 +131,10 @@ describe("the way to live work", () => {
   });
   test("this computer is no server: it says so and offers no press that cannot work", () => {
     expect(releaseWords(base({ stage: "activate" }), {})[1]).toBe("Live work needs a server.");
+    // The server says that this agent runs on AMC itself: then it has a place to work already.
+    const [quiet, loud, text] = releaseWords(base({ stage: "activate", name: "Reminder writer", worksHere: true }), {});
+    expect([quiet, loud]).toEqual(["Reminder writer works here.", "Live work needs a server."]);
+    expect(text).toContain("Chat");
   });
   test("people are asked twice, and no number is said that the server did not say", () => {
     const met = (code?: string) => live({ step: "proposed" }, { gates: [gate("QUORUM_MET", { stage: "activate" })], readiness: { gates: { direction: gate("QUORUM_MET", { stage: "activate" }) },

@@ -44,7 +44,7 @@ export function withChat(browser: Browser, run: (look: Chatting) => Promise<void
   return withLook(browser, async (look) => {
     await look.context.addInitScript((ais) => { if (!localStorage.getItem("amc-chat-ais")) localStorage.setItem("amc-chat-ais", ais); }, JSON.stringify(knows));
     await look.page.goto(`${look.console}/chat${at}`);
-    await look.page.locator("#c-in").waitFor();
+    await look.page.locator("#c-in, .c-over, .c-fail").first().waitFor(); // a finished chat has no field
     await run({ ...look, chats });
   }, { locale: "en-GB", ...more.options }, { chat: chats, ...more.answers });
 }

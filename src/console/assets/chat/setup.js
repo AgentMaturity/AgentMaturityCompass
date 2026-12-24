@@ -6,7 +6,8 @@ import { providerLabel, RUN_SUGGESTIONS } from "../nativeTasksView.js";
 import { refused } from "../look/parts/aiRules.js";
 import { offerOf } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
-import { agent, agentLabel, chatLocation } from "./taskAddress.js";
+import { agent, agentName, chatLocation } from "./taskAddress.js";
+import { over } from "./turns.js";
 
 export const withWork = task => Boolean(task && !task.helperId && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
@@ -38,7 +39,11 @@ export function checkWeb(api, ai) {
   api.toast("This AI cannot search here. Only this chat is selected.");
 }
 
-export function setupProblem({ can, ai, folder, web = false, work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false }) {
+/** AMC was closed since the last answer, and this chat may use a folder. Nothing hinders it: the next question starts it again. */
+export const RESTS = "This chat rests. When you send, AMC checks its record first.";
+
+export function setupProblem(view) {
+  const { can, ai, folder, web = false, work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false } = view;
   if (!can) return "";
   if (readOnly) return "Only an operator or owner can send messages.";
   if (pending) return "Refresh status before sending.";
@@ -46,11 +51,11 @@ export function setupProblem({ can, ai, folder, web = false, work = false, chat,
   if (offer?.refused === "rules") return refused;
   const pin = task?.validationSelection ?? settings?.validation;
   if (stale || changing) return "Refresh the chat before sending.";
-  if (task?.trial || task?.queue || task?.archived || task?.continuedBy || task?.state === "closed") return "This chat is read-only.";
+  if (over(task)) return "This chat is read-only.";
   if (task?.recovery?.state === "interrupted" && !resuming) return task.recovery.message;
   if (task && !resuming && (folder || work || withWork(task)) && !["starting", "running", "cancel-requested"].includes(task.state)
       && (task.state !== "idle" || task.history?.status !== "authenticated"))
-    return task.resumeBlockedReason || "Use More to check the record or go on after a break.";
+    return task.resumeBlockedReason || (task.canResume ? setupProblem({ ...view, resuming: true }) || RESTS : "Use More to check the record.");
   if (can.executionBlocked) return can.boundary || "AMC cannot start work here.";
   if (web || task?.tools === "web") {
     const access = webAccess(can, ai);
@@ -167,6 +172,17 @@ export function fileReview({ can, ai, typed, files }) {
     ${preview}</details>`;
 }
 
+/** The first line of a new chat. An agent with a job of its own is asked by its name.
+ *  @param {{ agent: string, agents?: { agentId: string, agentName?: string }[] }} state
+ *  @param {string} [person] */
+export function startTitle({ agent: id, agents }, person) {
+  const name = agentName(id, agents);
+  return name ? `What should ${name} do?` : `What do you need${person ? ", " + person : ""}?`;
+}
+
+/** The agents this person can see. Without them the page shows ids. */
+export const readAgents = me => read("inventory", { me }).then(({ inventory }) => inventory?.agents, () => undefined);
+
 function greet(api) {
   const heading = document.getElementById("nativeTasksTitle");
   if (!heading || api.state.signedOut) return;
@@ -179,7 +195,7 @@ function greet(api) {
     });
   }
   const name = api.state.greeting;
-  heading.textContent = agentLabel(api.state.agent) + "What do you need" + (name ? ", " + name : "") + "?";
+  heading.textContent = startTitle(api.state, name);
 }
 
 export function bindSetup(api) {
@@ -190,8 +206,8 @@ export function bindSetup(api) {
   if (ideas && api.state.folder) fill(ideas, html`${suggestions(true)}`);
   if (!api.state.agents && !api.state.readOnly && !api.state.can.demo) {
     api.set({ agents: [] });
-    void read("inventory", { me: api.me }).then(({ inventory }) => {
-      if (!api.state.signedOut && inventory?.agents.length > 1) api.draw({ agents: inventory.agents });
+    void readAgents(api.me).then(agents => {
+      if (!api.state.signedOut && agents?.length > 1) api.draw({ agents });
     });
   }
   select.onchange = () => {

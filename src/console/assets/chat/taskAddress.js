@@ -17,7 +17,13 @@ export function taskAddress(search) {
 }
 
 export const agent = () => new URLSearchParams(globalThis.location?.search).get("agent") || "default";
-export const agentLabel = id => id === "default" ? "" : id + " · ";
+/** What people call the agent of this chat: "" for AMC's own, the id until AMC has read its list of agents. */
+export const agentName = (id, agents) => id === "default" ? "" : agents?.find(a => a.agentId === id)?.agentName || id;
+/** The agent's name before the name of a chat, unless that begins with it. */
+export function agentLabel(id, agents, chat = "") {
+  const name = agentName(id, agents);
+  return name && !chat.startsWith(name) ? name + " · " : "";
+}
 
 export function chatLocation(id, folder = false) {
   const q = new URLSearchParams(globalThis.location?.search);

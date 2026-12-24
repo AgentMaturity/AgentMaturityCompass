@@ -24,6 +24,7 @@ import { a4DeploymentReceiptV1Schema, headSeqSchema, type A4ChainLink, type A4St
 import { A4StoreError, type A4ChangeSpec, type A4Store, type A4TransitionResult } from "./a4Store.js";
 import { currentRelease, DESTINATION_REF, IDENTITY_NOT_EVALUATED, IMAGE_TAG_ONLY_REASON, productionLeaseOf, productionReleaseOf, releaseDestination, rollbackRecorded, rollbackRoute, rollbackStarted,
   rolledBack, rolledBackTarget, TOPOLOGY_QUALIFICATION } from "./spec/activate.js";
+import { assembleSpecOf } from "./spec/assemble.js";
 import { fail } from "./stages/common.js";
 
 const json = (value: unknown): Buffer => Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8");
@@ -48,6 +49,10 @@ export function hostingNow(): { kind: "compose" | "helm" | null; signal: string 
   const marker = ["/.dockerenv", "/run/.containerenv"].find((path) => existsSync(path));
   return marker === undefined ? { kind: null, signal: null } : { kind: "compose", signal: marker };
 }
+
+/** Its rules are signed off, it runs on AMC itself, and this Studio cannot deploy it: the agent works here, for the person who asks it in Chat. */
+export const worksHere = (state: Pick<A4ReadinessState, "project" | "revisions">): boolean =>
+  state.project.stage === "activate" && hostingNow().kind === null && assembleSpecOf(state).spec.path === "native";
 
 export interface DeployPlanInput {
   readonly releaseId: string;

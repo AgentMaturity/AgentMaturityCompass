@@ -9,12 +9,15 @@ export function agentHead(page, s, a) {
   const tabs = [["agent", "Overview", overview], ["agent-rules", "Rules"], ["agent-runs", "What it did"],
     ["tune", "Tests"], ["score", "Score", overview + "&tab=score"]];
   const visible = tabs.filter(([name]) => !a.watched || ["agent", "agent-runs", "score"].includes(name));
-  const choices = [...new Set(["default", ...(s.inventory?.agents ?? []).map(x => x.agentId), id])];
+  const names = new Map((s.inventory?.agents ?? []).map(x => [x.agentId, x.agentName || x.agentId])), all = [...names.values()];
+  const choices = [...new Set(["default", ...names.keys(), id])];
+  /** @param {string} one */
+  const nameOf = one => { const name = names.get(one) ?? one; return all.filter(x => x === name).length > 1 ? `${name} (${one})` : name; };
   return html`<header class="a-head">
     ${s.back && html`<a id="a4BackLink" href="./a4Project?project=${s.back}&amp;tool=score">Back to A4 score</a>`}
     <div class="title-row"><a href="./fleet">${ico("back")}All agents</a>
     ${s.inventory && html`<label for="agentPicker">Select agent <select id="agentPicker" name="agent">
-      ${choices.map(choice => html`<option value="${choice}" ${choice === id && html`selected`}>${choice}</option>`)}
+      ${choices.map(choice => html`<option value="${choice}" ${choice === id && html`selected`}>${nameOf(choice)}</option>`)}
     </select></label>`}</div>
     <div class="a-name">${a.done != null && !a.watched && dial({ id: "head", done: a.done, size: 60, look: a.stopped ? "stopped" : "" })}
       <div>${page === "agent" ? html`<h1>${a.name}</h1>` : html`<p class="a-title">${a.name}</p>`}${a.job && html`<p class="soft">${a.job}</p>`}</div>

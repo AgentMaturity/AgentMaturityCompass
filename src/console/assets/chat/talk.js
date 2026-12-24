@@ -10,7 +10,7 @@ import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
-import { clock, costOf } from "./turns.js";
+import { clock, costOf, over } from "./turns.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
 export const WISHES = {
@@ -59,7 +59,7 @@ function foot(turn, index, view, last) {
   const keep = can?.owner && complete && !task.queue && !task.trial && !madeUp(task) && !madeUp(turn)
     && Number.isSafeInteger(turn.n) && turn.n > 0;
   const { at } = turn, cost = !task.helperId && costOf(turn, task, turns.length), n = index + 1;
-  return html`<div class="c-foot"><div class="c-do">${!view.readOnly && last && !task.trial && !task.queue && !task.archived && Object.entries(WISH_LABELS).map(([wish, label]) =>
+  return html`<div class="c-foot"><div class="c-do">${!view.readOnly && last && !over(task) && Object.entries(WISH_LABELS).map(([wish, label]) =>
     html`<button type="button" class="c-act" data-act="wish" data-val="${wish}">${label}</button>`)}
     <button type="button" class="c-act" data-act="copy" data-val="${index}" aria-label="Copy answer ${n}">${
     ico("copy", 18)}<span>Copy</span></button>

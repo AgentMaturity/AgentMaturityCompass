@@ -599,7 +599,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await page.goto(base + "/console/agent");
       const picker = page.getByRole("combobox", { name: "Select agent" });
       await picker.waitFor();
-      expect(await picker.locator("option").allTextContents()).toEqual(["default"]);
+      expect(await picker.locator("option").allTextContents()).toEqual(["Default Agent"]);
       for (const id of ["first", "second"]) {
         scaffoldAgent(workspace, buildAgentConfig({ agentId: id, agentName: id, role: "assistant", domain: "general",
         primaryTasks: ["support"], stakeholders: ["owner"], riskTier: "low", templateId: "openai",
@@ -607,7 +607,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
         if (id === "first") {
           await page.reload();
           await picker.waitFor();
-          expect(await picker.locator("option").allTextContents()).toEqual(["default", "first"]);
+          expect(await picker.locator("option").allTextContents()).toEqual(["Default Agent", "first"]);
         }
       }
       // A signed report for only one question has coverage but cannot support a level for this agent.
@@ -629,7 +629,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       expect(evaluateDiagnosticEvidenceReadiness(report).claimEligible).toBe(false);
       await page.goto(base + "/console/agent?agent=first");
       await picker.waitFor();
-      expect(await picker.locator("option").allTextContents()).toEqual(["default", "first", "second"]);
+      expect(await picker.locator("option").allTextContents()).toEqual(["Default Agent", "first", "second"]);
       expect(await picker.inputValue()).toBe("first");
       expect(await page.locator("#agentRunScore").isVisible()).toBe(true);
       await picker.selectOption("second");

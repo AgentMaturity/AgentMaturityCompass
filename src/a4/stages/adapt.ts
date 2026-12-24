@@ -51,7 +51,7 @@ import {
   ACTIVATE_PLAN_EFFECT_ID, ADAPT_CLAIM_BOUNDARY, ADAPT_SPEC_SCHEMA, CARRIED, CATALOG_EXPERIMENTAL_NOTICE, NATIVE_LEASE_KEY, QUESTIONS, RUN_LEASE_KEY, adaptItems, adaptSpecOf,
   answerGaps, buildOf, carriedValues, currentPlan, factAnswer, factList, profileIdOf, proposedFor, proposedPlan, understandingOf, type AdaptBuild
 } from "../spec/adapt.js";
-import { answersDigestOf, answerValues, askGapCodes, listValue, mergeCarried, textValue, understandingCurrent } from "../spec/aspire.js";
+import { answersDigestOf, answerValues, askGapCodes, aspireSpecOf, listValue, mergeCarried, textValue, understandingCurrent } from "../spec/aspire.js";
 import { assertUnderstood, explanationResult, fail, relPath } from "./common.js";
 
 /**
@@ -434,7 +434,7 @@ function build(ctx: A4ProducerContext): A4ProducerResult {
   const source = `a4:${project.project_id}@r${project.revision_no}`;
   const memory = memoryPolicyDraft({ workspace, agentId: project.agent_id, source, values });
   const context = contextPluginDraft({ workspace, agentId: project.agent_id, projectId: project.project_id, revisionNo: project.revision_no,
-    answers, clocks: understandingOf(spec)?.facts.clocks ?? [] });
+    answers, job: aspireSpecOf(ctx.state).answers, clocks: understandingOf(spec)?.facts.clocks ?? [] });
   const manifestPath = latestEnforceResourceManifestPath(workspace, project.agent_id);
   const record = (manifest: NonNullable<AdaptBuild["manifest"]>): AdaptBuild => ({ ...signed,
     memoryPolicy: { path: relPath(workspace, memory.path), sha256: memory.sha256, policy: memory.policy }, context: context.record, manifest });

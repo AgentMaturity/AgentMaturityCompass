@@ -96,10 +96,14 @@ export function carry(row) {
 }
 
 /** What an agent on its way needs from the person who makes it. Empty: other people go on, or AMC cannot tell. */
+/** Its rules are signed off, and live work needs a server that this computer is not: it works here, for whoever asks it in Chat. */
+export const worksHere = row => row?.worksHere === true && !row.hold;
+export const chatWith = id => `./chat?agent=${encodeURIComponent(id)}&chat=new`;
+
 export function nextFor(row, project, me) {
   const makes = project?.members?.some(m => m.authSource === "LOCAL_USER" && m.username === me?.username &&
     m.roles?.some(role => role === "owner" || role === "builder"));
-  if (!makes || !row || row.hold) return "";
+  if (!makes || !row || row.hold || worksHere(row)) return "";
   const gate = row.gates?.completion ?? row.gates?.direction;
   if (gate?.status === "DENIED" || gate?.status === "CHANGES_REQUESTED") return "Read why somebody said no";
   if (gate?.status === "EXPIRED") return "Ask again. Nobody answered in time";
