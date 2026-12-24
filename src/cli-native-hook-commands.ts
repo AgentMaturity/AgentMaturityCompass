@@ -1,13 +1,15 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Command } from "commander";
 import { loadRunnableCommandHooks } from "./extensions/nativeCommandHookGate.js";
 import { agentMarker } from "./vault/operatorContext.js";
 import { getMode } from "./mode/mode.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "./agent/nativeToolCapabilities.js";
 import {
-  commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS,
-  NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
+  commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOKS_REL,
+  NativeCommandHookError, staleCommandHookReferences, trustedCommandHooksMark, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
 } from "./extensions/nativeCommandHookConfig.js";
-import { personConfirms, type PersonCheck } from "./cli-skills-commands.js";
+import { carryOut, personConfirms, type PersonCheck } from "./cli-skills-commands.js";
 import { exampleFiles, hookExample } from "./extensions/hookTry.js";
 import { planHookSwitching } from "./extensions/hookSteps.js";
 import { appendOpsAuditEvent } from "./ops/audit.js";
@@ -89,6 +91,26 @@ function needsPerson(what: string): void {
   if (agentMarker(process.env) !== null || getMode(process.cwd()) === "agent") throw new NativeCommandHookError("HOOKS_TRUST_REFUSED", `${what} needs a person at their own terminal; an AI agent's process cannot do it. Nothing was changed.`);
 }
 
+/** The version that stands here, whether its hooks run, wait or are paused. */
+function hooksHere(workspace: string) {
+  const load = loadNativeCommandHooks(workspace);
+  return load.status === "absent" ? load.paused : load.status === "invalid" ? undefined : load;
+}
+/** The signed row about trust. These two commands ask for no passphrase, so a locked vault does not stop them; the person is told that the row is missing. */
+function writeDecision(auditType: "HOOKS_DECIDED" | "HOOKS_DECISION_FAILED", decision: "trust" | "untrust"): void {
+  const workspace = process.cwd(), known = hooksHere(workspace);
+  try {
+    if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) throw new Error("no records here"); // opening them would make them
+    appendOpsAuditEvent({ workspace, auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, decision, mark: known?.mark ?? null,
+      files: known === undefined ? [] : [{ path: NATIVE_COMMAND_HOOKS_REL, sha256: known.sha256 }, ...known.references.map(one => ({ path: one.rel, sha256: one.sha256 }))] } });
+  } catch { console.error("There is no signed record of this decision, because AMC cannot write one here now. That needs a folder that AMC set up, and an open vault: amc vault unlock"); }
+}
+function decided<T>(decision: "trust" | "untrust", applies: boolean, run: () => T): T {
+  if (!applies) return run(); // it refuses, or there is nothing to do
+  writeDecision("HOOKS_DECIDED", decision);
+  try { return run(); } catch (error) { writeDecision("HOOKS_DECISION_FAILED", decision); throw error; }
+}
+
 /** `hooks off|on [hook]`: both ways ask the person, as the page Hooks does. */
 async function switchHooks(off: boolean, hook: string | undefined, person: PersonCheck): Promise<void> {
   const workspace = process.cwd(), word = off ? "off" : "on", id = hook === undefined ? null : hook.replace(/ ?#/, ":");
@@ -97,8 +119,7 @@ async function switchHooks(off: boolean, hook: string | undefined, person: Perso
   const what = id === null ? "all hooks of this folder" : oneLineText(id, 80), refused = await person(workspace, word, `switch ${what} ${word}`, `amc native-extension hooks ${word}`);
   if (refused !== null) throw new Error(refused);
   const { row, run } = plan();
-  appendOpsAuditEvent({ workspace, auditType: row.auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, ...row.payload } });
-  run();
+  await carryOut(row, "HOOKS_DECISION_FAILED", run);
   console.log(`${id === null ? "All hooks of this folder are" : `${what} is`} ${word} now. This counts in the next chat.`);
 }
 
@@ -130,7 +151,7 @@ export function registerNativeHookCommands(extension: Command, person: PersonChe
     .action((opts: { sha256: string; json?: boolean }) => {
       try {
         needsPerson("Trusting a hooks file");
-        const result = trustNativeCommandHooks(process.cwd(), opts.sha256);
+        const result = decided("trust", hooksHere(process.cwd())?.mark === opts.sha256, () => trustNativeCommandHooks(process.cwd(), opts.sha256));
         if (opts.json) console.log(JSON.stringify({ ok: true, ...result }, null, 2));
         else console.log(`Trusted ${result.path} (sha256 ${result.sha256}, ${result.handlers} handlers${result.references.length === 0 ? "" : `, bound to ${result.references.map(reference => reference.rel).join(", ")}`}) on this machine.`);
       } catch (error) { fail(error, opts.json === true); }
@@ -141,7 +162,7 @@ export function registerNativeHookCommands(extension: Command, person: PersonChe
     .action((opts: { json?: boolean }) => {
       try {
         needsPerson("Taking back the trust in a hooks file");
-        const result = untrustNativeCommandHooks(process.cwd());
+        const result = decided("untrust", trustedCommandHooksMark(process.cwd()) !== null, () => untrustNativeCommandHooks(process.cwd()));
         if (opts.json) console.log(JSON.stringify({ ok: true, ...result }, null, 2));
         else console.log(result.retired ? `Retired this machine's acceptance of ${result.path}.` : `This machine had not accepted ${result.path}; nothing to retire.`);
       } catch (error) { fail(error, opts.json === true); }

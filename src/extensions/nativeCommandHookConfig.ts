@@ -206,7 +206,7 @@ const trustKey = (workspace: string) => highWaterKey("hooks-trusted", workspaceS
 const RETIRED_MARK = sha256Hex(Buffer.from("amc.hooks-trusted.retired"));
 
 /** The trust mark this machine accepted for the workspace's hooks.json, or null when none is recorded or it was retired. */
-function trustedCommandHooksMark(workspace: string, opts: HighWaterOptions = {}): string | null {
+export function trustedCommandHooksMark(workspace: string, opts: HighWaterOptions = {}): string | null {
   const mark = readHighWater(trustKey(workspace), opts)?.sha256 ?? null;
   return mark === RETIRED_MARK ? null : mark;
 }

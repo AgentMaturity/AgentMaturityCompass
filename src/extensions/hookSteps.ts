@@ -41,7 +41,7 @@ export function asSteps<T>(work: () => T): T {
     throw error.code === "HOOKS_DIGEST_MISMATCH" || error.code === "HOOKS_ABSENT" || error.code === "HOOK_UNKNOWN" ? changed()
       : error.code === "HOOKS_UNTRUSTED" ? refuse("HOOKS_NOT_TRUSTED", "Look at the file first. Only hooks that you trust can be switched.")
       : error.code === "HOOKS_INVALID" ? refuse("HOOKS_NO_PROGRAM", "AMC cannot run this hook, because its program is not there. Put the program back first.")
-      : refuse("HOOKS_NOT_SAVED", "AMC could not write this down in its own folder. Check that you may write there.");
+      : new StepRefusal(409, "HOOKS_NOT_SAVED", "AMC could not write this down in its own folder. Check that you may write there, then look at the hooks again.");
   }
 }
 
