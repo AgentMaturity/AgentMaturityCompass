@@ -10,7 +10,7 @@ import { renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
 import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChatResult.js";
 import { isActionClass } from "../governor/actionCatalog.js";
 import { approvalModeGatedClasses, parseApprovalMode } from "../approvals/approvalModes.js";
-import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED, togglePlanMode } from "./nativeChatPlanMode.js";
+import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED } from "./nativeChatPlanMode.js";
 import { reviewNativeMcpConfigurations, NativeMcpConfigError } from "./nativeMcpConfig.js";
 import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
 import { renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint } from "./nativeFirstUseGuide.js";
@@ -28,8 +28,8 @@ import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { NATIVE_INTERACTIVE_COMMANDS, nativeInteractiveCompleter } from "./nativeInteractiveCommands.js";
-import { listNativeInteractiveSessions, renderNativeInteractiveSession, assertNativeInteractiveSelection, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
-import type { ChatCommandView } from "./chat-commands/command.js";
+import { assertNativeInteractiveSelection, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
+import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
 import { createNativeInteractiveMcpView } from "./nativeInteractiveMcp.js";
@@ -95,6 +95,9 @@ export interface NativeChatIo {
   readonly error: (line: string) => void;
   readonly fail: () => void;
 }
+
+/** Commands that ask for what they need instead of taking words. */
+const WITHOUT_WORDS = new Set(["help", "status", "plan", "clear", "inspect", "verify", "compact", "fork", "sessions", "resume", "mcp", "extensions", "load", "unload", "exit"]);
 
 /** /status lines about the workspace tools, from this process's own readiness check. */
 function toolsetNotes(readiness: ToolsetReadiness): string[] {
@@ -428,7 +431,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const toolsetNow = () => checkToolsetReadiness(cwd, options.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" } : {});
     let confinementShown = false;
     const say = (line: string) => { for (const part of wrapLine(line, process.stdout.columns ?? null)) io.log(part); };
-    const showScope = () => {
+    const scopeLines = (): string[] => {
+      const lines: string[] = [], say = (line: string) => { lines.push(line); };
       say(`Chat with ${provider === "stub" ? "made-up answers" : model + " (" + provider + ")"} · agent ${guide.agentId}`);
       if (guide.baseUrl !== null) say(`AI address: ${guide.baseUrl}`);
       if (guide.credential !== null) say(`Key name: ${guide.credential.ref}. Source: ${guide.credential.source ?? "unavailable"}. AMC has not checked access yet.`);
@@ -448,8 +452,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       say(`Limits per question: ${maxSteps} steps. Each AI answer can use up to ${maxTokens} tokens.`);
       if (planMode) say(planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON);
       if (sessionId || forkFrom) say(`Chat: ${sessionId ?? "new"}${forkFrom === null ? "" : `. Continues from ${forkFrom}.`}`);
+      return lines;
     };
-    showScope();
+    scopeLines().forEach(say);
     if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
     say(process.env.TERM === "dumb"
       ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
@@ -459,162 +464,38 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
     if (options.session !== undefined) io.log("The first answer includes earlier answers from this chat.");
     say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
-    const handleBuiltin = async (text: string): Promise<boolean> => {
-      if (text === "/exit") return true;
-      if (text === "/help") {
-        showScope();
-        for (const command of NATIVE_INTERACTIVE_COMMANDS) io.log(`/${command.name} — ${command.description}`);
-        const available = extensions.prepareTurn().commands;
-        if (available.length) io.log("Signed extension commands: " + available.map(command => `/${command.name}`).join(", "));
-        const skills = [...skillNames()];
-        if (skills.length) io.log("Installed skill names (resolved on use): " + skills.map(name => `/${escapeTerminalControls(name)}`).join(", "));
-        return false;
-      }
-      if (text === "/mcp") { for (const line of mcpView.render()) io.log(line); return false; }
-      if (text === "/plan") { const next = togglePlanMode(planMode, planRefusal); planMode = next.on; (next.refused ? io.error : say)(next.message); return false; }
-      if (text === "/status") {
-        const scope: string[] = [];
-        const toolset = tools === "workspace" ? toolsetNow() : null;
-        const shell = toolset === null ? null : `Shell: ${toolset.shell.offered ? `offered, ${toolset.shell.boundary ?? "UNCONFINED"}` : "not offered"}${toolset.shell.reason ? ` (${toolset.shell.reason})` : ""}. File tools: limited by policy; process confinement: ${toolset.sandboxReason ?? "unknown"}.`;
-        const capture = { ...io, log: (line: string) => { scope.push(line); } };
-        const keep = io; io = capture; try { showScope(); } finally { io = keep; }
-        const known = sessionId ?? forkFrom;
-        // Commands stay on one line so they can be copied; the prose wraps.
-        for (const line of renderStatusLines({ scope, notes: toolset === null ? [] : toolsetNotes(toolset), shell, summary: previousSummary,
-          resume: sessionId === null ? null : resumeCommand(sessionId, true), verify: known === null ? null : renderNativeVerifyHint(cwd, known) })) {
-          if (/^(Continue in this folder|Check the record):/.test(line)) io.log(line); else say(line);
-        }
-        return false;
-      }
-      if (text === "/model" || text.startsWith("/model ")) {
-        const next = text.slice("/model".length).trim();
-        if (provider === "stub") { say(`Model: ${provider}/${model}, the stand-in model. It has no other models; start chat with a real provider to choose one.`); return false; }
-        if (next === "") { say(`Model: ${provider}/${model}. To use another model of this provider from the next task: /model <name>.`); return false; }
-        try { nativeRouteFor(provider!, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }) }, next); }
-        catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "That model cannot be used with this provider.")); return false; }
-        model = next;
-        const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools });
+    let leaving = false;
+    /** What counts from the next question on. What a recorded chat was begun with changes only in a copy of it. */
+    const change = (next: ChatChange): void => {
+      if (next.model !== undefined) {
+        nativeRouteFor(provider!, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }) }, next.model);
+        model = next.model;
+        const fitting = usualThinking(cwd, typed, { provider: provider!, model, tools });
         options = { ...options, effort: typed.effort, ...fitting.flags };
-        if (options.maxTokens === undefined) maxTokens = chatDefaults(cwd, provider!, next).maxTokens;
-        // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
+        if (options.maxTokens === undefined) maxTokens = chatDefaults(cwd, provider!, model).maxTokens;
         if (sessionId !== null && forkFrom === null) forkFrom = sessionId;
-        say(`Model set to ${escapeTerminalControls(next)}.${forkFrom === null ? "" : ` Your next task continues this conversation in a new session that uses it; session ${forkFrom} is kept as it is.`}`);
+        say(`Model set to ${escapeTerminalControls(model)}.${forkFrom === null ? "" : ` Your next task continues this conversation in a new session that uses it; session ${forkFrom} is kept as it is.`}`);
         if (fitting.note !== undefined) say(fitting.note);
-        return false;
       }
-      if (text === "/clear") {
-        if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
-        const earlier = sessionId;
-        sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
-        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
-        say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
-        return false;
+      if (next.plan !== undefined) planMode = next.plan;
+      if (next.chat !== undefined) {
+        selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; previousSummary = null;
+        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId ?? undefined, ...(sessionId === null ? { forkFrom: undefined } : {}) }, { provider: provider!, model, tools }).flags };
       }
-      if (text === "/sessions" || text === "/resume") {
-        try {
-          const rows = listNativeInteractiveSessions(cwd, guide.agentId);
-          io.log("Recent sessions (metadata checked; payloads not read; no writer acquired):");
-          rows.forEach((row, at) => io.log(`${at + 1}. ${renderNativeInteractiveSession(row)}`));
-          if (!rows.length) { io.log("No recorded conversations are available."); return false; }
-          if (text === "/sessions") return false;
-          const choice = await question("Session number to inspect (blank cancels): ");
-          if (!choice?.trim()) { io.log("Session selection cancelled; no writer acquired."); return false; }
-          const selected = /^[1-9][0-9]*$/.test(choice.trim()) ? rows[Number(choice.trim()) - 1] : undefined;
-          if (!selected) { io.error("Choose a listed session number; no writer acquired."); return false; }
-          io.log(renderNativeInteractiveSession(selected));
-          const report = await execute(["session", "show", "--", selected.sessionId]);
-          if (report.stdout.trim()) io.log(escapeTerminalControls(report.stdout.trimEnd()));
-          if (report.code !== 0 || report.truncated || report.cancelRequested) { io.error("Session inspection did not settle completely; no selection was changed."); return false; }
-          assertNativeInteractiveSelection(cwd, guide.agentId, selected);
-          const confirm = await question("Type resume to select this session (blank cancels): ");
-          if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
-          selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
-          sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
-          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
-          io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
-        } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
-        return false;
-      }
-      if (text === "/extensions") {
-        try { io.log(JSON.stringify({ loaded: extensions.inspect(), commands: extensions.listCommands() }, null, 2)); }
-        catch (error) { io.error(error instanceof Error ? error.message : "An extension no longer verifies."); }
-        return false;
-      }
-      if (text === "/load") {
-        const path = await question("Already signed extension manifest path (blank cancels): ");
-        if (!path?.trim()) return false;
-        try {
-          const loaded = extensions.load(resolve(cwd, path.trim()));
-          io.log(`Loaded ${loaded.id}; pinned manifest ${loaded.manifestDigest}. Its context and commands apply to the next turn.`);
-        } catch (error) { io.error(error instanceof Error ? error.message : "Extension load refused."); }
-        return false;
-      }
-      if (text === "/unload") {
-        const id = await question("Loaded extension ID to unload (blank cancels): ");
-        if (!id?.trim()) return false;
-        io.log(extensions.unload(id.trim()) ? "Extension unloaded for future turns. Existing conversation and evidence remain." : "No loaded extension has that ID.");
-        return false;
-      }
-      if (text === "/compact") {
-        if (sessionId === null || forkFrom !== null) { io.error("Run a task in the current session before compacting it."); return false; }
-        const listed = await execute(["session", "compact", sessionId, "--list", "--json"]);
-        let head: string;
-        try {
-          const plan = JSON.parse(listed.stdout) as { ok?: boolean; headEventHash?: string; entries?: unknown[]; error?: unknown };
-          if (listed.code !== 0 && !listed.truncated && plan.ok === false && typeof plan.error === "string") {
-            io.error(escapeTerminalControls(plan.error));
-            return false;
-          }
-          if (listed.code !== 0 || listed.truncated || plan.ok !== true || typeof plan.headEventHash !== "string" || !Array.isArray(plan.entries)) throw new Error("Invalid compaction listing");
-          head = plan.headEventHash;
-          io.log(JSON.stringify(plan.entries, null, 2));
-        } catch { io.error("Could not read a valid compaction plan. The session was not changed."); return false; }
-        const origins = await question("Ordered origin event IDs to summarize (comma separated; blank cancels): ");
-        if (!origins?.trim()) return false;
-        const summary = await question("UTF-8 summary file path (blank cancels): ");
-        if (!summary?.trim()) return false;
-        const reason = await question("Reason for this compaction (blank cancels): ");
-        if (!reason?.trim()) return false;
-        const compacted = await execute(["session", "compact", sessionId, "--origins", origins.trim(),
-          "--summary-file", resolve(cwd, summary.trim()), "--reason", reason.trim(), "--expect-head", head, "--json"]);
-        if (compacted.stdout.trim()) io.log(compacted.stdout.trimEnd());
-        if (compacted.code !== 0 || compacted.truncated) io.error("Compaction refused or did not return a complete receipt. Inspect the session before continuing.");
-        else io.log("Compaction recorded; original evidence is retained. /verify checks reconstruction separately.");
-        return false;
-      }
-      if (text === "/fork cancel") {
-        if (forkFrom === null) io.log("No fork is queued.");
-        else {
-          forkFrom = null;
-          io.log(sessionId === null ? "Queued fork cleared. The next task starts a new independent session; no existing history was changed."
-            : `Queued fork cleared. The next task resumes ${sessionId}; no existing history was changed.`);
-        }
-        return false;
-      }
-      if (text === "/fork") {
-        if (sessionId === null) io.error("Run a task or resume a session before forking.");
-        else { forkFrom = sessionId; io.log(`Fork queued from ${sessionId}. Your next task copies the verified conversation into a new signed session; unsupported history refuses. No child has been created yet.`); }
-        return false;
-      }
-      if (text === "/inspect" || text === "/verify") {
-        const target = sessionId ?? forkFrom;
-        if (target === null) { io.error("There is no recorded session yet."); return false; }
-        const report = await execute(text === "/inspect" ? ["session", "show", "--", target] : ["agent-loop", "verify", "--", target]);
-        if (report.stdout.trim()) io.log(report.stdout.trimEnd());
-        // /verify runs agent-loop verify with the operator's trust (AMC home trust list, AMC_EXPECTED_MONITOR_FINGERPRINT);
-        // a refusal there includes an unpinned monitor key, so say "not verified", not that the command broke (P0-51).
-        if (report.code !== 0 || report.truncated) {
-          io.error(text === "/verify" && !report.truncated
-            ? "Not verified: the report above is failed or untrusted. No verified result is claimed."
-            : "The inspection command failed or its output exceeded the display limit.");
-          io.fail();
-        }
-        return false;
-      }
-      return false;
+      if (next.copy !== undefined) forkFrom = next.copy ? sessionId ?? forkFrom : null;
     };
-    const commandView = (): ChatCommandView => ({ workspace: cwd, agentId: guide.agentId, provider: provider!, model, tools, sessionId, copyWaits: forkFrom !== null, summary: previousSummary,
-      say, log: io.log, error: io.error, question, amc: execute });
+    const statusLines = (): string[] => {
+      const toolset = tools === "workspace" ? toolsetNow() : null;
+      const shell = toolset === null ? null : `Shell: ${toolset.shell.offered ? `offered, ${toolset.shell.boundary ?? "UNCONFINED"}` : "not offered"}${toolset.shell.reason ? ` (${toolset.shell.reason})` : ""}. File tools: limited by policy; process confinement: ${toolset.sandboxReason ?? "unknown"}.`;
+      const known = sessionId ?? forkFrom;
+      return renderStatusLines({ scope: scopeLines(), notes: toolset === null ? [] : toolsetNotes(toolset), shell, summary: previousSummary,
+        resume: sessionId === null ? null : resumeCommand(sessionId, true), verify: known === null ? null : renderNativeVerifyHint(cwd, known) });
+    };
+    const commandView: ChatCommandView = { workspace: cwd, agentId: guide.agentId, provider: provider!, tools,
+      get model() { return model; }, get sessionId() { return sessionId ?? forkFrom; }, get copyWaits() { return forkFrom !== null; }, get summary() { return previousSummary; },
+      say, log: io.log, error: io.error, question, amc: execute, change,
+      own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal }; },
+        scope: scopeLines, status: statusLines, servers: () => mcpView.render(), leave: () => { leaving = true; } } };
     while (!closed) {
       const typedLine = await question("you> ");
       if (typedLine === null) break;
@@ -624,14 +505,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         io.error("Slash commands must start at the first character and use lowercase names (ns:name for a namespaced command). /help lists commands."); continue;
       }
       const name = /^\/([^ \t]+)/.exec(text)?.[1];
-      if (name === "steer") { io.error("Steering needs a running task. Type /steer followed by your message while the task is working."); continue; }
-      if (NATIVE_INTERACTIVE_COMMANDS.some(command => command.name === name)) {
-        const own = CHAT_COMMANDS.find(command => command.name === name);
-        if (own === undefined && text !== `/${name}` && text !== "/fork cancel" && name !== "model") { io.error(`/${name} prompts for its inputs; use /help.`); continue; }
+      const command = CHAT_COMMANDS.find(one => one.name === name);
+      if (command !== undefined) {
+        if (WITHOUT_WORDS.has(name!) && text !== `/${name}` && text !== "/fork cancel") { io.error(`/${name} prompts for its inputs; use /help.`); continue; }
         try {
-          const done = await runNativeInteractiveCommand({ workspace: cwd, command: name!, sessionId },
-            async () => own === undefined ? handleBuiltin(text) : own.run(text.slice(name!.length + 1).trim(), commandView()));
-          if (done === true) break;
+          const done = await runNativeInteractiveCommand({ workspace: cwd, command: name!, sessionId }, () => command.run(text.slice(name!.length + 1).trim(), commandView));
+          if (leaving) break;
           if (typeof done !== "string" || done.trim() === "") continue;
           entered = done; text = done.trim(); // the command wrote the question
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.")); io.fail(); continue; }

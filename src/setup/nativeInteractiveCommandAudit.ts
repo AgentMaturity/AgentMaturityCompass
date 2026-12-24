@@ -3,7 +3,7 @@ import { appendHumanActionEventAsync } from "../auth/humanLog.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { NATIVE_INTERACTIVE_COMMANDS } from "./nativeInteractiveCommands.js";
 
-const MUTATING_COMMANDS = new Set(["compact", "fork", "load", "unload", ...CHAT_COMMANDS.filter(command => command.changes).map(command => command.name)]);
+const MUTATING_COMMANDS = new Set(CHAT_COMMANDS.filter(command => command.changes).map(command => command.name));
 
 /** Operational command history only; never appends to the selected native session. */
 export async function runNativeInteractiveCommand<T>(input: {
