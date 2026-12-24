@@ -31,6 +31,8 @@ interface Raised {
   readonly call?: unknown;
   /** Set by the run only for a check its validation path is running (HP-04); the model cannot set it. */
   readonly harnessCheck?: unknown;
+  /** The name of the helper that asks, when it is not the agent of the chat. */
+  readonly helper?: unknown;
 }
 function raised(value: unknown, agentId: string): value is Raised {
   if (value === null || typeof value !== "object") return false;
@@ -55,15 +57,15 @@ type CallView = ReturnType<typeof describeReportedCall>;
 const harnessCheckTitleOf = (event: Raised, what: CallView | null): string | null =>
   what !== null && typeof event.harnessCheck === "string" && event.harnessCheck.length > 0 ? event.harnessCheck.slice(0, 160) : null;
 /** The request in a few plain lines: what the call would do (or why it cannot be shown), and what the approval needs. */
-function describeAsk(workspace: string, item: ApprovalInboxItem, call: ReportedCall | null, what: CallView | null, check: string | null = null): string[] {
-  const request = item.request;
+function describeAsk(workspace: string, item: ApprovalInboxItem, call: ReportedCall | null, what: CallView | null, check: string | null = null, helper?: unknown): string[] {
+  const request = item.request, who = typeof helper === "string" ? `The helper "${oneLineText(helper, 80)}"` : "The agent";
   const needs = request.requiredApprovals <= 1 ? "one approval" : `${request.requiredApprovals} approvals`;
   const server = request.toolName === "mcp_sampling" && what !== null && call?.rawArguments === undefined ? call?.arguments?.server : undefined;
   const requester = typeof server === "string" ? `MCP server "${oneLineText(server, 32)}"` : "An MCP server";
   return [
     request.toolName === "mcp_sampling" ? `${requester} asks AMC to send ${what === null ? "its text" : "the text below"} to the model and return the answer to that server.`
       : check !== null ? `AMC wants to run its configured check "${escapeTerminalControls(check)}" (set by a person, not by the agent), because the agent changed files:`
-      : what === null ? `The agent wants to use the tool "${request.toolName}".` : `The agent wants to: ${what.title}`,
+      : what === null ? `${who} wants to use the tool "${request.toolName}".` : `${who} wants to: ${what.title}`,
     ...(what === null
       ? [call === null ? "  AMC cannot show this call here: the run did not send its arguments." : "  AMC cannot show this call here: the arguments sent do not match the signed request."]
       : [...what.lines.map(line => `  ${line}`), ...(what.complete ? [] : ["  Part of this call is not shown here, so it cannot be allowed from this terminal alone."])]),
@@ -172,7 +174,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       const call = event.call === undefined ? null : parseReportedCall(event.call);
       const what = call !== null && callMatchesRequest(workspace, request, call) ? describeReportedCall(workspace, call) : null;
       const shown = what !== null && what.complete;
-      options.log(describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what)).join("\n"));
+      options.log(describeAsk(workspace, item, call, what, harnessCheckTitleOf(event, what), event.helper).join("\n"));
       if (request.toolName === "mcp_sampling" && !shown) { options.error("The sampling text could not be shown in full. Sampling was refused."); cancelTurn(); return; }
       if (terminalMayDecide(workspace, item, shown)) { await decideHere(event, item, controller.signal); return; }
       options.log(shown

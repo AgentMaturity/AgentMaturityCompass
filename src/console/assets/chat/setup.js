@@ -87,7 +87,8 @@ function permissions({ scope, limits, shell }, folder, task, settings, tune) {
     ["Write files", ["fs.write"]], ["Change files", ["fs.edit", "apply_patch"]], ["Run commands", ["bash"]],
     ["Use the web", ["web_fetch", "web_search"]]
   ].filter(([, tools]) => tools.some(t => names.has(t)));
-  if ({ ...task?.settings, ...tune }["chat.helpers"]) actions.push(["Send out helpers that read"]);
+  const chosen = { ...task?.settings, ...tune };
+  if (chosen["chat.helpers"]) actions.push([chosen["chat.helpers.may"] === "chat" ? "Send out helpers that may do the same, and ask you the same way" : "Send out helpers that read"]);
   const steps = task?.maxSteps ?? settings?.maxSteps ?? limits.maxSteps;
   return html`<p>${folderRule}</p>
     ${actions.length > 0 && html`<ul>${actions.map(([label]) => html`<li>${label}</li>`)}</ul>`}

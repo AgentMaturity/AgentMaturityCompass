@@ -254,7 +254,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       description: "Actual selected-backend session metadata status; never a private payload access grant or JSONL writer-resume capability. When unavailable, withhold previous transcript/validation/verifier displays. eventCount zero then means unknown, not verified empty history." },
     NativeTaskApproval: object({ approvalRequestId: string, requestDigestSha256: digest, toolName: string,
       actionClass: string, riskTier: string, status: string, required: integer, received: integer, expiresTs: integer,
-      rolesAllowed: { type: "array", items: string } }),
+      rolesAllowed: { type: "array", items: string }, helper: { ...string, description: "The name of the helper that asks, when it is not the AI of the chat itself." } }, undefined, ["helper"]),
     NativeTaskValidationSelection: { ...object({ configSha256: digest, checkIds: { type: "array", minItems: 1, maxItems: 8, uniqueItems: true,
       items: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,64}$" } } }),
       description: "Creation-only selection from the operator's public check catalogue. The digest and ordered IDs stay pinned across follow-up and resume; no commands, paths or grants are accepted." },
