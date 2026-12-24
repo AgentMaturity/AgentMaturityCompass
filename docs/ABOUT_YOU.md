@@ -130,7 +130,7 @@ After six months the page asks at the line: "Still true?" Press "Yes", "Change" 
 ## What deleting does
 
 - AMC does not add a line to your next message when you deleted it or switched it off. A changed line goes along with its new words.
-- Deleting everything removes your lines, your text, your choices and what AMC counted. The list of the companies that you switched off stays, so none of them gets lines again without your yes. When AMC cannot read that list, it deletes the whole file. Then check which companies are switched off.
+- Deleting everything removes your lines, your text, your own way of answering, your choices and what AMC counted. The list of the companies that you switched off stays, so none of them gets lines again without your yes. When AMC cannot read that list, it deletes the whole file. Then check which companies are switched off.
 - Old chats keep the words. The signed record of a chat holds what the AI was given, and AMC does not change records. For each line it also names a random number and what the line is about, and it holds a mark of you: the first 16 characters of a checksum of your account number, or of `this-computer`, and the number of the chat. When you go on with an old chat, its AI still sees the earlier messages, with the lines that came with them. Start a new chat to leave them behind.
 - A copy of a chat, for example to ask another AI, leaves the lines out. Earlier answers in it can still repeat them. The next message in it brings the lines of that day.
 - When AMC shortened a long chat, the short version was written by an AI and can repeat a wish.
