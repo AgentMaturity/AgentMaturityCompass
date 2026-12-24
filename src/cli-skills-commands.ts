@@ -243,14 +243,16 @@ async function acceptMany(names: readonly string[], person: PersonCheck): Promis
   console.log("You did not open these texts. AMC found nothing odd in them, but it cannot see everything.");
   const refused = await person(workspace, "accept", `accept ${wanted.length === 1 ? "this skill" : `these ${wanted.length} skills`}`);
   if (refused !== null) throw new Error(refused);
-  const { accepted, left } = await acceptBatch(workspace, wanted, async (skill, step) => {
+  const accepted: string[] = [];
+  const { left } = await acceptBatch(workspace, wanted, async (skill, step) => {
     await carryOut({ auditType: "SKILL_DECIDED", payload: { skill, decision: "accept", treeSha256: step.digest, places: step.places, textOpened: false } }, "SKILL_DECISION_FAILED", () => {
       for (const sourcePath of step.places) recordSkillReview({ name: skill, sourcePath, treeSha256: step.digest, decision: "accepted" }, workspace);
     });
-    console.log(`Accepted: ${clean(skill)}`);
+    accepted.push(clean(skill));
     return true;
+  }).finally(() => { // also when a later one stopped the command
+    if (accepted.length > 0) console.log(`Accepted: ${accepted.join(", ")}. A change to any of their files needs a new review.`);
   });
-  if (accepted.length > 0) console.log("A change to any of their files needs a new review.");
   for (const { why } of left) fail(clean(why));
 }
 
