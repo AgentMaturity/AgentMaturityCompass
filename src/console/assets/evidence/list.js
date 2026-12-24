@@ -115,11 +115,13 @@ export const render = (state) => html`${top(state)}<div id="e-files">${drawer(st
 const taken = (asked, answer) => ({ next: nextStep(asked, answer), lookedTo: answer.searchedTo, total: answer.total, chain: answer.chain,
   firstAt: answer.firstAgentRecordAt, elsewhere: answer.elsewhere, at: Date.now(), stale: null });
 
-export const load = (agent) => async ({ me }) => {
-  const asked = today({ agent });
+/** since: what agents did from this time on, also before midnight. Home leads here with it. */
+export const load = (agent, since) => async ({ me }) => {
+  const kind = since > 0 ? "action" : "", longer = kind !== "" && since < midnight(Date.now());
+  const asked = { ...today({ agent, kind }), ...(longer && { since }) };
   const answer = await askRecords(asked);
   const roles = me.roles ?? [];
-  return { agent, kind: "", q: "", all: false, older: false, records: answer.records, names: {}, agents: [agent || "default"], look: agent || "default",
+  return { agent, kind, q: "", all: longer, older: longer, records: answer.records, names: {}, agents: [agent || "default"], look: agent || "default",
     owner: roles.includes("OWNER"), operator: roles.includes("OWNER") || roles.includes("OPERATOR"), roles, ...taken(asked, answer) };
 };
 

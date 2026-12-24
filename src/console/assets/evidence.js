@@ -11,5 +11,5 @@ void start({
   page: "evidence",
   title: record ? "One record" : "Evidence",
   ...(record ? { load: one.load(record), render: one.render, acts: one.acts }
-    : { load: list.load(asked.get("agent") ?? ""), render: list.render, acts: list.acts, mount: list.mount })
+    : { load: list.load(asked.get("agent") ?? "", Number(asked.get("since"))), render: list.render, acts: list.acts, mount: list.mount })
 });
