@@ -12,7 +12,8 @@ question lies beside them as a file.
 2. Copy this file to `.github/workflows/amc-review.yml`. Put a commit of AMC in the two places `<reviewed-commit-sha>`.
 
 ```yaml
-# Copy this file to .github/workflows/amc-review.yml in your project. Change the two lines that say so.
+# Copy this file to .github/workflows/amc-review.yml in your project. Change the two lines that say so,
+# and put a commit of AMC that you looked at into the two places <reviewed-commit-sha>.
 name: AMC review
 on:
   pull_request:
@@ -22,7 +23,7 @@ jobs:
   review:
     # This job holds the key of the AI. It can read the project and write nothing there.
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     permissions:
       contents: read
     outputs:

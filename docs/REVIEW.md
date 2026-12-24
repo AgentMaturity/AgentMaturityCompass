@@ -72,6 +72,6 @@ the remarks. Keys in a remark are blacked out. `amc agent-loop verify` checks a 
 | End code | Meaning |
 |---|---|
 | 0 | The AI read every file that AMC sent, with or without remarks |
-| 1 | AMC refused, or at least one file was not reviewed |
+| 1 | AMC refused, a name on the command line fits nothing, or at least one file was not reviewed |
 
 To let an AI of another company look at the work of an agent, see `amc eval cross-review` in [ACP delegates](ACP_DELEGATES.md).

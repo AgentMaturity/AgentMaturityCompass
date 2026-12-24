@@ -12,6 +12,11 @@ const env = process.env;
 class Refused extends Error {}
 /** One line that GitHub cannot take for a command of its own. */
 const plain = text => String(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").slice(0, 1000);
+/** Twelve questions of ten minutes, and some room. The job in workflow.yml has a little more. */
+const LONGEST_MS = 130 * 60_000;
+/** Nobody can type a command here, so a missing or wrong key gets the way that works on GitHub. */
+const why = words => words.includes("amc credentials set")
+  ? "The AI company got no key that it accepts. Put the key into your project on GitHub, under Settings, Secrets and variables, Actions, and name it in the workflow." : words;
 
 function run() {
   if (!/^[a-z0-9-]+\/\S+$/.test(env.AMC_CI_AI ?? "")) throw new Refused("Name the AI in the workflow as company/model, for example ai: anthropic/claude-opus-4-5.");
@@ -21,7 +26,7 @@ function run() {
     mkdirSync(folder, { mode: 0o700 }); mkdirSync(home, { mode: 0o700 });
     const passphrase = randomBytes(32).toString("base64url"), key = env.AMC_CI_PROVIDER_KEY ?? "";
     const amc = args => spawnSync(process.execPath, [realpathSync(env.AMC_CI_CLI), ...args], { cwd: folder, shell: false, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8",
-      maxBuffer: 32 * 1024 * 1024, timeout: 55 * 60_000, killSignal: "SIGKILL",
+      maxBuffer: 32 * 1024 * 1024, timeout: LONGEST_MS, killSignal: "SIGKILL",
       env: { HOME: home, AMC_HOME: join(home, "amc"), TMPDIR: hidden, PATH: env.PATH, CI: "true", NO_COLOR: "1", LANG: "C.UTF-8", AMC_VAULT_PASSPHRASE: passphrase, ...(key === "" ? {} : { AMC_CI_PROVIDER_KEY: key }) } });
     // What the program prints can hold words of the change, so only its own sentences come into the log.
     if (amc(["init", "--minimal", "--profile", "ci"]).status !== 0) throw new Refused("AMC could not set up a folder for this run.");
@@ -29,7 +34,8 @@ function run() {
     const asked = amc(["review", "--diff", env.AMC_CI_CHANGE, "--ai", env.AMC_CI_AI, "--json", ...(env.AMC_CI_BASE_URL ? ["--base-url", env.AMC_CI_BASE_URL] : []), ...(key === "" ? [] : ["--credential", "AMC_CI_PROVIDER_KEY"])]);
     let said;
     try { said = JSON.parse(asked.stdout); } catch { throw new Refused("AMC ended without a review."); }
-    if (!Array.isArray(said.remarks)) throw new Refused(said.refusal ?? "AMC ended without a review.");
+    if (!Array.isArray(said.remarks)) throw new Refused(why(said.refusal ?? "AMC ended without a review."));
+    if (said.reviewed.length === 0 && said.notReviewed.length > 0) throw new Refused(why(said.problem ?? "The AI gave no answer that AMC can read."));
     const records = [];
     for (const { record } of said.parts) {
       if (record === null) continue;

@@ -50,6 +50,8 @@ runs:
     - name: Set up pnpm
       if: steps.origin.outputs.own == 'true' && inputs.amc-version == 'local'
       uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      env:
+        AMC_CI_PROVIDER_KEY: ''
       with:
         version: 10.33.0
         # The caller's package.json can pin another pnpm, which stops this step: look at a path that no caller has.
@@ -58,6 +60,8 @@ runs:
     - name: Set up Node.js
       if: steps.origin.outputs.own == 'true'
       uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      env:
+        AMC_CI_PROVIDER_KEY: ''
       with:
         node-version: '22'
 
@@ -86,7 +90,10 @@ runs:
       run: |
         set -euo pipefail
         file=$(mktemp "${RUNNER_TEMP}/amc-change.XXXXXX")
-        gh api -H "Accept: application/vnd.github.diff" "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" > "$file"
+        if ! gh api -H "Accept: application/vnd.github.diff" "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" > "$file"; then
+          echo "::error::AMC did not review this change. GitHub did not hand it over. When it is very long, make smaller pull requests."
+          exit 1
+        fi
         echo "file=$file" >> "$GITHUB_OUTPUT"
 
     - name: Ask the AI
@@ -106,6 +113,8 @@ runs:
     - name: Keep the review and its records
       if: steps.review.outputs.folder != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      env:
+        AMC_CI_PROVIDER_KEY: ''
       with:
         name: amc-review
         path: ${{ steps.review.outputs.folder }}

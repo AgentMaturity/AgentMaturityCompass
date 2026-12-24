@@ -41,7 +41,7 @@ describe("the ready workflow and its two parts", () => {
   });
 
   it("shows the key only to the step that asks the AI", () => {
-    for (const step of reads.runs.steps.filter(one => one.run !== undefined && one.id !== "review")) expect(step.env!.AMC_CI_PROVIDER_KEY, step.name).toBe("");
+    for (const step of reads.runs.steps.filter(one => one.id !== "review")) expect(step.env?.AMC_CI_PROVIDER_KEY, step.name).toBe("");
   });
 
   it("stands word for word in the guide", () => { expect(readFileSync("docs/GITHUB_REVIEW.md", "utf8")).toContain(read("workflow.yml").trimEnd()); });
@@ -105,6 +105,15 @@ describe("the job that asks", () => {
     expect(refused).toMatchObject({ code: 1, out: {} });
     expect(refused.log).toBe("::error::AMC did not review this change. This change is too long ::set-output name=x::y\n");
     expect(start("words").log).toContain("AMC ended without a review.");
+    // No answer at all: nobody gets a comment about a review that did not happen.
+    const none = { ...SAID, remarks: [], reviewed: [], notReviewed: ["src/a.ts"] };
+    expect(start(JSON.stringify({ ...none, problem: "The AI took too long." }))).toMatchObject({ code: 1, out: {}, log: "::error::AMC did not review this change. The AI took too long.\n" });
+    expect(start(JSON.stringify(none))).toMatchObject({ code: 1, out: {} });
+    const key = start(JSON.stringify({ ...none, problem: "The AI company did not accept your key. Save a new one at a terminal: amc credentials set" }));
+    expect(key.log).toContain("Put the key into your project on GitHub");
+    expect(key.log).not.toContain("amc credentials set");
+    expect(start(JSON.stringify({ ...none, reviewed: ["b.ts"], problem: "The AI took too long." })).code).toBe(0);
+    expect(start(JSON.stringify({ ...none, notReviewed: [], leftOut: [".env"] })).code).toBe(0);
     for (const secret of ["sk-made-up", "PASSPHRASE"]) {
       const leaky = start(JSON.stringify({ ...SAID, remarks: [{ ...REMARK, quote: secret }] }));
       expect(leaky).toMatchObject({ code: 1, out: {} });
@@ -136,6 +145,13 @@ describe("the job that writes", () => {
     expect(sent[0]!.body).toContain("It does not show that the remarks are right.");
     expect(sent[0]!.body).toMatch(/Not reviewed: c&#46;ts\. The AI took too long&#46;/);
     expect(sent[0]!.body).toContain("b&#46;ts\n\n**high** No line&#46;");
+  });
+
+  it("does not call a file good about which the AI could not tell", async () => {
+    const [none] = await post({ ...REVIEW, remarks: [], unsure: ["src/a.ts"] });
+    expect(none!.body).not.toContain("nothing to repair");
+    expect(none!.body).toContain("The AI could not tell about src&#47;a&#46;ts.");
+    expect((await post({ ...REVIEW, remarks: [], reviewed: ["src/a.ts", "b.ts"], unsure: ["b.ts"] }))[0]!.body).toContain("The AI found nothing to repair in 1 file.");
   });
 
   it("writes words of the AI as text: nobody is called, and nothing becomes a link, a picture or HTML", async () => {

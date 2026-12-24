@@ -40,8 +40,9 @@ const placeOf = one => `${escapeMarkdown(one.file)}${one.line === null ? "" : `,
 /** The text above the comments. `inText` are the remarks that have no line of their own. */
 function reviewBody(review, inText) {
   const { remarks, reviewed, notReviewed, unsure, leftOut, noLines, droppedRemarks, records } = review;
+  const read = reviewed.filter(file => !unsure.includes(file) || remarks.some(one => one.file === file)).length;
   const lines = [`**AMC review by ${escapeMarkdown(review.ai)}**`,
-    `${reviewed.length === 0 && remarks.length === 0 ? "The AI reviewed no file." : remarks.length === 0 ? `The AI found nothing to repair in ${count(reviewed.length, "file", "files")}.` : `${count(remarks.length, "remark", "remarks")} about ${count(reviewed.length, "file", "files")}.`} An AI wrote this. It is advice; it approves nothing.`];
+    `${reviewed.length === 0 && remarks.length === 0 ? "The AI reviewed no file." : read === 0 && remarks.length === 0 ? "The AI wrote no remark." : remarks.length === 0 ? `The AI found nothing to repair in ${count(read, "file", "files")}.` : `${count(remarks.length, "remark", "remarks")} about ${count(read, "file", "files")}.`} An AI wrote this. It is advice; it approves nothing.`];
   if (notReviewed.length > 0) lines.push(`Not reviewed: ${list(notReviewed)}.${review.problem === null ? "" : ` ${escapeMarkdown(review.problem)}`}`);
   if (unsure.length > 0) lines.push(`The AI could not tell about ${list(unsure)}.`);
   if (leftOut.length > 0) lines.push(`Not sent to the AI, because files with such names often hold keys or do not belong to the project: ${list(leftOut)}.`);
