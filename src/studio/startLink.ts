@@ -39,12 +39,17 @@ export function sameLinuxUser(table: string, client: number, server: number, uid
   });
 }
 
+/** The caller sits at this computer and named it by its own address. No program between them says that it forwards. */
+export function fromThisComputer(req: IncomingMessage, port: number): boolean {
+  const { host } = req.headers;
+  return local.has(req.socket.remoteAddress ?? "") && local.has(req.socket.localAddress ?? "") &&
+    ["127.0.0.1","[::1]","localhost"].some(name => host === name + ":" + port) &&
+    !Object.keys(req.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-"));
+}
+
 export function directSameOrigin(req: IncomingMessage, port: number): boolean {
-  const { host, origin } = req.headers;
-  if (!local.has(req.socket.remoteAddress ?? "") || !local.has(req.socket.localAddress ?? "") ||
-    !["127.0.0.1","[::1]","localhost"].some(name => host === name + ":" + port) ||
-    Object.keys(req.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-")) ||
-    origin !== "http://" + host || req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json" ||
+  if (!fromThisComputer(req, port) || req.headers.origin !== "http://" + req.headers.host ||
+    req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json" ||
     (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")) return false;
   if (process.platform === "linux" && req.socket.remotePort && process.getuid) {
     for (const path of ["/proc/net/tcp", "/proc/net/tcp6"]) {

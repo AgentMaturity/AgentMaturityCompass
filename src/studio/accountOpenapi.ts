@@ -17,6 +17,14 @@ const network = full({
   ais: list(full({ id: company, name: text, here: flag })), addresses: { ...list(full({ name: text, host: text })), description: "What this workspace needs from the network. Always port 443." },
   mac: { ...orNull({ type: "object" }, "The proxy of this Mac. Null on another computer."), properties: { proxy: orNull(text, "Its address."), direct: stringList, script: flag } }
 });
+const cidrs = { ...stringList, description: "For example 192.168.1.0/24. Only networks of this computer. None: this computer only." };
+const port = { type: "integer", description: "The port of the page, 1024 to 65535." };
+const devices = full({
+  networks: { ...list(full({ cidr: text, address: text })), description: "The networks of this computer, with its own address in each." }, chosen: cidrs, on: flag, port, seen,
+  problem: orNull(text, "Why AMC does not use what is saved."), now: full({ on: flag, pairing: { ...flag, description: "Another computer needs a pairing code." }, port }),
+  waits: { ...flag, description: "What is saved counts from the next start." }, shell: { ...stringList, description: "Names in the shell that count instead." },
+  app: { ...flag, description: "The AMC app. It opens for its own computer only." }
+});
 const refused = { "400": { description: "VALUE_REFUSED: the error says which value does not fit. Nothing changed." }, "403": { description: "Not an owner who signed in at this computer, or an AI started AMC." } };
 
 export function accountOperations(): Paths {
@@ -29,7 +37,12 @@ export function accountOperations(): Paths {
     { method: "POST", path: "/account/network/try", sessionOnly: true, nativeIntent: true, summary: "Ask one AI company whether this way out works",
       description: "One request without a key and without words. Send only ai to try what counts now. Nothing is saved.",
       body: { ...only({ ai: company, proxy, direct, certificate }), required: ["ai"] },
-      data: full({ works: flag, words: text, opened: orNull(text, "Says when somebody opens the traffic on the way.") }), responses: refused }
+      data: full({ works: flag, words: text, opened: orNull(text, "Says when somebody opens the traffic on the way.") }), responses: refused },
+    { method: "GET", path: "/account/network/devices", sessionOnly: true, summary: "Read who may open AMC from another computer, and on which port", data: devices },
+    { method: "POST", path: "/account/network/devices", sessionOnly: true, nativeIntent: true, summary: "Let the own network in, or shut it out, and choose the port",
+      description: "Counts from the next start. The way is not encrypted. A signed row says who decided, which networks, which port, and whether it is on.",
+      body: { ...only({ networks: cidrs, port, seen, password: { ...text, description: "The password of the owner who decides." } }), required: ["networks", "port", "seen", "password"] }, data: devices,
+      responses: { ...refused, "409": { description: "SETTINGS_CHANGED: read it again. PORT_IN_USE: another program has this port. Nothing changed." }, "423": { description: "VAULT_LOCKED: AMC cannot sign now. Unlock its key store, then try again." }, "429": { description: "TOO_MANY_TRIES. Nothing changed." } } }
   ]), ...protectedEndpoints("Your account", [
     { method: "POST", path: "/account/password", sessionOnly: true, nativeIntent: true, summary: "Change your own password",
       description: "Ends every sign-in of the account and gives this window a new one. An owner who linked a phone sends its six numbers too. A signed row says that the password changed, never the password.",

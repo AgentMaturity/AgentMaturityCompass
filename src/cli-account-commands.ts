@@ -12,6 +12,7 @@ import { cliActor, recordUserChange } from "./auth/userAudit.js";
 import { terminalPerson } from "./you/aboutYouPerson.js";
 import { issueStartCode, startPerson } from "./auth/startCodes.js";
 import { offerMonitorPin } from "./cli-trust-pin-command.js";
+import { openFromAnother, overSsh } from "./studio/openFromAnother.js";
 import { openPrivately, verifiedStudio } from "./setup/openPrivately.js";
 import { mayStartHere } from "./studio/startLink.js";
 import { regulatedWorkspace } from "./studio/regulatedWorkspace.js";
@@ -38,6 +39,8 @@ export async function prepareFirstChat(workspace: string): Promise<void> {
 }
 
 const say = (line: string) => process.stdout.write(line + "\n");
+/** The address of the page, and over SSH how to reach it from the computer in front of the person. */
+const sayWithWay = (line: string, base: string) => [line, ...openFromAnother(base)].forEach(say);
 const restart = "AMC could not check the running copy of Studio. Type amc down, then amc.";
 // A Studio that an agent or a build started keeps their environment, and every link would be refused there.
 const noLinks = "The running AMC takes no link. An agent or a build may have started it. Type amc down, then amc.";
@@ -46,9 +49,9 @@ async function showLink(workspace: string, base: string, purpose: "owner" | "cha
   const code = await issueStartCode(workspace, purpose);
   const page = purpose === "chat" ? "/console/chat#start=" : "/console/login#owner=";
   if (!linkTerminal(workspace) || !eligible(workspace) || (await verifiedStudio(workspace))?.base !== base) throw new Error(restart);
-  say("Link, for 10 minutes and one use: " + base + page + code);
+  sayWithWay("Link, for 10 minutes and one use: " + base + page + code, base);
   if (!open) return;
-  if (process.env.SSH_TTY || process.env.SSH_CONNECTION || process.env.SSH_CLIENT) say("This is a remote session, so AMC opens no browser here.");
+  if (overSsh(process.env)) say("This is a remote session, so AMC opens no browser here.");
   else say(await openPrivately(base + page + code) ? "It opens in your browser now." : "Open the link above in your browser.");
 }
 
@@ -81,7 +84,7 @@ export async function chatAtTerminal(workspace: string): Promise<boolean> {
   if (person && person.namedTs === undefined && !studio.links) { say(noLinks); return false; }
   if (person && studio.links && canSignLink(workspace, person)) await showLink(workspace, base, "chat", open);
   else {
-    say((regulatedWorkspace(workspace) ? "Sign in with your named account at " : "Sign in at ") + base + "/console/login");
+    sayWithWay((regulatedWorkspace(workspace) ? "Sign in with your named account at " : "Sign in at ") + base + "/console/login", base);
     if (open) await openPrivately(base + "/console/login");
   }
   say(home ? "AMC runs until you type: amc down" : "AMC runs until you type here: amc down");
@@ -132,7 +135,7 @@ export function registerAccountCommand(program: Command): void {
       try { person = accountHere(workspace); } catch { /* The list of accounts does not verify. The sign-in page says what to do. */ }
       say(person ? `You are ${person.username}, ${person.roles.includes("OWNER") ? "an owner of" : "a person in"} this folder. You have ${signIns(countSignIns(workspace, person.userId))} open.`
         : "This folder has an account.");
-      say("Sign in at " + base + "/console/login");
+      sayWithWay("Sign in at " + base + "/console/login", base);
     } else {
       if (!eligible(workspace)) throw new Error("This workspace needs a named owner. Run amc user init --username <you> in the workspace folder.");
       if (!studio.links) throw new Error(noLinks);

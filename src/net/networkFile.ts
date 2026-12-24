@@ -8,16 +8,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
-import { captureRawConfigPairForAsync, verifyRawConfigSignature } from "../config/configSignaturePair.js";
-import { appendOpsAuditEvent } from "../ops/audit.js";
+import { verifyRawConfigSignature } from "../config/configSignaturePair.js";
 import { SettingsError } from "../settings/settingsStore.js";
-import { getMode } from "../mode/mode.js";
-import { ensureDir, writeFileAtomic } from "../utils/fs.js";
+import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { agentMarker } from "../vault/operatorContext.js";
-import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { certificatesIn, plainName } from "./certificates.js";
 import { proxyHasPassword, readCompanyNetwork, shownProxy } from "./companyNetwork.js";
+import { ownHand, signOwnerFile } from "./ownerFile.js";
 
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const fileSchema = z.strictObject({ networkVersion: z.literal(1), proxy: z.string().max(512).nullable(), direct: z.array(z.string().max(255)).max(100), certificate: sha256.nullable() });
@@ -132,30 +129,16 @@ export interface NetworkChange {
 
 /** Signs what an owner typed. A signed row says who, when, the host of the proxy and the SHA-256 of the certificates. */
 export async function saveNetwork({ workspace, owner, checkOwner, proxy, direct, certificates, seen }: NetworkChange): Promise<void> {
-  if (agentMarker() !== null || getMode(workspace) === "agent") throw new SettingsError("AGENT_PROCESS", 403, "An AI started this AMC, so AMC does not change the way out. Start AMC yourself and try again.");
-  if (process.env.AMC_NO_SIGN === "1") throw new SettingsError("NO_SIGNING", 409, "AMC runs without signing here, so it changes no setting of the workspace.");
+  ownHand(workspace, "the way out");
   const now = readSavedNetwork(workspace);
   if (now.seen !== seen) throw new SettingsError("SETTINGS_CHANGED", 409, "Somebody changed these settings while you read them. Look at them again.");
   const text = certificates?.length ? `${certificates.join("\n")}\n` : null;
   const certificate = certificates === undefined ? now.settings.certificate : text === null ? null : sha256Hex(text);
-  let noted = false;
-  try {
-    ensureDir(join(workspace, ".amc", "studio"));
+  await signOwnerFile({ workspace, owner, checkOwner, file: NETWORK_FILE, previousDigest: now.seen,
+    bytes: Buffer.from(YAML.stringify({ networkVersion: 1, proxy, direct: [...direct], certificate } satisfies z.infer<typeof fileSchema>)),
     // The name holds the digest, so the file that counts now stays as it is until the new settings are signed.
-    if (text !== null && certificate !== null) writeFileAtomic(certificatePath(workspace, certificate), text, 0o644);
-    const bytes = Buffer.from(YAML.stringify({ networkVersion: 1, proxy, direct: [...direct], certificate } satisfies z.infer<typeof fileSchema>));
-    const payload = { ownerUserId: owner.userId, username: owner.username, through: "browser", file: NETWORK_FILE, previousDigest: now.seen,
-      proxy: proxy === null ? null : shownProxy(proxy), direct: direct.length, certificateSha256: certificate };
-    const prepared = await captureRawConfigPairForAsync(workspace, pathOf(workspace), bytes, { beforePublish: checkOwner }).prepare();
-    checkOwner();
+    before: () => { if (text !== null && certificate !== null) writeFileAtomic(certificatePath(workspace, certificate), text, 0o644); },
     // Whoever holds such a certificate can read what AMC sends, so a new one is a weighty change.
-    appendOpsAuditEvent({ workspace, auditType: "SETTINGS_CHANGED", severity: certificate !== null && certificate !== now.settings.certificate ? "HIGH" : "MEDIUM", payload });
-    noted = true;
-    prepared.publish();
-  } catch (error) {
-    if (noted) appendOpsAuditEvent({ workspace, auditType: "SETTINGS_NOT_CHANGED", severity: "HIGH", payload: { file: NETWORK_FILE, previousDigest: now.seen } });
-    if (error instanceof SettingsError) throw error;
-    if (isVaultLockedError(error)) throw new SettingsError("VAULT_LOCKED", 423, "The key store of AMC is locked, so AMC cannot sign the change. Unlock it, then try again.", { cause: error });
-    throw new SettingsError("NOT_SAVED", 409, "AMC could not save this. Nothing changed.", { cause: error });
-  }
+    severity: certificate !== null && certificate !== now.settings.certificate ? "HIGH" : "MEDIUM",
+    payload: { proxy: proxy === null ? null : shownProxy(proxy), direct: direct.length, certificateSha256: certificate } });
 }

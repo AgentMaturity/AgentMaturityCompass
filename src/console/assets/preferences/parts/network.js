@@ -29,7 +29,7 @@ const form = (data) => html`<form class="y-invite" data-act="network-save"><h2>C
   <label>Addresses without the proxy, one on each line<textarea id="netDirect" name="direct" rows="3" spellcheck="false" placeholder="intranet.example.org">${data.direct.join("\n")}</textarea></label>
   <label>Certificate file of your company<input id="netCertificate" name="certificate" type="file" accept=".pem,.crt,.cer,.der"></label>
   <small>Only when your company looks into encrypted traffic. Whoever runs this certificate may be able to read what AMC sends.</small>
-  ${data.certificate && html`<label class="y-pick"><input type="checkbox" id="netWithout" name="without"><span>Take out the certificate of ${data.certificate.join(", ")}</span></label>`}
+  ${data.certificate && html`<fieldset><label class="y-pick"><input type="checkbox" id="netWithout" name="without"><span>Take out the certificate of ${data.certificate.join(", ")}</span></label></fieldset>`}
   <label>Which AI should AMC ask to try it?<select id="netAi" name="ai">${[...data.ais].sort((a, b) => Number(b.here) - Number(a.here)).map(({ id, name }) =>
     html`<option value="${id}">${name}</option>`)}</select></label>
   <small>The try sends no key and no words, and saves nothing.</small>

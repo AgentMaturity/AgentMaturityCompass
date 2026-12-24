@@ -42,7 +42,7 @@ const advanced = html`<details><summary>Emergency: use admin token</summary>
       <input id="adminTokenInput" name="adminToken" type="password" autocomplete="off" required>
       <button id="adminTokenBtn" type="submit" class="btn">Use admin token</button></form></details>
   <details><summary>Pair another device (LAN mode)</summary>
-    <p>An owner turns on access on this network with <code>amc studio lan enable</code>.
+    <p>An owner lets this network in: Settings, This computer, “Open AMC from another computer”.
       Open this address on the other device and enter the pairing code.</p>
     <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p></details>`;
 

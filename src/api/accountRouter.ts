@@ -1,6 +1,7 @@
 /**
- * This computer and its people. The way out through the network of a company (docs/COMPANY_NETWORK.md): only the owner who
- * signed in at this computer reads and changes it, and "Try it" saves nothing. The own password: everybody changes theirs.
+ * This computer and its people. The way out through the network of a company (docs/COMPANY_NETWORK.md), and who gets in
+ * from another computer (docs/PAIRING.md): only the owner who signed in at this computer reads and changes them, and "Try it"
+ * saves nothing. The own password: everybody changes theirs.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import { readCompanyNetwork, shownProxy } from "../net/companyNetwork.js";
 import { macNetwork } from "../net/macNetwork.js";
 import { certificateNames, nameSavedCertificate, readSavedNetwork, saveNetwork, shellNetwork, typedCertificates, typedDirect, typedProxy, withSavedNetwork } from "../net/networkFile.js";
 import { tryWayOut } from "../net/tryWayOut.js";
+import { checkDevices, otherDevices, saveDevices } from "../pairing/otherDevices.js";
 import { aiRoute } from "../residency/allowedAis.js";
 import { SettingsError } from "../settings/settingsStore.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
@@ -21,6 +23,7 @@ import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteConte
 const fields = { proxy: z.string().max(512), direct: z.string().max(20_000), certificate: z.string().max(1_048_576).nullable().optional() };
 const saved = z.strictObject({ ...fields, seen: z.string().regex(/^[a-f0-9]{64}$/).nullable() });
 const tried = z.union([z.strictObject({ ai: z.enum(AI_COMPANY_IDS) }), z.strictObject({ ai: z.enum(AI_COMPANY_IDS), ...fields })]);
+const devices = z.strictObject({ networks: z.array(z.string().max(64)).max(32), port: z.number(), seen: saved.shape.seen, password: z.string().min(1).max(1024) });
 const isCompany = (id: string): id is AiCompanyId => AI_COMPANY_IDS.some((one) => one === id);
 
 /** The companies whose key this workspace has. */
@@ -55,14 +58,25 @@ async function view(context: OwnerRouteContext) {
 
 const NOTHING = "Nothing was changed.";
 
+/** Throws when the owner signed out or lost the role meanwhile. */
+const stillOwner = (context: OwnerRouteContext) => (): void => {
+  if (context.revalidateAuthority?.() === false) throw new SettingsError("ACCOUNT_NEEDED", 403, `You are not signed in as an owner any more. ${NOTHING}`);
+};
+
 async function save(req: IncomingMessage, context: OwnerRouteContext): Promise<void> {
   const { workspace } = context, owner = ownerOf(context), { proxy, direct, certificate, seen } = await ownerInput(req, context, saved, NOTHING);
   const certificates = certificate == null ? certificate : typedCertificates(certificate);
-  await saveNetwork({ workspace, owner, proxy: typedProxy(proxy), direct: typedDirect(direct), certificates, seen, checkOwner: () => {
-    if (context.revalidateAuthority?.() === false) throw new SettingsError("ACCOUNT_NEEDED", 403, `You are not signed in as an owner any more. ${NOTHING}`);
-  } });
+  await saveNetwork({ workspace, owner, proxy: typedProxy(proxy), direct: typedDirect(direct), certificates, seen, checkOwner: stillOwner(context) });
   // The certificates count from now on, also in the next chat. The proxy waits for the next start, because Node reads it only then.
   if (nameSavedCertificate(workspace) && certificates) trustThisComputer(certificates);
+}
+
+/** Lets the own network in, or shuts it out again. What does not fit is said before AMC looks at the password. */
+async function openTo(req: IncomingMessage, context: OwnerRouteContext): Promise<void> {
+  const { workspace } = context, owner = ownerOf(context), { password: given, ...input } = await ownerInput(req, context, devices, NOTHING);
+  await checkDevices({ workspace, ...input });
+  await owner.confirm(given, { about: "opening AMC to the network", nothing: NOTHING });
+  await saveDevices({ workspace, owner, ...input, checkOwner: stillOwner(context) });
 }
 
 async function tryIt(req: IncomingMessage, context: OwnerRouteContext) {
@@ -86,6 +100,8 @@ export async function handleAccountRoute(pathname: string, method: string, req: 
     if (pathname === "/api/v1/account/network" && method === "GET") { ownerOf(context); apiSuccess(res, await view(context)); return true; }
     if (pathname === "/api/v1/account/network" && method === "POST") { await save(req, context); apiSuccess(res, await view(context)); return true; }
     if (pathname === "/api/v1/account/network/try" && method === "POST") { apiSuccess(res, await tryIt(req, context)); return true; }
+    if (pathname === "/api/v1/account/network/devices" && method === "GET") { ownerOf(context); apiSuccess(res, otherDevices(context.workspace)); return true; }
+    if (pathname === "/api/v1/account/network/devices" && method === "POST") { await openTo(req, context); apiSuccess(res, otherDevices(context.workspace)); return true; }
     if (pathname === "/api/v1/account/password" && method === "POST") { await password(req, res, context); return true; }
     return false;
   } catch (error) {
