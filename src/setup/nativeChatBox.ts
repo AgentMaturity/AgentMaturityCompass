@@ -298,11 +298,13 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
       for (let wait = left(); wait > 0; wait = left()) await new Promise(go => { setTimeout(go, Math.min(wait, 100)); });
     },
     stash: () => {
-      const words = editor.line;
-      if (base === undefined || writing() !== "between" || words === "") return () => {};
+      const words = editor.line, latest = editor.history?.[0];
+      // An answer to AMC is no earlier question.
+      const forget = () => { if (editor.history?.[0] !== latest) editor.history?.shift(); };
+      if (base === undefined || writing() !== "between" || words === "") return forget;
       if (drawn) erase();
       editor.line = ""; editor.cursor = 0; leave();
-      return () => { if (writing() === "between") { draw(); set(words); } else editor.line = words; };
+      return () => { forget(); if (writing() === "between") { draw(); set(words); } else editor.line = words; };
     },
     read: line => {
       const own = pasted.filter(one => one.as === "own" && line.includes(one.shown)), written = own.reduce((words, one) => words.replace(one.shown, () => one.text), line);

@@ -5,8 +5,7 @@ import { readApprovalAnswer } from "./nativeApprovalAnswer.js";
 import { resolve } from "node:path";
 import { admitWorkspaceTrust } from "../cli-agent-options.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
-import { renderNativeRunUsage } from "../agent/nativeRunUsage.js";
-import { renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
+import { sessionDetailLines, whyNoAnswer } from "./nativeChatFailure.js";
 import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChatResult.js";
 import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED } from "./nativeChatPlanMode.js";
 import { inspectNativeFirstUse, renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint, type NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
@@ -115,12 +114,6 @@ function toolsetNotes(readiness: ToolsetReadiness): string[] {
   const confinement = toolsetConfinementNotice(readiness);
   return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
     `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
-}
-
-/** The per-session detail blocks: usage and cost, diagnostics, and the public validation status. */
-function sessionDetailLines(summary: NativeChatChildSummary): string[] {
-  return [renderNativeRunUsage(summary.usage, { requestWindow: "latest" }), renderNativeRunDiagnostics(summary.diagnostics),
-    `Public task validation: ${summary.validation?.status ?? "unavailable"}. Passing the selected checks does not show the work is correct.`];
 }
 
 /** Interactive input only; every turn runs through the existing CLI boundary. */
@@ -267,6 +260,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (!stopping) wrapLine(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`, process.stdout.columns ?? null).forEach(io.log);
   };
 
+  /** Sentences of AMC break between words. What a call holds, with two blanks in front, stays as it is, so nobody takes a break for a part of it. */
+  const prose = (write: (line: string) => void) => (text: string): void => { write(text.split("\n").flatMap(line => /^ {2}(?!AMC )/.test(line) ? [line] : wrapLine(line, process.stdout.columns ?? null)).join("\n")); };
+
   interface Display { readonly interactiveApprovals?: boolean; readonly askUser?: boolean; readonly stream?: boolean; readonly stdin?: string }
   // The child sees exactly the same installed/source CLI, environment and cwd.
   // No shell, alternate runner, approval bypass, or background session writer.
@@ -311,10 +307,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const onMcpReceipt = (value: unknown) => currentMcpView.accept(value);
     if (display.stream) running.on("message", onMcpReceipt);
     const approvals = interactiveApprovals ? createNativeInteractiveApprovals({
-      child: running, workspace: cwd, entry, agentId: selectedAgentId ?? "default", question, answer, ready: box.paused, log: io.log, error: io.error,
+      child: running, workspace: cwd, entry, agentId: selectedAgentId ?? "default", question, answer, ready: box.paused, log: prose(io.log), error: prose(io.error),
       unlockVault: () => { if (vaultPassphrase !== null && !vaultStatus(cwd).unlocked) unlockVault(cwd, vaultPassphrase); }
     }) : null;
-    const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, ready: box.paused, log: io.log, error: io.error }) : null;
+    const askUser = display.askUser === true ? createNativeInteractiveAskUser({ child: running, workspace: cwd, question, ready: box.paused, log: prose(io.log), error: prose(io.error) }) : null;
     stopping = false;
     const steering = stream ? createNativeInteractiveSteering({ child: running, workspace: cwd, log: io.log, error: io.error, missed: wait,
       refused: (message, why) => { wrapLine(`${why} Your words stand in the box when the answer is there.`, process.stdout.columns ?? null).forEach(io.error); returned = [...returned, message.back()]; } }) : null;
@@ -322,6 +318,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const requestCancel = () => {
       if (cancelRequested) return;
       cancelRequested = true; stopping = true;
+      if (pendingAnswer !== null) process.stdout.write("\n"); // the question ends its line
       io.error("Stopping. A decision that is already recorded stays as it is.");
       // Abort the reviewer question synchronously, rather than waiting for close.
       // Do not force-kill the writer or automatically resubmit this task.
@@ -437,12 +434,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (sessionId || forkFrom) say(`Chat: ${sessionId ?? "new"}${forkFrom === null ? "" : `. Continues from ${forkFrom}.`}`);
       return lines;
     };
-    scopeLines().forEach(say);
+    scopeLines().forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
     if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
-    say(process.env.TERM === "dumb"
+    say(chalk.dim(process.env.TERM === "dumb"
       ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
-      : "Type /help for commands. Tab completes them. Ctrl+J starts a new line. The up arrow brings earlier questions. Ctrl-C stops the AI, empties the box or leaves.");
-    say("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it.");
+      : "Type /help for commands. Tab completes them. Ctrl+J starts a new line. The up arrow brings earlier questions. Ctrl+C stops the AI, empties the box or leaves."));
+    say(chalk.dim("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it."));
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
     if (saved !== null) say(`Continuing chat ${sessionId} with its original settings.`);
     const old = options.session ?? options.forkFrom;
@@ -627,7 +624,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         // A notice, not an error: written to the terminal's error stream as the child's own notice used to be.
         if (notice !== null) above(() => { for (const part of wrapLine(notice, process.stdout.columns ?? null)) process.stderr.write(`${chalk.dim(part)}\n`); });
       }
-      if (plain) io.log(`Working (${route.provider}/${route.model}); Ctrl-C cancels.`);
+      if (plain) io.log(`Working (${route.provider}/${route.model}); Ctrl+C cancels.`);
       else chatDisplay.busy(`Working · ${route.provider}/${route.model}`);
       const priorSession = sessionId;
       const pendingFork = forkFrom, asked = Date.now();
@@ -638,7 +635,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           const how = pendingFork === null ? "with this chat" : typeof forkCopy === "object" ? "from the short form" : "in a copy";
           back();
           io.error(`AMC could not go on ${how}. Nothing was sent to an AI. ${sessionId === null && forkFrom === null ? "Your next question starts a new chat" : "The chat before it goes on"} with ${aiNow()}.`);
-          if (pendingFork === null) { say("The old chat was perhaps begun with another way of asking or other settings. A copy of it can go on:"); io.log(`  ${renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat", "--fork-from", priorSession!] })}`); }
+          if (pendingFork === null) { say("The old chat was perhaps begun with another address of the AI, another way of asking or other settings. A copy of it can go on:"); io.log(`  ${renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat", "--fork-from", priorSession!] })}`); }
         }
         returned = [...returned, sent.back()]; return;
       }
@@ -678,25 +675,29 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // Also when a question for a yes ended the answer: after a stop nothing goes out by itself.
       if (cancelled) stopping = true;
       // HP-04: an unchecked or failed-check turn's status sits right under the reply, in plain words.
-      for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) io.log(chalk.yellow(describeTurnCheck(row)));
+      for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) say(chalk.yellow(describeTurnCheck(row)));
       say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       const stopped = ending?.reason === "cancelled" && !outcome.truncated && summary.driverStatus !== "failed";
       // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.
       const seen = outcome.code === 6 && ending?.reason === "complete" && !outcome.cancelRequested && !outcome.truncated && summary.driverStatus !== "failed" && chatDisplay.record() !== null;
-      if (!stopped && !seen && !(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
+      // An AI that did not answer has a reason in the record, and that is one sentence.
+      const noReply = ending?.reason === "error" && !outcome.cancelRequested && !outcome.truncated ? whyNoAnswer(summary, ending.turn) : null;
+      if (!stopped && !seen && noReply === null && !(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
       if (route.tools === "workspace" && chatDisplay.record() === null) for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
       // Exit codes 3-6 (cancelled, bounded, blocked, side effects unsettled; src/cli/agentLoopOutputOptions.ts) are
       // recorded outcomes, not failed turns. 3-5 show in the recorded ending below; 6 is a `complete` ending whose
       // session side effects did not settle, so it is named here from the code itself.
       const sideEffectsUnsettled = outcome.code === 6;
-      if ((outcome.code !== 0 && !(outcome.code !== null && outcome.code >= 3 && outcome.code <= 6)) || outcome.truncated || summary.driverStatus === "failed") {
+      if (noReply !== null) {
+        say(chalk.yellow(noReply)); say(chalk.dim("The up arrow brings your question back. /status shows the details.")); io.fail();
+      } else if ((outcome.code !== 0 && !(outcome.code !== null && outcome.code >= 3 && outcome.code <= 6)) || outcome.truncated || summary.driverStatus === "failed") {
         io.error("AMC could not finish. Type /inspect or /verify to check what AMC recorded.");
         io.fail();
       } else if (stopped && !sideEffectsUnsettled) {
         say("Stopped. What was done until here is recorded. /inspect shows it.");
       } else if (seen) {
-        io.log(chalk.yellow("Not every step ran, or AMC does not know how it ended. /show all lists the steps, /inspect shows the record."));
+        say(chalk.yellow("Not every step ran, or AMC does not know how it ended. /show all lists the steps, /inspect shows the record."));
       } else if (outcome.cancelRequested || ending?.reason !== "complete" || sideEffectsUnsettled) {
         const why = sideEffectsUnsettled && ending?.reason === "complete" ? "the session's side effects did not all settle (a refused, unknown or still-open receipt; exit code 6)" : ending?.reason ?? "no recorded turn ending";
         io.log(`Task completion is not established: ${why}${outcome.cancelRequested ? "; cancellation was requested" : ""}. Driver idle only means it can accept another explicit task; no retry was sent.`);
@@ -756,6 +757,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         returned = [...returned, ...all.filter(message => !isCommand(message)).map(message => message.back())];
         for (const line of notSent(all.filter(isCommand).map(firstWords))) io.log(line);
       }
+      if (!plain) io.log("");
       const next = waiting.next();
       if (next !== undefined) { io.log(`you> ${escapeTerminalControls(next.line)}`); await hear(next.typed, next); continue; }
       const { command, start } = programFor(runArgs(), runDisplay());

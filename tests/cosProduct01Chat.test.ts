@@ -421,7 +421,7 @@ describe("P01 connected native chat behavior", () => {
     const said = logs.join("\n");
     expect(said).toContain("/plan cannot run while the AI works. It waits until the answer is there.");
     expect(said).toContain("1. /plan");
-    expect(said).toContain("No task has run in this chat yet");
+    expect(said).toContain("No answer came since you opened this chat");
     expect(errors).toContain("Write the / of a command as the first character. /help shows the commands.");
     expect(said).toContain("you> /plan"); // it ran afterwards
     expect(errors.join("\n")).toContain("Plan mode narrows the workspace tools");

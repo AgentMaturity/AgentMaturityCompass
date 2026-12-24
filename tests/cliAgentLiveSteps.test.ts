@@ -104,5 +104,6 @@ test("/show opens one step of the last answer, the last one or all of them, from
   expect(openSteps(workspace, sessionId, "all")).toHaveLength(6);
   expect(openSteps(workspace, sessionId, 7)).toEqual(["The last answer had 2 steps. Type a number from 1 to 2."]);
   writer.endStep({ stopReason: "end_turn", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn(); writer.startTurn({ trigger: "user" });
-  expect(openSteps(workspace, sessionId, "last")).toEqual(["The last answer had no steps."]);
+  expect(openSteps(workspace, sessionId, "last")).toEqual(["2. ✓ Ran npm test", "    all", "    good"]);
+  expect(openSteps(workspace, sessionId, 7)).toEqual(["That answer had 2 steps. Type a number from 1 to 2."]);
 });

@@ -24,6 +24,7 @@ export function readLine(line: string, commands: readonly ChatCommand[]): TypedL
 
 /** Says that nobody has this name, and which name is near. */
 export function unknownCommand(name: string, names: readonly string[]): string {
-  const [near] = findClosest(name, [...names], name.length < 4 ? 1 : 2);
+  const letters = (word: string) => [...word.toLowerCase()].sort().join(""); // two swapped letters are the usual slip
+  const near = names.find(one => letters(one) === letters(name)) ?? findClosest(name, [...names], name.length < 4 ? 1 : 2)[0];
   return `AMC has no command /${escapeTerminalControls(name.slice(0, 64))}. ${near === undefined ? "/help all shows every command." : `Did you mean /${near}?`}`;
 }

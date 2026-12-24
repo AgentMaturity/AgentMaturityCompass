@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
 import { escapeExceptColour, escapeTerminalControls } from "../utils/terminalEscape.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
-import { endMarkdown, inline, lastBreak, renderMarkdownLine, type MarkdownState } from "../utils/terminalMarkdown.js";
+import { endMarkdown, inline, lastBreak, renderMarkdownLine, wrapLine, type MarkdownState } from "../utils/terminalMarkdown.js";
 import { readStepLine, stepLines, stepNow, type StepFrame } from "./nativeChatSteps.js";
 
 /**
@@ -136,6 +136,7 @@ export function createChatDisplay(options: {
   const holding = new Set<"typing" | "question">();
   // Steps that began and did not end yet, each with its words, and the ones that ended.
   const open = new Map<string, string>();
+  let failing = false; // the line behind it says what to do, and belongs to it
   let ended = new Set<string>(), record: string | null = null;
   // It has to stay one line, or the next drawing would leave the first half behind.
   const short = () => { const room = Math.max(12, (options.columns() ?? 200) - 24); return label.length <= room ? label : `${label.slice(0, room - 1)}…`; };
@@ -179,13 +180,19 @@ export function createChatDisplay(options: {
     }
     if (/^turn \d+ started$/.test(text)) { busy("Working"); return; }
     const step = /^step (\d+\.\d+) → model$/.exec(text.trim());
-    if (step) { busy(`step ${step[1]} · waiting for the model`); return; }
+    if (step) { busy("Waiting for the AI"); return; }
+    // The chat says the reason in its own words when the answer ended.
+    const tried = /^ {2}step \S+ attempt (\d+) failed; (not )?retrying/.exec(text);
+    if (tried && options.spinner) { if (tried[2] === undefined) busy(`The AI did not answer. AMC asks again, try ${Number(tried[1]) + 1}`); return; }
+    if (text.startsWith("  native error at turn ")) { failing = true; return; }
+    if (failing && text.startsWith("  Next: ")) { failing = false; return; }
     const context = /^step \d+\.\d+ context: prompt (\d+|unmeasured) tokens(?: of (\d+))?/.exec(text.trim());
     if (context) { reading = { promptTokens: context[1] === "unmeasured" ? null : Number(context[1]), windowTokens: context[2] === undefined ? null : Number(context[2]) }; return; }
-    if (/^turn \d+ ended: complete$/.test(text)) { clear(); return; }
+    if (/^turn \d+ ended: (complete|error)$/.test(text)) { clear(); return; }
     if (isSetupLine(text)) return;
+    if (text.startsWith("plan mode: only ")) { clear(); wrapLine("Plan first: the AI only reads for this answer. /mode usual lets it work again.", options.columns()).forEach(part => { out(`${chalk.dim(part)}\n`); }); return; }
     clear();
-    options.writeError(`${escapeExceptColour(raw)}\n`);
+    options.writeError(`${wrapLine(escapeExceptColour(raw), options.columns()).join("\n")}\n`);
   };
 
   const outside = (text: string) => {

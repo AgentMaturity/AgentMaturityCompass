@@ -10,7 +10,7 @@ You can type while the AI works. Enter gives your words to the AI before its nex
 
 The chat loads the program for the next question while it waits for you.
 
-The terminal chat shows each step of the AI while it happens: the file it reads, the command it runs, the change with red and green lines, and its to-do list. `/show 3` opens the whole output of step 3. After a refused step the answer ends with one line instead of the long report.
+The terminal chat shows each step of the AI while it happens: the file it reads, the command it runs, the change with red and green lines, and its to-do list. `/show 3` opens the whole output of step 3. After a refused step the answer ends with one line instead of the long report. When an AI does not answer, chat says why and what you can do, and `/status` keeps the details.
 
 `/resume` finds an earlier chat by its words, as in `/resume invoice`, and shows a list with first words, time, answers and AI instead of long ids. The chat goes on with the AI, the tools and the limits it was begun with. The menu of `amc` offers to go on with your last chat.
 

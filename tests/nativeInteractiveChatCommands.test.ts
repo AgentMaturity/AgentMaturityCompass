@@ -78,7 +78,7 @@ test("/help shows ten commands in groups, /help all every one, and each line fit
 
 test("a command answers to its other names, and a wrong name gets the nearest one", async () => {
   const { said, problems, questions } = await chat("/usage", "/resmue", "/EXIT", "/zzzzzz", " /help", "/Users/me/notes is a path", "/quit", "Never asked");
-  expect(said).toContain("No task has run in this chat yet");
+  expect(said).toContain("No answer came since you opened this chat");
   expect(problems).toEqual(["AMC has no command /resmue. Did you mean /resume?", "AMC has no command /EXIT. Did you mean /exit?",
     "AMC has no command /zzzzzz. /help all shows every command.", "Write the / of a command as the first character. /help shows the commands."]);
   expect(questions).toEqual(["/Users/me/notes is a path"]);

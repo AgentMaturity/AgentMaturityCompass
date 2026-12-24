@@ -96,7 +96,7 @@ function linesOf(tool: string, text: string, call: Record<string, unknown>): str
 /** Reads steps from checked rows, one row after the other. */
 export function createStepReader(workspace: string) {
   const calls = new Map<string, { readonly tool: string; readonly at: number; readonly event: EvidenceEvent }>();
-  const asked = new Map<string, string>(), no = new Set<string>(), tried = new Set<string>();
+  const asked = new Map<string, string>(), no = new Set<string>(), open = new Set<string>(), tried = new Set<string>();
   let count = 0;
   return {
     /** What this row says about a step, or null. `whole` keeps every line. */
@@ -105,8 +105,10 @@ export function createStepReader(workspace: string) {
       if (event.event_type === "turn/start") { count = 0; calls.clear(); }
       if (event.event_type === "approval/request" && typeof row.approvalId === "string" && typeof id === "string") asked.set(row.approvalId, id);
       if (event.event_type === "approval/answer") {
-        const answer = readApprovalAnswerMeta(event.meta_json), call = answer?.answer === "deny" ? asked.get(answer.approvalId) : undefined;
-        if (call !== undefined) no.add(call);
+        const answer = readApprovalAnswerMeta(event.meta_json), call = answer === null ? undefined : asked.get(answer.approvalId);
+        if (call !== undefined && answer?.answer === "deny") no.add(call);
+        // The person stopped, or the time ran out.
+        if (call !== undefined && answer?.answer === "unavailable" && answer.approvalRequestId !== null) open.add(call);
       }
       if (event.event_type === "audit") { const call = simulatedCall(row); if (call !== null) tried.add(call); }
       if (typeof id !== "string") return null;
@@ -122,7 +124,7 @@ export function createStepReader(workspace: string) {
         : row.outcome === "ERROR" ? "failed" : row.outcome === "CANCELLED" ? "stopped" : "unknown";
       const lines = "problem" in read ? [] : linesOf(tool, text, callArguments(workspace, call?.event));
       const spilled = extractSpillRef(event.meta_json) !== null, exit = Number.isSafeInteger(row.exitCode) && row.exitCode !== 0 ? `exit ${String(row.exitCode)}: ` : "";
-      const said = "problem" in read ? read.problem : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
+      const said = "problem" in read ? read.problem : ending === "refused" && open.has(id) ? "nobody said yes" : ending === "refused" ? hidden(text.replace(/^\[amc\] /, "")).replace(/\s+/g, " ").slice(0, 2000)
         : simulated ? cut(simulatedReason(text), 240)
         : ending === "done" && (CHANGES.has(tool) || READS.has(tool)) ? "" : `${row.timedOut === true ? "timed out: " : exit}${cut(lines.find(line => line.trim() !== "")?.trim() ?? "", 100)}`;
       return { kind: "ended", id, tool, target: call === undefined ? "" : callTarget(workspace, call.event, whole ? WHOLE_TARGET : undefined), at: call?.at ?? 0, ending, said,
@@ -151,7 +153,7 @@ const SIGNS: Readonly<Record<Ending, () => string>> = { done: () => chalk.green(
 function headOf(step: EndedStep): string {
   const did = phrase(step.tool, step.target, 1), not = `Did not ${phrase(step.tool, step.target, 2)}`, said = escapeTerminalControls(step.said);
   const words = step.ending === "done" ? `${did}${said === "" ? "" : ` · ${said}`}` : step.ending === "failed" ? `${did} · failed${said === "" ? "" : `: ${said}`}`
-    : step.ending === "refused-by-person" ? `${not} · you said no` : step.ending === "refused" ? `${not} · refused: ${said}`
+    : step.ending === "refused-by-person" ? `${not} · you said no` : step.ending === "refused" ? `${not} · refused${said === "" ? "" : `: ${said}`}`
       : step.ending === "simulated" ? `${not} · only simulated${said === "" ? "" : `: ${said}`}` : step.ending === "stopped" ? `${did} · stopped` : `${did} · AMC does not know how it ended${said === "" ? "" : `: ${said}`}`;
   return `  ${SIGNS[step.ending]()} ${words}`;
 }
@@ -179,14 +181,18 @@ export function stepLines(step: StepFrame, columns: number | null): string[] {
     ...(rest !== "" && step.lines.length > 0 ? [`    ${chalk.dim(rest)}`] : [])];
 }
 
-/** `/show`: one step of the last answer whole, the last one, or all of them, read again from the checked record. */
+/** `/show`: one step of the last answer that had steps, the last one, or all of them, whole, read again from the checked record. */
 export function openSteps(workspace: string, sessionId: string, which: number | "last" | "all"): string[] {
   const reader = createStepReader(workspace), events = loadSessionEventHistory({ workspace, sessionId }).events;
-  const last = events.filter(event => event.event_type === "turn/start").map(event => extractEnvelope(event.meta_json)?.turn).at(-1);
-  const steps = events.filter(event => extractEnvelope(event.meta_json)?.turn === last).flatMap(event => { const step = reader.read(event, true); return step?.kind === "ended" ? [step] : []; });
-  if (steps.length === 0) return ["The last answer had no steps."];
+  const turnOf = (event: EvidenceEvent) => extractEnvelope(event.meta_json)?.turn, turns = events.filter(event => event.event_type === "turn/start").map(turnOf);
+  // The screen names /show 4 behind a step, and an answer without steps can stand below it by now.
+  const from = [...events].reverse().find(event => event.event_type === "tool/result" && turns.includes(turnOf(event))), last = from === undefined ? undefined : turnOf(from);
+  const steps = events.filter(event => last !== undefined && turnOf(event) === last).flatMap(event => { const step = reader.read(event, true); return step?.kind === "ended" ? [step] : []; });
+  if (steps.length === 0) return ["No answer of this chat had steps yet."];
+  const answer = last === turns.at(-1) ? "The last answer" : "That answer";
   const wanted = which === "all" ? steps : which === "last" ? steps.slice(-1) : steps.filter(step => step.at === which);
-  if (wanted.length === 0) return [`The last answer had ${steps.length} step${steps.length === 1 ? "" : "s"}. Type a number from 1 to ${steps.length}.`];
-  return wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: step.ending.startsWith("refused") || step.ending === "simulated" ? step.said : "" }).trimStart()}`,
+  if (wanted.length === 0) return [`${answer} had ${steps.length} step${steps.length === 1 ? "" : "s"}. Type a number from 1 to ${steps.length}.`];
+  const squashed = (lines: readonly string[]) => lines.join(" ").replace(/\s+/g, " ");
+  return wanted.flatMap(step => [`${step.at}. ${headOf({ ...step, said: (step.ending === "refused" || step.ending === "simulated") && !squashed(step.lines).includes(step.said) ? step.said : "" }).trimStart()}`,
     ...step.lines.map(line => `    ${CHANGES.has(step.tool) ? colourChange(escapeTerminalControls(line)) : escapeTerminalControls(line)}`)]);
 }

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import chalk from "chalk";
 import { resolve } from "node:path";
 import { approvalRequestBindingDigest } from "../approvals/approvalChainStore.js";
 import { getApprovalInboxItem, type ApprovalInboxItem } from "../approvals/approvalInbox.js";
@@ -64,9 +65,9 @@ function describeAsk(workspace: string, item: ApprovalInboxItem, call: ReportedC
   const server = request.toolName === "mcp_sampling" && what !== null && call?.rawArguments === undefined ? call?.arguments?.server : undefined;
   const requester = typeof server === "string" ? `MCP server "${oneLineText(server, 32)}"` : "An MCP server";
   return [
-    request.toolName === "mcp_sampling" ? `${requester} asks AMC to send ${what === null ? "its text" : "the text below"} to the model and return the answer to that server.`
+    chalk.bold(request.toolName === "mcp_sampling" ? `${requester} asks AMC to send ${what === null ? "its text" : "the text below"} to the model and return the answer to that server.`
       : check !== null ? `AMC wants to run its configured check "${escapeTerminalControls(check)}" (set by a person, not by the agent), because the agent changed files:`
-      : what === null ? `The agent wants to use the tool "${request.toolName}".` : `The agent wants to: ${what.title}`,
+      : what === null ? `The agent wants to use the tool "${request.toolName}".` : `The agent wants to: ${what.title}`),
     ...(what === null
       ? [call === null ? "  AMC cannot show this call here: the run did not send its arguments." : "  AMC cannot show this call here: the arguments sent do not match the signed request."]
       : [...what.lines.map(line => `  ${CHANGES.has(request.toolName) ? colourChange(line) : line}`), ...(what.complete ? [] : ["  Part of this call is not shown here, so it cannot be allowed from this terminal alone."])]),

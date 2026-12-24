@@ -61,7 +61,7 @@ export const exportPage: ChatCommand = {
   changes: true,
   group: "see",
   needsChat: true,
-  words: "[name.html]",
+  words: "[file]",
   description: "Save this chat as a page to pass on",
   run: async (words, chat) => write(chat, words)
 };

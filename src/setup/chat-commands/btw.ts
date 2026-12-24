@@ -19,7 +19,7 @@ function copyOf({ workspace, provider }: ChatCommandView, sessionId: string): Ch
     // DeepSeek reads earlier steps only in a chat with tools.
     if (copy === "words" || provider !== "deepseek") return copy;
   } catch { /* the sentence below says it */ }
-  throw new Error("AMC cannot copy this chat yet, so a side question would not know what was said.");
+  throw new Error("AMC cannot copy this chat yet, so a side question would not know what was said. Ask it in the chat itself, or in a new one (/new).");
 }
 
 /** One question in a signed copy of the chat, without tools. The chat itself gets no row, and its AI never sees the question. */

@@ -1,3 +1,4 @@
+import chalk from "chalk";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatCommand } from "./command.js";
 
@@ -26,7 +27,7 @@ export const help: ChatCommand = {
   whileWorking: true,
   description: "Show the commands and the keys",
   async run(words, { say, log, own }) {
-    for (const line of helpLines(own.commands, words === "all")) if (line.startsWith("  ")) log(line); else say(line);
+    for (const line of helpLines(own.commands, words === "all")) if (line.startsWith("  ")) log(line); else say(/^[A-Z][a-z -]+$/.test(line) ? chalk.bold(line) : line);
     const addOns = own.extensions.prepareTurn().commands.map(one => `/${one.name}`), skills = own.skills().map(name => `/${escapeTerminalControls(name)}`);
     if (addOns.length) say(`Commands of your add-ons: ${addOns.join(", ")}`);
     if (skills.length) say(`Your skills: ${skills.join(", ")}`);

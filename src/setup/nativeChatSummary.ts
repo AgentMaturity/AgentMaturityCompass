@@ -1,7 +1,5 @@
 import chalk from "chalk";
-import { renderNativeRunUsage } from "../agent/nativeRunUsage.js";
-import { renderNativeRunDiagnostics } from "../agent/nativeFailureGuidance.js";
-import { renderNativeCost } from "../budgets/nativeCostProjection.js";
+import { sessionDetailLines } from "./nativeChatFailure.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
 
@@ -82,12 +80,12 @@ export function renderExitSummary(input: { readonly sessionId: string; readonly 
   ];
 }
 
-/** /cost: the session's usage and the cost projection behind the footer. */
+/** /cost: the tokens and the cost of the chat. /status has the parts of the estimate. */
 export function renderCostLines(summary: NativeChatChildSummary | null): string[] {
-  if (summary === null) return ["No task has run in this chat yet, so there is no usage to show."];
+  if (summary === null) return ["No answer came since you opened this chat, so there is nothing to count yet. After the next answer /cost counts the whole chat."];
   const totals = chatUsageTotals(summary.usage);
   if (totals.standIn || totals.requests === 0) return [`This chat: ${renderChatUsage(totals)}.`];
-  return [`This chat: ${renderChatUsage(totals)}.`, renderNativeCost(record(summary.usage)?.cost),
+  return [`This chat: ${renderChatUsage(totals)}.`, ...(totals.costUsd === null ? ["AMC has no price for this AI, or the AI did not report its tokens."] : totals.costComplete ? [] : ["For some answers AMC knows no price, so the cost can be higher."]),
     "Estimates use the model price list AMC ships with; the AI company’s bill is what counts."];
 }
 
@@ -98,10 +96,7 @@ export function renderStatusLines(input: { readonly scope: readonly string[]; re
   const lines = [...input.scope];
   if (input.shell !== null) lines.push(input.shell);
   lines.push(...input.notes);
-  if (input.summary !== null) {
-    lines.push(renderNativeRunUsage(input.summary.usage, { requestWindow: "latest" }), renderNativeRunDiagnostics(input.summary.diagnostics),
-      `Public task validation: ${input.summary.validation?.status ?? "unavailable"}. Passing the selected checks does not show the work is correct.`);
-  }
+  if (input.summary !== null) lines.push(...sessionDetailLines(input.summary));
   if (input.resume !== null) lines.push(`Continue in this folder: ${input.resume}`);
   if (input.verify !== null) lines.push(`Check the record: ${input.verify}`);
   return lines;
