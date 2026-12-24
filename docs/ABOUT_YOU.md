@@ -68,7 +68,7 @@ No AI gets the lines
 - in a folder whose rules AMC cannot check. Your home folder is one, because AMC keeps files of its own there. AMC keeps no new lines in such a folder;
 - in a regulated project, until your organisation sets `person.aboutYou: true` in its [managed policy](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/MANAGED_POLICY.md). With `false` it is off in every project on the computer. You can still read, switch off and delete your lines there. AMC keeps no new ones.
 
-`amc me --json` shows word for word what goes along with a message, in `goesAlong`. When no line goes along, AMC sends exactly what it would send without this feature.
+`amc me --json` shows word for word what goes along with a message, in `goesAlong`. [What was this AI told?](WHAT_AN_AI_WAS_TOLD.md) shows what went along with one of your questions. When no line goes along, AMC sends exactly what it would send without this feature.
 
 ## A chat without what AMC knows about you
 

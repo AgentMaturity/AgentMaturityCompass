@@ -18,6 +18,9 @@ Write "Remember that ..." in a chat, or `/remember` in the terminal chat, and ke
 
 The instruction files of Claude Code and Codex count: `.claude/CLAUDE.md`, `.claude/AGENTS.md`, `AGENTS.override.md`, and rule files in `.claude/rules` and `.amc/rules`, also with `paths:`. An owner can leave a file out. A folder that you trusted before can bring more files to an AI after this update.
 
+Ask "What was this AI told?" under an answer, with `amc told` or with `/told`. It shows every part that went to the AI for that answer, word for word, with who wrote it, and AMC builds the request again from the signed record to compare it. You can save it as a file.
+
+freeze-exception: SH-UI - `amc told` shows what an AI was told for one answer.
 freeze-exception: SH-UI - `amc me always` writes the text for every AI in the terminal.
 freeze-exception: SH-UI - `amc instructions` shows which instruction files of a folder count.
 freeze-exception: SH-UI - `amc instructions add` adds one line to the file for this copy of the folder.

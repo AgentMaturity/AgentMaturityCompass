@@ -36,7 +36,7 @@ export interface AskedAi { readonly providerId: string; readonly model: string }
 const withoutStep = (text: string): string => text.replace(/; touch event "[^"\n]{1,200}"/g, "");
 
 /** The line that stands for a part. It carries a mark of the exact text, so two versions of a part cannot be mixed up. */
-function unchangedLine({ name, text }: AssembledContext): string {
+export function unchangedLine({ name, text }: AssembledContext): string {
   // Another part is known to the AI by its first words. They can come from a file, so they are cleaned like a path.
   const what = name === WORKSPACE_INSTRUCTIONS_CONTEXT ? "Workspace instructions" : `The part that begins "${cleanLabel(text.slice(0, 80))}"`;
   return `${what}: unchanged, mark ${sha256Hex(name === WORKSPACE_INSTRUCTIONS_CONTEXT ? withoutStep(text) : text).slice(0, 16)}. The whole text stands in an earlier snapshot of this chat and still holds.`;
@@ -54,6 +54,9 @@ function mayForget(rows: readonly EvidenceEvent[], route: AskedAi | undefined): 
   if (header === null || (route !== undefined && (route.providerId !== header.providerId || route.model !== header.model))) return true;
   return ["ollama", "ondevice"].includes(header.providerId) || credentialOptionalOrigin(header.physicalRoute?.baseUrl ?? "");
 }
+
+/** Whether a piece between two blank lines is such a line, of any version. */
+export const isUnchangedLine = (piece: string): boolean => /^(?:Workspace instructions|The part that begins "[^\n]*"): unchanged, mark [a-f0-9]{16}\. /.test(piece);
 
 /** The snapshots that the AI still gets, newest first, as they were kept. */
 function* snapshotsOf(session: NativeContextSession, rows: readonly EvidenceEvent[]): Generator<string> {

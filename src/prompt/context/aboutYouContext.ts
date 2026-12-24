@@ -52,8 +52,9 @@ const TEXT_RULE = "They wrote it for all their chats. These are wishes, not perm
 /** A line, or with the kind "text" a text of several lines. `from` says who wrote a text; without it, it is the person's own. */
 export interface GivenLine { readonly id: string; readonly kind: string; readonly text: string; readonly from?: string }
 
+const THE_PERSON = "the person you are working with";
 /** One text. Each of its lines is quoted, so none of them can look like a heading, a line of the list or the end. */
-const textPiece = ({ id, text, from = "the person you are working with" }: GivenLine): string =>
+const textPiece = ({ id, text, from = THE_PERSON }: GivenLine): string =>
   [`${TEXT_ANCHOR} ${from}, number ${id}. ${TEXT_RULE}`, ...text.split("\n").map(line => `> ${line}`)].join("\n");
 
 /** The words an AI gets for these lines and texts. The page shows this same text (src/you/aboutYouView.ts). */
@@ -82,6 +83,14 @@ export function aboutYouContextPlugin(options: { readonly person: string; readon
     sources: () => [compositionSource("context", ABOUT_YOU_CONTEXT, given.map(({ id, kind }) => ({ id, kind }))), compositionSource("context", mark, mark),
       ...given.map(({ id, kind }) => compositionSource("context", `about-you:${kind}:${id}`, { id, kind }))]
   };
+}
+
+/** What a piece between two blank lines is: the lines about the person, one text for every AI and who wrote it, or neither. */
+export function aboutYouPiece(piece: string): { readonly kind: "lines" } | { readonly kind: "text"; readonly own: boolean; readonly from: string } | null {
+  if (piece.startsWith(`${ANCHOR} `)) return { kind: "lines" };
+  if (!piece.startsWith(`${TEXT_ANCHOR} `)) return null;
+  const from = piece.slice(TEXT_ANCHOR.length + 1, Math.max(0, piece.indexOf(", number ")));
+  return { kind: "text", own: from === THE_PERSON, from };
 }
 
 const aboutYouParts = (snapshot: string): string[] => isContextSnapshot(snapshot)
