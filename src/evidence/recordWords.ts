@@ -17,7 +17,7 @@ export function accountEvent(type: string): boolean {
 }
 
 const skillChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "SKILL_SWITCHED", "SKILL_TOOL_ADDED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
-  "HOOKS_DECIDED", "HOOKS_DECISION_FAILED", "HOOK_TRIED"]);
+  "HOOKS_DECIDED", "HOOKS_SWITCHED", "HOOKS_DECISION_FAILED", "HOOK_TRIED"]);
 const changes = new Set([...skillChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
@@ -113,6 +113,7 @@ export const sentences: Readonly<Record<string, string>> = {
   SKILL_SWITCHED: "An owner chose whether an AI may start skills by itself.",
   SKILL_TOOL_ADDED: "An owner let the AIs of this folder read accepted skills by themselves.",
   HOOKS_DECIDED: "An owner decided about the hooks of this folder.",
+  HOOKS_SWITCHED: "A person switched hooks of this folder off or on.",
   HOOKS_DECISION_FAILED: "AMC could not carry out a step with the hooks of this folder.",
   HOOK_TRIED: "An owner tried a hook with a made-up action.",
   BRING_APPLIED: "An owner chose things to copy from another program.",
