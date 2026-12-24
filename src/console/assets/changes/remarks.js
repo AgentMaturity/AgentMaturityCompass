@@ -26,7 +26,7 @@ export function remarksText(list) {
   const part = ({ path, side, line, words, said }, at) => [
     `Remark ${at + 1} of ${list.length}`, `File: ${JSON.stringify(path)}`, `Line ${line}, ${side === "old" ? "as it was before. It is gone now." : "as it is now."}`,
     `| ${words.replace(new RegExp(BREAK, "g"), " ").slice(0, 500)}`, ...said.split(BREAK).map((one) => `> ${one}`)].join("\n");
-  return [`I have ${count(list)} on lines of your changes.`, ...list.map(part)].join("\n\n");
+  return [`I have ${count(list)} on lines of these changes.`, ...list.map(part)].join("\n\n");
 }
 
 /** The box in which a person writes. A remark that stands already comes back into the field. */
@@ -34,7 +34,7 @@ export const writeView = ({ path, side, line, words }, said, stood) => html`<h2 
   <p><bdi>${path}</bdi>, ${lineIn({ side, line })}</p><pre class="h-quote">${words || " "}</pre>
   <form data-act="h-keep"><label for="h-words">What should the AI know or change here?</label>
     <textarea id="h-words" name="said" rows="4" maxlength="4000" required>${said}</textarea>
-    <div class="actions"><button type="submit" class="btn go">Keep this remark</button>${stood ? btn("Remove it", { act: "h-drop", val: "" }) : btn("Not now", { act: "amc-shut" })}</div></form>`;
+    <div class="actions"><button type="submit" class="btn go">Keep this remark</button>${stood ? btn("Remove it", { act: "h-drop", val: "" }) : btn("Not now", { act: "h-later" })}</div></form>`;
 
 const saidRow = ({ said, id }, columns) => html`<td colspan="${columns}"><div><p>${said}</p>${btn(html`Remove<span class="sr"> this remark</span>`, { act: "h-drop", val: id, quiet: true })}</div></td>`;
 
@@ -82,11 +82,15 @@ export function remarks({ chat, read }) {
     to.tabIndex = 0;
     to.focus();
   };
-  const typing = ({ target }) => { if (target.id === "h-words" && open) half = target.value.trim() ? { place: open.place, scope: open.scope, said: target.value } : null; };
+  const typing = ({ target }) => { if (target.id === "h-words" && open) half = target.value.trim() ? { ...open, said: target.value } : null; };
   const leaving = (event) => { if (signedIn() && (list.length > 0 || half)) event.preventDefault(); };
 
+  const begun = (one, scope) => half !== null && half.scope === scope && half.path === one.path && half.side === one.side && half.line === one.line;
   return {
-    wait: () => fresh().length > 0,
+    /** What a person would lose by leaving this page now, in words. "": nothing. */
+    waits: () => fresh().length > 0 ? "Put your remarks into the chat first, or remove them."
+      : list.length > 0 ? "The line of a remark changed. Copy the remark at the top of the page or remove it first."
+        : half ? `You began a remark on ${lineIn(half)} of ${half.path}. Press the number of that line to finish it, or empty the field.` : "",
     mount(main, api) {
       signedIn = () => api.me !== null;
       place(api);
@@ -100,12 +104,16 @@ export function remarks({ chat, read }) {
         const { scope, data } = api.state, one = rowAt(data.files, where);
         if (!one) return;
         const stood = at(one, scope);
-        open = { ...one, place: where, scope };
-        api.show(writeView(one, half?.place === where && half.scope === scope ? half.said : stood?.said ?? "", Boolean(stood)), { label: "Your remark", look: "ask" });
+        open = { ...one, scope };
+        api.show(writeView(one, begun(one, scope) ? half.said : stood?.said ?? "", Boolean(stood)), { label: "Your remark", look: "ask" });
         document.getElementById("h-words")?.focus();
       },
+      "h-later": (_, __, api) => {
+        api.shut();
+        if (half) api.toast("AMC keeps your words while this page is open. Press the number of the line to go on.");
+      },
       "h-keep": (_, form, api) => {
-        const said = form.elements.said.value.trim(), { place: where, ...one } = open, stood = at(one, one.scope);
+        const said = form.elements.said.value.trim(), one = open, stood = at(one, one.scope);
         if (!said) return;
         const kept = { ...one, said, id: stood?.id ?? String(next++) }, all = stood ? list.map((other) => other === stood ? kept : other) : [...list, kept];
         const now = all.filter(({ gone }) => !gone);

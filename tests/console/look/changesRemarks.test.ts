@@ -13,7 +13,7 @@ describe("the words for the AI", () => {
   const one = { path: "notes/a.txt", side: "now", line: 4, words: "B", said: "Why not the old name?" };
 
   test("name the file, the line, the side and the line itself, for each remark", () => {
-    expect(remarksText([one, { ...one, side: "old", words: "b", said: "Keep this." }])).toBe(["I have 2 remarks on lines of your changes.", "",
+    expect(remarksText([one, { ...one, side: "old", words: "b", said: "Keep this." }])).toBe(["I have 2 remarks on lines of these changes.", "",
       "Remark 1 of 2", 'File: "notes/a.txt"', "Line 4, as it is now.", "| B", "> Why not the old name?", "",
       "Remark 2 of 2", 'File: "notes/a.txt"', "Line 4, as it was before. It is gone now.", "| b", "> Keep this."].join("\n"));
   });
@@ -79,7 +79,7 @@ describe.runIf(process.env.AMC_PUBLIC_TASK_BROWSER === "1")("in a browser", () =
       await page.waitForURL(`**/chat?chat=${chat}`);
       expect(asked).toEqual(["beforeunload"]);
       const kept = await page.evaluate(() => Object.values(sessionStorage).join("|"));
-      expect(kept).toContain("I have 1 remark on lines of your changes.");
+      expect(kept).toContain("I have 1 remark on lines of these changes.");
       expect(kept).toContain("> Why not the old name?");
       expect(kept).not.toContain("Keep this.");
       expect(trouble.filter((line) => !/40\d/.test(line))).toEqual([]);

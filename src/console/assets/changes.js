@@ -2,7 +2,7 @@
 import { apiNativeRequest } from "./api.js";
 import { newNumber } from "./chat/ask.js";
 import { deliver } from "./chat/send.js";
-import { read as readChat } from "./chat/server.js";
+import { read as readChat, skills } from "./chat/server.js";
 import { checkActs } from "./changes/checks.js";
 import { commitActs } from "./changes/commit.js";
 import { filesPart } from "./changes/files.js";
@@ -35,18 +35,33 @@ const pro = () => document.documentElement.dataset.depth === "pro";
 const wide = matchMedia("(min-width: 1000px)");
 let scopeNow = answer ? "answer" : "chat", asks = query.get("back") === "1"; // the menu of the chat leads straight to the question
 const show = (scope) => read(scopeNow = scope);
+/** Reading all open changes can take a while. Only the newest press counts, and the page says that AMC is looking. */
+let newest = 0;
+async function look(api, wanted) {
+  const mine = ++newest;
+  api.say("One moment.");
+  api.draw({ reading: true });
+  let found = {};
+  try { found = await wanted(); } finally { if (mine === newest) api.draw({ ...found, reading: false }); }
+  if (mine === newest) api.say(document.querySelector(".lede h1")?.innerText ?? "");
+}
 /** The two parts of the page. The address names the open one, so that it stands there again after a reload. */
-const folder = filesPart({ chat, agent });
+const folder = filesPart({ chat, agent, waits: () => notes.waits() });
 const readTab = async (tab) => tab === "files" ? { tab, files: await folder.read() } : { tab, ...await show(scopeNow) };
 
 /** The page counts the answer as the chat does. AMC adds the change to the question (src/skills/ready/change.ts). */
 let sending = false;
 async function review(scope, button, api) {
   if (sending) return;
-  if (notes.wait()) return api.toast("Put your remarks into the chat first, or remove them.", { stay: true });
+  const lost = notes.waits();
+  if (lost) return api.toast(lost, { stay: true });
   sending = true;
   api.say("One moment.");
   try {
+    // A skill of the person with this name wins, and AMC puts no lines into its question.
+    if ((await skills()).some(({ name, why }) => name === "review" && !why.startsWith("It comes with AMC."))) {
+      return api.toast("You have a skill of your own that is called review. It gets no lines from this page. Open the chat and type /review there.", { stay: true });
+    }
     const { task } = await readChat(chat);
     if (!["idle", "failed"].includes(task.state) && !task.canResume) return api.toast("This chat takes no question now. Open it to see why.", { stay: true });
     await deliver({ id: newNumber(), words: { prompt: `/review${scope === "chat" ? "" : ` ${scope === "git" ? "git" : answer}`}` }, ai: task }, task);
@@ -63,16 +78,15 @@ const steps = { chat, agent, reload: () => show(scopeNow) }, back = putBackActs(
 
 void start({
   page: "changes", title: "Changes", place: "chat", render: changesView,
-  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide.matches, done: null, made: null, checks: null, scope: scopeNow, data: null, failure: "", ...await readTab(query.get("view") === "files" ? "files" : "changes") }),
+  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide.matches, done: null, made: null, checks: null, reading: false, scope: scopeNow, data: null, failure: "", ...await readTab(query.get("view") === "files" ? "files" : "changes") }),
   acts: {
     "h-tab": async (tab, _, api) => {
       const now = new URLSearchParams(location.search);
       if (tab === "files") now.set("view", "files"); else now.delete("view");
       history.replaceState(null, "", `?${now}`);
-      api.draw({ ...await readTab(tab), done: null, made: null });
-      api.say(document.querySelector(".lede h1")?.innerText ?? "");
+      await look(api, async () => ({ ...await readTab(tab), done: null, made: null }));
     },
-    "h-scope": async (scope, _, api) => { api.draw({ ...await show(scope), done: null, made: null }); api.say(document.querySelector(".lede h1")?.innerText ?? ""); },
+    "h-scope": (scope, _, api) => look(api, async () => ({ ...await show(scope), done: null, made: null })),
     "h-side": (side, _, api) => api.draw({ side: side === "two" }),
     "h-review": review,
     ...notes.acts,

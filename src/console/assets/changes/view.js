@@ -3,7 +3,8 @@ import { checksView } from "./checks.js";
 import { known, madeUp, nameOf } from "../chat/ais.js";
 import { moment } from "../chat/turns.js";
 import { html } from "../look/html.js";
-import { btn, cmd, seg } from "../look/kit.js";
+import { ico } from "../look/icons.js";
+import { btn, seg } from "../look/kit.js";
 import { back, lede } from "../look/parts/facts.js";
 import { pairsOf, rowsOf } from "./lines.js";
 import { filesView } from "./files.js";
@@ -23,8 +24,9 @@ const line = (row, number, where) => html`${numberCell(row, number, where)}${sig
 const gap = (columns) => html`<tr class="is-gap"><td colspan="${columns}"><span aria-hidden="true">⋯</span><span class="sr">Some lines did not change.</span></td></tr>`;
 
 const oneColumn = (rows, where) => rows.map((row) => row.kind === "gap" ? gap(3) : html`<tr class="is-${row.kind}">${line(row, row.now ?? row.old, where)}</tr>`);
+/** A line that did not change stands on both sides. Its button is on the right one. */
 const half = (row, side, where) => row === null ? html`<td class="h-none" colspan="3"></td>`
-  : html`${numberCell(row, row[side], where, ` is-${row.kind}`)}<td class="h-sign is-${row.kind}"><span aria-hidden="true">${SIGNS[row.kind][0]}</span><span class="sr">${SIGNS[row.kind][1]}</span></td><td class="h-text is-${row.kind}">${row.words}</td>`;
+  : html`${numberCell(row, row[side], side === "old" && row.now !== null ? {} : where, ` is-${row.kind}`)}<td class="h-sign is-${row.kind}"><span aria-hidden="true">${SIGNS[row.kind][0]}</span><span class="sr">${SIGNS[row.kind][1]}</span></td><td class="h-text is-${row.kind}">${row.words}</td>`;
 const twoColumns = (rows, where) => pairsOf(rows).map(([left, right]) => left?.kind === "gap" ? gap(6) : html`<tr>${half(left, "old", where)}${half(right, "now", where)}</tr>`);
 
 /** The lines of one file. A table, so that a screen reader can go through it line by line. `at`: the place of the file in the list, for remarks. */
@@ -93,16 +95,18 @@ function doing({ scope, data, owner, done }) {
     <div class="h-all">${!data.working && btn("Let an AI review this", { act: "h-review", val: scope })}${
       canGoBack && owner && btn(data.files.length === 1 ? "Put it back" : "Put all back", { act: "h-back", val: "" })}${
       !data.working && owner && btn("Run my checks", { act: "h-checks" })}${
-      !data.working && owner && html`<span class="pro">${btn("Commit…", { act: "h-commit" })}</span><span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span>`}</div>
+      !data.working && owner && html`<span class="pro">${btn("Commit these files…", { act: "h-commit" })}</span><span class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</span>`}</div>
     ${!data.working && html`<p class="soft h-hint">AMC sends these changes to the AI of this chat as your next question.</p>`}
     ${data.files.some(({ text }) => text) && html`<p class="soft h-hint">Press the number of a line to write a remark for the AI.</p>`}
-    ${canGoBack && !owner && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command.</p>${cmd(command(data), null)}</div>`}`;
+    ${canGoBack && !owner && html`<div class="h-note"><p>Only an owner of this workspace can put files back. Ask one, or run this command in the folder of this chat.</p><div class="cmd"><code>${command(data)}</code><button type="button" class="icon-btn"
+      data-act="h-back-copy" data-val="${command(data)}" aria-label="Copy the command">${ico("copy", 18)}</button></div></div>`}`;
 }
 
 export function changesView(state) {
   const { chat, agent } = state;
   return html`${back(`./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat })}`, "Back to the chat")}
     <div class="h-tabs">${seg("h-tab", state.tab ?? "changes", [["changes", "What changed"], ["files", "Files"]], "What this page shows")}</div>
+    ${state.reading && html`<p class="soft">One moment. AMC reads the files.</p>`}
     ${state.tab === "files" ? filesView(state) : changesPart(state)}`;
 }
 
@@ -115,7 +119,7 @@ function changesPart(state) {
       ${data?.files.length > 0 && html`<div class="pro h-side">${seg("h-side", side ? "two" : "one", [["one", "One column"], ["two", "Two columns"]], "How to show it")}</div>`}</div>
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-scope", val: scope })}</div>`}
     ${data?.working && html`<p class="h-note">The AI still works in this chat, so more can come. ${btn("Look again", { act: "h-scope", val: scope, quiet: true })}</p>`}
-    ${made && html`<p class="h-note" data-result role="status">Commit ${made.commit.slice(0, 10)} is made. Nothing was sent anywhere.${made.record === null && " AMC could not write the last row of its record about it."}</p>
+    ${made && html`<p class="h-note" data-result role="status">${made.commit ? `Commit ${made.commit.slice(0, 10)}` : "The commit"} is made. Nothing was sent anywhere.${made.record === null && " AMC could not write the last row of its record about it."}</p>
       ${!data?.files.length && html`<p class="pro">${btn("Prepare a pull request…", { act: "h-pr" })}</p>`}`}
     <div id="h-gone"></div>
     ${data && others(data)}

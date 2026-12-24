@@ -24,7 +24,7 @@ function way(folder) {
 
 function row({ path, name, kind, size, changed }, find) {
   const words = html`${ico(kind === "folder" ? "folder" : "file", 20)}<span class="h-name"><bdi>${find ? path : name}</bdi></span>${changed && html`<span class="h-kind">Changed in this chat</span>`}${
-    kind === "other" ? html`<span class="h-kind">A link. AMC does not follow it.</span>` : size !== null && html`<span class="h-size">${sizeOf(size)}</span>`}`;
+    kind === "other" ? html`<span class="h-kind">A link, or no ordinary file. AMC does not open it.</span>` : size !== null && html`<span class="h-size">${sizeOf(size)}</span>`}`;
   return html`<li>${kind === "other" ? html`<div class="h-entry">${words}</div>` : html`<button type="button" class="h-entry" data-act="${kind === "folder" ? "h-in" : "h-read"}" data-val="${path}">${words}</button>`}</li>`;
 }
 
@@ -40,18 +40,18 @@ export function filesView({ files: { folder, find, hidden, list, file, failure }
     ${failure && html`<p role="alert">${failure}</p><div class="actions">${btn("Try again", { act: "h-in", val: "" })}</div>`}
     ${file ? fileText(file, opens) : list && html`
       <form class="h-find" data-act="h-find" role="search"><label class="sr" for="h-find-words">Look for a file by its name</label>
-        <input id="h-find-words" name="words" type="search" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Look for a file by its name" value="${find}"><button type="submit" class="btn">Find</button></form>
+        <input id="h-find-words" name="words" type="search" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Look for a file by its name" value="${find}"><button type="submit" class="btn">Find a file</button></form>
       <h2 class="sr" id="h-here" tabindex="-1">${find ? `Files with ${find}` : folder || "The folder"}</h2>
       ${find ? html`<div>${btn("Back to the folders", { act: "h-in", val: folder, quiet: true })}</div>` : way(folder)}
       ${entries.length > 0 && html`<ul class="h-list" role="list">${entries.map((one) => row(one, find))}</ul>`}
-      ${entries.length === 0 && find && html`<p>No file here has these words in its name.</p>`}
-      ${list.more && html`<p class="soft">There are more files than AMC shows here. ${find ? "Write more of the name." : "Look for one by its name."}</p>`}
+      ${entries.length === 0 && find && html`<p>${list.more ? "AMC did not look at every file and found none with these words so far. Open a folder and look there." : "No file here has these words in its name."}</p>`}
+      ${list.more && (entries.length > 0 || !find) && html`<p class="soft">There are more files than AMC shows here. ${find ? "Write more of the name." : "Look for one by its name."}</p>`}
       <div class="pro">${btn(hidden ? "Hide hidden files again" : `Show hidden files${list.left > 0 ? ` (${list.left})` : ""}`, { act: "h-hidden", quiet: true })}
         <p class="soft">These are names that start with a dot, and files that .gitignore names.</p></div>`}`;
 }
 
-/** The presses of this part. `chat` and `agent` name the chat. */
-export function filesPart({ chat, agent }) {
+/** The presses of this part. `chat` and `agent` name the chat, `waits` says what a person would lose by leaving the page. */
+export function filesPart({ chat, agent, waits }) {
   const which = { chat, ...(agent !== "default" && { agentId: agent }) };
   const get = (address, query) => apiNativeRequest(`${address}?${new URLSearchParams({ ...which, ...query })}`, { signal: AbortSignal.timeout(MOMENT) });
   async function read(wanted) {
@@ -67,22 +67,33 @@ export function filesPart({ chat, agent }) {
     api.draw({ files });
     document.getElementById("h-here")?.focus({ preventScroll: false });
   };
+  let newest = 0; // a slow answer never takes the place of a newer one
+  const go = async (api, wanted) => {
+    const mine = ++newest, files = await read(wanted);
+    if (mine === newest) show(api, files);
+  };
   const now = (api, change) => ({ folder: api.state.files.folder, find: api.state.files.find, hidden: api.state.files.hidden, ...change });
   return {
     read,
     acts: {
-      "h-in": async (folder, _, api) => show(api, await read(now(api, { folder, find: "" }))),
-      "h-find": async (_, form, api) => show(api, await read(now(api, { find: form.elements.words.value.trim() }))),
-      "h-hidden": async (_, __, api) => show(api, await read(now(api, { hidden: !api.state.files.hidden }))),
+      "h-in": (folder, _, api) => go(api, now(api, { folder, find: "" })),
+      "h-find": (_, form, api) => go(api, now(api, { find: form.elements.words.value.trim() })),
+      "h-hidden": (_, __, api) => go(api, now(api, { hidden: !api.state.files.hidden })),
       "h-list": (_, __, api) => show(api, { ...api.state.files, file: null }),
       "h-read": async (path, _, api) => {
-        try { show(api, { ...api.state.files, file: await get(`${PATH}/text`, { path }) }); } catch (error) {
+        const mine = ++newest;
+        try {
+          const file = await get(`${PATH}/text`, { path });
+          if (mine === newest) show(api, { ...api.state.files, file });
+        } catch (error) {
           if (error.status === 401) throw error;
           api.toast(wordsOf(error), { stay: true });
         }
       },
       // The AI opens the file itself, under the rules of this chat. Nothing is sent before the person sends it.
-      "h-ask": (path) => {
+      "h-ask": (path, _, api) => {
+        const lost = waits();
+        if (lost) return api.toast(lost, { stay: true });
         const page = location.pathname.replace(/\/changes(?:\.html)?$/, "/chat"), words = draft(chat, page);
         keepDraft(chat, `${words ? `${words.trimEnd()} ` : ""}${mention(path)} `, page);
         location.assign(`./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat })}`);

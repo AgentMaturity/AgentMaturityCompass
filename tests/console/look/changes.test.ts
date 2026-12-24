@@ -88,7 +88,7 @@ test("an owner sees Put back, and everybody else reads whom to ask and the comma
   expect(page).toContain('Put back<span class="sr"> notes/a.txt</span>');
   expect(page).not.toContain("amc session rewind");
   const other = String(changesView({ ...state, owner: false, data: { ...state.data, files: [{ ...file, path: "it's.txt" }] } }));
-  expect(other).toContain("Only an owner of this workspace can put files back. Ask one, or run this command.");
+  expect(other).toContain("Only an owner of this workspace can put files back. Ask one, or run this command in the folder of this chat.");
   expect(other).toContain("amc session rewind s-1 --to-turn 2 --file &#39;it&#39;\\&#39;&#39;s.txt&#39;");
   expect(other).not.toContain('data-act="h-back"');
   expect(String(changesView({ ...state, scope: "git" }))).not.toContain("h-back");
