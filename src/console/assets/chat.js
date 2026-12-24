@@ -23,6 +23,7 @@ import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
 import { agent, agentLabel, sample } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
+import { saveActs } from "./chat/save.js";
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { plans } from "./chat/workView.js";
@@ -267,6 +268,7 @@ const acts = {
   ...twoActs,
   ...wholeActs,
   ...tidyActs,
+  ...saveActs,
   ...wayActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {

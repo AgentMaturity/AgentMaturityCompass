@@ -174,6 +174,14 @@ export const canForget = (sorted) => sorted?.here !== true;
 export const askDeletion = (id) => apiNativeRequest(`/api/v1/chats/${id}/delete-words?${AGENT}`);
 export const deleteWords = (id) => change(`/api/v1/chats/${id}/delete-words?${AGENT}`, { confirmed: true });
 
+/** The whole chat with every word, as `amc session export` writes it: { text, fingerprint, cut, missing }. */
+export const chatFile = (id, as) => apiNativeRequest(`/api/v1/chats/${id}/page?${AGENT}&as=${as}`);
+/** The signed record without the words. The check takes it only in exactly this form. */
+export async function signedRecord(session) {
+  const record = await apiGet(`/api/v1/evidence/sessions/${encodeURIComponent(session)}/export?format=json`);
+  return { text: JSON.stringify(record, null, 2), fingerprint: record.monitorKeyFingerprint };
+}
+
 /* ---- keys of AI companies, a ChatGPT plan, and the AIs on this computer ---- */
 
 export const keys = (action, more) => change("/api/v1/a4/connections/keys", { action, ...more });

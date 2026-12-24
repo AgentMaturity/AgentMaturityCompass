@@ -5,17 +5,17 @@ import { withWork } from "./setup.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
-import { known, modelOf } from "./ais.js";
 import { ask, newNumber } from "./ask.js";
 import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
 import { isAway, isPinned, keep, nextOpen } from "./marks.js";
 import { menu } from "./menus.js";
 import { canAskBoth } from "./two.js";
+import { saveText } from "./save.js";
 import { archive } from "./send.js";
 import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
-import { clock, over, wordsOnly } from "./turns.js";
+import { over, wordsOnly } from "./turns.js";
 
 const LANGUAGES = {
   de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", tr: "Turkish", ar: "Arabic",
@@ -72,14 +72,6 @@ function page(index, _, api) {
   { label: "The answer as a page", look: "c-sheet" });
 }
 
-/** A name that every system takes for a file. */
-const fileName = (name) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "chat"}.md`;
-function saveText(name, text) {
-  const href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-  const link = Object.assign(document.createElement("a"), { download: fileName(name), href });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(href), 60_000);
-}
 const save = (index, _, api) => saveText(nameNow(api), `${turnAt(api, index).say}\n`);
 
 /** A copy of the chat up to one answer. The old chat stays as it is. */
@@ -165,14 +157,6 @@ async function keepName(_, __, api) {
   api.draw({ chat: { ...chat, task }, chats: chats.map((one) => (one.taskId === task.taskId ? task : one)), fresh: false });
 }
 
-function saveChat(_, __, api) {
-  const { turns, task } = now(api.state);
-  const parts = turns.map(({ you, at, say, ...turn }) => ["**You**", you,
-    `**${modelOf(known(turn.provider ? turn : task))}**${at ? `, ${clock(at)}` : ""}`, say || "No answer came."].join("\n\n"));
-  api.shut();
-  saveText(nameNow(api), `# ${nameNow(api)}\n\n${parts.join("\n\n---\n\n")}\n`);
-}
-
 /** AMC says why a chat cannot be deleted, and which chats keep the same words. The page adds nothing to it. */
 const whyNot = (error) => (error?.code?.startsWith("NATIVE_DELETE_") ? error.message : null);
 
@@ -241,5 +225,5 @@ export const acts = {
   "go-on-new": (_, __, api) => copyOn(api, "AMC copies the chat. This takes some seconds."),
   copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
-  "chat-menu": chatMenu, name: nameBox, rename: keepName, "save-chat": saveChat, gone, "gone-yes": goneYes
+  "chat-menu": chatMenu, name: nameBox, rename: keepName, gone, "gone-yes": goneYes
 };
