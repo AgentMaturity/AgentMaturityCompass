@@ -45,11 +45,15 @@ export type GovernedArguments = (execution: ToolExecution) => Readonly<Record<st
  * so the declared path policy sees every file (SH-TOOLS-01). `apply_patch` names its files inside `patch`; a patch
  * that does not parse projects no path, and a tool with a path policy then denies "path is required": fail closed.
  * Pure, so every plane (native pipeline, ToolHub, hook control) projects the same way.
+ * A search or a list of AMC that names no path takes the whole workspace, so the rules are asked about the whole workspace. Hook
+ * control asks with the arguments as they came first: there a search without a path means the folder of that program.
  */
 export const governedToolArguments: GovernedArguments = (execution) =>
   execution.name === "apply_patch"
     ? { ...execution.arguments, path: patchPaths(execution.arguments.patch) }
-    : execution.arguments;
+    : ["grep", "glob", "ls"].includes(execution.name) && execution.arguments.path === undefined
+      ? { ...execution.arguments, path: "." }
+      : execution.arguments;
 const ownArguments: GovernedArguments = governedToolArguments;
 
 /**

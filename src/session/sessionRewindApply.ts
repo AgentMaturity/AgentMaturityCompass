@@ -25,6 +25,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { CHECKPOINT_SALT_BYTES } from "../tools/builtin/fileCheckpoint.js";
 import { readRegularFile } from "../tools/builtin/fsRegularFile.js";
+import { commitPinnedChanges, pinnedWorkspaceRoot } from "../tools/builtin/fsWritePrimitives.js";
 import { pinnedDirectoryRefusal, withPinnedDirectory } from "../tools/builtin/pinnedDirectory.js";
 import { insideWorkspaceNoLinks } from "../tools/builtin/workspacePath.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -42,9 +43,13 @@ export interface RewindOutcome {
   readonly results: readonly { readonly path: string; readonly status: Status; readonly modeDefaulted: boolean }[];
 }
 
-/** Who ran the rewind, as this machine names them. A local fact, not a sign-in. */
-function rewindActor(): { readonly user: string; readonly host: string; readonly how: "terminal-no-sign-in" } {
-  return { user: userInfo().username, host: hostname(), how: "terminal-no-sign-in" };
+/** The owner who signed in on the page and gave the password for this step. */
+export interface SignedInOwner { readonly userId: string; readonly username: string }
+
+/** Who ran the rewind: as this machine names them, a local fact and no sign-in, or the owner who signed in on the page. */
+export function rewindActor(owner?: SignedInOwner): { readonly user: string; readonly host: string; readonly how: "terminal-no-sign-in" | "signed-in-owner"; readonly userId?: string } {
+  return owner === undefined ? { user: userInfo().username, host: hostname(), how: "terminal-no-sign-in" }
+    : { user: owner.username, userId: owner.userId, host: hostname(), how: "signed-in-owner" };
 }
 
 interface Kept { readonly salt: Buffer; readonly content: Buffer }
@@ -101,50 +106,97 @@ function applyOne(root: string, file: RewindFile, kept: Kept | null): { status: 
   });
 }
 
+interface Started { readonly workspace: string; readonly root: string; readonly kept: readonly (Kept | null)[]; readonly intended: ReturnType<typeof appendOpsAuditEvent> }
+type Result = RewindOutcome["results"][number];
+const failed = (file: RewindFile): Result => ({ path: file.path, status: "failed", modeDefaulted: false });
+
+function forget(kept: readonly (Kept | null)[]): void { for (const entry of kept) { entry?.content.fill(0); entry?.salt.fill(0); } }
+
+/** Reads and checks every kept copy, then signs the intention. */
+function startRewind(plan: RewindPlan, onlyClean: boolean, owner?: SignedInOwner): Started {
+  // Absolute from here on: after a failed return to the starting folder, a relative workspace would name another place.
+  const workspace = resolve(plan.workspace), root = realpathSync.native(workspace), kept = readKept(workspace, plan);
+  try {
+    const intended = appendOpsAuditEvent({ workspace, auditType: REWIND_INTENDED_AUDIT, subjectId: plan.sessionId, payload: {
+      v: 2, sessionId: plan.sessionId, toTurn: plan.toTurn, parentHeadEventHash: plan.parentHeadEventHash, by: rewindActor(owner), onlyClean, ...(plan.chosen && { chosen: true }),
+      conflicts: plan.conflicts.length, uncoveredCalls: plan.uncoveredCalls,
+      ...(plan.unfinishedIntendedEventId === null ? {} : { resumes: plan.unfinishedIntendedEventId }),
+      files: plan.files.map((file) => ({ checkpointEventId: file.checkpointEventId, commitmentEventId: file.commitmentEventId, action: file.action })) } });
+    return { workspace, root, kept, intended };
+  } catch (error) { forget(kept); throw error; }
+}
+
+/** Measures each place and signs the result. */
+function finishRewind(plan: RewindPlan, { workspace, root, kept, intended }: Started, results: readonly Result[]): RewindOutcome {
+  const outcomes = results.map((result, index) => {
+    const file = plan.files[index]!;
+    // Measured at the planned location, link-free; a location that no longer resolves is recorded as unknown.
+    let at: string | null = null;
+    try { at = insideWorkspaceNoLinks(root, file.path).full; } catch { at = null; }
+    return { status: result.status, location: at === null ? "unresolved" : "verified",
+      restoredDigest: at === null ? "unknown" : measured(at, kept[index]?.salt ?? null) };
+  });
+  const finished = appendOpsAuditEvent({ workspace, auditType: REWIND_FINISHED_AUDIT, subjectId: plan.sessionId, payload: {
+    v: 2, intendedEventId: intended.eventId, intendedEventHash: intended.eventHash, sessionId: plan.sessionId, toTurn: plan.toTurn, ...(plan.chosen && { chosen: true }),
+    parentHeadEventHash: plan.parentHeadEventHash, ok: results.every((result) => result.status !== "failed"), conflicts: plan.conflicts.length, outcomes } });
+  return { intendedEventId: intended.eventId, finishedEventId: finished.eventId, results };
+}
+
 /** Apply a plan the person confirmed. `platform` is for tests. */
 export function executeSessionRewind(plan: RewindPlan, options: { readonly onlyClean: boolean; readonly platform?: NodeJS.Platform }): RewindOutcome {
-  // Absolute from here on: after a failed return to the starting folder, a relative workspace would name another place.
-  const workspace = resolve(plan.workspace);
   if (plan.conflicts.length > 0 && !options.onlyClean) {
     throw new SessionRewindRefused("CONFLICTS", `${plan.conflicts.length} file(s) cannot be put back safely, so nothing was written. Add --only-clean to put back only the others.`);
   }
   assertRewindCanRun(options.platform);
-  const root = realpathSync.native(resolve(workspace));
-  const kept = readKept(workspace, plan);
+  const started = startRewind(plan, options.onlyClean);
   try {
-    const intended = appendOpsAuditEvent({ workspace, auditType: REWIND_INTENDED_AUDIT, subjectId: plan.sessionId, payload: {
-      v: 2, sessionId: plan.sessionId, toTurn: plan.toTurn, parentHeadEventHash: plan.parentHeadEventHash, by: rewindActor(), onlyClean: options.onlyClean,
-      conflicts: plan.conflicts.length, uncoveredCalls: plan.uncoveredCalls,
-      ...(plan.unfinishedIntendedEventId === null ? {} : { resumes: plan.unfinishedIntendedEventId }),
-      files: plan.files.map((file) => ({ checkpointEventId: file.checkpointEventId, commitmentEventId: file.commitmentEventId, action: file.action })) } });
     let lost: Error | null = null;
-    const results = plan.files.map((file, index) => {
-      const failed = { path: file.path, status: "failed" as const, modeDefaulted: false };
-      if (lost !== null) return failed; // not reached: the process is no longer in the folder it started in
-      try { return { path: file.path, ...applyOne(root, file, kept[index] ?? null) }; }
+    const results = plan.files.map((file, index): Result => {
+      if (lost !== null) return failed(file); // not reached: the process is no longer in the folder it started in
+      try { return { path: file.path, ...applyOne(started.root, file, started.kept[index] ?? null) }; }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ERR_AMC_PIN_RESTORE") lost = error as Error;
-        return failed;
+        return failed(file);
       }
     });
-    const outcomes = results.map((result, index) => {
-      const file = plan.files[index]!;
-      // Measured at the planned location, link-free; a location that no longer resolves is recorded as unknown.
-      let at: string | null = null;
-      try { at = insideWorkspaceNoLinks(root, file.path).full; } catch { at = null; }
-      return { status: result.status, location: at === null ? "unresolved" : "verified",
-        restoredDigest: at === null ? "unknown" : measured(at, kept[index]?.salt ?? null) };
-    });
-    const finished = appendOpsAuditEvent({ workspace, auditType: REWIND_FINISHED_AUDIT, subjectId: plan.sessionId, payload: {
-      v: 2, intendedEventId: intended.eventId, intendedEventHash: intended.eventHash, sessionId: plan.sessionId, toTurn: plan.toTurn,
-      parentHeadEventHash: plan.parentHeadEventHash, ok: results.every((result) => result.status !== "failed"), conflicts: plan.conflicts.length, outcomes } });
+    const outcome = finishRewind(plan, started, results);
     if (lost !== null) {
-      throw new SessionRewindRefused("INTERRUPTED", `The rewind stopped part way: AMC could not return to the folder it was started in (${(lost as Error).message}). Some files may already have been changed; it was recorded as rewind ${finished.eventId}. Run the same rewind again from the workspace folder to put back the rest; files already back count as done.`);
+      throw new SessionRewindRefused("INTERRUPTED", `The rewind stopped part way: AMC could not return to the folder it was started in (${(lost as Error).message}). Some files may already have been changed; it was recorded as rewind ${outcome.finishedEventId}. Run the same rewind again from the workspace folder to put back the rest; files already back count as done.`);
     }
-    return { intendedEventId: intended.eventId, finishedEventId: finished.eventId, results };
-  } finally {
-    for (const entry of kept) { entry?.content.fill(0); entry?.salt.fill(0); }
+    return outcome;
+  } finally { forget(started.kept); }
+}
+
+/** Put one file back through the helper process, which enters the folder in place of this process. */
+function helperPutsBack(root: ReturnType<typeof pinnedWorkspaceRoot>, file: RewindFile, kept: Kept | null): Result {
+  if (file.action === "already") return { path: file.path, status: "already", modeDefaulted: false };
+  const { full } = insideWorkspaceNoLinks(root.path, file.path);
+  if (currentDigest(full) !== file.fromSha256) return failed(file);
+  if (file.action === "remove") {
+    commitPinnedChanges(root, [{ kind: "remove", full, path: file.path, before: file.fromSha256! }]);
+    return { path: file.path, status: "removed", modeDefaulted: false };
   }
+  const recreate = file.action === "recreate", mode = file.mode ?? (recreate ? RECREATED_DEFAULT_MODE : undefined);
+  commitPinnedChanges(root, [{ kind: "write", full, path: file.path, before: file.fromSha256, after: kept!.content, makeFolders: recreate, ...(mode === undefined ? {} : { mode }) }]);
+  return { path: file.path, status: recreate ? "recreated" : "restored", modeDefaulted: recreate && file.mode === null };
+}
+
+/**
+ * The same for a program that must not change its own working folder and serves others meanwhile: Studio and an open
+ * terminal chat. Each file goes through the helper process of the file tools, and the program answers others between two
+ * files. Files in the way (`plan.conflicts`) stay as they are; the caller has told the person.
+ */
+export async function executeSessionRewindBesideOthers(plan: RewindPlan, owner?: SignedInOwner, platform: NodeJS.Platform = process.platform): Promise<RewindOutcome> {
+  if (platform === "win32") throw new SessionRewindRefused("PLATFORM", "AMC cannot put files back on Windows yet. Nothing was changed.");
+  const started = startRewind(plan, plan.conflicts.length > 0, owner);
+  try {
+    const root = pinnedWorkspaceRoot(started.root), results: Result[] = [];
+    for (const [index, file] of plan.files.entries()) {
+      await new Promise<void>((next) => { setImmediate(next); });
+      try { results.push(helperPutsBack(root, file, started.kept[index] ?? null)); } catch { results.push(failed(file)); }
+    }
+    return finishRewind(plan, started, results);
+  } finally { forget(started.kept); }
 }
 
 /** Refuses where the folder that receives a change cannot be pinned (a worker thread, Windows). `platform` is for tests. */

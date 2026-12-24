@@ -33,6 +33,7 @@ import type { SettledStream } from "../src/llm/adapter/streamRecorder.js";
 import { workspaceTrustVerdict } from "../src/security/workspaceTrust.js";
 import type { SessionService } from "../src/session/sessionService.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
+import { starterToolsText } from "../src/setup/startingRules.js";
 import { governedCallDenial } from "../src/tools/guards/governedCallDecision.js";
 import { signToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import type { EvidenceEvent } from "../src/types.js";
@@ -54,9 +55,16 @@ function makeWorkspace(kind: (typeof KINDS)[number]): string {
   roots.push(root);
   initWorkspace({ workspacePath: root, agentId: "default" });
   if (kind === "coding" || kind === "regulated") applyStarterProfile(root, kind, OWNER);
+  // The corpus was recorded with the coding list as it was before it offered ls, glob and grep.
+  const recordedList = (webHosts: readonly string[]): void => {
+    writeFileSync(join(root, ".amc", "tools.yaml"), starterToolsText({ webHosts, spillRead: true }));
+    signToolsConfig(root);
+  };
+  if (kind === "coding") recordedList([]);
   if (kind === "loose") {
     // A workspace that signs its own permissive tools policy: a shell with network egress and the web tools.
     applyStarterProfile(root, "coding", OWNER, ["example.com"]);
+    recordedList(["example.com"]);
     const path = join(root, ".amc", "tools.yaml");
     const doc = YAML.parse(readFileSync(path, "utf8")) as { tools: { allowedTools: { name: string; nativeSandbox?: Record<string, unknown> }[] } };
     const tools = doc.tools.allowedTools.map(tool => tool.name === "bash"

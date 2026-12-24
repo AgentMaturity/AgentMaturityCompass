@@ -49,6 +49,7 @@ import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { earlier, emptyLists, moveList, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
+import { folderActs, folderNote } from "./folders/card.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
 import { ico } from "./look/icons.js";
@@ -209,6 +210,7 @@ function mount(main, api) {
   first = false;
   // With a mouse the person can write at once. On a phone the keyboard would jump over the page.
   if (matchMedia("(hover: hover)").matches) box?.focus({ preventScroll: true });
+  void folderNote(api);
   void learnMore(api);
   void learnNames(api);
   void addTerminal(api);
@@ -352,6 +354,7 @@ const acts = {
   ...readingActs,
   ...resultActs,
   slash: (act, _, api) => acts[act](undefined, leaveSlash(act, api), api),
+  ...folderActs(),
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   async send(_, form, api) {
     const other = form?.dataset?.other === "";

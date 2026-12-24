@@ -16,6 +16,7 @@ import { createNativeInteractiveSteering, type ChatSteering } from "./nativeInte
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
+import { withItsChange } from "../skills/ready/change.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
@@ -591,13 +592,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         assertNativeChatProfileCurrent(profile);
         const extensionTurn = extensions.prepareTurn();
         const skills = skillNames();
-        if (extensionTurn.commands.some(command => skills.has(command.name))) {
-          io.error("An extension command now conflicts with an installed skill. Unload the conflicting extension before continuing."); return;
-        }
+        if (extensionTurn.commands.some(command => skills.has(command.name))) { io.error("An extension command now conflicts with an installed skill. Unload the conflicting extension before continuing."); return; }
         if (named) {
           const expanded = extensions.expandCommand(prompt.trim());
           if (expanded === null) {
-            const skill = prepareSkillTurn({ workspace: cwd, prompt: prompt.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills });
+            const skill = await withItsChange(prepareSkillTurn({ workspace: cwd, prompt: prompt.trim(), amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills }), { workspace: cwd, chat: sessionId ?? forkFrom ?? undefined, folder: route.tools === "workspace" });
             if (!skill.ok) {
               const name = words.trim().slice(1).split(/\s/, 1)[0]!;
               // "*" stands for skills that could not be looked up, so then the reason of the skills counts.

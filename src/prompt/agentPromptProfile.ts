@@ -179,14 +179,15 @@ const FOLDER_NOT_TRUSTED: UntrustedSourceFindings = Object.freeze({ kind: "works
 
 /**
  * HP-19: the instruction files load only from a folder this machine trusts (`admitFolderContent`). The check runs at the
- * first step, after the session exists (a run makes its keys before it composes), and holds for the composition. When
+ * first step, after the session exists (a run makes its keys before it composes). A yes holds for the composition; without
+ * one the next step asks again, so an open chat reads the files after a person trusted the folder. When
  * the folder is not trusted the model is told so instead, and the finding is recorded once in the session evidence. Same
  * plugin name and order, so the composition digest does not change.
  */
 function folderGated(workspace: string, plugin: ContextPlugin, quiet = false): ContextPlugin {
   let verdict: FolderContentVerdict | undefined;
   return { name: plugin.name, order: plugin.order,
-    collect: async input => (verdict ??= admitFolderContent(workspace)).loaded ? plugin.collect(input)
+    collect: async input => (verdict?.loaded ? verdict : verdict = admitFolderContent(workspace)).loaded ? plugin.collect(input)
       : quiet ? "" : "This folder's instruction files, skills, hooks and project MCP servers were not loaded: nobody has trusted this folder on this machine. Work without them.",
     findings: () => verdict === undefined ? [] : verdict.loaded ? plugin.findings?.() ?? [] : [FOLDER_NOT_TRUSTED] };
 }
