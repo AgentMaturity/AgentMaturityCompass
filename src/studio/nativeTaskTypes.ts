@@ -125,6 +125,8 @@ export interface NativeTaskEvent {
   readonly recordId?: string;
   /** Who wrote this answer, and when. A copied answer keeps the AI that wrote it. Absent when the record does not say. */
   readonly provider?: string; readonly model?: string; readonly at?: number;
+  /** The model that the provider says it answered with; null when it gave no name, absent when the record does not say. */
+  readonly answered?: string | null;
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
