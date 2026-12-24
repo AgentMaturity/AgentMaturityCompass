@@ -6,10 +6,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
-import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { initToolsConfig, loadToolsConfig, loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { discoverNativeMcpCatalog, nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
 import { sha256Hex } from "../src/utils/hash.js";
-import type { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
+import type { AMCNativeClient, AMCNativeClientOptions } from "../src/sdk/nativeAgentClient.js";
 
 // WP21c: the built SDK starts the built `amc acp`, which reviews and mounts each
 // config. Each fixture server records the requests it actually received.
@@ -53,14 +53,14 @@ async function fixture() {
     { name: nativeMcpToolName("first", "lookup"), actionClass: "READ_ONLY" }, { name: nativeMcpToolName("second", "lookup"), actionClass: "WRITE_HIGH" }] } });
   const sdk = await import(pathToFileURL(resolve("dist/sdk/nativeAgentClient.js")).href) as typeof import("../src/sdk/nativeAgentClient.js");
   const Client = sdk.AMCNativeClient;
-  const start = async () => {
-    const client = await Client.start({ workspace, provider: "stub", tools: "workspace", approveTools: "READ_ONLY",
+  const start = async (more: Partial<AMCNativeClientOptions> = {}, extra: NodeJS.ProcessEnv = {}) => {
+    const client = await Client.start({ workspace, provider: "stub", tools: "workspace", ...(more.approvalMode ? {} : { approveTools: "READ_ONLY" as const }), ...more,
       mcpConfig: paths, mcpConfigSha256: pins, credentialsMode: "operator-only", credentialsHome: home, timeoutMs: 30_000,
-      command: [process.execPath, cli], env: { HOME: home, AMC_VAULT_PASSPHRASE: pass, AMC_CONTROL_CHECKPOINT_DIR: controls } });
+      command: [process.execPath, cli], env: { HOME: home, AMC_VAULT_PASSPHRASE: pass, AMC_CONTROL_CHECKPOINT_DIR: controls, ...extra } });
     clients.push(client); return client;
   };
   const received = () => logs.map(log => readFileSync(log, "utf8").split("\n").filter(Boolean));
-  return { paths, pins, start, received, sdk, logs };
+  return { paths, pins, start, received, sdk, logs, workspace };
 }
 
 test("the SDK opens one session over several reviewed MCP servers, each actually mounted", async () => {
@@ -84,6 +84,20 @@ test("the SDK reads each mounted server's status without its config content or s
   for (const secret of ["readline", "wp21c-sdk-mcp", "command", "args", "envRefs", ...f.logs]) expect(wire).not.toContain(secret);
   await expect(client.mcpStatus("not-owned")).rejects.toBeInstanceOf(f.sdk.AMCNativeInputError);
 }, 60_000);
+
+// A chat of the page fixes its list of AMC's own tools. The servers that a person ticked for the chat stand beside it.
+test("a fixed list of tools hides a server, except one that a person chose for this chat", async () => {
+  const f = await fixture();
+  const fixed = { toolNames: ["tool_search"], expectedToolsDigest: loadVerifiedToolsConfigSnapshot(f.workspace).digestSha256!, approvalMode: "default" } as const;
+  const states = async (needs?: object) => {
+    const client = await f.start(fixed, needs === undefined ? {} : { AMC_NATIVE_MCP_NEEDS: JSON.stringify(needs) });
+    const status = await client.mcpStatus((await client.newSession()).sessionId);
+    return status.servers?.map(({ serverId, state }) => [serverId, state]);
+  };
+  expect(await states()).toEqual([["first", "unavailable"], ["second", "unavailable"]]);
+  expect(await states({ second: "may-fail" })).toEqual([["first", "unavailable"], ["second", "registered"]]);
+  expect(await states({ first: "must", second: "may-fail" })).toEqual([["first", "registered"], ["second", "registered"]]);
+}, 90_000);
 
 const unreviewed = (f: Awaited<ReturnType<typeof fixture>>) => {
   const config = JSON.parse(readFileSync(f.paths[1]!, "utf8")) as Record<string, unknown>;

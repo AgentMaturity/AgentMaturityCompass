@@ -39,12 +39,18 @@ export async function prepareAcpNativeSession(options: {
   if (configs.length && (!options.approval || options.session.tools !== "workspace")) throw new Error("Native MCP requires explicit workspace tools and signed approvals.");
   const reviewed = options.approval ? reviewNativeMcpConfigurations(configs.map(config => config.path), configs.map(config => config.sha256),
     options.session.workspace, options.approval.actionClass) : [];
+  // Which of them a person ticked for this chat, and which may fail, says only AMC's own page. An editor that names a server
+  // gets it, or no session, and never beside a fixed list of tools.
+  const needs = mcpNeedsFrom();
+  const chosen = reviewed.filter(({ config }) => Object.hasOwn(needs ?? {}, config.config.server.id))
+    .flatMap(({ review }) => review.capabilities.map(({ name }) => name).filter(name => name.startsWith("mcp_")));
   const binding: { value?: { readonly session: SessionService; readonly toolset: AgentToolset | null } } = {};
   const mcpStatus: NativeMcpResourceSource[] = [];
   const waits = new PersonWaits(options.session.workspace, options.session.agentId);
   const init: AgentSessionInit & { sessionId: string } = {
     ...options.session,
     ...(reviewed.length ? { additionalCapabilities: reviewed.flatMap(entry => entry.review.capabilities) } : {}),
+    ...(chosen.length ? { chosenBesideList: chosen } : {}),
     resourceStatus: () => ({
       ...projectNativeResourceStatus({ mcp: mcpStatus, skillRoots: workspaceSkillRoots(options.session.workspace) }),
       extensions: options.session.resourceStatus?.().extensions ?? null
@@ -80,8 +86,7 @@ export async function prepareAcpNativeSession(options: {
       const toolset = context?.toolset;
       if (!context || !toolset || !options.approval || options.session.tools !== "workspace") throw new Error("Native MCP requires explicit workspace tools and signed approvals.");
       const disabled = disabledNativeMcpSampling(context.session);
-      // Which of them may fail says only AMC's own page. An editor that names a server gets it, or no session.
-      const chosen = await mountChosenServers({ servers: reviewed, needs: mcpNeedsFrom(), signal: serverLifetime.signal, start: async ({ config, review }, signal) => {
+      const started = await mountChosenServers({ servers: reviewed, needs, signal: serverLifetime.signal, start: async ({ config, review }, signal) => {
         const server = await resolveNativeMcpServer(config.config, { workspace: options.session.workspace,
           ...(options.credentialsHome === undefined ? {} : { credentialsHome: options.credentialsHome }),
           ...(options.credentialsFile === undefined ? {} : { credentialsFile: options.credentialsFile }) });
@@ -90,9 +95,9 @@ export async function prepareAcpNativeSession(options: {
           toolset, ...review, signal }, { enabled: false, noteDisabled: () => disabled(server.id),
             async handle() { throw new NativeMcpSamplingRefused("Sampling is disabled for ACP sessions.", -32601); } });
       } });
-      mounts.push(...chosen.mounted.map(({ mount }) => mount));
+      mounts.push(...started.mounted.map(({ mount }) => mount));
       mcpStatus.push(...mounts.map(mount => bindNativeMcpResourceStatus(mount, toolset.registry, options.session.agentId)));
-      for (const { config, why } of chosen.leftOut) recordNativeMcpPinAudit(options.session.workspace, { serverId: config.config.server.id, configDigest: config.sha256, status: "left-out", reason: why },
+      for (const { config, why } of started.leftOut) recordNativeMcpPinAudit(options.session.workspace, { serverId: config.config.server.id, configDigest: config.sha256, status: "left-out", reason: why },
         meta => context.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }));
     }
     if (options.signal.aborted) throw new Error("Native session preparation was cancelled.");
