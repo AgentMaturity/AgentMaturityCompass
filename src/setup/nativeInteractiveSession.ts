@@ -724,7 +724,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       previousSummary = summary;
       const ending = freshEndings.at(-1);
       // HP-04: an unchecked or failed-check turn's status sits right under the reply, in plain words.
-      for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) io.log(chalk.yellow(describeTurnCheck(row)));
+      for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) {
+        io.log(chalk.yellow(describeTurnCheck(row)));
+        // Each message is a program of its own, and its end stops what ran on in the background.
+        if (row.reason === "background-work-running") io.log("What still ran in the background was stopped when this answer was done.");
+      }
       say(`${provider === "stub" ? "Made-up answers" : model} · ` + renderTurnFooter({ recorded: shownLive || fresh.length > 0, turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       if (!(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
