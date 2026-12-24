@@ -219,7 +219,7 @@ export function recordOverflowDecision(session: SessionService, decision: { read
 /** Plain-words lines for `amc session show`: why each turn compacted, what it did after an overflow, which files came back. */
 export function describeCompactionFollowUps(workspace: string, events: readonly EvidenceEvent[]): string[] {
   const lines: string[] = [];
-  const kinds = new Map<number, { threshold: number; overflow: number; merged: number }>();
+  const kinds = new Map<number, { threshold: number; overflow: number; merged: number; short: number }>();
   for (const row of events) {
     const meta = metaOf(row), turn = typeof meta.turn === "number" ? meta.turn : null;
     if (turn === null) continue;
@@ -227,8 +227,9 @@ export function describeCompactionFollowUps(workspace: string, events: readonly 
       let receipt;
       try { receipt = compactionReceipt(row); } catch { continue; }
       if (receipt.v !== 2) continue;
-      const count = kinds.get(turn) ?? { threshold: 0, overflow: 0, merged: 0 };
+      const count = kinds.get(turn) ?? { threshold: 0, overflow: 0, merged: 0, short: 0 };
       if (receipt.trigger.kind === "overflow") count.overflow += 1; else count.threshold += 1;
+      if (receipt.summarizer !== undefined) count.short += 1;
       if (receipt.summarizer?.mergedPreviousSummaryEventId !== undefined) count.merged += 1;
       kinds.set(turn, count);
     } else if (row.event_type === "audit" && meta.auditType === OVERFLOW_DECISION_AUDIT) {
@@ -242,7 +243,7 @@ export function describeCompactionFollowUps(workspace: string, events: readonly 
   const reasons = [...kinds].sort((a, b) => a[0] - b[0]).map(([turn, count]) => {
     const why = [count.threshold > 0 ? `${count.threshold} because the context reached the compaction limit` : "",
       count.overflow > 0 ? `${count.overflow} because a request was too large for the window` : ""].filter(Boolean).join(", ");
-    return `Turn ${turn}: ${count.threshold + count.overflow} automatic compaction change(s), ${why}`
+    return `Turn ${turn}: ${count.threshold + count.overflow} automatic compaction change(s), ${count.short} of them a summary, ${why}`
       + `${count.merged > 0 ? "; the new summary merged the previous one" : ""}. The original messages stay in the log.`;
   });
   return [...reasons, ...lines];

@@ -37,6 +37,7 @@ import { stepUsage, type StepRunnerInit } from "../stepRunner.js";
 import { dropRestoredContext, recordOverflowDecision, restoreFilesAfterCompaction } from "./compactionFollowUp.js";
 import { boundThoughts, oldestFinishedSteps, RUNNING_STEPS_KEPT, STEPS_BETWEEN_SUMMARIES, supersededContext, type Position } from "./runningAnswer.js";
 import { measurePromptPressure } from "./promptPressure.js";
+import { isShortForm } from "../../session/memoryParts.js";
 import { COMPACTION_SUMMARY_STEP, SUMMARY_PROMPT_VERSION, summaryPrompt } from "./summaryPrompt.js";
 
 type Trigger = AutomaticCompaction["trigger"];
@@ -104,8 +105,7 @@ function summaryText(settled: SettledStream | null): string | null {
 function previousSummaryIn(range: readonly LiveSurfaceEntry[], events: readonly EvidenceEvent[]): string | undefined {
   const byId = new Map(events.map(row => [row.id, row]));
   return range.map(entry => byId.get(entry.sourceEventId)).find((row): row is EvidenceEvent => {
-    if (row?.event_type !== "loop/compact") return false;
-    try { const receipt = compactionReceipt(row); return receipt.v === 2 && receipt.summarizer !== undefined; } catch { return false; }
+    return row !== undefined && isShortForm(row);
   })?.id;
 }
 
@@ -243,7 +243,7 @@ export class AutoCompactor {
     }
     this.count += 1;
     this.pending = { eventIds, promptTokens: pressure.promptTokens };
-    notify(`${measured}; ${pruned.length} tool output(s) pruned, ${summarized.eventIds.length} summary-step receipt(s)`, eventIds);
+    notify(`${measured}; ${pruned.length} tool output(s) pruned, ${summarized.freed.length > 0 ? 1 : 0} summary written`, eventIds);
     if (continues) {
       dropRestoredContext(session, trigger);
       await restoreFilesAfterCompaction(this.init, turn, step, [...pruned, ...summarized.freed], signal);

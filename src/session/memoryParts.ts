@@ -1,0 +1,80 @@
+/**
+ * What an AI still remembers of a chat: how full its memory is, what fills it, and where AMC put a short form in the place
+ * of an older part. Everything is read from the signed rows. The page and the terminal use the same functions.
+ */
+import { PICTURE_TOKENS } from "../budgets/pictureTokens.js";
+import type { EvidenceEvent } from "../types.js";
+import { readEventPayload } from "./eventPayload.js";
+import { parseRequestHeaderMeta } from "./requestHeaderMeta.js";
+import { sessionContextAccounting } from "./sessionContextAccounting.js";
+import { describeMeasuredLiveEntries } from "./surfaceCompaction.js";
+import { compactionReceipt, isFencedModelSummary } from "./surfaceCompactionValidation.js";
+import type { TrustContext } from "../trust/trustContext.js";
+
+/** One short form that the AI wrote. `message`: the number of the person's message that it came after. */
+export interface ShortForm { readonly at: number; readonly summaryEventId: string; readonly message: number | null }
+export interface ChatMemory {
+  /** Tokens of the last request, as the company counted them. Null when it did not say. */
+  readonly used: number | null;
+  /** Tokens that the AI can hold, from the last shortening or from what AMC knows about the AI. Null when neither says it. */
+  readonly size: number | null;
+  readonly shortened: readonly ShortForm[];
+}
+
+/** The page shows the last ones. All of them stay in the record. */
+const MOST_SHORT_FORMS = 200;
+
+/** A receipt that holds a short form. The other receipts only took something out. */
+export function isShortForm(row: EvidenceEvent): boolean {
+  if (row.event_type !== "loop/compact") return false;
+  try { const receipt = compactionReceipt(row); return receipt.v === 2 && receipt.summarizer !== undefined; } catch { return false; }
+}
+
+/** `messages`: the numbers of the person's messages by their rows. */
+export function memoryOf(rows: readonly EvidenceEvent[], messages: ReadonlyMap<string, number | null> = new Map()): ChatMemory {
+  const { turns, contextWindowTokens } = sessionContextAccounting(rows);
+  const header = rows.filter(row => row.event_type === "request/header").at(-1);
+  const shortened: ShortForm[] = [];
+  let message: number | null = null;
+  for (const row of rows) {
+    message = messages.get(row.id) ?? message;
+    if (isShortForm(row)) shortened.push({ at: row.ts, summaryEventId: row.id, message });
+  }
+  return { used: turns.filter(turn => turn.lastPromptTokens !== null).at(-1)?.lastPromptTokens ?? null,
+    size: contextWindowTokens ?? (header && parseRequestHeaderMeta(header.meta_json)?.modelMetadata?.contextWindowTokens) ?? null, shortened: shortened.slice(-MOST_SHORT_FORMS) };
+}
+
+export const MEMORY_PARTS = ["told", "mine", "answers", "tools", "pictures"] as const;
+export type MemoryPart = (typeof MEMORY_PARTS)[number];
+/** About four bytes of text are one token, and a picture costs tokens by its sides and not by its bytes. */
+const PICTURE_BYTES = 4 * PICTURE_TOKENS;
+
+/** The rows that AMC itself put between the steps, for example its note about the folder. They have the role "user". */
+export function notesOfAmc(rows: readonly EvidenceEvent[]): ReadonlySet<string> {
+  return new Set(rows.flatMap(row => {
+    if (row.event_type !== "audit" || !row.meta_json.includes("context-delivery")) return [];
+    const meta = JSON.parse(row.meta_json) as { phase?: unknown; contextEventId?: unknown };
+    return meta.phase === "context-delivery" && typeof meta.contextEventId === "string" ? [meta.contextEventId] : [];
+  }));
+}
+
+/** The size of each part in bytes of text. They show shares, not tokens. `stored`: the rows as the record keeps them. */
+export function memoryParts(workspace: string, stored: readonly EvidenceEvent[], opened: readonly EvidenceEvent[], trust?: TrustContext): Readonly<Record<MemoryPart, number>> {
+  const notes = notesOfAmc(opened), sum: Record<MemoryPart, number> = { told: 0, mine: 0, answers: 0, tools: 0, pictures: 0 };
+  for (const { originEventId, role, kind, bytes } of describeMeasuredLiveEntries(workspace, stored, { trust })) {
+    const part = kind === "image" ? "pictures" : role === "system" || notes.has(originEventId) ? "told" : role === "assistant" ? "answers"
+      : role === "tool" || kind === "tool_result" ? "tools" : "mine";
+    sum[part] += kind === "image" ? PICTURE_BYTES : bytes ?? 0;
+  }
+  return sum;
+}
+
+/** The words of one short form, without the fence that AMC puts around them. Null when the row holds none, or its words are gone. */
+export function shortFormWords(workspace: string, rows: readonly EvidenceEvent[], eventId: string): string | null {
+  const row = rows.find(({ id }) => id === eventId);
+  if (row === undefined || !isShortForm(row)) return null;
+  const read = readEventPayload(workspace, row);
+  if (read.status !== "ok") return null;
+  const text = read.bytes.toString("utf8");
+  return isFencedModelSummary(text) ? text.split("\n").slice(1, -1).join("\n") : text;
+}

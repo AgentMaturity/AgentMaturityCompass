@@ -16,6 +16,7 @@ import { validateAcpOrderedHistory } from "../acp/acpHistoryContinuity.js";
 import { projectSessionUpdates, type AcpSessionUpdate } from "../acp/acpProjection.js";
 import { readApprovalRequestMeta, readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { readTurnEndMeta } from "../session/turnLifecycleMeta.js";
+import { memoryOf, type ChatMemory } from "../session/memoryParts.js";
 import { messageCounter } from "../session/forkWords.js";
 import { answerWriters, type AnswerWriter } from "../session/answerWriters.js";
 import type { EvidenceEvent } from "../types.js";
@@ -107,6 +108,7 @@ export interface NativeTaskProjection {
   readonly history: NativeTaskHistory;
   readonly storeHeadEventHash: string;
   readonly validation: NativeValidationResult;
+  readonly memory: ChatMemory;
   readonly usage: NativeTaskUsage; readonly plans: readonly NativeTaskPlan[];
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
   readonly events: readonly NativeTaskEvent[]; readonly nextCursor: number; readonly firstCursor: number;
@@ -253,7 +255,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
-    ...(leftOut ? { leftOut } : {}), events, messages, web, writers, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
+    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), events, messages, web, writers, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn,
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 

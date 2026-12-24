@@ -31,7 +31,7 @@ import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
 import { answerStopWords, chatTimes, LONGEST_TIMES } from "./chatTimes.js";
 import { chatProgram } from "./nativeTaskLaunch.js";
-import { chosenSteps, settingsForChat } from "./nativeTaskSettings.js";
+import { chosenSteps, recordedSize, settingsForChat } from "./nativeTaskSettings.js";
 import { loadNativeTaskContext } from "./nativeTaskContext.js";
 import { webOptions, requireWeb } from "./nativeWeb.js";
 import { folderChatMode } from "./folderChatApproval.js";
@@ -231,7 +231,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
       lastClientRequestId: d.submissions[d.submissions.length - 1]!.clientRequestId, state: entry.state !== "verifying" && !entry.client && p?.closed ? "closed" : entry.state,
       createdAt: d.createdAt, updatedAt: d.updatedAt, archived: d.archivedAt !== undefined, turnEndReason: p?.ending ?? null, ...(unread ? { error: entry.error } : { ...verificationNotice(entry, p?.storeHeadEventHash),
-        completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage }),
+        completion: completionForTask(p, execution, validation, !!d.validation, running || d.pendingTurn || entry.state === "failed"), plans: p?.plans ?? [], usage: p?.usage, ...(p ? { memory: { ...p.memory, size: p.memory.size ?? recordedSize(d) } } : {}) }),
       validationSelection: d.validation ?? null, validation,
       validationOutputs: (p?.validationOutputs ?? []).filter(output => validation.checks.some(check => check.outputEventId === output.outputEventId && check.id === output.checkId)),
       // Only the original, solitary missing-pin verdict at the same authenticated head is actionable as setup.

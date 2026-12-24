@@ -63,7 +63,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--max-steps <n>", "Positive model-step bound per turn (default 64, stub 2)")
     .option("--input-bytes <n>", "Longest line the client may send (262144 to 12582912, default 262144); a picture grows by a third on its way as text")
     .option("--context-window <tokens>", "Override the reviewed model context window for automatic compaction")
-    .option("--compact-threshold <fraction>", "Use ratio trigger instead of the catalog token reserve (0.5-0.95; requires --context-window)")
+    .option("--compact-threshold <fraction>", "Use ratio trigger instead of the catalog token reserve (0.5-0.95)")
     .option("--no-auto-summary", "Prune old tool output only; never run a model-written summary step")
     .option("--no-auto-compact", "Turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--agent-id <id>", "Agent identity recorded in the ledger", "default")

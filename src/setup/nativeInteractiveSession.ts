@@ -42,7 +42,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { chatApprovalMode, chatDefaults, usualSteps, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatDefaults, usualShortening, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -331,7 +331,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let maxTokens = options.maxTokens ?? defaults.maxTokens;
     let model = guide.model!;
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
-    options = { ...options, ...usual.flags };
+    options = { ...options, ...usual.flags, ...usualShortening(cwd, typed, { provider: provider!, model: guide.model, tools }) };
     const defaultedMode = chatApprovalMode(options, defaults);
     if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
     let maxSteps = usualSteps(cwd, typed, provider!);
@@ -494,7 +494,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "That model cannot be used with this provider.")); return false; }
         model = next;
         const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools });
-        options = { ...options, effort: typed.effort, ...fitting.flags };
+        options = { ...options, effort: typed.effort, ...fitting.flags, ...usualShortening(cwd, typed, { provider: provider!, model: next, tools }) };
         if (options.maxTokens === undefined) maxTokens = chatDefaults(cwd, provider!, next).maxTokens;
         // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
         if (sessionId !== null && forkFrom === null) forkFrom = sessionId;
@@ -507,7 +507,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         const earlier = sessionId;
         sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
         maxSteps = usualSteps(cwd, { ...typed, session: undefined }, provider!);
-        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
+        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags,
+          ...usualShortening(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }) };
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
       }
@@ -532,7 +533,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
           sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
           maxSteps = usualSteps(cwd, { ...typed, session: sessionId }, provider!);
-          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
+          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags,
+            ...usualShortening(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }) };
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
         return false;

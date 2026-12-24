@@ -5,7 +5,7 @@
  */
 const NAMED_BY = new Set(["api.anthropic.com", "api.openai.com", "chatgpt.com", "generativelanguage.googleapis.com"]);
 /** Anthropic's number for one picture, read on 2026-12-24. */
-const PICTURE_TOKENS = 4_784;
+export const PICTURE_TOKENS = 4_784;
 
 type Fields = Record<string, unknown>;
 const fields = (value: unknown): Fields => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Fields : {};

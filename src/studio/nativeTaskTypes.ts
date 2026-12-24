@@ -177,6 +177,8 @@ export interface NativeTaskView {
   /** Latest authenticated standing lists, separate from historical transcript and approvals. */
   readonly plans?: readonly NativeTaskPlan[];
   readonly usage?: NativeTaskUsage;
+  /** How full the memory of the AI is, in tokens, and where a short form took the place of an older part. */
+  readonly memory?: import("../session/memoryParts.js").ChatMemory;
   readonly maxSteps: number; readonly maxTokens: number;
   /** The settings the chat started with, except for plain defaults. */
   readonly settings?: Readonly<Record<string, SettingValue>>;

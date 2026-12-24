@@ -1,7 +1,7 @@
 import { CAREFUL_STEPS, recordedLoopSteps } from "../agent/answerSteps.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
-import { chatChoices, type ChatAi } from "../settings/chatSettings.js";
+import { chatChoices, programOptions, recordedChoices, type ChatAi } from "../settings/chatSettings.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
@@ -38,6 +38,15 @@ export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, 
   if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
   // The note matters where the AI decides, or where the person's own choice does not count.
   return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || mine.get("chat.effort") !== value) ? { note } : {}) };
+}
+
+/** When AMC shortens a long chat, as the person usually wants it. A flag about it leaves all of it to the person, and a chat that goes on keeps what it began with. */
+export function usualShortening(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "contextWindow" | "compactThreshold" | "autoSummary" | "autoCompact">, ai: ChatAi):
+  Pick<NativeChatOptions, "contextWindow" | "compactThreshold" | "autoCompact"> {
+  const { contextWindow, compactThreshold, autoCompact } = typed;
+  if (typed.session !== undefined || typed.forkFrom !== undefined || contextWindow !== undefined || compactThreshold !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow, compactThreshold, autoCompact };
+  const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, settingsOf(terminalPerson(workspace), { workspace }))));
+  return { contextWindow: usual.contextWindow?.toString(), compactThreshold: usual.compactThreshold?.toString(), autoCompact: usual.autoCompact };
 }
 
 /** The steps for one answer: what the person typed, else the number a chat that goes on began with, or what the person usually wants. The stand-in AI needs two. */

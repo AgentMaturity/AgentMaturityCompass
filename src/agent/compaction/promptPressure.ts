@@ -93,10 +93,8 @@ export function compactionFromFlags(flags: { readonly contextWindow?: string | u
     return { contextWindowTokens: null }; // the explicit opt-out wins over reviewed route defaults and signed preset fields
   }
   if (flags.contextWindow === undefined && preset === undefined) {
-    if (flags.compactThreshold !== undefined || flags.autoSummary === false) {
-      throw new Error("--compact-threshold and --no-auto-summary require --context-window; unused options are not ignored.");
-    }
-    return undefined;
+    if (flags.autoSummary === false) throw new Error("--no-auto-summary requires --context-window; unused options are not ignored.");
+    if (flags.compactThreshold === undefined) return undefined; // alone it counts for the size that AMC knows of the model
   }
   const inherited = route === undefined ? preset ?? {} : selectedSettings(preset ?? {}, route);
   const input = { ...inherited,

@@ -12,6 +12,7 @@
  * remedy named there is to leave all of them out, which is valid with adaptive thinking. Manual thinking
  * (`thinking.type: "enabled"`, Claude 4.5 and 4.6) has no such check and needs its thoughts, so it keeps them.
  */
+import { notesOfAmc } from "../../session/memoryParts.js";
 import type { LiveSurfaceEntry } from "../../session/surfaceCompaction.js";
 import type { EvidenceEvent } from "../../types.js";
 
@@ -46,11 +47,7 @@ export function oldestFinishedSteps<T extends LiveSurfaceEntry>(live: readonly T
  * words that a person typed are never taken for one.
  */
 export function supersededContext(range: readonly LiveSurfaceEntry[], live: readonly LiveSurfaceEntry[], events: readonly EvidenceEvent[]): readonly string[] {
-  const delivered = new Set(events.flatMap(row => {
-    if (row.event_type !== "audit" || !row.meta_json.includes("context-delivery")) return [];
-    const meta = JSON.parse(row.meta_json) as { phase?: unknown; contextEventId?: unknown };
-    return meta.phase === "context-delivery" && typeof meta.contextEventId === "string" ? [meta.contextEventId] : [];
-  }));
+  const delivered = notesOfAmc(events);
   const newest = live.filter(entry => delivered.has(entry.originEventId)).at(-1)?.originEventId;
   return range.map(entry => entry.originEventId).filter(id => delivered.has(id) && id !== newest);
 }

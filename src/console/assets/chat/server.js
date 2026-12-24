@@ -116,6 +116,12 @@ async function readNew(id, have) {
 export const earlierPart = async (task, before) =>
   earlierParts(await apiNativeRequest(`${CHATS}/${task.taskId}?${AGENT}&before=${before}`, { signal: AbortSignal.timeout(30000) }), task, before);
 
+const memoryPath = (task) => `${CHATS}/${task.taskId}/memory?${AGENT}`;
+/** The size of each part that the AI remembers of a chat: { parts }. */
+export const partsOfMemory = (task) => apiNativeRequest(memoryPath(task), { signal: AbortSignal.timeout(30000) });
+/** The words of one short form: { words }. */
+export const shortForm = (task, id) => apiNativeRequest(`${memoryPath(task)}&short=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(30000) });
+
 /** One chat with its words, and `have`: what the page has of it already. While an answer is written the record moves, and AMC then says: read again. */
 export async function read(id, tries = 0, have = null) {
   const added = tries === 0 && await readNew(id, have);

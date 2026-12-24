@@ -138,6 +138,7 @@ const wayOut = ({ can, chat: { task } }) => (canForget(can) && task.tools === "n
 function chatMenu(_, button, api) {
   const { task } = api.state.chat, out = GONE[wayOut(api.state)];
   menu(api, button, nameNow(api), html`${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
+    ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}
     ${line("save", "Save it as a file", { act: "save-chat" })}${
       task.trial ? "" : withWork(task) || api.state.work ? recordMenu(now(api.state))
         : !task.helperId && line("close", out.line, { act: "gone", text: out.small })}`, "c-right");

@@ -129,11 +129,11 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }
-    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|live|draft|next))?$/);
+    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|memory|live|draft|next))?$/);
     if (!match) { apiError(res, 404, "AMC could not find this chat. Open the chat list again."); return true; }
     const taskId = match[1]!;
     const action = match[2];
-    assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit", "before"] : ["agentId"]);
+    assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit", "before"] : action === "memory" ? ["agentId", "short"] : ["agentId"]);
     const actor = actorFor(context.workspace, native, params.get("agentId"));
     const readChat = async (offerNext: boolean): Promise<boolean> => {
       const { directChatPerson, personalChat, chatDraft } = await import("../studio/chatDraft.js");
@@ -177,6 +177,16 @@ export async function handleNativeTasksRoute(
           apiSuccess(res, { taskId, ...timeline });
         } catch { apiError(res, 409, "AMC could not check this chat. Restore the original record and open the chat again."); }
       }
+      return true;
+    }
+    if (action === "memory") {
+      if (method !== "GET") { apiError(res, 405, "The memory of a chat can only be read."); return true; }
+      const short = params.get("short"), { task } = native.service.poll(actor, taskId); // it checks whose chat this is
+      if (short !== null && !/^[a-zA-Z0-9_-]{8,128}$/.test(short)) throw new NativeTaskServiceError("QUERY_INVALID", 400, "AMC did not understand this chat address. Load the page again.");
+      if (task.sessionId === null) throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "This chat has no record yet.");
+      const { readChatMemory } = await import("../studio/nativeTaskMemory.js");
+      if (context.revalidateAuthority?.() === false) return true;
+      apiSuccess(res, readChatMemory(context.workspace, task.sessionId, actor.agentId, short));
       return true;
     }
     if (action === "live") {
