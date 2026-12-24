@@ -49,11 +49,11 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("tidying many chats", 
     }, { chats });
   });
 
-  test("deleting asks with the number, leaves out folder work, and one that AMC keeps does not stop the others", () => {
+  test("deleting asks with the number, leaves out folder work, and one that AMC keeps stays open and does not stop the others", () => {
     const chats = clinic({ folder: true });
     chats.add(["Read the prices", "Gloves cost 4."], { title: "The price list", tools: "workspace", toolsDigest: "f".repeat(64), at: Date.now() - DAY });
     let asked = 0;
-    chats.instead = (name) => name.endsWith("/delete-words") && (asked += 1) === 2 ? { status: 409, body: { ok: false, code: "NATIVE_DELETE_HELD", error: "A legal hold keeps this chat." } } : undefined;
+    chats.instead = (name) => name.endsWith("/delete-words") && (asked += 1) === 3 ? { status: 409, body: { ok: false, code: "NATIVE_DELETE_HELD", error: "A legal hold keeps this chat." } } : undefined;
     return withChat(browser, async ({ page }) => {
       await press(page, "Tidy");
       for (const name of ["Table of stock orders", "The price list", "Names for the evening clinic", "The supplier contract"]) await tick(page, name);
@@ -65,10 +65,12 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("tidying many chats", 
       expect(asked).toBe(0);
       await box(page).getByRole("button", { name: "Delete 3 chats" }).click();
       await box(page).getByRole("heading", { name: "The words of 2 chats are deleted." }).waitFor();
-      expect(await box(page).innerText()).toContain("It is closed for good. A legal hold keeps this chat.");
+      expect(await box(page).innerText()).toMatch(/ten lines: A legal hold keeps this chat\./);
       await picture(page, "tidy-done-1440-dark");
       await page.keyboard.press("Escape");
-      expect(await names(page)).toEqual(["Holiday opening hours", "Explain the new vaccine rules", "The price list"]);
+      expect(await names(page)).toEqual(["Holiday opening hours", "Explain the new vaccine rules", "The supplier contract in ten lines", "The price list"]);
+      // AMC refused before anything was closed.
+      expect(ways(chats.sent, "archive")).toBe(2);
     }, { chats });
   });
 

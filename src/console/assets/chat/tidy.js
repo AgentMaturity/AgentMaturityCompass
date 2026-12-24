@@ -8,7 +8,7 @@ import { writing } from "./live.js";
 import { drawList, isAway, isPinned, keep, listAgain, nextOpen, shown, shownAgain } from "./marks.js";
 import { waitingLine } from "./requests.js";
 import { archive } from "./send.js";
-import { canForget, deleteWords } from "./server.js";
+import { askDeletion, canForget, deleteWords } from "./server.js";
 
 const DAY = 86_400_000, OLD = 30, AT_ONCE = 200; // days, and the marks that AMC changes in one request
 const ROOM = 20; // chats that are ticked for a person who has no room for another one
@@ -93,6 +93,8 @@ async function yes(way, _, api) {
     if (!run.on || !place() || api.state.signedOut) break;
     let closed = task.archived;
     try {
+      // AMC says first whether it can delete, so that a chat which it has to keep is not closed for that.
+      if (way === "forget") await askDeletion(task.taskId);
       if (!closed) await archive(task);
       closed = true;
       if (way === "forget") await deleteWords(task.taskId);
@@ -119,10 +121,11 @@ export const tidyActs = {
   "tidy-yes": yes,
   "tidy-stop"(_, button, api) { api.state.tidying.on = false; button.disabled = true; },
   /** No room for another chat: the oldest that were put away have a tick, else the oldest of the list. */
-  "make-room"(_, __, api) {
+  async "make-room"(_, __, api) {
     const open = api.state.chats.filter((task) => !task.archived && !leftOut("archive", task)), away = open.filter((task) => isAway(task, api.state.sorted));
     const from = away.length > 0 ? away : open.filter((task) => shown(api.state).includes(task));
     const picked = [...from].sort((one, two) => one.updatedAt - two.updatedAt).slice(0, ROOM).map(({ taskId }) => taskId);
-    shownAgain(api, { archived: away.length > 0, tidy: { picked } }, `${count(picked.length)} ticked`);
+    await listAgain(api, { archived: away.length > 0 });
+    shownAgain(api, { tidy: { picked } }, `${count(picked.length)} ticked`);
   }
 };
