@@ -465,6 +465,7 @@ function staticAssets() {
     assetPath("assets/a4View.js"),
     assetPath("assets/a4Who.js"),
     assetPath("assets/components/evidenceRefList.js"),
+    assetPath("assets/firewall/levels.js"),
     assetPath("assets/firstScore.js"),
     assetPath("assets/industrySearch.js"),
     assetPath("assets/home/actions.js"),
