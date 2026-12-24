@@ -50,6 +50,7 @@ import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessa
 import { earlierQuestions, searchList, searchQuestions } from "./nativeChatHistory.js";
 import { editWords } from "./nativeChatEditor.js";
 import { droppedPicture, picturesRefusal } from "./nativeChatFiles.js";
+import { createChatNotice, type ChatNotice } from "./nativeChatNotice.js";
 import { receiptOf } from "./nativeChatReceipt.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines } from "./nativeChatSummary.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
@@ -205,11 +206,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   let child: ChildProcess | null = null;
   let cancelActiveCommand: (() => void) | null = null;
   let pendingAnswer: ((answer: string | null) => void) | null = null;
+  let notice: ChatNotice | null = null;
   const question = (prompt: string, signal?: AbortSignal): Promise<string | null> => {
     if (closed || signal?.aborted || pendingAnswer !== null) return Promise.resolve(null);
     // Words that the person had begun are no answer to this question.
     const restore = asksMessage ? () => {} : box.stash();
-    if (!asksMessage) chatDisplay.hold(true, "question");
+    if (!asksMessage) { chatDisplay.hold(true, "question"); notice?.asks(); }
     return new Promise(resolveAnswer => {
       const controller = new AbortController();
       let settled = false;
@@ -219,7 +221,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         signal?.removeEventListener("abort", aborted);
         if (pendingAnswer === finish) pendingAnswer = null;
         controller.abort();
-        chatDisplay.hold(false, "question");
+        chatDisplay.hold(false, "question"); notice?.answered();
         if (!closed) restore();
         resolveAnswer(answer);
       };
@@ -599,7 +601,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       else chatDisplay.busy(`Working · ${route.provider}/${route.model}`);
       const priorSession = sessionId;
       const pendingFork = forkFrom, asked = Date.now();
-      const outcome = await execute(runArgs([...extra, ...pictures.flatMap(path => ["--image", path])]), { ...runDisplay(), stdin: prompt });
+      notice?.works();
+      const outcome = await execute(runArgs([...extra, ...pictures.flatMap(path => ["--image", path])]), { ...runDisplay(), stdin: prompt }).finally(() => { notice?.ends(); });
       if (before !== null && outcome.code !== 0 && !outcome.vaultLocked && nothingWasSent(cwd, asked)) {
         if (!outcome.cancelRequested) {
           back();
@@ -702,6 +705,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       else talk.say(message);
     };
     terminal.on("line", between);
+    notice = createChatNotice(cwd);
     while (!closed && !leaving) {
       // After a stop nothing goes out by itself.
       if (stopping) { stopping = false; returned = waiting.takeAll().map(message => message.back()); }
@@ -736,7 +740,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   } finally {
     nextRun.stop();
     extensions.unloadAll();
-    box.close();
+    box.close(); notice?.close();
     process.removeListener("SIGINT", cancel);
     terminal.close();
   }
