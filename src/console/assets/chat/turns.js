@@ -34,17 +34,18 @@ function step(turn, { toolCallId: id, text, kind, status = "" }) {
 /**
  * The questions of a chat in their order. `say` is the answer as Markdown, empty as long as there is none. `n` is the number
  * of the question in the chat, as AMC counts them for a copy, or null when the page did not get the beginning of the chat.
+ * `during`: the words went into the running work ("Send it now"), so they belong to the turn before them and have no number.
  */
 export function turnsOf(events, task) {
   if (task.helperId) return programTurns(events, task);
-  const turns = [];
+  const turns = [], counted = events.some(({ message }) => message);
   const change = (patch) => { turns[turns.length - 1] = { ...turns.at(-1), ...patch }; };
   for (const event of events) {
     const turn = turns.at(-1);
     if (event.kind === "user") {
       if (event.message || !goesWith(event, turn)) { // `message`: the number, where AMC says it
-        const n = event.message ?? (task.droppedEvents > 0 ? null : turns.length + 1);
-        turns.push({ n, you: "", files: [], pictures: [], say: "", steps: [] });
+        const n = event.message ?? (counted || task.droppedEvents > 0 ? null : turns.length + 1);
+        turns.push({ n, ...(counted && !event.message && turns.length > 0 && { during: true }), you: "", files: [], pictures: [], say: "", steps: [] });
       }
       change(event.attachment ? { pictures: [...turns.at(-1).pictures, event.attachment] } : partsOf(event.text));
     } else if (turn && event.kind === "assistant") {
@@ -99,6 +100,15 @@ export function endsOf(rows, count) {
     start = null;
   }
   return Array.from({ length: count }, (_, index) => turns[turns.length - count + index] ?? null);
+}
+/** The end of each turn, as endsOf gives it, at the last answer of that turn. Answers before "Send it now" have none of their own. */
+export function endsAt(rows, turns) {
+  const ends = endsOf(rows, turns.filter(({ during }) => !during).length);
+  let at = -1;
+  return turns.map(({ during }, index) => {
+    if (!during) at += 1;
+    return turns[index + 1]?.during ? null : ends[at];
+  });
 }
 export const timesOf = (rows, count) => endsOf(rows, count).map((end) => end?.at ?? null);
 

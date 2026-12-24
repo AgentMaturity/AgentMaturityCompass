@@ -12,7 +12,7 @@ import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
 import { webAccess, withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
 import { along } from "./reading.js";
-import { alive, endsOf, timesOf, turnsOf } from "./turns.js";
+import { alive, endsAt, turnsOf } from "./turns.js";
 
 /* ---- the state, and what is drawn of it ---- */
 
@@ -152,8 +152,9 @@ export async function learnMore(api) {
     rows(id).catch(() => ({ events: [] })),
     api.me?.thisComputer ? [] : used(id, chat.task.revision) // notes about a person belong to an account
   ]);
+  const ends = endsAt(events, turns);
   // A waiting message can have gone out meanwhile. What AMC knew then does not belong under the next question.
-  if (api.state.chat === chat && api.state.open === id) api.draw({ times: timesOf(events, turns.length), ends: endsOf(events, turns.length), sum: sum ?? null, ...(!api.state.sent && { used: lines }), fresh: false });
+  if (api.state.chat === chat && api.state.open === id) api.draw({ times: ends.map((end) => end?.at ?? null), ends, sum: sum ?? null, ...(!api.state.sent && { used: lines }), fresh: false });
 }
 
 /** @param {string} id of the chat, or "new" */
