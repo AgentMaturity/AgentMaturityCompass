@@ -25,7 +25,30 @@ function ownYes(s, one) {
   return rule.refusal === null ? btn("Make my own yes enough", { act: "switch", val: '{"ownYes":"on"}' }) : "";
 }
 
-const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}</div>${action(s, one, one.title)}</li>`;
+const LISTS = { never: "Never", starts: "Only commands that begin with this", exact: "Only exactly this command" };
+const ruleLine = (s, list, entry, words) => html`<li><code dir="auto">${words}</code>${mayChange(s) && html`<button type="button" class="btn quiet" data-act="switch"
+  data-val="${JSON.stringify({ rule: { list, text: entry, on: false } })}" aria-label="Remove: ${words}">Remove</button>`}</li>`;
+
+/** Which commands. The simple view knows "Never"; the lists of the only commands that may run are for Pro. */
+function which(s, one) {
+  const rules = s.rules.commands?.rules;
+  if (one.id !== "commands" || !rules) return "";
+  const { never, byHand, starts, exact, notes } = rules, only = [...starts.map(text => ["starts", text]), ...exact.map(text => ["exact", text])];
+  return html`<details class="i-which" id="which-commands"${s.which && html` open`}><summary>Which commands</summary>
+    ${mayChange(s) && html`<form data-act="addRule" class="i-add"><label for="rule-text"><span class="simple-only">Never run this command</span><span class="pro">Command</span></label>
+      <input id="rule-text" name="text" required maxlength="300" autocomplete="off" spellcheck="false" dir="auto" placeholder="git push" aria-describedby="rule-hint">
+      <label class="pro">Kind of rule <select id="rule-list" name="list">${Object.entries(LISTS).map(([value, words]) => html`<option value="${value}">${words}</option>`)}</select></label>
+      <button class="btn" type="submit">Add</button>
+      <p id="rule-hint">The rule git push also catches <code>sudo git push</code>, <code>/usr/bin/git push</code> and <code>bash -c "git push"</code>. It does not catch every way to write it, for example <code>git -C . push</code>.</p></form>`}
+    ${notes.map(text => html`<p>${text}</p>`)}
+    ${only.length > 0 && html`<p>Only ${only.length === 1 ? "1 command" : `${only.length} kinds of commands`} may run here.</p>`}
+    ${never.length > 0 && html`<h3>Never</h3><ul class="i-list">${never.map(({ entry, words }) => ruleLine(s, "never", entry, words))}</ul>`}
+    ${byHand.length > 0 && html`<p>${byHand.length === 1 ? "1 more rule was" : `${byHand.length} more rules were`} written by hand.</p>`}
+    <div class="pro">${byHand.length > 0 && html`<h3>Written by hand</h3><ul class="i-list">${byHand.map(entry => ruleLine(s, "never", entry, entry))}</ul>`}
+      ${only.length > 0 && html`<h3>Only these commands</h3><ul class="i-list">${only.map(([list, text]) => ruleLine(s, list, text, list === "exact" ? `${text} (exactly)` : text))}</ul>`}</div></details>`;
+}
+
+const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}</div>${action(s, one, one.title)}</li>`;
 
 function tool(s, one) {
   return [html`<strong>${one.label}</strong><br><code>${one.name}</code>`, one.kind,
@@ -56,7 +79,7 @@ export const commandsForm = ({ about, ownYes: { on, refusal } }) => html`<form c
   ${!on && (refusal === null ? html`<label class="y-pick"><input type="checkbox" id="ownYes" name="ownYes" value="1">My own yes is enough to run a command</label>` : html`<p>${refusal}</p>`)}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 
-const question = ({ on, commands, ownYes: own }) => commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const question = ({ on, commands, rule, ownYes: own }) => rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 /** What the owner reads before signing. Every point that is less strict has its own tick. */
 export const review = ({ words, weaker, also }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}

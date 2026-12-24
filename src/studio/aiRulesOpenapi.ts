@@ -7,6 +7,7 @@ const action = { type: "object", nullable: true, description: "What the button d
 const view = full({ problem: { ...text, nullable: true, description: "Why nothing can be changed here now." }, digest: { ...digest, nullable: true }, privateChats: flag,
   rows: list(full({ id: text, title: text, on: flag, sentence: text, action })),
   commands: { ...full({ state: { ...text, enum: ["off", "folder", "on"] }, refusal: { ...text, nullable: true }, about: stringList,
+    rules: { ...full({ never: list(full({ entry: text, words: text })), byHand: stringList, starts: stringList, exact: stringList, notes: stringList }), nullable: true, description: "What never runs, and the only commands that may run when a list is not empty." },
     ownYes: full({ on: flag, refusal: { ...text, nullable: true }, ask: flag }) }), nullable: true, description: "Commands, and whether the own yes of an owner is enough for one." },
   tools: list(full({ name: text, label: text, kind: text, on: flag, now: text, action, why: { ...text, nullable: true }, details: stringList })) });
 const shown = { digest, words: stringList, weaker: { ...stringList, description: "Every point that makes AMC less strict. Send them back as confirmed." }, also: { ...stringList, description: "Questions and chats that end, and what to do afterwards." } };
@@ -17,8 +18,9 @@ export function aiRulesOperations(): Paths {
       description: "Six rows in plain words, and one line for each tool with its limits. Every signed-in person may read it.", data: view,
       responses: { "409": { description: "AMC could not read the rules. Run amc verify all to see what is wrong." } } },
     { method: "POST", path: "/policy/ai-rules", summary: "Change what every AI in this folder may do",
-      description: "Without approve the answer says what would change, and nothing is written. A signed-in owner sends the digest of that answer as approve, and every point of weaker as confirmed, to sign exactly those changes. A tool that comes back has its last limits. The change commands lets agents run commands in the fence, and ownYes says whether the own yes of an owner who works alone is enough for one. The answer keep is signed at once. Requires the Studio origin and session proof.",
-      sessionOnly: true, nativeIntent: true, body: { ...object({ change: { oneOf: [only({ names, on: flag }), only({ commands: { ...flag, enum: [true] }, ownYes: flag }), only({ ownYes: { ...text, enum: ["on", "two", "keep"] } })] }, approve: digest, confirmed: stringList }, ["change"]), additionalProperties: false },
+      description: "Without approve the answer says what would change, and nothing is written. A signed-in owner sends the digest of that answer as approve, and every point of weaker as confirmed, to sign exactly those changes. A tool that comes back has its last limits. The change commands lets agents run commands in the fence, and ownYes says whether the own yes of an owner who works alone is enough for one. The answer keep is signed at once. The change rule adds or removes a command that never runs, or one of the only commands that may run. Requires the Studio origin and session proof.",
+      sessionOnly: true, nativeIntent: true, body: { ...object({ change: { oneOf: [only({ names, on: flag }), only({ commands: { ...flag, enum: [true] }, ownYes: flag }), only({ ownYes: { ...text, enum: ["on", "two", "keep"] } }),
+          only({ rule: only({ list: { ...text, enum: ["never", "starts", "exact"] }, text, on: flag }) })] }, approve: digest, confirmed: stringList }, ["change"]), additionalProperties: false },
       data: object({ signed: flag, ...shown }, ["signed", "words", "weaker", "also"]),
       responses: { "201": { description: "Signed. The data also holds eventId and listDigest, the fingerprint of the new list." },
         "400": { description: "Check the required fields and their values." },

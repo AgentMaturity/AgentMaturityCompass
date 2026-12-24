@@ -9,7 +9,7 @@ import { rules as part } from "../../../src/console/assets/preferences/parts/rul
 import { data, screen } from "./selfBrowser.js";
 
 const digest = "a".repeat(64), names = ["Read files", "Change files", "Run commands", "Open web pages", "Ask helpers", "Use tool programs"];
-const off = { state: "off", refusal: null, about: ["Commands run inside a fence.", "These never run: sudo."], ownYes: { on: false, refusal: null as string | null, ask: false } };
+const off = { state: "off", refusal: null, rules: null as object | null, about: ["Commands run inside a fence.", "These never run: sudo."], ownYes: { on: false, refusal: null as string | null, ask: false } };
 const rules = { problem: null, digest, privateChats: true, commands: off,
   rows: names.map((title, i) => ({ id: String(i), title, on: i < 2, sentence: i === 5 ? "No. No tool program is connected." : `Sentence ${i}.`,
     action: i === 5 ? { page: "integrations", label: "Connections" } : i === 2 ? null : { names: [`tool-${i}`], on: i > 1 } })),
@@ -51,6 +51,17 @@ test("commands have a form of their own: what they reach, and a tick for the own
   expect(later({ on: true })).toContain("Ask two people again");
   expect(later({})).toContain("Make my own yes enough");
   expect(later({ refusal: "Two people work here." })).not.toMatch(/own yes enough|two people again/i);
+});
+
+test("which commands: Never stands in the simple view, only these commands and patterns by hand under Pro", () => {
+  const lists = { never: [{ entry: "^git\\s+push(\\s|$)", words: "git push" }], byHand: ["^<b>"], starts: ["npm test"], exact: ["git status"], notes: ["These rules do not hold in an open terminal."] };
+  const page = (role: string) => draw({ me: me(role), rules: { ...rules, rows: [{ id: "commands", title: "Run commands", on: true, sentence: "Yes.", action: null }], commands: { ...off, state: "on", rules: lists } } });
+  const owner = page("OWNER"), which = owner.slice(owner.indexOf('id="which-commands"')), simple = which.slice(0, which.indexOf('<div class="pro">'));
+  for (const words of ["Never run this command", ">git push</code>", "1 more rule was written by hand.", "Only 2 kinds of commands may run here.", "It does not catch every way", "open terminal"]) expect(simple).toContain(words);
+  expect(simple).not.toContain("^&lt;b&gt;");
+  for (const words of ["^&lt;b&gt;", ">npm test</code>", "git status (exactly)"]) expect(which).toContain(words);
+  expect(which.match(/>Remove</g)).toHaveLength(4);
+  expect(page("VIEWER")).not.toMatch(/data-act="addRule"|>Remove</);
 });
 
 test("House rules and Home ask an owner whether it should be two people again", () => {
@@ -101,4 +112,4 @@ screen("ai-rules", ".i-rows", () => {
   await page.getByText("Yes, now.").waitFor();
 }, async (page) => { await page.locator(".i-row").first().waitFor(); });
 
-test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "commands", "askCommands", "sign"]); });
+test("the acts are the two steps of a change", () => { expect(Object.keys(acts)).toEqual(["switch", "commands", "askCommands", "addRule", "sign"]); });

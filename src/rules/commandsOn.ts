@@ -10,6 +10,7 @@ import { fencedCommandTool } from "../setup/starterProfiles.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { sha256Hex } from "../utils/hash.js";
 import { commandsFenced } from "./callRule.js";
+import { commandRulesView, type CommandRulesView } from "./commandRules.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
 import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes } from "./ownYes.js";
 import { byName, patternWords } from "./ruleWords.js";
@@ -53,6 +54,8 @@ export interface CommandsView {
   readonly refusal: string | null;
   /** What the owner reads first. */
   readonly about: readonly string[];
+  /** What never runs, and what may run at all. Null: commands are off. */
+  readonly rules: CommandRulesView | null;
   /** The rule that the own yes is enough. `refusal` says why it cannot be chosen, `ask` whether AMC asks if it should be two people again. */
   readonly ownYes: { readonly on: boolean; readonly refusal: string | null; readonly ask: boolean };
 }
@@ -61,7 +64,7 @@ export function commandsView(rules: RulesInForce & { readonly tools: ToolsConfig
   const { workspace, tools, approvals } = rules, here = byName(tools).get("bash");
   const state = here === undefined ? "off" : here.nativeSandbox === undefined ? "folder" : "on", refusal = commandsRefusal(workspace);
   const alone = oneIsEnough(approvals);
-  return { state, refusal, about: state === "on" || refusal !== null ? [] : aboutCommands(rules, commandLine(tools, earlier).tool),
+  return { state, refusal, about: state === "on" || refusal !== null ? [] : aboutCommands(rules, commandLine(tools, earlier).tool), rules: here === undefined ? null : commandRulesView(tools),
     ownYes: { on: ownYesOn(approvals), ask: asksForTwoAgain(rules),
       refusal: alone ? "One yes is enough here, also for deleting and moving files." : ownYesRefusal(rules, state === "on" ? commandsFenced(workspace) : refusal === null) } };
 }

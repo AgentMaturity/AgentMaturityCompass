@@ -7,3 +7,5 @@ The page What an AI may do says in six sentences what agents may do in this fold
 Commands have a button there too: an owner lets agents run commands inside the fence of this computer in one step. An owner who works alone can sign that the own yes is enough for a command, and AMC asks whether it should be two people again when a second person joins.
 
 After somebody stops a command, the next one runs. When AMC does not know how a command ended, the chat says how to go on.
+
+An owner names commands that never run, or the only commands that may run, in plain words on the same page. The refused step in a chat names the rule.

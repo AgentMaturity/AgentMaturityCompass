@@ -10,3 +10,10 @@
 .i-tools summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; }
 .i-print { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .i-row { flex-direction: column; align-items: flex-start; gap: 12px; } }
+.i-which summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; }
+.i-add { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 0 0 12px; }
+.i-add label:first-child, .i-add #rule-hint { flex-basis: 100%; margin: 0; }
+.i-add input { flex: 1 1 220px; min-width: 0; }
+.i-list { list-style: none; margin: 0; padding: 0; }
+.i-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.i-list code { overflow-wrap: anywhere; }

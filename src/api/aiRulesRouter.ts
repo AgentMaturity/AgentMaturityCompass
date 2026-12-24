@@ -1,6 +1,7 @@
 /** What an AI may do in this folder: everybody with an account reads it, and an owner switches a tool on or off after seeing what changes. */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { editCommandRule } from "../rules/commandRules.js";
 import { changeOwnYes, letCommandsRun, rulesNow } from "../rules/commandsOn.js";
 import { changeList, ListRefusal } from "../rules/listChange.js";
 import { rulesView } from "../rules/listView.js";
@@ -11,7 +12,8 @@ import { apiError, apiRequestError, apiSuccess, bodyWithoutQuery } from "./apiHe
 import { signedInOwner } from "./rulesRouter.js";
 
 const change = z.union([z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() }),
-  z.strictObject({ commands: z.literal(true), ownYes: z.boolean() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]) })]);
+  z.strictObject({ commands: z.literal(true), ownYes: z.boolean() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]) }),
+  z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) })]);
 const body = z.strictObject({ change, approve: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmed: z.array(z.string().max(4096)).max(256).optional() });
 
 export async function handleAiRulesRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string,
@@ -28,6 +30,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     try {
       const { change: asked, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer };
       const result = "names" in asked ? await changeList({ ...input, edit: switchTools(workspace, asked.names, asked.on) })
+        : "rule" in asked ? await changeList({ ...input, edit: editCommandRule(asked.rule) })
         : "commands" in asked ? await letCommandsRun(input, asked.ownYes)
           : asked.ownYes !== "keep" ? await changeOwnYes(input, asked.ownYes === "on")
             : { signed: true, words: ["Your own yes stays enough to run a command."], weaker: [], also: [], eventId: keepOwnYes(input, rulesNow(workspace)) };

@@ -3,7 +3,7 @@ import { stillHere } from "../self/reads.js";
 import { ask, PATH, why } from "./ownYes.js";
 import { commandsForm, review } from "./view.js";
 
-export const load = async ({ me }) => ({ me, rules: await readApi(PATH).catch(() => null), message: "", readOnly: false, asked: null, at: Date.now() });
+export const load = async ({ me }) => ({ me, rules: await readApi(PATH).catch(() => null), message: "", readOnly: false, asked: null, which: false, at: Date.now() });
 
 /** One at a time, for the person who opened the page. After a refusal the page shows what counts now. */
 const write = act => async (value, target, api) => {
@@ -12,7 +12,7 @@ const write = act => async (value, target, api) => {
   try { if (await stillHere(api)) await act(value, target, api); }
   catch (error) {
     api.shut();
-    api.draw({ ...await load(api), message: why(error) });
+    api.draw({ ...await load(api), message: why(error), which: Boolean(document.querySelector("#which-commands[open]")) });
   } finally { api.set({ busy: false }); }
 };
 
@@ -27,11 +27,15 @@ export const acts = {
   switch: write((value, _button, api) => read(JSON.parse(value), api)),
   commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands), { label: "Let agents run commands", look: "ask" }); }),
   askCommands: write((_value, form, api) => read({ commands: true, ownYes: new FormData(form).has("ownYes") }, api)),
+  addRule: write((_value, form, api) => {
+    const fields = new FormData(form);
+    return read({ rule: { list: fields.get("list") || "never", text: String(fields.get("text")), on: true } }, api);
+  }),
   sign: write(async (_value, form, api) => {
     const { change, seen } = api.state.asked, ticked = new FormData(form).getAll("weaker");
     if (!seen.weaker.every((_, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");
     await ask(api, { change, approve: seen.digest, confirmed: seen.weaker });
     api.shut();
-    api.draw({ ...await load(api), message: "AMC signed the change." });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: Boolean(change.rule) });
   })
 };

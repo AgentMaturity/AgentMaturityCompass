@@ -26,6 +26,7 @@ import { controlNoteFields } from "../../governor/controlNote.js";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { loadOpsPolicy, opsPolicyPath, opsPolicySchema, signOpsPolicy, verifyOpsPolicySignature, type OpsPolicy } from "../../ops/policy.js";
+import { commandListWeakenings, withoutCommandLists } from "../../rules/commandLists.js";
 import {
   defaultRuntimeFirewallPolicy,
   loadRuntimeFirewallPolicy,
@@ -240,7 +241,7 @@ const toolKey = (tool: ToolDefinition): string => (tool.context?.kind === "mcp" 
  */
 const withoutNotes = <T extends object>(control: T): T =>
   Object.fromEntries(Object.entries(control).filter(([field]) => !(field in controlNoteFields))) as T;
-const keyedTools = (config: ToolsConfig) => ({ ...config.tools, allowedTools: keyed(config.tools.allowedTools.map(withoutNotes), toolKey) });
+const keyedTools = (config: ToolsConfig) => ({ ...config.tools, allowedTools: keyed(config.tools.allowedTools.map((tool) => withoutCommandLists(withoutNotes(tool))), toolKey) });
 const keyedActions = (policy: ActionPolicy) => ({ ...policy, actions: keyed(policy.actions.map(withoutNotes), (rule) => rule.actionClass) });
 
 /** Effective rule per action class (a missing class falls back to the default rule), plus every removed rule. */
@@ -258,7 +259,7 @@ function approvalWeakenings(current: ApprovalPolicy, next: ApprovalPolicy): stri
 /** What one signed config loses from one version to the next, by the rules that activation applies. */
 export const configWeakenings = {
   approvalPolicy: approvalWeakenings,
-  tools: (before: ToolsConfig, after: ToolsConfig): string[] => weakenings("tools", TOOLS_RULES, keyedTools(before), keyedTools(after)),
+  tools: (before: ToolsConfig, after: ToolsConfig): string[] => [...weakenings("tools", TOOLS_RULES, keyedTools(before), keyedTools(after)), ...commandListWeakenings(before, after)],
   actionPolicy: (before: ActionPolicy, after: ActionPolicy): string[] => weakenings("actionPolicy", ACTION_RULES, keyedActions(before), keyedActions(after)),
   opsPolicy: (before: OpsPolicy, after: OpsPolicy): string[] => weakenings("opsPolicy", OPS_RULES, before.opsPolicy, after.opsPolicy)
 } as const;

@@ -3,11 +3,13 @@
  * since this chat began" all take their sentences from here, so they never describe the same list in two ways.
  */
 import { choiceLabel } from "../console/assets/a4Choices.js";
+import { patternWords } from "../console/assets/aiRules/patternWords.js";
 import { compilePathGlob, matchPathGlob } from "../skills/skillPathGlob.js";
 import { TOO_FEW_PEOPLE, type KindOutcome } from "../governor/yesOutcomes.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { canonicalize } from "../utils/json.js";
 
+export { patternWords };
 export const toolName = (name: string): string => choiceLabel("tools", name, true);
 export const byName = ({ tools }: ToolsConfig): ReadonlyMap<string, ToolDefinition> => new Map(tools.allowedTools.map((tool) => [tool.name, tool]));
 
@@ -29,11 +31,6 @@ export function secretsClosed(tool: ToolDefinition): boolean {
 }
 
 const wholeFolder = (paths: readonly string[]): boolean => paths.some((path) => /^(?:\.\/)?\*\*$/.test(path));
-/** "(^|\s)sudo(\s|$)" and "^git\s+push(\s|$)" are how the list writes "sudo" and "git push". Any other pattern stays as it is. */
-export function patternWords(pattern: string): string {
-  const plain = /^(?:\(\^\|\\s\)|\^)((?:\\s\+|\\\W|[^\\^$.*+?()[\]{}|])+)\(\\s\|\$\)$/.exec(pattern)?.[1];
-  return plain === undefined ? pattern : plain.replaceAll("\\s+", " ").replace(/\\(\W)/g, "$1");
-}
 
 /** The limits and notes of one line of the list, a sentence for each. */
 export function limitWords(tool: ToolDefinition): string[] {
@@ -93,6 +90,7 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   if (side === undefined || key === undefined) return point;
   const does = LISTS.find(([one, list]) => one === side && list === key)?.[2];
   if (does === undefined) return point;
+  if ((key === "commands" || key === "exactCommands") && now.allow?.commands === undefined && now.allow?.exactCommands === undefined) return `${toolName(now.name)}: every command may run again, except those under Never.`;
   const [was, is] = [listed(old, side as "allow" | "deny", key), listed(now, side as "allow" | "deny", key)];
   if (side === "deny") return `${toolName(now.name)}: no longer closed: ${shown(key, was.filter((item) => !is.includes(item)))}.`;
   const more = is.filter((item) => !was.includes(item));

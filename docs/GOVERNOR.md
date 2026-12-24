@@ -96,6 +96,21 @@ When a second person who may say yes joins, House rules and Home ask an owner: "
 until somebody chooses **Two again** or **Keep it**, and the answer is a signed record. A new number for this kind in House
 rules ends the rule too.
 
+## Never this command, and only these commands
+
+Open **Which commands** in the row about commands. An owner writes a command, for example `git push`, chooses **Add**, reads
+the change and signs it. From then on no command that begins with these words runs, and nobody is asked. The rule also
+catches `sudo git push`, `/usr/bin/git push`, `cd x && git push` and `bash -c "git push"`. It does not catch every way to
+write a command: `git -C . push` still asks first. The refused step in a chat names the rule.
+
+With **Pro** on, an owner can also name the only commands that may run: "Only commands that begin with this" and "Only
+exactly this command". The first entry of these two lists makes AMC stricter. When the last one goes, every command may run
+again, except those under Never, and AMC asks the owner to confirm that. A command that stands under Never and in one of the
+two lists does not run. These rules do not hold in an open terminal.
+
+In `.amc/tools.yaml` these are `deny.argvRegexDenylist`, `allow.commands` and `allow.exactCommands` of the tool `bash`. A
+pattern that somebody wrote by hand stays as it is, and the page shows it with Pro. AMC refuses text that looks like a key.
+
 ## Stricter rules for one agent
 
 The rules of the workspace hold for every agent. An owner who is signed in to Studio can make them stricter for one agent, never looser:
