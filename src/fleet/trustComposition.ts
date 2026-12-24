@@ -8,7 +8,7 @@
 import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import * as YAML from "yaml";
 import { listAgents, loadAgentConfig } from "./registry.js";
@@ -17,6 +17,7 @@ import { fleetActivity } from "./liveActivity.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
+import { StartingFileKeptError } from "../utils/readWholeFile.js";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { capturePurposePublication, assertPurposePublicationCurrent } from "../keys/purposePublication.js";
@@ -125,8 +126,12 @@ export function initTrustComposition(workspace: string): TrustCompositionConfig 
     blastRadiusThreshold: 0.3,
     edges: [],
   };
+  const file = configPath(workspace), text = YAML.stringify(config);
+  if (pathExists(file) && readFileSync(file, "utf8") !== text) {
+    throw new StartingFileKeptError(relative(workspace, file), "See the delegations in it with `amc fleet trust-edges`.");
+  }
   ensureDir(fleetRoot(workspace));
-  writeFileAtomic(configPath(workspace), YAML.stringify(config), 0o644);
+  writeFileAtomic(file, text, 0o644);
   return config;
 }
 

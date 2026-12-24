@@ -1,14 +1,15 @@
 import { escapePdfText, renderTextPdfStream } from "../utils/textPdf.js";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import YAML from "yaml";
+import { z } from "zod";
 import type { DiagnosticReport, LayerName, TrustLabel } from "../types.js";
-import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
+import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { readWholeFile, UnreadableFileError } from "../utils/readWholeFile.js";
 import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
 import { getAgentPaths } from "./paths.js";
-import { listAgents, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./registry.js";
+import { agentConfigSchema, fleetEnvironmentSchema, listAgents, loadAgentConfig, saveAgentConfig, type AgentConfig } from "./registry.js";
 
 export type FleetEnvironment = "development" | "staging" | "production";
 export type FleetDimension = 1 | 2 | 3 | 4 | 5;
@@ -124,22 +125,6 @@ function governanceStatePath(workspace: string): string {
   return join(workspace, ".amc", "fleet", "governance-state.json");
 }
 
-function defaultGovernanceState(): FleetGovernanceState {
-  return {
-    schemaVersion: 1,
-    baselineIntegrityIndex: null,
-    baselineSetTs: null,
-    policies: {
-      globalPolicy: null,
-      byEnvironment: {}
-    },
-    slos: [],
-    lastScores: {},
-    lastSloStatus: {},
-    alerts: []
-  };
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -180,148 +165,51 @@ function normalizePolicy(policy: {
   };
 }
 
+const shareSchema = z.number().transform((value) => clamp(value, 0, 1));
+const policySchema = z.looseObject({
+  policyId: z.string(),
+  description: z.string(),
+  minimumIntegrityIndex: z.number().optional(),
+  minimumDimensionLevel: z.partialRecord(z.enum(["1", "2", "3", "4", "5"]), z.number()).optional(),
+  enforcedGuardrails: z.record(z.string(), z.unknown()).optional(),
+  updatedTs: z.number().optional()
+}).transform((policy) => ({ ...policy, ...normalizePolicy(policy) }));
+
+/** Every part is checked, because the next save writes the whole file. A field that this version does not know is kept. */
+const stateSchema: z.ZodType<FleetGovernanceState> = z.looseObject({
+  schemaVersion: z.literal(1).default(1),
+  baselineIntegrityIndex: shareSchema.nullable().default(null),
+  baselineSetTs: z.number().nullable().default(null),
+  policies: z.looseObject({
+    globalPolicy: policySchema.nullable().default(null),
+    byEnvironment: z.partialRecord(fleetEnvironmentSchema, policySchema).default({})
+  }).prefault({}),
+  slos: z.array(z.looseObject({
+    sloId: z.string(),
+    objective: z.string(),
+    environment: fleetEnvironmentSchema,
+    dimension: z.literal(DIMENSIONS),
+    minimumLevel: z.number().transform((value) => clamp(value, 0, 5)),
+    requiredPercent: shareSchema,
+    createdTs: z.number(),
+    updatedTs: z.number()
+  })).default([]),
+  lastScores: z.record(z.string(), shareSchema).default({}),
+  lastSloStatus: z.record(z.string(), z.enum(["HEALTHY", "BREACHED"])).default({}),
+  alerts: z.array(z.looseObject({
+    alertId: z.string(),
+    kind: z.enum(["DRIFT", "SLO_BREACH", "SLO_RECOVERY"]),
+    severity: z.enum(["INFO", "WARN", "CRITICAL"]),
+    ts: z.number(),
+    message: z.string(),
+    agentId: z.string().nullable().default(null),
+    sloId: z.string().nullable().default(null)
+  })).default([]).transform((alerts) => alerts.slice(-ALERT_HISTORY_LIMIT))
+});
+
+/** A state that is not there yet counts as empty. */
 function loadGovernanceState(workspace: string): FleetGovernanceState {
-  const path = governanceStatePath(workspace);
-  if (!pathExists(path)) {
-    return defaultGovernanceState();
-  }
-  try {
-    const raw = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    if (!isRecord(raw)) {
-      return defaultGovernanceState();
-    }
-    const base = defaultGovernanceState();
-    const policiesRaw = isRecord(raw.policies) ? raw.policies : {};
-    const byEnvRaw = isRecord(policiesRaw.byEnvironment) ? policiesRaw.byEnvironment : {};
-    const byEnvironment: Partial<Record<FleetEnvironment, FleetGovernancePolicy>> = {};
-    for (const key of Object.keys(byEnvRaw)) {
-      if (key === "development" || key === "staging" || key === "production") {
-        const policyRaw = byEnvRaw[key];
-        if (isRecord(policyRaw) && typeof policyRaw.policyId === "string" && typeof policyRaw.description === "string") {
-          byEnvironment[key] = normalizePolicy({
-            policyId: policyRaw.policyId,
-            description: policyRaw.description,
-            minimumIntegrityIndex: typeof policyRaw.minimumIntegrityIndex === "number" ? policyRaw.minimumIntegrityIndex : undefined,
-            minimumDimensionLevel: isRecord(policyRaw.minimumDimensionLevel)
-              ? (policyRaw.minimumDimensionLevel as Partial<Record<FleetDimension, number>>)
-              : undefined,
-            enforcedGuardrails: isRecord(policyRaw.enforcedGuardrails) ? policyRaw.enforcedGuardrails : undefined,
-            updatedTs: typeof policyRaw.updatedTs === "number" ? policyRaw.updatedTs : undefined
-          });
-        }
-      }
-    }
-    const globalPolicyRaw = policiesRaw.globalPolicy;
-    const globalPolicy =
-      isRecord(globalPolicyRaw) && typeof globalPolicyRaw.policyId === "string" && typeof globalPolicyRaw.description === "string"
-        ? normalizePolicy({
-            policyId: globalPolicyRaw.policyId,
-            description: globalPolicyRaw.description,
-            minimumIntegrityIndex:
-              typeof globalPolicyRaw.minimumIntegrityIndex === "number" ? globalPolicyRaw.minimumIntegrityIndex : undefined,
-            minimumDimensionLevel: isRecord(globalPolicyRaw.minimumDimensionLevel)
-              ? (globalPolicyRaw.minimumDimensionLevel as Partial<Record<FleetDimension, number>>)
-              : undefined,
-            enforcedGuardrails: isRecord(globalPolicyRaw.enforcedGuardrails) ? globalPolicyRaw.enforcedGuardrails : undefined,
-            updatedTs: typeof globalPolicyRaw.updatedTs === "number" ? globalPolicyRaw.updatedTs : undefined
-          })
-        : null;
-
-    const slosRaw = Array.isArray(raw.slos) ? raw.slos : [];
-    const slos: FleetSloDefinition[] = [];
-    for (const item of slosRaw) {
-      if (!isRecord(item)) continue;
-      if (
-        typeof item.sloId === "string" &&
-        typeof item.objective === "string" &&
-        typeof item.environment === "string" &&
-        (item.environment === "development" || item.environment === "staging" || item.environment === "production") &&
-        typeof item.dimension === "number" &&
-        item.dimension >= 1 &&
-        item.dimension <= 5 &&
-        typeof item.minimumLevel === "number" &&
-        Number.isFinite(item.minimumLevel) &&
-        typeof item.requiredPercent === "number" &&
-        Number.isFinite(item.requiredPercent) &&
-        typeof item.createdTs === "number" &&
-        Number.isFinite(item.createdTs) &&
-        typeof item.updatedTs === "number" &&
-        Number.isFinite(item.updatedTs)
-      ) {
-        slos.push({
-          sloId: item.sloId,
-          objective: item.objective,
-          environment: item.environment,
-          dimension: item.dimension as FleetDimension,
-          minimumLevel: clamp(item.minimumLevel, 0, 5),
-          requiredPercent: clamp(item.requiredPercent, 0, 1),
-          createdTs: item.createdTs,
-          updatedTs: item.updatedTs
-        });
-      }
-    }
-
-    const lastScoresRaw = isRecord(raw.lastScores) ? raw.lastScores : {};
-    const lastScores: Record<string, number> = {};
-    for (const [key, value] of Object.entries(lastScoresRaw)) {
-      if (typeof value === "number" && Number.isFinite(value)) {
-        lastScores[key] = clamp(value, 0, 1);
-      }
-    }
-
-    const lastSloStatusRaw = isRecord(raw.lastSloStatus) ? raw.lastSloStatus : {};
-    const lastSloStatus: Record<string, FleetSloStatus> = {};
-    for (const [key, value] of Object.entries(lastSloStatusRaw)) {
-      if (value === "HEALTHY" || value === "BREACHED") {
-        lastSloStatus[key] = value;
-      }
-    }
-
-    const alertsRaw = Array.isArray(raw.alerts) ? raw.alerts : [];
-    const alerts: FleetGovernanceAlert[] = [];
-    for (const item of alertsRaw) {
-      if (!isRecord(item)) continue;
-      if (
-        typeof item.alertId === "string" &&
-        typeof item.kind === "string" &&
-        (item.kind === "DRIFT" || item.kind === "SLO_BREACH" || item.kind === "SLO_RECOVERY") &&
-        typeof item.severity === "string" &&
-        (item.severity === "INFO" || item.severity === "WARN" || item.severity === "CRITICAL") &&
-        typeof item.ts === "number" &&
-        typeof item.message === "string"
-      ) {
-        alerts.push({
-          alertId: item.alertId,
-          kind: item.kind,
-          severity: item.severity,
-          ts: item.ts,
-          message: item.message,
-          agentId: typeof item.agentId === "string" ? item.agentId : null,
-          sloId: typeof item.sloId === "string" ? item.sloId : null
-        });
-      }
-    }
-
-    return {
-      schemaVersion: 1,
-      baselineIntegrityIndex:
-        typeof raw.baselineIntegrityIndex === "number" && Number.isFinite(raw.baselineIntegrityIndex)
-          ? clamp(raw.baselineIntegrityIndex, 0, 1)
-          : base.baselineIntegrityIndex,
-      baselineSetTs:
-        typeof raw.baselineSetTs === "number" && Number.isFinite(raw.baselineSetTs) ? raw.baselineSetTs : base.baselineSetTs,
-      policies: {
-        globalPolicy,
-        byEnvironment
-      },
-      slos,
-      lastScores,
-      lastSloStatus,
-      alerts: alerts.slice(-ALERT_HISTORY_LIMIT)
-    };
-  } catch {
-    return defaultGovernanceState();
-  }
+  return stateSchema.parse(readWholeFile(workspace, governanceStatePath(workspace), stateSchema) ?? {});
 }
 
 function saveGovernanceState(workspace: string, state: FleetGovernanceState): string {
@@ -428,32 +316,22 @@ function driftSeverity(delta: number): FleetAlertSeverity {
   return "INFO";
 }
 
-function parseGuardrails(path: string): Record<string, unknown> {
-  if (!pathExists(path)) {
-    return {};
-  }
-  try {
-    const parsed = YAML.parse(readFileSync(path, "utf8")) as unknown;
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
+const guardrailsSchema = z.looseObject({
+  thresholds: z.looseObject({ minIntegrityIndex: z.number().nullish() }).nullish(),
+  governance: z.looseObject({}).nullish()
+}).nullable();
 
-function applyPolicyToGuardrails(workspace: string, agentId: string, policy: FleetGovernancePolicy, environment: FleetEnvironment): string {
-  const paths = getAgentPaths(workspace, agentId);
-  const existing = parseGuardrails(paths.guardrails);
-  const thresholds = isRecord(existing.thresholds) ? { ...existing.thresholds } : {};
-  const currentThreshold = typeof thresholds.minIntegrityIndex === "number" ? thresholds.minIntegrityIndex : 0;
-  thresholds.minIntegrityIndex = round(Math.max(currentThreshold, policy.minimumIntegrityIndex), 4);
-
-  const governanceSection = isRecord(existing.governance) ? { ...existing.governance } : {};
-  const mergedGuardrails = { ...governanceSection, ...policy.enforcedGuardrails };
-
+/** The owner's rules of one agent with the policy added to them. Nothing is written yet. */
+function guardrailsWithPolicy(workspace: string, agentId: string, policy: FleetGovernancePolicy, environment: FleetEnvironment): { path: string; content: string } {
+  const path = getAgentPaths(workspace, agentId).guardrails;
+  const existing = readWholeFile(workspace, path, guardrailsSchema);
   const next = {
     ...existing,
-    thresholds,
-    governance: mergedGuardrails,
+    thresholds: {
+      ...existing?.thresholds,
+      minIntegrityIndex: round(Math.max(existing?.thresholds?.minIntegrityIndex ?? 0, policy.minimumIntegrityIndex), 4)
+    },
+    governance: { ...existing?.governance, ...policy.enforcedGuardrails },
     fleetPolicy: {
       policyId: policy.policyId,
       description: policy.description,
@@ -463,9 +341,7 @@ function applyPolicyToGuardrails(workspace: string, agentId: string, policy: Fle
       updatedTs: policy.updatedTs
     }
   };
-
-  writeFileAtomic(paths.guardrails, YAML.stringify(next), 0o644);
-  return paths.guardrails;
+  return { path, content: YAML.stringify(next) };
 }
 
 function renderComplianceMarkdown(health: FleetHealthDashboard, state: FleetGovernanceState): string {
@@ -632,20 +508,25 @@ export function tagFleetAgentEnvironment(params: {
   workspace: string;
   agentId: string;
   environment: string;
+  /** A checked name to save in the same write. */
+  owner?: string;
 }): { agentId: string; environment: FleetEnvironment; configPath: string; sigPath: string; appliedPolicyId: string | null } {
   const normalizedEnv = normalizeFleetEnvironment(params.environment);
   const existing = loadAgentConfig(params.workspace, params.agentId);
   const next = {
     ...existing,
     environment: normalizedEnv,
+    ...(params.owner === undefined ? {} : { owner: params.owner }),
     updatedTs: Date.now()
   } satisfies AgentConfig;
 
-  const saved = saveAgentConfig(params.workspace, next);
   const state = loadGovernanceState(params.workspace);
   const policy = state.policies.byEnvironment[normalizedEnv] ?? state.policies.globalPolicy;
-  if (policy) {
-    applyPolicyToGuardrails(params.workspace, existing.id, policy, normalizedEnv);
+  // Everything is read before anything is written, so a file that AMC cannot read leaves the agent as it was.
+  const guardrails = policy ? guardrailsWithPolicy(params.workspace, existing.id, policy, normalizedEnv) : null;
+  const saved = saveAgentConfig(params.workspace, next);
+  if (guardrails) {
+    writeFileAtomic(guardrails.path, guardrails.content, 0o644);
   }
   return {
     agentId: existing.id,
@@ -668,6 +549,8 @@ export function applyFleetGovernancePolicy(params: {
   policy: FleetGovernancePolicy;
   environment: FleetEnvironment | "all";
   updatedAgentIds: string[];
+  /** The agents whose own files AMC cannot read. Those files stay as they are. */
+  notUpdated: { agentId: string; file: string; reason: string }[];
   statePath: string;
 } {
   const state = loadGovernanceState(params.workspace);
@@ -689,13 +572,21 @@ export function applyFleetGovernancePolicy(params: {
 
   const candidates = listFleetAgentIds(params.workspace);
   const updatedAgentIds: string[] = [];
+  const notUpdated: { agentId: string; file: string; reason: string }[] = [];
   for (const agentId of candidates) {
-    const agentEnv = getEnvironmentForAgent(params.workspace, agentId);
-    if (environment && agentEnv !== environment) {
-      continue;
+    try {
+      const config = readWholeFile(params.workspace, getAgentPaths(params.workspace, agentId).agentConfig, agentConfigSchema);
+      const agentEnv = config?.environment ?? "development";
+      if (environment && agentEnv !== environment) {
+        continue;
+      }
+      const guardrails = guardrailsWithPolicy(params.workspace, agentId, policy, agentEnv);
+      writeFileAtomic(guardrails.path, guardrails.content, 0o644);
+      updatedAgentIds.push(agentId);
+    } catch (error) {
+      if (!(error instanceof UnreadableFileError)) throw error;
+      notUpdated.push({ agentId, file: error.file, reason: error.message });
     }
-    applyPolicyToGuardrails(params.workspace, agentId, policy, agentEnv);
-    updatedAgentIds.push(agentId);
   }
 
   const statePath = saveGovernanceState(params.workspace, state);
@@ -703,6 +594,7 @@ export function applyFleetGovernancePolicy(params: {
     policy,
     environment: environment ?? "all",
     updatedAgentIds: updatedAgentIds.sort((a, b) => a.localeCompare(b)),
+    notUpdated,
     statePath
   };
 }

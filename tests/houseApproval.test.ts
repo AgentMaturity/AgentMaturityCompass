@@ -9,6 +9,7 @@ import { initUsersConfig } from "../src/auth/authApi.js";
 import { fixtureSessionCookie } from "./helpers/ownerFactor.js";
 import { approvalPolicyPath, defaultApprovalPolicy, initApprovalPolicy, loadVerifiedApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { ACTION_CLASSES } from "../src/governor/actionCatalog.js";
+import { setMode } from "../src/mode/mode.js";
 
 const workspace = mkdtempSync(join(tmpdir(), "house-approval-"));
 const path = "/api/v1/policy/approval/edit";
@@ -30,6 +31,21 @@ async function edit(body: unknown) {
   const response = await fetch(api.url + path, { method: "POST", body: JSON.stringify(body), headers });
   return { status: response.status, ...await response.json() as { data?: { previewDigest: string; weaker: string[] }; code?: string } };
 }
+
+test("an owner changes no rule while AMC runs for agents, and reads what to do", async () => {
+  const { digest: expectedDigest } = loadVerifiedApprovalPolicy(workspace);
+  const change = { actionClass: "DEPLOY", requiredApprovals: 2, rolesAllowed: ["APPROVER"], ttlMinutes: 30, expectedDigest };
+  const { data } = await edit(change);
+  const refused = { status: 403, code: "AGENT_MODE", error: "AMC is running for agents. Open it in owner mode." };
+  setMode(workspace, "agent");
+  try {
+    expect(await edit(change)).toMatchObject(refused);
+    expect(await edit({ ...change, confirmDigest: data!.previewDigest, confirmWeaker: true })).toMatchObject(refused);
+  } finally {
+    setMode(workspace, "owner");
+  }
+  expect(loadVerifiedApprovalPolicy(workspace).digest).toBe(expectedDigest);
+}, 60000);
 
 test("an owner previews one class, cannot weaken a quorum, and must confirm the exact change", async () => {
   const { policy, digest: expectedDigest } = loadVerifiedApprovalPolicy(workspace);

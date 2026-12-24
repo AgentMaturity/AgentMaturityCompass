@@ -37,6 +37,8 @@ amc fleet dag                                 # Visualize delegation graph
 amc fleet trust-mode                          # Set trust inheritance policy
 ```
 
+`amc fleet trust-init` is for the start. When delegations are declared already, it leaves them as they are and says so.
+
 ### Trust Inheritance Modes
 
 | Mode | Behavior |
@@ -170,6 +172,8 @@ amc fleet policy apply --policy-id security-hardened --description "Minimum evid
 
 This updates the signed policy for every agent in the fleet. Agents that cannot verify the new policy signature refuse to operate (fail-closed).
 
+If AMC cannot read an agent's settings or its `guardrails.yaml`, it leaves that file as it is and goes on with the other agents. The command then names the agent and the file and ends with exit code 1. Correct the file and apply the policy again.
+
 **Layer 2: Per-Agent Evidence Chains (Decentralized)**
 
 Inside one workspace the agents share one ledger; see the answer below.
@@ -228,7 +232,7 @@ amc fleet policy apply --policy-id enterprise-strict --description "Minimum evid
 amc fleet report --window 30d
 ```
 
-Trust is computed from a single, consistent evidence base. Policy changes are atomic across the fleet.
+Trust is computed from a single, consistent evidence base. A policy change reaches the agents one after the other, and the command lists the ones it did not reach.
 
 ### Decentralized Model (Federation)
 

@@ -73,6 +73,7 @@ function step({ run, removed, problem, missing, blocked }) {
     <div class="actions">${btn("Yes, write it", { act: "decide", val: "yes", go: true })}
       ${btn("No", { act: "decide", val: "no" })}</div>`;
   if (run.state === "refused") return html`<h2>Nothing was written.</h2>${restart()}`;
+  if (run.state === "failed") return html`<h2>AMC could not finish the example.</h2>${restart()}`;
   if (run.state === "sealed" && run.checkCode) return html`${seal({ label: "Sealed example", made: true, size: 144 })}
     <h2>The file is written and sealed.</h2>${btn("Save the file", { act: "save", go: true })}
     <h3>Check code</h3><code>${run.checkCode}</code>
@@ -106,7 +107,7 @@ async function advance(api, work) {
 export const acts = {
   retry: (_, b, api) => advance(api, run => open(api.me, run?.id || api.state.id, api.state.clientRequestId)),
   restart(_, b, api) {
-    if (api.state.run?.state === "refused" && !api.state.missing) return acts.remove("restart", b, api);
+    if (["refused", "failed"].includes(api.state.run?.state) && !api.state.missing) return acts.remove("restart", b, api);
     return advance(api, () => open(api.me));
   },
   resume(_, form, api) {

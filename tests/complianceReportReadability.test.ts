@@ -81,7 +81,7 @@ describe("compliance report readability", () => {
     const markdown = complianceReportToMarkdown(fixtureReport());
 
     expect(markdown).toContain("- Config trusted: NO (compliance maps missing)");
-    expect(markdown).toContain("Fix: `amc compliance init` then `amc compliance verify`.");
+    expect(markdown).toContain("Fix: `amc compliance init --merge` then `amc compliance verify`.");
     expect(markdown).toContain("- event-123 (audit) evidence ref `abcdef123456...7890`");
     expect(markdown).toContain("Full hashes remain available in JSON reports: `amc compliance report --json`.");
     expect(markdown).toContain("## Status and Evidence Drilldown");

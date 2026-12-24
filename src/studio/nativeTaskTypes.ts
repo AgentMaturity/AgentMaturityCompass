@@ -160,6 +160,8 @@ export interface NativeTaskView {
   readonly taskId: string; readonly sessionId: string | null; readonly agentId: string;
   /** The name that its person gave, or the first words of the first message (src/studio/nativeTaskNames.ts). */
   readonly title: string;
+  /** Only there when the person gave the name. */
+  readonly named?: true;
   readonly revision: number; readonly clientRequestId: string; readonly lastClientRequestId: string;
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace" | "web";
   readonly toolsDigest: string | null;

@@ -673,6 +673,7 @@ export async function restoreBackup(params: {
   report: VerifierReportV1;
 }> {
   const operator = operatorWorkspace(params.workspace);
+  assertOwnerMode(operator, "backup restore");
   const target = physicalPathWithMissingSuffix(params.toDir);
   const inspection = params.inspectionSource !== undefined;
   if (inspection && (!params.inspectionSource?.trim() || params.force || pathExists(target)

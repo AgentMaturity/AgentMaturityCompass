@@ -39,13 +39,8 @@ import {
 } from "./auditApi.js";
 import { verifyAuditWorkspace } from "./binderVerifier.js";
 
-/** Reuse the registered operations owner gate; commandPath is error context only, never an authority choice. */
 export function assertAuditCliOwnerMode(workspace: string, commandPath: string): void {
-  try { assertOwnerMode(workspace, "ops init"); }
-  catch (cause) {
-    if (!(cause instanceof Error) || cause.message !== "Command 'ops init' is blocked in agent mode. Switch to owner mode with: amc mode owner") throw cause;
-    throw new Error(`Command '${commandPath}' is blocked in agent mode. Switch to owner mode with: amc mode owner`, { cause });
-  }
+  assertOwnerMode(workspace, commandPath);
 }
 
 /**

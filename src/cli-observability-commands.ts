@@ -70,9 +70,9 @@ export function registerObservabilityCommands(program: Command, activeAgent: (p:
         if (data.scoreSeries.length > 0) {
           console.log(chalk.bold("\n  Score Progression:"));
           for (const sp of data.scoreSeries.slice(-10)) {
-            const bar = "█".repeat(Math.floor(sp.score * 20));
             const ts = new Date(sp.ts).toISOString().slice(0, 19);
-            console.log(`    ${ts}  ${bar} ${(sp.score * 100).toFixed(1)}%  (${sp.runId.slice(0, 8)})`);
+            const shown = sp.scorePercent === null ? "not measured" : `${"█".repeat(Math.floor(sp.scorePercent / 5))} ${sp.scorePercent.toFixed(1)}%`;
+            console.log(`    ${ts}  ${shown}  (${sp.runId.slice(0, 8)})`);
           }
         }
         if (data.timeline.length > 0) {

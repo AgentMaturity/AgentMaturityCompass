@@ -189,7 +189,7 @@ export function apiSuccess(res: ServerResponse, data: unknown, status = 200): vo
 }
 
 /** A 500 body never carries the message: it goes to the log line as detail, with the request id that links them. */
-function writeError(res: ServerResponse, status: number, message: string, detail: unknown, errorCode?: string): void {
+function writeError(res: ServerResponse, status: number, message: string, detail: unknown, errorCode?: string, words500 = INTERNAL_SERVER_ERROR): void {
   // An id or a new name that a store refused is the caller's input: every route says it in the same words.
   const refused = status === 500 || (status === 400 && errorCode === undefined) ? refusedNameWords(detail) : null;
   if (refused !== null) { writeError(res, 400, refused, detail, "BAD_INPUT"); return; }
@@ -198,7 +198,7 @@ function writeError(res: ServerResponse, status: number, message: string, detail
   const oversized = req !== undefined && oversizedBodies.has(req);
   const code = oversized ? 413 : status;
   const paste = code === 413 && req?.method === "POST" && req.url?.split("?")[0] === "/api/v1/bring/pasted";
-  const error = paste ? PASTED_MESSAGE : oversized ? BODY_TOO_LARGE : code === 500 ? INTERNAL_SERVER_ERROR : message;
+  const error = paste ? PASTED_MESSAGE : oversized ? BODY_TOO_LARGE : code === 500 ? words500 : message;
   res.writeHead(code, { 'Content-Type': 'application/json', 'X-Request-Id': requestId });
   res.end(answerJson(res, code, { ok: false, error, ...(paste ? { code: "PASTED_TOO_LONG" } : errorCode === undefined || code !== status ? {} : { code: errorCode }), requestId }));
   logApiError(res, code, error, code === 500 || detail !== message ? detail : undefined);
@@ -209,14 +209,17 @@ export function apiError(res: ServerResponse, status: number, message: string, c
   writeError(res, status, message, detail, code);
 }
 
-/** The dispatcher's last resort: a generic 500, or, once headers are out, a log line and a destroyed socket. */
-export function apiInternalError(res: ServerResponse, error: unknown): void {
+/**
+ * The dispatcher's last resort: a generic 500, or, once headers are out, a log line and a destroyed socket. A route can
+ * give a sentence of its own that says what to do next. It is fixed text of that route, never text from the error.
+ */
+export function apiInternalError(res: ServerResponse, error: unknown, words = INTERNAL_SERVER_ERROR): void {
   if (res.headersSent) {
-    logApiError(res, 500, INTERNAL_SERVER_ERROR, error);
+    logApiError(res, 500, words, error);
     res.destroy();
     return;
   }
-  writeError(res, 500, INTERNAL_SERVER_ERROR, error);
+  writeError(res, 500, words, error, undefined, words);
 }
 
 /** Preserve handled failures' status codes; other failures use the route fallback and log the detail (P0-55). */

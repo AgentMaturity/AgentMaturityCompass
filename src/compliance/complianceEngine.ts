@@ -173,7 +173,7 @@ function untrustedMapping(mapping: ComplianceMapping, reason: string | null, now
   const message = `Compliance maps signature invalid (${reason ?? "unknown"}); categories are not evaluated against untrusted maps.`;
   const claim = envelopeForUnverifiedResult({ producer: `compliance:${mapping.framework}:${mapping.id}`, recordCount: 0,
     regulated: true, signatureValid: false, now });
-  return unevaluatedMapping(mapping, claim, message, "Run `amc compliance init` (or re-sign the maps), then `amc compliance verify`");
+  return unevaluatedMapping(mapping, claim, message, "Run `amc compliance init --merge`, then `amc compliance verify`");
 }
 
 /** A descoped category (ISO/IEC 42005): no evidence is read for it and coverage leaves it out (P1-45). */

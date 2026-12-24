@@ -9,7 +9,7 @@ const CODE = "AMC1-0a4644d0b9019b0076bc6fd57a3a8168df7272bf7c1c8dbab2edd4d5cdcf3
 
 test("the checker inside AMC is the same page as the one that travels alone, with a way back", () => {
   const read = (name: string) => readFileSync(`dist/console/assets/${name}`, "utf8").split("<script")[0]!.replace(/<meta http-equiv[^>]*>/, "");
-  expect(read("desktop-check.html").replace(/\n<p><a href="\.\.\/a4\?try=1">Back to Build an agent<\/a><\/p>/, "")).toBe(read("check-evidence.html"));
+  expect(read("desktop-check.html").replace(/\n<p><a href="\.\.\/">Back to AMC<\/a><\/p>/, "")).toBe(read("check-evidence.html"));
 });
 
 /** Evidence, one record and a case file in the real Studio, with its own records, its own seal and its own refusals. */
@@ -80,7 +80,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the pages of Evidence
     await page.getByRole("status").getByText("The file and the code fit.").waitFor();
     expect(await page.locator("#check").evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgb(74, 239, 121)");
     await picture(page, "studio-checker");
-    expect(await page.getByRole("link", { name: "Back to Build an agent" }).getAttribute("href")).toBe("../a4?try=1");
     expect(trouble).toEqual([]);
+    await page.getByRole("link", { name: "Back to AMC" }).click();
+    await page.getByRole("link", { name: "Evidence" }).first().waitFor(); // a page of AMC with its bar, for whoever came here from the Finder
+    expect(new URL(page.url()).pathname).toMatch(/^\/console\/(home|chat)?$/);
   }));
 });
