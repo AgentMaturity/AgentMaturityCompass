@@ -93,6 +93,9 @@ const belongs = task => task?.agentId === agent() && /^[a-zA-Z0-9_-]{8,128}$/.te
 export const chats = async (archived = false) =>
   (await apiNativeRequest(`${CHATS}?${AGENT}${archived ? "&includeArchived=true" : ""}`)).tasks.filter(belongs);
 
+/** All of a result of which the chat holds the beginning and the end: { text, bytes }. */
+export const wholeResult = (id, locator) => apiNativeRequest(`${CHATS}/${id}/output?${AGENT}&locator=${encodeURIComponent(locator)}`, { signal: AbortSignal.timeout(30000) });
+
 /** The names of the files that a message can name. The whole list at once: a search at each letter would walk through the folder again. */
 export const fileNames = () => apiNativeRequest(`${CHATS}/files?${AGENT}`, { signal: AbortSignal.timeout(20000) });
 

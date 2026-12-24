@@ -27,3 +27,5 @@ You choose how much of the work of an agent stands above its answer: only the an
 Type `/` in an empty message to see what the chat can do, the questions that you keep, and your skills. Keep under an own question puts it into that list. A word in square brackets is a blank: AMC marks the first one, Tab goes to the next, and AMC asks once when a blank is still open.
 
 Reading a long answer got easier: a button goes to the newest line, a setting follows the new words, and Ask about these words quotes the passage that you marked. Read it aloud uses only a voice of this computer, and leaves out code and tables.
+
+A step with a long result shows its beginning and its end, and says how long the whole result is. Show all of it opens the rest there, and Save as a file keeps it. For a result over 1 MiB, AMC gives the command that reads it in the terminal.

@@ -137,11 +137,11 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }
-    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|live|draft|next))?$/);
+    const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|live|output|draft|next))?$/);
     if (!match) { apiError(res, 404, "AMC could not find this chat. Open the chat list again."); return true; }
     const taskId = match[1]!;
     const action = match[2];
-    assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit"] : action === "timeline" ? ["agentId", "answer"] : ["agentId"]);
+    assertQuery(params, action === undefined && method === "GET" ? ["agentId", "cursor", "pageCursor", "limit"] : action === "timeline" ? ["agentId", "answer"] : action === "output" ? ["agentId", "locator"] : ["agentId"]);
     const actor = actorFor(context.workspace, native, params.get("agentId"));
     const readChat = async (offerNext: boolean): Promise<boolean> => {
       const { directChatPerson, personalChat, chatDraft } = await import("../studio/chatDraft.js");
@@ -188,6 +188,24 @@ export async function handleNativeTasksRoute(
           else apiSuccess(res, { taskId, ...timeline });
         } catch { apiError(res, 409, "AMC could not check this chat. Restore the original record and open the chat again."); }
       }
+      return true;
+    }
+    if (action === "output") {
+      if (method !== "GET") { apiError(res, 405, "A result can only be read."); return true; }
+      const locator = params.get("locator") ?? "";
+      const { parseSpillLocator } = await import("../session/spill/spillTypes.js");
+      if (parseSpillLocator(locator) === null) { apiError(res, 400, "AMC did not understand this address. Load the page again."); return true; }
+      const { task } = native.service.poll(actor, taskId); // the session comes from the chat of this person, never from the caller
+      try {
+        const { restOfResult } = await import("../studio/chatReads.js");
+        if (context.revalidateAuthority?.() === false) return true;
+        const result = task.sessionId === null ? { status: "unknown" as const } : restOfResult(context.workspace, task.sessionId, locator);
+        if (result.status === "ok") apiSuccess(res, { text: result.text, bytes: result.bytes });
+        else if (result.status === "unknown") apiError(res, 404, "This result does not belong to this chat.", "OUTPUT_UNKNOWN");
+        else if (result.status === "gone") apiError(res, 410, "AMC does not keep the rest of this result any more.", "OUTPUT_GONE");
+        else if (result.status === "large") apiError(res, 413, "This result is too large for the page. Read it in the terminal.", "OUTPUT_LARGE");
+        else apiError(res, 415, "This result is not text. Read it in the terminal.", "OUTPUT_BINARY");
+      } catch { apiError(res, 409, "AMC could not check the rest of this result, so it does not show it.", "OUTPUT_UNREADABLE"); }
       return true;
     }
     if (action === "live") {

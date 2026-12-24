@@ -80,3 +80,5 @@ ol.c-work { padding-inline-start: 0; }
   border-radius: 50%;
   background: var(--wait-mark);
 }
+.c-long-result .actions { margin: 4px 0 10px; }
+.c-long-result pre { max-height: 60vh; overflow: auto; }

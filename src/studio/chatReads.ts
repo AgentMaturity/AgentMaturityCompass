@@ -5,6 +5,9 @@ import { projectNativeCost } from "../budgets/nativeCostProjection.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { failedRequestBlocks } from "../session/historyRule.js";
+import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
+import { readSessionSpillObject } from "../session/spill/spillRead.js";
+import { extractSpillRef } from "../session/spill/spillTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalImportRefusal } from "../prompt/context/instructionImports.js";
@@ -108,4 +111,36 @@ export function thoughtsOf(workspace: string, rows: readonly EvidenceEvent[]): R
   let end = MOST_THOUGHTS;
   while (cut && (bytes[end]! & 0xc0) === 0x80) end -= 1; // not in the middle of a letter
   return { text: cut ? bytes.subarray(0, end).toString("utf8") : text, cut, gone: read.includes(null) };
+}
+
+const MOST_OUTPUT = 1024 * 1024;
+/** unknown: no step of this chat has this address. gone: AMC deleted it. large, binary: not for the page. */
+export type WholeResult = { readonly status: "ok"; readonly text: string; readonly bytes: number } | { readonly status: "unknown" | "gone" | "large" | "binary" };
+
+/**
+ * All of a result of which the chat holds only the beginning and the end. The caller took the session out of the chat that this
+ * person opened. The bytes are compared with the signed step before anything comes back, and secrets are hidden in the whole text:
+ * in pieces, a key across two of them would stay. An earlier state of a file (file/checkpoint) is no result of a step.
+ */
+export function restOfResult(workspace: string, sessionId: string, locator: string): WholeResult {
+  const events = readNativeSessionEvents(workspace, sessionId);
+  const row = events.find(({ event_type, session_id, meta_json }) => event_type === "tool/spill-commitment" && session_id === sessionId
+    && extractSpillRef(meta_json)?.locator === locator && (JSON.parse(meta_json) as { subject?: unknown }).subject !== "file/checkpoint");
+  if (!row) return { status: "unknown" };
+  if (extractSpillRef(row.meta_json)!.bytes > MOST_OUTPUT) return { status: "large" };
+  let whole: Buffer;
+  try {
+    whole = readSessionSpillObject({ workspace, events, locator, maxBytes: MOST_OUTPUT }).bytes;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("spill retrieval failed (missing)")) return { status: "gone" };
+    throw error;
+  }
+  try {
+    return { status: "ok", text: redactSdkText(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(whole)), bytes: whole.length };
+  } catch (error) {
+    if (error instanceof TypeError) return { status: "binary" };
+    throw error;
+  } finally {
+    whole.fill(0);
+  }
 }

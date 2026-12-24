@@ -25,6 +25,7 @@ import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
+import { forgetResults, resultActs } from "./chat/longResult.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { followMade, madeActs, shutMade } from "./chat/made.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
@@ -209,6 +210,7 @@ function mount(main, api) {
     forgetPictures();
     forgetThoughts();
     forgetQuestions();
+    forgetResults();
     silence();
     shutMade();
     person = null;
@@ -320,6 +322,7 @@ const acts = {
   ...madeActs,
   ...questionActs,
   ...readingActs,
+  ...resultActs,
   slash: (act, _, api) => acts[act](undefined, leaveSlash(act, api), api),
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   async send(_, form, api) {

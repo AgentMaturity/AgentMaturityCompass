@@ -264,6 +264,14 @@ into your message as a quote, up to 2,000 characters. **Read it aloud** stands u
 works on this computer, so the answer does not leave it. Code and tables are left out, and the voice says so. The settings `look.follow`,
 `look.voice` and `look.voice-speed` belong to this. AMC does not record that you listened or scrolled.
 
+Of a long result of a step the chat holds the beginning and the end. The step says how long the whole result is, and **Show all of
+it** and **Save as a file** read the rest with `GET /api/v1/native-tasks/{taskId}/output?agentId=…&locator=…`. The `locator` stands
+in the shortened result and must belong to a step of this chat. The answer is `{text, bytes}`: AMC compares the bytes with the signed
+step first and hides keys and passwords that it recognises in the whole text. It refuses with `OUTPUT_LARGE` over 1 MiB,
+`OUTPUT_BINARY` when the result is not text, `OUTPUT_GONE` when AMC does not keep it any more, `OUTPUT_UNREADABLE` when it could not
+check it, and `OUTPUT_UNKNOWN` when it belongs to no step of the chat. `amc session spill-read <locator>` reads a large one in the
+terminal, piece by piece. This route needs an account with the role owner or operator.
+
 After a recorded AI connection, key or allowance failure, read `GET /api/v1/native-tasks/{taskId}/next?agentId=…`.
 It returns one choice from your order in About you, or null. This checks local settings
 and rules. It cannot tell whether a server will answer. No message goes out on this read.
