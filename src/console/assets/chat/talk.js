@@ -146,7 +146,7 @@ const mark = (text) => html`<li class="c-mark"><span>${text}</span></li>`;
 /** Another AI took over between two answers. It is said where it happened, also after a week. */
 function change(turns, index) {
   const before = turns.slice(0, index).findLast(({ provider }) => provider), now = turns[index];
-  if (!before || !now.provider || (before.provider === now.provider && before.model === now.model)) return "";
+  if (!before || !now.provider || (before.provider === now.provider && (!now.model || before.model === now.model))) return "";
   const ai = known(now);
   return mark(`From here ${nameOf(ai)} answers. ${
     onThisComputer(ai) ? `It got the chat from ${nameOf(known(before))}.` : `${companyOf(ai)} got the chat up to this point.`}`);

@@ -34,16 +34,17 @@ function step(turn, { toolCallId: id, text, kind, status = "" }) {
 /**
  * The questions of a chat in their order. `say` is the answer as Markdown, empty as long as there is none. `n` is the number
  * of the question in the chat, as AMC counts them for a copy, or null when the page did not get the beginning of the chat.
+ * Words that went into an answer while the AI wrote it belong to the question before them, and AMC sends no number with them.
  */
 export function turnsOf(events, task) {
   if (task.helperId) return programTurns(events, task);
-  const turns = [];
+  const turns = [], counted = events.some(({ kind, message }) => kind === "user" && message);
   const change = (patch) => { turns[turns.length - 1] = { ...turns.at(-1), ...patch }; };
   for (const event of events) {
     const turn = turns.at(-1);
     if (event.kind === "user") {
       if (event.message || !goesWith(event, turn)) { // `message`: the number, where AMC says it
-        const n = event.message ?? (task.droppedEvents > 0 ? null : turns.length + 1);
+        const n = event.message ?? (counted ? turn?.n ?? null : task.droppedEvents > 0 ? null : turns.length + 1);
         turns.push({ n, you: "", files: [], pictures: [], say: "", steps: [] });
       }
       change(event.attachment ? { pictures: [...turns.at(-1).pictures, event.attachment] } : partsOf(event.text));
