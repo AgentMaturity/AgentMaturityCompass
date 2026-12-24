@@ -4,12 +4,13 @@
 // happens and the browser keeps the key. So roles, locks and waiting count here too. No entry says yes, signs, signs out or
 // changes a rule: such a step needs the eyes of a person.
 import { chosen } from "../choices.js";
-import { show } from "./boxes.js";
+import { show, shut } from "./boxes.js";
 import { html } from "./html.js";
 import { ico } from "./icons.js";
+import { btn } from "./kit.js";
+import { APPLE, ownKeys } from "./ownKeys.js";
 import { macApp } from "./parts/account.js";
 
-export const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
 const page = () => document.body.dataset.page;
 const one = (where) => () => document.querySelector(where);
 
@@ -32,6 +33,7 @@ function waiting() {
 /**
  * keys: "mod" is Cmd on a Mac and Ctrl elsewhere, "other" is the one of the two that is left, "alt" is Option on a Mac.
  * mac: other keys on a Mac. app: the menu of the Mac app has this action, with these keys, so the page leaves it alone.
+ * The person can put other keys over these (ownKeys.js).
  * on: the page with its control, and `control` finds it there. to: a page to open. act: an act of the frame.
  */
 export const KEYS = [
@@ -48,10 +50,16 @@ export const KEYS = [
   { id: "chat-before", title: "Chat before", keys: ["mod+shift+,"], on: "chat", control: beside(-1), words: "previous up" },
   { id: "waiting-chat", title: "Next chat that waits for you", keys: ["mod+alt+a"], on: "chat", control: waiting, words: "approval request unread" }
 ];
-const keysOf = (entry) => (APPLE && entry.mac) || entry.keys;
+/** What AMC came with, without the keys that the person gave to another action. */
+export const firstKeys = (entry) => (APPLE && entry.mac) || entry.keys;
+export function keysOf(entry) {
+  const own = ownKeys(), taken = Object.values(own);
+  if (entry.id in own) return own[entry.id] ? [own[entry.id]] : [];
+  return firstKeys(entry).filter((keys) => !taken.includes(keys));
+}
 
 /** Letters come from the key, because keyboards differ. Option changes the letter on a Mac, so there the place of the key counts. */
-function heard(event) {
+export function heard(event) {
   if (event.isComposing || event.keyCode === 229 || event.metaKey && event.ctrlKey) return "";
   if (!APPLE && event.getModifierState?.("AltGraph")) return ""; // a letter such as ą is being written
   const { code, shiftKey, altKey } = event;
@@ -87,7 +95,7 @@ export const works = (entry) => Boolean(controlFor(entry) ?? wayOf(entry));
  */
 export function pressed(event) {
   const keys = heard(event), entry = keys && KEYS.find((some) => keysOf(some).includes(keys));
-  if (!entry || (entry.app && macApp())) return null;
+  if (!entry || (entry.app && macApp() && !ownKeys()[entry.id])) return null;
   const escape = keys === "escape";
   if (document.querySelector("dialog[open]")) {
     if (!escape) event.preventDefault(); // one box at a time, and Esc closes it
@@ -136,23 +144,33 @@ export function sends(event, text, how = "enter") {
 const NAMES = { mod: APPLE ? "Cmd" : "Ctrl", other: APPLE ? "Ctrl" : "Windows", alt: APPLE ? "Option" : "Alt", shift: "Shift", escape: "Esc" };
 const SPOKEN = { mod: APPLE ? "Meta" : "Control", other: APPLE ? "Control" : "Meta", alt: "Alt", shift: "Shift", escape: "Escape" };
 const named = (keys, names) => keys.split("+").map((key) => names[key] ?? key.toUpperCase());
-const shownKeys = (entry) => (macApp() && entry.app) || keysOf(entry)[0];
-const entryOf = (id) => KEYS.find((some) => some.id === id);
+/** The keys to show, or "" when the action has none. */
+export const shownKeys = (entry) => ownKeys()[entry.id] || (macApp() && entry.app) || keysOf(entry)[0] || "";
+const nameKeys = (keys) => keys ? named(keys, NAMES) : [];
+export const entryOf = (id) => KEYS.find((some) => some.id === id);
+export const inKeyWords = (keys) => nameKeys(keys).join("+");
 /** "Cmd+/", for a line in a menu. */
-export const keyWords = (id) => named(shownKeys(entryOf(id)), NAMES).join("+");
+export const keyWords = (id) => inKeyWords(shownKeys(entryOf(id)));
 /** Under the message field, when Enter alone is not enough. */
 export const sendWords = () => ["short", "mod"].includes(chosen("keys.send")) ? `${NAMES.mod}+Enter sends.` : "";
 /** For aria-keyshortcuts. */
 export const spokenKeys = (id) => keysOf(entryOf(id)).map((keys) => named(keys, SPOKEN).join("+")).join(" ");
 const caps = (names) => html`<span class="k-caps">${names.map((name) => html`<kbd>${name}</kbd>`)}</span>`;
-export const keyCaps = (id) => caps(named(shownKeys(entryOf(id)), NAMES));
+export const keyCaps = (id) => { const names = nameKeys(shownKeys(entryOf(id))); return names.length > 0 && caps(names); };
+/** The button Find in the bar names its key, as short as it can. */
+export function markFind(button = document.querySelector(".top .find")) {
+  const keys = shownKeys(entryOf("find")), mark = button.querySelector("kbd");
+  mark.textContent = APPLE ? named(keys, { mod: "⌘", other: "⌃", alt: "⌥", shift: "⇧" }).join("") : nameKeys(keys).join(" ");
+  mark.hidden = !keys;
+  if (keys) button.setAttribute("aria-keyshortcuts", spokenKeys("find")); else button.removeAttribute("aria-keyshortcuts");
+}
 
 /* ---- the box with all of them ---- */
 
 const PLACES = { chat: "Chat", approvals: "Approvals" };
 const row = ({ title, names, place }) => html`<li${place && place !== page() && html` class="off"`}><span>${title}${
-  place && place !== page() && html`<small>On the page ${PLACES[place]}</small>`}</span>${caps(names)}</li>`;
-const line = (entry) => ({ title: entry.title, names: named(shownKeys(entry), NAMES), place: entry.to ? undefined : entry.on });
+  place && place !== page() && html`<small>On the page ${PLACES[place]}</small>`}</span>${names.length > 0 ? caps(names) : html`<span class="k-none">No key</span>`}</li>`;
+const line = (entry) => ({ title: entry.title, names: nameKeys(shownKeys(entry)), place: entry.to ? undefined : entry.on });
 const writing = (how = chosen("keys.send")) => [
   how === "short" && ["Send one line", "Enter"], ["short", "mod"].includes(how) ? ["Send the message", NAMES.mod, "Enter"] : ["Send the message", "Enter"],
   how === "mod" ? ["Start a new line", "Enter"] : ["Start a new line", "Shift", "Enter"], ["Choose a skill, in an empty message", "/"]
@@ -168,6 +186,9 @@ export function openKeys() {
     <div class="k-cols"><div>${group("Everywhere", KEYS.filter(({ to, act }) => to || act).map(line))}${group("In Approvals", DECIDING)}</div>
     <div>${group("In a chat", KEYS.filter(({ to, act }) => !to && !act).map(line))}${group("While you write", writing())}</div></div>
     <p>No shortcut says yes. A yes needs your eyes.</p>
+    <div class="actions">${btn("Change shortcuts", { to: "./settings#keys.own" })}</div>
     <button type="button" class="icon-btn pop-x" data-act="amc-shut" aria-label="Close">${ico("close")}</button>`,
   { label: "Keyboard shortcuts", look: "ask shortcuts" });
+  // On the settings page itself only the end of the address changes, so the box has to go.
+  document.querySelector(".shortcuts .actions a").addEventListener("click", shut);
 }
