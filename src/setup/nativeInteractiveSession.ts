@@ -341,12 +341,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     }
     try {
       // Each turn's run child applies the same rules; checked here so a refusal comes before the first turn, not during it.
-      paramsFor(provider, Number(maxTokens), { ...options, tools });
+      paramsFor(provider, Number(maxTokens), { ...options, tools, model: guide.model ?? undefined });
       nativeRouteFor(provider, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }),
         ...(guide.credential === null ? {} : { credential: guide.credential.ref }) }, guide.model ?? undefined);
-      if (provider === "deepseek" && tools === "none" && options.thinking !== "disabled" && options.effort !== "off") {
-        throw new Error("Tools-free DeepSeek chat requires --thinking disabled from its first turn. Signed reasoning is never discarded; select tools explicitly for thinking replay.");
-      }
     } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
     const approvalMode = options.approvalMode === undefined ? undefined : parseApprovalMode(options.approvalMode);
     if (approvalMode !== undefined && !approvalMode.ok) { io.error(approvalMode.reason); io.fail(); return; }

@@ -304,7 +304,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     init.compaction || init.unconfinedShell || init.askUser || init.webSearchSearxng || init.mcpConfig || init.mcp?.length)) {
     throw new Error("Detached execution needs a confined Studio task under its original owner.");
   }
-  const requestParams = paramsFor(route.providerId, maxTokens, init);
+  const requestParams = paramsFor(route.providerId, maxTokens, { ...init, model: route.models?.[0] });
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
   const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);

@@ -375,7 +375,13 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads. */
-export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools">;
+export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools" | "model">;
+
+/**
+ * Groq, "Reasoning" (console.groq.com/docs/reasoning, read 2026-12-24): these write their thinking into the words of the
+ * answer unless the request asks for it apart. gpt-oss sends it apart by itself. Not verified with a key.
+ */
+const GROQ_THINKS_ALOUD = /^(?:qwen\/qwen3|minimaxai\/minimax-m|meta-models\/muse-spark)/;
 
 /** The default wire params for each supported adapter, and why each one is there. */
 export function paramsFor(providerId: string, maxTokens: number, options: ParamsOptions = {}): Record<string, unknown> {
@@ -383,6 +389,7 @@ export function paramsFor(providerId: string, maxTokens: number, options: Params
   const reasoning = reasoningParamsFor(providerId, options, { maxTokens, ...(options.tools === undefined ? {} : { tools: options.tools }) });
   // P1-38: pi-ai encoders own stream and stream_options; only the output bound is passed.
   if (providerId.startsWith(PI_AI_ROUTE_PREFIX)) return { max_tokens: maxTokens };
+  if (providerId === "groq" && GROQ_THINKS_ALOUD.test(options.model ?? "")) return { max_tokens: maxTokens, reasoning_format: "parsed" };
   if (providerId === "ondevice" || openaiCompatibleRouteFor(providerId) !== null) return { max_tokens: maxTokens };
   switch (providerId) {
     case "ollama":

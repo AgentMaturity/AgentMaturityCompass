@@ -41,19 +41,19 @@ const BASE: readonly ProviderCapability[] = ["text-input", "text-output", "tool-
 /** Historical openai-chat@2/@3 admission must not inherit new modalities. */
 export const OPENAI_CHAT_TEXT_CAPABILITIES = contract("openai-chat-completions", [...BASE, "tool-result-error-text", "cache-read-usage"],
   { usage: "reported-required", cache: "automatic", thinking: "unsupported", toolErrorRepresentation: "amc-text-envelope-v1" });
-export const OPENAI_CHAT_CAPABILITIES = contract("openai-chat-completions", [...BASE, "image-input", "tool-result-error-text", "cache-read-usage"],
-  { usage: "reported-required", cache: "automatic", thinking: "unsupported", toolErrorRepresentation: "amc-text-envelope-v1" });
+export const OPENAI_CHAT_CAPABILITIES: ProviderCapabilities = contract("openai-chat-completions", [...BASE, "image-input", "thinking-output", "tool-result-error-text", "cache-read-usage"],
+  { usage: "reported-required", cache: "automatic", thinking: "output-text-only-no-replay", toolErrorRepresentation: "amc-text-envelope-v1" });
 /**
  * SH-PROVIDERS-01: a third-party server speaking the Chat Completions dialect. Only what the shared decoder proves on
  * any such server is supported; image input and the cache counters stay unknown until a route-specific test proves them;
- * thinking, audio, image output, video input, prompt-cache control and the tool-result error flag are unsupported
- * (the shared decoder refuses or never emits them).
+ * thinking is recorded and never sent back; audio, image output, video input, prompt-cache control and the tool-result
+ * error flag are unsupported (the shared decoder refuses or never emits them).
  */
 export const OPENAI_COMPATIBLE_CAPABILITIES = provenContract("openai-chat-completions",
   { "text-input": "supported", "text-output": "supported", "tool-calls": "supported", "tool-replay": "supported", usage: "supported",
-    "tool-result-error-text": "supported", "tool-result-error-flag": "unsupported", "thinking-output": "unsupported", "thinking-replay": "unsupported",
+    "tool-result-error-text": "supported", "tool-result-error-flag": "unsupported", "thinking-output": "supported", "thinking-replay": "unsupported",
     "audio-input": "unsupported", "audio-output": "unsupported", "image-output": "unsupported", "video-input": "unsupported", "prompt-cache-control": "unsupported" },
-  { usage: "reported-required", cache: "none", thinking: "unsupported", toolErrorRepresentation: "amc-text-envelope-v1" });
+  { usage: "reported-required", cache: "none", thinking: "output-text-only-no-replay", toolErrorRepresentation: "amc-text-envelope-v1" });
 /** HP-53: anthropic-messages@6 sends back a current-turn thinking block with its recorded signature (signed parts only). */
 export const ANTHROPIC_CAPABILITIES = contract("anthropic-messages", [...BASE, "image-input", "thinking-output", "thinking-replay", "tool-result-error-flag", "cache-read-usage", "cache-write-usage", "prompt-cache-control"],
   { usage: "reported-required", cache: "explicit-breakpoints", thinking: "signed-parts-replay", toolErrorRepresentation: "wire-error-flag" });

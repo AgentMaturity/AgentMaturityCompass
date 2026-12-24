@@ -76,10 +76,10 @@ Thinking defaults to `enabled`, with exact effort `high`; explicit choices are
 `--thinking` and `--reasoning-effort` on unrelated providers are refused, not
 ignored. ACP includes the effective DeepSeek parameters in its composition digest.
 
-Interactive tools-free DeepSeek chat requires `--thinking disabled` from its
-first turn. A tools-free one-shot run may generate reasoning, but a later request
-cannot replay that signed reasoning without a nonempty explicit tool offer.
-Adding synthetic tools or discarding history is not a supported workaround.
+A DeepSeek chat without tools may think. DeepSeek takes earlier reasoning back
+only beside offered tools and says that it need not come back otherwise, so a
+request without tools leaves it out. The reasoning stays in the signed record.
+With tools it goes back as before.
 
 The actual package-root SDK barrel and existing `sdk/native` source entry point
 export the `llm` namespace, including the adapter, encoder, capabilities, contract

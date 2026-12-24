@@ -36,7 +36,7 @@ export interface OpenaiCompatibleRoute {
 /** The shared Chat decoder and envelope under a distinct, honestly-named adapter identity. */
 function chatDialectAdapter(id: string, envelope: LlmAdapter["envelope"] = openaiAdapter.envelope): LlmAdapter {
   const adapter: LlmAdapter = {
-    id, version: 1, capabilities: OPENAI_COMPATIBLE_CAPABILITIES,
+    id, version: 2, capabilities: OPENAI_COMPATIBLE_CAPABILITIES,
     encoderId: openaiAdapter.encoderId, encoderVersion: openaiAdapter.encoderVersion,
     assertParams: (params) => openaiAdapter.assertParams?.(params),
     envelope,

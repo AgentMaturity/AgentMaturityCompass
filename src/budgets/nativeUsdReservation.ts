@@ -11,7 +11,7 @@ type Budget = BudgetsConfig["budgets"]["perAgent"][string];
 const PARAMETERS = new Set(["max_tokens", "max_completion_tokens", "max_output_tokens", "temperature", "top_p", "stop", "seed",
   "frequency_penalty", "presence_penalty", "logit_bias", "response_format", "user", "parallel_tool_calls", "tool_choice", "stream", "stream_options",
   // Thinking is billed as output and stays under the output limit, which the bound covers.
-  "thinking", "output_config", "reasoning", "reasoning_effort"]);
+  "thinking", "output_config", "reasoning", "reasoning_effort", "reasoning_format"]);
 const TEXT_PARTS: Readonly<Record<string, ReadonlySet<string>>> = {
   "openai-chat": new Set(["text"]),
   "openai-responses": new Set(["input_text", "output_text"]),

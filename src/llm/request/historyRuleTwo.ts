@@ -9,6 +9,8 @@ import { failedRequestBlocks } from "../../session/historyRule.js";
 import { readOpenAIItem } from "../../session/openaiItemMeta.js";
 import { readRecordedAnthropicThinking } from "../../session/anthropicThinkingMeta.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { DEEPSEEK_CHAT_ID } from "../providers/deepseekContract.js";
+import { OPENAI_CHAT_ENCODER_ID } from "./openaiChatEncoder.js";
 import type { ReplayedAnthropicThinking } from "./requestSpec.js";
 
 const ANTHROPIC_ENCODER = "anthropic-messages";
@@ -50,6 +52,21 @@ export function historyRuleTwo(prefix: readonly EvidenceEvent[]): HistoryRuleTwo
   const copiedThoughts = new Map(copied.map(id => [id, writers?.get(id)?.provider] as const));
   const cutoff = prefix[prefix.length - 1];
   return { failed: failedRequestBlocks(prefix), anthropicBlocks, openaiBlocks, copiedThoughts, turn: cutoff === undefined ? null : extractEnvelope(cutoff.meta_json)?.turn ?? null };
+}
+
+/**
+ * Thinking that no later request takes along, under every rule: what a Chat Completions server sent, because this
+ * language has no place for it, and DeepSeek's in a request without tools. DeepSeek says that it need not come back then.
+ * Before this such a request was refused, so no recorded one holds these rows.
+ */
+export function leftOutThoughts(prefix: readonly EvidenceEvent[], input: { readonly encoderId?: string; readonly toolSchemaEventId: string | null }): ReadonlySet<string> {
+  const stays = new Set<unknown>([OPENAI_CHAT_ENCODER_ID, ...(input.encoderId === DEEPSEEK_CHAT_ID && input.toolSchemaEventId === null ? [DEEPSEEK_CHAT_ID] : [])]);
+  const headers = new Set(prefix.filter(row => row.event_type === "request/header" && stays.has(metaOf(row).encoderId)).map(row => row.id));
+  if (headers.size === 0) return new Set();
+  return new Set(prefix.filter(row => row.event_type === "request/response" || row.event_type === "request/failure").flatMap(row => {
+    const { headerEventId, blocks } = metaOf(row);
+    return headers.has(String(headerEventId)) && Array.isArray(blocks) ? (blocks as { eventId?: unknown }[]).flatMap(({ eventId }) => typeof eventId === "string" ? [eventId] : []) : [];
+  }));
 }
 
 /**
