@@ -48,6 +48,11 @@ export function loadAllowed(api, again = false) {
   });
 }
 
+/** "Ask as usual" in the menu of the message box, while small changes run. */
+export async function endSmall(button, api) {
+  for (const { id, covers } of api.state.allowed?.steps ?? []) if (covers === "small-changes") await endHere(id, button, api);
+}
+
 /** The line under the message box does not say that the AI asks before a change while small changes run. */
 export const smallRuns = ({ task, allowed }) => Boolean(task?.sessionId && allowed?.sessionId === task.sessionId
   && allowed.steps?.some(({ covers, until }) => covers === "small-changes" && Date.parse(until) > Date.now()));

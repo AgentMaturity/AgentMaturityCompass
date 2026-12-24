@@ -8,6 +8,8 @@ import { foldNativeRequestCosts, singleRequestPrice } from "../budgets/nativeCos
 import { projectNativeRunUsage } from "../agent/nativeRunUsage.js";
 import { projectNativeValidation } from "../agent/nativeValidationProjection.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
+import { handedOver, type EndedAnswer, type HandedOver } from "./handedOver.js";
+import { keepSaid, keptView, type KeptView, type Said } from "./keptToPlan.js";
 import { readNativeTaskValidationOutputs } from "./nativeTaskValidation.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
@@ -121,7 +123,7 @@ export interface NativeTaskProjection {
   readonly memory: ChatMemory;
   /** What the chat cost so far, by the prices that AMC knows, or null. */
   readonly spentUsd: number | null;
-  readonly usage: NativeTaskUsage; readonly plans: readonly NativeTaskPlan[];
+  readonly usage: NativeTaskUsage; readonly plans: readonly NativeTaskPlan[]; readonly handed?: HandedOver; readonly kept?: KeptView;
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
   readonly events: readonly NativeTaskEvent[]; readonly nextCursor: number; readonly firstCursor: number;
   /** Each recorded part of a message of the person, with the number of the message that begins there or null. */
@@ -214,6 +216,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   let leftOut: number | undefined, stopCause: StopCause | undefined;
   let interrupted = false;
   let endingTurn: number | null = null;
+  const endings: EndedAnswer[] = [];
   let bytes = 0, cursor = 0, droppedEvents = 0, ending: string | null = null, endingId: string | null = null, closed = false;
   for (const row of rows) {
     if (row.event_type === "turn/start") { interrupted = true; stopCause = undefined; }
@@ -227,12 +230,15 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
       ending = meta?.reason ?? null;
       if (meta) stopCause = meta.cancelCause?.kind === "limit" ? meta.cancelCause : undefined;
       endingId = row.id;
+      endings.unshift({ turn: endingTurn, reason: ending }); endings.length = Math.min(endings.length, 2);
     }
     if (row.event_type === "session/close") closed = true;
   }
   const web = webAnswers(rows), writers = answerWriters(rows), answers = stepAnswers(workspace, agentId, rows), skills = skillsOfMessages(rows);
   const messages = new Map<string, number | null>(), numberOf = messageCounter();
+  const said: Said = new Map();
   const collectUpdate = (update: AcpSessionUpdate, source: EvidenceEvent): void => {
+    keepSaid(said, update, source);
     if (update.sessionUpdate === "plan") { const plan = standingPlan(update); if (plan) plans.push(plan); else plans.length = 0; return; }
     if (update.sessionUpdate === "user_message_chunk") messages.set(source.id, numberOf(source));
     const event = projectNativeTaskUpdate(update, ++cursor, messages.get(source.id), history.backend === "sqlite" ? source.id : undefined, web.get(source.id), writers.get(source.id), answers.get(source.id), skills.get(source.id));
@@ -275,13 +281,14 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
   const unsent = new Set(reports?.flatMap(({ dispatchAttempted, headerEventId }) => dispatchAttempted === false ? [headerEventId] : []));
   const spent = foldNativeRequestCosts(cost?.requests.filter(({ headerEventId }) => !unsent.has(headerEventId)) ?? [], cost?.status === "invalid");
   const apiCost = usage.status === "recorded" && usage.syntheticRequests === 0 ? singleRequestPrice(cost) : undefined;
-  const newest = history.stored.at(-1)!, validationOutputs = readNativeTaskValidationOutputs(workspace, rows, validation);
+  const newest = history.stored.at(-1)!, validationOutputs = readNativeTaskValidationOutputs(workspace, rows, validation),
+    handed = handedOver(workspace, rows, endings), kept = interrupted ? undefined : keptView(workspace, rows, said);
   return { writer: readSessionWriter(newest), ...(interrupted ? { interruptedAt: newest.ts } : {}),
     ...(requests.size || open.helpers.size || validationOutputs.length ? {} : { sameWhile: { historySha256: history.historySha256, builtAt: Date.now() } }),
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: spent.status === "complete" ? spent.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
-    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), events, messages, web, writers, answers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
+    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), ...(handed ? { handed } : {}), ...(kept ? { kept } : {}), events, messages, web, writers, answers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 

@@ -154,6 +154,33 @@ More thinking can help with hard questions. It takes longer and can cost more. A
 - Without your choice: auto (The AI decides)
 - Counts: in new chats
 
+### New chats begin with my folder
+
+The AI may use the folder of this workspace from the first message. It asks you before it changes something. You can take the folder away in each chat.
+
+- Name: `start.folder`
+- Can be: on or off
+- Without your choice: off
+- Counts: in new chats
+
+### Way of working in new chats
+
+How the AI works in a new chat with a folder. You can choose another way for each message. A chat in the terminal takes Plan first and Ask before everything from here.
+
+- Name: `start.way`
+- Can be: `usual` (Ask as usual), `plan` (Plan first, change nothing), `read` (Only read), `ask-all` (Ask before everything)
+- Without your choice: usual (Ask as usual)
+- Counts: in new chats
+
+### The AI may ask me questions
+
+When an AI that works in a folder needs a decision, it asks you in the chat and waits for your next message. Off: it decides by itself or asks in its answer.
+
+- Name: `chat.questions`
+- Can be: on or off
+- Without your choice: on
+- Counts: in new chats
+
 ### Steps for one answer
 
 One step is one request to the AI, for example to read a file. At this number AMC stops, and you can press Go on.
@@ -323,6 +350,28 @@ The company gets a small question with your key each time. It costs nothing.
 - Can be: on or off
 - Without your choice: off
 - Counts: at once
+
+## What every AI is told
+
+What AMC tells each AI about you and the answers you like.
+
+### How it answers
+
+Choose the way of answering that you like, or write your own on the page About you. An agent that you built, Claude Code and Codex keep their own instruction.
+
+- Name: `chat.style`
+- Can be: `normal` (Normal), `short` (Short), `thorough` (Thorough), `explains` (Explains), `teaches` (Teaches me), `formal` (Formal), `asks` (Asks back), `own` (My own)
+- Without your choice: normal (Normal)
+- Counts: in new chats
+
+### Use what AMC knows about me
+
+Off: the AI gets no line, no text and no way of your own from About you. The rules of a folder and the way it answers stay. When you switch it off in a chat that goes on, older answers can still repeat your lines.
+
+- Name: `chat.about-me`
+- Can be: on or off
+- Without your choice: on
+- Counts: in new chats
 
 ## Keyboard
 

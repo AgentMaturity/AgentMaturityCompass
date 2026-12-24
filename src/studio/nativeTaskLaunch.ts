@@ -5,6 +5,7 @@ import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import type { AMCNativeClientOptions } from "../sdk/nativeAgentClient.js";
 import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { programOptions } from "../settings/chatSettings.js";
+import { wayEnvironment } from "./chatWay.js";
 import { chatAboutYouEnv } from "../you/aboutYouChat.js";
 import { OWN_WAY } from "../you/ownWay.js";
 import { taskApprovalOptions } from "./folderChatApproval.js";
@@ -24,6 +25,7 @@ export interface ChatProgram extends Pick<AMCNativeClientOptions, "command" | "l
   readonly unconfinedShell: boolean;
   /** What is left of the month of its person (src/studio/personMonth.ts). */
   readonly monthUsd: number | null;
+  readonly way?: Parameters<typeof wayEnvironment>[0];
 }
 
 /** The instruction of a chat: the agent's own or AMC's general one, and behind the general one the way of answering that the person chose. */
@@ -32,7 +34,7 @@ function instructionOf(workspace: string, d: NativeTaskDescriptor, systemPrompt:
   return style === null || keepsOwnInstruction(workspace, d) ? systemPrompt : `${systemPrompt ?? NATIVE_DEFAULT_SYSTEM_PROMPT}\n\n${style}`;
 }
 
-export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, monthUsd, validationConfig, leaseToken, ...setup }: ChatProgram): AMCNativeClientOptions {
+export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, monthUsd, validationConfig, leaseToken, way, ...setup }: ChatProgram): AMCNativeClientOptions {
   const credential = operatorRef(d.provider), usual = programOptions(d.provider, d.settings ?? {}), instruction = instructionOf(setup.workspace, d, systemPrompt), stop = withMonth(usual.stop, monthUsd);
   return {
     ...setup, ...(leaseToken === undefined ? {} : { leaseToken }), env: { ...environment,
@@ -40,7 +42,7 @@ export function chatProgram({ task: d, environment, systemPrompt, unconfinedShel
       ...chatAboutYouEnv(d.settings?.["chat.about-me"] !== false, d.settings?.["chat.style"] === OWN_WAY && !keepsOwnInstruction(setup.workspace, d)),
       ...(d.trial ? { [NATIVE_TRIAL_REVIEW_ENV]: d.trial.reviewDigest } : {}),
       ...(isPrivate(d) ? { [NATIVE_PRIVATE_CHAT_ENV]: "1" } : {}),
-      ...(d.detached ? { [NATIVE_DETACHED_TASK_ENV]: d.taskId } : {}),
+      ...(d.detached ? { [NATIVE_DETACHED_TASK_ENV]: d.taskId } : {}), ...wayEnvironment(way),
       // P1-78: the task's Studio principal raises its runtime's approvals (`LOCAL_USER:<id>`, `WORKSPACE_ROUTER:<id>`, or the admin token).
       [NATIVE_TASK_INITIATOR_ENV]: d.principalId.startsWith("session:") ? d.principalId.slice("session:".length) : d.principalId },
     provider: d.provider, ...(d.model === null ? {} : { model: d.model }), agentId: d.agentId, tools: d.tools,

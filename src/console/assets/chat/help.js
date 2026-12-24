@@ -15,8 +15,8 @@ import { moveList } from "./waiting.js";
 
 /** The question begins a new chat, with the same AI. */
 async function inNewChat(api, folder) {
-  const { text, files, lost } = question(api), { ai } = api.state;
-  if (!await plainChat(api, { ai, folder, work: Boolean(folder) }, lost ? text : "")) return undefined;
+  const { text, files, lost } = question(api), { ai, way } = api.state;
+  if (!await plainChat(api, { ai, folder, work: Boolean(folder), way: folder ? way : undefined }, lost ? text : "")) return undefined;
   return lost ? refuse(api, "Add the file again, then send your words. AMC does not keep files for a second try.") : ask(api, text, files);
 }
 
@@ -59,7 +59,7 @@ async function goNext(api, takeOver) {
   if (!fail?.next || stale || changing || readOnly || chat.task.revision !== fail.revision) return;
   // The web counts as the person set it since the last answer. An AI that cannot search gets the chat without it.
   const web = Boolean(wanted) && webAccess(can, fail.next).available;
-  const attempt = fail.attempt?.web === web ? fail.attempt : { id: newNumber(), copy: newNumber(), upTo: fail.upTo, ai: fail.next, words: { prompt: fail.prompt }, web, takeOver };
+  const attempt = fail.attempt?.web === web ? fail.attempt : { id: newNumber(), copy: newNumber(), upTo: fail.upTo, ai: fail.next, words: { prompt: fail.prompt }, web, takeOver, way: chat.task.way };
   api.set({ changing: true, fail: { ...fail, attempt } });
   try {
     const child = await deliver(attempt, chat.task);

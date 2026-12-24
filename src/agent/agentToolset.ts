@@ -34,6 +34,7 @@ import { memorySearchTool } from "../learning/nativeMemory.js";
 import { planTool } from "../tools/builtin/planTool.js";
 import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fileCheckpoint.js";
 import { fullCaptures, type FullCaptureWriter } from "../tools/builtin/fullCapture.js";
+import type { HandOver } from "./handOver.js";
 import { planExitTool } from "../tools/builtin/planExitTool.js";
 import { applySkillToolRestriction, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { composeToolsetSkills } from "./toolsetSkills.js";
@@ -161,6 +162,8 @@ export interface AgentToolsetOptions {
   };
   /** Human answerer for `ask_user` (P1-43). Absent: every ask_user call refuses. */
   readonly askUser?: AskUserAnswerer;
+  /** The form of `ask_user` that ends the answer (./handOver.ts). */
+  readonly questions?: HandOver["tool"];
   /** Current goal progress supplied by the owning scheduled run. Absent means unavailable. */
   readonly getGoal?: () => unknown;
   /** Search provider for `web_search` (P1-43). Absent: every web_search call is denied; there is no default. */
@@ -168,12 +171,9 @@ export interface AgentToolsetOptions {
   /** Skill roots `skill.load` advertises and loads from. Defaults to the workspace's own `.amc/skills`. */
   readonly skillRoots?: readonly string[];
   /** Plan mode (SH-LOOP-04): narrow the registry to READ_ONLY before any call. The names withheld are `planModeWithheld`. */
-  readonly planMode?: boolean;
-  /** Session the evidence rows belong to. Defaults to a per-agent bucket. */
+  readonly planMode?: boolean | "read";
   /**
-   * The session tool evidence belongs to. REQUIRED, and deliberately so.
-   *
-   * This used to default to `toolset-${agentId}`, a session nothing ever
+   * The session tool evidence belongs to. REQUIRED, and deliberately so. This used to default to `toolset-${agentId}`, a session nothing ever
    * created -- so any run that actually called a tool wrote rows referencing a
    * session with no row of its own, and `verifyLedgerIntegrity` reported
    * "references missing session". The default looked reasonable at every call
@@ -541,7 +541,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   for (const tool of [sessionSpillReadTool({ workspace, agentId, sessionId: currentSessionId }), ...sessionSpillQueryTools({ workspace, agentId, sessionId: currentSessionId })]) registry.define(tool);
   registry.define(webFetchTool({ record: recordNative }));
   registry.define(webSearchTool({ record: recordNative, ...(options.webSearchProvider ? { provider: options.webSearchProvider } : {}) }));
-  registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
+  registry.define(options.questions && recorder ? options.questions(row => recorder.recordProjectedEvidence(row)) : askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
   // HP-26: denied until the signed tools policy lists them; the agent's requests are sub-calls through this pipeline.
@@ -718,7 +718,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
 
   // HP-08: plan_exit exists only in a plan-mode turn; it records the plan and ends the turn, and changes no mode.
   if (options.planMode === true && recorder !== undefined) registry.define(planExitTool((row) => recorder.recordProjectedEvidence(row)));
-  const planModeWithheld = options.planMode === true ? applyPlanMode(registry) : null;
+  const planModeWithheld = options.planMode ? applyPlanMode(registry) : null;
   const seam = pipelineToolSeam({ registry, pipeline, agentId, answered: background.answered });
   const closeHandles = (): void => { ledgerHandle?.close(); ledgerHandle = null; journal?.close(); journal = null; };
   const hasOwnedWork = (): boolean => activeShells.size > 0 || shellCleanup.size > 0 || background.hasOwnedWork() || delegates.hasOwnedWork();

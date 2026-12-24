@@ -115,6 +115,7 @@ export function sendNext(api) {
   if (!fresh || signedOut || fail || pending || stale || changing || steering || two || readOnly || !chat) return;
   const { task } = chat, { items: [first], after } = listOf(open);
   if (!first || first.lost.length || over(task) || now(state).busy) return;
+  if (task.handed && !task.handed.answered) return; // written before the plan or the question was there, so it is no answer to it
   // The answer can be complete in the moment when the person presses Stop. Then nothing goes by itself either.
   if (task.turnEndReason === "complete" && task.lastClientRequestId === after && halted !== after) void sendFirst(api);
 }

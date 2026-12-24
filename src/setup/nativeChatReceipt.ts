@@ -3,6 +3,7 @@ import { personAnswered } from "../evidence/recordStrength.js";
 import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
+import { PLAN_READY_AUDIT } from "../tools/builtin/planExitTool.js";
 import { fileChangesOf } from "../tools/toolEvidence.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -37,10 +38,13 @@ function lastCheck(events: readonly EvidenceEvent[]): string | null {
  */
 function chatReceipt(workspace: string, sessionId: string, leaving: boolean): string | null {
   const { events } = loadSessionEventHistory({ workspace, sessionId }), files = new Set<string>();
-  let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, onChatYes = 0, unanswered = 0, notAsked = 0, brokeOff = 0, unread = 0;
+  let steps = 0, commands = 0, helpers = 0, failed = 0, refused = 0, others = 0, simulated = 0, yes = 0, no = 0, onChatYes = 0, unanswered = 0, notAsked = 0, brokeOff = 0, unread = 0, handedPlan = false;
   for (const event of events) {
     const meta = metaOf(event);
-    if (event.event_type === "turn/end" && meta.reason !== "complete") brokeOff += 1;
+    // An answer that ends with a plan for the person did not break off.
+    if (event.event_type === "turn/start") handedPlan = false;
+    if (meta.auditType === PLAN_READY_AUDIT) handedPlan = true;
+    if (event.event_type === "turn/end" && meta.reason !== "complete" && !(meta.reason === "blocked" && handedPlan)) brokeOff += 1;
     if (event.event_type === "approval/answer" && personAnswered(meta)) {
       if (meta.reason === ON_CHAT_YES) onChatYes += 1; else if (meta.answer === "allow") yes += 1; else no += 1;
     }

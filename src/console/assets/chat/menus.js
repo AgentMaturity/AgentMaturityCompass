@@ -19,7 +19,8 @@ import { everything } from "./slash.js";
 import { factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
 import { audio, checkWeb, folderOptions, inKB, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
-import { setupLines, startWith } from "./setups.js";
+import { setupLines, takeSetup } from "./setups.js";
+import { startWith } from "./start.js";
 import { fitTo, fixed } from "./tune.js";
 import { acts as webActs, changeWeb } from "./web.js";
 import { wordsOnly } from "./turns.js";
@@ -178,7 +179,8 @@ async function goOnWith(api, ai, next) {
   api.shut();
   remember(ai);
   checkWeb(api, ai);
-  if (noFolder(api.state, ai)) api.set({ folder: null, settings: staying(api.state.settings) });
+  if (api.state.without && !api.state.chat) api.set(startWith(api.state, ai));
+  else if (noFolder(api.state, ai)) api.set({ folder: null, settings: staying(api.state.settings) });
   if (api.state.fail) return again(api, ai);
   api.draw({ ai, next, fresh: false, setup: null });
   field()?.focus();
@@ -190,7 +192,7 @@ async function goOnWith(api, ai, next) {
 export async function plainChat(api, more, text) {
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return false;
-  api.draw({ web: false, folder: null, work: false, settings: {}, tune: {}, notice: "", ...more });
+  api.draw({ web: false, folder: null, work: false, way: undefined, without: false, settings: {}, tune: {}, notice: "", ...more });
   if (!text) return true;
   const typed = [text, field()?.value].filter(Boolean).join("\n\n");
   write(typed);
@@ -201,7 +203,8 @@ export async function plainChat(api, more, text) {
 async function takeNew(index, _, api) {
   const ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
   api.shut();
-  if (!await plainChat(api, { ai, files, web: usualWeb(api.state.can, ai) }, text)) return;
+  const first = startWith(api.state, ai);
+  if (!await plainChat(api, { ai, files, ...first, web: !first.folder && usualWeb(api.state.can, ai) }, text)) return;
   field()?.focus();
 }
 
@@ -210,7 +213,7 @@ async function takeNew(index, _, api) {
 /** The small AI and a ChatGPT plan answer words only. */
 const noFolder = ({ can }, ai) => offerOf(can, ai)?.tools === false;
 /** Why nobody can choose the folder now. The server puts what an owner has to do behind "run: ". */
-const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
+export const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
   if (ready && !ai) return "Choose an AI to see if it can use a folder.";
   if (ready) return `${nameOf(ai)} cannot use a folder. An AI with a key can.`;
   if (message.includes("amc firewall enable")) return "Folder access is off.";
@@ -239,7 +242,8 @@ async function newAccess(_, __, api) {
   api.shut();
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
-  api.draw({ ai, web: webFor(api.state.can, ai, api.state.web !== false) });
+  const first = startWith(api.state, ai);
+  api.draw({ ai, ...first, web: !first.folder && webFor(api.state.can, ai, api.state.web !== false) });
   if (value) {
     keepDraft(open, "");
     write(value);
@@ -253,8 +257,9 @@ function use(what, _, api) {
   api.shut();
   if (view.chat) return folder || view.pending || view.waits ? undefined : changeWeb(api, web);
   if (view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
-  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web }); // chosen now, not only usual
-  api.draw({ web, folder, setup: null, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
+  const plain = api.state.without && { without: false, notice: "" };
+  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web, ...plain }); // chosen now, not only usual
+  api.draw({ web, folder, setup: null, ...plain, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
   else url.searchParams.delete("folder");
@@ -327,7 +332,7 @@ export function takeFiles(api, files) {
 }
 
 /** What the words are and where they go. */
-const aim = ({ state: { open, ai, web, folder, settings, tune } }) => JSON.stringify([field()?.value, open, ai?.provider, ai?.model, ai?.helperId, web, folder, settings, tune]);
+const aim = ({ state: { open, ai, web, folder, way, setup, settings, tune } }) => JSON.stringify([field()?.value, open, ai?.provider, ai?.model, ai?.helperId, web, folder, way, setup?.name, settings, tune]);
 
 /**
  * Each press that sends words asks this first. Reading large pictures takes a while, and the person decided about these words, these files,
@@ -397,7 +402,7 @@ export const acts = {
   ...usualActs, ...webActs,
   who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
-  "take-setup": async (name, _, api) => startWith(api, name),
+  "take-setup": async (name, _, api) => takeSetup(api, name),
   "take-all": (index, _, api) => moveOn(api, offered[index]),
   "take-new": takeNew
 };

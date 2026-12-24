@@ -9,6 +9,7 @@ import { listVerifiedUsers, usersConfigPath } from "../auth/authApi.js";
 import { firstPerson } from "../auth/firstPerson.js";
 import type { UserRecord } from "../auth/userSchema.js";
 import { getMode } from "../mode/mode.js";
+import { sessionWaits } from "../studio/handedOver.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { chatMarks, markChats, type ChatMark } from "../studio/nativeTaskLocalData.js";
 import { firstWordsIn, nameOf, nativeTaskNames, noWordsLeft, REMOVED, UNREADABLE, WORDS_DELETED, WORDS_REMOVED } from "../studio/nativeTaskNames.js";
@@ -37,6 +38,8 @@ export interface ChatRow {
   /** `busy`: another window has it open, or an answer is being written in the browser. `stopped`: an answer in it did not end. */
   readonly state: "open" | "busy" | "stopped" | "closed";
   readonly away: boolean;
+  /** Its last answer put a plan or a question in front of the person. */
+  readonly waits?: "plan" | "question" | undefined;
   /** The project that the person gave it. */
   readonly project?: string;
 }
@@ -133,7 +136,7 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
     const { taskId, sessionId, provider, model, revision, updatedAt, closed, pendingTurn } = chat.descriptor, session = sessions.get(sessionId ?? "");
     return { number: taskId, sessionId, name: names.title(chat), begun: "browser", ai: { provider, model }, at: Math.max(updatedAt, session?.updatedAt ?? 0),
       // The page keeps the record open for a while after an answer. Only an answer that is being written stands in the way.
-      messages: revision, state: closed ? "closed" : session && (pendingTurn || session.state !== "active") ? stateOf(session) : "open", away: put(taskId, revision), ...project(taskId) } satisfies ChatRow;
+      messages: revision, state: closed ? "closed" : session && (pendingTurn || session.state !== "active") ? stateOf(session) : "open", waits: closed ? undefined : chat.descriptor.handed, away: put(taskId, revision), ...project(taskId) } satisfies ChatRow;
   });
 
   // Without the records of the browser chats AMC cannot leave them out here, and one of them can be somebody else's.
@@ -142,13 +145,13 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
   const shown = here.seesTerminal && (kept !== null || here.alone) ? terminal : [];
   if (terminal.length > 0 && !here.seesTerminal && here.note === undefined) notes.push(options.signedIn === undefined ? OWNER_ONLY : SEVERAL);
   const rows = new Map<string, EvidenceEvent[]>(shown.map(session => [session.sessionId, []]));
-  for (const row of history.events) if (row.event_type === "user/message" || row.event_type === "request/header") rows.get(row.session_id)?.push(row);
+  for (const row of history.events) rows.get(row.session_id)?.push(row);
   const all: ChatRow[] = [...browser, ...shown.map(session => {
     const own = rows.get(session.sessionId)!, header = own.filter(row => row.event_type === "request/header").at(-1);
     const words = firstWordsIn(workspace, own.filter(row => row.event_type === "user/message")), asked = header && parseRequestHeaderMeta(header.meta_json);
     return { number: session.sessionId, sessionId: session.sessionId, name: noWordsLeft(words) ? words.title : marks[session.sessionId]?.name ?? words.title, begun: "terminal",
       ai: asked ? { provider: asked.providerId, model: asked.model } : null, at: session.updatedAt, messages: session.turns, state: stateOf(session),
-      away: put(session.sessionId, session.turns), ...project(session.sessionId) } satisfies ChatRow;
+      waits: session.state === "sealed" ? undefined : sessionWaits(workspace, own), away: put(session.sessionId, session.turns), ...project(session.sessionId) } satisfies ChatRow;
   })].sort((a, b) => b.at - a.at || a.number.localeCompare(b.number));
   if (all.some(row => row.name === UNREADABLE) && vaultExists(workspace) && !vaultStatus(workspace).unlocked) notes.push(LOCKED);
   return { agentId, person: here.person, notes, history, unreadable, rows: all };

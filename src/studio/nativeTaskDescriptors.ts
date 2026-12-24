@@ -12,6 +12,7 @@ import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { nativeTaskValidationSelectionSchema } from "./nativeTaskValidation.js";
+import { chatWaySchema } from "./chatWay.js";
 import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS, NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { trialBinding } from "./nativeTrialBinding.js";
 import { turnFailureSchema } from "./nativeResidency.js";
@@ -41,6 +42,10 @@ export const taskDescriptorSchema = z.object({
   dispatchSession: z.strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
     signerIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional() }).optional(),
   detached: z.literal(true).optional(),
+  // How the AI works for the last message (src/studio/chatWay.ts); omitted for the usual way.
+  way: chatWaySchema.optional(),
+  // What the last answer put in front of the person, for the list of chats; gone with the next message. Never its words.
+  handed: z.enum(["plan", "question"]).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
   maxSteps: z.number().int().min(1).max(MOST_STEPS), maxTokens: z.number().int().min(1).max(CHAT_MAX_TOKENS),
   createdAt: z.number().int().nonnegative(), updatedAt: z.number().int().nonnegative(),
@@ -79,6 +84,7 @@ export const taskDescriptorSchema = z.object({
     || (value.tools === "web" && (value.detached || value.leaseId || !["anthropic", "openai-responses"].includes(value.provider)))
     || (value.approvalMode && (value.tools !== "workspace" || value.detached || value.trial || value.demo))
     || (value.toolNames && value.tools !== "workspace")
+    || (value.way && (value.tools !== "workspace" || value.detached || value.validation))
     || (value.dispatchSession && !value.trial?.approvedPlan)
     || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))
     || (value.detached && (value.demo || value.trial || value.forkedFrom || isPersonOnlyProvider(value.provider)))

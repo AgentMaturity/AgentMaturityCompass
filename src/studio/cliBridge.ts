@@ -231,7 +231,7 @@ function ownPersonCommand(argv: readonly string[]): string | null {
   if (command === "me" || command === "settings" || command === "told") return command;
   if (command === "instructions" && ["add", "off", "on"].includes(sub)) return `instructions ${sub}`;
   if (command === "sandbox" && sub === "try") return "sandbox try";
-  if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit"].includes(sub)) return `session ${sub}`;
+  if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit", "plan"].includes(sub)) return `session ${sub}`;
   if ((command === "models" && sub === "first") || (command === "folders" && sub === "open")) return `${command} ${sub}`;
   if (command === "sessions" && sub === "list" && !listsActivityOnly(argv)) return "sessions list";
   return command === "usage" && argv.some(word => /^(--by=)?project$/.test(word)) ? "usage --by project" : null;

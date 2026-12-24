@@ -30,7 +30,8 @@ function hinders({ can, tune }, { provider, tools, toolNames, toolsDigest }) {
 }
 
 /** What stands in the chat from now on. A chat that begins as a private one stays private. */
-const chosen = ({ can, tune }, setup) => ({ setup, ai: known(setup), web: false, folder: setup.tools === "workspace" ? can.scope.digest : null,
+const chosen = ({ can, tune, way }, setup) => ({ setup, ai: known(setup), web: false, without: false, notice: "",
+  way: setup.tools === "workspace" && setup.asking !== "plan" && !(setup.asking === "untrusted" && way === "ask-all") ? way : undefined, folder: setup.tools === "workspace" ? can.scope.digest : null,
   work: setup.tools === "workspace", settings: {}, tune: isPrivate({ tune }) ? { "chat.private": true } : {} });
 
 export const setupLines = (all, view) => all.length > 0 && html`<h3 class="c-group">Set-ups</h3>${all.map((one) => {
@@ -46,7 +47,7 @@ export async function fromAddress(state, name) {
 }
 
 /** A set-up counts from the first message, so an open chat stays as it is and a new one begins. Typed words come along. */
-export async function startWith(api, name) {
+export async function takeSetup(api, name) {
   const setup = (await setups()).find((one) => one.name === name);
   api.shut();
   if (!setup || hinders(api.state, setup)) return api.toast(setup ? hinders(api.state, setup) : "This set-up is not here any more.");

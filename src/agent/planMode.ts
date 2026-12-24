@@ -49,7 +49,7 @@ const PLAN_MODE_CONTEXT_ORDER = 150;
 const PLAN_MODE_DENIED_TOOLS: readonly string[] = Object.freeze(["delegate", "workflow", "job_kill"]);
 
 export const PLAN_MODE_GUARD = "plan-mode";
-export const PLAN_MODE_DENIAL = "plan mode: only READ_ONLY tools run in this turn; record the plan with the plan tool and the operator executes it in a turn started without --plan";
+export const PLAN_MODE_DENIAL = "This answer only reads. The person starts the work with the next message.";
 
 /** Whether plan mode refuses this tool. */
 export function planModeDenies(name: string, actionClass: string): boolean {
@@ -68,30 +68,35 @@ export function applyPlanMode(registry: ToolRegistry): readonly string[] {
   return [...denied].sort();
 }
 
+/** The same narrowing for a person who wants an answer and no plan (src/studio/chatWay.ts, `read`). */
+const ONLY_READS = "This answer only reads. Only tools that read run: any other tool call is denied, so this answer does not change the workspace. "
+  + "Answer the person from what you read. When something has to change, say what, and leave it to the person to ask for it in a later message.";
+
 /**
  * The model-facing statement of the mode. Always registered on the native
  * profile, so the plugin list (part of the composition digest) is the same for a
  * planning turn and the executing turn that resumes it; it says nothing unless
  * plan mode is on.
  */
-export function createPlanModeContextPlugin(enabled: boolean): ContextPlugin {
+export function createPlanModeContextPlugin(enabled: boolean | "read"): ContextPlugin {
+  if (enabled === "read") return { name: PLAN_MODE_CONTEXT, order: PLAN_MODE_CONTEXT_ORDER, collect: () => Promise.resolve(ONLY_READS) };
   return {
     name: PLAN_MODE_CONTEXT,
     order: PLAN_MODE_CONTEXT_ORDER,
     // A tool mounted after composition (an MCP server) can still be offered; the guard denies it unless it is READ_ONLY.
     collect: () => Promise.resolve(enabled
-      ? "This turn runs in plan mode. Only read-only tools run: any other tool call is denied, so this turn's tools do not change "
+      ? "This answer only plans. Only tools that read run: any other tool call is denied, so this answer does not change "
         + "the workspace. Investigate, then record the plan with the plan tool, or hand it to the person with plan_exit when it is offered "
-        + "(that ends this turn). There is no tool that leaves plan mode: the operator executes the plan in a later turn started without plan mode."
+        + "(that ends this answer). No tool ends the planning: the person reads the plan and starts the work with a later message."
       : "")
   };
 }
 
 /** The signed fact that `turn` ran in plan mode. */
-function recordPlanMode(session: Pick<SessionService, "recordProjectedEvidence">, options: { readonly withheldTools: readonly string[]; readonly turn: number }): void {
+function recordPlanMode(session: Pick<SessionService, "recordProjectedEvidence">, options: { readonly withheldTools: readonly string[]; readonly turn: number; readonly way?: "read" }): void {
   session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: {
     auditType: "NATIVE_PLAN_MODE", v: 1, turn: options.turn, scope: ["READ_ONLY"], deniedByName: [...PLAN_MODE_DENIED_TOOLS],
-    withheldTools: [...options.withheldTools], guard: PLAN_MODE_GUARD
+    withheldTools: [...options.withheldTools], guard: PLAN_MODE_GUARD, ...(options.way === undefined ? {} : { way: options.way })
   } });
 }
 
@@ -100,10 +105,10 @@ function recordPlanMode(session: Pick<SessionService, "recordProjectedEvidence">
  * recorded inside that turn before the step's request. A row that cannot be written stops the step (fail closed).
  * After a plan_exit in this turn, every later step boundary is vetoed (`plan-exit`), so the turn ends.
  */
-export function planModePreStep(session: Pick<SessionService, "recordProjectedEvidence" | "readEvents">, options: { readonly withheldTools: readonly string[] },
+export function planModePreStep(session: Pick<SessionService, "recordProjectedEvidence" | "readEvents">, options: { readonly withheldTools: readonly string[]; readonly way?: "read" },
   inner: LoopHooks["preStep"]): LoopHooks["preStep"] {
   return (input, next) => {
-    if (input.step === 1) recordPlanMode(session, { withheldTools: options.withheldTools, turn: input.turn });
+    if (input.step === 1) recordPlanMode(session, { ...options, turn: input.turn });
     else if (planReadyInTurn(session.readEvents(), input.turn)) return Promise.resolve({ kind: "reject", by: PLAN_EXIT_VETO });
     return inner(input, next);
   };

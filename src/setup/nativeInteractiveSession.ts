@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { admitWorkspaceTrust } from "../cli-agent-options.js";
 import { sessionDetailLines, whyNoAnswer } from "./nativeChatFailure.js";
 import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChatResult.js";
+import { askAboutPlan, planReady } from "./nativeChatPlanReady.js";
 import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED } from "./nativeChatPlanMode.js";
 import { inspectNativeFirstUse, renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint, type NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
 import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent, type NativeChatProfileOptions } from "./nativeChatProfile.js";
@@ -45,7 +46,7 @@ import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
 import { monthLine } from "../studio/personMonth.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
-import { aboutYouEnvOf, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
+import { aboutYouEnvOf, askAllAtStart, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatBox } from "./nativeChatBox.js";
@@ -64,7 +65,7 @@ import { plainLines } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 
-export interface NativeChatOptions extends NativeChatProfileOptions, Partial<Record<"commandMinutes" | "commandOutputKb", string | undefined>> {
+export interface NativeChatOptions extends NativeChatProfileOptions, Partial<Record<"commandMinutes" | "commandOutputKb" | "onlyTools" | "thinking" | "reasoningEffort" | "thinkingBudget" | "effort" | "cacheRetention", string | undefined>> {
   readonly validationConfig?: string;
   readonly validationConfigSha256?: string;
   readonly validationRepair?: string;
@@ -86,13 +87,8 @@ export interface NativeChatOptions extends NativeChatProfileOptions, Partial<Rec
   readonly trustWorkspace?: boolean;
   readonly webSearchSearxng?: string;
   readonly maxTokens?: string;
-  readonly thinking?: string;
-  readonly reasoningEffort?: string;
-  readonly thinkingBudget?: string;
-  readonly effort?: string;
   /** `--set name=value`: chat settings for this start only (docs/SETTINGS.md). */
   readonly set?: readonly string[];
-  readonly cacheRetention?: string;
   readonly maxRetries?: string;
   readonly retryMaxDelay?: string;
   readonly retryMaxProviderDelay?: string;
@@ -143,7 +139,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // credential and approval settings are never among them; the person's own flags for those go on the resume line.
   const saved = options.session === undefined ? null : loadChatSettings(resolve(options.workspace), options.session);
   const { stop, maxSteps } = options;
-  if (saved !== null) options = withChatSettings(options, saved);
+  options = saved === null ? askAllAtStart(options) : withChatSettings(options, saved);
   const begun = options;
   let profile: ReturnType<typeof resolveNativeChatProfile>;
   let validation: ReturnType<typeof resolveNativeValidationSelection>;
@@ -353,12 +349,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     /** What the person chose, without the defaults: another AI gets its own. */
     const own = { stop, maxSteps: saved?.maxSteps === undefined ? options.maxSteps : maxSteps }; // no limit of an old chat follows into the next one
     let typed: NativeChatOptions = { ...options, ...own, provider: guide.provider ?? undefined, ...(guide.provider === "stub" ? {} : { model: guide.model ?? undefined }) };
+    const presetTools = profile.presetSnapshot?.toolNames !== undefined;
     let route: ChatRoute;
     // What was typed with --set counts for new chats and for the copy that this start makes.
     const toldOf = (goesOn: string | null): ChatTold => toldInChat(cwd, guide.agentId, goesOn, profile.presetSnapshot?.persona !== undefined, goesOn === null || goesOn === options.forkFrom ? options.set : undefined);
     try {
       told = toldOf(sessionId ?? forkFrom);
-      route = readChatRoute({ workspace: cwd, options: typed, guide, savedTools: saved?.tools, explicitApproval, validation });
+      route = readChatRoute({ workspace: cwd, options: typed, guide, savedTools: saved?.tools, explicitApproval, validation, presetTools });
       const thinking = [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined);
       assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { ...route, model: guide.model, ownInstruction: told.style === null });
     }
@@ -405,6 +402,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${refuses ? "Actions that need a yes are refused." : gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
         : tools === "echo" ? "The agent can repeat text. It cannot edit files here."
           : "No tools. The AI cannot edit files through this chat.");
+      if (route.onlyTools !== null) say(`This chat only has: ${route.onlyTools.join(", ")}.`);
       const asks = "When a rule asks first, read the request here. If you can decide alone, type y or n and press Enter. Otherwise a signed-in reviewer decides.";
       if (approvalMode !== null) say(`Approval mode: ${approvalMode}${refuses ? ". What needs a yes is not done, and nobody is asked. The AI goes on without it." : modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
       if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
@@ -443,7 +441,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
     /** Reads the route again. Refused choices leave everything as it was. */
     const choose = (choices: NativeChatOptions, ai = route.guide, savedTools = route.tools): void => {
-      route = readChatRoute({ workspace: cwd, options: choices, guide: ai, savedTools, explicitApproval, validation }); typed = choices;
+      route = readChatRoute({ workspace: cwd, options: choices, guide: ai, savedTools, explicitApproval, validation, presetTools }); typed = choices;
     };
     /** The address and the key that the person began with. They count only for that company. */
     const placeOf = (provider: string | null | undefined) => provider === guide.provider ? { baseUrl: options.baseUrl, credential: options.credential } : { baseUrl: undefined, credential: undefined };
@@ -477,7 +475,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const goOnWith = async (next: ChatAiChange, agree?: () => Promise<boolean>): Promise<boolean> => {
       const was = here(), id = sessionId ?? forkFrom, provider = next.provider ?? route.provider, other = provider !== route.provider;
       // The limits and the thinking of one company's AI say nothing about another's. DeepSeek reads earlier steps only with its own thoughts beside them.
-      const fresh = { ...withoutChatSettings(typed), tools: typed.tools, maxSteps: typed.maxSteps, stop: typed.stop, commandMinutes: route.options.commandMinutes, commandOutputKb: route.options.commandOutputKb, ...placeOf(provider), ...(provider === "deepseek" && id !== null ? { effort: "off" } : {}) };
+      const fresh = { ...withoutChatSettings(typed), tools: typed.tools, onlyTools: typed.onlyTools, maxSteps: typed.maxSteps, stop: typed.stop, commandMinutes: route.options.commandMinutes, commandOutputKb: route.options.commandOutputKb, ...placeOf(provider), ...(provider === "deepseek" && id !== null ? { effort: "off" } : {}) };
       const choices: NativeChatOptions = { ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider };
       const found = await guideFor(choices), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, tools: route.tools });
       if (agree !== undefined && !await agree()) return false;
@@ -665,7 +663,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         for (const block of unshown) for (const line of renderMarkdown(block, process.stdout.columns ?? null)) io.log(line);
       }
       previousSummary = summary;
-      const ending = freshEndings.at(-1), cancelled = outcome.cancelRequested || ending?.reason === "cancelled";
+      const ending = freshEndings.at(-1), cancelled = outcome.cancelRequested || ending?.reason === "cancelled", plan = planMode && !cancelled ? planReady(cwd, sessionId, ending) : null;
       // Also when a question for a yes ended the answer: after a stop nothing goes out by itself.
       if (cancelled) stopping = true;
       // HP-04: an unchecked or failed-check turn's status sits right under the reply, in plain words.
@@ -673,14 +671,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         say(chalk.yellow(describeTurnCheck(row))); // Each message is a program of its own, and its end stops what ran on in the background.
         if (row.reason === "background-work-running") say("What still ran in the background was stopped when this answer was done.");
       }
-      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
+      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       const stopped = ending?.reason === "cancelled" && !outcome.truncated && summary.driverStatus !== "failed";
       // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.
       const seen = outcome.code === 6 && ending?.reason === "complete" && !outcome.cancelRequested && !outcome.truncated && summary.driverStatus !== "failed" && chatDisplay.record() !== null;
       // An AI that did not answer has a reason in the record, and that is one sentence.
       const noReply = ending?.reason === "error" && !outcome.cancelRequested && !outcome.truncated ? whyNoAnswer(summary, ending.turn, chatDisplay.failure()) : null;
-      if (!stopped && !seen && noReply === null && !(outcome.code === 0 && ending?.reason === "complete" && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
+      if (!stopped && !seen && noReply === null && !((plan !== null || (outcome.code === 0 && ending?.reason === "complete")) && summary.driverStatus !== "failed")) for (const line of sessionDetailLines(summary)) io.log(line);
       if (route.tools === "workspace" && chatDisplay.record() === null) for (const line of renderSessionLists(cwd, sessionId)) io.log(line);
       // Exit codes 3-6 (cancelled, bounded, blocked, side effects unsettled; src/cli/agentLoopOutputOptions.ts) are
       // recorded outcomes, not failed turns. 3-5 show in the recorded ending below; 6 is a `complete` ending whose
@@ -695,13 +693,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         say("Stopped. What was done until here is recorded. /inspect shows it.");
       } else if (seen) {
         say(chalk.yellow("Not every step ran, or AMC does not know how it ended. /show all lists the steps, /inspect shows the record."));
-      } else if (outcome.cancelRequested || ending?.reason !== "complete" || sideEffectsUnsettled) {
+      } else if (outcome.cancelRequested || (plan === null && ending?.reason !== "complete") || sideEffectsUnsettled) {
         const why = sideEffectsUnsettled && ending?.reason === "complete" ? "the session's side effects did not all settle (a refused, unknown or still-open receipt; exit code 6)" : ending?.reason ?? "no recorded turn ending";
         io.log(`Task completion is not established: ${why}${outcome.cancelRequested ? "; cancellation was requested" : ""}. Driver idle only means it can accept another explicit task; no retry was sent.`);
       }
       // A request cancelled mid-flight leaves unknown token usage, which the signed default policy blocks (smoke H-2).
       const usageNotice = cancelled ? nativeUnknownUsageNotice(cwd, guide.agentId) : null;
       if (usageNotice !== null) io.error(`The next model request may be refused: ${usageNotice}`);
+      if (plan !== null) { const reply = await askAboutPlan(plan, ending?.reason === "blocked", { log: io.log, question, columns: process.stdout.columns ?? null }); planMode = reply.planMode; if (reply.next !== undefined) await hear(reply.next, plainMessage(reply.next)); }
     };
     const typedCommands = chatOwnCommands({ workspace: cwd, agentId: guide.agentId }, { say, log: io.log, error: io.error }, stop => { cancelActiveCommand = stop; });
     const refuse = (error: unknown): void => {

@@ -331,7 +331,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "NATIVE_MCP_PIN": "AMC recorded a choice of tool connection.",
   "NATIVE_MCP_PROMPT": "AMC recorded a prompt from a tool connection.",
   "NATIVE_PLAN": "AMC recorded an agent plan.",
-  "NATIVE_PLAN_MODE": "AMC recorded a planning setting.",
+  "NATIVE_PLAN_MODE": "AMC let an answer only read.",
   "NATIVE_SCHEDULE_CLOSE_INTERRUPTED": "A scheduled job was interrupted while closing.",
   "NATIVE_SHELL_CONFINEMENT": "AMC recorded limits on a command.",
   "NATIVE_SHELL_EGRESS": "AMC recorded network access for a command.",

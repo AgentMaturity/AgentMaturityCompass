@@ -4,6 +4,7 @@ import type { NativeTaskState, NativeTaskView } from "./nativeTaskTypes.js";
 import type { ChatTimes } from "./chatTimes.js";
 import type { LiveWords } from "./nativeTaskLive.js";
 import type { FirstWords } from "./nativeTaskNames.js";
+import type { ChatWay } from "./chatWay.js";
 import type { Withdrawal } from "./nativeResidency.js";
 import type { NativeTaskProjection } from "./nativeTaskProjection.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -12,6 +13,8 @@ import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 export interface Entry {
   descriptor: NativeTaskDescriptor; state: NativeTaskState; error: string | null;
   client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
+  /** The way that the next start of the program has to have, and the one that the running program was started with. */
+  wayWanted?: ChatWay | "usual"; wayRunning?: ChatWay | "usual";
   planStopsAt?: number; forgetPlan?: () => void;
   silence?: string; near?: import("./nativeTaskNear.js").NativeTaskNear;
   writerAtDispatch?: NativeTaskProjection["writer"];

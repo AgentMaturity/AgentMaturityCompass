@@ -133,7 +133,7 @@ it("prints ledger-sourced ids with terminal controls escaped: amc session latest
   session("chosen\u001b[2J", { turns: 1 }).releaseWithoutClosing();
   const logged: string[] = [];
   const run = resolveContinuityRun({ log: line => logged.push(line), error: line => logged.push(line), fail: () => undefined },
-    { continue: true }, { workspace, agentId: "default", wantsDelegation: false, toolMode: "none" });
+    { continue: true }, { workspace, agentId: "default", wantsDelegation: false, toolMode: "none", namedByPreset: false, checks: undefined });
   expect(run?.session).toBe("chosen\u001b[2J");
   expect(logged.join("\n")).toContain("continuing session chosen\\u001b[2J");
   expect(logged.join("\n")).not.toContain("\u001b[2J");

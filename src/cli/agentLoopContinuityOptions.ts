@@ -13,6 +13,8 @@ import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { startRefusalFinding, startRefusalNextAction } from "../session/startRefusal.js";
 import { DEFAULT_HANDOFF_NOTE_LIMIT, handoffFlags } from "../session/handoffNote.js";
+import type { NativeValidationPlan } from "../agent/nativeValidation.js";
+import { ONLY_TOOLS_HELP, onlyTools, type OnlyTools } from "./onlyTools.js";
 
 /**
  * The `agent-loop run` and `chat` flags for session continuity and run bounds (SH-LOOP-01/02/04/06):
@@ -28,6 +30,7 @@ export interface ContinuityOptions extends RunOptions {
   readonly forkWords?: boolean;
   readonly continueFrom?: string;
   readonly note?: string;
+  readonly onlyTools?: string;
 }
 
 const CONTINUE_FROM_HELP = "with --note: open a new child of this verified session that copies no conversation and starts from the note (HL-22)";
@@ -44,14 +47,14 @@ export function withContinuityRunOptions(command: Command): Command {
   return command
     .option("--continue", CONTINUE_HELP)
     .option("--plan", "plan mode: only READ_ONLY tools are offered; delegate, workflow and job_kill are withheld; the plan is recorded with the plan tool and executed by a later turn without --plan")
-    .option("--stop <condition>", STOP_HELP, collect)
+    .option("--stop <condition>", STOP_HELP, collect).option("--only-tools <names>", ONLY_TOOLS_HELP)
     .option("--continue-from <id>", CONTINUE_FROM_HELP).option("--note <file>", NOTE_HELP)
     .option("--fork-words", "with --fork-from: copy only the words of the chat, which every AI can read; refused when it used tools or files")
     .option("--interactive-steer", "accept steer, queue and withdraw frames from the AMC parent over dedicated Node IPC; each is answered with its signed inbox receipt");
 }
 
 export function withContinuityChatOptions(command: Command): Command {
-  return command.option("--continue", CONTINUE_HELP).option("--stop <condition>", STOP_HELP, collect)
+  return command.option("--continue", CONTINUE_HELP).option("--stop <condition>", STOP_HELP, collect).option("--only-tools <names>", ONLY_TOOLS_HELP)
     .addOption(new Option("--ai <company/model>", "the AI to chat with, for example ollama/llama3.2").conflicts(["provider", "model"]))
     .hook("preAction", async chat => { // one word for --provider and --model
       const { ai } = chat.opts<{ ai?: string }>();
@@ -67,6 +70,8 @@ export interface ContinuityRun {
   readonly session: string | undefined;
   readonly continued: boolean;
   readonly planMode: boolean;
+  /** `--only-tools`, for the toolset; absent without it. */
+  readonly onlyTools?: OnlyTools;
   readonly runLimits: RunLimits | undefined;
   readonly interactiveSteer: boolean;
   readonly chatOwner?: SteeringOwner;
@@ -102,6 +107,7 @@ function chatSteeringOwner(io: AgentLoopCliIo): SteeringOwner | undefined {
 /** Validates the continuity flags against the rest of the run; null after a reported refusal. */
 export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions, context: {
   readonly workspace: string; readonly agentId: string; readonly wantsDelegation: boolean; readonly toolMode: string;
+  readonly namedByPreset: boolean; readonly checks: NativeValidationPlan["checks"] | undefined;
 }): ContinuityRun | null {
   const refuse = (message: string): null => { io.error(chalk.red(message)); io.fail(); return null; };
   let handoff: ContinuityRun["handoff"];
@@ -111,6 +117,9 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   if (opts.plan && (context.wantsDelegation || opts.goalRounds !== undefined)) return refuse("--plan cannot be combined with --delegate or --goal-rounds: a child's toolset is built after plan mode narrows the root's, so the restriction would not reach it.");
   if (opts.plan && context.toolMode !== "workspace") return refuse("--plan narrows the workspace tools; add --tools workspace.");
   if (opts.plan && (opts.validate?.length ?? 0) > 0) return refuse("--plan cannot be combined with --validate: public checks run through bash, which plan mode denies, so they could only fail.");
+  const picked = onlyTools(context.workspace, opts.onlyTools, { toolMode: context.toolMode, preset: context.namedByPreset, delegate: context.wantsDelegation,
+    mcp: opts.mcpConfig !== undefined, code: opts.toolMode === "code", checks: context.checks });
+  if (typeof picked === "string") return refuse(picked);
   if (opts.interactiveSteer && (typeof process.send !== "function" || !process.connected)) return refuse("--interactive-steer requires an AMC parent with a dedicated IPC channel (child_process.fork or native chat).");
   if (opts.interactiveSteer && opts.goalRounds !== undefined) return refuse("--interactive-steer steers the root turn, and --goal-rounds runs none: each round is a delegated child.");
   if (opts.interactiveSteer && opts.workflowPlan !== undefined) return refuse("--interactive-steer needs a root turn, and a workflow pass runs none.");
@@ -133,7 +142,7 @@ export function resolveContinuityRun(io: AgentLoopCliIo, opts: ContinuityOptions
   const interactiveSteer = opts.interactiveSteer === true;
   const chatOwner = interactiveSteer ? chatSteeringOwner(io) : undefined;
   return {
-    ...(chatOwner === undefined ? {} : { chatOwner }),
+    ...(chatOwner === undefined ? {} : { chatOwner }), ...(picked === undefined ? {} : { onlyTools: picked }),
     session, handoff, continued: opts.continue === true, planMode: opts.plan === true,
     runLimits: limits.conditions.length === 0 ? undefined : limits.limits, interactiveSteer,
     listen: target => {
