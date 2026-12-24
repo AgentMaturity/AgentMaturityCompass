@@ -42,7 +42,7 @@ import { unlockVault, vaultStatus } from "../vault/vault.js";
 import { chatSetupDeps } from "./nativeChatSetupIo.js";
 import { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
-import { chatApprovalMode, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
+import { chatApprovalMode, chatCommandLimits, chatDefaults, usualThinking } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatDisplay } from "./nativeChatDisplay.js";
@@ -76,6 +76,8 @@ export interface NativeChatOptions extends NativeChatProfileOptions {
   readonly thinking?: string;
   readonly reasoningEffort?: string;
   readonly thinkingBudget?: string;
+  readonly commandMinutes?: string | undefined;
+  readonly commandOutputKb?: string | undefined;
   readonly effort?: string;
   readonly cacheRetention?: string;
   readonly maxRetries?: string;
@@ -332,7 +334,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let maxTokens = options.maxTokens ?? defaults.maxTokens;
     let model = guide.model!;
     const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
-    options = { ...options, ...usual.flags };
+    options = { ...options, ...usual.flags, ...chatCommandLimits(cwd, typed) };
     const defaultedMode = chatApprovalMode(options, defaults);
     if (defaultedMode !== undefined) options = { ...options, approvalMode: defaultedMode };
     const maxSteps = options.maxSteps ?? (provider === "stub" ? "2" : "8");
@@ -403,6 +405,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       "--tools", tools, "--max-steps", maxSteps, "--max-tokens", maxTokens, ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
       ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]),
       ...([["--effort", options.effort], ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
+        ["--command-minutes", options.commandMinutes], ["--command-output-kb", options.commandOutputKb],
         ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelay],
         ["--retry-max-provider-delay", options.retryMaxProviderDelay]] as const).flatMap(([flag, value]) => value === undefined ? [] : [flag, value]),
       // Each turn's child run validates these; they are forwarded verbatim, never defaulted here.
@@ -417,7 +420,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     // What `--session`/`--continue` restores from the saved settings (nativeChatInput.ts); the rest stays on the resume line.
     // The stand-in model takes no --model, --base-url or --credential (its guide refuses them).
     const chatSettings = (): ChatSettings => Object.fromEntries(Object.entries({ provider, ...(provider === "stub" ? {} : { model }), tools, maxSteps, maxTokens,
-      effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, cacheRetention: options.cacheRetention,
+      effort: options.effort, thinking: options.thinking, reasoningEffort: options.reasoningEffort, thinkingBudget: options.thinkingBudget, commandMinutes: options.commandMinutes, commandOutputKb: options.commandOutputKb, cacheRetention: options.cacheRetention,
       maxRetries: options.maxRetries, retryMaxDelay: options.retryMaxDelay, retryMaxProviderDelay: options.retryMaxProviderDelay,
       contextWindow: options.contextWindow, compactThreshold: options.compactThreshold,
       autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined
@@ -508,7 +511,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
         const earlier = sessionId;
         sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
-        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
+        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags, ...chatCommandLimits(cwd, { ...typed, session: undefined, forkFrom: undefined }) };
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
       }
@@ -532,7 +535,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
           sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
-          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
+          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags,
+            ...chatCommandLimits(cwd, { ...typed, session: sessionId }, loadChatSettings(cwd, sessionId)) };
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }
         return false;

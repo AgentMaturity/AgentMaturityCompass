@@ -12,7 +12,7 @@ vi.mock("node:child_process", async original => (await import("../helpers/termin
 
 import { initUsersConfig, usersConfigPath } from "../../src/auth/authApi.js";
 import { changeSettings } from "../../src/settings/settingsStore.js";
-import { usualThinking } from "../../src/setup/nativeChatDefaults.js";
+import { chatCommandLimits, usualThinking } from "../../src/setup/nativeChatDefaults.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../../src/setup/nativeInteractiveSession.js";
 import { sha256Hex } from "../../src/utils/hash.js";
@@ -80,6 +80,16 @@ describe("how hard the AI thinks in a new chat of the terminal", () => {
   }, 60_000);
 });
 
+test("a new chat in the terminal takes the usual numbers, a typed one wins, and a chat that goes on keeps its own", () => {
+  initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
+  expect(chatCommandLimits(at.project, {})).toEqual({});
+  changeSettings(THIS_COMPUTER, { "chat.command-time": 4, "chat.command-output": "32" });
+  expect(chatCommandLimits(at.project, {})).toEqual({ commandMinutes: "4", commandOutputKb: "32" });
+  expect(chatCommandLimits(at.project, { commandMinutes: "9" })).toEqual({ commandMinutes: "9", commandOutputKb: "32" });
+  expect([chatCommandLimits(at.project, { session: "one" }), chatCommandLimits(at.project, { forkFrom: "one" })]).toEqual([{}, {}]);
+  expect(chatCommandLimits(at.project, { session: "one" }, { commandMinutes: "2" })).toEqual({ commandMinutes: "2" });
+});
+
 describe("amc chat", () => {
   asTerminal();
   beforeEach(() => {
@@ -119,6 +129,15 @@ describe("amc chat", () => {
     earlier.releaseWithoutClosing();
     const { levels } = await chat(["Hello", "/resume", "1", "resume", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
     expect(levels).toEqual(["high", undefined, "high"]);
+  }, 60_000);
+
+  test("hands on the usual numbers for commands, and a chat that is taken up again keeps its own", async () => {
+    changeSettings(THIS_COMPUTER, { "chat.command-time": 5, "chat.command-output": "16" });
+    const earlier = new SessionService(at.project);
+    earlier.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
+    earlier.releaseWithoutClosing();
+    const talked = await talk(runNativeInteractiveSession, at, ["Hello", "/resume", "1", "resume", "Again", "/clear", "Something new"], CLAUDE);
+    expect(["--command-minutes", "--command-output-kb"].map(flag => flagIn(talked, flag))).toEqual([["5", undefined, "5"], ["16", undefined, "16"]]);
   }, 60_000);
 
   test("tells the person before the first message why the AI does not think", async () => {
