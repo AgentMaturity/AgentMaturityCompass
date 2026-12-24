@@ -52,7 +52,7 @@ export function settingsView(person: string | null, options: PersonalFileOptions
 }
 
 /** The faster way of an AI. It is no setting, because a setting can be kept for all new chats, and this one costs more each time. */
-export interface FastWay {
+interface FastWay {
   /** How many times the usual price. */
   readonly times: number;
   /** Why it cannot be chosen here. */
