@@ -29,6 +29,7 @@ import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
+import { wholeActs } from "./chat/whole.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
@@ -262,6 +263,7 @@ const acts = {
   ...tuneActs,
   ...helpActs,
   ...twoActs,
+  ...wholeActs,
   ...wayActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {

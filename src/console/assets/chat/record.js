@@ -5,9 +5,9 @@ import { evidence } from "../run/trials.js";
 import { setupProblem, withWork } from "./setup.js";
 import { writing } from "./live.js";
 import { act, options, read } from "./server.js";
-import { leave, learnMore, openChat, put } from "./flow.js";
-import { newNumber } from "./ask.js";
+import { leave, learnMore, put } from "./flow.js";
 import { requests } from "./requests.js";
+import { forkWhole } from "./whole.js";
 
 const date = n => Number.isFinite(n) ? new Date(n).toLocaleString("en-GB") : "Unknown";
 const verification = {
@@ -143,7 +143,7 @@ const warning = {
   verify: "This can end the chat. AMC checks the record. It cannot check whether the answer is correct.",
   archive: "Nobody can write in this chat again. It leaves the list, and you can still read it and its signed record under Put away.",
   retire: "This ends the temporary permission. You cannot use it again.",
-  fork: "The new chat keeps these permissions and checks. Only a link to this chat goes along. The words and files stay here."
+  fork: "The new chat takes all of this one along: its words and its steps. The permissions and checks stay the same. This chat stays as it is."
 };
 
 export function confirmControl(name, _, api) {
@@ -157,16 +157,13 @@ export function confirmControl(name, _, api) {
 async function control(name, _, api) {
   const { chat, controlFor } = api.state, task = chat?.task;
   if (!task || task !== controlFor || !controls({ ...api.state, task, busy: writing(task) }).some(([key]) => key === name)) return;
+  if (name === "fork") return forkWhole(api);
   api.shut();
   api.draw({ changing: true, controlFor: null });
   try {
-    const response = name === "retire" ? await act(task, "release", { intent: "end-permission" })
-      : await act(task, name, name === "fork" ? { clientRequestId: newNumber() } : {});
+    if (name === "retire") await act(task, "release", { intent: "end-permission" });
+    else await act(task, name, {});
     if (api.state.chat !== chat) return;
-    if (name === "fork") {
-      api.set({ changing: false });
-      return await openChat(api, response.taskId);
-    }
     await recheck("", null, api);
   } catch (err) {
     if (api.state.chat === chat) api.draw({ stale: true, notice: `${err.message} Refresh status before trying again.` });
