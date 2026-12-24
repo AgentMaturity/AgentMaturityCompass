@@ -11,6 +11,21 @@ export function loginState({ setup, prompt, owner, me, mac } = {}) {
   return setup === "command" && !mac ? "command" : "password";
 }
 
+/** The companies people may sign in with on a shared server. The address is made here from the id. One that the answer names is never followed. */
+export function companySignIns(answer) {
+  const rows = Array.isArray(answer?.providers) ? answer.providers : [];
+  const companies = rows.filter(row => /^[A-Za-z0-9-]{1,64}$/.test(row?.id) && ["OIDC", "SAML"].includes(row.type) && typeof row.displayName === "string" && row.displayName.trim())
+    .map(({ id, type, displayName }) => ({ id, name: displayName.trim().slice(0, 80), href: `/host/api/auth/${type.toLowerCase()}/${id}/login` }));
+  return { companies, onlyCompany: companies.length > 0 && answer.localAuth?.passwordLoginEnabled === false };
+}
+
+/** What to say after a company sent somebody back. The name comes from the list, never from the address. */
+export function refusedBy(hash, companies) {
+  const id = /^#refused=([A-Za-z0-9-]{0,64})$/.exec(hash)?.[1];
+  if (id === undefined) return "";
+  return `${companies.find(one => one.id === id)?.name ?? "Your company"} did not let you in here. Ask whoever looks after your accounts.`;
+}
+
 /** @returns {string} */
 export function accountName(me) {
   return me?.thisComputer && me.account === false ? "You, on this computer (no account yet)" : me?.username || "You";

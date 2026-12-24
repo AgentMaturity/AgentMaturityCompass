@@ -18,3 +18,5 @@ Everybody can protect their sign-in with six numbers from a phone app: "Add a se
 
 An account can have a last day, and then it ends by itself. While somebody is away, an owner lets another person answer until a day: that person says yes under their own name and never for their own question. Both stand in People under "More", and in the terminal as `amc user add … --until 2027-01-08` and `amc user lend`. After a change of the role, the page for signing in opens at once again.
 freeze-exception: SH-UI - `amc user lend` lets somebody answer until a day while another person is away.
+
+On a shared server the page for signing in has a button for each company, "Sign in with …", and shows no fields for a name and a password where the administrator switched them off. When a company refuses somebody, the page says so and whom to ask.

@@ -6,7 +6,7 @@ import { BOXES, startBoxes } from "./look/boxes.js";
 import { fill } from "./look/html.js";
 import { lightUp } from "./look/light.js";
 import { macApp } from "./look/parts/account.js";
-import { loginState, problem, remaining } from "./login/facts.js";
+import { companySignIns, loginState, problem, refusedBy, remaining } from "./login/facts.js";
 import { lockedProblem } from "./login/locked.js";
 import { view } from "./login/view.js";
 import { acts } from "./login/actions.js";
@@ -43,6 +43,13 @@ const api = { get state() { return state; }, draw, say };
 /** The line of the company. Nothing waits for it for long, and without it the page is as it was. */
 const ofCompany = () => host || team ? null : Promise.race([apiGet("/auth/organisation").then(({ message }) => message), new Promise((done) => setTimeout(done, 2000, null))]).catch(() => null);
 
+/** The buttons of the companies on a shared server. Without the list the page is as it was. */
+async function ofTeam() {
+  const found = companySignIns(await apiGet("/host/api/auth/providers").catch(() => null)), refused = refusedBy(location.hash, found.companies);
+  if (location.hash.startsWith("#refused=")) history.replaceState(null, "", location.pathname + location.search);
+  return { ...found, refused };
+}
+
 async function start() {
   document.body.insertAdjacentHTML("beforeend", String(BOXES));
   startBoxes();
@@ -59,6 +66,7 @@ async function start() {
   const setup = demo || host || full || prompt?.step ? "closed" : await firstOwnerStatus();
   const owner = Boolean(code);
   if (team && full) return draw({ step: "workspaces", me, workspaces: (await apiGet("/host/api/workspaces")).workspaces });
+  if (team) state = { ...state, ...await ofTeam() };
   const step = loginState({ setup, me, owner, prompt, mac: state.mac });
   draw({ step, me, prompt, owner, company: await company, creating: step === "first" });
   if (owner && step === "first") document.getElementById("firstOwnerCode").value = code;

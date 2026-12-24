@@ -455,6 +455,14 @@ function verifyWorkspaceSession(
   }
 }
 
+/** A person in a browser comes back to the page for signing in, and it says who refused. A program gets the status and the error. */
+function refuseCompanySignIn(req: IncomingMessage, res: ServerResponse, providerId: string, status: number, error: string): void {
+  if (!/\btext\/html\b/.test(req.headers.accept ?? "")) return writeControlError(res, status, error);
+  res.statusCode = 303;
+  res.setHeader("location", `/host/console#refused=${/^[A-Za-z0-9-]{1,64}$/.test(providerId) ? providerId : ""}`);
+  res.end();
+}
+
 export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions, prepare?: () => Promise<void>): Promise<HostRuntime> {
   assertStandaloneWorkspace(options.hostDir);
   const release = hostLifecycleLock(options.hostDir);
@@ -748,7 +756,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
             priorSessionId
           });
         } catch (error) {
-          writeControlError(res, 400, String(error));
+          refuseCompanySignIn(req, res, providerId, 400, String(error));
           return;
         }
         setOidcCorrelationCookie({
@@ -769,7 +777,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         const code = url.searchParams.get("code") ?? "";
         const state = url.searchParams.get("state") ?? "";
         if (!code || !state) {
-          writeControlError(res, 400, "missing code/state");
+          refuseCompanySignIn(req, res, providerId, 400, "missing code/state");
           return;
         }
         const browserToken = oidcCorrelationTokenFromCookie(req.headers.cookie) ?? "";
@@ -788,18 +796,18 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         } catch (error) {
           const message = String(error);
           if (message.includes("state mismatch") || message.includes("state expired")) {
-            writeControlError(res, 400, message);
+            refuseCompanySignIn(req, res, providerId, 400, message);
             return;
           }
           if (message.includes("nonce mismatch") || message.includes("signature invalid")) {
-            writeControlError(res, 401, message);
+            refuseCompanySignIn(req, res, providerId, 401, message);
             return;
           }
           if (message.includes("missing email") || message.includes("email not verified")) {
-            writeControlError(res, 403, message);
+            refuseCompanySignIn(req, res, providerId, 403, message);
             return;
           }
-          writeControlError(res, 401, message);
+          refuseCompanySignIn(req, res, providerId, 401, message);
           return;
         }
         setSingleSignOnCookie(identityConfig, completed.token, (_name, value) => appendSetCookie(res, value));
@@ -838,7 +846,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
             address: clientIp
           });
         } catch (error) {
-          writeControlError(res, 400, String(error));
+          refuseCompanySignIn(req, res, providerId, 400, String(error));
           return;
         }
         res.statusCode = 302;
@@ -854,7 +862,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         const samlResponse = form.SAMLResponse ?? "";
         const relayState = form.RelayState ?? "";
         if (!samlResponse || !relayState) {
-          writeControlError(res, 400, "missing SAMLResponse or RelayState");
+          refuseCompanySignIn(req, res, providerId, 400, "missing SAMLResponse or RelayState");
           return;
         }
         let completed;
@@ -869,18 +877,18 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         } catch (error) {
           const message = String(error);
           if (message.includes("relay state")) {
-            writeControlError(res, 400, message);
+            refuseCompanySignIn(req, res, providerId, 400, message);
             return;
           }
           if (message.includes("invalid SAML response")) {
-            writeControlError(res, 401, message);
+            refuseCompanySignIn(req, res, providerId, 401, message);
             return;
           }
           if (message.includes("missing required")) {
-            writeControlError(res, 403, message);
+            refuseCompanySignIn(req, res, providerId, 403, message);
             return;
           }
-          writeControlError(res, 401, message);
+          refuseCompanySignIn(req, res, providerId, 401, message);
           return;
         }
         setSingleSignOnCookie(identityConfig, completed.token, (name, value) => res.setHeader(name, value));

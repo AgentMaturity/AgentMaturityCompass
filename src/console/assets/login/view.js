@@ -48,7 +48,7 @@ const advanced = html`<details><summary>Emergency: use admin token</summary>
       Open this address on the other device and enter the pairing code.</p>
     <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p></details>`;
 
-function password({ step, host, demo, team, company }) {
+function password({ step, host, demo, team, company, companies = [], onlyCompany, refused }) {
   const command = step === "command";
   return lock(command ? "Make your account" : "Welcome back.", html`
     ${command && html`<p>Keep AMC running. In another terminal in this workspace, type <code>amc account</code>.
@@ -57,9 +57,12 @@ function password({ step, host, demo, team, company }) {
       <code>amc user init --username owner</code>, choose a password and run <code>amc user protect owner</code>.
       Sign in below and use the setup code when asked.</p></details>`}
     ${demo && html`<p>The local demo signs you in on this computer. If this page stays open, reload it once.</p>`}
-    ${team && html`<p>Use the account your team gave you to open a workspace.</p>`}
-    <form id="loginForm" method="post" data-act="login">${credentials(false, false, team)}</form>
-    ${companyLine(company)}<div class="w-help">${!command && !demo && loginHelp(host)}${!team && advanced}</div>`);
+    ${team && (onlyCompany || !companies.length) && html`<p>Use the account your ${onlyCompany ? "company" : "team"} gave you to open a workspace.</p>`}
+    ${refused && html`<p role="alert">${refused}</p>`}
+    ${companies.map(({ name, href }) => html`<a class="btn full${onlyCompany ? " go" : ""}" href="${href}">Sign in with ${name}</a>`)}
+    ${companies.length > 0 && !onlyCompany && html`<p>Or with a name and a password:</p>`}
+    ${!onlyCompany && html`<form id="loginForm" method="post" data-act="login">${credentials(false, false, team)}</form>`}
+    ${companyLine(company)}<div class="w-help">${!command && !demo && !onlyCompany && loginHelp(host)}${!team && advanced}</div>`);
 }
 
 const roleWord = role => role[0] + role.slice(1).toLowerCase();
