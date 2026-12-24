@@ -78,7 +78,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("Tool programs", { tim
         await tab.getByText("Works. Two tools, 0.4 seconds.").first().waitFor();
         const onOff = tab.getByRole("switch", { name: "notes in new chats" });
         await onOff.press("Space");
-        await tab.locator('[role=switch][aria-checked="false"]').waitFor();
+        await tab.getByRole("switch", { name: "notes in new chats", checked: false }).waitFor();
         expect(await onOff.evaluate((el) => el === document.activeElement)).toBe(true);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await tab.getByRole("button", { name: "Remove it" }).click();

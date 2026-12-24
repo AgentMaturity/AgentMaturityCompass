@@ -16,7 +16,9 @@ const toolsOf = (folder: string) => loadVerifiedToolsConfigSnapshot(folder).conf
 test("remove in the terminal takes everything of one program in this folder, and nothing else", async () => {
   f = mcpFolders(); const folder = f.folder("first"), second = f.folder("second"), before = toolsOf(folder);
   vi.stubEnv("NOTES_TOKEN", "a-made-up-value");
-  expect((await f.amc(second, "review", "db", "--yes")).code).toBe(0);
+  await f.add(folder, "notes", "--env-ref", "TOKEN=NOTES_TOKEN"); await f.add(folder, "db");
+  const looked = await f.amc(second, "review", "db", "--yes");
+  expect(looked.code, looked.err).toBe(0);
   await f.amc(folder, "on", "notes"); await f.amc(folder, "on", "db");
   const elsewhere = toolsOf(second), gone = await f.amc(folder, "remove", "notes", "--scope", "user");
   expect([gone.code, gone.err]).toEqual([0, ""]);
