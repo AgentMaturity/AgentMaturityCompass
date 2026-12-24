@@ -19,5 +19,11 @@ export const PAGE_SETTINGS = {
   "look.code-letters": {
     group: "look", title: "Letters of code", help: "AMC brings letters for code. You can use the ones of your computer instead.", find: "font typeface monospace", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { amc: "The ones of AMC", computer: "The ones of this computer" }, default: "amc" }
+  },
+  "keys.while-busy": {
+    group: "keys", title: "What Enter does while the AI works",
+    help: "Your message can wait for the answer, or go into the running work. That works only in a chat with a folder. Cmd or Ctrl with Enter does the other one once.",
+    find: "queue steer send enter interrupt", pro: true, page: true, takesEffect: "now",
+    control: { kind: "choice", values: { after: "After this answer", now: "Into the running work" }, default: "after" }
   }
 } as const satisfies Record<string, Setting>;

@@ -5,3 +5,5 @@
 The chat in the browser does more of what people know from other assistants.
 
 Code in an answer has colours. One tick over a block of code breaks its long lines, and a table has a button that copies it for a spreadsheet. The page Settings has four choices for code under Pro: colours, long lines, size and letters. A long line of code no longer pushes the question and the buttons out of sight.
+
+The next message can be written while an answer is still being written. It waits in a list above the field and goes out when the answer is complete. Each waiting message has Change, Move up and Take out. In a chat with a folder, Send it now puts the words into the running work. The Up arrow in an empty field brings back earlier questions. Settings, Keyboard, says what Enter does while the AI works.

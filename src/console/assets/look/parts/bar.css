@@ -143,6 +143,68 @@
   line-height: 1.4;
 }
 
+/* ---- while an AI works: the two ways to send, and the messages that wait ---- */
+
+.c-while {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-bottom: -6px;
+}
+
+.c-waiting {
+  display: grid;
+  gap: 4px;
+  max-height: min(34vh, 300px);
+  margin: -2px 0 12px;
+  padding: 0 6px 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-y: auto;
+  font-size: 15px;
+  scrollbar-width: thin;
+}
+
+.c-waiting > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--ink-2);
+}
+
+.c-waiting strong {
+  color: var(--ink);
+}
+
+.c-waiting ol {
+  margin: 0;
+  padding: 0;
+}
+
+.c-waiting li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.c-waiting li p:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c-waiting li .tiny {
+  grid-row: 2;
+}
+
+.c-waiting li div {
+  display: flex;
+}
+
+.c-waiting .btn {
+  justify-self: start;
+}
+
 /* ---- files beside the words: in the bar, and in a question ---- */
 
 .c-files {
@@ -194,6 +256,18 @@
 
   .c-pill {
     padding: 0 10px;
+  }
+
+  .c-waiting li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .c-waiting li .tiny {
+    grid-row: auto;
+  }
+
+  .c-waiting li div {
+    margin-left: -12px;
   }
 
   .c-pill:not(.who) span {

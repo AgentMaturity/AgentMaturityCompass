@@ -15,13 +15,14 @@ import { archive, deliver } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { carried, chosenFor, fitTo } from "./tune.js";
 import { turnsOf } from "./turns.js";
+import { moveList, wentOut } from "./waiting.js";
 
 /** A number for one question. crypto.randomUUID is missing where a page came over http from another computer. */
 export const newNumber = () => crypto.randomUUID?.() ?? "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) =>
   (Number(digit) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(digit) / 4)))).toString(16));
 
 /** Characters that nobody sees, which come along when a person copies from other programs. AMC does not take them. */
-const clean = (text) => (text.toWellFormed?.() ?? text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
+export const clean = (text) => (text.toWellFormed?.() ?? text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "").trim();
 const bytesOf = (text) => new TextEncoder().encode(text).length;
 
 /** The body for the server, or why it cannot go. The words and the files that go out are the ones that stand in the chat. */
@@ -51,10 +52,13 @@ export function refuse(api, why) {
 }
 
 /** Why these words cannot go out now, or "". */
-function hindrance({ can }, text, { busy, writer }) {
-  const most = can.limits.maxPromptBytes, size = bytesOf(text);
+function hindrance(state, text, { busy, writer }) {
   if (!text) return "Write something first.";
-  if (busy) return `${nameOf(writer)} is still writing. Your words wait in the field.`;
+  return busy ? `${nameOf(writer)} is still writing. Your words wait in the field.` : tooLong(state, text);
+}
+
+export function tooLong({ can }, text) {
+  const most = can.limits.maxPromptBytes, size = bytesOf(text);
   return size <= most ? ""
     : `That is too much for one message. Take out about ${Math.ceil((1 - most / size) * 100)} % of it, or send it in parts.`;
 }
@@ -86,6 +90,7 @@ export async function ask(api, words, files = [], upTo, wish = false) {
   const typed = field()?.value ?? "", sending = clean(typed) === text;
   if (sending) write("");
   keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
+  wentOut(open, sent.id);
   api.draw({ sent, wishId: wish ? sent.id : null, notice: "", typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
     fresh: false, used: [], ask: null, next: "", two: null });
   api.say(`${nameOf(ai)} is writing.`);
@@ -125,6 +130,7 @@ const stillHere = ({ state }, sent) => state.sent?.id === sent.id && state.open 
 async function arrived(api, sent, task) {
   const all = put(api.state.chats, task, sent.open), written = !writing(task);
   last = { ...sent, taskId: task.taskId };
+  moveList(sent.open, task.taskId);
   // The chat never began. AMC knows this number now, and would only say again that it failed: the next try gets another one.
   if (written && task.history?.status === "not-started") {
     return failed(api, sent, endedBadly(task) ?? "unknown", { why: task.error }, { ...sent, id: newNumber(), copy: newNumber() });

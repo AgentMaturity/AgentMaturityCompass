@@ -162,6 +162,7 @@ export class ChatStandIn {
     const turn = chat.view.revision;
     const { text, end = "complete", code, returnsAt, pace = 15, piece = 12, heldAt, waitAt, costUsd = null } = this.say(question, chat.view);
     let stopped = false, waited = false;
+    chat.goOn = undefined;
     chat.stop = () => { stopped = true; chat.goOn?.(); };
     chat.words = "";
     this.#tell(chat, { event: "words", data: { turn, from: 0, text: "" } });

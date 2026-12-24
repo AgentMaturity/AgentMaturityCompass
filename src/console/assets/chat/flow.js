@@ -136,7 +136,8 @@ export async function learnMore(api) {
     turns.every(({ at }) => at) ? [] : rows(id).then((all) => timesOf(all, turns.length)).catch(() => []),
     api.me?.thisComputer ? [] : used(id, chat.task.revision) // notes about a person belong to an account
   ]);
-  if (api.state.chat === chat && api.state.open === id) api.draw({ times, used: lines, fresh: false });
+  // A waiting message can have gone out meanwhile. What AMC knew then does not belong under the next question.
+  if (api.state.chat === chat && api.state.open === id) api.draw({ times, ...(!api.state.sent && { used: lines }), fresh: false });
 }
 
 /** @param {string} id of the chat, or "new" */

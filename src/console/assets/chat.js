@@ -8,7 +8,6 @@ import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
 import { acts as answerActs } from "./chat/answers.js";
 import { retryBox } from "./chat/admission.js";
-import { steer } from "./chat/steer.js";
 import { admissionActs, ask, halt } from "./chat/ask.js";
 import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/bar.js";
 import { connect, firstSend } from "./chat/connect.js";
@@ -28,6 +27,7 @@ import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
+import { earlier, emptyLists, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
 import { ico } from "./look/icons.js";
@@ -158,6 +158,7 @@ function mount(main, api) {
   hold();
   grow(box);
   box?.addEventListener("keydown", sendOnEnter);
+  box?.addEventListener("keydown", (event) => earlier(event, api));
   box?.addEventListener("input", () => typed(box, api));
   box?.addEventListener("paste", (event) => {
     const files = [...event.clipboardData.files];
@@ -172,6 +173,7 @@ function mount(main, api) {
   void suggest(api);
   followOpen(api);
   twoAgain(state);
+  if (state.fresh) queueMicrotask(() => sendNext(api)); // one drawing must not start inside another
   if (!first) return;
   first = false;
   // With a mouse the person can write at once. On a phone the keyboard would jump over the page.
@@ -187,6 +189,7 @@ function mount(main, api) {
     visit.abort();
     leave();
     stopSecond();
+    emptyLists();
     person = null;
   }, { once: true });
   addEventListener("offline", () => {
@@ -258,11 +261,14 @@ const acts = {
   ...helpActs,
   ...twoActs,
   ...wayActs,
+  ...waitingActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
-  send(_, __, api) {
+  send(_, form, api) {
+    const other = form?.dataset?.other === "";
+    delete form?.dataset?.other;
     if (api.state.pending || api.state.stale) return;
     if (api.state.readOnly) return api.draw({ notice: "Only an operator or owner can send messages." });
-    if (now(api.state).busy && api.state.chat?.task.tools === "workspace") return steer(api);
+    if (now(api.state).busy && !api.state.ai?.helperId) return whileBusy(api, other);
     if (!api.state.ai && field().value.trim()) return firstSend(api);
     if (api.state.ai?.helperId) return ask(api, field().value, api.state.files);
     void ask(api, field().value, api.state.files);
