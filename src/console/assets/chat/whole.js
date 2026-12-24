@@ -50,7 +50,7 @@ export const forkWhole = (api) => copyWhole(api, (clientRequestId) => act(api.st
   { next: "A new chat from here. The old one stays as it is." });
 
 /** The signed list of tools is another one than when this chat began. It cannot go on, but its copy takes the list of today. */
-const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && turns.length > 0 && task?.tools === "workspace"
+const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && task?.tools === "workspace" && turns.length > 0
   && canMove(task) && Boolean(task.sessionId) && !over(task) && !can.demo && can.scope.ready && task.toolsDigest !== can.scope.digest;
 
 /** Stands in the message bar in place of the reason why nothing can be sent. */
