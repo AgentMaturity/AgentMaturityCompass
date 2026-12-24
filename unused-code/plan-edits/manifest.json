@@ -18,9 +18,9 @@
     },
     {
       "path": "dist/fleet/fleetLifecycle.d.ts",
-      "issue": "BASE-5d5d5e8e6f31689f5bab5dd43b6705e7f2d65acf",
-      "baseCommit": "5d5d5e8e6f31689f5bab5dd43b6705e7f2d65acf",
-      "archivePath": "unused-code/plan-edits/BASE-5d5d5e8e6f31689f5bab5dd43b6705e7f2d65acf/dist/fleet/fleetLifecycle.d.ts.landed",
+      "issue": "BASE-9c53759c16a2488dc531a6b4eca37cc9d8896956",
+      "baseCommit": "9c53759c16a2488dc531a6b4eca37cc9d8896956",
+      "archivePath": "unused-code/plan-edits/BASE-9c53759c16a2488dc531a6b4eca37cc9d8896956/dist/fleet/fleetLifecycle.d.ts.landed",
       "sha256": "327f0b736fd18172085f9d51cdc17964ac9f29d9e16c885a627d2c12a8dd572f"
     },
     {
@@ -46,9 +46,9 @@
     },
     {
       "path": "dist/lifecycle/observabilityLane.d.ts",
-      "issue": "BASE-608c1e05dd0d951ae27824871299dc0934882c56",
-      "baseCommit": "608c1e05dd0d951ae27824871299dc0934882c56",
-      "archivePath": "unused-code/plan-edits/BASE-608c1e05dd0d951ae27824871299dc0934882c56/dist/lifecycle/observabilityLane.d.ts.landed",
+      "issue": "BASE-770b8dea3329ee8fc05bc774af84bcf1142da0b3",
+      "baseCommit": "770b8dea3329ee8fc05bc774af84bcf1142da0b3",
+      "archivePath": "unused-code/plan-edits/BASE-770b8dea3329ee8fc05bc774af84bcf1142da0b3/dist/lifecycle/observabilityLane.d.ts.landed",
       "sha256": "e7995082773763a4d23dba7dfc83f5a421b4c62b7a345947f93d1614bf1530d4"
     },
     {
@@ -95,9 +95,9 @@
     },
     {
       "path": "dist/sdk/mobileFetch.d.ts",
-      "issue": "BASE-43f9d466c4657f77940c9ce0356878096a79f751",
-      "baseCommit": "43f9d466c4657f77940c9ce0356878096a79f751",
-      "archivePath": "unused-code/plan-edits/BASE-43f9d466c4657f77940c9ce0356878096a79f751/dist/sdk/mobileFetch.d.ts.landed",
+      "issue": "BASE-876cdeac651a35de81b6a189855f863ea28dd09a",
+      "baseCommit": "876cdeac651a35de81b6a189855f863ea28dd09a",
+      "archivePath": "unused-code/plan-edits/BASE-876cdeac651a35de81b6a189855f863ea28dd09a/dist/sdk/mobileFetch.d.ts.landed",
       "sha256": "b35427a4de1324020064b8a6dcbf2cb26b93caca8fc388b77bb6e60c8801fe3b"
     },
     {
@@ -403,9 +403,9 @@
     },
     {
       "path": "src/claims/confidenceDrift.ts",
-      "issue": "BASE-48498ac74bea29821787dd2616f2bd6392372965",
-      "baseCommit": "48498ac74bea29821787dd2616f2bd6392372965",
-      "archivePath": "unused-code/plan-edits/BASE-48498ac74bea29821787dd2616f2bd6392372965/src/claims/confidenceDrift.ts.landed",
+      "issue": "BASE-fa8094441d075c0cf7574c534a7519fc9eb4a8d3",
+      "baseCommit": "fa8094441d075c0cf7574c534a7519fc9eb4a8d3",
+      "archivePath": "unused-code/plan-edits/BASE-fa8094441d075c0cf7574c534a7519fc9eb4a8d3/src/claims/confidenceDrift.ts.landed",
       "sha256": "ca10a7fed6835054bb3facd42b1ca87efc80997351d10c2736b8c5483b8dedf9"
     },
     {
@@ -431,9 +431,9 @@
     },
     {
       "path": "src/console/assets/evidenceDrilldown.js",
-      "issue": "BASE-e6f9c7b58ecfeef18bd9d252af4874112259a4ea",
-      "baseCommit": "e6f9c7b58ecfeef18bd9d252af4874112259a4ea",
-      "archivePath": "unused-code/plan-edits/BASE-e6f9c7b58ecfeef18bd9d252af4874112259a4ea/src/console/assets/evidenceDrilldown.js.landed",
+      "issue": "BASE-031d06f85542f4614c4896440f5075912f958f24",
+      "baseCommit": "031d06f85542f4614c4896440f5075912f958f24",
+      "archivePath": "unused-code/plan-edits/BASE-031d06f85542f4614c4896440f5075912f958f24/src/console/assets/evidenceDrilldown.js.landed",
       "sha256": "ac59e638458be67a35685c2bdcba24ed20ca1d01d203610e30e4fdf6893415f5"
     },
     {
@@ -550,9 +550,9 @@
     },
     {
       "path": "src/fleet/fleetLifecycle.ts",
-      "issue": "BASE-5d5d5e8e6f31689f5bab5dd43b6705e7f2d65acf",
-      "baseCommit": "5d5d5e8e6f31689f5bab5dd43b6705e7f2d65acf",
-      "archivePath": "unused-code/plan-edits/BASE-5d5d5e8e6f31689f5bab5dd43b6705e7f2d65acf/src/fleet/fleetLifecycle.ts.landed",
+      "issue": "BASE-9c53759c16a2488dc531a6b4eca37cc9d8896956",
+      "baseCommit": "9c53759c16a2488dc531a6b4eca37cc9d8896956",
+      "archivePath": "unused-code/plan-edits/BASE-9c53759c16a2488dc531a6b4eca37cc9d8896956/src/fleet/fleetLifecycle.ts.landed",
       "sha256": "365bbf2f995947dcfb0465eb262657af67b3f7fb0d0f90ffd9eaeb7c52fe18cd"
     },
     {
@@ -676,9 +676,9 @@
     },
     {
       "path": "src/lifecycle/episodeRecord.ts",
-      "issue": "BASE-608c1e05dd0d951ae27824871299dc0934882c56",
-      "baseCommit": "608c1e05dd0d951ae27824871299dc0934882c56",
-      "archivePath": "unused-code/plan-edits/BASE-608c1e05dd0d951ae27824871299dc0934882c56/src/lifecycle/episodeRecord.ts.landed",
+      "issue": "BASE-770b8dea3329ee8fc05bc774af84bcf1142da0b3",
+      "baseCommit": "770b8dea3329ee8fc05bc774af84bcf1142da0b3",
+      "archivePath": "unused-code/plan-edits/BASE-770b8dea3329ee8fc05bc774af84bcf1142da0b3/src/lifecycle/episodeRecord.ts.landed",
       "sha256": "2b9e73ca491212fc8681a50795c43a8c10c57f63c4f0b68edc34f7e92fdb1038"
     },
     {
@@ -697,9 +697,9 @@
     },
     {
       "path": "src/lifecycle/observabilityLane.ts",
-      "issue": "BASE-608c1e05dd0d951ae27824871299dc0934882c56",
-      "baseCommit": "608c1e05dd0d951ae27824871299dc0934882c56",
-      "archivePath": "unused-code/plan-edits/BASE-608c1e05dd0d951ae27824871299dc0934882c56/src/lifecycle/observabilityLane.ts.landed",
+      "issue": "BASE-770b8dea3329ee8fc05bc774af84bcf1142da0b3",
+      "baseCommit": "770b8dea3329ee8fc05bc774af84bcf1142da0b3",
+      "archivePath": "unused-code/plan-edits/BASE-770b8dea3329ee8fc05bc774af84bcf1142da0b3/src/lifecycle/observabilityLane.ts.landed",
       "sha256": "1cb242d7fd924b5f6eea73111e6950d2d2d9b22a741446431fb8bea3585124ab"
     },
     {
@@ -991,9 +991,9 @@
     },
     {
       "path": "src/sdk/mobileFetch.ts",
-      "issue": "BASE-43f9d466c4657f77940c9ce0356878096a79f751",
-      "baseCommit": "43f9d466c4657f77940c9ce0356878096a79f751",
-      "archivePath": "unused-code/plan-edits/BASE-43f9d466c4657f77940c9ce0356878096a79f751/src/sdk/mobileFetch.ts.landed",
+      "issue": "BASE-876cdeac651a35de81b6a189855f863ea28dd09a",
+      "baseCommit": "876cdeac651a35de81b6a189855f863ea28dd09a",
+      "archivePath": "unused-code/plan-edits/BASE-876cdeac651a35de81b6a189855f863ea28dd09a/src/sdk/mobileFetch.ts.landed",
       "sha256": "9deb8aeddb4d085286443d462f32f2a620d33e254e5752d403c510759b9232f2"
     },
     {
@@ -1019,9 +1019,9 @@
     },
     {
       "path": "src/shield/exploitConfirmation.ts",
-      "issue": "BASE-608c1e05dd0d951ae27824871299dc0934882c56",
-      "baseCommit": "608c1e05dd0d951ae27824871299dc0934882c56",
-      "archivePath": "unused-code/plan-edits/BASE-608c1e05dd0d951ae27824871299dc0934882c56/src/shield/exploitConfirmation.ts.landed",
+      "issue": "BASE-770b8dea3329ee8fc05bc774af84bcf1142da0b3",
+      "baseCommit": "770b8dea3329ee8fc05bc774af84bcf1142da0b3",
+      "archivePath": "unused-code/plan-edits/BASE-770b8dea3329ee8fc05bc774af84bcf1142da0b3/src/shield/exploitConfirmation.ts.landed",
       "sha256": "bcdf45508fac0dd1ea733750549a65a33a38ad8b9adaeea4c6fe76dac2da8426"
     },
     {
@@ -1068,9 +1068,9 @@
     },
     {
       "path": "src/toolhub/blastRadiusConsent.ts",
-      "issue": "BASE-339ff895eb4e8bfcc0200fe1b5a986c19543bd2d",
-      "baseCommit": "339ff895eb4e8bfcc0200fe1b5a986c19543bd2d",
-      "archivePath": "unused-code/plan-edits/BASE-339ff895eb4e8bfcc0200fe1b5a986c19543bd2d/src/toolhub/blastRadiusConsent.ts.landed",
+      "issue": "BASE-852a0d412c2a1975b65be5b383a1f832219bd6ed",
+      "baseCommit": "852a0d412c2a1975b65be5b383a1f832219bd6ed",
+      "archivePath": "unused-code/plan-edits/BASE-852a0d412c2a1975b65be5b383a1f832219bd6ed/src/toolhub/blastRadiusConsent.ts.landed",
       "sha256": "22abffc5178910f356bb180a05ca24fc41ccad7f420677ac19f45e100737287b"
     },
     {
