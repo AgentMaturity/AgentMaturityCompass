@@ -116,7 +116,8 @@ export function shownAgain(api, patch, words) {
   api.say(words);
 }
 
-const ROOM = "(min-width: 981px) and (min-height: 561px)"; // where chat.css has room for the column
+/** Where chat.css has room for the column. */
+const hasRoom = () => !globalThis.amcNarrow(980).matches && !globalThis.amcNarrow(560, "height").matches;
 /** Draws the page with or without the column. The keyboard goes on at the button that undoes it. */
 async function hideList(api, hidden) {
   await keepChoices({ "list.hidden": hidden });
@@ -126,7 +127,7 @@ async function hideList(api, hidden) {
 
 export const markActs = {
   /** The list comes back beside the chat. In a small window it opens in a box. */
-  chats: (_, __, api) => (chosen("list.hidden") === true && matchMedia(ROOM).matches ? hideList(api, false)
+  chats: (_, __, api) => (chosen("list.hidden") === true && hasRoom() ? hideList(api, false)
     : api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" })),
   "hide-list": (_, __, api) => hideList(api, true),
   "show-list": showList,

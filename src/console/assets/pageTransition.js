@@ -94,7 +94,7 @@
   };
   globalThis.amcUseSize = useSize;
   /** For a script that asks the window itself: is there less room than this many px of the page? */
-  globalThis.amcNarrow = (px) => matchMedia(`(max-width:${px * scale}px)`);
+  globalThis.amcNarrow = (px, side = "width") => matchMedia(`(max-${side}:${px * scale}px)`);
   try { useSize(); } catch { /* no styles yet: the usual size */ }
   addEventListener("resize", () => useSize());
   const quiet = () => document.documentElement?.dataset?.calm !== undefined || document.visibilityState === "hidden" || matchMedia("(prefers-reduced-motion: reduce)").matches;

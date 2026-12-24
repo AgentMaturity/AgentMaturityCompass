@@ -5,6 +5,7 @@
 // its own rule loads nothing: no script runs, no request goes out, and the frame cannot reach AMC.
 import { bookmark } from "../look/boxes.js";
 import { fill, html } from "../look/html.js";
+import { day } from "../look/dates.js";
 import { btn } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { macApp } from "../look/parts/account.js";
@@ -59,8 +60,7 @@ export function madeOf(turns) {
 /** One line of history. It says who wrote it and when, and nothing about whether it is right. */
 export function historyOf({ versions }, at) {
   const { turn } = versions[at], ai = known(turn);
-  const day = turn.at && new Date(turn.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  return `${madeUp(ai) ? "Made-up data. No AI ran" : `Written by ${modelOf(ai)}`}${day ? ` on ${day}` : ""}, version ${at + 1} of ${versions.length}.`;
+  return `${madeUp(ai) ? "Made-up data. No AI ran" : `Written by ${modelOf(ai)}`}${turn.at ? ` on ${day(turn.at)}` : ""}, version ${at + 1} of ${versions.length}.`;
 }
 /** The text of a file. A page and a drawing have the line as a comment, so it must not end the comment. */
 export function fileOf(thing, at) {
@@ -214,7 +214,7 @@ function step(by, button, api) {
 function askChange(_, __, api) {
   const { name, versions } = thingNow(api), latest = shown.at === versions.length - 1;
   const start = `${latest ? `Change “${name}”` : `Take version ${shown.at + 1} of “${name}” and change it`}, and write all of it again: `;
-  if (matchMedia("(max-width: 980px)").matches) shutMade(); // there it stands over the message
+  if (globalThis.amcNarrow(980).matches) shutMade(); // there it stands over the message
   const box = field(), typed = start + box.value.replace(WISH, "");
   write(typed);
   keepDraft(api.state.open, typed);

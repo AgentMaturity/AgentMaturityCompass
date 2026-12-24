@@ -1,6 +1,7 @@
 // "Look in what was said too": the words that a person remembers, in the messages and answers of the person's own chats.
 // AMC looks a few seconds at a time (src/studio/nativeTaskSearch.ts) and keeps nothing of it. Nor does this page: the
 // words and the lines are gone with the next reload.
+import { day } from "../look/dates.js";
 import { fill, html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { searchSaid } from "./server.js";
@@ -9,7 +10,7 @@ import { clock, dayOf } from "./turns.js";
 const HOSTS = ".c-list, .c-listpop"; // the column, and the same list in a box
 const LEAST = 2;
 const enough = (typed) => (typed.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= LEAST;
-const when = (time) => (dayOf(time) === "Today" ? clock(time) : new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" }));
+const when = (time) => (dayOf(time) === "Today" ? clock(time) : day(time, { year: false }));
 
 const hit = ({ number, name, at, line }) => html`<li class="c-hit"><button type="button" class="c-open" data-act="open" data-val="${number}">
   <strong>${name}</strong><small>${when(at)}</small><span class="c-quote">${line}</span></button></li>`;

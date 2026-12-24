@@ -254,7 +254,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  width: min(100%, 820px);
+  width: min(100%, var(--measure) + 40px);
   margin: 0 auto;
   padding: 4px 20px;
   color: var(--ink-2);
