@@ -127,7 +127,7 @@ function protectForm(data) {
 function protect(data) {
   const [n, title, reason] = {
     first: [0, "Make your account", "Your name stands beside each decision. Next, add your phone."],
-    enroll: [1, data.replacing ? "Add your new phone" : data.prompt.member ? "Add your phone" : "Protect your workspace", data.prompt?.member ? "From now on AMC asks for six numbers from it when you sign in." : "Add your phone so AMC can check it is you."],
+    enroll: [1, data.replacing ? "Add your new phone" : data.prompt?.member ? "Add your phone" : "Protect your workspace", data.prompt?.member ? "From now on AMC asks for six numbers from it when you sign in." : "Add your phone so AMC can check it is you."],
     backup: [2, "Save your recovery codes", "One code and your password let you add a new phone."]
   }[data.step];
   return html`<div class="auth-card"><div class="w-runh">
