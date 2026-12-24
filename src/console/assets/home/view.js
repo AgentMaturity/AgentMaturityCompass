@@ -8,6 +8,7 @@ import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { keepMyWork } from "../look/parts/account.js";
 import { agentUrl, builder, clock, cost, day, deadline, demo, greetingName, owner, planUrl, projects, records, stamp } from "./facts.js";
+import { sinceCard } from "./since.js";
 import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.js";
 
 const PARTS = ["aspire", "assemble", "adapt", "activate"];
@@ -218,5 +219,5 @@ export function view(s) {
   if (s.me.thisComputer) return first(s, "Welcome to AMC.");
   const d = day(s);
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
-    ${notices(s)}${headline(s, d)}${d.kind !== "first" && today(s)}${more(s, d)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
+    ${notices(s)}${headline(s, d)}${d.kind !== "first" && html`<div id="homeSince">${sinceCard(s)}</div>${today(s)}`}${more(s, d)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
 }

@@ -12,6 +12,8 @@ You can leave the chat while the AI answers and still hear that the answer is re
 
 You choose the page AMC opens with (`start.page`): Home, the last chat, a new chat, Approvals or the page you left. A press on Home is still Home.
 
+When you come back after more than four hours, Home says what happened since: answers that are ready, requests that ran out of time, what agents changed and a score that moved. Each line opens the place it was counted from.
+
 You choose what Enter does in a chat with the setting `keys.send`: it sends, it sends only a text of one line, or it always starts a new line. In the last two cases Command+Enter or Ctrl+Enter sends.
 
 Find opens more than pages. It knows your chats and agents by name, every setting, and things to do on the page, each with its shortcut. What you type stays in the page.

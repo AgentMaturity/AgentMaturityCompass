@@ -5,6 +5,7 @@ import { mountHomePacks } from "./homeView.js";
 import { installWelcomeGuide } from "./welcomeGuide.js";
 import { load, watch } from "./home/read.js";
 import { acts } from "./home/actions.js";
+import { sinceActs, tellSince } from "./home/since.js";
 import { view } from "./home/view.js";
 import { agents } from "./agents/facts.js";
 
@@ -14,7 +15,7 @@ void start({
   page: "home", title: "Home",
   load: api => load(api, "home", api.me.thisComputer ? [] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
   render: s => view({ ...s, agents: agents(s) }),
-  acts,
+  acts: { ...acts, ...sinceActs },
   mount(main, api) {
     const home = main.querySelector("#homeStart");
     if (!home) return;
@@ -31,6 +32,9 @@ void start({
       home.onchange = event => { if (event.target.id === "homePack") api.set({ pack: event.target.value }); };
     }
     const leave = watch(api, sample ? [] : more, sample ? ["kill"] : ["kill", "waiting"]);
-    return () => leave?.();
+    const tell = () => void tellSince(api);
+    tell();
+    addEventListener("amc-back", tell);
+    return () => { leave?.(); removeEventListener("amc-back", tell); };
   }
 });

@@ -15,6 +15,11 @@
 .h-then a.row:hover{background:linear-gradient(90deg,transparent,var(--hover) 16%,var(--hover) 84%,transparent)}
 .h-then .row-main{display:grid;gap:1px}
 .h-then .row-main span{font-size:15px;color:var(--ink-2);text-wrap:balance}
+.h-since{margin-top:44px;padding-top:26px;border-top:1px solid var(--line)}
+.h-since header{display:flex;align-items:center;justify-content:space-between;gap:24px}
+.h-since h2{margin:0}
+.h-since li{min-height:44px;font-size:17.5px;line-height:44px}
+.h-since .link{display:inline-block;margin-right:12px}
 .h-today header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 24px}
 .h-today header p{margin-top:4px}
 .h-more{display:flex;align-items:center;gap:10px;grid-column:1/-1;color:var(--ink-2)}
