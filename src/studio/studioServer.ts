@@ -8444,7 +8444,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       if (error instanceof TransformPublicationError) { if (!res.headersSent) json(res, 409, { error: error.message, code: error.code, publishedPaths: error.publishedPaths, attemptedPhase: error.attemptedPhase, knownTransparencyHash: error.knownTransparencyHash }); return; }
       const refusal = studioInputError(new URL(req.url ?? "/", "http://studio").pathname, error) ?? studioSetupError(error);
       if (refusal) { json(res, refusal.status, refusal.body); return; }
-      console.error(`[studio] ${req.method} ${(req.url ?? "").split("?")[0]} failed:`, error); json(res, 500, { error: "internal server error" });
+      console.error("[studio] %s %s failed:", req.method, (req.url ?? "").split("?")[0], error); json(res, 500, { error: "internal server error" });
     } finally {
       // A disconnected client may still have a tool or a signer writing evidence.
       if (--inFlightRequests === 0) handlersFinished?.();
