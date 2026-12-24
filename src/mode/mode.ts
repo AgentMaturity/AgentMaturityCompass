@@ -291,6 +291,8 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "rules allow",
     "rules ask",
     "rules bring",
+    "rules folders add",
+    "rules folders remove",
     "rules never",
     "rules only",
     "rules remove",

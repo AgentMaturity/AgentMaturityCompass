@@ -5,6 +5,7 @@ import { table } from "../look/parts/table.js";
 import { account, owner, rolesOf, time } from "../self/facts.js";
 import { close, lead, waiting } from "../self/parts.js";
 import { commandServers } from "./commandServers.js";
+import { openFolders } from "./openFolders.js";
 import { commandSites, siteTicks } from "./commandSites.js";
 import { afterWeb, commandLimits, keysInFiles } from "./fenceLimits.js";
 import { myChecks } from "./myChecks.js";
@@ -112,7 +113,7 @@ function sites(s, one) {
       ${broad.length > 0 && html`<h3>Programs that work through ToolHub</h3><p>Here a name also opens every site below it.</p><ul class="i-list">${broad.map(name => html`<li><code dir="auto">${name}</code></li>`)}</ul>`}</div>`}</details>`;
 }
 
-const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${commandSites(s, one, mayChangeList(s))}${commandServers(s, one, mayChangeList(s))}${commandLimits(s, one, mayChangeList(s))}${afterWeb(s, one, mayChangeList(s))}${closed(s, one)}${sites(s, one)}${myChecks(s, one, mayChangeList(s))}${keysInFiles(s, one, mayChangeList(s))}</div>${action(s, one, one.title)}</li>`;
+const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${commandSites(s, one, mayChangeList(s))}${commandServers(s, one, mayChangeList(s))}${commandLimits(s, one, mayChangeList(s))}${afterWeb(s, one, mayChangeList(s))}${closed(s, one)}${openFolders(s, one, mayChangeList(s))}${sites(s, one)}${myChecks(s, one, mayChangeList(s))}${keysInFiles(s, one, mayChangeList(s))}</div>${action(s, one, one.title)}</li>`;
 
 function tool(s, one) {
   return [html`<strong>${one.label}</strong><br><code>${one.name}</code>`, one.kind,
@@ -189,13 +190,13 @@ export const broughtForm = ({ file, rules, without, had, allowed }) => html`<for
   <div class="actions">${rules.length > 0 && html`<button class="btn go" type="submit">Read what changes</button>`}${close(rules.length > 0 ? "Cancel" : "Close")}</div></form>`;
 
 const checkQuestion = one => one.keep ? one.instead ? "Change this check?" : one.keep.length === 1 ? "Add this check?" : "Add these checks?" : one.remove ? "Remove this check?" : "Change when AMC checks?";
-const question = ({ checks, limits, keys, on, commands, rule, looking, back, closed: files, reach, servers, site, sentences, bring, ownYes: own }) => checks ? checkQuestion(checks) : keys !== undefined ? keys ? "Keep keys out of files?" : "Let an AI write keys into files?" : limits ? limits.afterWeb ? "Change what happens after the web?" : limits.numbers ? "Change these numbers?" : limits.home === "open" ? "Open your home folder for commands?" : "Close your home folder for commands?" : sentences || bring ? "Add these rules?" : servers ? servers.port ? servers.on ? "Let commands use this port?" : "Close this port for commands?" : servers.on ? "Let commands start servers?" : "Let commands start no servers?" : reach ? reach.on ? "Let commands reach this?" : "Close this for commands?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const question = ({ checks, limits, keys, on, commands, rule, looking, back, folder, closed: files, reach, servers, site, sentences, bring, ownYes: own }) => checks ? checkQuestion(checks) : keys !== undefined ? keys ? "Keep keys out of files?" : "Let an AI write keys into files?" : limits ? limits.afterWeb ? "Change what happens after the web?" : limits.numbers ? "Change these numbers?" : limits.home === "open" ? "Open your home folder for commands?" : "Close your home folder for commands?" : sentences || bring ? "Add these rules?" : folder ? folder.on ? "Let this agent read this folder?" : "Close this folder?" : servers ? servers.port ? servers.on ? "Let commands use this port?" : "Close this port for commands?" : servers.on ? "Let commands start servers?" : "Let commands start no servers?" : reach ? reach.on ? "Let commands reach this?" : "Close this for commands?" : site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 const ANSWERED = { never: "refused", asks: "asks first", free: "runs without a question", open: "not refused" };
 /** Last week again. The numbers come first, and each step is for Pro. Its words are text and nothing else. */
 const week = ({ words, shown }) => html`<h3>Last week with this change</h3>${words.map(text => html`<p>${text}</p>`)}
   ${shown.length > 0 && html`<details class="pro"><summary>See the steps</summary><ul>${shown.map(one => html`<li><small>${time(one.at)} · ${one.tool}</small><br>${one.text && html`<code dir="auto">${one.text}</code><br>`}Now: ${ANSWERED[one.was]}. With this change: ${ANSWERED[one.would]}.</li>`)}</ul></details>`}`;
 /** A question to one person or two, a check, and what a command finds inside the fence, stand in no list that AMC could compare. */
-const comparable = change => !(typeof change.ownYes === "string" || change.checks || change.limits || change.closed?.commands !== undefined);
+const comparable = change => !(typeof change.ownYes === "string" || change.checks || change.limits || change.folder || change.closed?.commands !== undefined);
 /** What the owner reads before signing. Every point that is less strict has its own tick, and one yes that is enough needs the password.
  * @param {{ words: readonly string[], weaker: readonly string[], also: readonly string[], password?: boolean, lastWeek?: any }} seen @param {any} change */
 export const review = ({ words, weaker, also, password, lastWeek }, change) => html`<form class="y-invite i-said" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>

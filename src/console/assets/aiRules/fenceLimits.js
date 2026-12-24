@@ -28,13 +28,13 @@ export function commandLimits(s, one, may) {
         <button class="btn" type="submit">Change</button><p>The usual time counts when the AI names none. What needs longer runs in the background, for up to 2 hours. Checks have their own time.</p></form>`
         : html`<p>A command runs for ${longest === 1 ? "1 minute" : `${longest} minutes`} at most and starts up to ${programs} programs at once.</p>`}</div></details>`;
 }
-/** What happens to commands after a chat read something from the web or from another program. */
+/** What happens to commands after a chat read something from the web, from another program or from another folder. */
 export function afterWeb(s, one, may) {
   const { limits, commands } = s.rules, care = limits?.afterWeb;
   if (one.id !== "commands" || commands?.state !== "on" || !care) return "";
   const { asks, closes } = care, set = (next, words) => change({ limits: { afterWeb: { ...care, ...next } } }, words);
   return html`<details class="i-which pro" id="which-afterWeb"${(s.which === "afterWeb" || location.hash === "#afterWeb") && html` open`}><summary>After the web</summary>
-    <p>A web page or the answer of another program can hold orders for the AI. AMC cannot tell whether a text is harmless. It only remembers that one came in, until the chat ends. A command that reached a web site counts too.</p>
+    <p>A web page, the answer of another program or a file from another folder can hold orders for the AI. AMC cannot tell whether a text is harmless. It only remembers that one came in, until the chat ends. A command that reached a web site counts too.</p>
     <p>${asks ? "Commands that a rule lets run without a question ask again in such a chat." : "Commands that a rule lets run without a question go on without one in such a chat."}</p>${may && set({ asks: !asks }, asks ? "Ask no more than usual" : "Ask again after the web")}
     <p>${closes ? "Commands reach no web site any more in such a chat, also after one of them reached a site." : "Commands can still reach the open web sites in such a chat."}</p>${may && set({ closes: !closes }, closes ? "Leave the open web sites open" : "Close the web sites then")}</details>`;
 }

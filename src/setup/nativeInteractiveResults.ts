@@ -13,7 +13,7 @@ import type { EvidenceEvent } from "../types.js";
 
 const OUTCOMES = new Set(["OK", "ERROR", "DENIED", "CANCELLED", "TOOL_OUTCOME_UNKNOWN"]);
 const MAX_RESULTS = 12;
-const TARGET_KEYS = ["path", "file_path", "command", "cmd", "url", "pattern", "query", "name"];
+const TARGET_KEYS = ["path", "file_path", "command", "cmd", "url", "pattern", "query", "name", "search", "file", "folder"];
 const SIMULATED = "\nsimulated, not executed: ";
 
 /** The call that AMC only simulated, by its signed row, or null. A tool that only reads does its work all the same. What an output says about it never counts. */

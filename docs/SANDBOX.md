@@ -457,6 +457,39 @@ message, it is part of the record of that chat, as every message is. A connectio
 allowed site leaves its own row, `NATIVE_SHELL_EGRESS`. `amc doctor` says whether this
 computer has a fence.
 
+## Read one more folder
+
+An AI works in one folder and its file tools open nothing outside it. An owner can open one more
+folder for reading, for one agent: **What an AI may do**, **Read files**, **More folders**,
+or in a terminal:
+
+```bash
+amc rules folders add ~/projects/api
+amc rules folders
+amc rules folders remove ~/projects/api
+```
+
+`--agent <name>` names another agent than the one of this folder. The agent then has the
+tool `folder_read`: it lists that folder, reads a file in it and searches the text of its
+files. It changes nothing there. The change is signed and asks for a tick, because what an agent
+reads goes to the AI it works with. An open chat stops then, and a new one follows the new rules.
+
+AMC looks at each call where the name really leads. A link that leads out of the open folder
+does not open, and `.git`, `.amc`, the files that usually hold keys and the names that an
+owner closed for the file tools stay closed. The list of a folder still shows their names.
+AMC refuses your home folder as a whole, a folder that programs keep keys in, and every
+folder that holds the workspace. When something else stands in the place of the
+folder later, nothing opens until an owner opens it again.
+
+A file from there counts as text from outside, so commands that run without a question ask
+again after it (see **After the web** below). This opens nothing for commands: what they
+can read stands under [Your home folder](#your-home-folder). It does not count for Claude Code or
+another program that works under the hooks of AMC. An agent whose own rules keep it in
+one folder cannot get another one.
+
+In the signed list this is `folders: [{ path: /Users/you/projects/api, agent: default }]`
+on the line of `folder_read`, and it needs `version: 4`.
+
 ## Test servers
 
 A test often starts a server on this computer and asks it something. On a Mac an owner
@@ -495,7 +528,7 @@ On the page **What an AI may do**, in the row **Run commands**, an owner also se
   for their own chats. The checks of the folder and a command in the background have
   their own time.
 - In Pro, under **After the web**, what happens once a chat read a web page, got the answer
-  of another program or ran a command that reached a web site. AMC cannot tell whether such a
+  of another program, read a file from [one more folder](#read-one-more-folder) or ran a command that reached a web site. AMC cannot tell whether such a
   text holds orders for the AI. So commands that a rule lets run without a question ask again until the
   chat ends, also after a restart, and also in a chat that goes on from this one. The
   question says why. `afterWeb: usual` in `nativeSandbox` ends that, and asks for a tick.

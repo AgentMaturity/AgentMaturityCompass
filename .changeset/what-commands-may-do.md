@@ -14,6 +14,11 @@ When a chat read something from the web or from another program, commands that a
 
 Commits that an AI makes in your chats can carry your name. Write it into the setting **Your name in commits of an AI**, or let AMC take it from your own Git settings. It is empty at first.
 
+An owner can open one more folder outside the workspace for reading, for one agent, with **More folders** on the same page or `amc rules folders add`. The agent lists, reads and searches there and changes nothing. Files that usually hold keys stay closed.
+
+freeze-exception: SH-UI - `amc rules folders` Show which folders outside this one an agent may read.
+freeze-exception: SH-UI - `amc rules folders add` Let an agent read one more folder.
+freeze-exception: SH-UI - `amc rules folders remove` Close this folder for the agent again.
 freeze-exception: SH-UI - `amc sandbox servers` Show whether commands may start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers on` Let commands start servers on this computer.
 freeze-exception: SH-UI - `amc sandbox servers off` Let commands start no servers.

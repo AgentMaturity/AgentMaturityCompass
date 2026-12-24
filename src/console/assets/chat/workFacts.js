@@ -2,7 +2,7 @@ import { patternWords } from "../aiRules/patternWords.js";
 
 // Native calls carry a name. A result is output, never a replacement name or an argument list.
 export const toolWords = {
-  "fs.read": ["read", "Read", "a file"], "fs.write": ["change", "Changed", "a file"],
+  "fs.read": ["read", "Read", "a file"], folder_read: ["read in another folder", "Read in another folder"], "fs.write": ["change", "Changed", "a file"],
   "fs.edit": ["change", "Changed", "a file"], apply_patch: ["apply changes", "Applied changes"],
   ls: ["list files", "Listed files"], glob: ["find files", "Looked for files"], grep: ["search files", "Searched files"],
   tool_search: ["find a tool", "Looked for a tool"], memory_search: ["search notes", "Searched notes"],

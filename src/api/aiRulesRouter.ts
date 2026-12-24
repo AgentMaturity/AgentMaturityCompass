@@ -15,6 +15,7 @@ import { editFenceLimits, editKeysInFiles } from "../rules/fenceLimits.js";
 import { CHECK_KINDS, editMyChecks, findChecks } from "../rules/myChecks.js";
 import { broughtChange, rulesInFile } from "../rules/ruleImport.js";
 import { rulesView } from "../rules/listView.js";
+import { editFolders } from "../rules/openFolders.js";
 import { keepOwnYes, keptWords } from "../rules/ownYes.js";
 import { ruleSentences, sentenceChange } from "../rules/proposalChange.js";
 import { editSite, siteName } from "../rules/siteRules.js";
@@ -41,6 +42,7 @@ const change = z.union([z.strictObject({ checks }), z.strictObject({ keys: z.boo
   z.strictObject({ site: z.strictObject({ name: z.string().max(4096), on: z.boolean(), for: z.enum(["pages", "search"]) }) }),
   z.strictObject({ reach: z.strictObject({ sets: z.array(z.enum(SET_IDS)).max(16).optional(), name: z.string().max(4096).optional(), on: z.boolean() }) }),
   z.strictObject({ servers: z.strictObject({ on: z.boolean(), port: z.number().int().min(1).max(65_535).optional() }) }),
+  z.strictObject({ folder: z.strictObject({ path: z.string().min(1).max(4096), agent: z.string().min(1).max(128), on: z.boolean() }) }),
   z.strictObject({ sentences: z.array(z.strictObject({ id: z.string().regex(/^r_[a-f0-9]{12}$/), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).min(1).max(12) }),
   z.strictObject({ bring: z.strictObject({ ...chosen, rules: z.array(z.string().min(1).max(300)).min(1).max(200) }) }),
   z.strictObject({ back: z.string().regex(/^[a-f0-9]{64}$/) })]);
@@ -99,6 +101,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
         : "site" in asked ? await changeList({ ...input, ...(asked.site.on && asked.site.for === "pages" ? { tried: (_before: ToolsConfig, after: ToolsConfig) => siteTried(workspace, siteName(asked.site.name), after) } : {}), edit: editSite(workspace, asked.site) })
         : "reach" in asked ? await changeList({ ...input, tried: aboutSites, edit: editCommandSites(workspace, { ...asked.reach, names: asked.reach.name === undefined ? [] : [asked.reach.name] }) })
         : "servers" in asked ? await changeList({ ...input, edit: editCommandServers(workspace, asked.servers) })
+        : "folder" in asked ? await changeList({ ...input, edit: editFolders(workspace, asked.folder) })
         : "checks" in asked ? await changeList({ ...input, tried: aboutChecks, edit: editMyChecks(workspace, asked.checks) })
         : "limits" in asked ? await changeList({ ...input, edit: editFenceLimits(workspace, asked.limits) })
         : "keys" in asked ? await changeList({ ...input, edit: editKeysInFiles(asked.keys) })

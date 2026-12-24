@@ -6,6 +6,8 @@ import { LEGEND, NOT_TRUSTED_LINE, notReadLine } from "./rules/ruleCoverage.js";
 import { PROPOSE_CAP, proposeRuleEntries, type RulesProposal } from "./rules/ruleProposal.js";
 import { cut, redacted, shownSpan } from "./rules/ruleControls.js";
 import { ListRefusal } from "./rules/listChange.js";
+import { resolveAgentId } from "./fleet/paths.js";
+import { editFolders } from "./rules/openFolders.js";
 import { broughtChange, rulesAt } from "./rules/ruleImport.js";
 import { rulesView } from "./rules/listView.js";
 import { changeFor, type AskPerson, NOT_SIGNED, personRefusal, RULE_WORDS, showLines, signChange, tryLines, type RuleChange } from "./rules/rulesCli.js";
@@ -115,6 +117,18 @@ function registerRuleChanges(rules: Command): void {
       if (picked.length === 0) return null;
       return broughtChange(workspace, brought, picked);
     }));
+  const folders = rules.command("folders").description("Show which folders outside this one an agent may read").option("--json", "JSON output")
+    .action((options: Json) => answer(options, (workspace) => {
+      const { problem, digest, folders: seen } = rulesView(workspace);
+      if (digest === null) throw new ListRefusal("RULES_NOT_TRUSTED", problem ?? "AMC cannot read the rules here.");
+      const open = seen?.open ?? [];
+      return options.json ? json(open) : open.length === 0 ? "Agents read no folder outside this one. An owner opens one with: amc rules folders add <folder>"
+        : open.map(({ path, agent, problem: closed }) => `${path}\n  For the agent ${agent}, only for reading.${closed === null ? "" : ` Closed now: ${closed}`}`).join("\n");
+    }));
+  const folder = (name: "add" | "remove", says: string): Command => folders.command(`${name} <folder>`).description(says).option("--agent <name>", "the agent that it counts for; without it the agent of this folder")
+    .action((path: string, options: { agent?: string }) => signInTerminal({}, async (workspace) => ({ edit: editFolders(workspace, { path: resolve(path), agent: resolveAgentId(workspace, options.agent), on: name === "add" }) })));
+  folder("add", "Let an agent read one more folder. It changes nothing there");
+  folder("remove", "Close this folder for the agent again");
   words("remove", "Take the rules for this command away").action((text: string[], options: Json) => change(options, () => ({ remove: text.join(" ") })));
 }
 

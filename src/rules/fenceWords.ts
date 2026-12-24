@@ -5,7 +5,7 @@ import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 
 type Fence = ToolDefinition["nativeSandbox"];
 const HOME_OPEN = "On a Mac, commands can read your home folder again, except the places where programs keep keys.";
-const WEB = "After a chat read something from the web or from another program,", ASKS_NOT = `${WEB} commands that a rule lets run without a question go on without one.`, SITES_STAY = `${WEB} its commands can still reach the open web sites.`;
+const WEB = "After a chat read something from the web, from another program or from another folder,", ASKS_NOT = `${WEB} commands that a rule lets run without a question go on without one.`, SITES_STAY = `${WEB} its commands can still reach the open web sites.`;
 const minutes = (count: number): string => count === 1 ? "1 minute" : `${count} minutes`;
 const times = (fence: Fence): { readonly usual: number; readonly longest: number } => ({ ...USUAL_TIMES, ...fence?.times });
 const programs = (fence: Fence): number => fence?.maxProcesses ?? DEFAULT_MAX_PROCESSES;

@@ -9,6 +9,7 @@ import { commandsView, KEPT_IN_GIT, ownYesView, type CommandsView, type OwnYesVi
 import { privateChatsAllowed } from "../ops/policy.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
+import { foldersView, type FoldersView } from "./openFolders.js";
 import { fenceLimitsView, type FenceLimitsView } from "./fenceLimits.js";
 import { PLAN_FIXES_LIST, planFixesList } from "./listChange.js";
 import { myChecksView, type MyChecksView } from "./myChecks.js";
@@ -37,6 +38,8 @@ export interface RulesView {
   readonly commands: CommandsView | null;
   /** The files that stay closed by their name. Null: no tool for files is on. */
   readonly closed: ClosedNames & { readonly notes: readonly string[] } | null;
+  /** Folders outside this one that an agent may read. */
+  readonly folders: FoldersView | null;
   /** The web sites that may be opened or searched. */
   readonly sites: SitesView & { readonly ownYes: OwnYesView } | null;
   /** The web sites that commands may reach. */
@@ -52,7 +55,7 @@ export interface RulesView {
 
 /** The tools behind each of the six rows. The first list comes on with the button, both go off with it. */
 const GROUPS = {
-  read: { title: "Read files", tools: ["fs.read", "ls", "glob"], more: ["grep"] },
+  read: { title: "Read files", tools: ["fs.read", "ls", "glob"], more: ["grep", "folder_read"] },
   change: { title: "Change files", tools: ["fs.write", "fs.edit"], more: ["apply_patch"] },
   commands: { title: "Run commands", tools: ["bash"], more: ["job_start", "job_list", "job_output", "job_kill"] },
   web: { title: "Open web pages", tools: ["web_fetch"], more: ["web_search"] },
@@ -78,7 +81,7 @@ const isServerTool = (tool: ToolDefinition): boolean => tool.context?.kind === "
 
 export function rulesView(workspace: string): RulesView {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const }, { tools: list } = rules, privateChats = privateChatsAllowed(workspace);
-  if (list === null) return { problem: listNotTrusted(workspace), digest: null, rows: [], tools: [], commands: null, closed: null, sites: null, reach: null, servers: null, checks: null, limits: null, privateChats };
+  if (list === null) return { problem: listNotTrusted(workspace), digest: null, rows: [], tools: [], commands: null, closed: null, folders: null, sites: null, reach: null, servers: null, checks: null, limits: null, privateChats };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind])), mode = actionPolicyMode(workspace);
   const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier);
   /** What happens to a call of this tool. */
@@ -95,7 +98,7 @@ export function rulesView(workspace: string): RulesView {
   const had = byName(list), problem = planFixesList(workspace) ? PLAN_FIXES_LIST : null;
   const change = (names: readonly string[], on: boolean): RowAction => problem === null && names.length > 0 ? { names, on } : null;
   const letRun = (label: string): RowAction => problem === null && commands.refusal === null ? { commands: true, label } : null;
-  return { problem, digest: rules.toolsDigest, privateChats, commands, closed: closedView(list), sites: { ...sitesView(list), ownYes: ownYesView(rules, "web") }, reach: commandSitesView(workspace, list), servers: commandServersView(list), checks: myChecksView(list), limits: fenceLimitsView(list),
+  return { problem, digest: rules.toolsDigest, privateChats, commands, closed: closedView(list), folders: foldersView(workspace, list), sites: { ...sitesView(list), ownYes: ownYesView(rules, "web") }, reach: commandSitesView(workspace, list), servers: commandServersView(list), checks: myChecksView(list), limits: fenceLimitsView(list),
     rows: [...(Object.keys(GROUPS) as Group[]).map((id) => groupRow(id, list, now, change, earlier)).map((row): RuleRow => row.id !== "commands" || commands.state === "on" ? row
       : commands.state === "off" ? { ...row, sentence: commands.refusal === null ? row.sentence : `${row.sentence} ${commands.refusal}`, action: letRun("Let agents run commands") }
         : { ...row, sentence: `${row.sentence} A command can change no file here.`, action: letRun("Let commands change files here") }), programRow(list, now)],

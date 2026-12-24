@@ -6,6 +6,7 @@ import { controlNoteFields } from "../governor/controlNote.js";
 import { PROTECTED_DENY_GLOBS } from "./closedPaths.js";
 import { collapseStars, pathGlobProblem } from "../skills/skillPathGlob.js";
 import { fenceFields } from "../sandbox/fenceFields.js";
+import { FOLDER_TOOL, folderFields } from "./folderFields.js";
 import { validCheckFix } from "../agent/nativeValidation.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { commandRulesCover, commandRuleWords, denyPatternHits, readShellCommand } from "../enforce/shellCommandJudge.js";
@@ -212,7 +213,9 @@ export const toolDefinitionSchema = z.object({
   }).strict().optional(),
   // Which commands of a chat run without a question (`skip`, each one a whole command in exact words) and which always ask
   // (`always`, by their first words). src/rules/commandQuestions.ts judges both. Needs version 4.
-  questions: z.object({ skip: questionList.optional(), always: questionList.optional() }).strict().optional()
+  questions: z.object({ skip: questionList.optional(), always: questionList.optional() }).strict().optional(),
+  // Folders outside the workspace that one agent may read (src/toolhub/folderFields.ts). Needs version 4.
+  ...folderFields
 }).superRefine((tool, ctx) => {
   // AMC overwrites the carrier argument, so it must never be an argument that carries a protected fact.
   const carrier = tool.effects?.idempotency;
@@ -239,6 +242,9 @@ export const toolDefinitionSchema = z.object({
   }
   for (const [key, list] of Object.entries(tool.questions ?? {})) for (const [index, rule] of (list ?? []).entries()) {
     if (commandRuleWords(rule) === null) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["questions", key, index], message: `questions.${key} "${rule}" is not one plain command` });
+  }
+  if (tool.folders !== undefined && (tool.name !== FOLDER_TOOL || tool.actionClass !== "READ_ONLY" || tool.context?.kind === "mcp")) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["folders"], message: `folders applies only to the READ_ONLY tool ${FOLDER_TOOL}` });
   }
   if (tool.nativeSandbox && (!nativeBash(tool) || tool.actionClass !== "WRITE_HIGH")) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["nativeSandbox"], message: "nativeSandbox requires the native bash WRITE_HIGH tool" });
@@ -288,6 +294,9 @@ export const toolsConfigSchema = z.object({
     }
     if (tools.version < 4 && tools.allowedTools.some(tool => Object.keys(fenceFields).some(key => key in (tool.nativeSandbox ?? {})))) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "nativeSandbox has hiddenNames or another new limit, so the file must say version: 4 (older AMC builds then refuse it instead of leaving those files open)" });
+    }
+    if (tools.version < 4 && tools.allowedTools.some(tool => tool.folders !== undefined)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has folders, so it must say version: 4" });
     }
     if (tools.version < 4 && tools.allowedTools.some(tool => tool.questions !== undefined)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["version"], message: "the file has questions, so it must say version: 4 (older AMC builds then refuse it instead of leaving out what always asks)" });

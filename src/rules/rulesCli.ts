@@ -14,12 +14,12 @@ const line = (title: string, entries: readonly string[]): string[] => entries.le
 
 /** The six rows of the page and the words of the rules under them. */
 export function showLines(workspace: string): string[] {
-  const { rows, problem, commands, closed, sites, reach } = rulesView(workspace), rules = commands?.rules, wide = Math.max(0, ...rows.map(({ title }) => title.length)) + 2;
+  const { rows, problem, commands, closed, folders, sites, reach } = rulesView(workspace), rules = commands?.rules, wide = Math.max(0, ...rows.map(({ title }) => title.length)) + 2;
   return ["What an AI may do in this folder", "", ...rows.map(({ title, sentence }) => `${title.padEnd(wide)}${sentence}`), ...(rows.length > 0 ? [""] : []),
     ...(rules ? [...line("Never", rules.never.map(({ words }) => words)), ...line("Written by hand, never", rules.byHand), ...line("Always asks", rules.always),
       ...line(rules.asks === null ? "Runs without a question" : "Would run without a question, and asks for now", rules.skip), ...(rules.asks === null ? [] : [rules.asks]),
       ...line("Only what begins with this may run", rules.starts), ...line("Only exactly this may run", rules.exact), ...rules.notes] : []),
-    ...line("Files closed by an owner", closed?.own ?? []), ...line("Agents may open pages on", sites?.pages ?? []), ...line("Agents may search with", sites?.search ?? []),
+    ...line("Files closed by an owner", closed?.own ?? []), ...line("More folders to read", (folders?.open ?? []).map(({ path, agent }) => `${path} (agent ${agent})`)), ...line("Agents may open pages on", sites?.pages ?? []), ...line("Agents may search with", sites?.search ?? []),
     ...line("Commands may reach", [...(reach?.sets ?? []).filter(({ on }) => on).map(({ title }) => title), ...(reach?.own ?? [])]),
     ...(problem === null ? [] : [problem])];
 }

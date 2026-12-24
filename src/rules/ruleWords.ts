@@ -12,6 +12,7 @@ import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../to
 import { canonicalize } from "../utils/json.js";
 import { checkChange, checkWeaker } from "./checkWords.js";
 import { fenceChange, fenceExtras, fenceWeaker, keysChange, KEYS_OPEN } from "./fenceWords.js";
+import { folderChange, folderWeaker } from "./folderWords.js";
 import { closedName, closesFiles, LOOKING } from "./keptNames.js";
 
 export { closedName, patternWords };
@@ -62,6 +63,7 @@ export function limitWords(tool: ToolDefinition): string[] {
   else if (tool.nativeSandbox) lines.push(tool.nativeSandbox.egress ? `Runs inside the fence. It reaches: ${tool.nativeSandbox.egress.allowHosts.join(", ")}.` : "Runs inside the fence, without the internet.");
   if (tool.nativeSandbox?.homeReading) lines.push("On a Mac it reads nothing else of the home folder.");
   if (tool.nativeSandbox && fenceExtras(tool.nativeSandbox)) lines.push(fenceExtras(tool.nativeSandbox).trim());
+  lines.push(...(tool.folders ?? []).map(({ path, agent }) => `The agent ${agent} reads in: ${path}.`));
   if (tool.maxBytes !== undefined) lines.push(`Reads at most ${tool.maxBytes} bytes at once.`);
   if (tool.requireExecTicket) lines.push("Needs a ticket from an owner each time.");
   if (tool.why) lines.push(`Why: ${tool.why}`);
@@ -70,7 +72,7 @@ export function limitWords(tool: ToolDefinition): string[] {
 
 /** The limits that a tool brings along when it comes back, without those that every new line of this tool has. */
 function broughtWords(tool: ToolDefinition): string[] {
-  const own = ({ allow, deny, nativeSandbox: _fence, ...line }: ToolDefinition): string[] => limitWords({ ...line,
+  const own = ({ allow, deny, nativeSandbox: _fence, folders: _folders, ...line }: ToolDefinition): string[] => limitWords({ ...line,
     allow: { ...allow, ...(allow?.paths && wholeFolder(allow.paths) ? { paths: undefined } : {}), ...(siteWords(line.name, "") === null ? {} : { hostAllowlist: undefined }) },
     deny: { ...deny, paths: deny?.paths?.filter((glob) => !SECRET_PATHS.includes(glob) && !PROTECTED_DENY_GLOBS.includes(glob)) } });
   const plain = defaultToolsConfig().tools.allowedTools.find(({ name }) => name === tool.name), usual = plain === undefined ? [] : own(plain);
@@ -85,7 +87,7 @@ const listed = (tool: ToolDefinition, side: Side, key: string): readonly string[
 const shown = (key: string, items: readonly string[]): string => [...new Set(items.map((item) => key === "argvRegexDenylist" ? patternWords(item) : closedName(item)))]
   .filter((item, _at, all) => !(item.endsWith("/") && all.includes(item.slice(0, -1)))).join(", ");
 /** One tool's line without its lists and without the examples and notes, which decide nothing. */
-const rest = ({ allow, deny, nativeSandbox, questions: _questions, ruleExamples: _examples, why: _why, source: _source, removeWhen: _until, reviewBy: _review, ...tool }: ToolDefinition, fenced = true): string => canonicalize({ ...tool,
+const rest = ({ allow, deny, nativeSandbox, folders: _folders, questions: _questions, ruleExamples: _examples, why: _why, source: _source, removeWhen: _until, reviewBy: _review, ...tool }: ToolDefinition, fenced = true): string => canonicalize({ ...tool,
   fence: fenced && nativeSandbox ? { ...nativeSandbox, hiddenNames: null, egress: null, localServers: null, homeReading: null, times: null, maxProcesses: null, afterWeb: null, sitesAfterWeb: null } : null, other: [allow, deny].map((side) => Object.fromEntries(Object.entries(side ?? {}).filter(([key]) => !LISTS.some(([, name]) => name === key)))) });
 
 /** AMC's filter sees the name of a site and not what goes there, so the owner reads this with every site. */
@@ -124,7 +126,7 @@ function toolChange(before: ToolDefinition, after: ToolDefinition, files: readon
     }
     return [...(more.length > 0 ? [`${name}: from now on it ${does} ${shown(key, more)}.`] : []), ...(less.length > 0 ? [key === "argvRegexDenylist" ? `${name}: Never no longer holds for ${shown(key, less)}.` : `${name}: this is taken out of what it ${does}: ${shown(key, less)}.`] : [])];
   });
-  return [...(fence ? [fenceWords(after.nativeSandbox!)] : [...fenceChange(before, after), ...serverChange(before, after)]), ...lines, ...(rest(before, !fence) === rest(after, !fence) ? [] : [`${name}: its other limits change.`])];
+  return [...(fence ? [fenceWords(after.nativeSandbox!)] : [...fenceChange(before, after), ...serverChange(before, after)]), ...lines, ...folderChange(before, after), ...(rest(before, !fence) === rest(after, !fence) ? [] : [`${name}: its other limits change.`])];
 }
 
 /** A command in the background is four tools and one thing to a person, who reads one sentence when all four come or go. */
@@ -140,7 +142,7 @@ export function changeWords(before: ToolsConfig, after: ToolsConfig, what: (tool
   const old = byName(before), now = byName(after);
   const came = [...now.values()].filter(({ name }) => !old.has(name)), gone = [...old.keys()].filter((name) => !now.has(name));
   const files = [...now.values()].filter(closesFiles);
-  const words = [...new Set([...inWords(came.map(({ name }) => name)).map(([name, title]) => [now.get(name)!, title] as const).map(([tool, title]) => [`Switched on: ${title}.`, what(tool), siteWords(tool.name, (tool.allow?.hostAllowlist ?? []).join(", ")), ...broughtWords(tool)].filter(Boolean).join(" ")), ...inWords(gone).map(([, title]) => `Switched off: ${title}. No agent can use it here.`),
+  const words = [...new Set([...inWords(came.map(({ name }) => name)).map(([name, title]) => [now.get(name)!, title] as const).map(([tool, title]) => [`Switched on: ${title}.`, what(tool), siteWords(tool.name, (tool.allow?.hostAllowlist ?? []).join(", ")), ...folderChange(undefined, tool), ...broughtWords(tool)].filter(Boolean).join(" ")), ...inWords(gone).map(([, title]) => `Switched off: ${title}. No agent can use it here.`),
     ...[...now.values()].flatMap((tool) => { const was = old.get(tool.name); return was === undefined ? [] : toolChange(was, tool, files); })])];
   words.push(...checkChange(before, after), ...keysChange(before, after));
   const others = ({ tools: { version: _version, allowedTools: _tools, afterEdits: _checks, contentGuard: _keys, ...more } }: ToolsConfig): string => canonicalize(more);
@@ -159,7 +161,7 @@ function skipWords(tool: ToolDefinition, commands: readonly string[]): string {
     + `${one ? "It" : "They"} can change files in this folder, and ${sites ? `${they} can reach: ${sites.join(", ")}` : `${they} cannot reach the network`}.${readsOutside(they, tool)}`;
 }
 
-const POINT = /^tools: allowedTools\[([^\]]+)\](?:\.(allow|deny|nativeSandbox|questions)(?:\.(\w+)(?:\.\w+)?)?)? /;
+const POINT = /^tools: allowedTools\[([^\]]+)\](?:\.(allow|deny|nativeSandbox|questions|folders)(?:\.(\w+)(?:\.\w+)?)?)? /;
 /** One point of `configWeakenings.tools` as a sentence. A point without a sentence is shown as it is, never left out. */
 export function weakerWords(point: string, before: ToolsConfig, after: ToolsConfig): string {
   if (point.startsWith("tools: afterEdits")) return checkWeaker(point, before, after);
@@ -167,6 +169,7 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   const [, id, side, key] = POINT.exec(point) ?? [], name = (id ?? "").replace(/^mcp:[^/]+\//, "");
   const old = byName(before).get(name), now = byName(after).get(name);
   if (now === undefined) return point;
+  if (now.folders !== undefined && (old === undefined || point.startsWith(`tools: allowedTools[${now.name}].folders `))) return folderWeaker(old, now);
   if (old === undefined && isBackground(now.name) && allFour([...byName(after).keys()])) return `Agents may also run ${BACKGROUND}.`;
   if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.${now.nativeSandbox ? ` ${fenceWords(now.nativeSandbox)}` : ""}${siteWords(now.name, "") === null ? "" : ` ${siteWords(now.name, (now.allow?.hostAllowlist ?? []).join(", "))} ${CARRIES}`}${now.questions?.skip ? ` ${skipWords(now, now.questions.skip)}` : ""}`;
   if (side === "nativeSandbox" && key === undefined && old.nativeSandbox === undefined && now.nativeSandbox !== undefined) return fenceWords(now.nativeSandbox);
