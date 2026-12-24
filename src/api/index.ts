@@ -68,6 +68,7 @@ import { handleA4Route } from '../a4/a4Router.js';
 import { handleSkillsRoute } from './skillsRouter.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleHelperKindsRoute } from './helperKindsRouter.js';
+import { handleOtherProgramsRoute } from './otherProgramsRouter.js';
 import { handleSchedulesRoute } from './schedulesRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
 
@@ -191,6 +192,15 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     auth: 'protected',
     validationPolicy: 'schema-validated',
     handler: handleHelperKindsRoute
+  },
+  {
+    id: 'other-programs',
+    description: 'The other AI programs of this computer that may get one task: the list, a look at one, the signature under it, and one less (docs/HELPERS.md)',
+    prefixes: ['/api/v1/other-programs'],
+    methods: ['GET', 'POST'],
+    auth: 'protected',
+    validationPolicy: 'schema-validated',
+    handler: handleOtherProgramsRoute
   },
   {
     id: 'schedules',

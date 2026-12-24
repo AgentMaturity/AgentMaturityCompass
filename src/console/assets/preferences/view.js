@@ -39,8 +39,8 @@ export function placeAt(s, hash) {
 }
 
 const list = (rows) => rows.length > 0 && html`<ul class="s-rows">${rows.map((one) => row(one))}</ul>`;
-const lines = (all) => all.length > 0 && html`<ul class="y-lines">${all.map(({ title, text, control, result }) =>
-  html`<li><h3>${title}</h3>${result ? html`<p data-result>${result}</p>` : html`<p>${text}</p>`}${control}</li>`)}</ul>`;
+const lines = (all) => all.length > 0 && html`<ul class="y-lines">${all.map(({ title, text, control, result, pro }) =>
+  html`<li${pro && html` class="pro"`}><h3>${title}</h3>${result ? html`<p data-result>${result}</p>` : html`<p>${text}</p>`}${control}</li>`)}</ul>`;
 
 /* What the search reads: the name, the help, the choices, and what other programs call it. */
 const rowWords = (one) => ({ ...one, name: one.title, text: one.help, words: `${one.find ?? ""} ${one.id.replaceAll(/[.-]/g, " ")} ${one.control.kind === "choice" ? Object.values(one.control.values).join(" ") : ""}` });
