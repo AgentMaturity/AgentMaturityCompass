@@ -71,6 +71,8 @@ Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key i
   lines counts then, up to a file of 32 MB.
 - `@notes.md` inside the question you type does the same, also with lines. In text from a pipe an `@` means nothing.
 - `src/` with its slash gives the AI the names in that folder, not the words of the files.
+- A Word, Excel, PowerPoint or OpenDocument file goes along as its words, so `--file offer.docx` and `@prices.xlsx` work too.
+  Its pictures, remarks and hidden parts stay out. The size of the words counts, up to a file of 20 MB.
 - `--image picture.png` takes a picture along, and so do `@picture.png` and `--file picture.png`.
 
 Up to 100 KB for one file and 256 KB together. AMC never sends its own folder, `.env` files or keys in this way.
