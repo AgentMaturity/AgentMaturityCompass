@@ -1,8 +1,8 @@
 {
   "v": 1,
-  "sourceCommit": "4c907fb2eece07a39c2b0e3b0c333d8559d7c786",
+  "sourceCommit": "f643a513df333a22f746460af887344a77a3c3af",
   "tools": {"jscpd":"5.4.0","knip":"6.39.0"},
-  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"c6225a2cc43ecfa1421a5cdf3938fe8f4661d30b2ba1dea901cb17019f5f63c7"},
+  "config": {"jscpdSha256":"b0b0290eb79f02e99c8e4c3e0fea8182d56903f2e2512643a783307dac64e209","knipSha256":"b5b06ead750b14bd9107351cd35f40830ae0bb0b178395580a00021865e36800"},
   "duplicates": [
     {"id":"00357babee06669873eec81af692bded20c9a3ada9345c245a0b360fa0d3d2c3","paths":["score/capabilityGovernance.ts","score/processDeceptionDetection.ts"],"format":"typescript"},
     {"id":"00c9ddd63dee6eacde12ebf1d7fd4156c83956ebffabd810f905a2a8d247b9f1","paths":["integrations/integrationDeliveryStore.ts","integrations/integrationDeliveryStore.ts"],"format":"typescript"},
@@ -941,7 +941,6 @@
     {"id":"e6a56f532eaf954743fe1f1daff796134c727cc540c68c1ba3de75fee408c7bd","file":"src/approvals/seam/index.ts","kind":"exports"},
     {"id":"efcf4cd0662c3afdf653103bbd2a755e16c391ad7e235601020f341ba56de3b4","file":"src/approvals/seam/index.ts","kind":"exports"},
     {"id":"f7700e8257cc0afbefaf6ad76ef2003b3884f1caeaa5e261a0d227e97601d70a","file":"src/approvals/seam/index.ts","kind":"exports"},
-    {"id":"08be7ba5f5487c8579379d8305e49c44c8ef24178743a72c253283a735a96a19","file":"src/approvals/seam/index.ts","kind":"types"},
     {"id":"2c8a330a7f49e3170d3127ff7de913094dc61407ffe61b24eec9fbe16d6a695a","file":"src/approvals/seam/index.ts","kind":"types"},
     {"id":"542f1c0b142572e4385b6248c913fa3ba67ebb66b669065841c3558c7aed5cfb","file":"src/approvals/seam/index.ts","kind":"types"},
     {"id":"61370ee7b00ae83638ba796829ba40d5e35188f0153a3736a5132e2536c1c225","file":"src/approvals/seam/index.ts","kind":"types"},
@@ -3629,6 +3628,6 @@
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"b56df0fd277fefd3c562bd563f7861512f09a2a3a479c538a031963079052d58","configTo":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","added":0,"reason":"knip.json lists the seven HP console page scripts (evolve, harness, memory, monitoring, rewind, signatures, validation) as entries: each page loads its script as a module script, which knip cannot see, and through them the hpKit.js exports; with the 32 HP-lane exports made file-local this adds no finding","rebaselinedBy":"AgentMaturity","date":"2026-11-25"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"7519b43b7fd4987eaf9f9259d63f037d1459c6606a1aebdaf499508721a33305","configTo":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","added":0,"reason":"Knip now scans the documented browser, SDK and optional qualification entry points and excludes only unused exports from the vendored Anatomy drawing kit.","rebaselinedBy":"AgentMaturity","date":"2026-12-05"},
     {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"75f957a645b35001f494a99f5493bebea5fa1e97b845adfdc2a4320e93d8d02c","configTo":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","added":0,"reason":"Remove the vendored Anatomy export ignore after pruning unused helpers and making internal helpers private; generated figures are byte-identical.","rebaselinedBy":"Devin AI","date":"2026-12-07"},
-    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"c6225a2cc43ecfa1421a5cdf3938fe8f4661d30b2ba1dea901cb17019f5f63c7","added":3,"reason":"The pages Hooks and Add-ons have scripts of their own, hooksPage.js and pluginsPage.js, so knip.json names them as entries like every page script of the new console.","rebaselinedBy":"AgentMaturity","date":"2026-12-24"}
+    {"scan":"dead-code","toolFrom":"6.39.0","toolTo":"6.39.0","configFrom":"e08f30087111fa4f0e07f4cf26a0433ae1db2545877b1d630d7033efe7069366","configTo":"b5b06ead750b14bd9107351cd35f40830ae0bb0b178395580a00021865e36800","added":3,"reason":"The page Schedules has a script of its own, schedules.js, so knip.json names it as an entry like every page script of the new console.","rebaselinedBy":"AgentMaturity","date":"2026-12-24"}
   ]
 }
