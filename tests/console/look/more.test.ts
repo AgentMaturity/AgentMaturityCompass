@@ -1,5 +1,6 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { canChange } from "../../../src/console/assets/chat/turns.js";
 import { CLAUDE, GPT, HOURS, MEDICINE, QWEN, SHORT, clinic, withChat } from "./clinic.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
@@ -15,6 +16,15 @@ const lamp = { id: "line-7", kind: "work", text: "Runs a clinic in the north of 
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 pageIsThere("chat");
+
+test("a question changes only where AMC can copy what stands before it, and never for a person who only reads", () => {
+  const turn = (n: number, more = {}) => ({ n, you: "Words", files: [], pictures: [], say: "Yes.", steps: [], ...more });
+  const view = { task: { taskId: "a", title: "A chat", tools: "none" }, turns: [turn(1), turn(2, { pictures: [{}] }), turn(3)], busy: false, two: null, readOnly: false, stale: false, pending: null };
+  expect([0, 1, 2].map((index) => canChange(view, index))).toEqual([true, false, false]);
+  for (const patch of [{ readOnly: true }, { busy: true }, { stale: true }, { two: {} }, { pending: {} }, { task: null },
+    ...["workspace", "trial", "queue", "helperId"].map((name) => ({ task: { ...view.task, ...(name === "workspace" ? { tools: name } : { [name]: "x" }) } }))])
+    expect(canChange({ ...view, ...patch }, 0), JSON.stringify(patch)).toBe(false);
+});
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and with a chat", { timeout: BUSY_MAC }, () => {
   let browser: Browser;
@@ -93,6 +103,100 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       expect(await page.locator(".c-open").count()).toBe(6);
       expect(chats.sent[0]!.body).toMatchObject({ words: true, upTo: 1 });
     }, { chats });
+  });
+
+  /* ---- change a question ---- */
+
+  const LONG = Array.from({ length: 300 }, (_, at) => `12:0${at % 10} line ${at} of a log`).join("\n");
+  const four = () => {
+    const chats = clinic();
+    chats.add(["One", "First answer.", "Two", "Second answer.", "Three", "Third answer.", "Four", "Fourth answer."], { at: Date.now(), title: "Four questions", provider: "anthropic", model: CLAUDE.model });
+    return chats;
+  };
+
+  test("a changed question goes on in a copy with the turns before it, and nothing is sent by itself", () => {
+    const chats = four();
+    return withChat(browser, async ({ page }) => {
+      await picture(page, "change-1440-dark");
+      await press(page, "Change question 3");
+      await page.getByText("You changed a question here. The old chat stays as it is.").waitFor();
+      expect(await page.locator(".c-turn").count()).toBe(2);
+      await expect.poll(() => field(page).inputValue()).toBe("Three");
+      expect(await field(page).evaluate((one) => one === document.activeElement)).toBe(true);
+      expect(chats.sent.map(({ path, body }) => [path.split("/").at(-1), body.words, body.upTo])).toEqual([["fork", true, 2]]);
+      expect(await page.locator(".c-open").count()).toBe(7);
+      await field(page).fill("Three, but better");
+      await page.keyboard.press("Enter");
+      await complete(page);
+      expect(await last(page).locator(".c-you").innerText()).toContain("Three, but better");
+    }, { chats });
+  });
+
+  test("the first question changes in a new chat with the same AI", () => {
+    const chats = four();
+    return withChat(browser, async ({ page }) => {
+      await page.evaluate(() => { document.querySelector(".c-scroll")!.scrollTop = 0; });
+      await press(page, "Change question 1");
+      await page.getByRole("heading", { name: "What do you need?" }).waitFor();
+      await expect.poll(() => field(page).inputValue()).toBe("One");
+      expect(await page.locator(".c-pill.who").innerText()).toContain("Claude Opus 5.6");
+      await page.locator("#toast").getByText("The old chat stays as it is.").waitFor();
+      expect(chats.sent).toEqual([]);
+      await page.reload();
+      await expect.poll(() => field(page).inputValue()).toBe("One");
+    }, { chats, knows: [GPT, CLAUDE] });
+  });
+
+  test("a question that had a file comes back without it, and says so", () => {
+    const chats = clinic();
+    chats.add(["One", "First.", "Read this" + "\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n" + JSON.stringify([{ name: "hours.txt", text: "x" }]), "Read."], { at: Date.now(), title: "A file" });
+    return withChat(browser, async ({ page }) => {
+      await press(page, "Change question 2");
+      await page.locator("#toast").getByText("Add the file again, then send your words.").waitFor();
+      expect(await field(page).inputValue()).toBe("Read this");
+    }, { chats });
+  });
+
+  test("no question changes while an answer is written, or after work with a folder", async () => {
+    const chats = clinic({ say: () => ({ text: "A slow answer.", waitAt: 3 }), folder: true }), hours = [...chats.chats.keys()].at(-1)!;
+    const work = chats.add(["Compare the files", "Done.", "And now?", "Nothing."], { at: Date.now() - 1000, title: "Work", tools: "workspace", toolsDigest: "f".repeat(64) });
+    work.events.splice(1, 0, { kind: "tool", cursor: 9, toolCallId: "r", text: "fs.read", status: "completed", evidence: "committed" } as never);
+    work.events.forEach((event, at) => { (event as { cursor: number }).cursor = at + 1; });
+    work.view = { ...work.view, nextCursor: work.events.length };
+    const change = (page: Page) => page.getByRole("button", { name: /^Change question/ });
+    await withChat(browser, async ({ page }) => {
+      expect(await change(page).count()).toBe(2);
+      await field(page).fill("Go");
+      await page.keyboard.press("Enter");
+      await page.locator(".is-busy").waitFor();
+      expect(await change(page).count()).toBe(0);
+    }, { chats, at: `?chat=${hours}` });
+    await withChat(browser, async ({ page }) => {
+      await page.getByText("Nothing.").waitFor();
+      expect(await change(page).count()).toBe(0);
+      await last(page).getByRole("button", { name: /^More for answer/ }).click();
+      expect(await box(page).innerText()).toContain("This chat used a folder or a picture. AMC can copy only words.");
+    }, { chats, at: `?chat=${work.view.taskId}` });
+  });
+
+  for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]] as const) test(`a pasted log is folded, its answer stands in the window, and a new drawing leaves it open: ${width}`, () => {
+    const chats = clinic({ say: () => ({ text: SHORT }) });
+    return withChat(browser, async ({ page }) => {
+      await field(page).fill(LONG);
+      await page.keyboard.press("Enter");
+      await complete(page);
+      await last(page).getByText("Show all of it").waitFor();
+      const answer = (await last(page).locator(".c-text").boundingBox())!;
+      expect(answer.y + answer.height).toBeLessThan(844);
+      await picture(page, `folded-${width}-${colorScheme}`);
+      await last(page).getByText("Show all of it").click();
+      await last(page).getByText("line 299 of a log").waitFor();
+      await press(page, "Shorter");
+      await complete(page);
+      expect(await page.locator("details.c-long").evaluate((one) => (one as HTMLDetailsElement).open)).toBe(true);
+      await press(page, "Change question 3");
+      await expect.poll(async () => (await field(page).inputValue()).length).toBe(LONG.length);
+    }, { chats, options: { viewport: { width, height: 844 }, colorScheme } });
   });
 
   test("another name stands in the head and in the list", () => withChat(browser, async ({ page }) => {

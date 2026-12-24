@@ -6,15 +6,17 @@ import { fill, html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { known, modelOf } from "./ais.js";
-import { ask, newNumber } from "./ask.js";
+import { ask, newNumber, refuse } from "./ask.js";
+import { field, keepDraft, write } from "./bar.js";
 import { now, openChat, refresh } from "./flow.js";
 import { nameOfChat } from "./list.js";
 import { menu } from "./menus.js";
+import { carried } from "./tune.js";
 import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
 import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
-import { clock, over, wordsOnly } from "./turns.js";
+import { canChange, clock, over, wordsOnly } from "./turns.js";
 
 const LANGUAGES = {
   de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", tr: "Turkish", ar: "Arabic",
@@ -53,13 +55,15 @@ const copyAnswer = async (index, button, api) => {
 function more(index, button, api) {
   const view = now(api.state), last = Number(index) === view.turns.length - 1;
   const brief = buildLink(view, view.turns[index], last);
-  const from = !view.readOnly && !view.task.trial && !view.task.queue && canMove(view.task) && view.turns[index].n !== null && wordsOnly(view.turns.slice(0, Number(index) + 1));
+  const could = !view.readOnly && !view.task.trial && !view.task.queue && canMove(view.task) && view.turns[index].n !== null;
+  const from = could && wordsOnly(view.turns.slice(0, Number(index) + 1));
   menu(api, button, "With this answer", html`${last && !view.readOnly && !over(view.task) && html`${line("globe", "In another language", { act: "language" })}
     ${line("retry", "Try again", { act: "wish", val: "again", text: "Another answer to the same question" })}
     ${canAskBoth(view) && line("agents", "Ask another AI", { act: "other", text: "Two answers side by side" })}`}
     ${brief && line("agents", "Let an agent do this", { to: brief })}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
-    ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}`);
+    ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}
+    ${could && !from && html`<p class="tiny">This chat used a folder or a picture. AMC can copy only words.</p>`}`);
 }
 
 const language = (_, __, api) => api.show(html`<h2 class="menu-head" tabindex="-1">In which language?</h2>${
@@ -97,6 +101,35 @@ async function branch(index, _, api) {
   await openChat(api, next.taskId);
   api.draw({ next: "A new chat from here. The old one stays as it is." });
   await refresh(api);
+}
+
+/** An own question once more, to change it. What stood before it is copied into a new chat, and nothing is sent by itself. */
+async function changeQuestion(index, _, api) {
+  const view = now(api.state), { task } = view;
+  if (!canChange(view, Number(index))) return;
+  const { you, files, n } = view.turns[index], ai = known(task), first = n === 1;
+  if (first) {
+    const tune = await carried(task, ai).catch(() => ({}));
+    await openChat(api, "new");
+    if (api.state.open !== "new" || api.state.chat) return;
+    api.draw({ ai, tune, web: task.tools === "web" });
+  } else {
+    api.toast("AMC copies the chat up to here. This takes some seconds.");
+    const { taskId } = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo: n - 1 });
+    await openChat(api, taskId);
+    if (api.state.open !== taskId) return;
+    api.draw({ next: "You changed a question here. The old chat stays as it is." });
+    await refresh(api);
+    if (api.state.open !== taskId) return;
+  }
+  const typed = [you, field().value].filter(Boolean).join("\n\n");
+  write(typed);
+  keepDraft(api.state.open, typed);
+  api.set({ typed });
+  field().focus();
+  field().setSelectionRange(you.length, you.length);
+  if (files.length) refuse(api, "Add the file again, then send your words. AMC does not keep files for a second try.");
+  else if (first) api.toast("Change your question and send it. The old chat stays as it is.");
 }
 
 /* ---- what AMC knew about the person, and the one question ---- */
@@ -207,7 +240,7 @@ export const acts = {
   wish: (name, _, api) => wish(api, WISHES[name], name === "again" ? null : `answers.${name}`),
   "say-in": (code, _, api) => wish(api, `Say it in ${LANGUAGES[code]}.`, `language.${code}`),
   "go-on": (_, __, api) => ask(api, GO_ON),
-  copy: copyAnswer, more, language, page, save, branch, print: () => print(),
+  "change-question": changeQuestion, copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
   "chat-menu": chatMenu, name: nameBox, rename: keepName, "save-chat": saveChat, gone, "gone-yes": goneYes
 };

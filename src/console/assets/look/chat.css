@@ -255,6 +255,40 @@
   white-space: pre-wrap;
 }
 
+.c-change {
+  justify-self: end;
+  margin: -20px 0 -14px;
+}
+
+.c-long > p {
+  margin-top: 10px;
+}
+
+.c-long summary {
+  display: block;
+  cursor: pointer;
+}
+
+.c-begin {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.c-long b {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline 1px;
+  text-underline-offset: 4px;
+}
+
+.c-long[open] :is(.c-begin, .c-open-it),
+.c-long:not([open]) .c-fold-it {
+  display: none;
+}
+
 .c-who {
   display: flex;
   flex-wrap: wrap;

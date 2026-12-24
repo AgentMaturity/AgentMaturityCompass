@@ -10,7 +10,7 @@ import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
 import { failCard } from "./fails.js";
-import { clock, costOf, over } from "./turns.js";
+import { canChange, clock, costOf, over } from "./turns.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
 export const WISHES = {
@@ -38,11 +38,19 @@ export const answerText = turn => turn.web ? webAnswer(turn, asWords) : asWords(
 
 const size = (bytes) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-const question = ({ you, files, pictures, helperId }) => html`<div class="c-you native-task-event-user"><p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>${
+/** A long question shows its beginning, so that its answer stands in the window. `id`: a new drawing leaves it open. */
+const LINES = 12, LETTERS = 1200, FIRST_LINES = 6, FIRST_LETTERS = 500;
+const isLong = (you) => you.length > LETTERS || you.split("\n", LINES + 1).length > LINES;
+const folded = (you, id) => html`<span class="sr">You wrote: </span><details class="c-long" id="${id}"><summary><span class="c-begin">${
+  you.split("\n").slice(0, FIRST_LINES).join("\n").slice(0, FIRST_LETTERS)}…</span><b class="c-open-it">Show all of it</b><b class="c-fold-it">Show less</b></summary><p>${you}</p></details>`;
+
+const question = ({ you, files, pictures, helperId }, index, now) => html`<div class="c-you native-task-event-user">${
+  !helperId && isLong(you) ? folded(you, `c-you-${now.task?.taskId ?? "new"}-${index}`) : html`<p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>`}${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
     pictures.map(({ byteLength, type, mimeType, sha256 }) => html`<li>${ico("picture", 18)}${type === "audio" ? "Audio" : "A picture"}, ${size(byteLength)}
       ${sha256 && html`<details><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
-        <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>`;
+        <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>${
+  canChange(now, index) && html`<button type="button" class="c-act c-change" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}`;
 
 /** Under an answer: what to do with it on the left; who, when and what it cost on the right. */
 export function buildLink({ canBuild, task, fail }, turn, last) {
@@ -155,7 +163,7 @@ function change(turns, index) {
 function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
   const said = turn.say || turn.steps.length > 0 || (last && now.task && cut(now.task, turn.say));
-  return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn)}${
+  return html`${change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${
     waits ? writingNow(turn, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${

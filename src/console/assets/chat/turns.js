@@ -112,6 +112,13 @@ export const alive = ({ state, sessionId, trial, queue, pendingLeaseRetirement }
 /** AMC copies words from one AI to another, and nothing else: no picture, and no work with tools. */
 export const wordsOnly = (turns) => turns.every(({ pictures, steps }) => pictures.length === 0 && steps.length === 0);
 
+/** Whether a person can change this question and go on from there: AMC can copy what stands before it, and nobody writes. */
+export function canChange({ task, turns, busy, two, readOnly, stale, pending }, index) {
+  const { n, you, steps, pictures } = turns[index];
+  return Boolean(task && you && n && !busy && !two && !readOnly && !stale && !pending && !task.trial && !task.queue && !task.helperId && typeof task.title === "string"
+    && task.tools !== "workspace" && !steps.length && !pictures.length && wordsOnly(turns.slice(0, index)));
+}
+
 /** The heading in the list of chats under which a time stands. */
 export function dayOf(time, now = Date.now()) {
   const start = new Date(now).setHours(0, 0, 0, 0);
