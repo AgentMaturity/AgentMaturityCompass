@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { getWorkspacePaths, defaultContextGraph, defaultWorkspaceArtifactBodies, type InitWorkspaceOptions } from "./workspace.js";
+import { getWorkspacePaths, defaultContextGraph, defaultWorkspaceArtifactBodies, startsWithWorkingRules, type InitWorkspaceOptions } from "./workspace.js";
 import { captureWorkspaceColdOrgPrerequisites, WorkspaceInitializationPartialError } from "./workspaceColdOrgPrerequisites.js";
 import { captureAmcConfigInitialization } from "./config/amcConfigInitialization.js";
 import { ensureSigningKeys } from "./crypto/keys.js";
@@ -203,7 +203,7 @@ export function captureMatureWorkspaceInitialization(workspace: string, supplied
     if (opsMissing) {
       ops = captureMissingOpsPolicyInitialization(workspace, assertBaseCurrent); assertCurrent();
     }
-    inherited.coldCaptureAttempted = true; cold = captureWorkspaceColdOrgPrerequisites(workspace, options.agentId); inherited.coldCaptureReturned = true;
+    inherited.coldCaptureAttempted = true; cold = captureWorkspaceColdOrgPrerequisites(workspace, options.agentId, startsWithWorkingRules(workspace, options)); inherited.coldCaptureReturned = true;
     assertCurrent();
   } catch (cause) { throw partial(cause); }
   const assertAttemptCurrent = () => { try { assertCurrent(); } catch (cause) { throw partial(cause); } };

@@ -6,7 +6,7 @@ const words = {
   SIGN_IN_AGAIN: "OpenAI did not accept the sign-in. Try once more. If it stays so, sign in again.",
   AI_BUSY: "The AI cannot answer at the moment. Send it again in a minute.",
   WEB_REFUSED: "The AI company did not accept this web request. Check the key and the company's search settings, or choose Only this chat.",
-  AI_CANNOT: "This model did not accept the request. If it has a picture, leave the picture out, or choose another model.",
+  AI_CANNOT: "This model did not accept the request. If it has a picture or a PDF, leave it out, or choose another model.",
   NO_CONTACT: "AMC did not get the whole answer from the AI. If some words arrived, they are not a finished answer. Send it again.",
   CHAT_TOO_LONG: "This chat is too long for this model. Start a new chat or choose another AI.",
   AI_REFUSED: "The AI stopped this answer because of its own rules. Ask in other words or choose another AI.",
@@ -17,6 +17,7 @@ const words = {
   SIZE_UNKNOWN: "AMC cannot tell how much an earlier question used, so it stopped here. An owner can look at it and go on: amc budgets reset --agent default --accept-unknown.",
   NO_PRICE: "This workspace has a limit in dollars, and AMC has no signed price for this AI. An owner can change the limit in House rules.",
   OLD_SPENDING_LIMIT: "Your spending limit was signed for an older form of this request. Look at it and sign it again: amc budgets sign.",
+  PICTURE_LIMIT: "This workspace has a limit in dollars, and that limit does not cover pictures or PDFs. Send it without them, or ask the owner.",
   DEVICE_LENGTH: "This is too long for the small AI. Ask in fewer words or choose another AI.",
   DEVICE_MARK: "The small AI cannot read the signs <| . Take them out and send it again.",
   AIS_BROKEN: "AMC cannot check the file .amc/ais.yaml, which says where questions for the AI companies go. So it asks no AI. An owner can put the signed file back from a copy, or type amc models address --reset to start it again.",
@@ -63,7 +64,8 @@ function limitReached(message: string): AiCode | null {
 
 export function recordedAiFailure(plan: boolean, code: string, message: string): AiCode | null {
   switch (code) {
-    case "AMC_NATIVE_BUDGET_REFUSED": return message === words.OLD_SPENDING_LIMIT ? "OLD_SPENDING_LIMIT" : limitReached(message);
+    case "AMC_NATIVE_BUDGET_REFUSED": return message === words.OLD_SPENDING_LIMIT ? "OLD_SPENDING_LIMIT"
+      : message === words.PICTURE_LIMIT ? "PICTURE_LIMIT" : limitReached(message);
     case "AUTH": return plan ? message?.endsWith(words.PLAN_NOT_ALLOWED) ? "PLAN_NOT_ALLOWED" : "SIGN_IN_AGAIN" : "KEY_REFUSED";
     case "QUOTA": return plan ? "PLAN_USED_UP" : "QUOTA";
     case "CONTEXT_WINDOW_EXCEEDED": return "CHAT_TOO_LONG";

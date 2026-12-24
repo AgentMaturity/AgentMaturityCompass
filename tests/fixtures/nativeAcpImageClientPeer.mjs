@@ -43,7 +43,7 @@ input.on("line", data => {
       // exceed the client's aggregate replay bound without an oversized frame.
       const bytes = Buffer.alloc(180000); Buffer.from(png, "base64").copy(bytes);
       content.data = bytes.toString("base64");
-      process.stdout.write(Array.from({ length: 40 }, () => line(update(content))).join("") + line(reply(request.id, {})));
+      process.stdout.write(Array.from({ length: 150 }, () => line(update(content))).join("") + line(reply(request.id, {})));
     } else process.stdout.write(line(update(content)) + line(reply(request.id, {})));
   } else process.stdout.write(line({ jsonrpc: "2.0", id: request.id, error: { code: -32601, message: "fixture method unavailable" } }));
 });

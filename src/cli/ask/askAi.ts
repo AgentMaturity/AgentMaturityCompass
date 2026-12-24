@@ -7,8 +7,10 @@ import { loadSessionEventHistory, type SessionEventHistory } from "../../session
 import { resolveChatSetup, type ChatSetupDeps } from "../../setup/nativeChatSetup.js";
 import { NATIVE_FIRST_USE_PROVIDERS } from "../../setup/nativeFirstUseGuide.js";
 import { studioProxyProblem } from "../../studio/firmProxy.js";
+import { assertMonth } from "../../studio/personMonth.js";
 import { oneLineText } from "../../utils/terminalEscape.js";
 import { aiName } from "../../you/aboutYouCompanies.js";
+import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { ASK_WITH, AskRefusal, NO_AI, NO_KEY, NO_MODEL, NO_RECORD, NOTHING_EARLIER, UNKNOWN_AI } from "./askWords.js";
 
 export interface AskAi { readonly provider: string; readonly model: string | null }
@@ -51,6 +53,7 @@ export interface AiChoice {
 export function assertWayOut(folder: string, { provider }: AskAi): void {
   const around = studioProxyProblem(folder, process.env, provider);
   if (around !== null) throw new AskRefusal(around);
+  try { assertMonth(folder, terminalPerson(folder), provider); } catch (error) { throw new AskRefusal((error as Error).message); }
 }
 
 /** Asks a person for what is missing; without a person every question is answered with nothing, so nobody is waited for. */

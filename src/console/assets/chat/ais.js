@@ -48,8 +48,17 @@ export const stays = (ai) => madeUp(ai) || ai.provider === SMALL || (onThisCompu
 
 /** What the server says about an AI: does it take pictures, a folder, a key? */
 export const offerOf = (can, ai) => can.providers.find(({ id }) => id === ai?.provider);
+export const PDF = "application/pdf";
 /** The picture types that an AI takes, or an empty list. */
-export const sees = (can, ai) => (ai && ai.pictures !== false && offerOf(can, ai)?.input?.imageMimeTypes) || [];
+export const sees = (can, ai) => ((ai && ai.pictures !== false && offerOf(can, ai)?.input?.imageMimeTypes) || []).filter((type) => type !== PDF);
+/** Does this AI read a PDF? AMC sends one as it is, so only some companies get it. */
+export const readsPdf = (can, ai) => Boolean(ai && ai.pictures !== false && offerOf(can, ai)?.input?.imageMimeTypes.includes(PDF));
+/** Why a PDF does not go to this AI, with the ones of this workspace that take it. */
+export function noPdf(can, ai) {
+  const ready = can.providers.filter(({ refused, credential, id }) => !refused && credential?.configured && readsPdf(can, { provider: id }));
+  const names = [...new Set(ready.map(({ id }) => id === "openai-responses" ? "OpenAI Responses" : companyOf({ provider: id })))];
+  return `${ai ? nameOf(ai) : "This AI"} gets no PDF from AMC. ${names.length > 0 ? `These of yours do: ${names.join(", ")}.` : "Claude, Gemini and OpenAI Responses do, with a key."}`;
+}
 
 /** One honest sentence: where the words of the next question go. */
 export function goesTo(ai) {

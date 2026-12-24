@@ -18,7 +18,7 @@ A session is eligible when it is native (not imported), recorded for this agent,
 
 Limits, stated:
 
-- The original run's flags are required. Resume refuses a session whose composition or policy digest differs from `session/open` (provider, model, tools, approval gate, max-steps, compaction). `--continue` reports this as `CONTINUE_CONFIGURATION_MISMATCH: session <id> …` naming the session it chose, so you can restore the flags or pick another id. It does not search for an older session that would match.
+- The original run's flags are required. Resume refuses a session whose composition or policy digest differs from `session/open` (provider, model, tools, approval gate, max-steps, compaction). One number needs no flag: a run without `--max-steps` has 64 steps, and a session that began when that number was 8 goes on with 8. `--continue` reports this as `CONTINUE_CONFIGURATION_MISMATCH: session <id> …` naming the session it chose, so you can restore the flags or pick another id. It does not search for an older session that would match.
 - A `/skill` loads for one turn and is not part of that digest, so one session can mix skill turns and plain turns, and a resumed session accepts a different skill, or a skill whose text changed: each turn's signed composition record names the skill it loaded with the sha256 of its content. A session that a skill turn opened before this rule still resumes: its digest is checked in the earlier form, with the skills its signed first turn names.
 - Nothing eligible is `NO_SESSION_TO_CONTINUE` (exit 1) with the recent sessions it passed over and why. A new session is never started silently.
 - Two sessions updated in the same millisecond are ordered by session id.
@@ -74,6 +74,8 @@ amc agent-loop run --stop max-turns:2 --stop max-tokens:20000 --stop timeout-ms:
 ```
 
 `--stop` is repeatable. A breach ends the run with a signed `loop/cancel` row whose cause is `{ kind: "limit", condition, bound }` and requester `run-limit`; a limit that fires inside a turn is also the `cancelCause` inside the hashed `turn/end` (`reason: "cancelled"`). The run then refuses new work at admission, prints `Run limit reached: <condition>:<bound>`, carries the same cause as `runLimit` in JSON output, and exits 4, because its prompt or a queued turn did not run to completion. ACP clients see such an ending as `cancelled`; the cause is in the signed log.
+
+`amc chat --stop …`, `amc acp --stop …` and the `stop` option of the SDK take the same conditions. A chat in the browser gets them from the settings **Stop a chat at a price** and **Stop a chat at a number of tokens**, and `amc chat` uses those for a new chat too. A `--stop` that you type takes the place of the limit with the same name only, and the others stay. A chat that goes on keeps the limits that it began with. To go past one, use the session again with a larger `--stop`.
 
 Units, stated:
 

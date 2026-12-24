@@ -54,11 +54,10 @@ const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune
 /** True when the web goes on or off with the next message. A chat with a folder keeps what it has. */
 export const webMoves = (web, task) => typeof web === "boolean" && task.tools !== "workspace" && web !== (task.tools === "web");
 
-/** Only the two numeric limits apply to company searches, even after switching from folder work. */
-export function startOptions({ web = false, folder, settings = {}, tune = undefined }) {
+/** The settings of folder work do not apply to company searches. */
+export function startOptions({ web = false, folder, settings = {}, tune = /** @type {object | undefined} */ (undefined) }) {
   if (!web) return { tools: folder ? "workspace" : "none", ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune) };
-  const { maxSteps, maxTokens } = settings;
-  return { tools: "web", ...tuned(tune), ...(maxSteps != null && { maxSteps }), ...(maxTokens != null && { maxTokens }) };
+  return { tools: "web", ...tuned(tune) };
 }
 
 /**

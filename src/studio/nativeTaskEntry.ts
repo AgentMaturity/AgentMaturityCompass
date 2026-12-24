@@ -1,6 +1,7 @@
 import type { sessionReceipts } from "../execution/executionStatus.js";
 import type { AMCNativeClient, AMCNativeSession, AMCNativeTurn } from "../sdk/nativeAgentClient.js";
 import type { NativeTaskState, NativeTaskView } from "./nativeTaskTypes.js";
+import type { ChatTimes } from "./chatTimes.js";
 import type { LiveWords } from "./nativeTaskLive.js";
 import type { FirstWords } from "./nativeTaskNames.js";
 import type { Withdrawal } from "./nativeResidency.js";
@@ -14,11 +15,11 @@ export interface Entry {
   /** Address and name of the key that its program began with. */
   place?: string;
   planStopsAt?: number; forgetPlan?: () => void;
-  silence?: string;
+  silence?: string; near?: import("./nativeTaskNear.js").NativeTaskNear;
   writerAtDispatch?: NativeTaskProjection["writer"];
   exitedWriter?: NativeTaskProjection["writer"];
   checkingStart?: boolean;
-  preparation?: Promise<void>; runtimeStartedAt: number;
+  preparation?: Promise<void>; runtimeStartedAt: number; times: ChatTimes;
   /** P1-67: the lease this process minted for its runtime, until it is revoked (another process may record a newer one). */
   leaseId?: string;
   /** Only the Studio instance holding this claim may start a leased runtime for this task. */
@@ -27,7 +28,7 @@ export interface Entry {
   delegationChainDigest?: string;
   startupCancelled: boolean; startupAbort: AbortController;
   validationPriorTurn?: number | null;
-  projection?: NativeTaskProjection; projectionError?: string; projectionAt: number; touchedAt: number; withdrawal?: Withdrawal;
+  projection?: NativeTaskProjection; projectionError?: string; tooLong?: boolean; projectionAt: number; touchedAt: number; withdrawal?: Withdrawal;
   /** P0-62: when reads began to be refused because another writer moved the store during the read (CHANGED). */
   changedSince?: number;
   verificationStoreHead?: string;

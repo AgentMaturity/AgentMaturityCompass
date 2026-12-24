@@ -3,6 +3,7 @@
  * with AMC starts that process again, through the same checks as the resume route. Four processes run at a time. When
  * one more is needed, the person’s own idle chats give way first, oldest first.
  */
+import { placeStamp } from "./nativeTaskConnections.js";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_STALE_AFTER_MS, recoverSession } from "../session/sessionRecovery.js";
@@ -11,7 +12,11 @@ import { AMCNativeRefusedError } from "../sdk/nativeAgentErrors.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import type { NativeTaskDescriptor, NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
+import { TOO_LONG } from "./nativeTaskProjection.js";
 import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskState } from "./nativeTaskTypes.js";
+
+/** A pass of a ChatGPT plan is good for about an hour. After this time the next message gets a new one. */
+const PLAN_PASS_MS = 50 * 60_000;
 
 /** The chat holds one of the places: its process runs, or is being started. */
 export const inUse = (entry: Entry): boolean => !!entry.client || !!entry.preparation || entry.state === "starting";
@@ -142,10 +147,7 @@ function recoverInterrupted(workspace: string, sessionId: string, entry: Entry):
 export interface WakeHooks {
   readonly workspace: string;
   /** How long one answer may take, and how long a process may still live at `now`. */
-  readonly turnTimeoutMs: number;
   timeLeft(entry: Entry): number;
-  /** The address and the key that its program began with still count. */
-  samePlace(entry: Entry): boolean;
   capacity(needed: number, allowIdle: boolean): void;
   settledRefresh(entry: Entry): Promise<boolean>;
   prepare(actor: NativeTaskActor, entry: Entry): Promise<void>;
@@ -173,6 +175,7 @@ export function nativeTaskWake(hooks: WakeHooks): {
       hooks.capacity(0, true);
       const fresh = await hooks.settledRefresh(entry);
       checkStart(entry);
+      if (entry.tooLong) throw new NativeTaskServiceError("CHAT_TOO_LONG", 409, TOO_LONG);
       if (!fresh || !entry.projection) throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, entry.changedSince === undefined
         ? "AMC could not check the record of this chat, so it did not go on with it. Run amc verify to see what is wrong, or start a new chat."
         : "AMC could not read the record of this chat, because other work was written to it all the time. Try again in a moment.");
@@ -205,10 +208,12 @@ export function nativeTaskWake(hooks: WakeHooks): {
     return signal;
   }
 
+  /** The program has the time of one whole answer. The pass of a ChatGPT plan ends earlier, so there its age counts. */
+  const lasts = (entry: Entry): boolean => entry.planStopsAt === undefined ? hooks.timeLeft(entry) >= entry.times.turnTimeoutMs : Date.now() - entry.runtimeStartedAt < PLAN_PASS_MS;
   /** Before a message is admitted: the chat's process runs, and has at least the time that one answer may take. */
   async function wake(actor: NativeTaskActor, entry: Entry): Promise<AbortSignal> {
     if (entry.preparation || entry.finishing) throw new NativeTaskServiceError("TURN_BUSY", 409, BUSY.starting!);
-    if (entry.client && entry.state === "idle" && hooks.timeLeft(entry) >= hooks.turnTimeoutMs && hooks.samePlace(entry)) return entry.startupAbort.signal;
+    if (entry.client && entry.state === "idle" && lasts(entry) && entry.place === placeStamp(hooks.workspace, entry.descriptor.provider)) return entry.startupAbort.signal;
     if (entry.client) await hooks.stop(entry);
     const signal = await startAgain(actor, entry);
     if (entry.state === "failed") throw new NativeTaskServiceError("RESUME_REFUSED", 409, `${entry.error} Your message was not sent.`);

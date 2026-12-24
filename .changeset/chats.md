@@ -28,7 +28,7 @@ You can hide the list of chats beside a chat, bring it back, and make it narrow 
 
 Chats can have a project name. Choose **Project** in the menu of a chat, group the list with **By project**, and see what a project cost with `amc usage --by project`. It counts only your own chats, also the ones that you closed for good.
 
-**New private chat** starts a chat whose words go when you end it. AMC asks once, deletes the words and keeps a signed line that the chat took place. The AI gets no lines from **About you** there. Folders, the web and Gemini do not work in a private chat yet.
+**New private chat** starts a chat whose words go when you end it. AMC asks once, deletes the words and keeps a signed line that the chat took place. The AI gets no lines from **About you** there. Folders, the web and Gemini do not work in a private chat yet. An owner can switch private chats off for the workspace: `rules.private-chats`.
 
 Old chats can leave the list by themselves after 30 days, 90 days or a year. They stand under **Put away**, and nothing is deleted. Pinned chats and chats that wait for you stay. New setting: `list.put-away-after`, never at first.
 

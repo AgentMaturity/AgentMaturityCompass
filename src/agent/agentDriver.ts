@@ -10,6 +10,7 @@ import { canonicalTurnCancelCause } from "../session/turnLifecycleMeta.js";
 import { LoopInbox } from "./inbox.js";
 import { TurnSteering, type SteeringOwner, type SteeringResult } from "./steering.js";
 import type { NativeImageInput } from "../attachments/nativeImageInput.js";
+import { makeRoomForPictures } from "./compaction/olderPictures.js";
 import { recordNativeImageMessage } from "./nativeImageMessage.js";
 import type { NativeInputPart } from "../attachments/nativeOrderedInput.js";
 import { recordNativeOrderedMessage } from "./nativeOrderedMessage.js";
@@ -37,7 +38,7 @@ import {
 import { runStep, type LoopLlm, type LoopRoute, type StepRunnerInit } from "./stepRunner.js";
 import { EMPTY_TOOL_SEAM, type AgentToolSeam } from "./toolSeam.js";
 import { firstStop, sentByPerson, TurnGuards, turnPolicies, type TurnPolicy } from "./turnGuards.js";
-import { projectNativeCost } from "../budgets/nativeCostProjection.js";
+import { projectNativeCost, sentRequests } from "../budgets/nativeCostProjection.js";
 import { freezeNativeValidationPlan, NativeValidationTurn, type NativeValidationPlan } from "./nativeValidation.js";
 import { NativeValidationRepair, NativeValidationRepairStop } from "./nativeValidationRepair.js";
 import { TurnChecks, type VerifyOnStopInit } from "./verifyOnStop.js";
@@ -184,7 +185,7 @@ export class AgentDriver {
     this.limits = init.runLimits === undefined ? null
       // ponytail: the cost limit re-reads the session at each step and turn, only while one is set.
       : new RunLimitTracker(init.runLimits.limits, init.runLimits.priorTokens ?? 0, init.runLimits.priorUnmeasured === true,
-        () => projectNativeCost(this.session.readEvents(), this.session.sessionId));
+        () => projectNativeCost(sentRequests(this.session.readEvents()), this.session.sessionId));
     this.policies = turnPolicies(this.limits, this.guards);
     if (this.limits?.deadlineMs !== undefined) {
       // Armed from construction: the deadline bounds the whole run, idle time included, like a child's timeout-ms.
@@ -590,6 +591,8 @@ export class AgentDriver {
         // A person's message reaching the turn is a reason to repeat a call: the repeat counts start again.
         if (decision.messages.some(message => sentByPerson(message) && !this.inbox.steeringOf(message.messageId))) this.guards.clearRepeats();
         signal.throwIfAborted();
+        const left = makeRoomForPictures(this.stepInit, decision.messages, turnRef.turn);
+        if (left > 0) this.hooks.notify({ kind: "compaction", turn: turnRef.turn, step, eventIds: [], message: `${left} older picture(s) left the memory of the AI, so that the new ones fit into one request` });
         this.head = this.session.startStep();
         phase.step = step;
         this.hooks.notify({ kind: "step-start", turn: turnRef.turn, step });

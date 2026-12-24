@@ -1,4 +1,4 @@
-import { assertNativeImageBytes, MAX_NATIVE_IMAGES } from "../../attachments/nativeImageInput.js";
+import { assertNativeFileBytes, MAX_REQUEST_IMAGE_BYTES, MAX_REQUEST_IMAGES } from "../../attachments/nativeImageInput.js";
 import { assertNativeAudioBytes, MAX_NATIVE_AUDIOS, MAX_NATIVE_AUDIO_INPUT_BYTES } from "../../attachments/nativeAudioInput.js";
 import { readGeminiPart, snapshotRecordedGeminiPart } from "../../session/geminiPartMeta.js";
 import { sha256Hex } from "../../utils/hash.js";
@@ -42,7 +42,7 @@ export const geminiContentEncoderV2: RequestEncoder = {
     const contents: { role: "user" | "model"; parts: string[] }[] = [];
     const pending = new Map<string, { name: string; wireId?: string }>();
     const allCalls = new Set<string>(), seenResponses = new Set<string>();
-    let activeResponse: string | null = null, nextPart = 0, imageCount = 0, audioCount = 0, mediaBytes = 0;
+    let activeResponse: string | null = null, nextPart = 0, imageCount = 0, audioCount = 0, mediaBytes = 0, audioBytes = 0;
     for (const message of request.messages) {
       if (!["user", "assistant", "tool"].includes(message.role) || !Array.isArray(message.parts) || message.parts.length === 0) return geminiFail("unsupported or empty history message");
       if (message.role !== "tool" && pending.size > 0) return geminiFail("unanswered function calls cannot be skipped by subsequent history");
@@ -83,11 +83,11 @@ export const geminiContentEncoderV2: RequestEncoder = {
           case "image": {
             geminiKeys(part as unknown as Record<string, unknown>, ["kind", "sha256", "mediaType", "bytes"], "image part");
             if (message.role !== "user" || !Buffer.isBuffer(part.bytes)) return geminiFail("images require original signed user payload bytes");
-            assertNativeImageBytes(part.bytes, part.mediaType);
-            if (!["image/png", "image/jpeg", "image/webp"].includes(part.mediaType!)) return geminiFail("image MIME is not supported by this Gemini encoder");
+            assertNativeFileBytes(part.bytes, part.mediaType);
+            if (!["image/png", "image/jpeg", "image/webp", "application/pdf"].includes(part.mediaType!)) return geminiFail("image MIME is not supported by this Gemini encoder");
             if (sha256Hex(part.bytes) !== part.sha256) return geminiFail("image digest does not match the signed original");
             mediaBytes += part.bytes.length;
-            if (++imageCount > MAX_NATIVE_IMAGES || mediaBytes > MAX_NATIVE_AUDIO_INPUT_BYTES) return geminiFail("combined image/audio history exceeds native bounds");
+            if (++imageCount > MAX_REQUEST_IMAGES || mediaBytes > MAX_REQUEST_IMAGE_BYTES) return geminiFail("combined image/audio history exceeds native bounds");
             encoded.push(canonicalize({ inlineData: { mimeType: part.mediaType, data: part.bytes.toString("base64") } }));
             break;
           }
@@ -97,7 +97,8 @@ export const geminiContentEncoderV2: RequestEncoder = {
             assertNativeAudioBytes(part.bytes, part.mediaType);
             if (sha256Hex(part.bytes) !== part.sha256) return geminiFail("audio digest does not match the signed original");
             mediaBytes += part.bytes.length;
-            if (++audioCount > MAX_NATIVE_AUDIOS || mediaBytes > MAX_NATIVE_AUDIO_INPUT_BYTES) return geminiFail("combined image/audio history exceeds native bounds; no truncation or upload was performed");
+            audioBytes += part.bytes.length;
+            if (++audioCount > MAX_NATIVE_AUDIOS || audioBytes > MAX_NATIVE_AUDIO_INPUT_BYTES || mediaBytes > MAX_REQUEST_IMAGE_BYTES) return geminiFail("combined image/audio history exceeds native bounds; no truncation or upload was performed");
             encoded.push(canonicalize({ inlineData: { mimeType: part.mediaType, data: part.bytes.toString("base64") } }));
             break;
           }

@@ -6,7 +6,8 @@ import { PLAN, useAddresses, useNames } from "./ais.js";
 import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
-import { validateNativeTaskPoll } from "./poll.js";
+import { earlierParts, validateNativeTaskPoll } from "./poll.js";
+import { joined } from "./turns.js";
 
 const AGENT = "agentId=" + encodeURIComponent(agent());
 const CHATS = "/api/v1/native-tasks", ABOUT = "/api/v1/about-you";
@@ -137,8 +138,31 @@ export function chatDraft(id, agentId = agent()) {
   return apiNativeRequest(`${CHATS}/${id}/draft?agentId=${encodeURIComponent(agentId)}`, { signal: AbortSignal.timeout(15000) });
 }
 
-/** One chat with its words. While an answer is written the record moves, and AMC then says: read again. */
-export async function read(id, tries = 0) {
+/** While an answer is written only what is new comes over, because a long chat can have some megabytes. Null: read all of it. */
+async function readNew(id, have) {
+  const from = have?.events.at(-1)?.cursor;
+  if (!from || have.task.taskId !== id || id.startsWith("program:")) return null;
+  try {
+    const raw = await apiNativeRequest(`${CHATS}/${id}?${AGENT}&cursor=${from}`, { signal: AbortSignal.timeout(15000) });
+    if (!belongs(raw.task) || !["running", "cancel-requested"].includes(raw.task.state) || raw.task.firstCursor > from + 1) return null;
+    const { task, events } = validateNativeTaskPoll(raw, { taskId: id, agentId: agent(), revision: have.task.revision }, from);
+    return { ...have, task, events: events.length ? [...have.events, ...events] : have.events };
+  } catch { return null; } // the whole reading says what is wrong
+}
+/** The part of a chat before this position: { events, more }. */
+export const earlierPart = async (task, before) =>
+  earlierParts(await apiNativeRequest(`${CHATS}/${task.taskId}?${AGENT}&before=${before}`, { signal: AbortSignal.timeout(30000) }), task, before);
+
+const memoryPath = (task) => `${CHATS}/${task.taskId}/memory?${AGENT}`;
+/** The size of each part that the AI remembers of a chat: { parts }. */
+export const partsOfMemory = (task) => apiNativeRequest(memoryPath(task), { signal: AbortSignal.timeout(30000) });
+/** The words of one short form: { words }. */
+export const shortForm = (task, id) => apiNativeRequest(`${memoryPath(task)}&short=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(30000) });
+
+/** One chat with its words, and `have`: what the page has of it already. While an answer is written the record moves, and AMC then says: read again. */
+export async function read(id, tries = 0, have = null) {
+  const added = tries === 0 && await readNew(id, have);
+  if (added) return added;
   try {
     if (id.startsWith("program:")) {
       const chat = await apiNativeRequest(programPath(id) + "?cursor=0", { signal: AbortSignal.timeout(15000) });
@@ -148,19 +172,20 @@ export async function read(id, tries = 0) {
     if (!/^[a-zA-Z0-9_-]{8,128}$/.test(id)) throw Object.assign(new Error("Unknown chat."), { status: 404 });
     const chat = await apiNativeRequest(`${CHATS}/${id}?${AGENT}&cursor=0`, { signal: AbortSignal.timeout(15000) });
     if (chat.task.history?.status === "unavailable") {
+      if (chat.task.history.tooLong) throw Object.assign(new Error(chat.task.history.message), { status: 409, code: "NATIVE_CHAT_TOO_LONG" });
       throw Object.assign(new Error("AMC cannot check the record of this chat. Open it again."),
         { status: 409, code: "NATIVE_EVIDENCE_UNAVAILABLE" });
     }
     if (chat.task.taskId !== id || (chat.task.agentId ?? "default") !== agent() || chat.task.userId && chat.task.userId !== getCurrentUser()?.userId) throw new Error("This chat does not match.");
     if (chat.task.tools === "workspace" || chat.task.tools === "web" || chat.task.trial || chat.task.queue || chat.task.history?.backend) {
       if (!belongs(chat.task)) throw new Error("This chat does not match.");
-      return validateNativeTaskPoll(chat, { taskId: id, agentId: agent(), revision: 0 }, 0);
+      return joined(have, validateNativeTaskPoll(chat, { taskId: id, agentId: agent(), revision: 0 }, 0));
     }
     return chat;
   } catch (error) {
     if (error?.code !== "NATIVE_EVIDENCE_UNAVAILABLE" || tries >= TRIES) throw error;
     await new Promise((done) => setTimeout(done, FIRST_WAIT * 2 ** tries));
-    return read(id, tries + 1);
+    return read(id, tries + 1, have);
   }
 }
 

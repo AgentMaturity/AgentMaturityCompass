@@ -6,6 +6,7 @@ import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { companyOf, madeUp, nameOf, onThisComputer } from "./ais.js";
 import { MOVED_ON } from "./send.js";
+import { stopWords, wayPast } from "./stopAt.js";
 import { takingOver } from "./takeOver.js";
 import { moment } from "./turns.js";
 
@@ -55,9 +56,14 @@ const FAILS = {
   fault: ({ ai, returnsAt }) => [`${nameOf(ai)} cannot answer right now.`,
     `${KEPT} ${returnsAt ? `Try again ${moment(returnsAt)}.` : "Try again in a minute."}`, AGAIN],
   cannot: (at) => [`${nameOf(at.ai)} does not take this question.`,
-    `${KEPT} ${at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
+    `${KEPT} ${at.pdf ? "The PDF may be the reason. Take out its password, or send a part of it. " : at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
+  stop: ({ stop }) => [stop?.holds ? stopWords(stop) : "This chat reached the limit that you chose for it.", `${KEPT} They go out when you go on.`, stop?.holds && !stop.fixed ? wayPast(stop) : NEW],
+  month: ({ why }) => [why || "You reached your limit for this month.", KEPT, ["Open Settings", { to: "./settings#limit.month-usd" }]],
+  uncounted: ({ ai }) => [`AMC does not know what ${nameOf(ai)} costs, so it cannot count it for your limit for a month.`, `${KEPT} Send them all the same?`, ["Send them all the same", { act: "again" }]],
+  pictureLimit: () => ["This workspace has a limit in dollars, and that limit does not cover pictures or PDFs.",
+    `${KEPT} Send them without the file, or ask the owner.`, AGAIN],
   day: () => ["This workspace reached its limit for today.", `${KEPT} An owner can review the limits in House rules.`, HOUSE],
   minute: () => ["That was too much for one minute.", `${KEPT} Send them again in a minute.`, AGAIN],
   unsized: () => ["AMC cannot tell how much an earlier question used, so it stopped here.",
@@ -108,9 +114,9 @@ const FAILS = {
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
-  NATIVE_READ_ONLY: "signatures", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
+  NATIVE_READ_ONLY: "signatures", NATIVE_CHAT_STOP_REACHED: "stop", NATIVE_MONTH_USED_UP: "month", NATIVE_MONTH_UNCOUNTED: "month", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
   NATIVE_PROXY_UNUSABLE: "proxy", PROXY_UNUSABLE: "proxy", NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
-  NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_TASK_RECORD_FULL: "full",
+  NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_CHAT_TOO_LONG: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
   NATIVE_TASK_CONTINUED: "window", NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
   NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", WEB_REFUSED: "webRefused",
@@ -124,7 +130,7 @@ const KINDS = {
   A4_KEY_MISSING: "missing", A4_KEY_REFUSED: "refused", A4_KEY_STORE_LOCKED: "locked", A4_KEY_STORE_UNUSABLE: "locked",
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
-  DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced",
+  DAY_LIMIT: "day", MINUTE_LIMIT: "minute", SIZE_UNKNOWN: "unsized", NO_PRICE: "unpriced", PICTURE_LIMIT: "pictureLimit",
   DEVICE_LENGTH: "toolong", DEVICE_MARK: "signs", THINKING_LIMIT: "thinking",
   AI_REFUSED: "refusal", CHAT_TOO_LONG: "overlong"
 };
@@ -162,6 +168,7 @@ export function endedBadly(task, turn) {
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error)) return "addresses";
   if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
+  if (task.stop) return null; // the line under the answer says it (stopAt.js)
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
   if (end === "blocked") return "rule";
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off

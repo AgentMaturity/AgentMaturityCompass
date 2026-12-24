@@ -1,3 +1,4 @@
+import type { Entry } from "./nativeTaskEntry.js";
 import { placeOf, shownHost } from "../llm/workspaceAis.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
@@ -43,6 +44,15 @@ export function operatorRef(workspace: string, provider: NativeTaskDescriptor["p
 /** Address and key together, to see whether a program that runs still has the ones that count. */
 export function placeStamp(workspace: string, provider: NativeTaskDescriptor["provider"]): string {
   try { const place = placeOf(workspace, provider); return `${place?.baseUrl ?? ""} ${place?.keyName ?? ""}`; } catch { return "unreadable"; }
+}
+
+/** The name of the key for a program that starts now. The entry keeps the place, so a change of the address starts the program again (nativeTaskWake.ts). */
+export function placeForStart(workspace: string, entry: Entry): string | null {
+  entry.place = placeStamp(workspace, entry.descriptor.provider);
+  return operatorRef(workspace, entry.descriptor.provider);
+}
+export function assertUsualPlace(offered: { readonly address?: string } | undefined): void {
+  if (offered?.address) throw new NativeTaskServiceError("OTHER_ADDRESS", 409, `Questions for this AI go to ${offered.address} in this workspace. An example cannot use another address yet. Nothing was sent.`);
 }
 
 /** Configuration and runtime dispatch share one credential home, provider reference and environment allowlist. */
