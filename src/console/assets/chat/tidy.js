@@ -2,7 +2,7 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
-import { stays } from "./answers.js";
+import { NO_MARKS, stays } from "./answers.js";
 import { openChat } from "./flow.js";
 import { writing } from "./live.js";
 import { drawList, isAway, isPinned, keep, listAgain, nextOpen, shown, shownAgain } from "./marks.js";
@@ -59,8 +59,8 @@ function sorted(way, state) {
 }
 
 const WAYS = {
-  archive: { title: (n) => `Close ${count(n)} for good?`, text: "Nobody can write in them again. You can still read them under “Put away”.", button: (n) => `Close ${count(n)}`, done: "closed", all: (n) => `${count(n)} ${n === 1 ? "is" : "are"} closed for good.` },
-  forget: { title: (n) => `Delete the words of ${count(n)}?`, text: "This cannot be undone. AMC keeps a signed note of each, without the words. A copy of a chat holds the same words: tick it too.", button: (n) => `Delete ${count(n)}`, done: "deleted", all: (n) => `The words of ${count(n)} are deleted.` }
+  archive: { title: (n) => `Close ${count(n)} for good?`, text: (n) => (n === 1 ? "Nobody can write in it again. You can still read it under “Put away”." : "Nobody can write in them again. You can still read them under “Put away”."), button: (n) => `Close ${count(n)}`, done: "closed", all: (n) => `${count(n)} ${n === 1 ? "is" : "are"} closed for good.` },
+  forget: { title: (n) => `Delete the words of ${count(n)}?`, text: () => "This cannot be undone. AMC keeps a signed note of each, without the words. A copy of a chat holds the same words: tick it too.", button: (n) => `Delete ${count(n)}`, done: "deleted", all: (n) => `The words of ${count(n)} are deleted.` }
 };
 
 /** Marks for many chats, as many together as AMC takes. */
@@ -74,7 +74,7 @@ async function choose(way, _, api) {
   if (go.length === 0) return api.ask("None of these chats can go", left);
   if (way !== "away") {
     const { title, text, button } = WAYS[way];
-    return api.ask(title(go.length), [text, left].filter(Boolean).join(" "), html`${btn("Keep them", { act: "amc-shut" })}${btn(button(go.length), { act: "tidy-yes", val: way, cls: "stop" })}`);
+    return api.ask(title(go.length), [text(go.length), left].filter(Boolean).join(" "), html`${btn(go.length === 1 ? "Keep it" : "Keep them", { act: "amc-shut" })}${btn(button(go.length), { act: "tidy-yes", val: way, cls: "stop" })}`);
   }
   if (!(await keepAll(api, go.map((task) => [task.taskId, { away: task.revision }])))) return undefined;
   drawList(api, { tidy: null });
@@ -82,9 +82,16 @@ async function choose(way, _, api) {
   return api.toast([`Put away: ${count(go.length)}.`, left].filter(Boolean).join(" "));
 }
 
+/** Where the words of a deleted chat still stand, because one chat was copied from the other and was not deleted with it. */
+function stillSaid({ copies = [], unlisted = false } = {}, gone) {
+  const names = copies.filter(({ number }) => !gone.some(({ taskId }) => taskId === number)).map(({ name }) => `“${name}”`);
+  if (unlisted) names.push("a copy that you cannot tick here, for example a chat of the terminal");
+  return names.length > 0 ? `The same words can still stand in ${names.join(", ")}.` : "";
+}
+
 /** One after the other. One that AMC keeps does not stop the others, and the person can stop in between: closing the box stops it too. */
 async function yes(way, _, api) {
-  const { go } = sorted(way, api.state), words = WAYS[way], run = { on: true }, gone = [], kept = [];
+  const { go } = sorted(way, api.state), words = WAYS[way], run = { on: true }, gone = [], kept = [], same = new Map();
   const told = () => `${gone.length} of ${go.length} ${words.done}`;
   const place = () => document.querySelector("dialog[open] #c-tidying");
   api.set({ tidying: run });
@@ -94,7 +101,7 @@ async function yes(way, _, api) {
     let closed = task.archived;
     try {
       // AMC says first whether it can delete, so that a chat which it has to keep is not closed for that.
-      if (way === "forget") await askDeletion(task.taskId);
+      if (way === "forget") same.set(task, await askDeletion(task.taskId));
       if (!closed) await archive(task, task);
       closed = true;
       if (way === "forget") await deleteWords(task.taskId);
@@ -104,17 +111,22 @@ async function yes(way, _, api) {
   }
   if (api.state.signedOut) return;
   const ended = [...gone, ...kept.filter(({ closed }) => closed).map(({ task }) => task)].map(({ taskId }) => taskId), { marks } = api.state.sorted;
-  await keepAll(api, ended.filter((id) => marks[id]).map((id) => [id, { away: null, pinned: null, seen: null, back: null }]));
+  await keepAll(api, ended.filter((id) => marks[id]).map((id) => [id, { ...NO_MARKS, ...(way === "forget" && { project: null }) }]));
   const more = kept.filter(({ closed }) => closed).length + (way === "archive" ? gone.length : -gone.filter(({ archived }) => archived).length);
   await listAgain(api, { tidy: null, sorted: { ...api.state.sorted, closed: api.state.sorted.closed + more } });
   if (ended.includes(api.state.open)) await openChat(api, nextOpen(api.state), "replaceState");
-  const rest = go.length - gone.length - kept.length;
+  const rest = go.length - gone.length - kept.length, copies = gone.map((task) => ({ task, left: stillSaid(same.get(task), gone) })).filter(({ left }) => left);
   api.ask(gone.length > 0 ? words.all(gone.length) : `Nothing was ${words.done}.`, html`${rest > 0 && `You stopped. ${count(rest)} stayed as before. `}${
-    kept.map(({ task, closed, why }) => html`<span class="c-kept"><strong>${task.title}:</strong> ${closed && "It is closed for good. "}${why}</span>`)}`);
+    kept.map(({ task, closed, why }) => html`<span class="c-kept"><strong>${task.title}</strong>${closed && "It is closed for good. "}${why}</span>`)}${
+    copies.map(({ task, left }) => html`<span class="c-kept"><strong>${task.title}</strong>${left}</span>`)}`);
 }
 
 export const tidyActs = {
-  tidy: (on, _, api) => drawList(api, { tidy: on === "off" ? null : { picked: [] } }),
+  tidy(on, _, api) {
+    drawList(api, { tidy: on === "off" ? null : { picked: [] } });
+    // The pressed button is gone, and the one that takes its place leads back. The keyboard stays there.
+    document.querySelector(":is(dialog[open], .c-list) [data-act=tidy]")?.focus({ preventScroll: true });
+  },
   /** Only what the person sees: words in the search field hide the others. */
   "tidy-old"(_, button, api) {
     const hidden = new Set([...button.closest(".c-days").querySelectorAll("li[hidden] [data-tick]")].map(({ value }) => value));

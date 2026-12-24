@@ -19,7 +19,7 @@ export const newPrivate = ({ sorted, can, readOnly }) => !readOnly && !can?.demo
 
 /** The first line of the chat, and before its first question. */
 export const promise = (view) => isPrivate(view) && html`<div class="pane c-private" role="note">${ico("lock", 22)}<div><strong>Private chat</strong>
-  <p>The words of this chat go when you end it. Until then they stand sealed on this computer, as in every chat. The company of the AI still gets them and has its own rules. AMC keeps a signed line that a chat took place, when, and with which AI.</p>${
+  <p>The words of this chat go when you end it. Until then they stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules. AMC keeps a signed line that a chat took place, when, and with which AI.</p>${
   view.task?.sessionId && !view.busy && !view.readOnly && btn("End it", { act: "gone", val: "end" })}</div></div>`;
 
 /** Closing the window ends nothing, so the page says what is still open. A page that is only read deletes nothing. */

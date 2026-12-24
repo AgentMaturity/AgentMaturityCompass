@@ -34,7 +34,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("chats of the terminal
     const chats = withTerminal({ marks: { [OPEN]: { pinned: true } } });
     return withChat(browser, async ({ page }) => {
       await row(page, "Why does the build fail?").waitFor();
-      expect(await row(page, "Why does the build fail?").locator("small").innerText()).toMatch(/^Terminal · Claude · /);
+      expect(await row(page, "Why does the build fail?").locator("small").innerText()).toMatch(/^Terminal · Claude\s+· /);
       // The chat that stood open when the page came stays open.
       expect(await page.getByRole("heading", { level: 1 }).innerText()).toContain("Holiday opening hours");
       const asked = reads(page);

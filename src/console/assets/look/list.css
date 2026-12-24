@@ -106,6 +106,22 @@
   margin-left: 48px;
 }
 
+/* One line for who answers and when: a long name of an AI ends early, the time never does. */
+.c-one {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.c-one > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.c-one > :last-child {
+  flex: none;
+}
+
 /* An answer that the person has not read yet. */
 .c-dot {
   display: inline-block;
@@ -171,6 +187,10 @@
 .c-kept {
   display: block;
   margin-top: 8px;
+}
+
+.c-kept strong {
+  display: block;
 }
 
 /* A whole chat as a page, to print. */

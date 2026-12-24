@@ -29,7 +29,7 @@ AMC keeps the order as the setting `list.order` (`amc settings set list.order na
 
 Open the menu of a chat and choose **Project**. Type a name of up to 80 letters, or press one of your last ones. In Pro, **Show** above the list has **By project**: chats of one project stand together, and those without one stand last under **No project**. When another AI goes on with a chat, the project goes along. A copy that you make yourself starts without one.
 
-`amc usage --by project` shows what each project used and cost, from the signed records. It counts the chats in your own list, with the helpers that they started. Chats of other people and deleted chats are not in it, and it says how many requests that leaves out. It looks at the last 7 days. For more, add `--since 30d`. The numbers are a view and not a bill: where a company reported no price, AMC estimates it or says that it does not know.
+`amc usage --by project` shows what each project used and cost, from the signed records. It counts the chats in your own list and the ones that you closed for good, with the helpers that they started. Chats of other people and deleted chats are not in it, and it says how many requests that leaves out. It looks at the last 7 days. For more, add `--since 30d`. The numbers are a view and not a bill: where a company reported no price, AMC estimates it or says that it does not know.
 
 The project names are your own marks. The signed record does not hold them.
 
@@ -49,7 +49,7 @@ Press **Tidy** above the list. Every chat gets a box to tick. **Tick what is old
 - **Close for good** ends them, after a question. This makes room when you have 256 chats. The message that says so has the button **Choose chats to close**: it ticks the oldest chats that you put away.
 - **Delete the words** deletes them as [below](#delete-a-chat), after a question with the number.
 
-AMC takes one chat after the other and says how far it is. You can stop in between, also by closing the box: what is done stays done, the rest stays as it was. A chat that AMC has to keep does not stop the others. At the end AMC names it, with the reason.
+AMC takes one chat after the other and says how far it is. You can stop in between, also by closing the box: what is done stays done, the rest stays as it was. A chat that AMC has to keep does not stop the others. At the end AMC names it, with the reason. After deleting it also names each chat that still holds the same words, because one was copied from the other.
 
 Left out, and said in the question: chats that are writing or wait for a yes, and when you delete or close, the chats of the terminal and of a helper. The words of a chat that worked in a folder or on the web stay in the record.
 
@@ -89,7 +89,7 @@ Open the menu of a chat and choose **Delete this chat**. AMC looks first whether
 
 The record of the chat stays, without the words. AMC adds a signed note: the number of the chat, how many messages it had, when, and which account deleted it. `amc verify` still accepts the record. The record also keeps a fingerprint (SHA-256) of each message, and the file names of pictures and texts that you added. Somebody who guesses the exact words of a short message can check the guess against its fingerprint.
 
-AMC cannot reach every copy. The company of the AI may still have your words, and so may a backup or a file that you saved. When one chat was copied from another, both hold the same words: the question names the other ones, or says that there is one that your list does not show, and you delete each of them by itself.
+AMC cannot reach every copy. When the AI runs at a company, that company may still have your words, and so may a backup or a file that you saved. When one chat was copied from another, both hold the same words: the question names the other ones, or says that there is one that your list does not show, and you delete each of them by itself.
 
 AMC keeps the words, and says so, when:
 
@@ -108,7 +108,7 @@ To delete the words of one chat, AMC moves the records up to its last one into t
 
 Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.
 
-Closing the window ends nothing, because AMC deletes only after your press. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. The company of the AI still gets them and has its own rules.
+Closing the window ends nothing, because AMC deletes only after your press. The list says **Private** below its name. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
 
 The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. A private chat that you go on with in the terminal gets an ordinary copy there.
 

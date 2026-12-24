@@ -56,6 +56,7 @@ export function chatLines(list: ChatList, options: { readonly words?: string; re
     ...list.unreadable.map(entry => `${oneLineText(entry.sessionId)} · ${entry.disposition === "quarantined" ? "quarantined" : `cannot be read (${entry.code})`} · ${oneLineText(entry.reason, 1024)}`),
     ...chosen.slice(0, limit).map(row => rowLine(row, options.full ? row.sessionId ?? row.number : short.get(row.number)!)),
     ...(chosen.length === 0 && words ? ["No chat has these words in its name."] : []),
+    ...(chosen.length === 0 && !words && options.away ? ["Nothing is put away."] : []),
     ...(more > 0 ? [`${more} more. To see them, type: amc sessions list${words ? ` ${words}` : ""}${options.away ? " --away" : ""} --limit ${chosen.length}`] : []),
     ...(put > 0 ? [`Put away: ${put}. To see them, type: amc sessions list --away`] : []),
     ...list.notes

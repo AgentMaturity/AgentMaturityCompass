@@ -18,7 +18,7 @@ Chats that the usual clean-up moved into the signed archive stay in bookmarks, i
 
 You can delete a chat. Its words, their files and its name go from this computer, and AMC signs a note with the number of messages, the time and the account. The record still verifies. Legal holds and the keeping times of your rules count, and AMC says why when it keeps a chat. On the page it is in the menu of the chat, in the terminal it is `amc session delete`. New routes: `GET` and `POST /api/v1/chats/<number>/delete-words`.
 
-Tidy many chats: press "Tidy" above the list, tick chats or all that are older than 30 days, and put them away, close them for good or delete their words. AMC asks with the number, says which chats are left out and why, and can be stopped in between. When there is no room for another chat, a button opens "Tidy" with the oldest ones ticked. In the terminal `amc session away --older-than 90d` puts away what nobody used for 90 days.
+Tidy many chats: press "Tidy" above the list, tick chats or all that are older than 30 days, and put them away, close them for good or delete their words. AMC asks with the number, says which chats are left out and why, and can be stopped in between. After deleting it names the chats that can still hold the same words. When there is no room for another chat, a button opens "Tidy" with the oldest ones ticked. In the terminal `amc session away --older-than 90d` puts away what nobody used for 90 days.
 
 Save a whole chat from its menu: as text, as a page to print or to keep as a PDF, and with Pro for somebody who checks it, with every word or as the signed record alone. AMC shows the command and the fingerprint for the check. `amc session export` now says how many parts of the content it could not read. New route: `GET /api/v1/chats/<number>/page`.
 
@@ -26,7 +26,7 @@ A chat whose answer came while you were somewhere else gets a dot in the list, a
 
 You can hide the list of chats beside a chat, bring it back, and make it narrow or wide. New settings: `list.hidden` and `list.width`.
 
-Chats can have a project name. Choose **Project** in the menu of a chat, group the list with **By project**, and see what a project cost with `amc usage --by project`. It counts only the chats in your own list.
+Chats can have a project name. Choose **Project** in the menu of a chat, group the list with **By project**, and see what a project cost with `amc usage --by project`. It counts only your own chats, also the ones that you closed for good.
 
 **New private chat** starts a chat whose words go when you end it. AMC asks once, deletes the words and keeps a signed line that the chat took place. The AI gets no lines from **About you** there. Folders, the web and Gemini do not work in a private chat yet.
 

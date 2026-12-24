@@ -12,7 +12,7 @@ import { writing } from "./live.js";
 import { isAway, isPinned, shown } from "./marks.js";
 import { dot, isNew, toNews } from "./news.js";
 import { FILTERS, groupsOf, ORDERS } from "./order.js";
-import { newPrivate } from "./private.js";
+import { isPrivate, newPrivate } from "./private.js";
 import { projectOf } from "./project.js";
 import { tidyable, tidyList } from "./tidy.js";
 import { alive, clock, dayOf } from "./turns.js";
@@ -43,9 +43,9 @@ function about(task, state) {
   const current = task.taskId === open;
   const wait = waitingLine(current && chat ? chat.task : task, decisions, current && stale);
   const resting = task.archived || !task.queue && ["idle", "released"].includes(task.state);
-  const status = resting ? when(task.updatedAt) : withWork(task)
-    ? taskStateLabel(task) + " · " + when(task.updatedAt) : writing(task) ? "is writing" : when(task.updatedAt);
-  return { wait, lines: html`<strong>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong><small>${[task.helperId && "Helper", task.terminal && "Terminal", nameOf(known(task)), wait || status].filter(Boolean).join(" · ")}</small>` };
+  const time = when(task.updatedAt), status = resting ? time : withWork(task) ? taskStateLabel(task) + " · " + time : writing(task) ? "is writing" : time;
+  const who = [task.helperId && "Helper", task.terminal && "Terminal", isPrivate({ task }) && "Private", nameOf(known(task))].filter(Boolean).join(" · ");
+  return { wait, lines: html`<strong>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong>${status === time && !wait ? html`<small class="c-one"><span>${who}</span><span> · ${status}</span></small>` : html`<small>${who} · ${wait || status}</small>`}` };
 }
 function entry(task, state, more = "", below = 0) {
   const { wait, lines } = about(task, state);
@@ -80,7 +80,7 @@ function elsewhere({ chats, sorted, work, ...state }) {
     : task.archived && !task.continuedBy);
   const part = (title, tasks, back) => tasks.length > 0 && html`<section><h2>${title}</h2><ul>${tasks.map((task) =>
     entry(task, state, back && html`<button type="button" class="c-act c-back" data-act="bring-back" data-val="${task.taskId}"
-      aria-label="Bring back ${nameOfChat(task, state.names)}">Bring it back</button>`))}</ul></section>`;
+      aria-label="Bring it back: ${nameOfChat(task, state.names)}">Bring it back</button>`))}</ul></section>`;
   return html`${part("Put away", away, true)}${part("Closed for good", closed)}${away.length + closed.length === 0
     && html`<p class="c-none">Nothing is put away.</p>`}`;
 }
@@ -98,7 +98,7 @@ export function list({ archived, listNotice = "", ...state }, field = "c-find") 
   archived && html`<button type="button" class="c-act" data-act="history-list">${ico("back", 20)}<span>Back to your chats</span></button>`}${
   notice && html`<p class="c-off" role="status">${notice}</p>`}${archived || all.length > 0 ? html`<label class="c-find">${ico("search", 20)}<span class="sr">Search your chats</span>
       <input type="search" id="${field}" data-find placeholder="Search your chats" autocomplete="off"></label>${state.tidy ? tidyList({ ...state, archived }, (task) => about(task, state).lines) : html`${!archived && html`${showing(state)}${toNews(state)}`}${toTidy({ ...state, archived })}
-    <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}${toElsewhere(state)}${state.terminalNotes?.map((note) => html`<p class="c-none pro">${note}</p>`)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}</div>`}`
+    <div class="c-days">${archived ? elsewhere(state) : html`${only !== "all" && html`${chats.length === 0 && html`<p class="c-none">No chat fits this choice.</p>`}${showAll}`}${groups(chats, state)}`}<p class="c-none" data-no-hit hidden>No chat has these words in its name.</p>${saidPart(state)}${!archived && html`${toElsewhere(state)}${state.terminalNotes?.map((note) => html`<p class="c-none pro">${note}</p>`)}`}</div>`}`
     : html`<p class="c-none">Your chats stand here. Nobody else sees this list.</p>${toElsewhere(state)}`}`;
 }
 const toTidy = (state) => !state.readOnly && state.sorted && tidyable(state).length > 1

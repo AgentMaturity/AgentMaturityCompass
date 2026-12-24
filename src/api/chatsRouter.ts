@@ -116,7 +116,8 @@ export async function handleChatsRoute(
         const copies = copiesOf(workspace, chat), names = nativeTaskNames(workspace, descriptors);
         const others = mine.filter(one => one.continuedBy === undefined && copies.has(one.sessionId ?? "")).map(descriptor => ({ descriptor }));
         names.look(others);
-        apiSuccess(res, { question: deleteQuestion(others.map(one => names.title(one)), unlistedCopy(copies, others.map(one => one.descriptor.sessionId), all)) });
+        const listed = others.map(one => ({ number: one.descriptor.taskId, name: names.title(one) })), unlisted = unlistedCopy(copies, others.map(one => one.descriptor.sessionId), all);
+        apiSuccess(res, { question: deleteQuestion(listed.map(one => one.name), unlisted), copies: listed, unlisted });
       } else {
         await bodyJsonSchema(req, yes);
         let left = false;

@@ -35,7 +35,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("putting a chat away",
     await list(page, /^Put away · 1$/).click();
     await picture(page, "putaway-list-1440-dark");
     expect(await names(page)).toEqual([before[0]]);
-    await list(page, /^Bring back Holiday opening hours$/).click();
+    await list(page, /^Bring it back: Holiday opening hours$/).click();
     await toast(page).toContain("The chat is back in the list.");
     await list(page, /^Back to your chats$/).click();
     await expect.poll(() => names(page)).toEqual(before);
@@ -109,9 +109,9 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("putting a chat away",
     await inMenu(page, /^Put it away/);
     await page.getByRole("button", { name: "Chats", exact: true }).click();
     await box(page).getByRole("button", { name: /^Put away · 1$/ }).click();
-    await box(page).getByRole("button", { name: /^Bring back/ }).waitFor();
+    await box(page).getByRole("button", { name: /^Bring it back/ }).waitFor();
     await picture(page, "putaway-390-dark");
-    await box(page).getByRole("button", { name: /^Bring back/ }).click();
+    await box(page).getByRole("button", { name: /^Bring it back/ }).click();
     await box(page).getByText("Nothing is put away.").waitFor();
   }, { options: { viewport: { width: 390, height: 844 } } }));
 
@@ -133,7 +133,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("putting a chat away",
       await page.getByRole("heading", { level: 1, name: "One day more" }).waitFor();
       await page.goto(page.url().replace(/\?.*$/, ""));
       await list(page, /^Put away · 1$/).click();
-      await list(page, /^Bring back One day more$/).click();
+      await list(page, /^Bring it back: One day more$/).click();
       await toast(page).toContain("The chat is back in the list.");
       await page.reload();
       await expect.poll(() => names(page)).toContain("One day more");

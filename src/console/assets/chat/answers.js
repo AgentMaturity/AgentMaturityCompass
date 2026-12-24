@@ -168,6 +168,9 @@ async function keepName(_, __, api) {
 /** AMC says why a chat cannot be deleted, and which chats keep the same words. The page adds nothing to it. */
 const whyNot = (error) => (error?.code?.startsWith("NATIVE_DELETE_") ? error.message : null);
 
+/** A chat that ended has no place in the list. Its project stays as long as its words do: `amc usage --by project` counts it. */
+export const NO_MARKS = { away: null, pinned: null, seen: null, back: null };
+
 async function gone(way, _, api) {
   const { title, button } = GONE[way];
   const { taskId } = api.state.chat.task;
@@ -205,7 +208,7 @@ async function goneYes(way, _, api) {
   } catch (error) {
     if (way !== "archive" && closed) {
       const why = whyNot(error) ?? "AMC did not answer, so the words can be gone or still there. Open the chat to see.";
-      await afterGone(api, task, `The chat is closed for good. ${why}`, task.archived ? 0 : 1, true);
+      await afterGone(api, way, task, `The chat is closed for good. ${why}`, task.archived ? 0 : 1, true);
       return;
     }
     api.shut();
@@ -213,14 +216,14 @@ async function goneYes(way, _, api) {
     api.toast(`This chat stays in the list. ${STAYS[error.code]}`, { stay: true });
     return;
   }
-  await afterGone(api, task, GONE[way].done, way === "archive" ? 1 : task.archived ? -1 : 0);
+  await afterGone(api, way, task, GONE[way].done, way === "archive" ? 1 : task.archived ? -1 : 0);
 }
 
-async function afterGone(api, { taskId }, words, closed, stay = false) {
+async function afterGone(api, way, { taskId }, words, closed, stay = false) {
   const { sorted } = api.state;
   api.shut();
   api.set({ archived: false, chats: api.state.chats.filter((one) => one.taskId !== taskId && !one.archived), sorted: { ...sorted, closed: sorted.closed + closed } });
-  if (sorted.marks[taskId]) await keep(api, { [taskId]: { away: null, pinned: null, seen: null, back: null, project: null } });
+  if (sorted.marks[taskId]) await keep(api, { [taskId]: { ...NO_MARKS, ...(way !== "archive" && { project: null }) } });
   // The person can have closed the box and opened another chat while AMC was at work.
   if (api.state.chat.task?.taskId === taskId) await openChat(api, nextOpen(api.state), "replaceState"); else api.draw({});
   api.toast(words, { stay });
