@@ -1,6 +1,7 @@
 // Personal programs have their own sign-in, history and limits. Keep them out of model choices.
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
+import { ruled } from "../look/parts/aiRules.js";
 
 const messages = {
   HELPER_DISABLED: "This helper is off. Choose another way to chat.",
@@ -32,6 +33,8 @@ export function helperGroup(state, waiting = false) {
   if (fail || sent || chat?.task.helperId) return "";
   const { words, helpers, notice } = programs ?? {};
   const blocked = folder || files.length;
+  if (state.can && ruled(state.can)) return html`<hr><h3 class="c-group">${words?.group || "Helpers that work by themselves"}</h3>
+    <p class="c-off">The rules of this workspace do not let your words go to a helper.</p>`;
   const row = item => item.id === "codex" && item.enabled && item.digest && !blocked
     ? line("computer", item.name, { act: "choose-helper", val: waiting ? "send" : "choose", cls: "u-way",
       text: chat ? "Start a new chat. Codex will not see this one." : words.payer })

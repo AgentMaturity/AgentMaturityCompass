@@ -1,8 +1,8 @@
 // How the sheet "Which AI should answer?" looks. First a list of ways. Then, for one way, a box of dark glass: at its top the
 // thing that goes in (a key, the page of a company, an AI on this computer), on its front the words and the next step.
 // `sheet` is what ways.js knows about the open sheet. A key is never part of it.
-import { unavailable } from "./aiRules.js";
-import { COMPANIES, PLAN, SMALL, companyOf, goesTo, nameOf, offerOf, stays } from "../../chat/ais.js";
+import { ruled, unavailable } from "./aiRules.js";
+import { COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, goesTo, nameOf, offerOf, stays } from "../../chat/ais.js";
 import { html } from "../html.js";
 import { ico } from "../icons.js";
 import { address, btn, cmd, line, seg } from "../kit.js";
@@ -18,13 +18,16 @@ const PAGES = {
 
 const way = (icon, name, text, val, act = "way") => line(icon, name, { act, val, text, cls: "u-way" });
 
+/** Under a signed list a way stands here only when it can end in an answer. */
+const leads = (can, ids) => !ruled(can) || can.providers.some(({ id, refused }) => !refused && Object.hasOwn(ids, id));
+
 function connecting({ can, plan }) {
   const small = offerOf(can, { provider: SMALL }), signedIn = plan === "connected";
-  return html`${plan && !offerOf(can, { provider: PLAN })?.refused && way("person", "Continue with ChatGPT", signedIn ? "You are signed in. It uses your ChatGPT plan."
+  return html`${plan && !ruled(can) && way("person", "Continue with ChatGPT", signedIn ? "You are signed in. It uses your ChatGPT plan."
     : "Uses your ChatGPT plan. OpenAI shows you what you share.", PLAN)}
-    ${way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others.", "key")}
-    ${here(small)}
-    ${way("globe", "Connect OpenRouter", "One account, many AIs. You choose a spending limit.", "openrouter")}`;
+    ${leads(can, COMPANIES) && way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others.", "key")}
+    ${leads(can, PROGRAMS) && here(small)}
+    ${leads(can, { openrouter: 1 }) && way("globe", "Connect OpenRouter", "One account, many AIs. You choose a spending limit.", "openrouter")}`;
 }
 
 const here = (small) => way("computer", "Use an AI on this computer",
@@ -34,7 +37,7 @@ const here = (small) => way("computer", "Use an AI on this computer",
 function asking({ can }) {
   const saved = can.providers.filter(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   return html`${saved.map(({ id: provider }) => way("cloud", `Use ${nameOf({ provider })}`,
-    `An owner has connected ${companyOf({ provider })}.`, provider, "way-ready"))}${here(false)}
+    `An owner has connected ${companyOf({ provider })}.`, provider, "way-ready"))}${leads(can, PROGRAMS) && here(false)}
     <p class="u-tell">${saved.length ? "An owner of this workspace can connect more AIs."
     : "An owner of this workspace can connect Claude, GPT and others. Ask one of them."}</p>`;
 }
