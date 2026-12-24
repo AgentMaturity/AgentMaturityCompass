@@ -27,6 +27,8 @@ External standards used for this review:
 Open your picture menu, choose **Settings**, then **Look and reading**. Your choices count at once. They stay with your account, or in this browser when you have no account. Nothing of the look goes into a record.
 
 - **Text size** makes every page of the console larger or smaller, in five steps from 90 to 150 per cent. AMC also follows the standard text size of your browser. In a narrow window the text grows less, so that nothing is cut. The zoom keys of the browser still work, and both count together.
+- **Colour of AMC** gives the console another colour: teal, blue, violet, pink or grey. Amber still means that something waits, and red still means stop. The sign and the seal of AMC stay green.
+- **Easy to tell apart**, in the same list, is for people who mix up red and green. Good is blue, waiting is yellow, and stop is orange in the dark look and brown in the light one.
 
 ## Current Support
 
