@@ -24,6 +24,7 @@ import { observe, loadReviews, projectLink, record, recordActs } from "./chat/re
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { planActs, planBefore, planCard, steps } from "./chat/plan.js";
+import { questionActs, questionCard } from "./chat/question.js";
 import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
@@ -120,7 +121,7 @@ const menuButton = work => html`<button type="button" class="c-round" data-act="
   ico("more", 22)}</button>`;
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && (view.task.helperId ? html`<button type="button" class="c-round" data-act="save-chat" aria-label="Save this chat as a file">${ico("save", 22)}</button>` : menuButton(view.work))}${projectLink(view)}</header>
-  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${!view.stale && talk({ ...view, card: planCard(view) })}${!view.pending && record(view)}</div>
+  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${!view.stale && talk({ ...view, card: planCard(view) || questionCard(view) })}${!view.pending && record(view)}</div>
   <div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
@@ -259,6 +260,7 @@ const acts = {
   ...twoActs,
   ...wayActs,
   ...planActs,
+  ...questionActs,
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   send(_, __, api) {
     if (api.state.pending || api.state.stale) return;

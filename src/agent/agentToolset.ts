@@ -33,6 +33,7 @@ import { memorySearchTool } from "../learning/nativeMemory.js";
 import { planTool } from "../tools/builtin/planTool.js";
 import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fileCheckpoint.js";
 import { fullCaptures, type FullCaptureWriter } from "../tools/builtin/fullCapture.js";
+import type { HandOver } from "./handOver.js";
 import { planExitTool } from "../tools/builtin/planExitTool.js";
 import { applySkillToolRestriction, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { composeToolsetSkills } from "./toolsetSkills.js";
@@ -157,6 +158,8 @@ export interface AgentToolsetOptions {
   };
   /** Human answerer for `ask_user` (P1-43). Absent: every ask_user call refuses. */
   readonly askUser?: AskUserAnswerer;
+  /** The form of `ask_user` that ends the answer (./handOver.ts). */
+  readonly questions?: HandOver["tool"];
   /** Current goal progress supplied by the owning scheduled run. Absent means unavailable. */
   readonly getGoal?: () => unknown;
   /** Search provider for `web_search` (P1-43). Absent: every web_search call is denied; there is no default. */
@@ -538,7 +541,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   for (const tool of [sessionSpillReadTool({ workspace, agentId, sessionId: currentSessionId }), ...sessionSpillQueryTools({ workspace, agentId, sessionId: currentSessionId })]) registry.define(tool);
   registry.define(webFetchTool({ record: recordNative }));
   registry.define(webSearchTool({ record: recordNative, ...(options.webSearchProvider ? { provider: options.webSearchProvider } : {}) }));
-  registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
+  registry.define(options.questions && recorder ? options.questions(row => recorder.recordProjectedEvidence(row)) : askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
   // HP-26: denied until the signed tools policy lists them; the agent's requests are sub-calls through this pipeline.

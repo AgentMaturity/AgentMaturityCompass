@@ -150,7 +150,7 @@ export function endedBadly(task, turn) {
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
-  if (end === "blocked") return task.handed ? null : "rule"; // an answer that hands something over ends in the same way
+  if (end === "blocked") return task.handed && !task.handed.answered ? null : "rule"; // an answer that hands something over ends in the same way
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off
   if (state === "failed" && history?.status === "not-started") {
     return NEVER_BEGAN.find(([words]) => words.test(error))?.[1] ?? "unstarted";

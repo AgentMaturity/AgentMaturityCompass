@@ -47,6 +47,7 @@ import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from
 import { activeSkillGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
+import { handOver } from "./handOver.js";
 import { planModePreStep } from "./planMode.js";
 import { SKILL_CONTEXT_ORDER } from "../skills/skillPrompt.js";
 import { promptHookRefusal } from "../extensions/nativeCommandHooks.js";
@@ -122,6 +123,8 @@ export interface AgentSessionInit {
   readonly journalAllCalls?: true;
   /** Every answer of this session object only reads (./planMode.ts). */
   readonly planMode?: true;
+  /** A question of the AI ends its answer, and the reply is the next message (./handOver.ts). */
+  readonly questionsEndAnswer?: true;
   /** Explicit acceptance of an unconfined macOS shell; see `AgentToolsetOptions.unconfinedShell`. */
   readonly unconfinedShell?: ExplicitShellOptIn;
   /**
@@ -309,6 +312,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
     // so a run that actually called a tool left rows referencing a session with no
     // row of its own, and `amc verify` reported "references missing session". Tool
     // evidence also simply belongs to the session whose turn caused it.
+    const questions = init.questionsEndAnswer ? handOver() : undefined;
     const makeToolset = () => agentToolset({
       workspace,
       agentId: init.agentId,
@@ -320,7 +324,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
       ...(expectedToolsDigest === undefined ? {} : { expectedToolsDigest }),
       ...(toolNames === undefined ? {} : { toolNames }),
       ...(init.unconfinedShell === undefined ? {} : { unconfinedShell: init.unconfinedShell }),
-      ...(init.askUser === undefined ? {} : { askUser: init.askUser }),
+      ...(init.askUser === undefined ? {} : { askUser: init.askUser }), ...(questions ? { questions: questions.tool } : {}),
       ...(init.webSearchProvider === undefined ? {} : { webSearchProvider: init.webSearchProvider }),
       ...(init.nativeTerminal === undefined ? {} : { nativeTerminal: init.nativeTerminal }),
       ...lease,
@@ -415,7 +419,10 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
           ...(init.acceptedWork === undefined ? {} : { acceptedWork: init.acceptedWork }) } } : {}),
         prompt: { profile },
         approvalSettings: { ...(init.composedApproval ? { approvalMode: init.composedApproval.mode, approvalGate: init.composedApproval.gate } : {}), ...(init.planMode ? { planMode: { withheldTools: [] } } : {}) },
-        ...(init.planMode ? { aroundPreStep: (inner) => planModePreStep(session, { withheldTools: toolset?.planModeWithheld ?? [] }, inner) } : {}),
+        aroundPreStep: (inner) => {
+          const planned = init.planMode ? planModePreStep(session, { withheldTools: toolset?.planModeWithheld ?? [] }, inner) : inner;
+          return questions?.preStep(planned) ?? planned;
+        },
         makeLlm: init.makeLlm,
         route: init.route,
         resourceStatus: init.resourceStatus ?? (() => projectNativeResourceStatus({ skillRoots: workspaceSkillRoots(workspace) })),
