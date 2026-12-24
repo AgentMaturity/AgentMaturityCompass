@@ -483,7 +483,7 @@ export async function apiNativeRequest(path, options = {}) {
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
   const details = /^\/api\/v1\/agents\/[a-z0-9_-]+\/(?:details|tests-plan|score-limits)$/.test(path);
-  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|skills|bring|program-passes|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|skills|bring|program-passes|changes|folders|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};

@@ -6,7 +6,7 @@ import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import { runReview, type ReviewHost, type ReviewOptions } from "../src/review/reviewCommand.js";
 import { MAX_PARTS, NO_FENCE_HERE } from "../src/review/reviewWords.js";
 import type { SandboxBackend } from "../src/sandbox/sandboxTypes.js";
-import { runGit } from "../src/toolhub/fencedGit.js";
+import { gitIn } from "../src/toolhub/fencedGit.js";
 import { localVaultPassphrasePath } from "../src/vault/localPassphrase.js";
 import { askFolder, setUpFolder, type Reply, type Sent } from "./helpers/askFolder.js";
 import { installLayer, layer, newLayerDir, removeLayer } from "./helpers/managedLayer.js";
@@ -168,9 +168,9 @@ describe("amc review", () => {
     await review();
     expect(existsSync(mark)).toBe(false);
     expect(given(here.ai.sent[0]!)).toContain("File: src/a.ts");
-    // A filter runs, whatever switches Git gets. The fence of this computer holds it back.
+    // AMC switches every filter off, and the fence of this computer holds back what is left.
     git("config", "filter.x.clean", script); writeFileSync(join(here.folder, ".gitattributes"), "*.ts filter=x\n");
-    if (!await runGit(here.folder, ["rev-parse", "HEAD"]).then(() => true, () => false)) { ctx.skip("This computer has no fence."); return; }
+    if (!await gitIn(here.folder).then(() => true, () => false)) { ctx.skip("This computer has no fence."); return; }
     here.person(true);
     await runReview([], { ai: "ollama/small", baseUrl: here.ai.url }, { write: () => undefined, error: () => undefined, exit: () => undefined, readPipe: async () => "", setUp: setUpFolder });
     expect(here.ai.sent).toHaveLength(2);

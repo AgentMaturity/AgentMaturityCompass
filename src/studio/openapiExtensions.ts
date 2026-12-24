@@ -1,5 +1,7 @@
 import { a4Endpoints, a4Schemas } from "./a4Openapi.js";
 import { bringOperations } from "./bringOpenapi.js";
+import { changesOperations } from "./changesOpenapi.js";
+import { foldersOperations } from "./foldersOpenapi.js";
 import { chatsOperations } from "./chatsOpenapi.js";
 import { aboutYouOperations } from "./aboutYouOpenapi.js";
 import { helperKindsOperations } from "./helperKindsOpenapi.js";
@@ -25,6 +27,8 @@ export function studioExtensionPaths() {
     ...setupsOperations(),
     ...schedulesOperations(),
     ...bringOperations(),
+    ...changesOperations(),
+    ...foldersOperations(),
     ...programPassOperations(),
     ...aboutYouOperations(),
     ...chatsOperations(),

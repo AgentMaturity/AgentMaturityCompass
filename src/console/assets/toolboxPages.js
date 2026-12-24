@@ -86,6 +86,7 @@ export const toolboxPages = [
   ["schedules", "Schedules", "Look after AMC", "Let AMC ask an AI at set times.", "cron routine loop every day morning reminder automation plan", "Schedules"],
   ["bring", "Bring your things", "Look after AMC", "Choose what to copy from other assistants.", "import Claude Code Codex keys", "Bring your things"],
   ["profile", "Your profile", "Look after AMC", "How you sign in and what you may do.", "password phone account recovery", "Your profile"],
+  ["folders", "Folders", "Look after AMC", "Which folders AMC trusts on this computer.", "trust workspace project instructions open another", "Folders"],
   ["house-rules", "House rules", "Set limits", "Daily limits, tools and who must say yes.", "policy changes", "House rules"],
   ["example", "North Clinic, an example", "Everything else", "See an agent stop, review a letter and check a sealed file.", "sample demo approval", "North Clinic, an example"],
   ["toolbox", "All tools", "Look after AMC", "Search every page of this console.", "terminal command list", "All tools"]

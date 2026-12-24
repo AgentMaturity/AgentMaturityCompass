@@ -41,8 +41,9 @@ function command(folder: string, args: readonly string[]): string {
 
 describe("amc init --coding and --regulated sign what they always signed", () => {
   // The digests of the three files as commit cca8ffe2e wrote them, before the starting rules had a place of their own.
+  // The coding tool list has ls, glob and grep since; tests/workingRules.test.ts holds the list before that, row by row.
   it.each([
-    ["coding", { "tools.yaml": "604a85a24e1cc16e5b6ee14ea6b13d5921680f2afb5289d934824e9c145d2886",
+    ["coding", { "tools.yaml": "cbfc14a069f1baaa8376ba757b7d1166b551cedcd1e6f3c6044c8e7a03305f57",
       "action-policy.yaml": "65ad938c8614d1e6a0ed21cc5bc5bac7f4ecc3557d83f55532c724755d7ff80d",
       "approval-policy.yaml": "c0dc1c25be964d9726e1887ffa8522ea135f62b5abc163e816c85f6a57c98134" }],
     ["regulated", { "tools.yaml": "35835144b0c00c697831ce01ec4d97b58f647cabf5286dbfa1c048d8ee2f1e66",
@@ -100,7 +101,7 @@ const SETUP_PATHS: readonly (readonly [string, (folder: string) => Promise<strin
 describe("a new workspace starts with rules under which a yes works", () => {
   it.each(SETUP_PATHS)("%s", async (_name, make) => {
     const dir = realpathSync(await make(tempDir("amc-start-")));
-    expect(loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "delegate"]);
+    expect(loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "grep", "delegate"]);
     switchOn(dir, ["test.send"]);
     // The first score run cannot verify, because nobody pinned the recorder's key yet. A yes has to work after it too.
     const run = await runDiagnostic({ workspace: dir, agentId: "default", window: "14d", targetName: "default", claimMode: "auto" });
