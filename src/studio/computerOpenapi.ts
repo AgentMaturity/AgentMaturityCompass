@@ -12,6 +12,10 @@ export function computerOperations(): Paths {
       body: only({ ids: { ...stringList, minItems: 1, maxItems: 20 } }), data: full({ repairs: list(full({ ...one, done: flag })) }),
       responses: { ...refused, "409": { description: "Something changed meanwhile, or AMC is locked and cannot write the record." } } },
     { method: "GET", path: "/computer/report", sessionOnly: true, summary: "Make a text for somebody who helps. AMC sends it nowhere",
-      description: "Versions, what the check found and the end of the log. Keys, passwords, sign-in links, mail addresses and the name of the home folder are taken out.", data: full({ text }), responses: refused }
+      description: "Versions, what the check found and the end of the log. Keys, passwords, sign-in links, mail addresses and the name of the home folder are taken out.", data: full({ text }), responses: refused },
+    { method: "POST", path: "/computer/newer", sessionOnly: true, nativeIntent: true, summary: "Ask for the number of the newest release",
+      description: "Asks one fixed address at github.com, only for this request, and sends nothing about this computer. AMC installs nothing.", body: only({}),
+      data: full({ here: text, newest: text, newer: { ...flag, description: "False also when this AMC is ahead of the last release." }, get: full({ says: text, run: { type: ["string", "null"] } }) }),
+      responses: { ...refused, "409": { description: "No answer, or one that AMC cannot read." } } }
   ]);
 }

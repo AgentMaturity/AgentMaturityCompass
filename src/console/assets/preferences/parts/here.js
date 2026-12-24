@@ -17,6 +17,12 @@ const canRepair = (repairs) => repairs?.length > 0 && html`<div class="s-problem
   <div class="actions">${btn("Repair this AMC", { act: "here-repair", go: true })}</div></div>`;
 
 const isOwner = (me) => me?.roles?.includes("OWNER") === true;
+const PLACE = "https://agentmaturity.co/";
+const newest = (found) => found && (found.newer ? `AMC ${found.newest} is out. You have ${found.here}.` : `You have AMC ${found.here}. There is no newer one.`);
+/** The way to a newer AMC. The person installs it. AMC does not change itself. */
+const toGet = ({ newest: number, get }) => html`<div class="s-problem"><h3>Get AMC ${number}</h3><p>Make a copy of your workspace first. The part Records and copies says how. ${get.says}</p>
+  ${get.run ? cmd(get.run, null) : html`<div class="actions">${btn("Go to agentmaturity.co", { to: PLACE })}</div>`}</div>`;
+
 const REPAIRS = "/api/v1/computer/repairs";
 /** Only the owner at this computer gets a list. For everybody else the commands are enough. */
 const readRepairs = () => apiNativeRequest(REPAIRS).then(({ repairs }) => repairs, () => []);
@@ -36,11 +42,12 @@ export const here = {
     return { version, config };
   },
   lines: (data, { me }) => [
-    { title: "Version", text: `${data?.version ? `AMC ${data.version}. ` : ""}AMC does not look for a newer one.`, control: btn("Where to get AMC", { to: "https://agentmaturity.co/" }), find: "update upgrade release number about" },
+    { title: "Version", text: `${data?.version ? `AMC ${data.version}. ` : ""}AMC looks for a newer one only when you press the button.`, result: newest(data?.newer),
+      control: isOwner(me) ? btn("Look for a newer version", { act: "here-newer" }) : btn("Where to get AMC", { to: PLACE }), find: "update upgrade release number about" },
     { title: "Check this AMC", text: "The check covers the set-up, the keys and the running parts.", result: data?.checked, control: btn("Check this AMC", { act: "here-check", go: true }), find: "doctor diagnose problem health broken repair" },
     ...(isOwner(me) ? [{ title: "Get help", text: "A report says which AMC you have, what the check found and what the log holds. AMC sends it nowhere.", control: btn("Make a report", { act: "here-report" }), find: "bug feedback support log error crash" }] : [])
   ],
-  more: (data, { origin }) => html`${canRepair(data?.repairs)}${data?.needs?.map(need(data.repairs))}${data?.needs?.some(({ id, run }) => run && !data.repairs?.some(({ check }) => check === id)) && html`<p class="tiny">Type a command in a terminal, in the folder ${data.config?.workspace ?? "of this workspace"}.</p>`}
+  more: (data, { origin }) => html`${data?.newer?.newer && toGet(data.newer)}${canRepair(data?.repairs)}${data?.needs?.map(need(data.repairs))}${data?.needs?.some(({ id, run }) => run && !data.repairs?.some(({ check }) => check === id)) && html`<p class="tiny">Type a command in a terminal, in the folder ${data.config?.workspace ?? "of this workspace"}.</p>`}
     ${data?.result?.length > 0 && html`<div class="pro block"><h3>What AMC checked</h3>
       ${table(["Result", "Check", "What to do"], data.result.map((row) => [row?.status, row?.message, row?.fixHint]))}</div>`}
     <div class="pro block"><h3>Where things are</h3><div class="card">${table(["What", "Where", "Details"], locations(data?.config, origin, data?.studio))}</div>
@@ -50,6 +57,12 @@ export const here = {
     async "here-check"(_, __, api) {
       api.say("Checking this AMC…");
       await check(api);
+    },
+    async "here-newer"(_, __, api) {
+      api.say("Looking for a newer version…");
+      const newer = await apiNativeRequest("/api/v1/computer/newer", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: {} });
+      note(api, "here", { newer });
+      api.say(newest(newer));
     },
     async "here-repair"(_, __, api) {
       const ids = api.state.data.here.repairs.map(({ id }) => id);
