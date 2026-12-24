@@ -1,3 +1,4 @@
+import { registerSkillCarryCommands } from "./cli-skills-carry.js";
 import { houseChanged } from "./org/houseEvents.js";
 import { lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { writeContained } from "./utils/containedFs.js";
@@ -283,6 +284,7 @@ export function registerSkillsCommands(program: Command, person: PersonCheck = p
     .option("--git <url>", "fetch the plugin from this https URL (no credentials, ssh or file URLs)").option("--commit <sha>", "with --git: the full 40-character commit id to fetch")
     .option("--json", "JSON output")
     .action(async (path: string | undefined, opts: AddPluginOptions) => { await addPlugin(path, opts, person).catch(fail); });
+  registerSkillCarryCommands(skills, person, fail);
   skills.command("plugins").description("Show the added Claude Code plugins: where each came from, what works and what waits").option("--json", "JSON output")
     .action(async (opts: { json?: boolean }) => { await listPlugins(opts).catch(fail); });
   skills.command("plugin <off|on|remove> <name>").description("Switch an added Claude Code plugin off or on, or remove it")

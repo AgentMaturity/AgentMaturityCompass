@@ -208,6 +208,7 @@ class Memory {
     const mark = this.trust === "corrupt" ? undefined : this.trust.marks[place];
     if (isReadyPlace(place)) return "AMC";
     if (digest !== null && this.decider(reviewKey(place, digest))?.fromChat) return "Kept from a chat";
+    if (mark?.origin === "imported" && mark.from?.startsWith("https://")) return `Brought from ${mark.from.slice(8)}`;
     if (mark?.origin === "imported") return `Brought from ${programOf(mark.from ?? "")}`;
     // A running chat marks every skill that is new or different since it began, whoever wrote it.
     if (mark?.origin === "agent-authored") return "Appeared or changed during a chat";

@@ -49,6 +49,7 @@ export const addActs = {
     api.set({ typed });
     if (!typed.address.startsWith("https://") || !hostOf(typed.address)) return api.toast("AMC needs an address that begins with https://.", { stay: true });
     if (!/(?:^|[/ ])[0-9a-f]{40}(?:$|[/ ?#])/i.test(`${typed.address} ${typed.version}`)) return api.toast("AMC needs the exact version, 40 letters and digits. A branch can change after you looked.", { stay: true });
+    quiet();
     ask(api, confirmLook(typed));
   },
   "p-back": (_, b, api) => { api.draw({ found: null }); toTop(); },

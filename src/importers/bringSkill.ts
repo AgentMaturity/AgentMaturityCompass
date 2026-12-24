@@ -89,7 +89,7 @@ function warningsOf(skill: Skill, main: SkillFolderFile, others: readonly SkillF
 
 const HOLDS_KEY = (line: number): string => `It holds what looks like a key (line ${line}), so AMC leaves it there.`;
 /** Asked for a folder too, written with a "/" at its end: what is below a closed folder is not even listed. */
-const staysThere = (path: string): boolean => path === SKILL_SIGNATURE_FILE || basename(path) === ".DS_Store" || isClosedPath(path.endsWith("/") ? `${path}x` : path);
+export const staysThere = (path: string): boolean => path === SKILL_SIGNATURE_FILE || basename(path) === ".DS_Store" || isClosedPath(path.endsWith("/") ? `${path}x` : path);
 function whyLeft(path: string): string {
   if (path === SKILL_SIGNATURE_FILE) return "A copy waits for you, signed or not.";
   switch (basename(path).toLowerCase()) {
@@ -105,9 +105,14 @@ export function planSkill({ item: { name }, root, rel }: BringSource, shelf: Hom
   if (lstatSync(folder).isSymbolicLink()) return staysBehind(LINK);
   const read = readSkillFolder(folder, staysThere);
   if ("problem" in read) return staysBehind(sentence(`it cannot be copied: ${read.problem}`));
+  return planSkillFiles(name, read, shelf);
+}
+
+/** The same for files that are read already: `left` names the ones that nobody opened. */
+export function planSkillFiles(name: string, read: { readonly files: readonly SkillFolderFile[]; readonly left: readonly string[] }, shelf: HomeShelf): Planned {
   const main = read.files.find(file => file.path === "SKILL.md");
   if (main === undefined) return staysBehind("AMC could not read its SKILL.md.");
-  const skill = judgeSkillFile(name, "skill", join(folder, "SKILL.md"), main.bytes), key = keyLineOf(main.bytes.toString("utf8"));
+  const skill = judgeSkillFile(name, "skill", join(name, "SKILL.md"), main.bytes), key = keyLineOf(main.bytes.toString("utf8"));
   if ("reason" in skill) return staysBehind(sentence(skill.reason));
   if (key !== null) return staysBehind(HOLDS_KEY(key));
   const refused = shelf.refusal(name, main.bytes.length);

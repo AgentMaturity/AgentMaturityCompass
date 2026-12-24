@@ -20,8 +20,12 @@ In the terminal chat, `/skills` lists your skills and starts one, `/skills waiti
 
 The page **Add-ons** shows the plugins for Claude Code that you added: where each came from, its version, how many of its skills work or wait, and what AMC does not start. An owner switches one off or on, removes it, or takes another version. **Add a plugin** takes an address and an exact version, shows what is inside, and keeps it after a second password. The commands in a plugin's folder `commands` work now too. New routes: `GET /api/v1/addons`, `POST /api/v1/addons/look`, `POST /api/v1/addons/add` and `POST /api/v1/addons/decision`. AMC sets the copy of an older version aside now. An older version of AMC does not know the switch and would use the plugin again.
 
+On the page Skills an owner gets skills from an address at an exact version, or takes one from a folder or a single file of this computer. Each copy waits until somebody reads it. **Save it as a file** gives one away as a `SKILL.md` or a ZIP; AMC refuses when it sees a key in it, and names places that look like a person's address first. New routes: `POST /api/v1/skills/look`, `/skills/take`, `/skills/folder` and `/skills/{name}/file`.
+
 freeze-exception: SH-UI - `amc skills accept` Accept several skills at once, only where AMC read every file and found nothing.
 freeze-exception: SH-UI - `amc skills by-itself` Let an AI start skills by itself, or only when you type a name; for all skills, or for one.
+freeze-exception: SH-UI - `amc skills get` Take skills from a repository at one exact version; each one waits until you read it.
+freeze-exception: SH-UI - `amc skills save` Save a skill as one file in this folder, to give it to somebody; refused when it holds a key.
 freeze-exception: SH-UI - `amc skills plugins` Show the added Claude Code plugins: where each came from, what works and what waits.
 freeze-exception: SH-UI - `amc skills plugin` Switch an added Claude Code plugin off or on, or remove it.
 freeze-exception: SH-UI - `amc native-extension hooks off` Switch one hook off, such as PreToolUse:1, or all of them for now.

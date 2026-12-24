@@ -132,10 +132,10 @@ export function whatIsIn(fetched: FetchedPlugin, source: GitPluginSource & { rea
 }
 
 /** Keeps a fetched copy, when it is the one that the person looked at. The copy that it takes the place of is set aside. */
-export function planPluginKeeping(fetched: FetchedPlugin, { host: _host, ...source }: GitPluginSource & { readonly host: string }, mark: string, workspace: string): AddonStep {
+export function planPluginKeeping(fetched: FetchedPlugin, { url, commit }: GitPluginSource, mark: string, workspace: string): AddonStep {
   if (fetched.mark !== mark) throw refuse("ADDON_CHANGED", "The address gave other files than before. Look at it again.");
   const { name, manifestSha256 } = readClaudePluginManifest(fetched.tree), before = pluginsHere().find(one => one.name === name);
-  const plugin = { name, manifestSha256, source };
+  const plugin = { name, manifestSha256, source: { url, commit } };
   return { row: { auditType: "ADDON_DECIDED", payload: { decision: before === undefined ? "added" : "another version", ...about(plugin), filesSha256: mark, ...(before && { before: before.source?.commit ?? null }) } }, run: () => {
     const root = fetched.place(name, true);
     try { recordAddedPlugin({ ...plugin, root }, workspace); } catch (error) { setPluginAside(root); throw error; }

@@ -8,6 +8,7 @@ import { planKeptSkill, planSkillDecision, type SkillStep } from "../skills/skil
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { apiSuccess, pathParam } from "./apiHelpers.js";
+import { handleSkillsCarry } from "./skillsCarry.js";
 import { answerRefusal, notUnderstood, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
 /**
@@ -131,6 +132,7 @@ export async function handleSkillsRoute(pathname: string, method: string, req: I
       } finally { input.password = ""; }
       return true;
     }
+    if (method === "POST" && await handleSkillsCarry(pathname, req, res, context)) return true;
     const changing = pathParam(pathname, "/api/v1/skills/:name/text");
     if (changing && method === "POST") {
       const skill = nameIn(changing.name!);

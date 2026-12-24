@@ -105,7 +105,11 @@ export function listView(s) {
     ${list.length > 0 && rows(list, s)}${counted(s, "q-again")}
     <section class="q-more"><div><h2>More skills</h2><ul class="q-rows">
       ${!s.readOnly && html`<li><a class="q-way" href="${write}">${ico("edit")}<span><strong>Write one</strong>
-        <small>Start from a good answer, or from nothing.</small></span>${ico("open")}</a></li>`}
+        <small>Start from a good answer, or from nothing.</small></span>${ico("open")}</a></li>
+      <li><a class="q-way" href="./skills?take=address">${ico("globe")}<span><strong>Get one from an address</strong>
+        <small>From GitHub or another place that keeps skills.</small></span>${ico("open")}</a></li>
+      <li><a class="q-way" href="./skills?take=folder">${ico("save")}<span><strong>Take one from a folder</strong>
+        <small>One that lies on this computer, or that somebody sent you.</small></span>${ico("open")}</a></li>`}
       <li><a class="q-way" href="./bring">${ico("folder")}<span><strong>Bring some from another assistant</strong>
         <small>Each copy waits until you have read it.</small></span>${ico("open")}</a></li></ul></div>
       <p class="q-why">AMC has no public list of skills. Read the instructions and files before you accept one.</p></section>`;
@@ -139,6 +143,7 @@ function found(s) {
     </ul><p class="soft">AMC cannot see everything. Your reading counts.</p>
     ${facts([["From", k.from], ["State", labels[k.state]], ["Files", k.files]])}
     <div class="actions">${!s.readOnly && p.edit && k.state === "ready" && btn(p.edit.own ? "Change it" : "Make my own copy", { to: editLink(k), icon: "edit" })}
+    ${k.digest && p.text != null && btn("Save it as a file", { act: "t-give", icon: "save" })}
     ${!s.readOnly && k.digest && k.from !== "AMC" && k.state !== "refused" && btn(k.state === "ready" ? "Take it out of use" : "Remove it", { act: "q-out" })}</div></aside>`;
 }
 

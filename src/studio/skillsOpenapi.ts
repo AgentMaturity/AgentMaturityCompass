@@ -39,6 +39,11 @@ const listed = { skills: list(card), byItself, notes: { ...stringList, descripti
 const skillList = full(listed);
 const mayStart = { ...flag, description: "True lets an AI start it by itself, and needs the password. False closes that and needs none." };
 
+const from = { address: { ...text, description: "An https address of a repository, or a link to one version, branch or folder in it." }, version: { ...text, description: "The whole commit id. May be empty when the link names it." },
+  folder: { ...text, description: "Look only below this folder. Empty: the one in the link, or everything." } };
+const took = full({ taken: list(full({ name: text, digest: version, notes: { ...stringList, description: "What to know before reading it." } })), left: list(full({ name: text, why: text })), counts: text });
+const notTaken = { "409": { description: "The address or version cannot be read, it did not answer, it holds no skill, or AMC cannot take what it holds. The error says why." } };
+
 const unknown = { "404": { description: "AMC has no skill with this name." } };
 const changed = "The skill changed while the person was reading it.";
 const refused = {
@@ -78,6 +83,18 @@ export function skillsOperations(): Paths {
       description: "The other lines at the top and the other files stay. AMC sets the version before aside. With `as` it saves a copy under that name, and the original stays as it is.",
       body: object({ digest: version, ...words, as: { ...text, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, password }, ["digest", "about", "text", "blanks", "password"]),
       responses: { ...refused, "409": { description: `${changed} Or it belongs to another program, nobody accepted it yet, the text holds a key or was flagged, or the name is taken.` } } },
+    { method: "POST", path: "/skills/look", ...write, summary: "Look which skills an address holds",
+      description: "Writes a signed row, then fetches that one version with git. Shows the SKILL.md files and keeps nothing.",
+      data: full({ address: text, host: text, version: text, folder: text, skills: list(full({ folder: text, name: text, about: text, why: orNull("Why AMC cannot take it.") })), more: { ...integer, description: "How many more there are than the 200 it lists." } }),
+      body: object({ ...from, password }), responses: { ...refused, ...notTaken } },
+    { method: "POST", path: "/skills/take", ...write, data: took, summary: "Take chosen skills from an address", description: "Fetches the same version again and copies the chosen folders into AMC's own folder. Each copy waits for a person's reading. Nothing is replaced.",
+      body: object({ ...from, chosen: { ...stringList, minItems: 1, maxItems: 50, description: "The folders of the skills, as /skills/look names them." }, password }), responses: { ...refused, ...notTaken } },
+    { method: "POST", path: "/skills/folder", ...write, data: took, summary: "Take one skill from a folder of this computer",
+      body: object({ folder: text, files: { ...list(object({ path: { ...text, description: "Below the folder." }, content: { ...text, description: "In base64." } })), minItems: 1 }, password }), responses: { ...refused, ...notTaken } },
+    { method: "POST", path: "/skills/{name}/file", ...write, summary: "Save a skill as one file, to give it to somebody",
+      description: "A SKILL.md, or a ZIP of the folder with its signature. One that holds what looks like a key is refused. Without `sure`, warnings come back in place of the content.",
+      data: full({ file: { ...text, description: "Its file name." }, warnings: { ...stringList, description: "Places that may name a person." }, content: orNull("In base64. Null when there are warnings and `sure` is false.") }),
+      body: object({ digest: version, sure: flag }), responses: { ...refused, ...unknown, "409": { description: `${changed} Or it holds what looks like a key.` } } },
     { method: "POST", path: "/skills/{name}/by-itself", ...write, summary: "The same for one skill",
       body: object({ byItself: mayStart, digest: version, password }, ["byItself", "digest"]),
       responses: { ...refused, ...unknown, "409": { description: `${changed} Or its own file closes it, or the switch for all skills does.` } } }

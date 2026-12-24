@@ -3,7 +3,7 @@ import { z } from "zod";
 import { SKILLS_COUNT } from "../extensions/whenItCounts.js";
 import { fetchFrom, readAddress, type GitAddress } from "../skills/gitAddress.js";
 import { fetchRow, NOTHING, planPluginKeeping, planPluginRemoval, planPluginSwitch, readPlugins, refuseAddonDecisions, whatIsIn, type AddonStep, type FoundPlugin } from "../skills/pluginDesk.js";
-import type { FetchedPlugin } from "../skills/pluginGitFetch.js";
+import type { FetchedPlugin, PickedFiles } from "../skills/pluginGitFetch.js";
 import { StepRefusal, type LocalOwner } from "../studio/localOwner.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { apiSuccess } from "./apiHelpers.js";
@@ -21,30 +21,30 @@ const decisionBody = z.strictObject({ decision: z.enum(["on", "off", "remove"]),
 
 const overview = async (workspace: string): Promise<Record<string, unknown>> => ({ plugins: await readPlugins(workspace), counts: SKILLS_COUNT });
 
-/** Rows and steps in the name of one owner. `carryOut` is false when the sign-in ended. */
-function decisions(context: OwnerRouteContext, owner: LocalOwner) {
+/** Rows and steps in the name of one owner, for add-ons and for skills from an address. `carryOut` is false when the sign-in ended. */
+export function addonDecisions(context: OwnerRouteContext, owner: LocalOwner) {
   const record = ({ auditType, payload }: AddonStep["row"]): Promise<unknown> => writeStudioAuditEventAsync({ workspace: context.workspace, auditType, severity: "MEDIUM",
     payload: { by: "page", user: owner.userId, username: owner.username, ...payload } });
   let told = false; // a change that failed inside a fetch has its row already
-  const failed = async (step: string, error: unknown): Promise<StepRefusal> => {
+  const failed = async (step: string, error: unknown, about?: unknown): Promise<StepRefusal> => {
     const refused = error instanceof StepRefusal;
     if (refused && told) return error;
     told = true;
-    await record({ auditType: "ADDON_DECISION_FAILED", payload: { step, reason: refused ? error.code : "UNKNOWN" } });
+    await record({ auditType: "ADDON_DECISION_FAILED", payload: { step, ...(about !== undefined && { about }), reason: refused ? error.code : "UNKNOWN" } });
     return refused ? error : new StepRefusal(409, "ADDON_NOT_SAVED", "AMC could not finish this. Open the page again and look at the state.");
   };
   return {
     async carryOut({ row, run }: AddonStep): Promise<boolean> {
       if (context.revalidateAuthority?.() === false) return false;
       await record(row);
-      try { run(); } catch (error) { throw await failed(String(row.payload.decision), error); }
+      try { run(); } catch (error) { throw await failed(String(row.payload.decision), error, row.payload.skill ?? row.payload.addon); }
       return true;
     },
     /** The row, then the fetch, and at last `use` with the copy. Null when the sign-in ended. */
-    async fetch<T>(source: GitAddress, kind: Parameters<typeof fetchRow>[1], use: (fetched: FetchedPlugin) => Promise<T>): Promise<T | null> {
+    async fetch<T>(source: GitAddress, kind: Parameters<typeof fetchRow>[1], use: (fetched: FetchedPlugin) => Promise<T>, pick?: PickedFiles): Promise<T | null> {
       if (context.revalidateAuthority?.() === false) return null;
       await record(fetchRow(source, kind));
-      try { return await fetchFrom(source, context.workspace, use); } catch (error) { throw await failed("fetch", error); }
+      try { return await fetchFrom(source, context.workspace, use, pick); } catch (error) { throw await failed("fetch", error); }
     }
   };
 }
@@ -52,7 +52,7 @@ function decisions(context: OwnerRouteContext, owner: LocalOwner) {
 export async function handleAddonsRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: OwnerRouteContext): Promise<boolean> {
   res.setHeader("cache-control", "no-store");
   try {
-    const owner = ownerOf(context), { workspace } = context, { carryOut, fetch } = decisions(context, owner); // before anything is read
+    const owner = ownerOf(context), { workspace } = context, { carryOut, fetch } = addonDecisions(context, owner); // before anything is read
     const confirm = (given: string): Promise<void> => owner.confirm(given, { about: "add-ons", nothing: NOTHING });
     const answer = async (): Promise<void> => { const data = await overview(workspace); if (context.revalidateAuthority?.() !== false) apiSuccess(res, data); };
     if (pathname === "/api/v1/addons" && method === "GET") { await answer(); return true; }

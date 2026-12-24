@@ -11,7 +11,7 @@ export const loadAdd = ({ me }) => loadMine(me, "plugins", async () => {
   return { plugins, of: of?.address ? of : null, typed: { address: of?.address ?? "", version: "" } };
 });
 
-const field = (id, name, label, value, hint, required) => html`<label class="field-in" for="${id}"><span>${label}</span><input id="${id}" name="${name}" type="text" maxlength="2200" spellcheck="false" autocapitalize="off" autocomplete="off"
+export const field = (id, name, label, value, hint, required) => html`<label class="field-in" for="${id}"><span>${label}</span><input id="${id}" name="${name}" type="text" maxlength="2200" spellcheck="false" autocapitalize="off" autocomplete="off"
   aria-describedby="${id}-hint" value="${value}"${required && html` required`}><small id="${id}-hint">${hint}</small></label>`;
 
 const form = ({ typed, of }) => html`${lede(of ? `Another version of ${of.name}.` : "Add a plugin.", of ? "Which one?" : "Where is it?",

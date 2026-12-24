@@ -215,6 +215,32 @@ repositories only, and it has never fetched from a real remote. The rules for th
   in `<AMC home>/state/skill-trust.json`, which is not signed. Adding the same plugin at another commit lands in another
   folder, so each of its skills needs a new review. AMC sets the folder of the earlier commit aside.
 
+### Get one skill from an address or a folder, and give one away
+
+Under **Skills**, "More skills" has two more ways in. An owner at this computer can use both. Every copy waits until
+somebody reads and accepts it, and nothing is replaced: when a skill of the same name is there already, AMC says so.
+
+- **Get one from an address.** Paste the link to a skill's folder, or the address of a repository, and give the whole
+  commit id. On GitHub, open the folder and press the key `y`: the link then holds the version. AMC writes a signed row,
+  fetches that version, and lists the folders that hold a `SKILL.md`, up to 200 of them. Tick the ones that you want. After
+  your password AMC fetches the same version again and copies those folders. The rules of the fetch are the ones above.
+  A version whose tree is large is no problem, because AMC writes out only what you ticked, up to 256 files and 2 MB at
+  once. Git itself still loads the whole version, and it has two minutes for that.
+- **Take one from a folder.** Choose the folder that holds the `SKILL.md`, or one file. The page leaves files whose name
+  begins with a dot where they are. A folder can have 256 files and about 700 KB.
+
+A copy holds plain files only: no program in it can be started as one. AMC leaves out files that usually hold a key, and
+every file in which it sees a key. The page lists what stayed behind. A skill takes its name from `name` in its file, or from its folder.
+
+**Save it as a file**, on the page of a skill, gives you a file for somebody else: the `SKILL.md`, or a ZIP of the folder
+with its signature when it has one. AMC refuses when it sees a key in it and names the line. When something looks like an
+email address, a phone number or the like, AMC names the place first and you decide. AMC cannot see everything, so look yourself too.
+
+| On the page | In a terminal |
+|---|---|
+| **Get one from an address** | `amc skills get <address> [names] --commit <version> [--path <folder>]` |
+| **Save it as a file** | `amc skills save <name>` (writes the file into the folder where you are) |
+
 ### Importing from Claude Code or Codex
 
 The skills in `~/.claude/skills` and `~/.agents/skills` need no copy: AMC reads them where they are and they wait for your
