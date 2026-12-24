@@ -23,12 +23,13 @@ const newLine = z.strictObject({ kind: z.enum(ABOUT_YOU_KINDS), text: z.string()
 const fromChat = z.strictObject({ text: z.string() });
 const newLines = z.strictObject({ lines: z.array(newLine).min(1).max(ABOUT_YOU_LIMITS.lines), from: z.enum(["you", "brought"]).default("you"), assistant: providerId.optional() })
   .refine(({ from, assistant }) => from === "brought" || assistant === undefined);
-const lineChange = z.strictObject({ text: z.string().optional(), on: z.boolean().optional() }).refine(something);
+const lineChange = z.strictObject({ text: z.string().optional(), on: z.boolean().optional(), stillTrue: z.literal(true).optional() }).refine(something);
 const always = z.strictObject({ text: z.string().optional(), on: z.boolean().optional() }).refine(something);
 const knownAi = z.string().refine(isKnownAi);
 const aiChoice = choiceSchema.extend({ provider: knownAi });
 const choices = z.strictObject({
   on: z.boolean().optional(),
+  notice: z.boolean().optional(),
   // The list a page had read can hold an AI that this AMC does not know.
   hiddenFrom: z.strictObject({ was: z.array(providerId).max(40), is: z.array(knownAi).max(40) }).optional(),
   order: z.strictObject({ was: z.array(choiceSchema).max(40), is: z.array(aiChoice).max(40) }).optional(),

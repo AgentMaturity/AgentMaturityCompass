@@ -12,6 +12,8 @@ interface NewList<T> { readonly was: readonly T[]; readonly is: readonly T[] }
 
 export interface Choices {
   readonly on?: boolean;
+  /** Whether AMC counts which buttons the person presses. */
+  readonly notice?: boolean;
   readonly hiddenFrom?: NewList<string>;
   readonly order?: NewList<AiChoice>;
   /** Only the kinds named here change. null takes the choice for that kind away. */
@@ -30,9 +32,9 @@ function listNow<T>(now: readonly T[], next: NewList<T> = { was: now, is: now })
   return next.is;
 }
 
-export function changeChoices(value: AboutYou, { on = value.on, hiddenFrom, order, work = {} }: Choices): AboutYou {
-  const chosen = (Object.entries(work) as [WorkKind, AiChoice | null][]).reduce(chooseFor, value);
-  return { ...chosen, on, hiddenFrom: [...new Set(listNow(value.hiddenFrom, hiddenFrom))], order: [...listNow(value.order, order)] };
+export function changeChoices(value: AboutYou, { on = value.on, notice = value.notice !== false, hiddenFrom, order, work = {} }: Choices): AboutYou {
+  const { notice: _, ...chosen } = (Object.entries(work) as [WorkKind, AiChoice | null][]).reduce(chooseFor, value);
+  return { ...chosen, on, ...(notice ? {} : { notice }), hiddenFrom: [...new Set(listNow(value.hiddenFrom, hiddenFrom))], order: [...listNow(value.order, order)] };
 }
 
 function chooseFor(value: AboutYou, [kind, choice]: readonly [WorkKind, AiChoice | null]): AboutYou {

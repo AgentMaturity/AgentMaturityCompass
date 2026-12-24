@@ -20,6 +20,11 @@ The instruction files of Claude Code and Codex count: `.claude/CLAUDE.md`, `.cla
 
 Ask "What was this AI told?" under an answer, with `amc told` or with `/told`. It shows every part that went to the AI for that answer, word for word, with who wrote it, and AMC builds the request again from the signed record to compare it. You can save it as a file.
 
+Pause what AMC knows about you, end the pause and switch an AI company off or on in the terminal too. The page About you offers ten languages, asks after six months whether a line is still true, and has a switch that stops the counting of buttons.
+
+freeze-exception: SH-UI - `amc me pause` pauses everything AMC keeps about you.
+freeze-exception: SH-UI - `amc me on` ends the pause.
+freeze-exception: SH-UI - `amc me company` switches an AI company off, so that none of its AIs gets your lines, or on again.
 freeze-exception: SH-UI - `amc told` shows what an AI was told for one answer.
 freeze-exception: SH-UI - `amc me always` writes the text for every AI in the terminal.
 freeze-exception: SH-UI - `amc instructions` shows which instruction files of a folder count.

@@ -4,7 +4,7 @@ import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { facts, lede } from "../look/parts/facts.js";
 import { notice, unavailable } from "./common.js";
-import { choices, jobs, kinds, noteHeading, origin, ownCount, questions, recipients, usedKinds } from "./facts.js";
+import { choices, isOld, jobs, kinds, noteHeading, origin, ownCount, questions, recipients, usedKinds } from "./facts.js";
 
 const press = (label, act, val, quiet = false) => btn(label, { act, val, quiet });
 const named = (label, what, act, value) => html`<button type="button" class="btn" data-act="${act}"
@@ -31,6 +31,8 @@ function row(s, line) {
   return html`<li class="v-line ${line.on ? "" : "off"}" data-line="${line.id}">
     ${open ? editor(s, line) : html`<p class="v-text">${line.on ? line.text : html`<s>${line.text}</s>`}</p>`}
     <p class="v-from"><b class="pro">${line.number}</b>${!line.on && html`<strong>Off. </strong>`}${from}<span>${at}</span></p>
+    ${!open && !s.readOnly && isOld(line, s.now) && html`<div class="v-do v-still"><span>Still true?</span>${named("Yes", line.text, "v-true", line.id)}
+      ${s.note.allowed && named("Change", line.text, "v-open", line.id)}${named("Forget", line.text, "v-delete", line.id)}</div>`}
     ${!open && !s.readOnly && html`<button type="button" class="v-pen" data-act="v-open" data-val="${line.id}"
       aria-label="${s.note.allowed ? "Change" : "Switch off or delete"}: ${line.text}">${ico("edit", 18)}</button>`}</li>`;
 }
@@ -101,7 +103,8 @@ function edge({ note, readOnly }) {
       <p class="small soft">${x.because}</p>${!readOnly && x.ask != null && html`<div class="v-do">
         ${named("Use it", x.text, "v-yes", x.ask)}${named("Forget it", x.text, "v-no", x.ask)}</div>`}</li>`)
       : html`<li class="v-ghost">Nothing waits.</li>`}</ul>
-    <p class="v-how">AMC only counts buttons that you press. It reads no message for this.</p></aside>`;
+    ${!readOnly && html`<button type="button" role="switch" class="v-sw" aria-checked="${String(note.notice)}" data-act="v-notice"><i></i><span>Notice what I press often</span></button>`}
+    <p class="v-how">${note.notice ? "AMC only counts buttons that you press. It reads no message for this." : "AMC counts nothing now. What it counted before stays."}</p></aside>`;
 }
 
 function head(s, firms, text) {

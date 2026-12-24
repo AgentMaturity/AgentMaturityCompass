@@ -20,6 +20,8 @@ export interface LineView {
   /** The name of the assistant the person brought the line from. */
   readonly assistant: string | null;
   readonly at: string;
+  /** The last day on which the person said that it is still true. */
+  readonly checked: string | null;
 }
 
 export interface AboutYouView {
@@ -41,6 +43,8 @@ export interface AboutYouView {
    * `characters` counts the lines, as the limit does. `companies` says who gets it.
    */
   readonly goesAlong: { readonly text: string; readonly lines: number; readonly characters: number } | null;
+  /** Whether AMC counts which buttons the person presses. */
+  readonly notice: boolean;
   /** What AMC asks the person about. Other presses it counted stay in the file. */
   readonly noticed: readonly NoticedView[];
   readonly order: AboutYou["order"];
@@ -64,9 +68,9 @@ export function aboutYouView(workspace: string, person: string | null, options: 
   const going = allowed ? wordsForAi(value) : [], lines = value.lines.filter(line => going.some(one => one.id === line.id));
   return {
     on: value.on, allowed, reason: reason ?? problem ?? (value.hiddenFrom.every(isKnownAi) ? null : UNKNOWN_COMPANY), damaged: problem !== null,
-    lines: value.lines.map(line => ({ ...line, because: becauseOf(line.because), assistant: line.assistant === undefined ? null : assistantName(line.assistant) })),
+    lines: value.lines.map(line => ({ ...line, because: becauseOf(line.because), assistant: line.assistant === undefined ? null : assistantName(line.assistant), checked: line.checked ?? null })),
     always: value.always === undefined ? null : { text: value.always.text, on: value.always.on, at: value.always.at },
     goesAlong: going.length === 0 ? null : { text: aboutYouPart(going), lines: lines.length, characters: charactersForAi(lines) },
-    noticed: noticedNow(value), order: value.order, work: workNow(value), hiddenFrom: value.hiddenFrom, companies: aiCompanies(value.hiddenFrom), limits: ABOUT_YOU_LIMITS
+    notice: value.notice !== false, noticed: noticedNow(value), order: value.order, work: workNow(value), hiddenFrom: value.hiddenFrom, companies: aiCompanies(value.hiddenFrom), limits: ABOUT_YOU_LIMITS
   };
 }

@@ -7,12 +7,20 @@ export const kinds = { name: "What to call you", answers: "How you like answers"
 const given = { ...kinds, text: "Your text for every AI" };
 export const ownCount = (text, { textCharacters: most }) => `${text.length.toLocaleString("en")} of ${most.toLocaleString("en")} characters`;
 export const jobs = { write: "Texts", research: "Research", code: "Code", data: "Tables and numbers", plan: "Plans" };
+/** The languages that a press can choose, on this page and under an answer in a chat. */
+export const LANGUAGES = {
+  de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", tr: "Turkish", ar: "Arabic",
+  hi: "Hindi", zh: "Chinese"
+};
 export const questions = {
   name: ["What should AMC call you?"],
   answers: ["Short answers or long ones?", ["Short", "Short answers first. Details when I ask."], ["Long", "Long answers, with the reasons."]],
-  language: ["Which language?", ["English", "Answer in English."], ["German", "Answer in German."], ["Other", ""]]
+  language: ["Which language?", ...Object.values(LANGUAGES).map((name) => [name, `Answer in ${name}.`]), ["Other", ""]]
 };
 
+/** Half a year. Then the page asks once whether a line is still true. Nothing happens by itself. */
+const OLD = 183 * 24 * 60 * 60 * 1000;
+export const isOld = (line, now) => line.on && now - Date.parse(line.checked ?? line.at) > OLD;
 export function origin(line, now) {
   const from = line.from === "asked" ? line.because || "You chose it" : line.from === "you" ? "You wrote it"
     : line.from === "brought" ? "Brought from " + (line.assistant || "another assistant") : "Source unknown";
@@ -51,7 +59,7 @@ export function companyChange(was, company) {
 export function usedKinds(answer) {
   if (!answer) return "AMC cannot confirm what this chat was given.";
   const used = new Set(answer.map(kind => given[kind]));
-  return used.size ? "AMC included " + [...used].join(", ").toLowerCase() + "." : "AMC added no lines.";
+  return used.size ? "AMC included " + [...used].map((words) => words[0].toLowerCase() + words.slice(1)).join(", ") + "." : "AMC added no lines.";
 }
 
 export function choices(note, options) {

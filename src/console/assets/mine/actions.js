@@ -72,6 +72,8 @@ export const acts = {
       return save(api, "/lines", { kind, text }, "POST", { gone: null });
     },
     "v-yes": answer("yes"), "v-no": answer("no"),
+    "v-true": (id, _, api) => save(api, "/lines/" + encodeURIComponent(id), { stillTrue: true }, "PATCH"),
+    "v-notice": (_, b, api) => save(api, "", { notice: !api.state.note.notice }, "PATCH"),
     "v-pause": (_, b, api) => save(api, "", { on: !api.state.note.on }, "PATCH", { back: false }),
     "v-co": (name, _, api) => {
       const { companies, hiddenFrom } = api.state.note;

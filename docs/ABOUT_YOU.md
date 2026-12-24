@@ -100,6 +100,12 @@ AMC checks this before each message. An answer that is already on its way goes o
 
 AMC counts when you press a button such as Shorter under an answer. When you pressed the same one in two chats, AMC asks once: "Do this every time?" For the AI you want first for a kind of work it asks after three chats. The question waits until you answer it. The sentence it proposes is written in the program; no AI writes it, and AMC reads no message for this. It asks at most one question in a chat. After a no, it does not ask that again until you delete everything.
 
+Switch "Notice what I press often" off on the page About you, and AMC counts nothing more. What it counted before stays, and so does a question that waits. Deleting everything switches it on again.
+
+## When a line gets old
+
+After six months the page asks at the line: "Still true?" Press "Yes", "Change" or "Forget". When you do nothing, the line stays as it is. AMC asks this on the page only, never in a chat.
+
 ## What deleting does
 
 - AMC does not add a line to your next message when you deleted it or switched it off. A changed line goes along with its new words.
@@ -117,6 +123,10 @@ amc me add "Short answers first."   # keeps a line
 amc me always "Use metric units."   # keeps one text for every AI; --file notes.md takes it from a file
 amc me always --off                 # switches the text off; --on switches it on again
 amc me off 2                        # switches line 2 off; add the same sentence again to switch it on
+amc me pause                        # no AI gets anything until you end the pause
+amc me on                           # ends the pause
+amc me company Anthropic off        # no AI of this company gets your lines
+amc me company Anthropic on         # it gets them again, after AMC asked you
 amc me forget 2                     # deletes line 2
 amc me forget --all                 # deletes everything; companies you switched off stay switched off
 ```
@@ -125,7 +135,7 @@ A line keeps its number, and no other line gets it until you delete everything. 
 
 `--kind name|answers|language|work|tools` says what a new line is about. Without it, it is about how you like answers. A line about tools stays with AMC.
 
-The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has lines of its own, and the browser does not show them. Accounts belong to a folder, so in another folder you can be another account with other lines. The terminal cannot pause everything and cannot switch off a company. The routes below can.
+The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has lines of its own, and the browser does not show them. Accounts belong to a folder, so in another folder you can be another account with other lines. A company counts by its name or by the name of one of its AIs, so `amc me company claude off` works too.
 
 ## For programs that use the API
 
@@ -134,11 +144,11 @@ Every route works on the file of the signed-in person. No role opens the file of
 | Route | Does |
 | --- | --- |
 | `GET /api/v1/about-you` | Your lines, your text and your choices, the exact words that go along with a message, the questions that wait for an answer, and whether this project lets an AI get the lines |
-| `PATCH /api/v1/about-you` | `on`, `hiddenFrom`, `order`, `work` |
+| `PATCH /api/v1/about-you` | `on`, `notice`, `hiddenFrom`, `order`, `work` |
 | `DELETE /api/v1/about-you` | Deletes everything but the list of companies that are switched off. The body is `{"confirmed":true}` |
 | `PUT /api/v1/about-you/always` | Keeps your text for every AI with `text`, or switches it with `on`. An empty text takes it away |
 | `POST /api/v1/about-you/lines` | Keeps one line, or up to 24 together |
-| `PATCH`, `DELETE /api/v1/about-you/lines/{id}` | Changes, switches or deletes one line |
+| `PATCH`, `DELETE /api/v1/about-you/lines/{id}` | Changes, switches or deletes one line, or says with `stillTrue` that it is still true |
 | `POST /api/v1/about-you/signals` | Counts one press and answers with a question or `null` |
 | `POST /api/v1/about-you/asked/{id}` | Answers a question with yes or no |
 | `GET /api/v1/about-you/used?chat={id}` | The lines AMC added for each answer of one chat, read from its signed record |
