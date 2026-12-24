@@ -68,6 +68,8 @@ export const NON_MATURITY_AUDIT_MODULES: ReadonlyArray<{ module: string; why: st
   { module: "src/governor/agentDailyLimit.ts", why: "AMC counted an action or refused one over the daily limit. That is a control of AMC, not a skill of the agent." },
   { module: "src/a4/reviewedChange.ts", why: "A reviewed connection change records the operator’s configuration decision." },
   { module: "src/api/skillsRouter.ts", why: "An owner decided about a skill. The decision does not measure the agent." },
+  { module: "src/extensions/hookSteps.ts", why: "An owner decided about the hooks of a folder, or tried one. That does not measure the agent." },
+  { module: "src/extensions/hooksRouter.ts", why: "A decision about hooks could not be carried out. That does not measure the agent." },
   { module: "src/skills/skillByItself.ts", why: "An owner chose whether an AI may start skills by itself. The choice does not measure the agent." },
   { module: "src/api/bringRouter.ts", why: "An owner copied or took back files. No agent performance is measured." },
   { module: "src/skills/skillEvidence.ts", why: "Skill loads and tool limits describe chat context, not an agent capability." },

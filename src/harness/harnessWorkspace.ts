@@ -55,7 +55,8 @@ export function floorComponent(state: ManagedState): WorkspaceHarness["managedFl
   return { state: "active", policyId: state.policy.policyId, rulesSha256: sha256Hex(canonicalize(rules)) };
 }
 
-function hooksComponent(workspace: string, trusted: boolean, floor: ManagedState): WorkspaceHarness["hooks"] {
+/** Also what the page Hooks says about them (src/extensions/hookDesk.ts). */
+export function hooksComponent(workspace: string, trusted: boolean, floor: ManagedState): Exclude<WorkspaceHarness["hooks"], { unreadable: string }> {
   if (!trusted) return { active: false, status: "folder-not-trusted", trustMark: null };
   if (managedExtensionRefusal(floor, "workspaceCommandHooks") !== null) return { active: false, status: "turned-off-by-floor", trustMark: null };
   const load = loadNativeCommandHooks(workspace);
