@@ -13,8 +13,10 @@ import { loadAssuranceReport } from "../assurance/assuranceRunner.js";
 import { activeUserRecord } from "../auth/authApi.js";
 import { nextCalendarOccurrence } from "../autonomy/scheduleCalendar.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
+import { loadAgentConfig } from "../fleet/registry.js";
 import { noteChecks, type CauseSet, type CheckResult } from "../incidents/checkIncidents.js";
 import { planLimit } from "../studio/planAdmission.js";
+import { killSwitchDenial } from "../runtime/killSwitch.js";
 import { runAmcCommand, type CliExecResult } from "../studio/cliBridge.js";
 import { writeStudioAuditEventAsync } from "../studio/studioAudit.js";
 import { verifyTrustConfigSignature } from "../trust/trustConfig.js";
@@ -50,12 +52,14 @@ const looked = new Map<string, string>();
 /** Why this plan waits, in words, or null. It starts by itself as soon as the reason is gone. */
 export function nightWaits(workspace: string, plan: NightPlan): string | null {
   if (process.env.AMC_NO_SIGN === "1") return "AMC runs without signing here, so no tests start by plan.";
-  if (!vaultStatus(workspace).unlocked) return "The vault is locked, so AMC cannot sign a result. Type amc vault unlock in a terminal in this folder.";
+  if (!vaultStatus(workspace).unlocked) return "The vault is locked, so AMC cannot sign a result. In a terminal in this folder, type amc down and then amc.";
   try {
     if (!verifyTrustConfigSignature(workspace).valid) return "The signature of the trust settings does not fit. An owner has to look at it.";
     const owner = activeUserRecord(workspace, plan.signedBy);
     if (!owner?.roles.includes("OWNER") || owner.roles.includes("AGENT")) return "The person who signed this plan is not an owner here now. Another owner can sign it again.";
     if (activeFreezeStatus(workspace, plan.agentId).active) return "This agent is stopped. The tests wait until it may work again.";
+    if (plan.tests !== "score" && killSwitchDenial(workspace, { kind: "model", agentId: plan.agentId, providerId: loadAgentConfig(workspace, plan.agentId).provider.upstreamId }))
+      return "Work with the AI of this agent is stopped. An owner can open it again.";
     if (!nightIsCurrent(plan)) return "The table of time zones on this computer is a newer one. Look at the hour and sign the plan again.";
     if (readState(workspace) === null) return "AMC cannot read .amc/night-tests-state.json, so it does not know what ran already. Move this file away.";
     return noFirstScore(workspace, plan.agentId) ?? (plan.tests === "score" ? null : planLimit(workspace, plan.agentId));
@@ -63,9 +67,9 @@ export function nightWaits(workspace: string, plan: NightPlan): string | null {
 }
 
 const lastOf = (state: Record<string, NightLast>, { agentId }: NightPlan): NightLast | undefined => Object.hasOwn(state, agentId) ? state[agentId] : undefined;
-/** Hours that passed while AMC was off count once: the next one is counted from the last beginning. */
+/** Hours that passed while AMC was off count once: the next one is counted from the last beginning. A beginning that is still to come says nothing. */
 export function nextNight(plan: NightPlan, last: NightLast | undefined): number | null {
-  return plan.daily && nightIsCurrent(plan) ? nextCalendarOccurrence(plan.daily, Math.max(plan.signedTs, last?.startedTs ?? 0)) : null;
+  return plan.daily && nightIsCurrent(plan) ? nextCalendarOccurrence(plan.daily, Math.max(plan.signedTs, last && last.startedTs <= Date.now() ? last.startedTs : 0)) : null;
 }
 
 function dueNow(workspace: string, plan: NightPlan, last: NightLast | undefined, now: number): { why: NightLast["why"]; setup: string } | null {

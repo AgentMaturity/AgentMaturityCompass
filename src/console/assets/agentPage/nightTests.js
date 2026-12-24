@@ -18,7 +18,7 @@ export const soon = time => moment(time).replace(/^at /, "today at ");
 export const lastWords = last => last.result === "running" ? RESULTS.running
   : `Last time, ${moment(last.at ?? last.startedTs)}: ${RESULTS[last.result]}${last.words ? ` ${last.words}` : ""}`;
 
-export function planWords({ hour, afterChange, tests }) {
+function planWords({ hour, afterChange, tests }) {
   const night = hour && `every day at ${hour.time}${hour.timeZone === zoneHere() ? "" : ` (${hour.timeZone})`}`;
   return `${sentence([night, afterChange && "after a change"].filter(Boolean).join(" and "))}. ${KINDS[tests]}.`;
 }
