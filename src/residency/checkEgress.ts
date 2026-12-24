@@ -10,8 +10,9 @@ import { sha256Hex } from "../utils/hash.js";
 import { loadDestinationRegistrySnapshot, loadPinnedResidencyProfile } from "./destinationRegistry.js";
 import type { DeploymentProfile } from "../catalog/compiler/types.js";
 import { isReviewedDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../llm/providers/onDevice.js";
+import { aiRoute, declaredAiMatches, ownerAi } from "./allowedAis.js";
 import { isDeviceDestination } from "./deviceDestination.js";
-import { isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
+import { stubProviderTransport, isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { OFFLINE_REHEARSAL, EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
   type EgressDecision, type ResidencyControlResult, type ResidencyRuleV1 } from "./types.js";
@@ -152,6 +153,8 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
   const destinations = state.registry.destinations.filter(destination => matches(destination, input.channel, url));
   if (destinations.length > 1) return block(input, "destination_unregistered", "destination_match_ambiguous", applicable);
   const destination = destinations[0];
+  if (destination && ownerAi(destination) && !declaredAiMatches(destination, input.providerId, url))
+    return block(input, "destination_unregistered", "destination_unregistered", applicable);
   if (destination && isDeviceDestination(destination) && (input.channel !== "provider" ||
     input.url !== ON_DEVICE_ORIGIN + ON_DEVICE_PATH || input.providerId !== "ondevice" || !isReviewedDeviceTransport(transport))) {
     return block(input, "destination_unregistered", "reviewed_device_required", applicable, destination.destinationId);
@@ -176,6 +179,19 @@ export function checkEgress(input: CheckEgressInput, transport?: HttpTransport):
   const call = { ...input, workspace: resolve(input.workspace) };
   return evaluate(call, context(call, false), transport);
 }
+/** Read-only comparison for the AI list. No transport runs and no guard event is created. */
+export function compareProvider(workspace: string, providerId: string, chatUrl?: string): boolean {
+  const url = providerId === "stub" ? STUB_DISPATCH_URL : providerId === "ondevice" ? ON_DEVICE_ORIGIN + ON_DEVICE_PATH
+    : chatUrl ?? aiRoute(providerId)?.origin ?? "https://unbound.invalid";
+  const input = { workspace: resolve(workspace), channel: "provider" as const, url, providerId, [heldComparison]: true };
+  try {
+    const state = context(input, false);
+    if (state.registry && (providerId === "chatgpt" || providerId === "codex")) return false;
+    evaluate(input, state, providerId === "stub" ? stubProviderTransport() : undefined);
+    return true;
+  } catch (error) { return error instanceof KillSwitchDenied; }
+}
+
 /** Shared preflight for transports; only unregulated workspaces with no registry permit an unscoped cwd fallback. */
 export function checkScopedEgress(workspace: string | undefined, channel: EgressChannel, url: string,
   details: Pick<CheckEgressInput, "dataClasses" | "purpose" | "agentId" | "providerId"> = {}): Accepted {

@@ -171,3 +171,45 @@ export function createLocalRegistry(workspace: string, registry: DestinationRegi
     if (published.state !== "verified" || published.digestSha256 !== digestSha256) throw new Error("Local registry could not be verified");
   });
 }
+
+/** Sign only the prepared replacement. A concurrent owner cannot replace the settings the person reviewed. */
+export function replaceAiRegistry(workspace: string, expected: string, registry: DestinationRegistryV1,
+  active: string | null, current: () => void, record: (digest: string) => void): void {
+  assertOwnerMode(workspace, "residency init");
+  const before = loadDestinationRegistrySnapshot(workspace);
+  if (before.state !== "verified" || before.digestSha256 !== expected) throw new Error("Registry changed");
+  const next = destinationRegistrySchema.parse(registry);
+  const base = originalProfile(workspace, before.registry);
+  const check = () => {
+    current();
+    const live = loadDestinationRegistrySnapshot(workspace);
+    if (live.state !== "verified" || live.digestSha256 !== expected || originalProfile(workspace, live.registry).digest !== base.digest)
+      throw new Error("Registry changed");
+  };
+  // A revision is signed for one registry. Carry forward only the exact already-active profile.
+  if (active && active !== base.digest) {
+    const profile = loadPinnedDeploymentProfile(workspace, before.registry, active);
+    prepareProfileVersion(workspace, next, base.digest, profile, check);
+  }
+  const bytes = Buffer.from(YAML.stringify(next));
+  if (bytes.length > MAX_REGISTRY_BYTES) throw new Error("Registry too large");
+  const digestSha256 = sha256Hex(bytes);
+  const authority = captureConfigSignatureAuthority(workspace, current);
+  const signature = signHexDigest(digestSha256, getSigningKey(workspace, "config-signature"));
+  const seal = JSON.stringify({ digestSha256, signature, signedTs: Date.now(), signer: "auditor" });
+  withConfigSignaturePairLock(workspace, () => {
+    const verify = (digest: string) => {
+      const live = loadDestinationRegistrySnapshot(workspace);
+      if (live.state !== "verified" || live.digestSha256 !== digest) throw new Error("Registry changed");
+    };
+    authority.assertCurrent();
+    check();
+    record(digestSha256);
+    authority.assertCurrent();
+    check();
+    writeContained(workspace, ".amc/residency/destinations.yaml", bytes, 0o600);
+    writeContained(workspace, ".amc/residency/destinations.yaml.sig", seal, 0o600);
+    verify(digestSha256);
+    if (active) loadPinnedDeploymentProfile(workspace, next, active);
+  });
+}

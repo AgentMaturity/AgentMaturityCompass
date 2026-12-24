@@ -62,7 +62,7 @@ export function nativeAllowedBrowserOrigins(host: string, port: number, extra: r
 
 /** Native task routes, since P1-56 A4 Forge routes, a person's own page, and what only an owner does: all carry a human principal through native admission. */
 export function isNativeStudioPath(pathname: string): boolean {
-  return pathname === "/api/v1/program-chats" || pathname.startsWith("/api/v1/program-chats/")
+  return pathname === "/api/v1/policy/allowed-ais" || pathname === "/api/v1/program-chats" || pathname.startsWith("/api/v1/program-chats/")
     || pathname === "/api/v1/mcp/servers" || pathname === "/api/v1/native-tasks" || pathname.startsWith("/api/v1/native-tasks/")
     || pathname === "/api/v1/a4" || pathname.startsWith("/api/v1/a4/")
     || pathname === "/api/v1/about-you" || pathname.startsWith("/api/v1/about-you/")
@@ -94,7 +94,7 @@ export function isSignedObservation(pathname: string, method: string) {
 }
 
 export function isOwnerSetupWrite(pathname: string, method: string): boolean {
-  return method.toUpperCase() === "POST" && (pathname === "/api/v1/fleet/quiet" || pathname === "/api/v1/memory/review" || pathname === "/api/v1/agents/proposals" || pathname === "/api/v1/policy/approval/init" || pathname === "/api/v1/policy/approval/edit" || pathname === "/api/v1/policy/drift/init" || pathname === "/api/v1/policy/working-rules" || pathname === "/api/v1/policy/agent-rules");
+  return method.toUpperCase() === "POST" && (pathname === "/api/v1/fleet/quiet" || pathname === "/api/v1/memory/review" || pathname === "/api/v1/agents/proposals" || pathname === "/api/v1/policy/approval/init" || pathname === "/api/v1/policy/approval/edit" || pathname === "/api/v1/policy/drift/init" || pathname === "/api/v1/policy/allowed-ais" || pathname === "/api/v1/policy/working-rules" || pathname === "/api/v1/policy/agent-rules");
 }
 
 export function isNativeProtectedPath(pathname: string, method: string): boolean {

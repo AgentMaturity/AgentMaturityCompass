@@ -4,7 +4,7 @@ import { ON_DEVICE_ORIGIN, ON_DEVICE_PATH, onDeviceTransport } from "../llm/prov
 import { credentialOptionalOrigin } from "../llm/providers/openaiCompatibleRoutes.js";
 import { managedModelRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
-import { checkEgress } from "../residency/checkEgress.js";
+import { checkEgress, compareProvider } from "../residency/checkEgress.js";
 import { prepareForkWords } from "../session/forkWords.js";
 import type { EvidenceEvent } from "../types.js";
 import { browserAboutYou } from "../you/aboutYouChat.js";
@@ -25,6 +25,16 @@ function destination(provider: NativeTaskProvider, model: string): string {
   const { adapter, baseUrl } = provider === "chatgpt" ? { adapter: chatgptAdapter, baseUrl: "https://api.openai.com" }
     : nativeRouteFor(provider, {}, model);
   return adapter.envelope({ baseUrl, model, credential: null, body: Buffer.alloc(0), extraHeaders: {} }).url;
+}
+
+/** An operator may have limited a company to the chat path. Construct the same URL without starting a turn. */
+export function chatRouteAllowed(workspace: string, provider: NativeTaskProvider): boolean {
+  if (provider === "stub" || provider === "ondevice" || provider === "codex" || provider === "chatgpt")
+    return compareProvider(workspace, provider);
+  let url: string;
+  try { url = destination(provider, "model"); }
+  catch { return compareProvider(workspace, provider); }
+  return compareProvider(workspace, provider, url);
 }
 
 /** Recheck the original personal context before copying words. A finished answer can repeat a private line. */
