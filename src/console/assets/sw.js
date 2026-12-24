@@ -1,4 +1,5 @@
 const CACHE_NAME = "amc-console-v59";
+importScripts("./look/noticeWorker.js");
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -322,6 +323,8 @@ function staticAssets() {
     assetPath("assets/look/kit.js"),
     assetPath("assets/look/light.js"),
     assetPath("assets/look/menus.js"),
+    assetPath("assets/look/notices.js"),
+    assetPath("assets/look/noticeWorker.js"),
     assetPath("assets/look/places.js"),
     assetPath("assets/look/words.js"),
     assetPath("assets/look/parts/liveSlot.js"),
@@ -423,6 +426,7 @@ function staticAssets() {
     assetPath("assets/preferences/parts/copies.js"),
     assetPath("assets/preferences/parts/here.js"),
     assetPath("assets/preferences/parts/note.js"),
+    assetPath("assets/preferences/parts/notices.js"),
     assetPath("assets/preferences/parts/places.js"),
     assetPath("assets/preferences/rows.js"),
     assetPath("assets/preferences/view.js"),

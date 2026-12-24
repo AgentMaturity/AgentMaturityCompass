@@ -39,6 +39,7 @@ import { btn, face } from "./kit.js";
 import { APPLE, openKeys, pressed, run, spokenKeys } from "./keys.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
+import { noticeActs, startNotices, tabWaits } from "./notices.js";
 import { PLACES, workspaceName } from "./places.js";
 
 /** When a session ends, the frame empties every page. Decision pages handle their own cleanup. */
@@ -52,7 +53,7 @@ export async function start({ page, title, place = page, load = async () => ({})
   document.title = `${title} · AMC`;
   const frame = drawFrame(place, keep);
   const protectedPage = !EMPTY_THEMSELVES.includes(page);
-  let watching = false;
+  let watching = false, telling = false;
   let state = Object.freeze({});
   let me = null;
   let leave;
@@ -97,6 +98,10 @@ export async function start({ page, title, place = page, load = async () => ({})
       if (me && !me.thisComputer && !watching && page !== "stop-all") { // that page is the long form of the band
         startStopBand(frame.main, apiGet, withBase, subscribe);
         watching = true;
+      }
+      if (me && !telling) {
+        startNotices(me);
+        telling = true;
       }
       if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page)) {
         return accountPage();
@@ -193,6 +198,7 @@ function showApprovals(world) {
   const read = ++countRead;
   void pendingApprovalCount().then((count) => {
     if (read !== countRead) return;
+    tabWaits(count);
     for (const link of world.querySelectorAll('[data-place="approvals"]')) {
       link.querySelector(".count")?.remove();
       link.removeAttribute("aria-label");
@@ -316,6 +322,7 @@ const frameActs = (api, frame, begin) => ({
       btn("Copy command", { act: "amc-copy", val: "amc", icon: "copy" })),
   "amc-find": () => openFind(),
   "amc-keys": () => openKeys(),
+  ...noticeActs,
   "amc-tools": () => openFind({ typing: false }),
   "amc-person": () => openPersonMenu(api.me),
   "amc-more": () => openMoreMenu(api.me),
