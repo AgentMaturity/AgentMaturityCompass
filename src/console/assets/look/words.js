@@ -9,12 +9,13 @@
 // The work grows with the length of the text and no faster, also for a text that was made to be slow.
 import { chosen } from "../choices.js";
 import { coloured } from "./code.js";
+import { formula, formulaAt } from "./formula.js";
 import { html } from "./html.js";
 import { ico } from "./icons.js";
 
 /* ---- marks inside a line ---- */
 
-const TOKENS = /\\([!-/:-@[-`{-~])|(`+)|(\*{1,3}|_{1,3}|~~)|!?\[|<(https?:\/\/[^\s<>]+)>|(https?:\/\/[^\s<>]+)|<br\s*\/?>|\n/gi;
+const TOKENS = /\\([!-/:-@[-`{-~])|(`+)|(\*{1,3}|_{1,3}|~~)|!?\[|<(https?:\/\/[^\s<>]+)>|(https?:\/\/[^\s<>]+)|\$|<br\s*\/?>|\n/gi;
 // A pattern that ends in "any number of x, then the end" is tried again from every x. So white space has a limit here,
 // and the ends of addresses are cut in a loop.
 const LINK = /(!?)\[((?:[^[\]\\]|\\[^]|\[[^[\]]*\])*)\]\(\s*<?((?:[^\s()<>\\]|\\[^]|\([^\s()]*\))*)>?(?:\s{1,9}(?:"[^"]*"|'[^']*'))?\s{0,9}\)/y;
@@ -114,7 +115,7 @@ function trimAddress(text) {
   return text.slice(0, end);
 }
 
-function inline(text, { live = false, linked = false } = {}) {
+function inline(text, { live = false, linked = false, flat = false } = {}) {
   const line = new Line();
   const ends = codeEnds(text);
   const tokens = new RegExp(TOKENS);
@@ -124,7 +125,8 @@ function inline(text, { live = false, linked = false } = {}) {
     const from = found.index;
     if (from > done) line.add(text.slice(done, from));
     done = tokens.lastIndex;
-    if (escaped) line.add(escaped);
+    if (all[0] === "$" || escaped === "(" || escaped === "[") done = formulaIn(line, text, from, { live, flat });
+    else if (escaped) line.add(escaped);
     else if (ticks) done = code(line, text, from, ticks.length, ends.get(from), live);
     else if (sign) line.mark(sign, text[from - 1], text[done], live);
     else if (angled ?? bare) done = from + address(line, all, angled, bare, linked);
@@ -146,6 +148,14 @@ function code(line, text, from, length, end, live) {
   const padded = inside.startsWith(" ") && inside.endsWith(" ") && !isBlank(inside); // `` `a` `` needs room for its signs
   if (inside) line.add(html`<code>${padded ? inside.slice(1, -1) : inside}</code>`);
   return end === undefined ? text.length : end + length;
+}
+
+function formulaIn(line, text, from, { live, flat }) {
+  const found = formulaAt(text, from), sign = text[from] === "$" ? "$" : text[from + 1];
+  if (found) line.add(flat ? found.text : formula(found.text, false));
+  else if (live && sign !== "$" && text.length - from < LONGEST_HALF) return text.length; // the rest of it still arrives
+  else line.add(sign);
+  return found?.end ?? from + (sign === "$" ? 1 : 2);
 }
 
 function address(line, all, angled, bare, linked) {
@@ -191,8 +201,11 @@ const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*))?$/;
 /** The last line of a text that still arrives, when it can still become the start of something. */
 const HALF_START = /^\s*(?:#{1,6}|[-*+]|--|\d{1,9}[.)]?|`{1,2}|~{1,2})\s*$/;
 
+/** A formula on lines of its own begins here. */
+const FORMULA = /^\s*(\\\[|\$\$|\\begin\{(?:align|equation|gather)\*?\})/, FORMULA_LINES = 80;
+
 const isBlank = (line) => line.trim() === "";
-const isText = (line) => !RULE.test(line) && !HEAD.test(line) && !FENCE.test(line) && !QUOTE.test(line)
+const isText = (line) => !FORMULA.test(line) && !RULE.test(line) && !HEAD.test(line) && !FENCE.test(line) && !QUOTE.test(line)
   && !(ITEM.test(line) && (!/\d/.test(line.trim()[0]) || /^\s*1[.)]/.test(line)));
 
 /** Takes up to `width` columns of white space from the start of a line. A tab counts as four. */
@@ -249,7 +262,7 @@ const copyButton = (text, label) => html`<button type="button" class="icon-btn" 
 /** A line of text with its signs in place of their names. What stands in a cell without its marks. Tabs between the cells and a line for each row: a sheet takes them apart. */
 const SIGNS = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 export const withSigns = (text) => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => SIGNS[name]).replace(/\s+/g, " ");
-const cellText = (text) => withSigns(String(html`${inline(text)}`).replace(/<[^>]+>/g, (tag) => (tag === "<br>" ? " " : "")));
+const cellText = (text) => withSigns(String(html`${inline(text, { flat: true })}`).replace(/<[^>]+>/g, (tag) => (tag === "<br>" ? " " : "")));
 const asSheet = (rows, width) => rows.map((cells) => Array.from({ length: width }, (_, at) => cellText(cells[at] ?? "")).join("\t")).join("\n");
 
 /** What a finished block can be beside the chat (chat/made.js): a page, a drawing, a document, or nothing. */
@@ -274,6 +287,18 @@ function fence(lines, from, { live, found }) {
   return [html`<div class="w-code"><div class="w-head"><span>${language}</span>${kind && html`<button type="button" class="w-show" data-act="made" data-val="${kind}" aria-label="Show it: a ${kind}">Show it</button>`}<label class="w-wrap"><input type="checkbox"${
     chosen("look.code-wrap") === true && html` checked`}>Wrap</label>${copyButton(text, "Copy the code")}</div><pre tabindex="0"><code>${
     whole ? coloured(text, language) : text}</code></pre></div>`, end + 1];
+}
+
+/** Null when it never ends, or when words stand behind it: then it is a line like any other. */
+function ownFormula(lines, from, { live }) {
+  const [, open] = FORMULA.exec(lines[from]), named = open.startsWith("\\begin"), close = open === "$$" ? "$$" : named ? open.replace("begin", "end") : "\\]";
+  const first = lines[from].trim().slice(named ? 0 : open.length);
+  for (let at = from, text = ""; at < Math.min(lines.length, from + FORMULA_LINES); at += 1) {
+    const line = at === from ? first : lines[at], end = line.indexOf(close);
+    if (end >= 0) return /^\s*[.,;]?\s*$/.test(line.slice(end + close.length)) ? [formula(text + line.slice(0, named ? end + close.length : end), true), at + 1] : null;
+    text += `${line}\n`;
+  }
+  return live && lines.length - from < FORMULA_LINES ? [false, lines.length] : null;
 }
 
 function quote(lines, from, options) {
@@ -351,6 +376,8 @@ const deeper = ({ live, depth, found }, lines, end, tight) => ({ live: live && e
 function blockAt(lines, at, options) {
   const line = lines[at];
   if (FENCE.test(line)) return fence(lines, at, options);
+  const own = FORMULA.test(line) && ownFormula(lines, at, options);
+  if (own) return own;
   if (HEAD.test(line)) {
     const title = HEAD.exec(line)[1].trimEnd().replace(/(?:^|[ \t])#+$/, "");
     return [title && html`<p class="w-h">${strong(inline(title, options))}</p>`, at + 1];
