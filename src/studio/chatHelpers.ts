@@ -3,7 +3,8 @@
  * record of each helper, so nobody can ask for another one: a number from a request is only ever looked up in that list.
  */
 import { redactSdkText } from "../sdk/amcEvidence.js";
-import { STOPPED_BY_A_PERSON } from "../agent/subagentSpawn.js";
+import { taskBehindDefinition } from "../agent/agentDefinitions.js";
+import { NOT_STARTED, STOPPED_BY_A_PERSON } from "../agent/subagentSpawn.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { authenticatedHistory, readNativeTaskProjection, type NativeTaskProjection } from "./nativeTaskProjection.js";
 import type { NativeTaskEvent } from "./nativeTaskTypes.js";
@@ -46,6 +47,7 @@ function ending({ endedAt, settledAs, reason = "" }: HandOver, running: boolean)
   if (endedAt === null) return running ? { state: "working" } : { state: "stopped", note: "The chat ended before it did." };
   if (settledAs === "reported") return { state: "done" };
   if (reason.startsWith(STOPPED_BY_A_PERSON)) return { state: "stopped", note: "A person stopped it." };
+  if (reason.startsWith(NOT_STARTED)) return { state: "failed", note: "It did not start." };
   if (reason.startsWith("timeout-ms:")) return { state: "stopped", note: "It reached its limit of minutes." };
   return settledAs === "cancelled" ? { state: "stopped", note: "It stopped with the chat." } : { state: "failed", note: "It ended without an answer." };
 }
@@ -53,11 +55,22 @@ function ending({ endedAt, settledAs, reason = "" }: HandOver, running: boolean)
 /** What a finished helper did does not change, so its record is checked once for the list. Opening it checks it again. */
 const finished = new Map<string, ChatHelper>();
 
-function seen(work: HandOver, running: boolean, read: () => NativeTaskProjection): { helper: ChatHelper; events: readonly NativeTaskEvent[] } {
+/** Whether the record of a helper names a kind. The words of its task do not count: an AI wrote them. */
+const hasKind = (workspace: string, id: string, agentId: string): boolean => authenticatedHistory(workspace, id, agentId).events
+  .filter(({ event_type }) => event_type === "audit").map(row => JSON.parse(row.meta_json) as { readonly kind?: unknown; readonly agentDefinition?: unknown })
+  .some(({ kind, agentDefinition }) => kind === "delegation/hook-control" && Boolean(agentDefinition));
+
+function seen(work: HandOver, { workspace, agentId, running }: ChatOfHelpers): { helper: ChatHelper; events: readonly NativeTaskEvent[] } {
   const base = { id: work.id, name: work.name, startedAt: work.startedAt, endedAt: work.endedAt, ...ending(work, running) };
   const nothing = { ...base, task: "", lastStep: null, tokens: null };
-  let record: NativeTaskProjection;
-  try { record = read(); }
+  if (work.reason?.startsWith(NOT_STARTED)) return { helper: nothing, events: [] }; // it has no record, and none is missing
+  let record: NativeTaskProjection, task: string;
+  try {
+    record = readNativeTaskProjection(workspace, work.id, agentId);
+    task = record.events.find(({ kind }) => kind === "user")?.text ?? "";
+    // The words of the kind stand in front of the task.
+    if (task.startsWith("# Agent definition: ") && hasKind(workspace, work.id, agentId)) task = taskBehindDefinition(task);
+  }
   catch (error) {
     // A helper that writes moves its record during the look, and one that begins has none yet. The next look has it.
     const early = work.endedAt === null && running && error instanceof SessionHistoryRefused && (error.code === "CHANGED" || error.code === "MISSING");
@@ -68,18 +81,19 @@ function seen(work: HandOver, running: boolean, read: () => NativeTaskProjection
   // The title of a step stands at its call, how it ended at its result.
   const name = [...steps].reverse().find(({ kind, toolCallId }) => kind === "tool" && toolCallId === last?.toolCallId) ?? last;
   return { events: record.events, helper: { ...base, ...(base.state === "working" && record.approvals.length > 0 ? { note: "It waits for a yes." } : {}),
-    task: (record.events.find(({ kind }) => kind === "user")?.text ?? "").slice(0, TASK_LETTERS),
+    task: task.slice(0, TASK_LETTERS),
     lastStep: last === undefined ? null : { text: name!.text, status: last.status ?? "" },
     tokens: counts.length === 0 ? null : counts.reduce((sum, count) => sum + count, 0) } };
 }
 
 export interface ChatOfHelpers { readonly workspace: string; readonly sessionId: string; readonly agentId: string; readonly running: boolean }
 
-export function helpersOfChat({ workspace, sessionId, agentId, running }: ChatOfHelpers): ChatHelper[] {
+export function helpersOfChat(chat: ChatOfHelpers): ChatHelper[] {
+  const { workspace, sessionId, agentId } = chat;
   return handOvers(workspace, sessionId, agentId).map(work => {
     const key = `${workspace}\0${work.id}`, kept = work.endedAt === null ? undefined : finished.get(key);
     if (kept) return kept;
-    const { helper } = seen(work, running, () => readNativeTaskProjection(workspace, work.id, agentId));
+    const { helper } = seen(work, chat);
     if (work.endedAt !== null && !helper.unchecked) {
       if (finished.size >= KEPT) finished.delete(finished.keys().next().value!);
       finished.set(key, helper);
@@ -89,7 +103,7 @@ export function helpersOfChat({ workspace, sessionId, agentId, running }: ChatOf
 }
 
 /** The steps of one helper of this chat, or null when the chat has no such helper. */
-export function stepsOfHelper({ workspace, sessionId, agentId, running }: ChatOfHelpers, id: string): HelperSteps | null {
-  const work = handOvers(workspace, sessionId, agentId).find(one => one.id === id);
-  return work ? seen(work, running, () => readNativeTaskProjection(workspace, id, agentId)) : null;
+export function stepsOfHelper(chat: ChatOfHelpers, id: string): HelperSteps | null {
+  const work = handOvers(chat.workspace, chat.sessionId, chat.agentId).find(one => one.id === id);
+  return work ? seen(work, chat) : null;
 }

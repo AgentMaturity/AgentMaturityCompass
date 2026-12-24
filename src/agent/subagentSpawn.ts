@@ -202,6 +202,8 @@ export interface DelegationRecorder {
 
 /** How a delegation ends that a person stopped by itself, while its parent went on. The parent AI reads these words too. */
 export const STOPPED_BY_A_PERSON = "A person stopped this helper.";
+/** How the reason begins when a helper was refused before it had a record of its own. */
+export const NOT_STARTED = "The helper did not start: ";
 /** The delegations that run now, each by the session of its child, with what stops it. Whoever composes the run keeps it. */
 export type RunningDelegations = Map<string, () => void>;
 

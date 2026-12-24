@@ -16,7 +16,7 @@ import type { VerifyOnStopSetting } from "./turnVerification.js";
 import { readAgentRunSummary } from "./runReport.js";
 import { compactionSummaryRows } from "./compaction/summaryPrompt.js";
 import type { LoopLlm, LoopRoute } from "./stepRunner.js";
-import type { SubagentRunContext, SubagentRunResult, SubagentRunner } from "./subagentSpawn.js";
+import { NOT_STARTED, type SubagentRunContext, type SubagentRunResult, type SubagentRunner } from "./subagentSpawn.js";
 import { nativeLeaseFields } from "../leases/nativeRunIdentity.js";
 import { issueChildLease } from "../leases/delegatedLease.js";
 import type { AgentDefinition } from "./agentDefinitions.js";
@@ -290,7 +290,7 @@ export function createDriverRunner(init: DriverRunnerInit): SubagentRunner {
     catch (error) { return { ok: false, text: "", reason: `child stop conditions: ${error instanceof Error ? error.message : String(error)}` }; }
     // HP-25: a definition's model must be the parent's, and its permission mode equal or stricter, composed on the parent's gate.
     const limits = childDefinitionLimits(ctx.agentDefinition, { model: init.route.model, approvalMode: init.approvalMode, gate });
-    if (!limits.ok) return { ok: false, text: "", reason: limits.reason };
+    if (!limits.ok) return { ok: false, text: "", reason: `${NOT_STARTED}${limits.reason}` };
     const childGate = limits.gate, childMode = limits.approvalMode;
     const session = redactingSessionFor(new SessionService(init.workspace)); // P2-02: opt-in redaction before commit
     let toolset: ReturnType<typeof agentToolset> | undefined;

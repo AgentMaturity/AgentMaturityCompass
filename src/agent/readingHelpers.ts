@@ -16,7 +16,7 @@ import { helpersThatAsk, type WaitsForPerson } from "./helperQuestions.js";
 import { rootIdentity } from "./delegationIdentity.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "./nativeToolCapabilities.js";
 import { createDriverRunner } from "./subagentRunner.js";
-import type { RunningDelegations, SubagentRunner } from "./subagentSpawn.js";
+import { NOT_STARTED, type RunningDelegations, type SubagentRunner } from "./subagentSpawn.js";
 import { EMPTY_TOOL_SEAM } from "./toolSeam.js";
 
 export interface ReadingHelpers extends HelperLimits {
@@ -63,7 +63,7 @@ export function withReadingHelpers<S extends AgentSessionInit & { readonly sessi
         const { systemPrompt: _persona, ...chat } = init;
         const run: SubagentRunner = child => {
           const refused = composed === undefined ? "The chat is not ready to ask a helper." : helpers.refusal();
-          if (composed === undefined || refused !== null) throw new Error(refused!);
+          if (composed === undefined || refused !== null) return Promise.resolve({ ok: false, text: "", reason: `${NOT_STARTED}${refused!}` });
           runner ??= createDriverRunner({ workspace: chat.workspace, makeLlm: chat.makeLlm, route: chat.route,
             systemPrompt: composed.systemPrompt, hookControl: composed.hooks,
             harnessVersion: chat.harnessVersion, compositionDigest: chat.compositionDigest, policyDigest: chat.policyDigest,

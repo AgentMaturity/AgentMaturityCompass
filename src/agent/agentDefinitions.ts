@@ -242,6 +242,10 @@ export function renderAgentDefinitionPreface(definition: AgentDefinition): strin
   ].join("\n");
 }
 
+const BEFORE_TASK = "\n\n# Task\n";
+/** The task alone, out of what applyAgentDefinition made of it. Ask only for a helper whose record names a definition. */
+export const taskBehindDefinition = (goal: string): string => goal.includes(BEFORE_TASK) ? goal.slice(goal.indexOf(BEFORE_TASK) + BEFORE_TASK.length) : goal;
+
 /** The admitted names and descriptions, bounded, for a tool description the model reads as data. */
 export function describeAgentDefinitions(definitions: ReadonlyMap<string, AgentDefinition>, limit = 4096): string {
   if (definitions.size === 0) return "";
@@ -284,7 +288,7 @@ export function applyAgentDefinition(request: SubagentRequest, definition: Agent
     ...(definition.permissionMode === undefined ? {} : { permissionMode: definition.permissionMode }),
     ...(definition.skills === undefined ? {} : { skills: definition.skills }), ...(definition.shadows === undefined ? {} : { shadows: definition.shadows }) });
   return { ok: true, request: { ...request,
-    goal: `${renderAgentDefinitionPreface(definition)}\n\n# Task\n${request.goal}`,
+    goal: `${renderAgentDefinitionPreface(definition)}${BEFORE_TASK}${request.goal}`,
     ...(scope === undefined ? {} : { delegationScope: scope }),
     ...(stopConditions.length === 0 && request.stopConditions === undefined ? {} : { stopConditions }),
     agentDefinition: binding } };
