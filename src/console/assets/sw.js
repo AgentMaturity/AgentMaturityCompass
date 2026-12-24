@@ -314,6 +314,8 @@ function staticAssets() {
     assetPath("assets/look/parts/pop.css"),
     assetPath("assets/look/parts/ways.css"),
     assetPath("assets/look/boxes.js"),
+    assetPath("assets/look/cover.js"),
+    assetPath("assets/look/coverRule.js"),
     assetPath("assets/look/dates.js"),
     assetPath("assets/look/find.js"),
     assetPath("assets/look/frame.js"),
