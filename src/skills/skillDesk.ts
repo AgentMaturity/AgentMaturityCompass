@@ -9,8 +9,9 @@ import { isClosedPath } from "../toolhub/closedPaths.js";
 import { addressesIn, describeAddresses, rememberAddresses, type SkillAddresses } from "./skillAddresses.js";
 import { finishCatalog, skillReader, SKILL_CATALOG_LIMITS, type Skill } from "./skillCatalog.js";
 import { readSkillDeciders, type SkillDecider } from "./skillDeciders.js";
+import { isReadyPlace } from "./readyTasks.js";
 import { scanSkill } from "./skillPrompt.js";
-import { governedSkillSteps, type GovernedSkill, type HeldSkill, type SkillInspection, type SkillReading } from "./skillTiers.js";
+import { governedSkillSteps, placeOfSkill, type GovernedSkill, type HeldSkill, type SkillInspection, type SkillReading } from "./skillTiers.js";
 import { placeBefore, removedSkills, type RemovedSkill } from "./skillsRemoved.js";
 import { skillTreeDigest, TREE_CHANGED, type SkillFolderFile } from "./skillTree.js";
 import { scanSkillFile, scanSkillFiles, type SkillTreeScan } from "./skillTreeScan.js";
@@ -179,6 +180,7 @@ class Memory {
 
   from(name: string, place: string, digest: string | null, scope: GovernedSkill["governance"]["scope"]): string {
     const mark = this.trust === "corrupt" ? undefined : this.trust.marks[place];
+    if (isReadyPlace(place)) return "AMC";
     if (digest !== null && this.decider(reviewKey(place, digest))?.fromChat) return "Kept from a chat";
     if (mark?.origin === "imported") return `Brought from ${programOf(mark.from ?? "")}`;
     // A running chat marks every skill that is new or different since it began, whoever wrote it.
@@ -201,7 +203,7 @@ function whenLoaded(skill: GovernedSkill, flagged: boolean): Pick<SkillCard, "st
   if (flagged) return { state: "refused", why: TERMINAL_ONLY };
   const { tier } = skill.governance;
   return { state: "ready", why: [
-    tier === "signed" ? "It is signed with a key that this computer trusts." : tier === "reviewed" ? "This version was accepted on this computer." : "It belongs to this project, and this folder is trusted.",
+    tier === "builtin" ? "It comes with AMC." : tier === "signed" ? "It is signed with a key that this computer trusts." : tier === "reviewed" ? "This version was accepted on this computer." : "It belongs to this project, and this folder is trusted.",
     ...(skill.userInvocable === false ? [`Only the AI can start it, not a person with /${skill.name}.`] : []),
     ...((skill.disallowedTools ?? []).length === 0 ? [] : ["It switches tools off: a chat with tools uses it only when AMC has every tool that it names."])
   ].join(" ") };
@@ -227,7 +229,7 @@ function whenHeld(held: HeldSkill, acceptedBefore: boolean, scan: SkillTreeScan 
 function entryOf(one: GovernedSkill | HeldSkill, memory: Memory, inspection?: SkillInspection): SkillEntry {
   const { name, governance: { treeSha256: digest, scope } } = one;
   const skill = "state" in one ? one.skill : one;
-  const place = realSkillPath(skill?.directory ?? one.sourcePath);
+  const place = skill === undefined ? realSkillPath(one.sourcePath) : placeOfSkill(skill);
   const scan = inspection?.scan ?? null, flagged = inspection?.instructions != null;
   const { state, why } = "state" in one ? whenHeld(one, memory.acceptedBefore(place), scan, flagged) : whenLoaded(one, flagged);
   return { place, ...(inspection && { inspection }), decided: memory.review(place, digest)?.decision ?? null, ...(skill === undefined ? {} : { skill }), card: {

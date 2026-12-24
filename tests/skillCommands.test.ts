@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSkillCatalog, resolveSkillCommand } from "../src/skills/skillCatalog.js";
 import { parseSkillFrontmatter } from "../src/skills/skillFrontmatter.js";
 import { renderSkillBody, tokenizeSkillArguments } from "../src/skills/skillArguments.js";
@@ -16,6 +16,7 @@ import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidato
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { initWorkspaceWithoutActionPolicy } from "./helpers/actionPolicyFixtures.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
 /** SH-EXT-05: command files, YAML frontmatter fields, $ARGUMENTS and disallowed-tools. */
 const directories: string[] = [];

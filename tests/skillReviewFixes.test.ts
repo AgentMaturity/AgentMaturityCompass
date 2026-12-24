@@ -26,6 +26,7 @@ import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspace } from "../src/workspace.js";
 import { pinnedTrust } from "./helpers/trustContext.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
 let base: string, workspace: string, claude: string, amcHome: string;
 const personEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => !AGENT_ENV_MARKERS.includes(name)));

@@ -15,6 +15,7 @@ import { StepRefusal, type LocalOwner } from "../src/studio/localOwner.js";
 import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { callRoute } from "./helpers/routeCall.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
 const RIGHT = "the-owners-own-password", WRONG = "somebody-elses-password";
 let base: string, workspace: string, amcHome: string, tries: string[], log: string[], signedIn: boolean, writable: boolean;

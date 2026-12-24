@@ -21,6 +21,7 @@ import { prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.j
 import { initWorkspace } from "../src/workspace.js";
 import type { ToolExecution } from "../src/tools/toolTypes.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
 let base: string, workspace: string, amcHome: string;
 const skill = (root: string, name: string, front: string, body: string): string => {

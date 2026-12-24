@@ -16,6 +16,7 @@ import { markSkills, recordSkillReview } from "../src/skills/skillTrustStore.js"
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { acceptSkillForTest } from "./helpers/homeSkill.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
 /** One read of one file gives other bytes than all its other reads, as when somebody changes the file at that moment. */
 const swap = vi.hoisted(() => ({ file: "", at: 0, reads: 0 }));

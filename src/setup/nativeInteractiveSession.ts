@@ -21,6 +21,7 @@ import { createNativeInteractiveSteering } from "./nativeInteractiveSteering.js"
 import { interactiveOperator } from "../vault/operatorContext.js";
 import { renderSessionLists } from "../tools/builtin/todoTool.js";
 import { loadNativeExtensions, nativeExtensionRunArgv, type NativeExtensionManager } from "../extensions/nativeExtensionRuntime.js";
+import { withItsChange } from "../skills/ready/change.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
@@ -652,7 +653,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (text.startsWith("/")) {
           const expanded = extensions.expandCommand(text);
           if (expanded === null) {
-            const skill = prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills });
+            const skill = await withItsChange(prepareSkillTurn({ workspace: cwd, prompt: text, amcHome: options.credentialsHome, acceptedBy: "cli", guard: chatSkills }), { workspace: cwd, chat: sessionId ?? forkFrom ?? undefined });
             if (!skill.ok) { io.error(skill.reason); continue; }
             // Preserve the slash command: the child resolves and records its own
             // skill context alongside workspace instructions and extensions.

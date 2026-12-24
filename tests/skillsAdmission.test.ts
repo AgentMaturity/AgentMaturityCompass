@@ -55,7 +55,7 @@ const decisions = (): string[] => {
 describe("the skills page through Studio's entrance", () => {
   it("lets the owner read, accept and remove a skill and keep one from a chat, each with the password", async () => {
     homeSkillForTest("letters", "Write a letter.");
-    const [{ name, state, digest }] = await cards() as [Card];
+    const { name, state, digest } = (await cards()).find(one => one.name === "letters")!;
     expect([name, state]).toEqual(["letters", "waiting"]);
     const decide = (decision: string, password: string) => ["/skills/letters/decision", { decision, digest, password }] as const;
     expect(await refusal(...decide("accept", "not-the-password-1"))).toEqual([403, "PASSWORD_WRONG"]);

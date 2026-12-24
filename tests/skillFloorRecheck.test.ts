@@ -21,6 +21,7 @@ import { governedSkillCatalog } from "../src/skills/skillTiers.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { installLayer, removeLayer } from "./helpers/managedLayer.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
 let base: string, workspace: string;
 beforeEach(() => {
