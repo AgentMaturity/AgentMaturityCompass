@@ -332,7 +332,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (options.plan === true && planRefusal !== null) { io.error(planRefusal); io.fail(); return; }
     let model = guide.model!;
     await learnLocalModel(cwd, provider!, guide.model);
-    const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools });
+    const typed = options, usual = usualThinking(cwd, typed, { provider: provider!, model: guide.model, tools, agentId: selectedAgentId ?? "default" });
     options = { ...options, ...usualAnswers(cwd, typed), ...usual.flags };
     const roomNow = (): string => chatRoom(cwd, selectedAgentId, { provider: provider!, model }, options);
     let maxTokens = roomNow();
@@ -495,7 +495,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "That model cannot be used with this provider.")); return false; }
         model = next;
         await learnLocalModel(cwd, provider!, next);
-        const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools });
+        const fitting = usualThinking(cwd, typed, { provider: provider!, model: next, tools, agentId: selectedAgentId ?? "default" });
         options = { ...options, effort: typed.effort, ...fitting.flags };
         maxTokens = roomNow();
         // A session keeps the model it was started with, so the conversation continues in a new session (a fork).
@@ -508,7 +508,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
         const earlier = sessionId;
         sessionId = null; forkFrom = null; previousSummary = null; selectedHistory = null;
-        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools }).flags };
+        options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: undefined, forkFrom: undefined }, { provider: provider!, model, tools, agentId: selectedAgentId ?? "default" }).flags };
         maxTokens = roomNow();
         say(`Cleared. Your next task starts a new conversation.${earlier === null ? "" : ` The earlier session is kept: ${earlier} (resume it with /resume).`}`);
         return false;
@@ -533,7 +533,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
           if (confirm !== "resume") { io.log("Session selection cancelled; no writer acquired."); return false; }
           selectedHistory = assertNativeInteractiveSelection(cwd, guide.agentId, selected);
           sessionId = selected.sessionId; forkFrom = null; previousSummary = null;
-          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools }).flags };
+          options = { ...options, effort: typed.effort, ...usualThinking(cwd, { ...typed, session: sessionId }, { provider: provider!, model, tools, agentId: selectedAgentId ?? "default" }).flags };
           maxTokens = roomNow();
           io.log(`Session selected: ${sessionId}. The next explicit task verifies history before acquiring its writer.`);
         } catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Session navigation unavailable; no writer acquired.")); }

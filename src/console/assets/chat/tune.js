@@ -10,6 +10,7 @@ import { now } from "./flow.js";
 import { menu } from "./menus.js";
 import { canMove } from "./server.js";
 import { withWork } from "./setup.js";
+import { agent } from "./taskAddress.js";
 import { wordsOnly } from "./turns.js";
 
 const toolsOf = ({ web, folder }) => (web ? "web" : folder ? "workspace" : "none");
@@ -28,7 +29,7 @@ const withUsual = (one) => { const { control, usual } = one, { values, default: 
 /** What the AI takes, and what a new chat with it starts with. Without an account this browser keeps the usual choices. */
 let last = { of: "", rows: [] };
 async function rowsFor(ai, tools) {
-  const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools })), of = query + JSON.stringify(chosenHere());
+  const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools, agentId: agent() })), of = query + JSON.stringify(chosenHere());
   if (last.of !== of) last = { of, rows: (await apiNativeRequest(`/api/v1/settings/chat?${query}`)).settings.map(withUsual) };
   return !withoutAccount() ? last.rows : last.rows.map((one) => {
     const own = one.id === "chat.effort" ? ownLevel(ai) : undefined, value = own ?? chosenHere()[one.id], takes = own ? one.offered : one.known;

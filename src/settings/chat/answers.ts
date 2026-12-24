@@ -2,6 +2,8 @@
  * What the settings of src/settings/register/think.ts do. The program of a chat reads them from the signed record of the
  * chat (src/acp/acpPersonChat.ts), so a chat keeps what it started with. A chat that records nothing works as AMC decides.
  */
+import { limitInDollars } from "../../budgets/answerRoom.js";
+import { canKeepLonger } from "../../llm/request/cacheRetentionEncoders.js";
 import { canSummarise, type SummaryWish } from "../../llm/thinkingSummary.js";
 import { settingsFrom } from "../settingsStore.js";
 import type { SettingValue } from "../settingTypes.js";
@@ -33,6 +35,18 @@ function fixedTries({ provider, tools, background }: ChatAi): { readonly values:
   return why === null ? undefined : { values: [], known: [], why };
 }
 
+/** Where nothing may be added to what AMC asks, or where the longer time has no price that AMC knows. */
+function keepingLonger(ai: ChatAi): { readonly values: readonly string[]; readonly known: readonly string[]; readonly why: string } {
+  const { provider, model, tools, background, workspace, agentId } = ai;
+  const why = provider !== "anthropic" && !/^openai(?:-responses)?$/.test(provider) ? "This AI looks after it by itself."
+    : model !== null && !canKeepLonger(provider, model) ? "AMC cannot set this for this AI yet. It looks after it by itself."
+    : tools === "web" ? "A chat with the web keeps the usual time."
+    : background === true ? "Work in the background keeps the usual time."
+    : workspace !== undefined && agentId !== undefined && limitInDollars(workspace, agentId) ? "This workspace has a limit in dollars, so AMC keeps the usual time." : null;
+  const values = why === null ? ["longer"] : [];
+  return { values, known: values, why: why ?? "" };
+}
+
 export const ANSWERS: ChatOptions = {
   "chat.summary": {
     takes: ({ provider, model }) => {
@@ -42,6 +56,7 @@ export const ANSWERS: ChatOptions = {
     program: readByProgram
   },
   "chat.patience": { program: readByProgram },
+  "chat.cache": { takes: keepingLonger, program: (_, kept) => kept === "longer" ? { cacheRetention: "long" } : {} },
   "chat.retries": { takes: fixedTries, program: (_, maxRetries) => ({ maxRetries }) },
   "chat.longest-pause": { takes: fixedTries, program: (_, seconds) => ({ retryMaxProviderDelayMs: seconds * 1000 }) }
 };

@@ -65,7 +65,7 @@ export function settingsOperations(): Paths {
     { method: "GET", path: "/settings", summary: "Read the signed-in person's settings", data: view,
       description: "Every personal setting with its words, its value and where the value comes from. Without an account the answer holds the defaults." },
     { method: "GET", path: "/settings/chat", summary: "Read what a new chat with one AI can choose", data: full({ settings: list(chatSetting) }),
-      query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] } }, requiredQuery: ["provider", "tools"],
+      query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] }, agentId: text }, requiredQuery: ["provider", "tools"],
       description: "Every chat setting with the values this AI takes, and the value that a new chat starts with. Send another one in settings when you start the chat." },
     { method: "PATCH", path: "/settings", ...write, summary: "Change some of the signed-in person's settings",
       description: "values names the settings to change. null puts one back to its default. Either all of them change or none.",

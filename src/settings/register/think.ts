@@ -29,6 +29,13 @@ export const THINK_SETTINGS = {
     find: "retry delay pause busy wait seconds", chat: true, pro: true, takesEffect: "chat",
     control: { kind: "number", min: 10, max: 60, unit: "seconds", default: 60 }
   },
+  "chat.cache": {
+    group: "ai", title: "Keep the beginning of a chat ready",
+    help: "Every question sends the whole chat again. Claude keeps the beginning ready for 5 minutes, or for an hour when you choose Longer. Some older GPT models keep it for a day.",
+    careful: "Claude: keeping it for an hour costs twice the usual price once. Each further question then pays a tenth or less for these words.",
+    find: "cache caching retention cost money long chat", chat: true, pro: true, takesEffect: "chat",
+    control: { kind: "choice", values: { usual: "As usual", longer: "Longer" }, default: "usual" }
+  },
   "ai.effort": {
     group: "ai", title: "A level of thinking for each AI",
     help: "One line for each AI. In new chats with it, this level counts before your usual one. The last line for an AI wins.",

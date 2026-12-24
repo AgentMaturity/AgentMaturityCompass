@@ -1,6 +1,7 @@
 /** How Studio starts the program of a chat: from the chat's signed record and the operator's setup, never from a request. */
 import { NATIVE_DETACHED_TASK_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV, NATIVE_TRIAL_REVIEW_ENV } from "../acp/acpRuntimeContracts.js";
 import type { AMCNativeClientOptions } from "../sdk/nativeAgentClient.js";
+import { limitInDollars } from "../budgets/answerRoom.js";
 import { programOptions } from "../settings/chatSettings.js";
 import { taskApprovalOptions } from "./folderChatApproval.js";
 import { operatorRef } from "./nativeTaskConnections.js";
@@ -17,7 +18,8 @@ export interface ChatProgram extends Pick<AMCNativeClientOptions, "command" | "l
 }
 
 export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, validationConfig, leaseToken, ...setup }: ChatProgram): AMCNativeClientOptions {
-  const credential = operatorRef(d.provider);
+  const credential = operatorRef(d.provider), { cacheRetention, ...chosen } = programOptions(d.provider, d.settings ?? {});
+  const once = d.tools === "web" || d.trial !== undefined || d.detached !== undefined || isPersonOnlyProvider(d.provider);
   return {
     ...setup, ...(leaseToken === undefined ? {} : { leaseToken }), env: { ...environment,
       ...(systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: systemPrompt }),
@@ -29,8 +31,10 @@ export function chatProgram({ task: d, environment, systemPrompt, unconfinedShel
     ...(credential ? { credential } : {}),
     ...taskApprovalOptions(setup.workspace, d),
     // The usual five tries and the pause of a minute come from here too (src/settings/register/think.ts).
-    ...programOptions(d.provider, d.settings ?? {}),
-    ...(d.tools === "web" || d.trial || d.detached || isPersonOnlyProvider(d.provider) ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
+    ...chosen,
+    // The signed prices do not cover the longer time, and a limit in dollars can be newer than the chat.
+    ...(cacheRetention === undefined || once || limitInDollars(setup.workspace, d.agentId) ? {} : { cacheRetention }),
+    ...(once ? { maxRetries: 0 } : unconfinedShell ? { allowUnconfinedShell: true } : {}),
     ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
     ...(d.toolNames ? { toolNames: d.toolNames } : {}),
     ...(d.validation ? { ...(validationConfig === undefined ? {} : { validationConfig }), validationConfigSha256: d.validation.configSha256, validate: d.validation.checkIds } : {}),

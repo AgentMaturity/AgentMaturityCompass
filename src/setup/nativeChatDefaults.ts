@@ -28,19 +28,27 @@ export function chatRoom(workspace: string, agentId: string | null, ai: Pick<Cha
   return options.maxTokens ?? String(chatMaxTokens(ai.provider, ai.model, { effort: options.effort ?? options.reasoningEffort, workspace, agentId: agentId ?? "default" }));
 }
 
+/** How long this AI keeps the beginning of a new chat ready, as the person usually wants it. undefined takes back what the AI before had. */
+function usualCache(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "cacheRetention">, ai: ChatAi): string | undefined {
+  if (typed.cacheRetention !== undefined || typed.session !== undefined || typed.forkFrom !== undefined) return typed.cacheRetention;
+  const mine = settingsOf(terminalPerson(workspace), { workspace });
+  return chatChoices({ ...ai, workspace }, mine).find(choice => choice.id === "chat.cache")!.value === "longer" ? "long" : undefined;
+}
+
 /**
  * How hard the AI thinks in a new chat, as the person usually wants it (docs/SETTINGS.md), or as the AI needs it. A flag
  * about thinking leaves all of it to the person. A chat that goes on keeps what it started with, so there only the needs
  * of the AI count.
  */
-export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget">, ai: ChatAi):
-  { readonly flags: Pick<NativeChatOptions, "effort">; readonly note?: string } {
-  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: {} };
+export function usualThinking(workspace: string, typed: Pick<NativeChatOptions, "session" | "forkFrom" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "cacheRetention">, ai: ChatAi):
+  { readonly flags: Pick<NativeChatOptions, "effort" | "cacheRetention">; readonly note?: string } {
+  const cacheRetention = usualCache(workspace, typed, ai);
+  if ([typed.effort, typed.thinking, typed.reasoningEffort, typed.thinkingBudget].some(given => given !== undefined)) return { flags: { cacheRetention } };
   const mine = settingsOf(terminalPerson(workspace), { workspace });
   const { value, from, note } = chatChoices({ ...ai, workspace }, mine).find(choice => choice.id === "chat.effort")!;
-  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: {} };
+  if (from !== "ai" && (typed.session !== undefined || typed.forkFrom !== undefined)) return { flags: { cacheRetention } };
   // The note matters where the AI decides, or where the person's own choice does not count.
-  return { flags: value === "auto" ? {} : { effort: String(value) }, ...(note !== undefined && (from === "ai" || (from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default"))) ? { note } : {}) };
+  return { flags: { cacheRetention, ...(value === "auto" ? {} : { effort: String(value) }) }, ...(note !== undefined && (from === "ai" || (from === "default" && (mine.source("chat.effort") !== "default" || mine.source("ai.effort") !== "default"))) ? { note } : {}) };
 }
 
 /** The usual choices of the person beside the level. A typed flag wins, and a chat that goes on keeps what it started with. */

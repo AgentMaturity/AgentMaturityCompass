@@ -25,3 +25,5 @@ You can keep a level for each AI, for example "Hard" for Claude and "A little" f
 An owner can set the highest level of thinking for everybody in a workspace ("Highest level of thinking", Pro, `amc settings set ai.highest-thinking medium`), and an organisation for a whole computer. The chat then offers only the levels up to it, and AMC checks every request again.
 
 You can ask the same AI the last question again with more thinking (**More**, **Ask another AI**, **The same AI, thinking harder**). Both answers stand side by side with their levels, and you take one. The record of a chat shows how many tokens Claude used for thinking. The menu opens beside its button.
+
+"Keep the beginning of a chat ready" (Pro, `chat.cache`) keeps it for an hour with Claude and for a day with GPT 4.1 and GPT 5 to 5.5, so a person who thinks for half an hour between two questions pays less.

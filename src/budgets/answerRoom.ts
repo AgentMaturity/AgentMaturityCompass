@@ -14,6 +14,9 @@ function prices(budget: Budget | null, model: string) {
   return (budget.nativeUsdBounds ?? []).filter(bound => bound.model === model && Date.parse(bound.expiresAt) > Date.now());
 }
 
+/** Is there a signed limit in dollars for this agent? Then AMC asks only for what the signed prices cover. */
+export const limitInDollars = (workspace: string, agentId: string): boolean => (budgetHere(workspace, agentId)?.daily.maxCostUsd ?? null) !== null;
+
 /** Every question holds its whole room until the answer is there, and four chats can work at the same time. */
 const ANSWERS_AT_ONCE = 4;
 

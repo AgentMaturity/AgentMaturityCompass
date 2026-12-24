@@ -12,6 +12,8 @@ export interface ChatAi {
   readonly background?: boolean;
   /** Where the chat is. Its owner may allow less there than the AI can do. */
   readonly workspace?: string;
+  /** Whose signed numbers count for it there. */
+  readonly agentId?: string;
 }
 
 /** What one AI takes of a setting. */
@@ -30,7 +32,7 @@ interface Takes {
 }
 
 /** The options of the program that a setting may set. Who may do what is never among them. */
-export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "maxRetries" | "retryMaxProviderDelayMs">>;
+export type ProgramOptions = Partial<Pick<AMCNativeClientOptions, "thinking" | "reasoningEffort" | "thinkingBudget" | "cacheRetention" | "maxRetries" | "retryMaxProviderDelayMs">>;
 
 interface ChatOption<K extends SettingId> {
   /** Without it, or without an answer, the setting works the same way with every AI. */
