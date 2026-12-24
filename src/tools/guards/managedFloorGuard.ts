@@ -31,7 +31,9 @@ export function managedFloorGuard(readTools: () => VerifiedToolsConfigSnapshot):
 /** The stricter rules of one agent (governor/agentRules.ts), right after the organisation floor on every path. Read at every call. */
 export const agentRulesGuard: ToolGuard = (execution) => {
   const { workspace, agentId, name, actionClass } = execution, own = readAgentRules(workspace, agentId);
-  return refusalOf(own, actionClass) ?? reachRefusal(own, workspace, name, governedToolArguments(execution)) ?? undefined;
+  // The arguments as they came, with the files of a patch: a search without a path is refused too, and the AI reads that it has to name one.
+  const args = name === "apply_patch" ? governedToolArguments(execution) : execution.arguments;
+  return refusalOf(own, actionClass) ?? reachRefusal(own, workspace, name, args) ?? undefined;
 };
 
 /**
