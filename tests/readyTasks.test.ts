@@ -16,7 +16,7 @@ import { trustFolderForTest } from "./helpers/trustFolder.js";
 /** `/review`, `/security-review`, `/init` and `/simplify`: tasks that come with AMC, with the change in the question. */
 let folder: FilesFolder, chat: string;
 const NAMES = ["review", "security-review", "init", "simplify"];
-const turn = (prompt: string, wanted: string | undefined = chat) => withItsChange(prepareSkillTurn({ workspace: folder.workspace, prompt }), { workspace: folder.workspace, chat: wanted });
+const turn = (prompt: string, wanted: string | undefined = chat) => withItsChange(prepareSkillTurn({ workspace: folder.workspace, prompt }), { workspace: folder.workspace, chat: wanted, folder: true });
 const question = async (prompt: string, wanted?: string): Promise<string> => { const made = await turn(prompt, wanted); expect(made.ok, made.ok ? "" : made.reason).toBe(true); return (made as { prompt: string }).prompt; };
 const refusal = async (prompt: string, wanted?: string): Promise<string> => { const made = await turn(prompt, wanted); expect(made.ok).toBe(false); return (made as { reason: string }).reason; };
 
@@ -78,12 +78,14 @@ describe("the change in the question", () => {
     expect(second).not.toContain("new.txt");
     expect(await refusal("/review last")).toBe("This answer changed no file with the file tools of AMC.");
     expect(await refusal("/review 9")).toMatch(/answer/);
-    expect(await question("/review 3 files are enough"), "a number inside a wish is no answer").toContain("3 files are enough");
+    const wished = await question("/simplify 2 Look at the names");
+    expect(wished).toContain("what answer 2 changed");
+    expect(wished).toContain("\nLook at the names\n");
   });
 
   it("nothing is asked when nothing changed", async () => {
     const nothing = "Nothing changed in this chat yet. For all open changes of a Git folder, write git behind the name of the task.";
-    for (const none of [undefined, "a-chat-without-a-record"]) expect(await withItsChange(prepareSkillTurn({ workspace: folder.workspace, prompt: "/review" }), { workspace: folder.workspace, chat: none })).toEqual({ ok: false, reason: nothing });
+    for (const none of [undefined, "a-chat-without-a-record"]) expect(await withItsChange(prepareSkillTurn({ workspace: folder.workspace, prompt: "/review" }), { workspace: folder.workspace, chat: none, folder: true })).toEqual({ ok: false, reason: nothing });
   });
 
   it("leaves out the text of a file that the rules close, and says so", async () => {
@@ -94,7 +96,7 @@ describe("the change in the question", () => {
     const asked = await question("/review");
     expect(asked).toContain(`File: ${inOut("new.txt")} (new file)\nThe rules of this folder close this file, so its text is not here.`);
     expect(asked).not.toContain("the last line");
-    expect(asked).toMatch(new RegExp(`Not here, or only in part: ${inOut("new.txt")}\\. Say so in your answer\\.$`));
+    expect(asked).toMatch(new RegExp(`Not here, or only in part:\n${inOut("new.txt")}\n`));
     initToolsConfig(folder.workspace, config);
   });
 
