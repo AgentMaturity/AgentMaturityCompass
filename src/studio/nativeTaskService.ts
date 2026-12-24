@@ -1,4 +1,5 @@
 import { endProgramChats } from "./programTasks.js";
+import { assertChatServers, ONLY_WATCHED, serverNeeded, serversForChat, serversLeftOut } from "../mcp/chatServers.js";
 import { aiView, assertPersonal, endPlanChats, lastAiFailure, personalLaunch, runtimeEnd } from "./nativePlanChat.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { nativeTaskLeases } from "./nativeTaskLeases.js";
@@ -152,6 +153,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   }
   function assertToolPin(d: NativeTaskDescriptor): void {
     const needed = assertNativeTaskValidationPin(validationConfig, d.validation);
+    if (d.mcp) assertChatServers(workspace, d.mcp, amcHome); // first, because a new yes signs the list of tools again too
     if (d.tools === "workspace") {
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
       const names = d.toolNames;
@@ -224,6 +226,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
     const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
+      ...(d.mcp ? { mcp: d.mcp.map(one => entry.client && entry.mcpOut?.includes(one.id) ? { ...one, out: true as const } : one) } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
@@ -269,7 +272,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             : toolBlockers.length ? `Workspace tools are unavailable: ${toolBlockers.join("; ")}`
               : "Workspace tools require signed tools, firewall, budgets and a WRITE_HIGH approval policy with a nonzero reviewer quorum." },
       validation: inspectNativeTaskValidation(validationConfig, actor.demo),
-      boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. No custom origins, commands, MCP mounts or grants can be supplied by the browser." };
+      boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. The browser can name only tool programs that somebody here has reviewed. It cannot send commands, addresses or rights." };
   }
   /** Refuse a provider Studio does not offer, or one whose operator reference is unset; a local server is offered with none. */
   async function assertOffered(actor: NativeTaskActor, d: Pick<NativeTaskDescriptor, "provider" | "model" | "tools" | "detached">, trial?: TrialLaunch, reviewed = false): Promise<NativeTaskConfiguration> {
@@ -334,7 +337,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     // Once the writer is opening, wait for its handle. Closing its pipe here could seal a resumable chat.
     try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom) : await entry.client.newSession(); }
-    catch (error) { throw nativeUpdateStartupRefusal(error); }
+    catch (error) { throw serverNeeded(d.mcp, error) ?? nativeUpdateStartupRefusal(error); }
+    checkStart(entry);
+    entry.mcpOut = d.mcp && await serversLeftOut(entry.client, entry.session.sessionId, d.mcp);
     checkStart(entry);
     // Only the successful writer may replace the lease. Sign the outstanding IDs with its new
     // lease so a restart can finish revocation even if the revocation store is unavailable now.
@@ -484,6 +489,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (!trial) assertPersonal(actor, input);
       if (input.detached) supervisor.assertAdmission(actor, input, !!trial);
       if (trial) validateTrial(actor, input, trial);
+      if (input.mcp && (!actor.pageChat || actor.demo || actor.thisComputer || trial || input.detached || input.tools !== "workspace")) throw new NativeTaskServiceError("MCP_WATCHED", 403, ONLY_WATCHED);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);
       let preparedInput: PreparedNativeTaskInput | undefined;
       let admitted = false;
@@ -511,8 +517,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
           if (!available.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
-          admittedNames = input.toolNames ? [...input.toolNames] : available.sort();
+          // Without the search the AI could not find a tool of a program.
+          admittedNames = input.toolNames ? [...new Set([...input.toolNames, ...(input.mcp ? ["tool_search"] : [])])] : available.sort();
         }
+        const mcp = input.mcp && serversForChat(workspace, input.mcp, amcHome);
         assertNativeStorageAdmission(workspace); capacity(1, true);
         const tasks = descriptors.list();
         if (trial?.binding.approvedPlan && tasks.some(task => task.pendingTurn && !task.closed &&
@@ -523,7 +531,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...(!trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {}),
-          ...(admittedNames ? { toolNames: admittedNames } : {}),
+          ...(admittedNames ? { toolNames: admittedNames } : {}), ...(mcp ? { mcp } : {}),
           ...(actor.pageChat ? settingsForChat(actor.principalId, { provider: input.provider, model: input.model ?? null, tools: input.tools }, input.settings) : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),

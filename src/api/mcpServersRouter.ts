@@ -1,15 +1,29 @@
 import { basename } from "node:path";
+import type { IncomingMessage } from "node:http";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
+import { mcpInUse } from "../mcp/mcpUse.js";
+import { admitFolderContent } from "../security/workspaceTrust.js";
 import { isDirectPerson } from "../studio/directPerson.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import type { ApiRouteHandler } from "./index.js";
+import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
+
+/** An owner with an account whose request comes from this computer. A tool program uses keys and sign-ins of that person. */
+export function isOwnerHere(req: IncomingMessage, native: NativeTaskApiContext | undefined, roles: ReadonlySet<string> | undefined): boolean {
+  const actor = native?.admissionActor;
+  return !!actor?.userId && !actor.isAdmin && !actor.thisComputer && !native!.demo && native!.executionAllowed()
+    && native!.principalId === "session:LOCAL_USER:" + actor.userId
+    && isDirectPerson(req, { authSource: "LOCAL_USER", roles: Array.from(roles ?? []) }, "OWNER");
+}
 
 function savedServers(workspace: string) {
-  const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace));
+  const { entries, problems } = listScopedMcpConfigs(workspace, scopedMcpDirs(workspace)), use = mcpInUse(workspace), trusted = admitFolderContent(workspace).loaded;
   return {
     servers: entries.map(({id,scope,transport,reviewed,signatureValid,rollbackStatus,here,config}) => {
-      const state = here === "changed" ? "changed" : reviewed && here === "not-yet" ? "not-here" : reviewed && rollbackStatus !== "not-checkable" ? "reviewed" : "unreviewed";
-      return { id, scope, transport, reviewed, signatureValid, tools: config.grants?.map(grant => /^[a-zA-Z0-9_.-]{1,128}$/.test(grant.name) ? grant.name : "Unrecognized tool name") ?? [], state };
+      const state = here === "changed" ? "changed" : reviewed && scope === "project" && !trusted ? "not-trusted" : reviewed && here === "not-yet" ? "not-here" : reviewed && rollbackStatus !== "not-checkable" ? "reviewed" : "unreviewed";
+      const tools = config.grants?.map(({ name, actionClass }) => ({ name: /^[a-zA-Z0-9_./-]{1,128}$/.test(name) ? name : "Unrecognized tool name", kind: actionClass })) ?? [];
+      return { id, scope, transport, reviewed, signatureValid, tools: tools.map(({ name }) => name), kinds: tools.map(({ kind }) => kind), state,
+        use: use === "damaged" ? "unknown" : use[`${scope}:${id}`] ?? "off" };
     }),
     problems: problems.map(({scope,path}) => {
       const id = basename(path, ".json");
@@ -21,10 +35,7 @@ function savedServers(workspace: string) {
 export const handleMcpServersRoute: ApiRouteHandler = async (pathname, method, req, res, context) => {
   if (pathname === "/api/v1/mcp/servers" && method === "GET") {
     res.setHeader("Cache-Control", "no-store");
-    const native = context.nativeTasks, actor = native?.admissionActor;
-    if (!actor?.userId || actor.isAdmin || actor.thisComputer || native?.demo || !native?.executionAllowed() ||
-      native.principalId !== "session:LOCAL_USER:" + actor.userId || !context.revalidateAuthority ||
-      !isDirectPerson(req, {authSource:"LOCAL_USER",roles:Array.from(context.roles ?? [])}, "OWNER")) {
+    if (!context.revalidateAuthority || !isOwnerHere(req, context.nativeTasks, context.roles)) {
       apiError(res,403,"Sign in as the owner on this computer.");
     } else if (context.revalidateAuthority()) {
       const data = savedServers(context.workspace);

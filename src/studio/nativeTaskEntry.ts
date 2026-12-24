@@ -13,6 +13,8 @@ export interface Entry {
   client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
   planStopsAt?: number; forgetPlan?: () => void;
   silence?: string;
+  /** Tool programs of the chat that did not start with the running program. */
+  mcpOut?: readonly string[];
   writerAtDispatch?: NativeTaskProjection["writer"];
   exitedWriter?: NativeTaskProjection["writer"];
   checkingStart?: boolean;

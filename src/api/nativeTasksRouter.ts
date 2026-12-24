@@ -9,6 +9,7 @@ import type { LocalOwner } from "../studio/localOwner.js";
 import { apiError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { streamLiveWords } from "./nativeTaskLiveStream.js";
+import { isOwnerHere } from "./mcpServersRouter.js";
 
 /** Supplied only by Studio's authenticated, origin-checked delegation boundary. */
 export interface NativeTaskApiContext {
@@ -89,7 +90,7 @@ function sendFailure(res: ServerResponse, error: unknown): void {
 
 export async function handleNativeTasksRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { workspace: string; nativeTasks?: NativeTaskApiContext; revalidateAuthority?: () => boolean }
+  context: { workspace: string; nativeTasks?: NativeTaskApiContext; roles?: ReadonlySet<string>; revalidateAuthority?: () => boolean }
 ): Promise<boolean> {
   const prefix = "/api/v1/native-tasks";
   if (pathname !== prefix && !pathname.startsWith(`${prefix}/`)) return false;
@@ -121,6 +122,7 @@ export async function handleNativeTasksRoute(
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Ask the owner to check its signatures before starting a chat.");
       const actor = actorFor(context.workspace, native, input.agentId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools, detached: input.detached });
+      if (input.mcp && !isOwnerHere(req, native, context.roles)) throw new NativeTaskServiceError("MCP_OWNER", 403, "Only the owner of this workspace can use tool programs in a chat, at this computer.");
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }

@@ -3,6 +3,7 @@ import { lstatSync, readFileSync, opendirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { recordedToolNamesSchema } from "../agent/nativeToolSelection.js";
+import { chatMcpSchema } from "../mcp/chatMcpRecord.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -27,6 +28,8 @@ export const taskDescriptorSchema = z.object({
   toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   // Optional without a default: parsing old signed v1 descriptors must preserve their exact body.
   toolNames: recordedToolNamesSchema.optional(),
+  // The tool programs that a person chose for this chat (src/mcp/chatServers.ts); omitted likewise.
+  mcp: chatMcpSchema.optional(),
   // The settings the chat started with (src/settings/chatSettings.ts); omitted likewise.
   settings: chosenForChat.optional(),
   approvalMode: z.literal("default").optional(),
@@ -67,6 +70,7 @@ export const taskDescriptorSchema = z.object({
     || (value.tools === "web" && (value.detached || value.leaseId || !["anthropic", "openai-responses"].includes(value.provider)))
     || (value.approvalMode && (value.tools !== "workspace" || value.detached || value.trial || value.demo))
     || (value.toolNames && value.tools !== "workspace")
+    || (value.mcp && (value.tools !== "workspace" || value.demo || value.trial || value.detached))
     || (value.dispatchSession && !value.trial?.approvedPlan)
     || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))
     || (value.detached && (value.demo || value.trial || value.forkedFrom || isPersonOnlyProvider(value.provider)))
