@@ -407,6 +407,7 @@ function staticAssets() {
     assetPath("assets/changes/lines.js"),
     assetPath("assets/changes/files.js"),
     assetPath("assets/changes/open.js"),
+    assetPath("assets/changes/pullRequest.js"),
     assetPath("assets/changes/putBack.js"),
     assetPath("assets/changes/checks.js"),
     assetPath("assets/changes/commit.js"),
