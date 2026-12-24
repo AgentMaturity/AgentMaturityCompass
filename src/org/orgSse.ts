@@ -19,6 +19,7 @@ export interface OrgSseEvent {
     | "USERS_CHANGED"
     | "HOUSE_RULES_CHANGED"
     | "SKILLS_CHANGED"
+    | "HOOKS_CHANGED"
     | "BENCHMARK_INGESTED"
     | "FEDERATION_IMPORTED"
     | "TRANSFORM_PLAN_CREATED"

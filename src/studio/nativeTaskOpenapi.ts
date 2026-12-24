@@ -308,6 +308,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       refused: { ...object({ by: { type: "string", enum: ["person", "nobody", "rule"] }, words: string, again: string }, ["by"]), description: "On the result of a step that AMC did not let run: a person said no, with the words when there are some, nobody answered, or a rule stopped it. again: the message that asks the AI to send the step once more; it is no yes." },
       allowed: { ...object({ by: string, since: integer }, ["by", "since"]), description: "On the result of a step that ran without a question: who said yes for the whole chat, and when." },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },
+      skill: { ...object({ name: string, alone: { type: "boolean", const: true } }, ["name"]), description: "The skill that the person started with this message. alone: only its name was typed, and text is its description." },
       attachment: object({ type: { type: "string", enum: ["image", "audio"] }, mimeType: string, byteLength: integer, sha256: digest })
     }, ["cursor", "kind", "text", "evidence"]),
     NativeTaskInputCapabilities: { ...object({ formats: { type: "array", items: { type: "string", enum: ["text", "amc-image-input@2", "amc-audio-input@1"] } },

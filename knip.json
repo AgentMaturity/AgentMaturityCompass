@@ -12,7 +12,7 @@
         "scripts/compat-matrix-report.mjs", "scripts/fake-external-signer.mjs",
         "scripts/installed-crash-recovery-check.mjs", "scripts/studio-native-browser-check.mjs",
         "scripts/update-native-task-openapi.mjs", "scripts/qualify-trace-sdk-pairs.mjs",
-        "src/console/assets/app.js", "src/console/assets/sw.js", "src/console/assets/a4.js", "src/console/assets/chat.js", "src/console/assets/changes.js", "src/console/assets/folders.js", "src/console/assets/aiRules.js", "src/console/assets/make.js", "src/console/assets/taskRedirect.js",
+        "src/console/assets/app.js", "src/console/assets/sw.js", "src/console/assets/a4.js", "src/console/assets/chat.js", "src/console/assets/changes.js", "src/console/assets/folders.js", "src/console/assets/aiRules.js", "src/console/assets/hooksPage.js", "src/console/assets/pluginsPage.js", "src/console/assets/make.js", "src/console/assets/taskRedirect.js",
         "src/console/assets/agent-rules.js", "src/console/assets/agent-runs.js", "src/console/assets/tune.js", "src/console/assets/stop-all.js", "src/console/assets/incident.js", "src/console/assets/example.js",
         "src/console/assets/connect.js", "src/console/assets/integrations.js",
         "src/console/assets/aboutYou.js", "src/console/assets/skillsPage.js", "src/console/assets/bring.js",

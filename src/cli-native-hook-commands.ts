@@ -1,13 +1,20 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Command } from "commander";
 import { loadRunnableCommandHooks } from "./extensions/nativeCommandHookGate.js";
 import { agentMarker } from "./vault/operatorContext.js";
 import { getMode } from "./mode/mode.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "./agent/nativeToolCapabilities.js";
 import {
-  commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS,
-  NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
+  commandHookMatches, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EMITTED, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOKS_REL,
+  NativeCommandHookError, staleCommandHookReferences, trustedCommandHooksMark, trustNativeCommandHooks, untrustNativeCommandHooks, type NativeCommandHookEvent
 } from "./extensions/nativeCommandHookConfig.js";
-import { nativeCommandHookInput, runNativeCommandHook } from "./extensions/nativeCommandHooks.js";
+import { HOOKS_COUNT } from "./extensions/whenItCounts.js";
+import { carryOut, personConfirms, type PersonCheck } from "./cli-skills-commands.js";
+import { exampleFiles, hookExample } from "./extensions/hookTry.js";
+import { planHookSwitching } from "./extensions/hookSteps.js";
+import { appendOpsAuditEvent } from "./ops/audit.js";
+import { runNativeCommandHook } from "./extensions/nativeCommandHooks.js";
 import { HOOK_CASES_NOTE, HookCasesInvalid, readHookCases, runHookCases } from "./extensions/nativeCommandHookCases.js";
 import { oneLineText } from "./utils/terminalEscape.js";
 
@@ -30,8 +37,9 @@ function fail(error: unknown, json: boolean): void {
 
 const PERMISSION_NO_GATE_NOTE = "PermissionRequest: in a run with no approval gate (no --approval-mode or --approve-tools), a refusal is still honoured and an ask is refused, because nobody can be asked; the same holds for an ask in a run with no terminal.";
 function inspection(workspace: string) {
-  const load = loadNativeCommandHooks(workspace);
-  const handlers = load.status === "trusted" || load.status === "untrusted" ? load.handlers.map(handler => ({
+  const load = loadNativeCommandHooks(workspace), known = load.status === "absent" ? load.paused : load.status === "invalid" ? undefined : load, paused = known?.off ?? [];
+  const handlers = known !== undefined ? [...known.handlers, ...paused].map(handler => ({
+    ...(paused.includes(handler) ? { off: true } : {}),
     event: handler.event, index: handler.index, matcher: handler.matcher || "*", argv: handler.argv, timeoutMs: handler.timeoutMs,
     acceptTruncatedInput: handler.acceptTruncatedInput, emitted: NATIVE_COMMAND_HOOK_EMITTED.includes(handler.event),
     denyCapable: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
@@ -53,6 +61,7 @@ function runnableHooks(workspace: string) {
   if (load.status === "absent" && loadNativeCommandHooks(workspace).status !== "absent") {
     throw new NativeCommandHookError("HOOKS_NOT_RUN", "This folder's hooks do not run: either this machine has not trusted the folder (amc trust workspace), or your organisation's settings turn folder hooks off (amc managed show).");
   }
+  if (load.status === "absent" && load.paused) throw new NativeCommandHookError("HOOKS_OFF", "All hooks of this folder are switched off. To switch them on again: amc native-extension hooks on");
   if (load.status !== "trusted") throw new NativeCommandHookError(load.status === "absent" ? "HOOKS_ABSENT" : "HOOKS_UNTRUSTED", load.status === "absent" ? `${load.path} does not exist.` : load.reason);
   return load;
 }
@@ -78,7 +87,44 @@ async function testCases(file: string, json: boolean): Promise<void> {
   console.log(`${results.filter(result => result.status === "passed").length} of ${results.length} cases passed. ${HOOK_CASES_NOTE}`);
 }
 
-export function registerNativeHookCommands(extension: Command): void {
+/** A tool call or an agent's process never decides about hooks, as with folder consent (recordFolderConsent). */
+function needsPerson(what: string): void {
+  if (agentMarker(process.env) !== null || getMode(process.cwd()) === "agent") throw new NativeCommandHookError("HOOKS_TRUST_REFUSED", `${what} needs a person at their own terminal; an AI agent's process cannot do it. Nothing was changed.`);
+}
+
+/** The version that stands here, whether its hooks run, wait or are paused. */
+function hooksHere(workspace: string) {
+  const load = loadNativeCommandHooks(workspace);
+  return load.status === "absent" ? load.paused : load.status === "invalid" ? undefined : load;
+}
+/** The signed row about trust. These two commands ask for no passphrase, so a locked vault does not stop them; the person is told that the row is missing. */
+function writeDecision(auditType: "HOOKS_DECIDED" | "HOOKS_DECISION_FAILED", decision: "trust" | "untrust"): void {
+  const workspace = process.cwd(), known = hooksHere(workspace);
+  try {
+    if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) throw new Error("no records here"); // opening them would make them
+    appendOpsAuditEvent({ workspace, auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, decision, mark: known?.mark ?? null,
+      files: known === undefined ? [] : [{ path: NATIVE_COMMAND_HOOKS_REL, sha256: known.sha256 }, ...known.references.map(one => ({ path: one.rel, sha256: one.sha256 }))] } });
+  } catch { console.error("There is no signed record of this decision, because AMC cannot write one here now. That needs a folder that AMC set up, and an open vault: amc vault unlock"); }
+}
+function decided<T>(decision: "trust" | "untrust", applies: boolean, run: () => T): T {
+  if (!applies) return run(); // it refuses, or there is nothing to do
+  writeDecision("HOOKS_DECIDED", decision);
+  try { return run(); } catch (error) { writeDecision("HOOKS_DECISION_FAILED", decision); throw error; }
+}
+
+/** `hooks off|on [hook]`: both ways ask the person, as the page Hooks does. */
+async function switchHooks(off: boolean, hook: string | undefined, person: PersonCheck): Promise<void> {
+  const workspace = process.cwd(), word = off ? "off" : "on", id = hook === undefined ? null : hook.replace(/ ?#/, ":");
+  const plan = () => planHookSwitching(workspace, id, off, null);
+  plan(); // what stands in the way costs no try of the passphrase
+  const what = id === null ? "all hooks of this folder" : oneLineText(id, 80), refused = await person(workspace, word, `switch ${what} ${word}`, `amc native-extension hooks ${word}`);
+  if (refused !== null) throw new Error(refused);
+  const { row, run } = plan();
+  await carryOut(row, "HOOKS_DECISION_FAILED", run);
+  console.log(`${id === null ? "All hooks of this folder are" : `${what} is`} ${word} now. ${HOOKS_COUNT}`);
+}
+
+export function registerNativeHookCommands(extension: Command, person: PersonCheck = personConfirms): void {
   const hooks = extension.command("hooks").description("Operator command hooks in .amc/hooks.json: inspect, trust this machine to run them, test one event");
   hooks.command("inspect")
     .description("Show the workspace hooks file, its digest, trust state and resolved handlers without running anything")
@@ -92,7 +138,7 @@ export function registerNativeHookCommands(extension: Command): void {
         if ("mark" in view) console.log(`trust value (--sha256): ${view.mark}`);
         for (const handler of view.handlers) {
           const warn = handler.denyCapable && handler.matchesBuiltinTools !== null && handler.matchesBuiltinTools.length === 0 ? " (matches no built-in tool; only an MCP tool of that name would be guarded)" : "";
-          console.log(`${handler.event} #${handler.index} matcher=${handler.matcher} ${handler.emitted ? "" : "[not emitted by this build] "}timeout=${handler.timeoutMs}ms: ${handler.argv.join(" ")}${warn}`);
+          console.log(`${handler.event} #${handler.index}${handler.off ? " [switched off]" : ""} matcher=${handler.matcher} ${handler.emitted ? "" : "[not emitted by this build] "}timeout=${handler.timeoutMs}ms: ${handler.argv.join(" ")}${warn}`);
           for (const [key, value] of Object.entries(handler.controlNote ?? {})) console.log(`  ${key}: ${value}`);
         }
         for (const note of view.notes) console.log(note);
@@ -105,9 +151,8 @@ export function registerNativeHookCommands(extension: Command): void {
     .option("--json", "machine-readable output")
     .action((opts: { sha256: string; json?: boolean }) => {
       try {
-        // A tool call or an agent's process never accepts hooks, as with folder consent (recordFolderConsent).
-        if (agentMarker(process.env) !== null || getMode(process.cwd()) === "agent") throw new NativeCommandHookError("HOOKS_TRUST_REFUSED", "Trusting a hooks file needs a person at their own terminal; an AI agent's process cannot do it. Nothing was changed.");
-        const result = trustNativeCommandHooks(process.cwd(), opts.sha256);
+        needsPerson("Trusting a hooks file");
+        const result = decided("trust", hooksHere(process.cwd())?.mark === opts.sha256, () => trustNativeCommandHooks(process.cwd(), opts.sha256));
         if (opts.json) console.log(JSON.stringify({ ok: true, ...result }, null, 2));
         else console.log(`Trusted ${result.path} (sha256 ${result.sha256}, ${result.handlers} handlers${result.references.length === 0 ? "" : `, bound to ${result.references.map(reference => reference.rel).join(", ")}`}) on this machine.`);
       } catch (error) { fail(error, opts.json === true); }
@@ -117,11 +162,15 @@ export function registerNativeHookCommands(extension: Command): void {
     .option("--json", "machine-readable output")
     .action((opts: { json?: boolean }) => {
       try {
-        const result = untrustNativeCommandHooks(process.cwd());
+        needsPerson("Taking back the trust in a hooks file");
+        const result = decided("untrust", trustedCommandHooksMark(process.cwd()) !== null, () => untrustNativeCommandHooks(process.cwd()));
         if (opts.json) console.log(JSON.stringify({ ok: true, ...result }, null, 2));
         else console.log(result.retired ? `Retired this machine's acceptance of ${result.path}.` : `This machine had not accepted ${result.path}; nothing to retire.`);
       } catch (error) { fail(error, opts.json === true); }
     });
+  for (const word of ["off", "on"] as const) hooks.command(`${word} [hook]`)
+    .description(word === "off" ? "Switch one hook off, such as PreToolUse:1, or all of them for now" : "Switch one hook on again, or all of them")
+    .action(async (hook: string | undefined) => { await switchHooks(word === "off", hook, person).catch(error => { fail(error, false); }); });
   hooks.command("test [event]")
     .description(`Run the trusted handlers for one event with a synthetic input, or check a file of cases: ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}`)
     .option("--tool <name>", "tool name for PreToolUse/PostToolUse/PermissionRequest matchers (default fs.write)")
@@ -138,18 +187,14 @@ export function registerNativeHookCommands(extension: Command): void {
         if (event === undefined) throw new NativeCommandHookError("EVENT_UNKNOWN", `${eventInput === undefined ? "Name a hook event or pass --cases <file>" : `Unknown hook event ${JSON.stringify(eventInput)}`}; one of ${NATIVE_COMMAND_HOOK_EVENTS.join(", ")}.`);
         const load = runnableHooks(process.cwd());
         const tool = opts.tool ?? "fs.write";
-        const input = nativeCommandHookInput(event, { sessionId: null, cwd: process.cwd() }, event === "PreToolUse" || event === "PermissionRequest"
-          ? { tool_name: tool, tool_use_id: "hooks-test", action_class: "WRITE_LOW", requested_mode: "SIMULATE", tool_input: { path: "hooks-test.txt", content: "" }, tool_input_truncated: false,
-            ...(event === "PermissionRequest" ? { would_ask: true } : {}), synthetic: true }
-          : event === "PostToolUse" ? { tool_name: tool, tool_use_id: "hooks-test", tool_response: { ok: true, output_sha256: "0".repeat(64), output_bytes: 0 }, synthetic: true }
-          : event === "UserPromptSubmit" ? { prompt: "hooks test", prompt_truncated: false, synthetic: true } : { synthetic: true });
+        const input = hookExample(event, process.cwd(), tool);
         const byTool = event === "PreToolUse" || event === "PostToolUse" || event === "PermissionRequest";
         const matching = load.handlers.filter(handler => handler.event === event && (!byTool || commandHookMatches(handler.matcher, tool)));
         const runs = [];
         for (const handler of matching) {
           const stale = staleCommandHookReferences(process.cwd(), load); // before every spawn, as the loop does
           if (stale !== undefined) throw new NativeCommandHookError("HOOKS_UNTRUSTED", stale);
-          const run = await runNativeCommandHook(handler, input, process.cwd(), load.references);
+          const run = await runNativeCommandHook(handler, input, process.cwd(), load.references, undefined, exampleFiles(event, process.cwd(), tool));
           runs.push({ index: handler.index, matcher: handler.matcher || "*", argv: handler.argv, decision: run.decision, ...(run.reason === undefined ? {} : { reason: run.reason }), exitCode: run.exitCode, terminatedBy: run.terminatedBy, stderr: run.stderr });
         }
         const denied = NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(event) ? runs.find(run => run.decision === "deny") : undefined;

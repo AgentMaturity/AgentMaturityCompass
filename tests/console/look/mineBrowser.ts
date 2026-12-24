@@ -29,7 +29,7 @@ export async function fits(page: Page): Promise<void> {
   }
 }
 
-export function failedReads(place: "about-you" | "skills" | "bring"): void {
+export function failedReads(place: "about-you" | "skills" | "hooks" | "bring"): void {
   test(place + " covers busy, refused, expired and missing replies", { timeout: BUSY_MAC }, async () => {
     const browser = await startBrowser();
     try {

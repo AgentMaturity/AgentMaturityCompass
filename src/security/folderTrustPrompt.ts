@@ -41,9 +41,9 @@ export function folderGatedContent(workspace: string): { readonly lines: readonl
   list(() => { for (const file of loadInstructionFiles({ workspace, workspaceOnly: true }).included) { found.push({ kind: "instructions", name: file.candidate.displayPath }); texts.push(file.sha256); } });
   list(() => { for (const skill of governedSkillCatalog(workspaceSkillRoots(workspace, "", { ignoreFolderTrust: true })).skills.filter(one => (one.governance.scope === "amc" && one.governance.tier !== "builtin") || one.governance.scope === "claude-project")) { found.push({ kind: skill.kind, name: skill.name }); texts.push(skill.digest); } });
   list(() => {
-    const hooks = loadNativeCommandHooks(workspace);
-    if (hooks.status === "absent") return;
-    found.push({ kind: "hooks", name: ".amc/hooks.json", ...("handlers" in hooks && { count: hooks.handlers.length }) });
+    const load = loadNativeCommandHooks(workspace), hooks = load.status === "absent" ? load.paused : load; // hooks that are switched off are still in the folder
+    if (hooks === undefined) return;
+    found.push({ kind: "hooks", name: ".amc/hooks.json", ...("handlers" in hooks && { count: hooks.handlers.length + (hooks.off?.length ?? 0) }) });
     texts.push("mark" in hooks ? hooks.mark : hooks.sha256 ?? "");
   });
   // HL-24: trust also lets the folder's .env supply provider keys. Listed before the MCP servers, which can be many.

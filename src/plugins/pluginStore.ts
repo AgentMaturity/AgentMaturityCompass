@@ -24,7 +24,7 @@ export function pluginsInstalledDir(workspace: string): string {
   return join(pluginsRoot(workspace), "installed");
 }
 
-function pluginsPendingDir(workspace: string): string {
+export function pluginsPendingDir(workspace: string): string {
   return join(pluginsRoot(workspace), "pending");
 }
 

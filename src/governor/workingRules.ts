@@ -153,8 +153,9 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
   if (now.toolsDigest !== then.toolsDigest) {
     words.push(set === "previous" ? `The earlier list of tools comes back.${added.length > 0 ? ` Offered again: ${added.join(", ")}.` : ""}`
       : removed.length === 0 ? `AMC adds to the list of tools: ${added.join(", ")}. Nobody had changed the list.`
-        : `AMC replaces the list of tools with its safer one, because nobody had changed the old one. Files that usually hold secrets are closed. No longer offered: ${removed.join(", ")}.`,
+        : `AMC replaces the list of tools with its newest one, because nobody had changed the old one. Files that usually hold secrets are closed. No longer offered: ${removed.join(", ")}.${added.length > 0 ? ` New: ${added.join(", ")}.` : ""}`,
       ...(set === "working" && added.includes("grep") ? ["The AI may then search the text of your files without a question. Files that usually hold keys stay closed."] : []),
+      ...(set === "working" && added.includes("skill.load") ? ["An AI may then start a skill by itself, among those that a person accepted."] : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
   if (typeof set === "object" && set.forReal && !forReal(ruleOf(now, set.kind))) words.push(...otherServices(now, set.kind));

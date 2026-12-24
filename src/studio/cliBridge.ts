@@ -131,7 +131,8 @@ export const DANGEROUS_COMMANDS = [
   "eval online cancel", "eval online schedule cancel", "runtime cancel", "trace research-schedule cancel",
   "down",
   "credentials unset", "dataset remove-case", "fleet trust-remove-edge", "native-schedule reset-failures",
-  "ops circuit-breaker-reset", "native-extension hooks untrust", "workorder expire", "a4 retire", "session rewind", "session delete", "me forget", "settings reset",
+  "ops circuit-breaker-reset", "native-extension hooks untrust", "native-extension hooks off", "plugin off", "skills plugin",
+  "workorder expire", "a4 retire", "session rewind", "session delete", "me forget", "settings reset",
 ];
 
 /** The other spellings of a DANGEROUS_COMMANDS path (Commander aliases); a test fails if one is missing. */

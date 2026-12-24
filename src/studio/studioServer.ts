@@ -8090,24 +8090,21 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           workspace: options.workspace,
           approvalRequestId: parsed.approvalRequestId
         });
-        const eventType =
-          executed.action === "install"
-            ? "PLUGIN_INSTALLED"
-            : executed.action === "upgrade"
-              ? "PLUGIN_UPGRADED"
-              : "PLUGIN_REMOVED";
+        const switched = executed.action === "off" || executed.action === "on";
+        const eventType = executed.action === "install" ? "PLUGIN_INSTALLED" : executed.action === "upgrade" ? "PLUGIN_UPGRADED" : "PLUGIN_REMOVED";
         writeStudioAuditEvent({
           workspace: options.workspace,
-          auditType: eventType,
+          auditType: switched ? "ADDON_DECIDED" : eventType,
           severity: "LOW",
           payload: {
+            ...(switched && { kind: "amc-addon", decision: executed.action, user: initiator, approvalRequestId: parsed.approvalRequestId }),
             pluginId: executed.pluginId,
             version: executed.version,
             transparencyHash: executed.transparencyHash
           }
         });
         const currentAgent = resolveAgentId(options.workspace);
-        await orgSecondary.run(eventType, orgNodeIdsForAgent(currentAgent));
+        if (!switched) await orgSecondary.run(eventType, orgNodeIdsForAgent(currentAgent));
         const snapshotStatus = await refreshConsole(); if (snapshotStatus === null) return;
         json(res, 200, { ...executed, ...snapshotStatus });
         return;

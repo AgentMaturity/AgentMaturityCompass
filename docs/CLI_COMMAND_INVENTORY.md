@@ -906,6 +906,8 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc native-extension` | Inspect, explicitly sign and install declarative native context and prompt commands | - | - |
 | `amc native-extension hooks` | Operator command hooks in .amc/hooks.json: inspect, trust this machine to run them, test one event | - | - |
 | `amc native-extension hooks inspect` | Show the workspace hooks file, its digest, trust state and resolved handlers without running anything | `--json` | - |
+| `amc native-extension hooks off` | Switch one hook off, such as PreToolUse:1, or all of them for now | - | - |
+| `amc native-extension hooks on` | Switch one hook on again, or all of them | - | - |
 | `amc native-extension hooks test` | Run the trusted handlers for one event with a synthetic input, or check a file of cases: PreToolUse, PostToolUse, UserPromptSubmit, Stop, SessionStart, SessionEnd, SubagentStop, PreCompact, Notification, PostCompact, SubagentStart, PermissionRequest | `--tool <name>`<br>`--cases <file>`<br>`--json` | - |
 | `amc native-extension hooks trust` | Accept the workspace hooks file's trust value (its digest bound to every file under .amc/hooks/) on this machine; required again after any change | `--sha256 <value>`<br>`--json` | - |
 | `amc native-extension hooks untrust` | Retire this machine's acceptance of the workspace hooks file; a present file is untrusted again and a missing one no longer fails closed | `--json` | - |
@@ -1043,19 +1045,21 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc playground list` | List available scenarios | - | - |
 | `amc playground run` | Run all demo scenarios | `--json` | - |
 | `amc plugin` | Signed content-only extension marketplace | - | - |
-| `amc plugin execute` | Execute approved plugin install/upgrade/remove request | `--approval-request <id>` | - |
+| `amc plugin execute` | Execute approved plugin install/upgrade/remove/off/on request | `--approval-request <id>` | - |
 | `amc plugin init` | Initialize signed plugin workspace files | - | - |
 | `amc plugin install` | Request plugin install (requires SECURITY dual-control approval) | `--registry <id>`<br>`--agent <agentId>` | - |
 | `amc plugin keygen` | Generate plugin publisher keypair | `--out-dir <dir>` | - |
 | `amc plugin limits` | Show current plugin sandbox resource limits | - | - |
 | `amc plugin list` | List installed plugins and verification status | - | - |
+| `amc plugin off` | Switch an add-on for AMC off and keep it; one that brings rules or tests needs approval | - | - |
+| `amc plugin on` | Ask to switch an add-on for AMC on again (requires approval, as an install does) | - | - |
 | `amc plugin pack` | Create signed .amcplug package from a plugin folder | `--in <dir>`<br>`--key <path>`<br>`--out <file>` | - |
 | `amc plugin print` | Print plugin manifest summary | - | - |
 | `amc plugin registries` | List signed workspace registry configuration | - | - |
 | `amc plugin registries-apply` | Apply and sign workspace registries.yaml from JSON or YAML file | `--file <path>` | - |
 | `amc plugin registry` | Manage plugin registries | - | - |
 | `amc plugin registry init` | Initialize local signed plugin registry directory | `--dir <dir>`<br>`--registry-id <id>`<br>`--registry-name <name>`<br>`--key-out <file>` | - |
-| `amc plugin registry publish` | Publish plugin package into registry and re-sign index | `--dir <dir>`<br>`--file <plugin>`<br>`--registry-key <key>` | - |
+| `amc plugin registry publish` | Publish plugin package into registry and re-sign index | `--dir <dir>`<br>`--file <plugin>`<br>`--registry-key <key>`<br>`--words` | - |
 | `amc plugin registry rotate-key` | Replace the registry signing key and re-sign the index with the new key | `--dir <dir>`<br>`--registry-key <file>`<br>`--key-out <file>` | - |
 | `amc plugin registry serve` | Serve plugin registry over local HTTP | `--dir <dir>`<br>`--host <host>`<br>`--port <port>` | - |
 | `amc plugin registry verify` | Verify registry signature and package hashes | `--dir <dir>`<br>`--pubkey <path>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored`<br>`--json` | - |
@@ -1322,10 +1326,16 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc shield trust-pipeline` | Run end-to-end trust pipeline for an agent action | `--agent <id>`<br>`--action <action>`<br>`--tool <tool>`<br>`--session <id>`<br>`--workspace <id>`<br>`--json` | - |
 | `amc simulate-bridge` | Run a simulated bridge request for local testing | `--model <model>`<br>`--prompt <prompt>`<br>`--error-rate <rate>` | - |
 | `amc skills` | List skills with their tier and source, review the ones waiting, sign them, add a Claude Code plugin | - | - |
+| `amc skills accept` | Accept several skills at once, only where AMC read every file and found nothing | - | - |
 | `amc skills add-plugin` | Add a Claude Code plugin from a local folder or from git at one commit; its skills need a review, its hooks and servers are not started | `--git <url>`<br>`--commit <sha>`<br>`--json` | - |
+| `amc skills by-itself` | Let an AI start skills by itself, or only when you type a name; for all skills, or for one | - | - |
+| `amc skills get` | Take skills from a repository at one exact version; each one waits until you read it | `--commit <version>`<br>`--path <folder>` | - |
 | `amc skills inbox` | Skills waiting for a person's review (new, imported, written by an agent, quarantined) | `--json` | - |
 | `amc skills list` | Every skill AMC found here: loaded ones with their tier, the rest with why not | `--json` | - |
+| `amc skills plugin` | Switch an added Claude Code plugin off or on, or remove it | - | - |
+| `amc skills plugins` | Show the added Claude Code plugins: where each came from, what works and what waits | `--json` | - |
 | `amc skills review` | Show a skill's text and scan result; --accept or --reject records your decision for that exact version | `--accept <digest>`<br>`--reject <digest>`<br>`--json` | - |
+| `amc skills save` | Save a skill as one file in this folder, to give it to somebody; refused when it holds a key | - | - |
 | `amc skills sign` | Write SKILL.sig.json over the skill's tree digest with your signing key | `--key <file>`<br>`--pubkey <file>` | - |
 | `amc snapshot` | Generate Unified Clarity Snapshot markdown | `--out <file>`<br>`--agent <agentId>` | - |
 | `amc spill` | Inventory, transport and deliberately erase native retained output | - | - |

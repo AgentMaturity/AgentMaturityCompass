@@ -153,7 +153,7 @@ export function resolveAgentProfile(params: {
     }),
     capabilities: {
       notary: trust.trust.mode === "NOTARY",
-      plugins: plugins.installed.length > 0,
+      plugins: plugins.installed.some(row => !row.off),
       forecast: Boolean(forecast),
       benchmarks: Boolean(bench)
     },

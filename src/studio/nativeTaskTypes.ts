@@ -134,6 +134,8 @@ export interface NativeTaskEvent {
   readonly allowed?: import("./refusedSteps.js").AllowedStep;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
+  /** The skill that the person started with this message. `alone`: only its name was typed, and `text` is its description. */
+  readonly skill?: import("../skills/skillEvidence.js").StartedSkill;
   /** Metadata derived from authenticated original payload bytes, not a draft or an upload receipt. */
   readonly attachment?: { readonly type: "image" | "audio"; readonly mimeType: string; readonly byteLength: number; readonly sha256: string };
   /** Output comes from the native authenticated committed-row projector; full verification is separate. */
