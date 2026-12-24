@@ -7,6 +7,7 @@ import { privateChatsAllowed } from "../ops/policy.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { LIST_NOT_TRUSTED, PLAN_FIXES_LIST, planFixesList } from "./listChange.js";
+import { sitesView, type SitesView } from "./siteRules.js";
 import { byName, limitWords, secretsClosed, shortOutcome, toolName } from "./ruleWords.js";
 import { closedByCompany, COMPANY_CLOSED, earlierLists, IN_CONNECTIONS, lineFor, OWN_TOOLS, type Earlier } from "./toolSwitch.js";
 
@@ -30,6 +31,8 @@ export interface RulesView {
   readonly commands: CommandsView | null;
   /** The files that stay closed by their name. Null: no tool for files is on. */
   readonly closed: ClosedNames & { readonly notes: readonly string[] } | null;
+  /** The web sites that may be opened or searched. */
+  readonly sites: SitesView | null;
   readonly privateChats: boolean;
 }
 
@@ -61,7 +64,7 @@ const isServerTool = (tool: ToolDefinition): boolean => tool.context?.kind === "
 
 export function rulesView(workspace: string): RulesView {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const }, { tools: list } = rules, privateChats = privateChatsAllowed(workspace);
-  if (list === null) return { problem: LIST_NOT_TRUSTED, digest: null, rows: [], tools: [], commands: null, closed: null, privateChats };
+  if (list === null) return { problem: LIST_NOT_TRUSTED, digest: null, rows: [], tools: [], commands: null, closed: null, sites: null, privateChats };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind])), mode = actionPolicyMode(workspace);
   const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier), commandKind = kindOutcomes(rules, ["WRITE_HIGH"], "bash")[0]!;
   /** What happens to a call of this tool. */
@@ -77,7 +80,7 @@ export function rulesView(workspace: string): RulesView {
   const had = byName(list), problem = planFixesList(workspace) ? PLAN_FIXES_LIST : null;
   const change = (names: readonly string[], on: boolean): RowAction => problem === null && names.length > 0 ? { names, on } : null;
   const letRun = (label: string): RowAction => problem === null && commands.refusal === null ? { commands: true, label } : null;
-  return { problem, digest: rules.toolsDigest, privateChats, commands, closed: closedView(list),
+  return { problem, digest: rules.toolsDigest, privateChats, commands, closed: closedView(list), sites: sitesView(list),
     rows: [...(Object.keys(GROUPS) as Group[]).map((id) => groupRow(id, list, now, change, earlier)).map((row): RuleRow => row.id !== "commands" || commands.state === "on" ? row
       : commands.state === "off" ? { ...row, sentence: commands.refusal === null ? row.sentence : `${row.sentence} ${commands.refusal}`, action: letRun("Let agents run commands") }
         : { ...row, sentence: `${row.sentence} A command can change no file here.`, action: letRun("Let commands change files here") }), programRow(list, now)],
@@ -100,6 +103,7 @@ function groupRow(id: Group, list: ToolsConfig, now: (tool: ToolDefinition) => s
     const ready = tools.every((name) => typeof lineFor(name, list, earlier) !== "string");
     return { id, title, on: false, sentence: OFF[id], action: ready ? change(tools, true) : null };
   }
+  if (first.name === "web_fetch" && !first.allow?.hostAllowlist?.length) return { id, title, on: true, sentence: "No. No site is on the list yet.", action: change(here.map(({ name }) => name), false) };
   const sentence = now(first), extra: string[] = [];
   if (sentence.startsWith("Yes") && (id === "read" || id === "change")) {
     const files = here.filter((tool) => tool.name.startsWith("fs.") || tool.name === "apply_patch");

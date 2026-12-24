@@ -17,3 +17,5 @@ An owner closes more files by their name, for example customers.csv or *.sqlite,
 An owner names commands that always ask. An owner can also name one whole command, such as npm test, that runs without a question in a chat of AMC. That counts only inside the fence, with the secret files closed for commands, and where one yes is enough. The fence cannot close secret files yet, so for now every command still asks, and the page says so.
 
 "Would this run?" on the page What an AI may do answers for a command, a file or a web address: yes, it asks, or never, and which rule decided. Nothing starts. Before an owner signs a rule, the page says what it changes for these words. `amc enforce check` asks the same rules now. Before, it said allow to everything.
+
+An owner names the web sites that agents may open, for example docs.python.org, on the same page. The name counts exactly, and nothing else opens.

@@ -88,7 +88,24 @@ function closed(s, one) {
     ${may && files.commands === "closed" && filesButton({ commands: false }, "Let commands open them")}</details>`;
 }
 
-const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${closed(s, one)}</div>${action(s, one, one.title)}</li>`;
+const siteList = (s, use, title, names) => names.length > 0 && html`<h3>${title}</h3><ul class="i-list">${names.map(name => html`<li><code dir="auto">${name}</code>${mayChange(s) && html`<button type="button" class="btn quiet" data-act="switch"
+  data-val="${JSON.stringify({ site: { name, on: false, for: use } })}" aria-label="Remove: ${name}">Remove</button>`}</li>`)}</ul>`;
+/** Which web sites agents may open. A site to search with is for Pro, and so are the sites of programs outside the chat. */
+function sites(s, one) {
+  const { pages, search, broad } = s.rules.sites ?? { pages: [], search: [], broad: [] };
+  if (one.id !== "web" || !s.rules.sites || (!mayChange(s) && pages.length + search.length + broad.length === 0)) return "";
+  return html`<details class="i-which" id="which-sites"${s.which === "sites" && html` open`}><summary>Which sites</summary>
+    ${mayChange(s) && html`<form data-act="addSite" class="i-add"><label for="site-name">Name of the site</label>
+      <input id="site-name" name="name" required maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="docs.python.org" aria-describedby="site-hint">
+      <label class="pro" for="site-for">What for<br><select id="site-for" name="for"><option value="pages">Open its pages</option><option value="search"${s.use === "search" && html` selected`}>Search the web with it</option></select></label>
+      <button class="btn" type="submit">Add</button>
+      <p id="site-hint">Agents may open pages on this site and on no other. The name counts exactly: docs.python.org does not open python.org.</p></form>`}
+    ${pages.length > 0 ? siteList(s, "pages", "Agents may open", pages) : html`<p>No site is on the list, so nothing opens.</p>`}
+    ${search.length + broad.length > 0 && html`<div class="pro">${siteList(s, "search", "Agents may search with", search)}
+      ${broad.length > 0 && html`<h3>Programs that work through ToolHub</h3><p>Here a name also opens every site below it.</p><ul class="i-list">${broad.map(name => html`<li><code dir="auto">${name}</code></li>`)}</ul>`}</div>`}</details>`;
+}
+
+const row = (s, one) => html`<li class="i-row"><div><h2>${one.title}</h2><p>${one.sentence}</p>${ownYes(s, one)}${which(s, one)}${closed(s, one)}${sites(s, one)}</div>${action(s, one, one.title)}</li>`;
 
 function tool(s, one) {
   return [html`<strong>${one.label}</strong><br><code>${one.name}</code>`, one.kind,
@@ -133,7 +150,7 @@ export const commandsForm = ({ about, ownYes: { on, refusal } }) => html`<form c
   ${!on && (refusal === null ? html`<fieldset><label class="y-pick"><input type="checkbox" id="ownYes" name="ownYes" value="1">My own yes is enough to run a command</label></fieldset>` : html`<p>${refusal}</p>`)}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 
-const question = ({ on, commands, rule, looking, back, closed: files, ownYes: own }) => looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
+const question = ({ on, commands, rule, looking, back, closed: files, site, ownYes: own }) => site ? site.on ? "Open this site for agents?" : "Take this site off the list?" : looking ? "Let agents look around without a question?" : files ? files.on === false || files.commands === false ? "Open these files again?" : "Close these files?" : back ? "Put these rules back?" : rule ? rule.on ? "Add this rule?" : "Remove this rule?" : commands ? "Let agents run commands here?" : own === "on" ? "Is your own yes enough?" : own ? "Ask two people again?" : on ? "Switch this on?" : "Switch this off?";
 /** What the owner reads before signing. Every point that is less strict has its own tick. */
 export const review = ({ words, weaker, also }, change) => html`<form class="y-invite" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}

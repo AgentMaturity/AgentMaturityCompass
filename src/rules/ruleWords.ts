@@ -37,6 +37,10 @@ export const closedName = (glob: string): string => {
   return name === undefined ? glob : `${name}${folder === undefined ? "" : "/"}`;
 };
 
+/** What the sites on a tool's line let agents do. Null for a tool that is not AMC's own web tool. */
+const siteWords = (name: string, sites: string): string | null => name === "web_fetch" ? `Agents may open pages on: ${sites}.` : name === "web_search" ? `Agents may search with: ${sites}.` : null;
+const CARRIES = "An address can carry words out of this folder.";
+
 const wholeFolder = (paths: readonly string[]): boolean => paths.some((path) => /^(?:\.\/)?\*\*$/.test(path));
 
 /** The limits and notes of one line of the list, a sentence for each. */
@@ -83,6 +87,7 @@ function toolChange(before: ToolDefinition, after: ToolDefinition, files: readon
     const more = now.filter((item) => !old.includes(item)), less = old.filter((item) => !now.includes(item));
     if (key === "hiddenNames") return [...(more.length > 0 ? [`Commands may not read or change these files: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`Commands may read and change these files again: ${shown(key, less)}.`] : [])];
     if (key === "skip") return [...(more.length > 0 ? [`Runs without a question from now on: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`Asks again: ${shown(key, less)}.`] : [])];
+    if (key === "hostAllowlist" && siteWords(after.name, "") !== null) return [...(more.length > 0 ? [siteWords(after.name, shown(key, more))!] : []), ...(less.length > 0 ? [`Agents can no longer ${after.name === "web_fetch" ? "open pages on" : "search with"}: ${shown(key, less)}.`] : [])];
     if (key === "always") return [...(more.length > 0 ? [`Always asks from now on: ${shown(key, more)}.`] : []), ...(less.length > 0 ? [`No longer always asks: ${shown(key, less)}.`] : [])];
     // The same names for every file tool are one sentence, not one for each tool.
     if (side === "deny" && key === "paths" && closesFiles(after) && files.every((tool) => more.every((glob) => listed(tool, side, key).includes(glob)) && !less.some((glob) => listed(tool, side, key).includes(glob)))) {
@@ -99,7 +104,7 @@ export function changeWords(before: ToolsConfig, after: ToolsConfig, what: (tool
   const old = byName(before), now = byName(after);
   const came = [...now.values()].filter(({ name }) => !old.has(name)), gone = [...old.keys()].filter((name) => !now.has(name));
   const files = [...now.values()].filter(closesFiles);
-  const words = [...new Set([...came.map((tool) => `Switched on: ${toolName(tool.name)}. ${what(tool)}`.trim()), ...gone.map((name) => `Switched off: ${toolName(name)}. No agent can use it here.`),
+  const words = [...new Set([...came.map((tool) => [`Switched on: ${toolName(tool.name)}.`, what(tool), siteWords(tool.name, (tool.allow?.hostAllowlist ?? []).join(", "))].filter(Boolean).join(" ")), ...gone.map((name) => `Switched off: ${toolName(name)}. No agent can use it here.`),
     ...[...now.values()].flatMap((tool) => { const was = old.get(tool.name); return was === undefined ? [] : toolChange(was, tool, files); })])];
   const others = ({ tools: { version: _version, allowedTools: _tools, ...more } }: ToolsConfig): string => canonicalize(more);
   if (others(before) !== others(after)) words.push("The rules for the whole list change, for example the checks after an edit.");
@@ -122,7 +127,7 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   const [, id, side, key] = POINT.exec(point) ?? [], name = (id ?? "").replace(/^mcp:[^/]+\//, "");
   const old = byName(before).get(name), now = byName(after).get(name);
   if (now === undefined) return point;
-  if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.${now.nativeSandbox?.egress ? ` It reaches: ${now.nativeSandbox.egress.allowHosts.join(", ")}.` : ""}${now.questions?.skip ? ` ${skipWords(now, now.questions.skip)}` : ""}`;
+  if (old === undefined) return `Agents may use one more tool: ${toolName(now.name)}.${now.nativeSandbox?.egress ? ` It reaches: ${now.nativeSandbox.egress.allowHosts.join(", ")}.` : ""}${siteWords(now.name, "") === null ? "" : ` ${siteWords(now.name, (now.allow?.hostAllowlist ?? []).join(", "))} ${CARRIES}`}${now.questions?.skip ? ` ${skipWords(now, now.questions.skip)}` : ""}`;
   if (side === "nativeSandbox" && key === undefined && old.nativeSandbox === undefined && now.nativeSandbox !== undefined) return fenceWords(now.nativeSandbox);
   if (side === undefined || key === undefined) return point;
   const does = LISTS.find(([one, list]) => one === side && list === key)?.[2];
@@ -135,5 +140,6 @@ export function weakerWords(point: string, before: ToolsConfig, after: ToolsConf
   if (side === "deny" && key === "paths" && closesFiles(now) && ![...byName(after).values()].some((tool) => closesFiles(tool) && less.some((glob) => listed(tool, "deny", key).includes(glob)))) return `These files are no longer closed: ${shown(key, less)}.`;
   if (side === "deny") return `${toolName(now.name)}: no longer closed: ${shown(key, less)}.`;
   const more = is.filter((item) => !was.includes(item));
+  if (key === "hostAllowlist" && more.length > 0 && siteWords(now.name, "") !== null) return `${siteWords(now.name, shown(key, more))} ${CARRIES}`;
   return more.length > 0 ? `${toolName(now.name)}: it ${does} more: ${shown(key, more)}.` : `${toolName(now.name)}: a limit ends.`;
 }

@@ -8,8 +8,9 @@ import { earlierRules, putBack } from "../rules/earlierRules.js";
 import { changeList, ListRefusal } from "../rules/listChange.js";
 import { rulesView } from "../rules/listView.js";
 import { keepOwnYes } from "../rules/ownYes.js";
+import { editSite, siteName } from "../rules/siteRules.js";
 import { switchTools } from "../rules/toolSwitch.js";
-import { changeTried, tryCall } from "../rules/tryCall.js";
+import { changeTried, siteTried, tryCall } from "../rules/tryCall.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { apiError, apiRequestError, apiSuccess, bodyWithoutQuery } from "./apiHelpers.js";
@@ -19,6 +20,7 @@ const change = z.union([z.strictObject({ names: z.array(z.string().min(1).max(12
   z.strictObject({ commands: z.literal(true), ownYes: z.boolean() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]) }),
   z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "always", "skip", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }), z.strictObject({ looking: z.literal(true) }),
   z.strictObject({ closed: z.union([z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ all: z.enum(["usual", "same"]) }), z.strictObject({ commands: z.boolean() })]) }),
+  z.strictObject({ site: z.strictObject({ name: z.string().max(4096), on: z.boolean(), for: z.enum(["pages", "search"]) }) }),
   z.strictObject({ back: z.string().regex(/^[a-f0-9]{64}$/) })]);
 const tried = z.strictObject({ text: z.string().max(65_536), agentId: z.string().min(1).max(128).optional() });
 const body = z.strictObject({ change, approve: z.string().regex(/^[a-f0-9]{64}$/).optional(), confirmed: z.array(z.string().max(4096)).max(256).optional() });
@@ -52,6 +54,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
         : "rule" in asked ? await changeList({ ...input, ...(asked.rule.on ? about("command", asked.rule.text.trim()) : {}), edit: editCommandRule(workspace, asked.rule) })
         : "looking" in asked ? await changeList({ ...input, edit: letLookAround(workspace) })
         : "closed" in asked ? await changeList({ ...input, ...("name" in asked.closed ? about("file", asked.closed.name.trim()) : {}), edit: editClosedNames(workspace, asked.closed) })
+        : "site" in asked ? await changeList({ ...input, ...(asked.site.on && asked.site.for === "pages" ? { tried: (_before: ToolsConfig, after: ToolsConfig) => siteTried(workspace, siteName(asked.site.name), after) } : {}), edit: editSite(workspace, asked.site) })
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })
         : "commands" in asked ? await letCommandsRun(input, asked.ownYes)
           : asked.ownYes !== "keep" ? await changeOwnYes(input, asked.ownYes === "on")

@@ -120,6 +120,10 @@ function address(text: string): string {
   return url.href;
 }
 
+/** What happens to a page of a site that its owner puts on the list, under the list that would count then. */
+export const siteTried = (workspace: string, site: string, after: ToolsConfig): string =>
+  `A page on ${site}: ${tryCall(workspace, { kind: "site", text: `https://${site}/`, tools: after }).rows[0]!.sentence}`;
+
 const SAID = { command: { yes: "runs without a question", asks: "asks", never: "never runs" }, file: { yes: "opens without a question", asks: "asks", never: "stays closed" } } as const;
 /** What one change does to one text that its owner wrote: "git push: asks today, and never runs after this change." */
 export function changeTried(workspace: string, kind: "command" | "file", text: string, before: ToolsConfig, after: ToolsConfig): string {

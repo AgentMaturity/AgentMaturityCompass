@@ -68,6 +68,20 @@ test("which commands: Never stands in the simple view, only these commands and p
   expect(asks).not.toMatch(/<option value="skip">|"looking"/);
 });
 
+test("which sites: the names stand as text with a way to remove each, and the ones for searching stand under Pro", () => {
+  const row = { id: "web", title: "Open web pages", on: false, sentence: "No.", action: null };
+  const page = (sites: object | null, more: object = {}) => { const all = draw({ rules: { ...rules, rows: [row], sites }, ...more }); return all.includes('id="which-sites"') ? all.slice(all.indexOf('id="which-sites"'), all.indexOf("</details>", all.indexOf('id="which-sites"'))) : ""; };
+  const some = page({ pages: ["docs.python.org", "<b>x</b>"], search: ["search.example.org"], broad: ["api.example.org"] }), simple = some.slice(0, some.indexOf('<div class="pro">'));
+  for (const words of ["Name of the site", "<h3>Agents may open</h3>", "docs.python.org</code>", "&lt;b&gt;x&lt;/b&gt;", 'aria-label="Remove: docs.python.org"', "&quot;for&quot;:&quot;pages&quot;"]) expect(simple).toContain(words);
+  for (const words of ["search.example.org", "api.example.org", "<b>"]) expect(simple).not.toContain(words);
+  for (const words of ["Agents may search with", "Here a name also opens every site below it."]) expect(some).toContain(words);
+  expect(page({ pages: [], search: [], broad: [] })).toContain("No site is on the list, so nothing opens.");
+  expect([page(null), page({ pages: [], search: [], broad: [] }, { me: me("VIEWER") })]).toEqual(["", ""]);
+  const reader = page({ pages: ["docs.python.org"], search: [], broad: [] }, { me: me("VIEWER") });
+  expect([reader.includes("docs.python.org</code>"), /addSite|>Remove</.test(reader)]).toEqual([true, false]);
+  expect(String(review({ words: ["One."], weaker: [], also: [] }, { site: { name: "docs.python.org", on: true, for: "pages" } }))).toContain("Open this site for agents?");
+});
+
 test("would this run: everybody has the field, and the answer stands beside the words as text", () => {
   expect(draw({ me: me("VIEWER") })).toMatch(/<h2 id="try-title">Would this run\?<\/h2>[\s\S]*data-act="tryIt"/);
   const tried = { text: "<b>x</b>", kind: "file", rows: [{ what: "Read this file", is: "yes", sentence: "It runs without a question." }, { what: "Change this file", is: "asks", sentence: "It asks first." }], roles: ["OWNER", "APPROVER"] };

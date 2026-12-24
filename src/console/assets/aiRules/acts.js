@@ -48,11 +48,16 @@ export const acts = {
     api.draw({ tried, agent });
   },
   closeName: write((_value, form, api) => read({ closed: { name: String(new FormData(form).get("name")), on: true } }, api)),
+  addSite: write((_value, form, api) => {
+    const fields = new FormData(form), use = document.documentElement.dataset.depth === "pro" && fields.get("for") === "search" ? "search" : "pages";
+    api.set({ use });
+    return read({ site: { name: String(fields.get("name")), on: true, for: use } }, api);
+  }),
   sign: write(async (_value, form, api) => {
     const { change, seen } = api.state.asked, ticked = new FormData(form).getAll("weaker");
     if (!seen.weaker.every((_, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");
     await ask(api, { change, approve: seen.digest, confirmed: seen.weaker });
     api.shut();
-    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking ? "commands" : change.closed ? "closed" : "" });
+    api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking ? "commands" : change.closed ? "closed" : change.site ? "sites" : "" });
   })
 };

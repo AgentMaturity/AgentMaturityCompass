@@ -149,6 +149,19 @@ two lists does not run. These rules do not hold in an open terminal.
 In `.amc/tools.yaml` these are `deny.argvRegexDenylist`, `allow.commands` and `allow.exactCommands` of the tool `bash`. A
 pattern that somebody wrote by hand stays as it is, and the page shows it with Pro. AMC refuses text that looks like a key.
 
+## Which web sites agents may open
+
+Open **Which sites** in the row "Open web pages". An owner writes the name of a site, for example `docs.python.org`, chooses
+**Add**, reads the change and signs it. The name counts exactly, over `https` and on the usual port: `docs.python.org` opens
+neither `python.org` nor `beta.docs.python.org`. With no name on the list nothing opens, so there is no list of forbidden
+sites. AMC refuses names and numbers inside your own network. A public name that leads there is refused at the call. An
+address can carry words out of this folder, and AMC says so before the owner signs.
+
+In a folder with the usual rules AMC only simulates such a call, also after a yes. The page says so before the owner signs.
+With **Pro** on, an owner also names a service to search with. It stands under `web_search` in `.amc/tools.yaml`, and the
+sites to open stand under `web_fetch`. What `http.fetch` lists is for programs that work through ToolHub. There a name also
+opens every site below it, and the page shows these names apart.
+
 ## Commands that run without a question, and commands that always ask
 
 In the same place an owner chooses what happens before a command. **Never runs** wins, then **Always asks**, then **Runs
