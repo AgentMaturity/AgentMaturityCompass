@@ -378,6 +378,7 @@
       "session accept-head",
       "session anchor",
       "session changes",
+      "session checks",
       "session commit",
       "session compact",
       "session export",

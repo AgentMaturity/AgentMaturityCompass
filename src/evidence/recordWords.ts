@@ -17,7 +17,7 @@ export function accountEvent(type: string): boolean {
 }
 
 const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
-  "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED"]);
+  "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED"]);
 const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED"]);
@@ -41,7 +41,7 @@ export function kindOf(type: string, meta: Fields): RecordKind {
   if (changes.has(type) || type === "A4_STATE" || type === "PASSWORD_RESET" || type === "USER_CHANGE") return "change";
   if (meta.registration || meta.postExecutionSchemaVersion || meta.codexObservationSchemaVersion || meta.controlSchemaVersion
     || meta.approvalControlSchemaVersion || meta.turnEndSchemaVersion) return "action";
-  if (/^(tool[\/_]|TOOL_|agent_|ASSURANCE_|PRACTICE_|HOOK_|KILL_SWITCH_DENIED|ACTION_STATE|outcome$|NATIVE_STEP_TOOL_)/.test(type)) return "action";
+  if (/^(tool[\/_]|TOOL_|CHECK_(?:RUN|STARTED)_BY_PERSON$|agent_|ASSURANCE_|PRACTICE_|HOOK_|KILL_SWITCH_DENIED|ACTION_STATE|outcome$|NATIVE_STEP_TOOL_)/.test(type)) return "action";
   if (/^(session|turn|step|request|assistant|user|loop|system|sandbox)\//.test(type) || type.startsWith("llm_")) return "chat";
   return "other";
 }
