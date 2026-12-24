@@ -143,7 +143,7 @@ async function arrived(api, sent, task) {
   if (!here) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
   api.draw({
-    pending: null, checking: false, settings: {}, tune: {}, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
+    ...(stop && { halted: task.lastClientRequestId }), pending: null, checking: false, settings: {}, tune: {}, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
     sent: { ...sent, open: task.taskId, there: true, stop },
     names: { ...names, [task.taskId]: names[task.taskId] ?? names[sent.open] ?? firstWords(sent.text) }
   });
@@ -180,12 +180,12 @@ export async function halt(api) {
   const { sent, chat } = api.state;
   if (now(api.state).waits && !sent.there) return api.draw({ sent: { ...sent, stop: true } });
   if (api.state.stopping) return;
-  api.draw({ stopping: true });
+  api.draw({ stopping: true, halted: chat.task.lastClientRequestId });
   try {
     const task = await act(chat.task, "cancel");
     if (api.state.open !== chat.task.taskId || api.state.chat.task.revision !== chat.task.revision
       || !writing(api.state.chat.task)) return;
-    api.draw({ chat: { ...api.state.chat, task }, halted: task.lastClientRequestId });
+    api.draw({ chat: { ...api.state.chat, task } });
   } catch (error) {
     if (error?.status !== 409) throw error; // 409: the answer was complete in the same moment
   } finally {
@@ -243,7 +243,8 @@ async function afresh(api, ai, { you }, files) {
   const { task } = api.state.chat, has = await carried(task, ai).catch(() => ({})), { state } = api;
   if (state.open !== task.taskId) return false;
   leave();
-  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
+  moveList(task.taskId, "new"); // before the question goes: the person can open another chat meanwhile
+  api.set({ ...stateFor(state, null), ai, web: task.tools === "web", folder: state.folder, work: Boolean(state.folder), settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
   if (went) void archive(task).catch(() => undefined);

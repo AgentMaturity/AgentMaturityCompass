@@ -5,7 +5,6 @@
 // the memory of the window only. In a chat with a folder the words can also go into the running work (steer.js).
 import { chosen } from "../choices.js";
 import { html } from "../look/html.js";
-import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { ask, clean, pack, refuse, tooLong } from "./ask.js";
 import { field, keepDraft, windowKey, write } from "./bar.js";
@@ -47,12 +46,13 @@ function keep(open, list) {
 /** Another person can sign in here. */
 export const emptyLists = () => lists.clear();
 
-/** A new chat gets its number, or another AI goes on in a copy: the list goes along. */
+/** The person goes on in another chat: a new one got its number, another AI took over, or the old one is closed. The list goes
+ *  along. Messages that wait there already come first, and then the person says when they go out. */
 export function moveList(from, to) {
-  const list = listOf(from);
+  const list = listOf(from), there = listOf(to).items;
   if (from === to || !list.items.length) return;
   keep(from, { items: [], after: null });
-  keep(to, list);
+  keep(to, { items: [...there, ...list.items], after: there.length ? null : list.after });
 }
 /** ask.js says which question went out. The rest of the list waits for its answer. */
 export function wentOut(open, id) {
@@ -109,11 +109,12 @@ async function sendFirst(api) {
 
 /** Called after every drawing. `fresh`: an answer ended in this moment, and this page followed it. */
 export function sendNext(api) {
-  const { state } = api, { fresh, fail, chat, pending, stale, changing, steering, two, readOnly, signedOut, open } = state;
+  const { state } = api, { fresh, fail, chat, pending, stale, changing, steering, two, readOnly, signedOut, open, halted } = state;
   if (!fresh || signedOut || fail || pending || stale || changing || steering || two || readOnly || !chat) return;
   const { task } = chat, { items: [first], after } = listOf(open);
   if (!first || first.lost.length || over(task) || now(state).busy) return;
-  if (task.turnEndReason === "complete" && task.lastClientRequestId === after) void sendFirst(api);
+  // The answer can be complete in the moment when the person presses Stop. Then nothing goes by itself either.
+  if (task.turnEndReason === "complete" && task.lastClientRequestId === after && halted !== after) void sendFirst(api);
 }
 
 /* ---- drawing ---- */

@@ -36,7 +36,7 @@ import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
-import { earlier, emptyLists, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
+import { earlier, emptyLists, moveList, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
 import { start } from "./look/frame.js";
 import { html, fill } from "./look/html.js";
 import { ico } from "./look/icons.js";
@@ -367,6 +367,7 @@ const acts = {
     api.shut();
     const { open, chat } = api.state, words = over(chat?.task) && draft(open);
     if (words) { keepDraft("new", words); keepDraft(open, ""); } // typed for a chat that was closed meanwhile
+    if (over(chat?.task)) moveList(open, "new"); // its waiting messages too: a closed chat has no place for them
     await openChat(api, "new");
     field()?.focus();
   },
