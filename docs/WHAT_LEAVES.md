@@ -11,7 +11,7 @@ The page reads each way as it is set up at this moment:
 | Way | What goes there |
 | --- | --- |
 | The AIs you use | What you write in a chat, the files you add and what its tools read. AMC names the companies that have a key, and ChatGPT when you signed in to it. |
-| Sites that agents may reach | What an agent asks for. The signed rules for tools name the sites. |
+| Sites that agents may reach | What an agent asks for, with a tool or with a command inside the fence. A command that you type yourself with `!` in a terminal chat reaches the same sites and no other. The signed rules name them. |
 | Tool servers | What an agent asks a server. A server on this computer can send things on, and AMC does not see that. |
 | Messages | Short messages to the places under **Connections**, for example when a decision waits. |
 | Traces for your own monitoring | Which agent did what, and when. They are off until `AMC_OTEL_ENABLED` switches them on ([Observability](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/OBSERVABILITY.md)). |

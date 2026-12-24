@@ -69,9 +69,9 @@ function sites({ workspace, env }: Asked): Answer {
   if (env.AMC_UNSAFE_UNCONFINED_SHELL === "1") return { state: "unknown", text: "Commands of agents run outside the fence here, so they can reach any site. AMC does not see which." };
   const refused = shut(workspace);
   if (refused !== null) return closed(refused);
-  const hosts = config.tools.allowedTools.flatMap(tool => tool.allow?.hostAllowlist ?? []);
-  return hosts.length === 0 ? closed("The signed rules name no site for the tools of agents.")
-    : open(`The signed rules name ${several(new Set(hosts).size, "site")} that the tools of agents may reach.`, hosts);
+  const hosts = config.tools.allowedTools.flatMap(tool => [...(tool.allow?.hostAllowlist ?? []), ...(tool.nativeSandbox?.egress?.allowHosts ?? [])]);
+  return hosts.length === 0 ? closed("The signed rules name no site for the tools and commands of agents.")
+    : open(`The signed rules name ${several(new Set(hosts).size, "site")} that the tools and commands of agents may reach.`, hosts);
 }
 
 function servers({ workspace }: Asked): Answer {

@@ -4,6 +4,8 @@
  */
 import { eventMeta } from "../claims/evidenceProvenance.js";
 import { readVerifiedNativeRows } from "../observability/usageReport.js";
+import { siteOfRow } from "../sandbox/egress/reachedList.js";
+import type { EvidenceEvent } from "../types.js";
 import { aiName } from "../you/aboutYouCompanies.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { companyOf, hostOf, isHere } from "./leaves.js";
@@ -26,7 +28,7 @@ function elsewhere(ai: string, route: unknown): string | null {
 }
 const word = (value: unknown): string | null => typeof value === "string" && value !== "" && value.length <= 253 ? value : null;
 
-function placeOf(row: { readonly event_type: string; readonly meta_json: string }): (Pick<WentTo, "kind" | "place"> & { readonly refused: boolean }) | null {
+function placeOf(workspace: string, row: EvidenceEvent): (Pick<WentTo, "kind" | "place"> & { readonly refused: boolean }) | null {
   const meta = eventMeta(row);
   if (row.event_type === "request/header") {
     const ai = word(meta.providerId);
@@ -38,9 +40,9 @@ function placeOf(row: { readonly event_type: string; readonly meta_json: string 
     return { kind: "ai", place: companyOf(ai) === aiName(ai) ? aiName(ai) : `${aiName(ai)} (${companyOf(ai)})`, refused: false };
   }
   if (meta.auditType === "NATIVE_WEB_EGRESS" || meta.auditType === "NATIVE_SHELL_EGRESS") {
-    const host = word(meta.host);
-    // An open tunnel writes a second row about the same call, with the address it reached.
-    return host === null || (meta.connectedAddress ?? null) !== null ? null : { kind: "site", place: host, refused: meta.decision !== "allow" };
+    // Also a command that a person typed: its row holds the site in the content.
+    const found = siteOfRow(workspace, row);
+    return found === null ? null : { kind: "site", place: found.site, refused: !found.through };
   }
   if (meta.auditType === "INTEGRATION_DISPATCHED") {
     const channel = word(meta.channelId);
@@ -50,15 +52,14 @@ function placeOf(row: { readonly event_type: string; readonly meta_json: string 
 }
 
 export function wentOut(workspace: string, since: number, until: number): WentOut {
-  let rows: ReturnType<typeof readVerifiedNativeRows>["rows"];
-  try { ({ rows } = readVerifiedNativeRows(workspace)); } catch { return { since, until, known: false, places: [], more: 0 }; }
+  let rows: { readonly ts: number; readonly found: ReturnType<typeof placeOf> }[];
+  try { rows = readVerifiedNativeRows(workspace).rows.filter(({ ts }) => ts >= since && ts <= until).map(row => ({ ts: row.ts, found: placeOf(workspace, row) })); }
+  catch { return { since, until, known: false, places: [], more: 0 }; }
   const places = new Map<string, WentTo>();
-  for (const row of rows) {
-    if (row.ts < since || row.ts > until) continue;
-    const found = placeOf(row);
+  for (const { ts, found } of rows) {
     if (found === null) continue;
     const { kind, place, refused } = found, key = `${kind} ${place}`, before = places.get(key) ?? { kind, place, times: 0, refused: 0, last: 0 };
-    places.set(key, { ...before, times: before.times + (refused ? 0 : 1), refused: before.refused + (refused ? 1 : 0), last: Math.max(before.last, row.ts) });
+    places.set(key, { ...before, times: before.times + (refused ? 0 : 1), refused: before.refused + (refused ? 1 : 0), last: Math.max(before.last, ts) });
   }
   const all = [...places.values()].sort((a, b) => b.last - a.last);
   return { since, until, known: true, places: all.slice(0, MOST), more: Math.max(0, all.length - MOST) };

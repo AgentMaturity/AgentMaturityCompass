@@ -65,6 +65,21 @@ function said(workspace: string, row: EvidenceEvent): { readonly about: Record<s
   } catch { return { about: {}, whole: false }; }
 }
 
+/** The site of a row that AMC wrote before a connection, or null when it is another row. */
+function siteIn(about: Record<string, unknown>): { readonly site: string; readonly port: number; readonly by: ReachedBy; readonly through: boolean } | null {
+  const web = about.auditType === "NATIVE_WEB_EGRESS";
+  // "connected" is the second row of a connection that AMC let through already.
+  if ((!web && about.auditType !== "NATIVE_SHELL_EGRESS") || about.reason === "connected" || typeof about.host !== "string" || typeof about.port !== "number") return null;
+  // A command chooses the name that it asks for, so a name can carry a key out of this folder.
+  return { site: redactSecrets(about.host, () => "(a key)").redacted.slice(0, 253), port: about.port, by: web ? "web-tool" : "personCommand" in about ? "person" : "command", through: about.decision === "allow" };
+}
+/** The same for one row out of all the records (leaves/wentOut.ts). It throws when AMC cannot read what the row says. */
+export function siteOfRow(workspace: string, row: EvidenceEvent): ReturnType<typeof siteIn> {
+  const { about, whole } = said(workspace, row);
+  if (!whole) throw new Error("AMC cannot read this row now.");
+  return siteIn(about);
+}
+
 const WHO: Record<ReachedBy, string> = { command: "a command of the AI", "web-tool": "a web tool of the AI", person: "a command of a person" };
 const times = (n: number): string => n === 1 ? "once" : n === 2 ? "twice" : `${n.toLocaleString("en-US")} times`;
 const what = ({ by, letThrough, stopped }: Pick<ReachedSite, "by" | "letThrough" | "stopped">): string =>
@@ -90,14 +105,11 @@ export function reachedList(workspace: string, { sessionId, now = Date.now() }: 
       if (allowed.at(-1)?.sites.join("\n") !== list.join("\n")) allowed.push({ since: row.ts, sites: list });
       continue;
     }
-    const web = about.auditType === "NATIVE_WEB_EGRESS";
-    // "connected" is the second row of a connection that AMC let through already.
-    if ((!web && about.auditType !== "NATIVE_SHELL_EGRESS") || about.reason === "connected" || typeof about.host !== "string" || typeof about.port !== "number") continue;
-    const by: ReachedBy = web ? "web-tool" : "personCommand" in about ? "person" : "command", through = about.decision === "allow";
-    // A command chooses the name that it asks for, so a name can carry a key out of this folder.
-    const site = redactSecrets(about.host, () => "(a key)").redacted.slice(0, 253), key = `${by} ${site} ${about.port}`, last = sites.get(key);
+    const found = siteIn(about);
+    if (found === null) continue;
+    const { site, port, by, through } = found, key = `${by} ${site} ${port}`, last = sites.get(key);
     const letThrough = (last?.letThrough ?? 0) + (through ? 1 : 0), stopped = (last?.stopped ?? 0) + (through ? 0 : 1);
-    sites.set(key, { site, port: about.port, by, letThrough, stopped, what: what({ by, letThrough, stopped }),
+    sites.set(key, { site, port, by, letThrough, stopped, what: what({ by, letThrough, stopped }),
       firstAt: Math.min(last?.firstAt ?? row.ts, row.ts), lastAt: Math.max(last?.lastAt ?? row.ts, row.ts) });
   }
   const all = [...sites.values()].sort((a, b) => b.lastAt - a.lastAt), names = new Set(all.filter(one => one.letThrough > 0).map(one => one.site)).size;
