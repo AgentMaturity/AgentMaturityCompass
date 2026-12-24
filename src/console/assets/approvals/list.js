@@ -6,6 +6,7 @@ import { seal } from "../look/parts/seal.js";
 import { demo, stamp } from "../home/facts.js";
 import { allowedSteps } from "../chat/allowed.js";
 import { plainCode } from "../plainError.js";
+import { answersPart, ideasPart } from "./earlier.js";
 import { severalButton, severalView } from "./several.js";
 import { closed, queue, safeId, vote, when } from "./facts.js";
 
@@ -110,6 +111,7 @@ export function listView(s) {
     ${q.last > 0 && html`<div role="group" class="actions" aria-label="Request groups">
       ${q.group > 0 && btn("Previous group", { act: "group", val: q.group - 1 })}
       ${q.group < q.last && btn("Next group", { act: "group", val: q.group + 1 })}</div>`}
+    ${s.tab === "you" && ideasPart(s.teaching)}${s.tab === "decided" && answersPart(s.teaching)}
     ${s.tab === "you" && html`<div>${historyButton()}</div>`}
     ${search(s)}
     ${safeId(id) && cmd("amc approvals list --agent " + id + " --status pending", "Open requests for this agent. J and K move between requests. Enter opens one.")}

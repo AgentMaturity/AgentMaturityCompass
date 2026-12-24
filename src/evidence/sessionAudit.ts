@@ -354,12 +354,37 @@ function recordedCall(workspace: string, request: ApprovalRequestRecord, events 
   const callId = asked === undefined ? null : text(meta(asked).toolCallId);
   const call = callId === null ? undefined
     : events.find((row) => row.session_id === asked!.session_id && row.event_type === "tool/call" && meta(row).toolCallId === callId);
-  if (call === undefined) return null;
+  return call === undefined ? null : readCall(workspace, request, asked!, call);
+}
+
+/** The step behind one question as its chat recorded it. `call` is null when its words are gone or locked. */
+export interface AskedCall { readonly sessionId: string; readonly call: { toolName: string; rawArguments: string } | null; readonly outcome: string | null; readonly endedTs: number | null }
+
+/** The calls behind many questions, from one reading of the chats. */
+export function askedCalls(workspace: string): (request: ApprovalRequestRecord) => AskedCall | null {
+  const asked = new Map<string, EvidenceEvent>(), steps = new Map<string, EvidenceEvent>();
+  const key = (type: string, sessionId: string, callId: unknown): string => JSON.stringify([type, sessionId, callId]);
+  for (const row of loadCompleteSessionEventHistory({ workspace }).events) {
+    const type = row.event_type, facts = type === "approval/request" || type === "tool/call" || type === "tool/result" ? meta(row) : null;
+    if (facts === null) continue;
+    const [map, at] = type === "approval/request" ? [asked, String(facts.approvalId)] as const : [steps, key(type, row.session_id, facts.toolCallId)] as const;
+    if (!map.has(at)) map.set(at, row);
+  }
+  return (request) => {
+    const row = asked.get(request.intentId);
+    if (row === undefined) return null;
+    const callId = meta(row).toolCallId, step = steps.get(key("tool/call", row.session_id, callId)), end = steps.get(key("tool/result", row.session_id, callId));
+    const call = step === undefined ? null : readCall(workspace, request, row, step);
+    return { sessionId: row.session_id, call: call === null || "unavailable" in call ? null : call, outcome: end === undefined ? null : text(meta(end).outcome), endedTs: end?.ts ?? null };
+  };
+}
+
+function readCall(workspace: string, request: ApprovalRequestRecord, asked: EvidenceEvent, call: EvidenceEvent): { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
   const payload = readEventPayload(workspace, call);
   if (payload.status !== "ok") return { unavailable: "the recorded arguments cannot be read here (the vault may be locked)" };
   if (sha256Hex(payload.bytes) !== call.payload_sha256) return { unavailable: "the recorded arguments failed their digest check, so they are not shown" };
   return coercedCall(workspace, { toolName: text(meta(call).toolName) ?? request.toolName, rawArguments: payload.bytes.toString("utf8") },
-    meta(asked!).argumentCoercions);
+    meta(asked).argumentCoercions);
 }
 
 /**

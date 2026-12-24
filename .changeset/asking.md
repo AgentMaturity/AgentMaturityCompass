@@ -24,6 +24,8 @@ In House rules, an owner who changes how long a question waits changes nothing e
 
 **What a yes can do**, in House rules under Pro, shows for nine kinds of action whether a yes runs them for real or whether AMC only tries them out. An owner can let web pages and other calls to the network run after a yes, with a note why and a day to look again. AMC shows each change before the owner signs it.
 
+A question says how it went before: "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." Approvals shows owners which commands always got a yes, and under Pro how answers were given: how many, how many a no, and how many came too fast to read the question.
+
 freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one question after the other.
 
 freeze-exception: SH-UI - `amc approvals allowed` See what runs without a question in this folder, and end it.

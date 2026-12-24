@@ -114,6 +114,15 @@ Type `amc approvals` in the folder of the workspace. AMC asks for your name and 
 
 You see the yeses that you gave and those in your own chats. Owners see all of them. A script or an AI cannot use the command. Programs with a sign-in use `GET /api/v1/approvals/standing`.
 
+### See what earlier answers say
+
+When somebody answered the same step in the last 30 days, the question says so, for example "You allowed this same command 5 times in this folder in the last 30 days. The last time it ended without an error, 12 minutes ago." The same step means the same command in the same folder, whatever the AI wrote about it. Every no is counted beside the yeses.
+
+- **Ideas for fewer questions** under **For you** shows owners the commands that got a yes five times or more and never a no. Commands that delete or send, that AMC cannot read whole or that hold a key are left out.
+- **How answers were given** under **Decided**, in **Pro**, counts your answers, how many were a no and how many came within 5 seconds. Owners and auditors also read the counts of other people, sorted by name.
+
+AMC counts from the signed records each time, over at most 500 questions, and writes nothing down. A command from the chats and answers of other people counts, but its words are not shown. None of this says that a yes was right.
+
 ### Choose whether a yes runs it for real
 
 In **House rules**, choose **Pro** and look at **What a yes can do**. It names nine kinds of action and what a yes leads to in this workspace: **For real after a yes**, **Only tried out**, **Runs on its own** or **Does not run**.

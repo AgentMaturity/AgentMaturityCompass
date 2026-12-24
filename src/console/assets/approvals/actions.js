@@ -3,6 +3,7 @@ import { apiPost, apiNativeRequest, getCurrentUser } from "../api.js";
 import { bindSignButtons } from "../approvalSign.js";
 import { changed, closed, outcome, remaining } from "./facts.js";
 import { choices, factsFor } from "./decision.js";
+import { readEarlier } from "./earlier.js";
 import { data, get, one, project, readQueue } from "./read.js";
 import { message } from "./refusals.js";
 export { message };
@@ -172,6 +173,10 @@ export const decisionActs = {
 
 export function mountDecision(main, api) {
   const s = api.state;
+  if (s.screen === "call" && s.record?.request && s.earlier === undefined) {
+    api.set({ earlier: "" });
+    void readEarlier(s.record).then(earlier => { if (earlier && api.state.record === s.record && !api.state.step && !api.state.busy) api.draw({ earlier }); });
+  }
   const why = main.querySelector("#why");
   if (why) why.oninput = () => {
     draft(s, why.value);

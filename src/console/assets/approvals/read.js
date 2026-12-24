@@ -1,6 +1,7 @@
 import { apiGet, apiNativeRequest } from "../api.js";
 import { a4Projects } from "../a4Approvals.js";
 import { endAnywhere, readAllowed } from "../chat/allowed.js";
+import { readTeaching } from "./earlier.js";
 import { demo } from "../home/facts.js";
 import { activation, admin, digest, previewOf, queue } from "./facts.js";
 
@@ -110,6 +111,15 @@ async function assignments(link) {
 export function mountList(main, api) {
   const s = api.state;
   if (!s.waiting) return;
+  if (s.teaching === undefined && !s.busy) {
+    api.set({ teaching: null });
+    void readTeaching().then(teaching => {
+      if (!teaching || api.state.signedOut) return;
+      api.set({ teaching });
+      // Never under the hands of a person: then it shows with the next look at the list.
+      if (!api.state.busy && !api.state.several && !document.querySelector("dialog[open], #app details[open], #app :is(input,select,textarea):focus")) api.draw({});
+    });
+  }
   const link = main.querySelector("[data-assignments]");
   if (link && !admin(s.me) && !s.me.thisComputer) void assignments(link).catch(() => {});
   const current = queue(s);

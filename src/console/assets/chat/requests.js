@@ -11,6 +11,7 @@ import { workspaceName } from "../look/places.js";
 import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
 import { loadAllowed } from "./allowed.js";
+import { readEarlier } from "../approvals/earlier.js";
 import { ownerWords, STILL_ASKS } from "../approvals/smallChanges.js";
 import { noButton, noForm } from "./no.js";
 import { requestTitle } from "./workFacts.js";
@@ -178,6 +179,10 @@ export function readRequests(api) {
     void loadScreen(api.me, { screen: "call", id }).then(screen => {
       const { facts } = permission(screen, p, task.agentId);
       update(api, slot, facts ? { screen } : { error: changed });
+      if (facts) void readEarlier(screen.record).then(earlier => {
+        const now = api.state.decisions?.[id];
+        if (earlier && now?.screen === screen && !now.sending && !now.saying && current(api, now)) api.draw({ decisions: { ...api.state.decisions, [id]: { ...now, screen: { ...screen, earlier } } } });
+      });
     }).catch(error => update(api, slot, { error: message(error) }));
   }
 }

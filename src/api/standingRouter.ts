@@ -3,6 +3,9 @@
  * person who gave the yes, to the person whose chat it is and to owners. Everybody else reads an empty list. Whether people
  * may allow small changes for a chat in this folder is a rule of the house: everybody reads it, an owner sets it.
  */
+import { loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { askedBy } from "../approvals/approvalStudioService.js";
+import { earlierLine, teaching } from "../approvals/earlierAnswers.js";
 import { chatRows, endRow, otherRows, type ListReader } from "../approvals/standing/list.js";
 import { allowSmallChanges, endSmallChanges, smallChangesPermission } from "../approvals/standing/smallChanges.js";
 import { z } from "zod";
@@ -26,6 +29,19 @@ export const handleStandingRoute: ApiRouteHandler = async (pathname, method, req
       steps: demo ? [] : chatRows(context.workspace, reader, chat),
       // One chat shows its own steps. The whole folder is the list on Approvals.
       others: chat === undefined ? otherRows(context.workspace, reader) : [] });
+    return true;
+  }
+  if (pathname === `${PATH}/earlier` && method === "GET") {
+    const query = new URL(req.url ?? "/", "http://amc.invalid").searchParams, approvalRequestId = query.get("approvalRequestId");
+    if (demo) { apiSuccess(res, approvalRequestId === null ? { ideas: null, answers: [], partly: false } : { line: null }); return true; }
+    if (approvalRequestId === null) { apiSuccess(res, teaching(context.workspace, reader, context.roles?.has("AUDITOR") === true)); return true; }
+    let line: string | null = null;
+    try {
+      const request = loadApprovalRequestRecord({ workspace: context.workspace, agentId: query.get("agentId") ?? "default", approvalRequestId, requireValidSignature: true });
+      // Only for somebody who sees the step itself: a person who may answer it, or whose work asked.
+      if (request.rolesAllowed.some((role) => context.roles?.has(role)) || askedBy(request, reader)) line = earlierLine(context.workspace, request, reader);
+    } catch { /* A question that AMC cannot check has no line. The question itself says why. */ }
+    apiSuccess(res, { line });
     return true;
   }
   if (pathname === `${PATH}/small-changes` && method === "POST") {
