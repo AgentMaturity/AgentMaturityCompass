@@ -114,7 +114,7 @@ describe("the words on their way to the AI", () => {
     const { sent, steps } = await turn(id => deny(id, NO_REASON_GIVEN));
     expect(sent[1]).not.toContain("The person wrote");
     expect(steps).toMatchObject([{ refused: { by: "person" } }]);
-    expect(steps[0]!.refused).toEqual({ by: "person" });
+    expect(steps[0]!.refused).toEqual({ by: "person", again: expect.stringContaining("exactly as before") });
     const ran = await turn();
     expect(ran.steps).toHaveLength(1);
     expect(ran.steps[0]!.refused).toBeUndefined();
