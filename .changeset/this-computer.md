@@ -12,7 +12,7 @@ An owner can press **Repair this AMC**. AMC closes files with secrets to other p
 
 **What is new** and `amc changelog` say in plain words what each version brought. The words ship with AMC and need no connection.
 
-**Help** in the menu under your name has the guide, the words of AMC, what is new and the way to a report. Everybody finds it, on every page.
+**Help** in the menu under your name has the guide, the words of AMC, an example with made-up data for the owner, what is new and the way to a report. Everybody finds it, on every page.
 
 The check also says when the disk gets full, before AMC cannot save any more.
 

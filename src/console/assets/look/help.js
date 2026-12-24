@@ -1,5 +1,6 @@
 // Help, for everybody and on every page: how AMC works, its words, what is new, and the way to somebody who helps.
 import { apiGet } from "../api.js";
+import { clinicOwner } from "../example/facts.js";
 import { show } from "./boxes.js";
 import { html } from "./html.js";
 import { btn, line } from "./kit.js";
@@ -12,6 +13,7 @@ function openHelp(me) {
   show(html`${line("book", "How AMC works", { to: "./home?guide=1", text: "In three steps" })}
     ${line("list", "Words in AMC", { act: "help-words", text: "What evidence, lease and the others mean" })}
     ${line("file", "What is new", { act: "help-news", text: "What each version brought" })}
+    ${clinicOwner(me) && line("agents", "Try an example", { to: "./example", text: "A clinic with made-up data. No AI runs" })}
     ${account(me) && line("computer", "Something is wrong", { to: "./settings#computer", text: "Check this AMC, repair it, make a report" })}
     ${line("open", "Ask or report a fault", { to: "https://github.com/AgentMaturity/AgentMaturityCompass/issues", text: "Opens a public page on GitHub" })}`,
   { label: "Help", look: "menu" });
