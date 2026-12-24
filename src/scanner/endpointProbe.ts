@@ -1,4 +1,5 @@
 import { trustFor } from "../net/certificates.js";
+import { assertProxyUsable } from "../net/networkFailure.js";
 import { formatMaturityOrdinal } from "../score/maturityTaxonomy.js";
 
 export interface EndpointProbeResult {
@@ -16,6 +17,7 @@ export async function probeEndpoint(url: string): Promise<EndpointProbeResult> {
   let reachable = false;
   let headers: Record<string, string> = {};
 
+  assertProxyUsable(url);
   trustFor(url);
   try {
     const controller = new AbortController();

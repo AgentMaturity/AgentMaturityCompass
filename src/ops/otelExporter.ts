@@ -21,6 +21,7 @@
  */
 
 import { trustFor } from "../net/certificates.js";
+import { assertProxyUsable } from "../net/networkFailure.js";
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import type { AMCTraceV1 } from '../correlation/traceSchema.js';
@@ -331,6 +332,7 @@ export class OTELExporter {
     if (this.config.enabled) {
       try {
         const payload = JSON.stringify(request);
+        assertProxyUsable(this.config.endpoint);
         trustFor(this.config.endpoint);
         const response = await fetch(this.config.endpoint, {
           method: "POST",

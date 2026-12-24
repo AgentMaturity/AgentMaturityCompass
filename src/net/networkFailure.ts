@@ -3,6 +3,8 @@
  * These failures are certain: the way was never opened, so not one word of the question left. They are not tried again by
  * themselves, because a second try meets the same answer.
  */
+import { isIP } from "node:net";
+import { isNonPublicAddress } from "../enforce/egressAllowlist.js";
 import { LlmError } from "../llm/llmFailure.js";
 import { connectFailureCode } from "../utils/connectFailure.js";
 import { certificateWords } from "./certificates.js";
@@ -19,13 +21,23 @@ function through<T>(error: unknown, read: (one: { code?: unknown; message?: unkn
   return undefined;
 }
 
-/** Asked before anything leaves: a proxy is named that AMC cannot use, or this program started without it. */
+/**
+ * Asked wherever a request may leave this computer, beside `trustFor`: with a proxy that AMC cannot use, nothing goes around
+ * it. A number inside the network stays inside, so a service that somebody named by its number still works.
+ */
+export function assertProxyUsable(address: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (!/^https?:/i.test(address) || !URL.canParse(address)) return;
+  const { hostname, port, protocol } = new URL(address), { direct, problem } = readCompanyNetwork(env), number = hostname.replace(/^\[|\]$/g, "");
+  if (problem === null || goesDirect(hostname, port || (protocol === "http:" ? "80" : "443"), direct) || (isIP(number) !== 0 && isNonPublicAddress(number))) return;
+  throw new LlmError(`${problem} Nothing was sent.`, "PROXY_UNREADABLE");
+}
+
+/** The same before a question to an AI company. It also stops a program that started without the proxy. */
 export function assertWayOut(address: string, env: NodeJS.ProcessEnv = process.env): void {
-  const { hostname, port } = new URL(address), { proxy, direct, problem } = readCompanyNetwork(env);
-  if ((proxy === null && problem === null) || goesDirect(hostname, port || "443", direct)) return;
-  const why = problem ?? (env.NODE_USE_ENV_PROXY === "1" ? null
-    : `This program runs without the proxy ${shownProxy(proxy!)} that this computer names. Start it with the command amc.`);
-  if (why !== null) throw new LlmError(`${why} Nothing was sent.`, "PROXY_UNREADABLE");
+  assertProxyUsable(address, env);
+  const { hostname, port } = new URL(address), { proxy, direct } = readCompanyNetwork(env);
+  if (proxy === null || env.NODE_USE_ENV_PROXY === "1" || goesDirect(hostname, port || "443", direct)) return;
+  throw new LlmError(`This program runs without the proxy ${shownProxy(proxy)} that this computer names. Start it with the command amc. Nothing was sent.`, "PROXY_UNREADABLE");
 }
 
 /** The failure of a request in words, or the error as it was. */

@@ -3,6 +3,9 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { copyTree, IMPORT_LIMITS } from "../importers/configImport.js";
+import { goesDirect, readCompanyNetwork } from "../net/companyNetwork.js";
+import { assertProxyUsable } from "../net/networkFailure.js";
+import { commandCertificates } from "../sandbox/egress/commandCertificates.js";
 import { ensureContainedDir } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -42,6 +45,13 @@ function gitEnv(home: string, protocol: Protocol): NodeJS.ProcessEnv {
   return { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: home, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GIT_LFS_SKIP_SMUDGE: "1", GIT_ALLOW_PROTOCOL: protocol,
     GIT_NO_REPLACE_OBJECTS: "1", GIT_LITERAL_PATHSPECS: "1", GIT_PROTOCOL_FROM_USER: "0" };
+}
+
+/** The proxy and the certificates of the company, only for the one call that leaves this computer. The proxy's password never stands in an argument. */
+function networkEnv(url: string, temp: string): NodeJS.ProcessEnv {
+  assertProxyUsable(url);
+  const { proxy, direct } = readCompanyNetwork(process.env), { hostname, port } = new URL(url);
+  return { ...commandCertificates(temp), ...(proxy !== null && !goesDirect(hostname, port || "443", direct) && { https_proxy: proxy }) };
 }
 
 /**
@@ -142,7 +152,8 @@ export async function withFetchedPlugin<T>(source: GitPluginSource, home: string
   process.once("SIGINT", interrupted);
   try {
     await git(["init", "--quiet", "--template=", "--", repo], temp, env, TIMEOUT_MS.local);
-    await git(["fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", source.url, source.commit], repo, env, TIMEOUT_MS.fetch);
+    await git(["fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", source.url, source.commit], repo,
+      protocol === "https" ? { ...env, ...networkEnv(source.url, temp) } : env, TIMEOUT_MS.fetch);
     const fetched = (await git(["rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"], repo, env, TIMEOUT_MS.local)).trim();
     if (fetched !== source.commit) throw new Error(`the remote answered with commit ${escapeTerminalControls(fetched).slice(0, 80)}, not ${source.commit}; nothing was added`);
     const { pick } = internal, listed = parseTree(await git(["ls-tree", "-r", "-l", "-z", "--full-tree", source.commit, ...(pick?.folder ? [`${pick.folder}/`] : [])], repo, env, TIMEOUT_MS.local));

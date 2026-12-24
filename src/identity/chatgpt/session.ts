@@ -6,6 +6,7 @@ import { loadManagedState } from "../../managed/managedPolicy.js";
 import { checkEgress, residencyFetch } from "../../residency/checkEgress.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { readBoundedResponseText } from "../../utils/readBoundedResponseText.js";
+import { noWayOut } from "../../net/networkFailure.js";
 import { oidcFetchJson, verifyJwtIdToken } from "../oidc/jwtVerify.js";
 import { AUTHORIZE, authorizeChatGPT, CHATGPT_API, JWKS, OPENAI_ISSUER, REVOKE, TOKEN } from "./authorization.js";
 import { CredentialVaultLockedError } from "../../credentials/credentialsVault.js";
@@ -92,6 +93,8 @@ class ChatGPTSession {
   private catalog?: { items: Choice[]; until: number };
   private timer?: NodeJS.Timeout;
   private state: Phase = "disconnected";
+  /** Why the sign-in did not reach OpenAI, when the proxy or a certificate stood in the way. */
+  private why: string | null = null;
   // Consume codes and rotate refresh tokens only once even when two tabs ask together.
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -154,7 +157,7 @@ class ChatGPTSession {
     if (outcome.state !== "received") { this.state = outcome.state; return; }
     const { code, clientId, verifier, nonce, redirect } = outcome.grant;
     let unused: string | undefined;
-    this.state = "failed";
+    this.state = "failed"; this.why = null;
     try {
       assertCurrent();
       permit(this.workspace, TOKEN);
@@ -187,7 +190,7 @@ class ChatGPTSession {
       unused = undefined;
       this.state = "connected";
       this.expire(hour);
-    } catch { /* Never surface an authorization URL, code, body, token, JWT claims or identity error. */ }
+    } catch (error) { this.why = noWayOut(error); /* Never surface an authorization URL, code, body, token, JWT claims or identity error. */ }
     finally { if (unused) await revoke(this.workspace, clientId, unused); }
   }
 
@@ -247,7 +250,7 @@ class ChatGPTSession {
         await this.close(false);
         throw new SignInRequired();
       }
-      throw error instanceof TryLater ? error : new TryLater();
+      throw error instanceof TryLater ? error : new TryLater(noWayOut(error) ?? undefined);
     }
   }
 
@@ -280,11 +283,11 @@ class ChatGPTSession {
       const token = this.active;
       if (!token) {
         if (!this.pending && this.state === "disconnected") connections.delete(this.sessionKey);
-        return { state: this.state };
+        return { state: this.state, ...(this.state === "failed" && this.why !== null ? { notice: this.why } : {}) };
       }
       const models = action === "models" ? await this.list().catch(error => {
         if (error instanceof ChatGPTSessionEnded || error instanceof SignInRequired || error instanceof TryLater) throw error;
-        throw new TryLater();
+        throw new TryLater(noWayOut(error) ?? undefined);
       }) : this.models();
       const current = this.active!;
       return { state: "connected", expiresAt: current.until, renews: current.saved,

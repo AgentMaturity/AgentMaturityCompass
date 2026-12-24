@@ -1,3 +1,4 @@
+import { noWayOut, wayOutFailure } from "../../net/networkFailure.js";
 import { trustFor } from "../../net/certificates.js";
 import { constants, createPublicKey, verify, type JsonWebKeyInput, type KeyObject } from "node:crypto";
 import { request as httpRequest } from "node:http";
@@ -101,7 +102,9 @@ export async function oidcFetchJson(raw: string, options: { method?: "GET" | "PO
     };
     return await Promise.race([work(), expired]);
   } catch (error) {
-    throw error instanceof OidcRequestError ? error : new OidcRequestError("OIDC request failed");
+    if (error instanceof OidcRequestError) throw error;
+    try { wayOutFailure(raw)(error); } catch (told) { if (noWayOut(told) !== null) throw told; } // a proxy or a certificate, in AMC's own words
+    throw new OidcRequestError("OIDC request failed");
   } finally { signal.removeEventListener("abort", onAbort); }
 }
 

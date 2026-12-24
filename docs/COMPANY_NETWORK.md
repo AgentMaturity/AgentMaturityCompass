@@ -1,6 +1,6 @@
 # AMC in the network of a company
 
-Many companies let requests out only through a proxy. AMC uses it for chats, lists of models and the test of a key, for web pages that an AI opens, for web search, messages to services, time stamps and sign-ins.
+Many companies let requests out only through a proxy. AMC uses it for chats, lists of models and the test of a key, for web pages that an AI opens, for web search, skills and add-ons from an address, messages to services, time stamps and sign-ins.
 
 ## Name the proxy in your shell
 
@@ -47,7 +47,7 @@ When a certificate is unknown, has ended or belongs to another address, AMC does
 
 ## What AMC refuses
 
-Nothing goes around a proxy that is named. When AMC cannot use it, it sends nothing and says why:
+Nothing goes around a proxy that is named, in any part of AMC. When AMC cannot use it, it sends nothing and says why:
 
 - It does not reach the proxy, or the proxy wants a name and a password, or it does not let requests to this AI through.
 - The proxy is of another kind (SOCKS). AMC takes addresses that begin with `http://` or `https://`.
