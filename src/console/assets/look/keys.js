@@ -16,7 +16,8 @@ const one = (where) => () => document.querySelector(where);
 
 /* ---- the list of chats ---- */
 
-const chats = () => [...document.querySelectorAll(".c-list .c-open")].filter((chat) => !chat.closest("[hidden]"));
+/** Without the lines of a search in what was said: they are no chats in this order. */
+const chats = () => [...document.querySelectorAll(".c-list .c-open")].filter((chat) => !chat.closest("[hidden], .c-hit"));
 const openOne = (all) => all.findIndex((chat) => chat.hasAttribute("aria-current"));
 const beside = (step) => () => {
   const all = chats(), at = openOne(all);
@@ -48,7 +49,9 @@ export const KEYS = [
   { id: "choose-ai", title: "Choose the AI", keys: ["mod+alt+i"], mac: ["mod+shift+i"], on: "chat", control: one('.c-bar [data-act="who"]'), words: "model switch change" },
   { id: "next-chat", title: "Next chat", keys: ["mod+shift+."], on: "chat", control: beside(1), words: "down" },
   { id: "chat-before", title: "Chat before", keys: ["mod+shift+,"], on: "chat", control: beside(-1), words: "previous up" },
-  { id: "waiting-chat", title: "Next chat that waits for you", keys: ["mod+alt+a"], on: "chat", control: waiting, words: "approval request unread" }
+  { id: "waiting-chat", title: "Next chat that waits for you", keys: ["mod+alt+a"], on: "chat", control: waiting, words: "approval request unread" },
+  { id: "chat-list", title: "Show or hide the list of chats", keys: ["mod+b"], on: "chat", words: "sidebar column",
+    control: () => document.querySelector(chosen("list.hidden") === true ? ".c-all" : '[data-act="hide-list"]') }
 ];
 /** What AMC came with, without the keys that the person gave to another action. */
 export const firstKeys = (entry) => (APPLE && entry.mac) || entry.keys;
@@ -153,6 +156,8 @@ export const inKeyWords = (keys) => nameKeys(keys).join("+");
 export const keyWords = (id) => inKeyWords(shownKeys(entryOf(id)));
 /** Under the message field, when Enter alone is not enough. */
 export const sendWords = () => ["short", "mod"].includes(chosen("keys.send")) ? `${NAMES.mod}+Enter sends.` : "";
+/** The keys that send, and the ones for the other way while the AI works (chat/waiting.js). */
+export const sendNames = () => ["short", "mod"].includes(chosen("keys.send")) ? [`${NAMES.mod}+Enter`, `${NAMES.mod}+Shift+Enter`] : ["Enter", `${NAMES.mod}+Enter`];
 /** For aria-keyshortcuts. */
 export const spokenKeys = (id) => keysOf(entryOf(id)).map((keys) => named(keys, SPOKEN).join("+")).join(" ");
 const caps = (names) => html`<span class="k-caps">${names.map((name) => html`<kbd>${name}</kbd>`)}</span>`;
@@ -173,7 +178,7 @@ const row = ({ title, names, place }) => html`<li${place && place !== page() && 
 const line = (entry) => ({ title: entry.title, names: nameKeys(shownKeys(entry)), place: entry.to ? undefined : entry.on });
 const writing = (how = chosen("keys.send")) => [
   how === "short" && ["Send one line", "Enter"], ["short", "mod"].includes(how) ? ["Send the message", NAMES.mod, "Enter"] : ["Send the message", "Enter"],
-  how === "mod" ? ["Start a new line", "Enter"] : ["Start a new line", "Shift", "Enter"], ["Choose a skill, in an empty message", "/"]
+  how === "mod" ? ["Start a new line", "Enter"] : ["Start a new line", "Shift", "Enter"], ["What this chat can do, in an empty message", "/"], ["A file of the folder", "@"], ["Your earlier questions, in an empty message", "↑"]
 ].filter(Boolean).map(([title, ...names]) => ({ title, names, place: "chat" }));
 const DECIDING = [
   { title: "Next request, with Pro", names: ["J"], place: "approvals" },

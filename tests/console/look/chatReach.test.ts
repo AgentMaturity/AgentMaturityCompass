@@ -11,7 +11,7 @@ interface State {
   readonly show: (page: Page) => Promise<unknown>;
   /** A clinic with chats, or (`keys`) an AMC on its first day. */
   readonly chats?: () => ChatStandIn;
-  readonly at?: "?chat=new" | "local";
+  readonly at?: "?chat=new" | "?chat=new&folder=1" | "local";
   readonly keys?: Partial<KeyStore>;
   readonly role?: ChatStandIn["role"];
 }
@@ -22,6 +22,7 @@ const press = (page: Page, name: string | RegExp) => page.getByRole("button", { 
 const ask = async (page: Page) => { await page.locator("#c-in").fill("When can they come?"); await page.locator("#c-in").press("Enter"); };
 const more = async (page: Page, name?: RegExp) => { await press(page, "More for answer 2"); if (name) await box(page).getByRole("button", { name }).click(); };
 const both = async (page: Page) => { await more(page, /^Ask another AI/); await press(page, /^GPT-5\.5/); };
+const CODE = "Use this:\n\n```ts\n// One line for each person\nexport const letters = people.map((person) => `Dear ${person.name}, the clinic is closed.`).filter((letter) => letter.length > 12);\n```\n\n| Day | Letters |\n| --- | ---: |\n| Monday | 12 |";
 const failing = () => clinic({ say: () => ({ text: "", end: "error", code: "QUOTA" }) });
 const quick = () => clinic({ say: () => ({ text: SHORT, pace: 0 }) });
 
@@ -38,6 +39,20 @@ const CHAT: Record<string, State> = {
     show: async (page) => { await ask(page); await page.locator("#c-held").waitFor(); },
     chats: () => clinic({ say: () => ({ text: HOURS.repeat(40), heldAt: 60, pace: 30 }) })
   },
+  "two messages that wait, while an answer is written": {
+    show: async (page) => {
+      await ask(page);
+      for (const words of ["And on 24 December?", "Write it as a letter. ".repeat(12)]) { await page.locator("#c-in").fill(words); await page.locator("#c-in").press("Enter"); }
+      await page.getByText("2 messages wait").waitFor();
+    },
+    chats: () => clinic({ say: () => ({ text: HOURS.repeat(40), heldAt: 60, pace: 30 }) })
+  },
+  "code in an answer, and a long question": { show: (page) => page.getByText("Show all of it").waitFor(), chats: () => { const chats = clinic(); chats.add(["One line of a log\n".repeat(20), CODE]); return chats; } },
+  "a recap after a break": {
+    show: (page) => page.getByRole("button", { name: "What happened here?" }).waitFor(),
+    chats: () => { const chats = clinic(); for (const { view } of chats.chats.values()) chats.chats.delete(view.taskId); chats.add(["One", "First.", "Two", "Second.", "Three", "Third."], { at: Date.now() - 9 * 3_600_000 }); return chats; }
+  },
+  "the files of the folder": { show: async (page) => { await page.locator("#c-in").pressSequentially("Read @"); await box(page).getByText("2 files.").waitFor(); }, chats: () => clinic({ folder: true, files: ["src/app.ts", "my notes.md"] }), at: "?chat=new&folder=1" },
   "a failure": { show: async (page) => { await ask(page); await page.locator(".c-fail").waitFor(); }, chats: failing },
   "two answers": { show: async (page) => { await both(page); await page.getByRole("button", { name: "Take GPT's answer" }).waitFor(); }, chats: quick },
   "two answers, and one failed": { show: async (page) => { await both(page); await page.getByRole("button", { name: "Go on with Claude" }).waitFor(); }, chats: failing },
@@ -50,7 +65,7 @@ const CHAT: Record<string, State> = {
     show: async (page) => {
       const chooser = page.waitForEvent("filechooser");
       await press(page, "Add a file, a picture or a skill");
-      await box(page).getByRole("button", { name: /^A file/ }).click();
+      await box(page).getByRole("button", { name: /^A file(?! of)/ }).click();
       await (await chooser).setFiles({ name: "prices.csv", mimeType: "text/csv", buffer: Buffer.from("thing,price\ngloves,4") });
       await page.locator(".c-bar").getByText("prices.csv").waitFor();
     }

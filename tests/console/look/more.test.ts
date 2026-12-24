@@ -1,6 +1,8 @@
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { canChange } from "../../../src/console/assets/chat/turns.js";
 import { CLAUDE, GPT, HOURS, MEDICINE, QWEN, SHORT, clinic, withChat } from "./clinic.js";
+import { SettingsStandIn } from "./settingsStandIn.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
 
 /** What a person can do with an answer and with a chat, beside asking the next question. */
@@ -15,6 +17,15 @@ const lamp = { id: "line-7", kind: "work", text: "Runs a clinic in the north of 
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 pageIsThere("chat");
+
+test("a question changes only where AMC can copy what stands before it, and never for a person who only reads", () => {
+  const turn = (n: number, more = {}) => ({ n, you: "Words", files: [], pictures: [], say: "Yes.", steps: [], ...more });
+  const view = { task: { taskId: "a", title: "A chat", tools: "none" }, turns: [turn(1), turn(2, { pictures: [{}] }), turn(3)], busy: false, two: null, readOnly: false, stale: false, pending: null };
+  expect([0, 1, 2].map((index) => canChange(view, index))).toEqual([true, false, false]);
+  for (const patch of [{ readOnly: true }, { busy: true }, { stale: true }, { two: {} }, { pending: {} }, { task: null },
+    ...["workspace", "trial", "queue", "helperId"].map((name) => ({ task: { ...view.task, ...(name === "workspace" ? { tools: name } : { [name]: "x" }) } }))])
+    expect(canChange({ ...view, ...patch }, 0), JSON.stringify(patch)).toBe(false);
+});
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and with a chat", { timeout: BUSY_MAC }, () => {
   let browser: Browser;
@@ -94,6 +105,193 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
       expect(chats.sent[0]!.body).toMatchObject({ words: true, upTo: 1 });
     }, { chats });
   });
+
+  test("Change goes away while an answer is written, and nothing jumps then", () => withChat(browser, async ({ page }) => {
+    const place = () => page.locator(".c-text").last().evaluate((answer) => (answer as HTMLElement).offsetTop);
+    await page.getByRole("button", { name: /^Change question/ }).first().waitFor();
+    const before = await place();
+    await page.locator(".c-change").evaluateAll((all) => { for (const one of all) one.remove(); });
+    expect(await place()).toBe(before);
+  }, { chats: clinic() }));
+
+  /* ---- after a break, and after a reload ---- */
+
+  test("after eight hours one press asks for a recap, once, and not before", () => {
+    const hour = 3_600_000, talk = ["One", "First.", "Two", "Second.", "Three", "Third."];
+    const chats = clinic({ say: () => ({ text: "You wanted three things." }) });
+    const old = chats.add(talk, { at: Date.now() - 9 * hour, title: "This morning" }), young = chats.add(talk, { at: Date.now() - 7 * hour, title: "At noon" });
+    const short = chats.add(talk.slice(0, 4), { at: Date.now() - 9 * hour, title: "Two only" });
+    const button = (page: Page) => page.getByRole("button", { name: "What happened here?" });
+    return withChat(browser, async ({ page, console: base }) => {
+      await page.getByText("This asks the AI once more.").waitFor();
+      await picture(page, "recap-1440-dark");
+      await field(page).fill("My own words");
+      await button(page).click();
+      await complete(page);
+      expect(await last(page).locator(".c-you").innerText()).toContain("What happened here? In at most five short lines");
+      expect(chats.sent.filter(({ path }) => path.endsWith("/turn"))).toHaveLength(1);
+      expect(await button(page).count()).toBe(0);
+      expect(await field(page).inputValue()).toBe("My own words");
+      for (const { view } of [young, short]) {
+        await page.goto(`${base}/chat?chat=${view.taskId}`);
+        await last(page).waitFor();
+        await page.waitForTimeout(300);
+        expect(await button(page).count()).toBe(0);
+      }
+    }, { chats, at: `?chat=${old.view.taskId}` });
+  });
+
+  test("a reload of a new chat keeps the AI, the folder and the steps, another AI keeps the steps, and the first question ends it", () => {
+    const chats = clinic({ folder: true, say: () => ({ text: SHORT }) });
+    return withChat(browser, async ({ page }) => {
+      await press(page, /^What it may use/);
+      await box(page).getByRole("button", { name: /^A folder/ }).click();
+      await press(page, /^What it may use/);
+      await box(page).locator('[name="maxSteps"]').fill("5");
+      await box(page).getByRole("button", { name: "Use these settings" }).click();
+      await field(page).fill("Read the notes");
+      await press(page, /^Which AI answers/);
+      await box(page).getByRole("button", { name: /^GPT-5.5/ }).click();
+      await page.reload();
+      await page.getByRole("button", { name: "What it may use: a folder" }).waitFor();
+      expect(await page.locator(".c-pill.who").innerText()).toContain("GPT-5.5");
+      await field(page).press("Enter");
+      await expect.poll(() => chats.sent.find(({ path }) => path.endsWith("/native-tasks"))?.body).toMatchObject({ provider: "openai", tools: "workspace", maxSteps: 5, prompt: "Read the notes" });
+      await complete(page);
+      await press(page, "New chat");
+      await page.getByRole("button", { name: "What it may use: only this chat" }).waitFor();
+    }, { chats, at: "?chat=new" });
+  });
+
+  /* ---- change a question ---- */
+
+  const LONG = Array.from({ length: 300 }, (_, at) => `12:0${at % 10} line ${at} of a log`).join("\n");
+  const four = () => {
+    const chats = clinic();
+    chats.add(["One", "First answer.", "Two", "Second answer.", "Three", "Third answer.", "Four", "Fourth answer."], { at: Date.now(), title: "Four questions", provider: "anthropic", model: CLAUDE.model });
+    return chats;
+  };
+
+  test("a changed question goes on in a copy with the turns before it, and nothing is sent by itself", () => {
+    const chats = four();
+    return withChat(browser, async ({ page }) => {
+      await picture(page, "change-1440-dark");
+      await press(page, "Change question 3");
+      await page.getByText("You changed a question here. The old chat stays as it is.").waitFor();
+      expect(await page.locator(".c-turn").count()).toBe(2);
+      await expect.poll(() => field(page).inputValue()).toBe("Three");
+      expect(await field(page).evaluate((one) => one === document.activeElement)).toBe(true);
+      expect(chats.sent.map(({ path, body }) => [path.split("/").at(-1), body.words, body.upTo])).toEqual([["fork", true, 2]]);
+      expect(await page.locator(".c-open").count()).toBe(7);
+      await field(page).fill("Three, but better");
+      await page.keyboard.press("Enter");
+      await complete(page);
+      expect(await last(page).locator(".c-you").innerText()).toContain("Three, but better");
+    }, { chats });
+  });
+
+  test("the first question changes in a new chat with the same AI", () => {
+    const chats = four();
+    return withChat(browser, async ({ page }) => {
+      await page.evaluate(() => { document.querySelector(".c-scroll")!.scrollTop = 0; });
+      await press(page, "Change question 1");
+      await page.getByRole("heading", { name: "What do you need?" }).waitFor();
+      await expect.poll(() => field(page).inputValue()).toBe("One");
+      expect(await page.locator(".c-pill.who").innerText()).toContain("Claude Opus 5.6");
+      await page.locator("#toast").getByText("The old chat stays as it is.").waitFor();
+      expect(chats.sent).toEqual([]);
+      await page.reload();
+      await expect.poll(() => field(page).inputValue()).toBe("One");
+    }, { chats, knows: [GPT, CLAUDE] });
+  });
+
+  test("a question that had a file comes back without it, and says so", () => {
+    const chats = clinic();
+    chats.add(["One", "First.", "Read this" + "\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n" + JSON.stringify([{ name: "hours.txt", text: "x" }]), "Read."], { at: Date.now(), title: "A file" });
+    return withChat(browser, async ({ page }) => {
+      await press(page, "Change question 2");
+      await page.locator("#toast").getByText("Add the file again, then send your words.").waitFor();
+      expect(await field(page).inputValue()).toBe("Read this");
+    }, { chats });
+  });
+
+  test("no question changes while an answer is written, or after work with a folder", async () => {
+    const chats = clinic({ say: () => ({ text: "A slow answer.", waitAt: 3 }), folder: true }), hours = [...chats.chats.keys()].at(-1)!;
+    const work = chats.add(["Compare the files", "Done.", "And now?", "Nothing."], { at: Date.now() - 1000, title: "Work", tools: "workspace", toolsDigest: "f".repeat(64) });
+    work.events.splice(1, 0, { kind: "tool", cursor: 9, toolCallId: "r", text: "fs.read", status: "completed", evidence: "committed" } as never);
+    work.events.forEach((event, at) => { (event as { cursor: number }).cursor = at + 1; });
+    work.view = { ...work.view, nextCursor: work.events.length };
+    const change = (page: Page) => page.getByRole("button", { name: /^Change question/ });
+    await withChat(browser, async ({ page }) => {
+      expect(await change(page).count()).toBe(2);
+      await field(page).fill("Go");
+      await page.keyboard.press("Enter");
+      await page.locator(".is-busy").waitFor();
+      expect(await change(page).count()).toBe(0);
+    }, { chats, at: `?chat=${hours}` });
+    await withChat(browser, async ({ page }) => {
+      await page.getByText("Nothing.").waitFor();
+      expect(await change(page).count()).toBe(0);
+      await last(page).getByRole("button", { name: /^More for answer/ }).click();
+      expect(await box(page).innerText()).toContain("This chat used a folder or a picture. AMC can copy only words.");
+    }, { chats, at: `?chat=${work.view.taskId}` });
+  });
+
+  for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]] as const) test(`a pasted log is folded, its answer stands in the window, and a new drawing leaves it open: ${width}`, () => {
+    const chats = clinic({ say: () => ({ text: SHORT }) });
+    return withChat(browser, async ({ page }) => {
+      await field(page).fill(LONG);
+      await page.keyboard.press("Enter");
+      await complete(page);
+      await last(page).getByText("Show all of it").waitFor();
+      const answer = (await last(page).locator(".c-text").boundingBox())!;
+      expect(answer.y + answer.height).toBeLessThan(844);
+      await picture(page, `folded-${width}-${colorScheme}`);
+      await last(page).getByText("Show all of it").click();
+      await last(page).getByText("line 299 of a log").waitFor();
+      await press(page, "Shorter");
+      await complete(page);
+      expect(await page.locator("details.c-long").evaluate((one) => (one as HTMLDetailsElement).open)).toBe(true);
+      await press(page, "Change question 3");
+      await expect.poll(async () => (await field(page).inputValue()).length).toBe(LONG.length);
+    }, { chats, options: { viewport: { width, height: 844 }, colorScheme } });
+  });
+
+  for (const [width, colorScheme] of [[1440, "dark"], [390, "light"]] as const) test(`each answer says how long it took and what it cost, and the menu what the chat cost: ${width} ${colorScheme}`, () => {
+    const usage = { scope: "recorded-session", status: "recorded", issueCount: 0, requests: 2, syntheticRequests: 0, reportedRequests: 2, completeRequests: 2, unreportedRequests: 0, pendingRequests: 0,
+      totals: Object.fromEntries([["inputTokens", 12_000], ["outputTokens", 2300], ["cacheReadTokens", 0], ["cacheWriteTokens", 0], ["reasoningTokens", 0]].map(([field, observedTokens]) => [field, { reportedRequests: 2, observedTokens }])) };
+    const chats = clinic({ say: () => ({ text: "A made-up answer.", costUsd: 0.04 }) });
+    chats.add(["How many letters?", "Twelve."], { provider: "anthropic", model: "claude-opus-5-6", usage: usage as never });
+    return withChat(browser, async ({ page }) => {
+      const meta = (at: number) => page.locator(".c-turn").nth(at).locator(".c-meta");
+      await expect.poll(() => meta(0).innerText()).toMatch(/\d\d:\d\d\s*1 second\s*Recorded/);
+      for (const text of ["And tomorrow?", "And on Sunday?"]) {
+        await field(page).fill(text);
+        await field(page).press("Enter");
+        await complete(page);
+      }
+      await expect.poll(() => meta(2).innerText()).toMatch(/(?:under a second|\d seconds?)\s*about \$0\.04\s*Recorded/);
+      expect(await meta(1).innerText()).toContain("about $0.04");
+      expect(await meta(0).innerText()).not.toContain("$");
+      await picture(page, `line-cost-${width}-${colorScheme}`);
+      await press(page, "Name, save or remove this chat");
+      expect(await box(page).locator(".c-sum").innerText()).toBe("This chat so far: at least about $0.08.");
+      await picture(page, `menu-cost-${width}-${colorScheme}`);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => { document.documentElement.dataset.depth = "pro"; });
+      await press(page, "Name, save or remove this chat");
+      expect(await box(page).locator(".c-sum").innerText()).toBe("This chat so far: at least about $0.08. 12,000 tokens in, 2,300 out.");
+    }, { chats, options: { viewport: { width, height: 844 }, colorScheme } });
+  });
+
+  for (const [id, gone, stays] of [["look.line-time", ".c-took", ".c-cost"], ["look.line-cost", ".c-cost", ".c-took"]] as const) test(`the setting ${id} takes its part out of the line`, () => withChat(browser, async ({ page }) => {
+    await field(page).fill("And tomorrow?");
+    await field(page).press("Enter");
+    await complete(page);
+    await last(page).locator(stays).waitFor();
+    expect(await last(page).locator(gone).isVisible()).toBe(false);
+    expect(await last(page).locator(gone).count()).toBe(1);
+  }, { chats: clinic({ say: () => ({ text: "A made-up answer.", costUsd: 0.04 }), settings: new SettingsStandIn({ values: { [id]: false } }) }) }));
 
   test("another name stands in the head and in the list", () => withChat(browser, async ({ page }) => {
     await press(page, "Name, save or remove this chat");
