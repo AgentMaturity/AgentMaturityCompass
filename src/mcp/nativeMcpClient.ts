@@ -385,11 +385,13 @@ export async function discoverNativeMcpCatalog(server: NativeMcpServer, workspac
     catalog(client, server, timeout, negotiated.protocol, signal, transport, negotiated));
 }
 
-type PromptRequest = (method: "prompts/list" | "prompts/get", params: Record<string, unknown>) => Promise<Record<string, unknown>>;
+type PromptRequest = (method: "prompts/list" | "prompts/get" | "resources/read", params: Record<string, unknown>) => Promise<Record<string, unknown>>;
+export interface NativeMcpOffers { readonly prompts: boolean; readonly catalog: () => Promise<NativeMcpCatalog> }
+/** For what a person takes from a server themselves. `anyServer`: also one without prompts (src/mcp/serverExtras.ts). */
 export async function withNativeMcpPromptConnection<T>(server: NativeMcpServer, workspace: string, signal: AbortSignal | undefined,
-  run: (request: PromptRequest, containsSensitiveMaterial: (text: string) => boolean) => Promise<T>): Promise<T> {
+  run: (request: PromptRequest, containsSensitiveMaterial: (text: string) => boolean, offers: NativeMcpOffers) => Promise<T>, anyServer = false): Promise<T> {
   return withNativeMcpDiscovery(server, workspace, signal, ({ client, transport, timeout }, negotiated) => {
-    if (!negotiated.prompts) throw new NativeMcpProtocolRefused("This MCP server does not advertise prompts.");
+    if (!negotiated.prompts && !anyServer) throw new NativeMcpProtocolRefused("This MCP server does not advertise prompts.");
     return run(async (method, params) => {
       try {
         const result = await client.request(rpc(method, requestParams(negotiated.protocol, params)), ResultSchema, { timeout, ...(signal ? { signal } : {}) });
@@ -397,7 +399,8 @@ export async function withNativeMcpPromptConnection<T>(server: NativeMcpServer, 
         return result;
       } catch (error) { throw connectionFailure(transport, error, "MCP prompt request failed or exceeded the transport size limit."); }
     }, text => serverSecrets(server, transport).some(secret => text.includes(secret))
-      || (transport instanceof NativeMcpHttpTransport && transport.containsSensitiveMaterial(text)));
+      || (transport instanceof NativeMcpHttpTransport && transport.containsSensitiveMaterial(text)),
+      { prompts: negotiated.prompts, catalog: () => catalog(client, server, timeout, negotiated.protocol, signal, transport, negotiated) });
   }, true);
 }
 

@@ -35,12 +35,12 @@ function row(add, tool, i) {
 }
 
 export function toolsScreen(add) {
-  const { tools, kinds, fixed, already, more, instructions, changes, sameTools } = add.seen, chosen = tools.filter((tool, i) => ticked(add, tool, i)).length;
+  const { tools, kinds, fixed, already, pages, instructions, changes, sameTools } = add.seen, chosen = tools.filter((tool, i) => ticked(add, tool, i)).length;
   const open = tools.filter(({ canAllow }) => canAllow).length, used = new Set(tools.map((tool, i) => kindOf(add, tool, i)));
   const home = `./integrations?view=servers${add.saved ? `&name=${encodeURIComponent(add.full)}` : ""}`;
   return html`<a class="l-back" href="${home}">${ico("back")} ${add.saved ? add.id : "Tool programs"}</a>
     ${lede(`What may ${add.id} do?`, "", changes ? "It is not the same as at your yes. Read what changed, then decide again." : already ? "Nothing changed since your yes." : fixed ? "You allowed these tools before. Say yes once more for this folder."
-      : tools.length === 0 ? "It has no tools, so there is nothing to allow." : sameTools ? "Its tools are the same as at your yes. Allow them again, or change your choice." : "Tick the tools that your AIs may use. The words below come from the program, not from AMC.")}
+      : tools.length === 0 ? pages ? "It has no tools, but pages that your AIs may read." : "It has no tools, so there is nothing to allow." : sameTools ? "Its tools are the same as at your yes. Allow them again, or change your choice." : "Tick the tools that your AIs may use. The words below come from the program, not from AMC.")}
     ${changes?.gone.length > 0 && html`<p>Gone since your last yes: ${changes.gone.join(", ")}.</p>`}${changes?.notes.map((note) => html`<p>${note}</p>`)}
     ${instructions && html`<section class="block"><h2>What it tells your AI</h2>${instructions.changed ? beforeNow(instructions.changed) : html`<p>${instructions.words}</p>`}${instructions.warning && html`<p><b>Careful with these words.</b> AMC found: ${instructions.warning}</p>`}</section>`}
     <form class="block" data-act="addAllow">
@@ -48,9 +48,11 @@ export function toolsScreen(add) {
       <ul class="s-rows l-tools">${tools.map((tool, i) => row(add, tool, i))}</ul>
       ${kinds.some(({ kind, then }) => used.has(kind) && then === "tried-out") && html`<p>Tried out means: AMC checks the call and writes it down, and the program is never called. The rules of this folder say so.</p>`}
       ${fixed && html`<p>To allow other tools, or to treat one as something else, remove it and add it again.</p>`}
-      ${more && html`<p>It also offers texts to read. They stay out.</p>`}
+      ${pages && html`<p>${box("pages", add.marks.pages ?? pages.allowed, `The AI may read the pages that this program offers (${pages.count}).`, fixed)}</p>
+        <p>${pages.names.length > 0 && `Such as ${pages.names.join(", ")}. `}In a chat you can take a page into your message.${fixed && !pages.allowed ? " You did not allow them." : ""}</p>
+        ${pages.warning && html`<p><b>Careful with the names of its pages.</b> AMC found: ${pages.warning}</p>`}`}
       ${kinds.some(({ kind, people, then }) => used.has(kind) && then === "asks" && people > 1) && html`<p>Some of these need a yes from more than one person in this folder. An owner can change that in the <a href="./house-rules">house rules</a>.</p>`}
-      <div class="actions">${already || tools.length === 0 ? btn("See your tool programs", { to: home, go: true }) : html`<button type="submit" class="btn go">${fixed ? "Allow them here too" : "Allow these tools"}</button>
+      <div class="actions">${already || tools.length === 0 && !pages ? btn("See your tool programs", { to: home, go: true }) : html`<button type="submit" class="btn go">${fixed ? "Allow them here too" : "Allow these tools"}</button>
         ${btn("Leave without saving", { to: home })}`}</div></form>`;
 }
 
@@ -62,12 +64,12 @@ export const toolActs = (fresh) => ({
   },
   ...writes({
     addAllow: async (_, __, api) => fresh(api, async () => {
-      const { add } = api.state, { tools: all, seen } = add.seen;
+      const { add } = api.state, { tools: all, seen, pages } = add.seen;
       const tools = all.flatMap((tool, i) => ticked(add, tool, i) ? [{ name: tool.name, kind: kindOf(add, tool, i), ...(add.marks[`sure${i}`] && { sure: true }) }] : []);
-      const { name, tools: saved, on } = await change(api, "mcp/servers/allow", { word: add.word, seen, tools });
+      const { name, tools: saved, on } = await change(api, "mcp/servers/allow", { word: add.word, seen, tools, ...(pages && { pages: add.marks.pages ?? pages.allowed }) });
       const mcp = await get("mcp/servers");
       history.replaceState(null, "", `./integrations?view=servers&name=${encodeURIComponent(name)}`);
-      api.draw({ view: "servers", open: name, mcp, add: undefined, tried: {}, gone: "", result: `Saved. ${add.id} may use ${count(saved, "tool").toLowerCase()} here.${on ? "" : " It is still off."}` });
+      api.draw({ view: "servers", open: name, mcp, add: undefined, tried: {}, gone: "", result: `Saved. ${add.id} may use ${count(saved, "tool").toLowerCase()} here${pages && (add.marks.pages ?? pages.allowed) ? ", and your AIs may read its pages" : ""}.${on ? "" : " It is still off."}` });
       scrollTo(0, 0);
     })
   })

@@ -21,7 +21,7 @@ export async function readServers(me) {
   if (!owner(me) || me.isAdmin || !localStudio(location)) return undefined;
   try {
     const { servers } = (await apiGet("/api/v1/mcp/servers")).data;
-    const all = servers.map(({ id, scope, state, use, tools, kinds = [] }) => ({ id: `${scope}:${id}`, scope, state, tools, kinds,
+    const all = servers.map(({ id, scope, state, use, tools, kinds = [], sha256, pages }) => ({ id: `${scope}:${id}`, scope, state, tools, kinds, sha256, pages,
       on: state === "reviewed" && ["on", "must"].includes(use) }));
     // Two of one name cannot run in one chat. The one that belongs to the folder goes first.
     return all.map((one) => one.scope === "user" && all.some((other) => other.id === `project:${nameOfServer(one.id)}` && other.on) ? { ...one, on: false } : one);

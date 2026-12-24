@@ -74,7 +74,7 @@ export function timingBox(server, next) {
       <div class="actions"><button type="submit" class="btn go">Sign this change</button>${btn("Change nothing", { act: "amc-shut" })}</div></form>`;
 }
 
-const kinds = (one) => one.tools.map((tool, i) => [tool, plainCode(one.kinds[i])]);
+const kinds = (one) => [...one.tools.map((tool, i) => [tool, plainCode(one.kinds[i])]), ...(one.pages ? [["The pages that it offers", plainCode("READ_ONLY")]] : [])];
 function one(s, server) {
   const { tried = {}, trying } = s, name = nameOf(server), last = tried[name], did = s.uses?.[name], changed = server.state === "changed" || last?.state === "changed", allowed = server.state === "reviewed", wants = allowed && (last?.state === "sign-in" || server.signedIn === false);
   return html`${away}${lede(`${server.id}.`, "", stateOf(server, last))}
@@ -84,7 +84,7 @@ function one(s, server) {
       ${btn(changed ? "Look at what changed" : "Look at its tools", { act: "serverLook", val: name, go: !allowed })}${btn("What it did", { act: "serverUses", val: name })}${server.signedIn && btn("Sign out", { act: "serverSignOut", val: name })}${btn("Remove it", { act: "serverRemove", val: name })}</div>
     <ul class="s-rows l-servers"><li class="s-row"><div><h2>In new chats</h2><p>Each new chat in this folder starts it. One chat can still leave it out.</p></div>${onOff(server)}</li>
       ${allowed && html`<li class="s-row pro"><div><h2>Needed</h2><p>A chat does not start when this program does not start.</p></div>${onOff(server, "must")}</li>`}</ul>
-    <section class="block"><h2>What it may do</h2>${server.tools.length > 0 ? info(kinds(server)) : html`<p>No tool is allowed yet.</p>`}</section>
+    <section class="block"><h2>What it may do</h2>${kinds(server).length > 0 ? info(kinds(server)) : html`<p>No tool is allowed yet.</p>`}</section>
     ${allowed && timing(server)}
     ${did && html`<section class="block"><h2>What it did</h2><p>The last ${did.days} days in this folder, from AMC's signed record.</p>${did.tools.length > 0 && info(did.tools.map((tool) => [tool.name, tool.says]))}${did.notes.map((note) => html`<p>${note}</p>`)}</section>`}
     <section class="block"><h2>What AMC keeps about it</h2>${info([["Saved", server.scope === "user" ? "Only for you, in every folder" : "For this folder"],

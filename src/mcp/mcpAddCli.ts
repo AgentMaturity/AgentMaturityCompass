@@ -18,7 +18,7 @@ import { READY_SERVERS } from "./readyServers.js";
  */
 const collect = (value: string, previous: string[] = []) => [...previous, value];
 interface AddOptions extends McpTyped { from?: string; scope?: string; credentialsHome?: string; force?: boolean; actionClass?: string; tool?: string[];
-  yes?: boolean; json?: boolean; allowUnpinned?: boolean; allowUnchangedSubset?: boolean }
+  yes?: boolean; json?: boolean; pages?: boolean; allowUnpinned?: boolean; allowUnchangedSubset?: boolean }
 
 async function addOne({ id, server, notes }: McpWanted, scope: McpScope, actionClass: ActionClass, opts: AddOptions): Promise<void> {
   const workspace = process.cwd(), dirs = scopedMcpDirs(workspace, opts.credentialsHome), typed: NativeMcpConfiguration = { schemaVersion: 1, server };
@@ -32,7 +32,7 @@ async function addOne({ id, server, notes }: McpWanted, scope: McpScope, actionC
   // When it reviews, nothing is written until the person says yes, so an existing reviewed server keeps working.
   const written = writeScopedMcpConfig(dirs, scope, config, opts.force === true, review);
   if (review) {
-    await reviewAndAllowMcpServer({ workspace, dirs, scope, config, path: written.path, actionClass, only: opts.tool, yes: opts.yes === true, json: opts.json === true,
+    await reviewAndAllowMcpServer({ workspace, dirs, scope, config, path: written.path, actionClass, only: opts.tool, ...(opts.pages === true ? { pages: true } : {}), yes: opts.yes === true, json: opts.json === true,
       allowUnpinned: opts.allowUnpinned === true, allowUnchangedSubset: opts.allowUnchangedSubset === true, ...(opts.credentialsHome === undefined ? {} : { credentialsHome: opts.credentialsHome }) });
     return;
   }
@@ -58,6 +58,7 @@ export function registerMcpAddCommand(mcp: Command): void {
     .option("--credentials-home <dir>", "AMC home for the user scope").option("--force", "replace an existing file or create a cross-scope collision")
     .option("--action-class <class>", `how AMC treats every allowed tool (default ${MCP_ADD_DEFAULT_CLASS}: each call asks for approval); READ_ONLY only for a server you know only reads`)
     .option("--tool <name>", "allow only this tool of the server; repeatable (default: all of its tools). With a kind of its own: list_notes:READ_ONLY", collect)
+    .option("--pages", "also let your AI read the pages that the server offers, without the question")
     .option("--allow-unpinned", "acknowledge that a runner can fetch or select executable code AMC cannot pin")
     .option("--allow-unchanged-subset", "after catalog drift, offer only the unchanged granted tools (recorded in the signed review)")
     .option("--yes", "allow the tools without the question (the review is still printed); without a terminal and without --yes the file is written unreviewed")

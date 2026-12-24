@@ -19,7 +19,7 @@ const fullName = ({ scope, id }: ScopedMcpConfig): string => `${scope}:${id}`;
 
 /** `name` is what the person has to type for it. */
 function state(entry: ScopedMcpConfig, name: string, { servers }: ChatCommandView): string {
-  const { here, config: { grants = [] } } = entry, tools = `${grants.length} tool${grants.length === 1 ? "" : "s"}`;
+  const { here, config: { grants = [] } } = entry, many = grants.filter(({ name: tool }) => !tool.startsWith("resources/")).length, tools = `${many} tool${many === 1 ? "" : "s"}`;
   if (servers.named.includes(entry.id)) return "in this chat, because it was named when the chat began";
   if (here !== "allowed") return `${here === "changed" ? "changed since your yes" : "not allowed in this folder yet"}. Leave the chat, then: amc mcp review ${name}`;
   return servers.now.some(one => one.name === fullName(entry)) ? `in this chat · ${tools}` : `not in this chat · ${tools} · /mcp on ${name}`;

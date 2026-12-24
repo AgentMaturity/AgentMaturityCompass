@@ -16,7 +16,7 @@ import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ActionClass } from "../types.js";
 import { mcpEntriesIn, planned } from "./mcpAddLine.js";
 import { mcpChanges } from "./mcpWords.js";
-import { hasHiddenCharacters, lighterThanSaid, MCP_ADD_DEFAULT_CLASS, mcpToolSays, mcpToolWarnings, shownServerText, type McpAddSelection, type McpToolSays } from "./mcpAddReview.js";
+import { hasHiddenCharacters, lighterThanSaid, MCP_ADD_DEFAULT_CLASS, mcpToolSays, mcpToolWarnings, pagesOf, pagesWarning, shownServerText, withPages, type McpAddSelection, type McpToolSays } from "./mcpAddReview.js";
 import { mcpFullPlaces } from "./mcpExecutablePin.js";
 import { mcpConfigForEveryFolder, prepareMcpYes, sameMcpReview, standingMcpYes, type McpReviewTarget, type McpToolsRead, type McpYes } from "./mcpReviewSteps.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "./mcpScopes.js";
@@ -155,7 +155,7 @@ export function toolsShown(look: McpLook) {
   const kinds = [...new Set<ActionClass>([...PAGE_KINDS, ...tools.map(({ kind }) => kind)])], says = catalog.instructions?.text;
   return { seen: catalog.digest, tools, kinds: mcpKindsHere(look.target.workspace, kinds), fixed: standingOf(look) !== undefined, already: look.again?.allowed === true && standingOf(look) !== undefined,
     ...(pin !== undefined && !changes ? { sameTools: true } : {}), ...(changes ? { changes: { gone: changes.removed.map(name => shownServerText(name, 128)), notes: changes.notes } } : {}),
-    more: catalog.resources.length + catalog.resourceTemplates.length > 0, ...(says ? { instructions: { words: shownServerText(says, 600), warning: plain(mcpToolWarnings({ name: "", description: says, inputSchema: {} }).words), ...(changes?.instructions ? { changed: changes.instructions } : {}) } } : {}) };
+    ...(pagesOf(catalog) > 0 ? { pages: { count: pagesOf(catalog), names: catalog.resources.slice(0, 5).map(({ name }) => shownServerText(name, 80)), allowed: grants.some(({ name }) => name === "resources/read"), warning: plain(pagesWarning(catalog)) } } : {}), ...(says ? { instructions: { words: shownServerText(says, 600), warning: plain(mcpToolWarnings({ name: "", description: says, inputSchema: {} }).words), ...(changes?.instructions ? { changed: changes.instructions } : {}) } } : {}) };
 }
 
 export interface McpTick { readonly name: string; readonly kind: ActionClass; readonly sure?: boolean | undefined }
@@ -163,12 +163,14 @@ const TREAT = { READ_ONLY: "reading", WRITE_LOW: "a small change" } as Readonly<
 const lighterWords = (says: McpToolSays, kind: ActionClass): string => `This tool says that it ${says === "deletes" ? "can delete" : "changes"} things. I treat it as ${TREAT[kind] ?? "less"} all the same.`;
 
 /** The yes to exactly these tools. Everything that is wrong with it is said before anything is written. */
-export function yesFor(look: McpLook, seen: string, ticks: readonly McpTick[]): McpYes {
+/** `pages`: the tick for reading its pages. Left out, it stays as it was. */
+export function yesFor(look: McpLook, seen: string, ticks: readonly McpTick[], pages?: boolean): McpYes {
   const { target, read, again } = look, standing = standingOf(look);
   if (!read) throw GONE();
   if (seen !== read.catalog.digest) throw new StepRefusal(409, "MCP_TOOLS_CHANGED", "The tools changed while you were reading. Look at them again.");
   if (standing) return standingMcpYes(standing);
-  if (ticks.length === 0) throw new StepRefusal(409, "MCP_NO_TOOL", "Tick at least one tool, or leave without saving. Nothing was saved.");
+  const reads = pagesOf(read.catalog) > 0 && (pages ?? again?.file.config.grants?.some(({ name }) => name === "resources/read") === true);
+  if (ticks.length === 0 && !reads) throw new StepRefusal(409, "MCP_NO_TOOL", "Tick at least one tool, or leave without saving. Nothing was saved.");
   const granted: McpAddSelection["granted"][number][] = [];
   for (const { name, kind, sure } of ticks) {
     const tool = read.catalog.tools.find(one => one.resourceOperation === undefined && one.name === name), says = tool && mcpToolSays(tool);
@@ -176,9 +178,6 @@ export function yesFor(look: McpLook, seen: string, ticks: readonly McpTick[]): 
     if (lighterThanSaid(says, kind) && sure !== true) throw new StepRefusal(409, "MCP_LIGHTER", `${lighterWords(says, kind)} Tick that beside ${shownServerText(name, 80)}, or choose Bigger changes. ${NOT_SAVED}`);
     granted.push({ name, amcName: nativeMcpToolName(target.config.server.id, name), actionClass: kind });
   }
-  // Reading its files was allowed before, in the terminal. The page has no tick for it, so it stays as it was.
-  for (const { name, actionClass } of again?.file.config.grants ?? []) {
-    if (read.catalog.tools.some(tool => tool.name === name && tool.resourceOperation !== undefined)) granted.push({ name, amcName: nativeMcpToolName(target.config.server.id, name), actionClass });
-  }
-  return prepareMcpYes(target, read, { granted, skipped: [] }, MCP_ADD_DEFAULT_CLASS, again?.file.config.pin?.allowUnchangedSubset === true);
+  const selection = { granted, skipped: [] };
+  return prepareMcpYes(target, read, reads ? withPages(selection, read.catalog) : selection, MCP_ADD_DEFAULT_CLASS, again?.file.config.pin?.allowUnchangedSubset === true);
 }

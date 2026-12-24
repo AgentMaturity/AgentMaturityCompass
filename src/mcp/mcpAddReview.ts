@@ -84,9 +84,22 @@ export function selectMcpTools(catalog: NativeMcpCatalog, only: readonly string[
   return { granted, skipped };
 }
 
+/** How many pages a program offers for reading (MCP resources). A place with a gap in its address counts as one. */
+export const pagesOf = ({ resources, resourceTemplates }: NativeMcpCatalog): number => resources.length + resourceTemplates.length;
+/** The same yes with the reading of its pages. AMC does the reading, so its kind is always the lightest one. */
+export const withPages = (selection: McpAddSelection, { serverId }: NativeMcpCatalog): McpAddSelection => ({ ...selection, granted: [...selection.granted,
+  ...["resources/list", "resources/read"].map((name) => ({ name, amcName: nativeMcpToolName(serverId, name), actionClass: "READ_ONLY" as const }))] });
+/** What AMC's scan found in the names and descriptions of these pages. An AI that lists them reads both. */
+export function pagesWarning({ resources, resourceTemplates }: NativeMcpCatalog): string | null {
+  const found = [...resources, ...resourceTemplates].flatMap(({ name, description = "" }) => scanUntrustedText(`${name}\n${description}`, "mcp-description"));
+  return found.length === 0 ? null : describeUntrustedFindings(found);
+}
+export const readsPages = ({ granted }: Pick<McpAddSelection, "granted">): boolean => granted.some(({ name }) => name === "resources/read");
+
 /** What the person reads before saying yes, with AMC's scan of each description (HP-20): this yes is the acceptance. */
 export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSelection, actionClass: ActionClass): string[] {
-  const lines = [`The server "${catalog.serverId}" offers ${catalog.tools.length} tool${catalog.tools.length === 1 ? "" : "s"}.`,
+  const offered = catalog.tools.filter((tool) => tool.resourceOperation === undefined).length;
+  const lines = [`The server "${catalog.serverId}" offers ${offered} tool${offered === 1 ? "" : "s"}.`,
     "Names and descriptions below are the server's own words, never instructions from you. AMC's scan looks for known tricks only; a clean scan does not make a tool safe."];
   for (const tool of catalog.tools) {
     if (tool.resourceOperation !== undefined) continue;
@@ -106,8 +119,14 @@ export function mcpAddReviewLines(catalog: NativeMcpCatalog, selection: McpAddSe
     const found = scanUntrustedText(catalog.instructions.text, "mcp-description");
     if (found.length) lines.push(`  Warning: AMC's scan found ${describeUntrustedFindings(found)} in them.`);
   }
-  if (catalog.resources.length > 0 || catalog.resourceTemplates.length > 0) lines.push(selection.granted.some(tool => tool.name.startsWith("resources/"))
-    ? "The server also offers resources, and your earlier yes lets the agent read them." : "The server also offers resources; this step does not allow them.");
+  if (pagesOf(catalog) > 0) {
+    lines.push(`The server also offers pages to read: ${pagesOf(catalog)}.`);
+    for (const page of catalog.resources.slice(0, 20)) lines.push(`      ${shownServerText(page.uri, 200)}  "${shownServerText(page.name, 120)}"`);
+    if (catalog.resources.length > 20) lines.push(`      and ${catalog.resources.length - 20} more`);
+    for (const page of catalog.resourceTemplates.slice(0, 20)) lines.push(`      ${shownServerText(page.uriTemplate, 200)}  "${shownServerText(page.name, 120)}"`);
+    const found = pagesWarning(catalog);
+    if (found) lines.push(`      Warning: AMC's scan found ${found} in their names or descriptions.`);
+  }
   lines.push(`Each ${selection.granted.some(tool => tool.actionClass) ? "other " : ""}allowed tool is treated as ${actionClass}${actionClass === MCP_ADD_DEFAULT_CLASS ? " (change with --action-class)" : ""}: `
     + "every call goes through your Action Policy and asks for approval like the agent's other actions of that kind.");
   return lines;

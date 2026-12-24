@@ -67,7 +67,7 @@ At a terminal this is the whole job. AMC starts the server once, lists its tools
 - The server id is lowercase (letters, digits, `_` and `-`), because it names the server in the signed tool policy.
 - If the catalog changes, AMC reports the difference and refuses the mount by default. Run `amc mcp review <name>` to look at it again.
 - The tool policy is per folder, and so is a yes. A server in the user scope ("only for you") is saved once and works in every folder of yours after one yes in each; the next section says how.
-- The server's resources are not allowed by this step; grant `resources/list` or `resources/read` by hand as described above.
+- When the server offers pages to read (MCP resources), AMC lists them and asks whether your AI may read them. `--pages` says yes without the question. Without a person or `--pages` they stay as they were, which is out for a new server.
 
 ## Bring the ones you have already
 
@@ -133,6 +133,21 @@ You need not leave `amc chat` to see or switch your servers.
 - A yes to tools is not given inside a chat, because it changes the rules of the folder. AMC names the command for it: `amc mcp review <name>`.
 - A server that you named with `--mcp` at the start stays for the whole chat.
 - While AMC waits for a sign-in, Enter stops the wait.
+
+## Prepared requests and pages in a message
+
+Some tool programs offer more than tools: requests that somebody prepared (MCP prompts), and pages to read (MCP resources). You can take one into your message.
+
+In the terminal chat, type the name of a program and press Tab:
+
+- `/notes:` shows its prepared requests, and `/notes:weekly` takes one. Fill its open places behind it: `/notes:weekly red team`, or by name, `/notes:weekly team="red team" tone=short`. AMC asks for a place that has to be filled. Words that are left over go along as your own.
+- `@notes:` shows its pages, and `What is in @notes:note://team/plan?` adds that page.
+
+On the page, press the plus beside the field, or type `/` or `@` in it. Under **From your tool programs**, choose the program and then what you need. It stands beside your words like a file, and you can take it out again.
+
+You can do this with the programs of your chat that this folder allows. The pages need the yes "The AI may read the pages that this program offers", from the look at its tools. AMC starts the program for the list and for the text, and signs a row before each start. A request that was taken stands in the record as `NATIVE_MCP_PROMPT`, a page as a line of the program with its address and its sha256.
+
+What comes back is somebody else's text. It goes to the AI between AMC's marks, and nothing in it becomes a command or adds a file. AMC adds nothing and says why when its scan finds a known trick in the text, when a page has more than 64 KB (a message on the page takes 16 KB in all), when a page is not among the ones you allowed, or when the program changed since your yes. A program that is saved only for you and that you allowed without its pages has to be removed and added again to allow them.
 
 ## Add one on the page
 

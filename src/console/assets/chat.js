@@ -16,6 +16,7 @@ import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } 
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
+import { hasPages, offerLines } from "./chat/offers.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read, skills } from "./chat/server.js";
@@ -222,10 +223,10 @@ function typed(box, api) {
   if (preview && state.files.length) fill(preview, fileReview(api.state));
   // What waits for a reload: a question that did not arrive, and what stands in the field.
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
-  if (box.value === "/" && !state.ai?.helperId && state.skilled) document.querySelector('[data-act="add"]').click();
+  if (!state.ai?.helperId && !state.settings?.detached && (box.value === "/" && (state.skilled || offerLines(api).length > 0) || /(^|\s)@$/.test(box.value) && hasPages(api))) document.querySelector('[data-act="add"]').click();
 }
 
-const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('[data-act="take"], [data-act="skill"]')];
+const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('[data-act="take"], [data-act="skill"], [data-act="offers"]')];
 
 /** The search fields: over the list of chats, over a long list of AIs, and over the skills after a slash. */
 function seek(target, { say }) {

@@ -27,7 +27,8 @@ import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
-import { NATIVE_INTERACTIVE_COMMANDS, nativeInteractiveCompleter } from "./nativeInteractiveCommands.js";
+import { NATIVE_INTERACTIVE_COMMANDS } from "./nativeInteractiveCommands.js";
+import { chatExtras } from "./nativeChatExtras.js";
 import { listNativeInteractiveSessions, renderNativeInteractiveSession, assertNativeInteractiveSelection, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
 import type { ChatCommandView } from "./chat-commands/command.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
@@ -170,10 +171,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
   const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 50,
-    completer: (line: string) => {
-      try { return nativeInteractiveCompleter(line, [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]); }
-      catch { return nativeInteractiveCompleter(line); }
-    } });
+    completer: (line: string, done: (error: null, result: [string[], string]) => void) => { extras.complete(line, done); } });
   let mcpView = createNativeInteractiveMcpView();
   let closed = false;
   let child: ChildProcess | null = null;
@@ -222,6 +220,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // `display.stdin` is written to the child's stdin and closed (the turn prompt: `run -` reads it, so the entered text
   // is never an argv word and a bare "-" is a prompt, not a flag); without it the child's stdin is closed from the start.
   let mcp: McpForChat = NO_MCP_FOR_CHAT, serverNeeded = false;
+  const extras = chatExtras({ workspace: cwd, home: options.credentialsHome, servers: () => mcp.kept.map(({ name }) => name), say: line => { io.log(line); }, error: line => { io.error(line); }, question,
+    names: () => { try { return [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]; } catch { return []; } } });
   const execute = (args: readonly string[], display: { interactiveApprovals?: boolean; askUser?: boolean; stream?: boolean; stdin?: string } = {}): Promise<{ code: number | null; stdout: string; truncated: boolean; cancelRequested: boolean; vaultLocked: boolean }> => new Promise(resolveResult => {
     let vaultLocked = false;
     let stdout = "";
@@ -459,7 +459,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (approvalMode !== undefined && approvalMode.ok) say(`Approval mode: ${approvalMode.mode}${modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
       if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);
       if (mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp details shows each mount.");
-      if (mcp.kept.length > 0) say(`Tool programs in this chat: ${mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1)).join(", ")}. See, try and switch them: /mcp. Without them: amc chat --no-mcp`);
+      if (mcp.kept.length > 0) say(`Tool programs in this chat: ${mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1)).join(", ")}. See, try and switch them: /mcp. What they offer you: /${mcp.kept[0]!.name.split(":")[1]}: and @${mcp.kept[0]!.name.split(":")[1]}: with the Tab key. Without them: amc chat --no-mcp`);
       for (const line of mcp.says) say(line);
       if (extensions.list().length > 0) say(`Signed native extensions: ${extensions.list().map(item => item.id).join(", ")}. /extensions lists their commands and reviewed digests.`);
       if (validation) say(`Public task checks: ${validation.checks.map(check => check.title).join(", ")}. Existing shell permissions and approvals still apply.`);
@@ -656,7 +656,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     while (!closed) {
       const typedLine = await question("you> ");
       if (typedLine === null) break;
-      let entered = typedLine, text = entered.trim();
+      const taken = await extras.take(typedLine);
+      if (taken === null) continue;
+      let entered = taken.words, text = entered.trim();
       if (text.length === 0) continue;
       if (text.startsWith("/") && (entered[0] !== "/" || !/^\/[a-z][a-z0-9_-]{0,63}(?::[a-z0-9][a-z0-9_-]{0,63})?(?:[ \t]+[\s\S]*)?$/.test(text))) {
         io.error("Slash commands must start at the first character and use lowercase names (ns:name for a namespaced command). /help lists commands."); continue;
@@ -676,9 +678,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
       let prompt = entered;
       if (!text.startsWith("/")) {
-        const attached = attachMentionedFiles(cwd, entered);
+        const attached = attachMentionedFiles(cwd, entered, taken.pages);
         for (const note of attached.notes) say(note);
-        prompt = attached.prompt;
+        prompt = [attached.prompt, ...taken.texts].join("\n\n");
       }
       try {
         assertNativeChatProfileCurrent(profile);

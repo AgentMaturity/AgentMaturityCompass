@@ -19,13 +19,15 @@ export interface AttachedPrompt {
  * `@path` in a task attaches that file's text to the prompt, as if pasted. Only regular text files inside this
  * workspace; AMC state, version control, dependencies, credential and environment files are refused, like instruction
  * imports. An `@word` that names no file (a mention, an e-mail handle) stays plain text.
+ * `others`: words that name something else, such as a page of a tool program (nativeChatExtras.ts).
  */
-export function attachMentionedFiles(workspace: string, text: string): AttachedPrompt {
+export function attachMentionedFiles(workspace: string, text: string, others: ReadonlySet<string> = new Set()): AttachedPrompt {
   const blocks: string[] = [];
   const notes: string[] = [];
   const seen = new Set<string>();
   let total = 0;
   for (const match of text.matchAll(/(?:^|\s)@([^\s]+)/g)) {
+    if (others.has(match[1]!)) continue;
     const written = match[1]!.replace(/[.,;:!?)]+$/, "");
     if (written === "" || seen.has(written)) continue;
     seen.add(written);

@@ -41,7 +41,7 @@ const textBody = z.strictObject({ text: z.string().min(1).max(200_000) });
 const keyBody = z.strictObject({ word, name: keyName, value: z.string().min(1).max(16_384), bearer: z.boolean().optional() });
 const lookBody = z.strictObject({ word, password: z.string().min(1).max(1_024), unpinned: z.literal(true).optional() });
 const signInBody = z.strictObject({ word, tell: z.literal(true).optional() }), waitingBody = z.strictObject({ word, stop: z.literal(true).optional() });
-const allowBody = z.strictObject({ word, seen: z.string().min(1).max(128), tools: z.array(z.strictObject({ name: z.string().min(1).max(256), kind: z.enum(ACTION_CLASSES as [ActionClass, ...ActionClass[]]), sure: z.boolean().optional() })).max(1_000) });
+const allowBody = z.strictObject({ word, seen: z.string().min(1).max(128), tools: z.array(z.strictObject({ name: z.string().min(1).max(256), kind: z.enum(ACTION_CLASSES as [ActionClass, ...ActionClass[]]), sure: z.boolean().optional() })).max(1_000), pages: z.boolean().optional() });
 
 const NOT_SIGNED_IN = "You are not signed in.", NOT_SAVED = "Nothing was saved.", NOT_STARTED = "It was not started.", NO_KEY = "The key was not saved.";
 const SIGN_IN_HERE = "Sign in on the computer where AMC runs. The way back leads there.";
@@ -137,8 +137,8 @@ async function signIn(context: McpStepContext, owner: LocalOwner, input: z.infer
 
 async function allow(context: McpStepContext, owner: LocalOwner, input: z.infer<typeof allowBody>): Promise<unknown> {
   const { workspace } = context, name = nameOf(seeLook(input.word, owner.userId, workspace));
-  const yes = yesFor(seeLook(input.word, owner.userId, workspace), input.seen, input.tools), policy = toolList(workspace);
-  const kept = takeLook(input.word, owner.userId, workspace), tools = yes.config.grants ?? [];
+  const yes = yesFor(seeLook(input.word, owner.userId, workspace), input.seen, input.tools, input.pages), policy = toolList(workspace);
+  const kept = takeLook(input.word, owner.userId, workspace), tools = yes.config.grants ?? [], count = tools.filter(tool => !tool.name.startsWith("resources/")).length;
   assertSameAsBefore(kept);
   try {
     await recordMcpStep(context, owner, NOT_SAVED, "allow", name, { tools: tools.map(({ name: tool, actionClass }) => `${tool}: ${actionClass}`) });
@@ -152,8 +152,8 @@ async function allow(context: McpStepContext, owner: LocalOwner, input: z.infer<
   try {
     const before = mcpInUse(workspace);
     if (before !== "damaged" && before[name] === undefined) switchMcp(workspace, name, "on");
-    return { name, tools: tools.length, on: before !== "damaged" };
-  } catch (error) { if (error instanceof McpUseError) return { name, tools: tools.length, on: false }; throw error; }
+    return { name, tools: count, on: before !== "damaged" };
+  } catch (error) { if (error instanceof McpUseError) return { name, tools: count, on: false }; throw error; }
 }
 
 export async function handleMcpServerAddRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, context: McpStepContext): Promise<boolean> {

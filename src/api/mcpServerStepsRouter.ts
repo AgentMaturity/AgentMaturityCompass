@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { CredentialsError } from "../credentials/credentialsErrors.js";
 import { CredentialVaultLockedError, keyStoreWords } from "../credentials/credentialsVault.js";
+import { shownServerText } from "../mcp/mcpAddReview.js";
 import { checkMcpServer } from "../mcp/mcpCheck.js";
 import { removeMcp } from "../mcp/mcpRemove.js";
 import { planMcpSignOut } from "../mcp/mcpSignOut.js";
@@ -9,6 +10,7 @@ import { planPlace, signPlace, type PlacePlan } from "../integrations/placeGrant
 import { mcpTimingOf, saveMcpTiming } from "../mcp/mcpTiming.js";
 import { McpReviewStopped } from "../mcp/mcpReviewSteps.js";
 import { findScopedMcp, McpScopeError, scopedMcpDirs, type McpScope, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
+import { serverExtras, ServerExtraRefused, takeServerPage, takeServerRequest } from "../mcp/serverExtras.js";
 import { McpUseError, mcpUseName, switchMcp } from "../mcp/mcpUse.js";
 import { mcpUses, mcpUseWords } from "../mcp/mcpUses.js";
 import { changedMeanwhile, StepRefusal, type LocalOwner } from "../studio/localOwner.js";
@@ -35,6 +37,7 @@ const place = z.string().min(1).max(200), placeStep = z.union([z.strictObject({ 
   z.strictObject({ take: z.enum(["folder", "web"]), place })]);
 const placeBody = z.strictObject({ step: placeStep }), signBody = z.strictObject({ step: placeStep, digest: sha256, password: z.string().min(1).max(1_024) });
 const timingBody = z.strictObject({ sha256, password: z.string().min(1).max(1_024), callSeconds: z.number(), allSeconds: z.number(), loading: z.enum(["always", "when-needed", "by-itself"]) });
+const askBody = z.strictObject({ sha256 }), takeBody = z.union([z.strictObject({ sha256, request: z.string().min(1).max(128), given: z.record(z.string().max(128), z.string().max(4_096)) }), z.strictObject({ sha256, page: z.string().min(1).max(2_048) })]);
 const removeBody = z.strictObject({ sha256, password: z.string().min(1).max(1_024) });
 
 export const locked = (nothing: string): StepRefusal => new StepRefusal(409, "VAULT_LOCKED", `The vault is locked, so AMC cannot sign its record. ${nothing} Unlock it, then try again.`);
@@ -50,6 +53,7 @@ export function ownerHere(req: IncomingMessage, context: McpStepContext, where =
 /** The words of the page for what the shared functions refuse. Their own messages name terminal commands and places in the disk. */
 export function inPageWords(error: unknown, nothing: string): unknown {
   if (isVaultLockedError(error)) return locked(nothing);
+  if (error instanceof ServerExtraRefused) return new StepRefusal(409, "MCP_NOT_ADDED", `${error.message} ${nothing}`);
   if (error instanceof McpUseError) return error.code === "NO_RECORD" ? locked(nothing) : new StepRefusal(409, error.code, error.message);
   if (error instanceof CredentialsError || error instanceof CredentialVaultLockedError) return new StepRefusal(409, "MCP_KEY_STORE", keyStoreWords(error));
   if (!(error instanceof McpScopeError)) return error;
@@ -77,6 +81,24 @@ async function tryIt(context: McpStepContext, owner: LocalOwner, name: string, e
     const { state, says, tools, ms } = await checkMcpServer(context.workspace, entry);
     return { state, ...(tools === undefined ? {} : { tools }), ...(ms === undefined ? {} : { ms }), ...(state === "failed" ? { why: says } : {}) };
   } finally { running.delete(key); }
+}
+
+const NOT_ADDED = "Nothing was added to your message.";
+/** What it offers beside its tools, or the text of one of these for the person's message. Both start the program. */
+async function fromProgram<T>(context: McpStepContext, owner: LocalOwner, name: string, entry: ScopedMcpConfig, what: string, read: () => Promise<T>): Promise<T> {
+  const key = `${context.workspace}\0${name}`;
+  if (entry.here !== "allowed") throw new StepRefusal(409, "MCP_NOT_ALLOWED", `Look at its tools and allow them first. ${NOT_ADDED}`);
+  if (running.has(key)) throw new StepRefusal(409, "ALREADY_TRYING", "AMC is asking this one already. Wait for the answer.");
+  running.add(key);
+  try {
+    await recordMcpStep(context, owner, NOT_ADDED, what, name);
+    return await read();
+  } finally { running.delete(key); }
+}
+async function offersOf(workspace: string, entry: ScopedMcpConfig): Promise<unknown> {
+  const { requests, pages, pagesClosed } = await serverExtras(workspace, entry), words = (text = "") => shownServerText(text, 300);
+  return { closed: pagesClosed, pages: pages.map(({ uri, name }) => ({ uri, name: words(name) || uri })),
+    requests: requests.map(({ name, description, arguments: places }) => ({ name, words: words(description), places: places.map(place => ({ name: place.name, words: words(place.description), required: place.required })) })) };
 }
 
 /** The answer went out already. */
@@ -165,6 +187,11 @@ export async function handleMcpServerStepsRoute(pathname: string, method: string
     }
     const trying = pathParam(pathname, "/api/v1/mcp/servers/:name/try");
     if (trying && method === "POST") return await step(trying.name!, tryBody, "It was not started.", (owner, name, entry) => tryIt(context, owner, name, entry));
+    const asking = pathParam(pathname, "/api/v1/mcp/servers/:name/offers");
+    if (asking && method === "POST") return await step(asking.name!, askBody, NOT_ADDED, (owner, name, entry) => fromProgram(context, owner, name, entry, "ask what it offers", () => offersOf(workspace, entry)));
+    const taking = pathParam(pathname, "/api/v1/mcp/servers/:name/take");
+    if (taking && method === "POST") return await step(taking.name!, takeBody, NOT_ADDED, (owner, name, entry, input) => fromProgram(context, owner, name, entry, "page" in input ? "add one of its pages to a message" : "add a prepared request to a message",
+      async () => ({ text: await ("page" in input ? takeServerPage(workspace, entry, input.page) : takeServerRequest(workspace, entry, input.request, input.given)) })));
     const switching = pathParam(pathname, "/api/v1/mcp/servers/:name/switch");
     if (switching && method === "POST") return await step(switching.name!, switchBody, NOTHING, async (owner, name, entry, { to }) => {
       if (to !== "off" && entry.here !== "allowed") throw new StepRefusal(409, "MCP_NOT_ALLOWED", "Look at its tools and allow them first. Then you can switch it on.");

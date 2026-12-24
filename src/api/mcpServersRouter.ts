@@ -4,6 +4,7 @@ import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { shownServerText } from "../mcp/mcpAddReview.js";
 import { mcpKeysOf } from "../mcp/mcpRemove.js";
 import { mcpTimingOf } from "../mcp/mcpTiming.js";
+import { mayReadPages } from "../mcp/serverExtras.js";
 import { mcpInUse } from "../mcp/mcpUse.js";
 import { mcpToolTokens } from "../mcp/mcpWords.js";
 import { READY_SERVERS } from "../mcp/readyServers.js";
@@ -43,8 +44,8 @@ async function savedServers(workspace: string) {
     ready: READY_SERVERS,
     servers: await Promise.all(entries.map(async ({id,scope,transport,reviewed,signatureValid,rollbackStatus,here,config,path,sha256}) => {
       const state = here === "changed" ? "changed" : reviewed && scope === "project" && !trusted ? "not-trusted" : reviewed && here === "not-yet" ? "not-here" : reviewed && rollbackStatus !== "not-checkable" ? "reviewed" : "unreviewed";
-      const tools = config.grants?.map(({ name, actionClass }) => ({ name: /^[a-zA-Z0-9_./-]{1,128}$/.test(name) ? name : "Unrecognized tool name", kind: actionClass })) ?? [];
-      return { id, scope, transport, reviewed, signatureValid, tools: tools.map(({ name }) => name), kinds: tools.map(({ kind }) => kind), state,
+      const tools = config.grants?.filter(({ name }) => !name.startsWith("resources/")).map(({ name, actionClass }) => ({ name: /^[a-zA-Z0-9_./-]{1,128}$/.test(name) ? name : "Unrecognized tool name", kind: actionClass })) ?? [];
+      return { id, scope, transport, reviewed, signatureValid, tools: tools.map(({ name }) => name), kinds: tools.map(({ kind }) => kind), ...(mayReadPages(config) ? { pages: true } : {}), state,
         sha256, path, runs: runsOf(config.server), keys: mcpKeysOf({ config }),
         timing: mcpTimingOf(config), ...tokens(here === "allowed" ? mcpToolTokens({ path, config }) : undefined),
         use: use === "damaged" ? "unknown" : use[`${scope}:${id}`] ?? "off", ...await signedIn(workspace, config) };

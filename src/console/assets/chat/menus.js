@@ -11,6 +11,7 @@ import { field, keepDraft, write } from "./bar.js";
 import { again, question } from "./ask.js";
 import { now, openChat, usable } from "./flow.js";
 import { canMove, modelsOf, skills } from "./server.js";
+import { acts as offerActs, offerLines } from "./offers.js";
 import { programsLine } from "./servers.js";
 import { helperGroup, scope } from "./programView.js";
 import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
@@ -254,9 +255,9 @@ async function add(_, button, api) {
   const { ai } = api.state, list = await skills(), takes = pictures(api.state).length > 0;
   const why = takes ? "From this computer" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
   const cards = list.map(({ name, about }) => line("memory", name, { act: "skill", val: name, text: about }));
-  const slash = cards.length > 0 ? /^\/(\S*)$/.exec(field()?.value ?? "") : null;
+  const theirs = offerLines(api), slash = cards.length + theirs.length > 0 ? /^\/(\S*)$/.exec(field()?.value ?? "") : null;
   if (slash) {
-    menu(api, button, "Use a skill", html`${seekField(slash[1])}${cards}`);
+    menu(api, button, cards.length > 0 ? "Use a skill" : "Use a tool program", html`${seekField(slash[1])}${cards}${theirs}`);
     document.querySelector("dialog [data-seek]")?.dispatchEvent(new Event("input", { bubbles: true }));
     return undefined;
   }
@@ -264,7 +265,8 @@ async function add(_, button, api) {
     ${line("file", "A file", { act: "pick", val: "file", text: "A text, a table or code, up to 16 KB" })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
-    ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}`);
+    ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}
+    ${theirs.length > 0 && html`<h2 class="menu-head">From your tool programs</h2>${theirs}`}`);
   return undefined;
 }
 
@@ -309,7 +311,7 @@ function skill(name, _, api) {
 }
 
 export const acts = {
-  who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
+  ...offerActs, who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-all": (index, _, api) => moveOn(api, offered[index]),
   "take-new": takeNew

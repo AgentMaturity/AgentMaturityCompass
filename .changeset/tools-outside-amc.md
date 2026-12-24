@@ -26,6 +26,8 @@ Bring the tool programs you already use. `amc mcp bring` and the page **Bring yo
 
 A chat with 20 or fewer tools from your tool programs now has them from the start, so small AIs can use them without a search. The page of one tool program has **Time and loading** under **Pro**: how many seconds a call may take, and whether its tools are always there or loaded when needed.
 
+Take what a tool program offers into your message. In the terminal chat, `/notes:weekly` fills in a request that the program prepared, and `@notes:` with the Tab key lists its pages. In the chat of the page, both stand behind the plus and behind `/` and `@`. The look at the tools asks once whether your AI may read those pages, and `amc mcp add` and `amc mcp review` have `--pages` for it.
+
 freeze-exception: SH-UI - `amc mcp review` Look at the tools of a saved MCP server and allow them in this folder, also after it changed.
 freeze-exception: SH-UI - `amc mcp login` Sign in to the service behind a saved MCP server, in your browser.
 freeze-exception: SH-UI - `amc mcp logout` Forget the sign-in for a saved MCP server on this computer; works without a network.

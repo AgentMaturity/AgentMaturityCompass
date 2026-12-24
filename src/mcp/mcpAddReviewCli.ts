@@ -9,7 +9,7 @@ import { createInterface } from "node:readline/promises";
 import type { LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import type { ActionClass } from "../types.js";
-import { jsonForTerminal, mcpAddReviewLines, selectMcpTools, shownServerText, type McpAddSelection } from "./mcpAddReview.js";
+import { jsonForTerminal, mcpAddReviewLines, pagesOf, readsPages, selectMcpTools, shownServerText, withPages, type McpAddSelection } from "./mcpAddReview.js";
 import { whyMcpFailed } from "./mcpCheck.js";
 import { McpReviewStopped, mcpConfigForEveryFolder, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
 import { mcpInUse, switchMcp } from "./mcpUse.js";
@@ -20,6 +20,8 @@ import { nativeMcpAllowsUnchangedSubset } from "./nativeMcpReviewPin.js";
 
 export interface McpAddReviewInput extends McpReviewTarget {
   readonly path: string; readonly actionClass: ActionClass; readonly only: readonly string[] | undefined;
+  /** Also let the AI read the pages that the program offers. Left out, a person is asked, and without a person it stays as it was. */
+  readonly pages?: boolean;
   readonly yes: boolean; readonly json: boolean; readonly allowUnchangedSubset?: boolean;
   /** A look at a file that stands there already (`amc mcp review`), and whether this folder has said yes to it. */
   readonly again?: { readonly file: LoadedNativeMcpConfiguration; readonly allowed: boolean; readonly asSaved: boolean } & Pick<ScopedMcpConfig, "here" | "signatureValid">;
@@ -125,17 +127,23 @@ export async function reviewAndAllowMcpServer(given: McpAddReviewInput): Promise
   if (standing && again!.allowed) { say(`${id} is allowed in this folder already, and nothing changed since your yes.`); return; }
   let selection;
   try { selection = standing?.selection ?? chosenTools(input, catalog, say); } catch (error) { return stop(`${(error as Error).message} ${unreviewed(input)}`); }
+  const tools = `${selection.granted.length} tool${selection.granted.length === 1 ? "" : "s"}`;
   const changes = again && mcpChanges(again.file, again, catalog);
   if (again?.file.config.pin && !changes) say("Its tools are the same as at your yes.");
   for (const line of changes ? mcpChangeLines(changes) : []) say(line);
-  const actionClass = standing?.actionClass ?? input.actionClass, tools = `${selection.granted.length} tool${selection.granted.length === 1 ? "" : "s"}`;
+  const actionClass = standing?.actionClass ?? input.actionClass;
   if (catalog.protocol.serverInfo) say(`Reported server identity: ${shownServerText(catalog.protocol.serverInfo.name)} ${shownServerText(catalog.protocol.serverInfo.version)}.`);
   for (const line of mcpAddReviewLines(catalog, selection, actionClass)) say(line);
+  if (!standing && pagesOf(catalog) > 0) {
+    const before = again?.file.config.grants?.some(({ name }) => name === "resources/read") === true, asked = input.pages === undefined && !input.yes && !input.json;
+    if (input.pages ?? (asked ? await askYes(`May your AI read the pages that this program offers?${before ? " Until now it may." : ""} Type yes to allow it, or press Enter: `) : before)) selection = withPages(selection, catalog);
+  }
+  if (pagesOf(catalog) > 0) say(readsPages(selection) ? "Your AI may read its pages after your yes." : "Its pages stay out.");
   if (input.allowUnchangedSubset) say("This review allows only unchanged granted tools to mount after catalog drift.");
   if (selection.granted.length === 0) return stop(`No tool can be allowed. ${unreviewed(input)}`);
   say("Chats that are open in this folder cannot go on after this. A new chat starts with the new tools.");
   say(`After your yes, each new chat in this folder starts ${id}. To stop that: amc mcp off ${id}`);
-  const allowed = input.yes || await askYes(`Allow ${tools} ${selection.granted.some(tool => tool.actionClass) ? "with the kinds above" : `as ${actionClass}`}? Type yes to sign, anything else to stop: `);
+  const allowed = input.yes || await askYes(`Allow ${tools} ${selection.granted.some(tool => tool.actionClass && !tool.name.startsWith("resources/")) ? "with the kinds above" : `as ${actionClass}`}${readsPages(selection) ? ", and its pages for reading" : ""}? Type yes to sign, anything else to stop: `);
   if (!allowed) return stop(unreviewed(input));
   let saved: Awaited<ReturnType<typeof saveMcpYes>>;
   const yes = standing ?? prepareMcpYes(input, discovery, selection, actionClass, input.allowUnchangedSubset === true);
