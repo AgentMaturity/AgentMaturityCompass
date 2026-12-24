@@ -1,5 +1,6 @@
 // The frame of the pages about traces. They show words that other programs wrote, so their rules about scripts are strict:
-// no shared script runs here except the one that sets the look before the first paint, and no mark carries style="".
+// two shared scripts run here, and no mark carries style="". One sets the look before the first paint. The other stops an
+// answer while the person covers their names (look/cover.js), because these pages send with a fetch of their own.
 // The bar is the one of look/frame.js, written by the server. Every address stays relative to the current workspace.
 import { escapeReportHtml } from "../cli/reportRenderers.js";
 
@@ -11,7 +12,7 @@ const word = '<span class="word" role="img" aria-label="AMC"><svg width="17.9" h
   + '<path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--brand)"/></svg><b aria-hidden="true">MC</b></span>';
 
 export const traceHead = SHEETS.map(sheet => '<link rel="stylesheet" href="console/assets/look/' + sheet + '.css">').join("")
-  + '<script src="console/assets/pageTransition.js"></script>';
+  + '<script src="console/assets/pageTransition.js"></script><script type="module" src="console/assets/traceCovered.js"></script>';
 export const traceBody = '</head><body data-look="new" data-page="trace"><a class="skip" href="#main">Skip to main content</a>'
   + '<div class="world rise"><div class="sky" aria-hidden="true"></div><header class="top"><div class="brand"><a href="console/home" aria-label="AMC, home">' + word + "</a></div>"
   + '<nav class="nav glass" aria-label="Places">' + PLACES.map(place).join("") + "</nav>"
