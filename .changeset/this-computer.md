@@ -14,5 +14,10 @@ An owner can press **Repair this AMC**. AMC closes files with secrets to other p
 
 **Help** in the menu under your name has the guide, the words of AMC, what is new and the way to a report. Everybody finds it, on every page.
 
+The check also says when the disk gets full, before AMC cannot save any more.
+
+**Leave AMC** and `amc uninstall` list the steps for taking AMC off a computer, and each folder that stays behind with its size. AMC removes nothing itself. New route: `/api/v1/computer/leaving`.
+
 freeze-exception: SH-UI - `amc update` Ask whether there is a newer AMC, and say how to get it.
 freeze-exception: SH-UI - `amc changelog` What is new in this AMC, in plain words.
+freeze-exception: SH-UI - `amc uninstall` Say how to take AMC off this computer, and what stays behind.

@@ -1,10 +1,11 @@
 import type { Command } from "commander";
 import { toErrorMessage } from "./utils/errors.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { amcVersion } from "./version.js";
 
 interface News { readonly version: string; readonly changes: readonly { readonly title: string; readonly text: string }[]; readonly before: readonly string[] }
 
-/** The AMC on this computer: what is new, and a newer version of it (docs/INSTALL.md). */
+/** The AMC on this computer: what is new, a newer version of it, and the way to leave it (docs/INSTALL.md). */
 export function registerComputerCommands(program: Command): void {
   program.command("update").description("Ask whether there is a newer AMC, and say how to get it. Installs nothing.")
     .option("--json", "print the answer as JSON", false)
@@ -30,5 +31,13 @@ export function registerComputerCommands(program: Command): void {
         for (const { title, text } of changes) console.log(`- ${title}. ${text}`);
         if (before.length > 0) console.log(`\nWhen you come from an earlier version:\n${before.map((text) => `- ${text}`).join("\n")}`);
       }
+    });
+
+  program.command("uninstall").description("Say how to take AMC off this computer, and what stays behind. Removes nothing.")
+    .action(async () => {
+      const { inMegabytes, leaving } = await import("./computer/leaving.js"), { steps, folders } = leaving(process.cwd());
+      console.log("AMC removes nothing by itself. These are the steps:\n");
+      steps.forEach(({ title, text, run }, at) => console.log(`${at + 1}. ${title}. ${text}${run ? `\n     ${run}` : ""}`));
+      console.log(folders.length === 0 ? "\nThere is no workspace in this folder." : `\nYour folders:\n${folders.map((one) => `- ${one.what}, ${inMegabytes(one)}\n     ${escapeTerminalControls(one.path)}`).join("\n")}`);
     });
 }

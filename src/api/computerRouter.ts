@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { leaving } from "../computer/leaving.js";
 import { newerVersion } from "../computer/newerVersion.js";
 import { possibleRepairs, repair } from "../doctor/doctorRepairs.js";
 import { helpReport } from "../doctor/helpReport.js";
@@ -9,7 +10,7 @@ import { isVaultLockedError } from "../vault/vaultLockedError.js";
 import { apiSuccess } from "./apiHelpers.js";
 import { answerRefusal, ownerInput, ownerOf, type OwnerRouteContext } from "./ownerRoute.js";
 
-/** The AMC on this computer, for the owner who signed in here (docs/DOCTOR.md): what it can put right by itself, a report for somebody who helps, and the question for a newer version. */
+/** The AMC on this computer, for the owner who signed in here (docs/DOCTOR.md): what it can put right by itself, a report for somebody who helps, the question for a newer version, and the way to leave. */
 const chosen = z.strictObject({ ids: z.array(z.string().max(40)).min(1).max(20) });
 const nothing = z.strictObject({});
 const NOTHING = "Nothing was changed.";
@@ -38,6 +39,7 @@ export async function handleComputerRoute(pathname: string, method: string, req:
       apiSuccess(res, await newerVersion(workspace));
       return true;
     }
+    if (pathname === "/api/v1/computer/leaving" && method === "GET") { apiSuccess(res, leaving(workspace)); return true; }
     if (pathname === "/api/v1/computer/report" && method === "GET") { apiSuccess(res, { text: await helpReport(workspace) }); return true; }
     return false;
   } catch (error) {

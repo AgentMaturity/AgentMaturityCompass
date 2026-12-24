@@ -330,6 +330,8 @@ cd AgentMaturityCompass && git pull && pnpm install --frozen-lockfile && pnpm ru
 
 ## Uninstalling
 
+`amc uninstall` in your workspace lists the steps for the way AMC came to your computer, and each folder that stays behind with its size. In the browser an owner finds the same under **Settings**, **This computer**, **Leave AMC**. AMC removes nothing itself.
+
 ```bash
 npm uninstall -g agent-maturity-compass   # release or npm install
 rm -rf ~/.amc-source                      # one-command source install; also delete the "# AMC source install" line in your shell profile

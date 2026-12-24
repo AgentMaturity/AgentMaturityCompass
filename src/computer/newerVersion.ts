@@ -45,14 +45,26 @@ export function isNewer(there: string, here: string): boolean {
   return trial !== undefined;
 }
 
+export type CameFrom = "app" | "container" | "source" | "clone" | "npm";
+export const packageFolder = (): string => fileURLToPath(new URL("../..", import.meta.url));
+
 /** How this AMC came to this computer, read from the folder it runs in. */
-export function howToGet(folder = fileURLToPath(new URL("../..", import.meta.url)), windows = process.platform === "win32"): NewerVersion["get"] {
+export function cameFrom(folder: string): CameFrom {
   const parts = folder.split(sep);
-  if (parts.includes("Agent Maturity Compass") || parts.some((part) => part.endsWith(".app"))) return { says: "Get the new app from agentmaturity.co and put it in place of the old one.", run: null };
-  if (existsSync("/.dockerenv")) return { says: "AMC runs in a container here. Whoever runs it starts it from the new image.", run: null };
-  if (parts.includes(".amc-source")) return { says: "Type this in a terminal.", run: "curl -fsSL https://agentmaturity.co/install-source.sh | sh" };
-  if (existsSync(join(folder, ".git"))) return { says: "Type this in the folder with the source of AMC.", run: "git pull && pnpm install --frozen-lockfile && pnpm run build" };
-  return { says: "Type this in a terminal.", run: windows ? "irm https://agentmaturity.co/install.ps1 | iex" : "curl -fsSL https://agentmaturity.co/install.sh | sh" };
+  if (parts.includes("Agent Maturity Compass") || parts.some((part) => part.endsWith(".app"))) return "app";
+  if (existsSync("/.dockerenv")) return "container";
+  if (parts.includes(".amc-source")) return "source";
+  return existsSync(join(folder, ".git")) ? "clone" : "npm";
+}
+
+export function howToGet(folder = packageFolder(), windows = process.platform === "win32"): NewerVersion["get"] {
+  switch (cameFrom(folder)) {
+    case "app": return { says: "Get the new app from agentmaturity.co and put it in place of the old one.", run: null };
+    case "container": return { says: "AMC runs in a container here. Whoever runs it starts it from the new image.", run: null };
+    case "source": return { says: "Type this in a terminal.", run: "curl -fsSL https://agentmaturity.co/install-source.sh | sh" };
+    case "clone": return { says: "Type this in the folder with the source of AMC.", run: "git pull && pnpm install --frozen-lockfile && pnpm run build" };
+    case "npm": return { says: "Type this in a terminal.", run: windows ? "irm https://agentmaturity.co/install.ps1 | iex" : "curl -fsSL https://agentmaturity.co/install.sh | sh" };
+  }
 }
 
 /** `ask` stands in for the one request in a trial. */

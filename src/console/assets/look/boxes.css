@@ -325,7 +325,8 @@ dialog::backdrop {
 .news .pop-in { padding: 30px; }
 .news h3 { margin-top: 18px; font-size: 18px; }
 .news h4 { margin-top: 20px; font-size: 16px; }
-.news ul { margin-top: 10px; padding-left: 20px; list-style: disc; color: var(--ink-2); }
+.news ul, .news ol { margin-top: 10px; padding-left: 20px; list-style: disc; color: var(--ink-2); }
+.news ol { list-style: decimal; }
 .news li { margin-top: 8px; }
 .news strong { color: var(--ink); }
 .news .actions { margin-top: 24px; }

@@ -1,5 +1,5 @@
 /** /api/v1/computer in Studio's API description. src/api/computerRouter.ts answers it and docs/DOCTOR.md explains it. */
-import { flag, full, list, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
+import { flag, full, integer, list, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const one = { id: { ...text, description: "Names the repair. Send it back to have it done." }, check: { ...text, description: "The row of the check that it puts right." }, says: text };
 const refused = { "403": { description: "Not an owner with an account on this computer." } };
@@ -13,6 +13,8 @@ export function computerOperations(): Paths {
       responses: { ...refused, "409": { description: "Something changed meanwhile, or AMC is locked and cannot write the record." } } },
     { method: "GET", path: "/computer/report", sessionOnly: true, summary: "Make a text for somebody who helps. AMC sends it nowhere",
       description: "Versions, what the check found and the end of the log. Keys, passwords, sign-in links, mail addresses and the name of the home folder are taken out.", data: full({ text }), responses: refused },
+    { method: "GET", path: "/computer/leaving", sessionOnly: true, summary: "Say how to take AMC off this computer. Removes nothing",
+      data: full({ steps: list(full({ title: text, text, run: { type: ["string", "null"] } })), folders: list(full({ what: text, path: text, bytes: integer, atLeast: { ...flag, description: "True when AMC measured only a part." } })) }), responses: refused },
     { method: "POST", path: "/computer/newer", sessionOnly: true, nativeIntent: true, summary: "Ask for the number of the newest release",
       description: "Asks one fixed address at github.com, only for this request, and sends nothing about this computer. AMC installs nothing.", body: only({}),
       data: full({ here: text, newest: text, newer: { ...flag, description: "False also when this AMC is ahead of the last release." }, get: full({ says: text, run: { type: ["string", "null"] } }) }),

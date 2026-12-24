@@ -24,6 +24,8 @@ const newest = (found) => found && (found.newer ? `AMC ${found.newest} is out. Y
 const toGet = ({ newest: number, get }) => html`<div class="s-problem"><h3>Get AMC ${number}</h3><p>Make a copy of your workspace first. The part Records and copies says how. ${get.says}</p>
   ${get.run ? cmd(get.run, null) : html`<div class="actions">${btn("Go to agentmaturity.co", { to: PLACE })}</div>`}</div>`;
 
+const megabytes = ({ bytes, atLeast }) => `${atLeast ? "More than " : ""}${bytes < 1_048_576 ? "Less than 1" : Math.round(bytes / 1_048_576)} MB`;
+
 const REPAIRS = "/api/v1/computer/repairs";
 /** Only the owner at this computer gets a list. For everybody else the commands are enough. */
 const readRepairs = () => apiNativeRequest(REPAIRS).then(({ repairs }) => repairs, () => []);
@@ -47,7 +49,8 @@ export const here = {
       control: isOwner(me) ? btn("Look for a newer version", { act: "here-newer" }) : btn("Where to get AMC", { to: PLACE }), find: "update upgrade release number about" },
     { title: "What is new", text: "What each version brought, in plain words.", control: btn("Read what is new", { act: "here-news" }), find: "changelog release notes news changes" },
     { title: "Check this AMC", text: "The check covers the set-up, the keys and the running parts.", result: data?.checked, control: btn("Check this AMC", { act: "here-check", go: true }), find: "doctor diagnose problem health broken repair" },
-    ...(isOwner(me) ? [{ title: "Get help", text: "A report says which AMC you have, what the check found and what the log holds. AMC sends it nowhere.", control: btn("Make a report", { act: "here-report" }), find: "bug feedback support log error crash" }] : [])
+    ...(isOwner(me) ? [{ title: "Get help", text: "A report says which AMC you have, what the check found and what the log holds. AMC sends it nowhere.", control: btn("Make a report", { act: "here-report" }), find: "bug feedback support log error crash" },
+      { title: "Leave AMC", text: "How to take AMC off this computer, and what stays behind. AMC removes nothing itself.", control: btn("Show the steps", { act: "here-leave" }), find: "uninstall remove delete quit" }] : [])
   ],
   more: (data, { origin }) => html`${data?.newer?.newer && toGet(data.newer)}${canRepair(data?.repairs)}${data?.needs?.map(need(data.repairs))}${data?.needs?.some(({ id, run }) => run && !data.repairs?.some(({ check }) => check === id)) && html`<p class="tiny">Type a command in a terminal, in the folder ${data.config?.workspace ?? "of this workspace"}.</p>`}
     ${data?.result?.length > 0 && html`<div class="pro block"><h3>What AMC checked</h3>
@@ -85,6 +88,13 @@ export const here = {
     async "here-save"(_, __, api) {
       const { saveText } = await import("../../chat/save.js");
       api.toast(`Saved as ${saveText("AMC report", report, "txt")} with your downloads.`);
+    },
+    async "here-leave"(_, __, api) {
+      const { steps, folders } = await apiNativeRequest("/api/v1/computer/leaving");
+      api.show(html`<h2 tabindex="-1">Leave AMC</h2><p>AMC removes nothing itself. Type the commands in a terminal, in the folder ${api.state.data.here?.config?.workspace ?? "of this workspace"}.</p>
+        <ol>${steps.map(({ title, text, run }) => html`<li><strong>${title}.</strong> ${text}${run && cmd(run, null)}</li>`)}</ol>
+        ${folders.length > 0 && html`<h3>Your folders</h3>${table(["What", "Where", "Size"], folders.map((one) => [one.what, one.path, megabytes(one)]))}`}
+        <div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`, { label: "Leave AMC", look: "news" });
     },
     async "here-gateway"(_, __, api) {
       const studio = await apiGet("/status").then((status) => status?.studio, () => null);
