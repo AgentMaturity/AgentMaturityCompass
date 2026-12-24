@@ -29,3 +29,5 @@ Type `/` in an empty message to see what the chat can do, the questions that you
 Reading a long answer got easier: a button goes to the newest line, a setting follows the new words, and Ask about these words quotes the passage that you marked. Read it aloud uses only a voice of this computer, and leaves out code and tables.
 
 A step with a long result shows its beginning and its end, and says how long the whole result is. Show all of it opens the rest there, and Save as a file keeps it. For a result over 1 MiB, AMC gives the command that reads it in the terminal.
+
+A step that you opened stays open while the page goes on. A chat that you print has its questions and answers in dark letters, without buttons, background or the panel beside it.
