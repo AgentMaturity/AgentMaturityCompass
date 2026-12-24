@@ -23,17 +23,14 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { OWN_YES_TOOLS } from "./callRule.js";
 import type { LastWeek, WeekCounts } from "./lastWeek.js";
+import { listNotTrusted, ListRefusal } from "./listRefusal.js";
 import { LIST_CHANGED, LIST_STARTED, parseList } from "./listRows.js";
+import { ownYesReturns, previewOwnYes, signOwnYes, staysWords, withoutOwnYes, type OwnYesKind } from "./ownYes.js";
 import { changeWords, shortOutcome, weakerWords } from "./ruleWords.js";
 
-export type ListRefusalCode = "RULES_CHANGED" | "RULES_NOT_TRUSTED" | "PLAN_FIXES_LIST" | "CONFIRM_WEAKER" | "NOTHING_TO_CHANGE" | "NOT_POSSIBLE" | "CHANGE_STOPPED";
-/** Why AMC did not change the list. The message is for the owner. */
-export class ListRefusal extends Error {
-  constructor(readonly code: ListRefusalCode, message: string, cause?: unknown) { super(message, { cause }); this.name = "ListRefusal"; }
-}
+export { ListRefusal };
 const changed = (cause?: unknown): ListRefusal => new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.", cause);
-export const LIST_NOT_TRUSTED = "Somebody changed the list of tools without a signature. AMC runs no tool until an owner has looked at it: amc tools verify.";
-export const PLAN_FIXES_LIST = "A signed plan fixes the list of tools here. Without a new plan agents would stop at every call. Make the plan again first: amc catalog compile.";
+export const PLAN_FIXES_LIST = "A signed plan fixes the list of tools here. So change .amc/tools.yaml yourself, sign it with amc tools sign, then make a new plan: amc catalog compile.";
 
 /**
  * Makes the change in the opened file, so that remarks and order stay. It may answer with the list it meant, and AMC then
@@ -69,13 +66,15 @@ export interface ListChangeInput {
   /** The files that the rules came from. */
   readonly from?: readonly RuleSource[];
   /** What else the owner reads first, about the list now and then. */
-  readonly tried?: (before: ToolsConfig, after: ToolsConfig) => string;
+  readonly tried?: (before: ToolsConfig, after: ToolsConfig) => string | null;
   /** Looks at the last seven days again, under the list now and then. */
   readonly lastWeek?: (lists: readonly [ToolsConfig, ToolsConfig], digest: string) => Promise<LastWeek>;
   /** What the owner read about the last seven days before signing. The signed row holds the numbers. */
   readonly weekOf?: (digest: string) => WeekCounts | undefined;
   /** What the words say about a call of a tool that comes on, when a second change follows and alters the answer. */
   readonly outcomeOf?: () => string;
+  /** The own yes that the owner signs right after this change, so the words do not say that an older one ends. */
+  readonly signsNext?: readonly OwnYesKind[];
 }
 
 /** Whether a signed plan names the one list of tools that counts. A plan that AMC cannot read counts as one that does. */
@@ -95,7 +94,7 @@ function fromWords(from: readonly RuleSource[]): string[] {
   }
   return [...files].map(([name, lines]) => `From ${[name, ...new Set(lines)].join(", ")}.`);
 }
-interface Planned { readonly held: OrgPairsSnapshot; readonly before: Buffer; readonly next: Buffer; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly lists: readonly [ToolsConfig, ToolsConfig] }
+interface Planned { readonly held: OrgPairsSnapshot; readonly before: Buffer; readonly next: Buffer; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly lists: readonly [ToolsConfig, ToolsConfig]; readonly ends: readonly OwnYesKind[] }
 
 function edited(bytes: Buffer, now: ToolsConfig, edit: ListEdit): { readonly next: Buffer; readonly then: ToolsConfig } {
   const document = YAML.parseDocument(bytes.toString("utf8"));
@@ -111,22 +110,25 @@ function edited(bytes: Buffer, now: ToolsConfig, edit: ListEdit): { readonly nex
   }
 }
 
-function plan({ workspace, edit, outcomeOf, from = [] }: ListChangeInput): Planned {
+function plan({ workspace, edit, outcomeOf, from = [], signsNext = [] }: ListChangeInput): Planned {
   const path = toolsConfigPath(workspace), held = captureOrgPairs([path]), before = orgPairBytes(held, path);
-  const { config, digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);
-  if (before === null || config === null || digestSha256 === null) throw new ListRefusal("RULES_NOT_TRUSTED", LIST_NOT_TRUSTED);
+  const snapshot = loadVerifiedToolsConfigSnapshot(workspace), { config, digestSha256 } = snapshot;
+  if (before === null || config === null || digestSha256 === null) throw new ListRefusal("RULES_NOT_TRUSTED", listNotTrusted(workspace, snapshot));
   if (sha256Hex(before) !== digestSha256) throw changed();
   if (planFixesList(workspace)) throw new ListRefusal("PLAN_FIXES_LIST", PLAN_FIXES_LIST);
   const { next, then } = edited(before, config, edit);
   if (canonicalize(then) === canonicalize(config)) throw new ListRefusal("NOTHING_TO_CHANGE", "There is nothing to change. The list says this already.");
   // The rules of the workspace. The stricter rules of one agent stay out of the answer.
-  const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const, tools: then, toolsDigest: sha256Hex(next) };
+  const now = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const, tools: then, toolsDigest: sha256Hex(next) }, { ends, stays } = ownYesReturns(now, config, then);
+  const rules = now.approvals === null || ends.length === 0 ? now : { ...now, approvals: withoutOwnYes(now.approvals, ends) };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind]));
   const { words } = changeWords(config, then, outcomeOf ?? ((tool) => tool.context?.kind === "mcp" ? "" : shortOutcome(OWN_YES_TOOLS.has(tool.name) ? kindOutcomes(rules, [tool.actionClass], tool.name)[0]! : kinds.get(tool.actionClass)!)));
-  const weaker = [...new Set(lessStrict(config, then).map((point) => weakerWords(point, config, then)))];
-  const seen = { words: [...(words.length > 0 ? words : ["Only a note or an example changes."]), ...fromWords(from)], weaker };
-  return { held, before, next, ...seen, lists: [config, then], digest: sha256Hex(canonicalize({ ...seen, ...(from.length > 0 ? { from } : {}), before: digestSha256, next: sha256Hex(next) })) };
+  const weaker = [...new Set([...lessStrict(config, then).map((point) => weakerWords(point, config, then)), ...stays.map(staysWords)])], told = ends.filter((kind) => !signsNext.includes(kind));
+  const seen = { words: [...(words.length > 0 ? words : ["Only a note or an example changes."]), ...(told.length > 0 ? previewOwnYes(twoAgain(workspace, told)).words : []), ...fromWords(from)], weaker };
+  return { held, before, next, ...seen, ends, lists: [config, then], digest: sha256Hex(canonicalize({ ...seen, ...(from.length > 0 ? { from } : {}), before: digestSha256, next: sha256Hex(next) })) };
 }
+
+const twoAgain = (workspace: string, kinds: readonly OwnYesKind[]) => ({ rules: rulesInForce(workspace), kinds, on: false, fenced: true });
 
 /** What else happens: questions and chats that end, and places that have to hear of the new list. */
 function alsoChanges(workspace: string, before: string): string[] {
@@ -149,7 +151,8 @@ export async function changeList(input: ListChangeInput): Promise<ListPreview | 
   if (approve === undefined) {
     const { before, digest, words, weaker, lists } = plan(input), week = await input.lastWeek?.(lists, digest);
     if (week !== undefined) allowed(); // that took a while
-    return { signed: false, digest, words, weaker, also: [...(input.tried === undefined ? [] : [input.tried(...lists)]), ...alsoChanges(workspace, sha256Hex(before))], ...(week === undefined ? {} : { lastWeek: week }) };
+    const said = input.tried?.(...lists) ?? null;
+    return { signed: false, digest, words, weaker, also: [...(said === null ? [] : [said]), ...alsoChanges(workspace, sha256Hex(before))], ...(week === undefined ? {} : { lastWeek: week }) };
   }
   if (process.env.AMC_NO_SIGN === "1") throw new ListRefusal("RULES_NOT_TRUSTED", "AMC runs without signing here, so it changed nothing.");
   try {
@@ -157,7 +160,12 @@ export async function changeList(input: ListChangeInput): Promise<ListPreview | 
       const planned = asSeen(input, approve), { before, next, digest, words, weaker } = planned;
       const open = weaker.filter((point) => input.confirmed?.includes(point) !== true);
       if (open.length > 0) throw new ListRefusal("CONFIRM_WEAKER", `This makes AMC less strict. Confirm each point first: ${open.join(" ")}`);
-      const also = alsoChanges(workspace, sha256Hex(before)), eventId = await publish(input, planned, allowed);
+      const also = alsoChanges(workspace, sha256Hex(before)), again = () => twoAgain(workspace, planned.ends);
+      // First the stricter half: a stop in between leaves the old list, and two people for its tools.
+      if (planned.ends.length > 0) await signOwnYes(input, previewOwnYes(again()), again);
+      let eventId: string;
+      // Two people count by now, so AMC does not say that nothing changed.
+      try { eventId = await publish(input, planned, allowed); } catch (error) { throw planned.ends.length > 0 ? stopped(error) : error; }
       return { signed: true, digest, words, weaker, also, eventId, listDigest: sha256Hex(next) };
     } });
   } catch (error) { throw error instanceof ControlFileLockError ? changed(error) : error; }
@@ -172,6 +180,8 @@ function asSeen(input: ListChangeInput, approve: string): Planned {
   return planned;
 }
 
+const stopped = (error: unknown): ListRefusal => new ListRefusal("CHANGE_STOPPED", "The change stopped half-way. Open the page again to see which rules count now.", error);
+
 async function publish({ workspace, ownerId, from = [], weekOf }: ListChangeInput, { held, before, next, digest, words, weaker }: Planned, allowed: () => void): Promise<string> {
   const lastWeek = weekOf?.(digest), row = { ownerUserId: ownerId, approvedDigest: digest, previousDigest: sha256Hex(before), digest: sha256Hex(next), words, weaker, ...(from.length > 0 ? { from } : {}), ...(lastWeek === undefined ? {} : { lastWeek }) };
   let startedEventId = "";
@@ -185,6 +195,6 @@ async function publish({ workspace, ownerId, from = [], weekOf }: ListChangeInpu
     houseChanged(workspace, "HOUSE_RULES_CHANGED");
     return eventId;
   } catch (error) {
-    throw startedEventId === "" ? error : new ListRefusal("CHANGE_STOPPED", "The change stopped half-way. Open the page again to see which rules count now.", error);
+    throw startedEventId === "" ? error : stopped(error);
   }
 }

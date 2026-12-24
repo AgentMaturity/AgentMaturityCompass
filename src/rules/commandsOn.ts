@@ -14,10 +14,10 @@ import { sha256Hex } from "../utils/hash.js";
 import { commandsFenced } from "./callRule.js";
 import { commandRulesView, type CommandRulesView } from "./commandRules.js";
 import { changeList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
-import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes, type OwnYesKind } from "./ownYes.js";
+import { asksForTwoAgain, oneIsEnough, ownYesOn, ownYesRefusal, previewOwnYes, signOwnYes, withoutOwnYes, type OwnYesKind } from "./ownYes.js";
 import { namesOfToday } from "./closedNames.js";
 import { byName, patternWords, readsOutside } from "./ruleWords.js";
-import { closedByCompany, earlierLists, type Earlier } from "./toolSwitch.js";
+import { closedByCompany, earlierLists, lastList, limitsUnknown, type Earlier } from "./toolSwitch.js";
 
 const FENCE = fencedCommandTool().nativeSandbox!;
 
@@ -33,7 +33,7 @@ export function commandsRefusal(workspace: string): string | null {
 interface CommandLine { readonly tool: ToolDefinition; readonly version: ToolsConfig["tools"]["version"] }
 /** The line that commands get: the one that stands here or stood here last, with all its limits, and the fence around this folder without the internet and without the closed files. What ran without a question asks again. */
 export function commandLine(now: ToolsConfig, earlier: Earlier): CommandLine {
-  const here = byName(now).get("bash"), before = here === undefined ? earlier().find((list) => byName(list).has("bash")) : undefined;
+  const here = byName(now).get("bash"), before = here === undefined ? lastList(earlier, "bash").list : undefined;
   const last = here ?? before?.tools.allowedTools.find(({ name }) => name === "bash") ?? fencedCommandTool();
   const { questions, ...line } = last, always = questions?.always === undefined ? {} : { questions: { always: questions.always } };
   const { remote: _remote, egress: _egress, ...fence } = last.nativeSandbox ?? FENCE, then = before?.tools.version ?? now.tools.version;
@@ -93,19 +93,24 @@ function aboutCommands({ workspace }: RulesInForce, tool: ToolDefinition): strin
 }
 
 export const rulesNow = (workspace: string): RulesInForce => ({ ...rulesInForce(workspace), own: { state: "none", digest: null } });
+/** The same without an own yes for commands from before, which ends when commands come back. */
+function rulesAfterwards(workspace: string): RulesInForce {
+  const rules = rulesNow(workspace), { approvals } = rules;
+  return approvals !== null && ownYesOn(approvals, "commands") && !oneIsEnough(approvals, "commands") ? { ...rules, approvals: withoutOwnYes(approvals, ["commands"]) } : rules;
+}
 /** `confirmOwner` asks for the password of the owner once more, and throws without the right one. Only a change that makes an own yes enough asks. */
 type Change = Omit<ListChangeInput, "edit"> & { readonly confirmOwner: () => Promise<void> };
 
-/** A yes that opens no page is said before the owner signs that one is enough. */
-const triedOnly = (workspace: string, kinds: readonly OwnYesKind[]): string[] => kinds.includes("web") && kindOutcomes(rulesNow(workspace), ["NETWORK_EXTERNAL"], "web_fetch")[0]!.afterYes === "simulated"
-  ? ["AMC only simulates opening a web page here for now, also after your yes."] : [];
+/** Where the own yes is not enough, or a yes opens no page: the owner reads it before signing. */
+const ownYesNotes = (workspace: string, kinds: readonly OwnYesKind[]): string[] => [...(kinds.length > 0 ? ["Your own yes does not count for work that goes on after you leave."] : []), ...(kinds.includes("web") && kindOutcomes(rulesNow(workspace), ["NETWORK_EXTERNAL"], "web_fetch")[0]!.afterYes === "simulated"
+  ? ["AMC only simulates opening a web page here for now, also after your yes."] : [])];
 
 /** Without `approve` it says what would change. The digest covers both files, so the owner signs what stood on the page. */
 export async function letCommandsRun(input: Change, kinds: readonly OwnYesKind[]): Promise<ListPreview | ListSigned> {
   const { workspace, approve } = input, refusal = commandsRefusal(workspace);
   if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal);
-  const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: edit(workspace), outcomeOf: kinds.includes("commands") ? () => "It runs inside the fence." : undefined, ...more });
-  const again = () => ({ rules: rulesNow(workspace), kinds, on: true, fenced: true });
+  const list = (more: Partial<ListChangeInput> = {}) => changeList({ ...input, approve: undefined, edit: edit(workspace), tried: (before, after) => limitsUnknown(workspace, before, after), signsNext: kinds, outcomeOf: kinds.includes("commands") ? () => "It runs inside the fence." : undefined, ...more });
+  const again = () => ({ rules: rulesAfterwards(workspace), kinds, on: true, fenced: true });
   let seen: ListPreview;
   const own = kinds.length > 0 ? previewOwnYes(again()) : null;
   try { seen = await list() as ListPreview; }
@@ -114,7 +119,7 @@ export async function letCommandsRun(input: Change, kinds: readonly OwnYesKind[]
     if (approve !== undefined && error instanceof ListRefusal && error.code === "NOTHING_TO_CHANGE") throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.", error);
     throw error;
   }
-  const both: ListPreview = own === null ? seen : { ...seen, password: true, also: [...seen.also, ...triedOnly(workspace, kinds)], words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) };
+  const both: ListPreview = own === null ? seen : { ...seen, password: true, also: [...seen.also, ...ownYesNotes(workspace, kinds)], words: [...seen.words, ...own.words], weaker: [...seen.weaker, ...own.weaker], digest: sha256Hex(`${seen.digest}:${own.digest}`) };
   if (approve === undefined) return both;
   if (approve !== both.digest) throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.");
   const open = both.weaker.filter((point) => input.confirmed?.includes(point) !== true);
@@ -123,7 +128,10 @@ export async function letCommandsRun(input: Change, kinds: readonly OwnYesKind[]
   const signed = await list({ approve: seen.digest }) as ListSigned;
   if (own !== null) {
     try { await signOwnYes(input, own, again); }
-    catch (error) { throw new ListRefusal("CHANGE_STOPPED", "Commands are on now, but your own yes is not enough yet: that step stopped. Open the page again to see which rules count now.", error); }
+    catch (error) {
+      if (error instanceof ListRefusal && error.code === "CHANGE_STOPPED") throw error; // that step may count already
+      throw new ListRefusal("CHANGE_STOPPED", "Commands are on now, but your own yes is not enough yet: that step stopped. Open the page again to see which rules count now.", error);
+    }
   }
   return { ...signed, ...both, signed: true };
 }
@@ -132,7 +140,7 @@ export async function letCommandsRun(input: Change, kinds: readonly OwnYesKind[]
 export async function changeOwnYes(input: Change, kind: OwnYesKind, on: boolean): Promise<ListPreview | { readonly signed: true; readonly digest: string; readonly words: readonly string[]; readonly weaker: readonly string[]; readonly also: readonly string[]; readonly eventId: string }> {
   const { workspace, approve } = input, again = () => ({ rules: rulesNow(workspace), kinds: [kind], on, fenced: commandsFenced(workspace) });
   input.checkOwner();
-  const seen = previewOwnYes(again()), also = [...(on ? triedOnly(workspace, [kind]) : []), "A question that is open now keeps the number it was asked with."];
+  const seen = previewOwnYes(again()), also = [...(on ? ownYesNotes(workspace, [kind]) : []), "A question that is open now keeps the number it was asked with."];
   if (approve === undefined) return { signed: false, ...seen, also, ...(on ? { password: true as const } : {}) };
   if (approve !== seen.digest) throw new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.");
   if (seen.weaker.some((point) => input.confirmed?.includes(point) !== true)) throw new ListRefusal("CONFIRM_WEAKER", "This makes AMC less strict. Confirm each point first.");

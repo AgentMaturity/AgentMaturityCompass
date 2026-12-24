@@ -144,9 +144,11 @@ One yes is then enough for a command that AMC's own chat asks about, inside the 
 question waits 15 minutes. The record says "The same person asked and said yes." Deleting and moving files, tool programs,
 agent builds, ToolHub and hooks still need two people, and so does an AMC of an earlier version, which does not know the
 name. A signed plan or an organisation that asks for two people wins. After a command whose end AMC cannot state, the same
-one yes is enough for `amc action resolve`.
+one yes is enough for `amc action resolve`, while the rule counts here.
 
-AMC asks for the password of the owner before it signs that one yes is enough. "Two people again" needs none.
+AMC asks for the password of the owner before it signs that one yes is enough. "Two people again" needs none. The rule ends
+when commands are switched off and come back, and the owner signs it again. It does not count for work that goes on after the
+owner leaves the chat.
 
 The form has a second tick, **My own yes is enough to open web pages**, and the row "Open web pages" has the same button. It
 writes `web_fetch` and `web_search` into the rule for `NETWORK_EXTERNAL`. A tool of a connected server keeps the number of its
@@ -238,7 +240,7 @@ opens every site below it, and the page shows these names apart.
 In the same place an owner chooses what happens before a command. **Never runs** wins, then **Always asks**, then **Runs
 without a question**. Every other command asks, as before.
 
-- **Always asks** holds for every command that begins with these words, also when somebody said yes for a whole chat.
+- **Always asks** holds for every command that begins with these words.
 - **Runs without a question** holds for one whole command. `npm test` covers `npm test`, and not `npm test -- --watch` or
   `npm test && rm x`. AMC says before the signature what this means: an agent can change what `npm test` does.
 - **Let agents look around** adds `ls`, `ls -la` and `pwd` in one step.

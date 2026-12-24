@@ -13,7 +13,8 @@ import { sha256Hex } from "../utils/hash.js";
 import { closedNames, editClosedNames, globsFor } from "./closedNames.js";
 import { commandRulesView, editCommandRule, entryFor } from "./commandRules.js";
 import { closedIn } from "./keptNames.js";
-import { LIST_NOT_TRUSTED, ListRefusal, type ListEdit, type RuleSource } from "./listChange.js";
+import type { ListEdit, RuleSource } from "./listChange.js";
+import { listNotTrusted, ListRefusal } from "./listRefusal.js";
 import { redacted } from "./ruleControls.js";
 
 export const IMPORT_BYTES = 256 * 1024;
@@ -125,7 +126,7 @@ function codexRules(text: string): Read {
 /** The rules beside those of this folder. A rule that stands here already is only counted. */
 function beside(workspace: string, file: string, sha256: string, { lines, allowed }: Read): Brought {
   const { config } = loadVerifiedToolsConfigSnapshot(workspace);
-  if (config === null) throw new ListRefusal("RULES_NOT_TRUSTED", LIST_NOT_TRUSTED);
+  if (config === null) throw new ListRefusal("RULES_NOT_TRUSTED", listNotTrusted(workspace));
   const off = !config.tools.allowedTools.some(({ name }) => name === "bash"), files = closedNames(config) !== null, closed = closedIn(config), { never, always } = commandRulesView(workspace, config);
   const rules = new Map<string, BroughtRule>(), without: { from: string; why: string }[] = [];
   let had = 0;

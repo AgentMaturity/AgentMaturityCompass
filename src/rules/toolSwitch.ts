@@ -5,7 +5,7 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import { fileToolRows } from "../setup/startingRules.js";
 import { defaultToolsConfig, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
-import { listBytes, listRows, parseList } from "./listRows.js";
+import { listBytes, listRows, NEWEST, parseList } from "./listRows.js";
 import { withNamesOfToday } from "./closedNames.js";
 import { byName, toolName } from "./ruleWords.js";
 
@@ -17,17 +17,30 @@ const BY_HAND = "Write it into .amc/tools.yaml, then run amc tools sign.";
 export const OWN_TOOLS: ReadonlyMap<string, NativeToolCapability> = new Map([...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES]
   .filter(({ name }) => name !== "acp_delegate_permission" && name !== "plan_exit").map((tool) => [tool.name, tool]));
 
-/** The earlier lists, the newest first, read once and only when somebody asks. */
-export type Earlier = () => readonly ToolsConfig[];
+/** The earlier lists, the newest first, read once and only when somebody asks. Null stands for lists that AMC cannot read, or does not look at any more. */
+export type Earlier = () => readonly (ToolsConfig | null)[];
+/** The newest earlier list with this tool, and whether a list after it is missing, so that the tool may have had other limits. */
+export function lastList(earlier: Earlier, name: string): { readonly list: ToolsConfig | undefined; readonly gap: boolean } {
+  const lists = earlier(), at = lists.findIndex((list) => list !== null && byName(list).has(name));
+  return { list: lists[at] ?? undefined, gap: lists.slice(0, at < 0 ? undefined : at).includes(null) };
+}
+/** What the owner reads when tools come on and AMC does not know all of their earlier limits, or null. */
+export function limitsUnknown(workspace: string, before: ToolsConfig, after: ToolsConfig): string | null {
+  const here = byName(before), earlier = earlierLists(workspace);
+  const names = after.tools.allowedTools.filter(({ name, context }) => context?.kind !== "mcp" && !here.has(name) && lastList(earlier, name).gap).map(({ name }) => toolName(name));
+  return names.length === 0 ? null : `AMC could not read every earlier list. This may have had other limits before: ${names.join(", ")}.`;
+}
 export function earlierLists(workspace: string): Earlier {
-  let lists: ToolsConfig[] | undefined;
+  let lists: (ToolsConfig | null)[] | undefined;
   return () => {
     if (lists !== undefined) return lists;
     lists = [];
     try {
-      // A copy that is gone or changed is left out. An older one may still have the line.
-      for (const { previous } of listRows(workspace)) { try { lists.push(parseList(listBytes(workspace, previous))); } catch { continue; } }
-    } catch { /* The rows do not verify, so AMC knows of no earlier list. */ }
+      const rows = listRows(workspace);
+      // An older list may still have the line when a copy is gone or changed.
+      for (const { previous } of rows) { try { lists.push(parseList(listBytes(workspace, previous))); } catch { lists.push(null); } }
+      if (rows.length >= NEWEST) lists.push(null);
+    } catch { lists.push(null); } // the rows do not verify, so AMC knows of no earlier list
     return lists;
   };
 }
@@ -40,7 +53,7 @@ interface Line { readonly tool: ToolDefinition; readonly version: ToolsConfig["t
 export function lineFor(name: string, now: ToolsConfig, earlier: Earlier): Line | string {
   const own = OWN_TOOLS.get(name);
   if (own === undefined) return "AMC does not have this tool.";
-  const { version } = now.tools, before = earlier().find((list) => byName(list).has(name));
+  const { version } = now.tools, before = lastList(earlier, name).list;
   const last: Line | null = before === undefined ? null : { tool: byName(before).get(name)!, version: before.tools.version };
   if (name === "bash") return "Use the button Let agents run commands. It shows what a command can reach first.";
   // A request to the internet or an outside agent needs more than a switch: a fence, a list of sites, a program.

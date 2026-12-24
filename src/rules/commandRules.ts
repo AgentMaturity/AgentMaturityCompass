@@ -1,7 +1,7 @@
 /** Which commands never run, always ask, run without a question, or are the only ones: what an owner writes in a field becomes an entry of the signed line for commands, and comes back as the same words. */
 import { commandRuleWords } from "../enforce/shellCommandJudge.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
-import { askRefusal, keepsQuestion } from "./commandQuestions.js";
+import { askRefusal, keepsQuestion, nobodyAsked } from "./commandQuestions.js";
 import { LOOKING } from "./keptNames.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
 import { proposedDenyPattern } from "./ruleProposal.js";
@@ -38,6 +38,7 @@ export function commandRulesView(workspace: string, list: ToolsConfig): CommandR
   return { never: plain, byHand: all.filter(({ entry, words }) => entry === words).map(({ entry }) => entry), always, skip, asks, looking: asks === null ? LOOKING.filter((one) => !skip.includes(one)) : [], starts, exact,
     notes: [...(plain.some(({ words }) => [...starts, ...exact, ...always, ...skip].includes(words)) ? ["A command that stands in both lists does not run. Never wins."] : []),
       ...(skip.some((one) => always.includes(one)) ? ["A command that stands under Always asks and under Runs without a question asks."] : []),
+      ...(nobodyAsked(workspace) ? ["Nobody has to say yes to a command here, so Always asks changes nothing."] : []),
       ...(byName(list).has("terminal_open") ? ["These rules do not hold in an open terminal."] : [])] };
 }
 

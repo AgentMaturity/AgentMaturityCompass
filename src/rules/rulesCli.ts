@@ -4,7 +4,8 @@ import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js
 import { interactiveOperator, operatorRefusalText } from "../vault/operatorContext.js";
 import { THIS_COMPUTER } from "../you/personalFile.js";
 import { commandRulesView, editCommandRule, type CommandList } from "./commandRules.js";
-import { changeList, LIST_NOT_TRUSTED, ListRefusal, type ListChangeInput, type ListEdit, type ListSigned } from "./listChange.js";
+import { changeList, type ListChangeInput, type ListEdit, type ListSigned } from "./listChange.js";
+import { listNotTrusted, ListRefusal } from "./listRefusal.js";
 import { rulesView } from "./listView.js";
 import { changeTried, tryCall } from "./tryCall.js";
 
@@ -34,7 +35,7 @@ export type RuleChange = { readonly list: CommandList; readonly text: string } |
 
 function removal(workspace: string, text: string): ListEdit {
   const { config } = loadVerifiedToolsConfigSnapshot(workspace), command = text.trim().replace(/\s+/g, " ");
-  if (config === null) throw new ListRefusal("RULES_NOT_TRUSTED", LIST_NOT_TRUSTED);
+  if (config === null) throw new ListRefusal("RULES_NOT_TRUSTED", listNotTrusted(workspace));
   const { never, byHand, always, skip, starts, exact } = commandRulesView(workspace, config);
   const held: { readonly list: CommandList; readonly text: string }[] = [...never.filter(({ words }) => words === command).map(({ entry }) => ({ list: "never" as const, text: entry })),
     ...byHand.filter((entry) => entry === text.trim()).map((entry) => ({ list: "never" as const, text: entry })),

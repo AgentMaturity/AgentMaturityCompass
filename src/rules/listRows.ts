@@ -12,7 +12,7 @@ import { sha256Hex } from "../utils/hash.js";
 export const LIST_STARTED = "WORKSPACE_TOOL_LIST_STARTED", LIST_CHANGED = "WORKSPACE_TOOL_LIST_CHANGED";
 const SWITCHED = "WORKSPACE_RULES_SWITCHED", TOOLS = "tools.yaml";
 /** ponytail: the newest 50 changes. An older one needs a page of its own, once somebody looks for it. */
-const NEWEST = 50;
+export const NEWEST = 50;
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const listRow = z.object({ auditType: z.literal(LIST_CHANGED), ownerUserId: z.string(), previousDigest: sha256, digest: sha256, words: z.array(z.string()) });
 const switchRow = z.object({ auditType: z.literal(SWITCHED), set: z.enum(["working", "previous"]), ownerUserId: z.string(),

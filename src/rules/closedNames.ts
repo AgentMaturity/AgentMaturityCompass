@@ -10,20 +10,19 @@ import { PROTECTED_DENY_GLOBS, SECRET_PATHS } from "../toolhub/closedPaths.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
 import { redacted } from "./ruleControls.js";
-import { closedIn, closesFiles, fileTools as rows } from "./keptNames.js";
-import { byName, closedName } from "./ruleWords.js";
+import { closedByOwner, closedIn, closedName, closesFiles, fileTools as rows, isName } from "./keptNames.js";
+import { byName } from "./ruleWords.js";
 
 const LONGEST = 128;
 const paths = (tool: ToolDefinition): readonly string[] => tool.deny?.paths ?? [];
-const isName = (glob: string): boolean => closedName(glob) !== glob && !PROTECTED_DENY_GLOBS.includes(glob);
 const usual = (glob: string): boolean => SECRET_PATHS.includes(glob);
 
 /** The names that a new line has to have: those of the file tools here, or else AMC's usual ones. */
 export const namesOfToday = (list: ToolsConfig): string[] =>
-  rows(list).length > 0 ? closedIn(list).filter(isName) : [...byName(list).get("bash")?.nativeSandbox?.hiddenNames ?? SECRET_PATHS];
+  rows(list).length > 0 ? closedByOwner(list).filter(isName) : [...byName(list).get("bash")?.nativeSandbox?.hiddenNames ?? SECRET_PATHS];
 /** A file tool that comes back closes what the others close today, besides what it closed itself. */
 export const withNamesOfToday = (tool: ToolDefinition, list: ToolsConfig): ToolDefinition => !closesFiles(tool) || rows(list).length === 0 ? tool
-  : { ...tool, deny: { ...tool.deny, paths: [...new Set([...paths(tool), ...closedIn(list)])] } };
+  : { ...tool, deny: { ...tool.deny, paths: [...new Set([...paths(tool), ...closedByOwner(list)])] } };
 
 export interface ClosedNames {
   /** AMC's usual names that every file tool closes, and how many are open in one of them. */
@@ -47,7 +46,7 @@ export function closedNames(list: ToolsConfig): ClosedNames | null {
   return { usual: SECRET_PATHS.filter(everywhere).map(closedName), open: SECRET_PATHS.filter((glob) => !everywhere(glob)).length,
     // A name stands there for a file and for a folder. Only "keys/" is a folder and nothing else.
     own: [...new Set(own.map(closedName).map((name) => name.endsWith("/") && own.includes(`**/${name.slice(0, -1)}`) ? name.slice(0, -1) : name))],
-    byHand: all.filter((glob) => !isName(glob)), differ: all.some((glob) => !usual(glob) && !everywhere(glob)),
+    byHand: all.filter((glob) => !isName(glob)), differ: closedByOwner(list).some((glob) => !usual(glob) && !everywhere(glob)),
     commands: fence === undefined ? "off" : fence.hiddenNames !== undefined && FENCE_HIDES_NAMES && fence.remote === undefined ? "closed" : FENCE_HIDES_NAMES && fence.remote === undefined ? "open" : "cannot" };
 }
 
@@ -108,7 +107,7 @@ export const editClosedNames = (workspace: string, change: ClosedChange): ListEd
     if (view.commands === "cannot" && change.commands) refuse("The fence cannot close files for commands here.");
     return rewrite(document, now, (globs) => globs, () => change.commands ? [...new Set([...SECRET_PATHS, ...namesOfToday(now)])] : undefined);
   }
-  const more = "all" in change ? change.all === "usual" ? SECRET_PATHS : closedIn(now) : change.on ? globsFor(workspace, change.name)
+  const more = "all" in change ? change.all === "usual" ? SECRET_PATHS : closedByOwner(now) : change.on ? globsFor(workspace, change.name)
     : change.name.endsWith("/") ? [`**/${change.name}**`] : [`**/${change.name}`, `**/${change.name}/**`]; // the words of the page, as closedNames wrote them
   const with_ = (globs: readonly string[]): string[] => [...new Set([...globs, ...more])];
   if ("all" in change || change.on) return rewrite(document, now, with_, (hidden) => hidden && with_(hidden).filter(isName));

@@ -37,7 +37,7 @@ export const acts = {
   commands: write((_value, _button, api) => { api.show(commandsForm(api.state.rules.commands, api.state.rules.sites?.ownYes), { label: "Let agents run commands", look: "ask" }); }),
   askCommands: write((_value, form, api) => { const fields = new FormData(form); return read({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb") }, api); }),
   addRule: write((_value, form, api) => {
-    const fields = new FormData(form), list = fields.get("list") || "never";
+    const fields = new FormData(form), chosen = fields.get("list"), hidden = ["starts", "exact"].includes(chosen) && document.documentElement.dataset.depth !== "pro", list = hidden || !chosen ? "never" : chosen;
     api.set({ list }); // after a refusal the choice still stands beside the words
     return read({ rule: { list, text: String(fields.get("text")), on: true } }, api);
   }),
@@ -72,7 +72,7 @@ export const acts = {
     api.set({ busy: true });
     const tried = await apiPost(`${PATH}/try`, { text, ...(agent && { agentId: agent }) }).then(({ data }) => ({ ...data, text }), error => ({ why: why(error) }));
     api.set({ busy: false });
-    api.draw({ tried, agent });
+    api.draw({ tried, agent, message: "" }); // an older message above would keep the answer from being read aloud
   },
   closeName: write((_value, form, api) => read({ closed: { name: String(new FormData(form).get("name")), on: true } }, api)),
   addSite: write((_value, form, api) => {
@@ -100,6 +100,7 @@ export const acts = {
       return api.toast(error.message);
     }
     api.shut();
+    for (const field of document.querySelectorAll(".i-add input[id]")) field.value = ""; // what was signed does not stay in its field
     api.draw({ ...await load(api), message: "AMC signed the change.", which: change.rule || change.looking || change.sentences ? "commands" : change.closed ? "closed" : change.site ? "sites" : "" });
   })
 };

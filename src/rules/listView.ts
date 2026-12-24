@@ -7,7 +7,8 @@ import { commandsView, KEPT_IN_GIT, ownYesView, type CommandsView, type OwnYesVi
 import { privateChatsAllowed } from "../ops/policy.js";
 import { actionPolicyMode } from "../tools/guards/actionPolicyGuard.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
-import { LIST_NOT_TRUSTED, PLAN_FIXES_LIST, planFixesList } from "./listChange.js";
+import { PLAN_FIXES_LIST, planFixesList } from "./listChange.js";
+import { listNotTrusted } from "./listRefusal.js";
 import { sitesView, type SitesView } from "./siteRules.js";
 import { byName, limitWords, secretsClosed, shortOutcome, toolName } from "./ruleWords.js";
 import { closedByCompany, COMPANY_CLOSED, earlierLists, IN_CONNECTIONS, lineFor, OWN_TOOLS, type Earlier } from "./toolSwitch.js";
@@ -65,7 +66,7 @@ const isServerTool = (tool: ToolDefinition): boolean => tool.context?.kind === "
 
 export function rulesView(workspace: string): RulesView {
   const rules = { ...rulesInForce(workspace), own: { state: "none", digest: null } as const }, { tools: list } = rules, privateChats = privateChatsAllowed(workspace);
-  if (list === null) return { problem: LIST_NOT_TRUSTED, digest: null, rows: [], tools: [], commands: null, closed: null, sites: null, privateChats };
+  if (list === null) return { problem: listNotTrusted(workspace), digest: null, rows: [], tools: [], commands: null, closed: null, sites: null, privateChats };
   const kinds = new Map(kindOutcomes(rules).map((kind) => [kind.actionClass, kind])), mode = actionPolicyMode(workspace);
   const earlier = earlierLists(workspace), commands = commandsView({ ...rules, tools: list }, earlier);
   /** What happens to a call of this tool. */

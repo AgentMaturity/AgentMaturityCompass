@@ -29,7 +29,7 @@ test("one step switches commands on inside the fence, and the own yes is enough 
 
   const before = everything(dir), seen = await press(dir, { commands: true, ownYes: true });
   expect(everything(dir)).toEqual(before);
-  expect(seen.data!.words.join(" ")).toBe("Switched on: Run a command. It runs inside the fence. Your own yes is enough to run a command in a chat. A question waits 15 minutes.");
+  expect(seen.data!.words.join(" ")).toBe("Switched on: Run a command. It runs inside the fence. Commands can change files in this folder. Your own yes is enough to run a command in a chat. A question waits 15 minutes.");
   expect(seen.data!.weaker).toEqual(["Agents may use one more tool: Run a command.", "One yes is enough for a command, and it may be yours. Until now two people had to say yes."]);
   // Each point needs its own tick, before anything is signed.
   expect((await press(dir, { commands: true, ownYes: true }, { approve: seen.data!.digest, confirmed: seen.data!.weaker.slice(0, 1) })).code).toBe("CONFIRM_WEAKER");

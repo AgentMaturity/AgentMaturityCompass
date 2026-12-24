@@ -16,16 +16,17 @@ import { houseChanged } from "../org/houseEvents.js";
 import { captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import type { ActionClass } from "../types.js";
 import { approvalRuleForCall, OWN_YES_TOOLS } from "./callRule.js";
-import { ListRefusal } from "./listChange.js";
+import { ListRefusal } from "./listRefusal.js";
 
 export const TWO_PEOPLE = "Two people work here, so two have to say yes.";
 /** What an own yes can be enough for. Every sentence names this and nothing else. */
 export type OwnYesKind = "commands" | "web";
 const KINDS = {
-  commands: { actionClass: "WRITE_HIGH", first: "bash", does: "run a command", what: "a command", changed: "OWN_YES_FOR_COMMANDS_CHANGED", kept: "OWN_YES_FOR_COMMANDS_KEPT" },
-  web: { actionClass: "NETWORK_EXTERNAL", first: "web_fetch", does: "open a web page or search the web", what: "a web page or a search", changed: "OWN_YES_FOR_WEB_PAGES_CHANGED", kept: "OWN_YES_FOR_WEB_PAGES_KEPT" }
+  commands: { actionClass: "WRITE_HIGH", first: "bash", does: "run a command", what: "a command", started: "OWN_YES_FOR_COMMANDS_STARTED", changed: "OWN_YES_FOR_COMMANDS_CHANGED", kept: "OWN_YES_FOR_COMMANDS_KEPT" },
+  web: { actionClass: "NETWORK_EXTERNAL", first: "web_fetch", does: "open a web page or search the web", what: "a web page or a search", started: "OWN_YES_FOR_WEB_PAGES_STARTED", changed: "OWN_YES_FOR_WEB_PAGES_CHANGED", kept: "OWN_YES_FOR_WEB_PAGES_KEPT" }
 } as const satisfies Readonly<Record<OwnYesKind, { actionClass: ActionClass; [word: string]: string }>>;
 export const OWN_YES_KINDS = Object.keys(KINDS) as OwnYesKind[];
 const toolsOf = (kind: OwnYesKind): string[] => [...OWN_YES_TOOLS].filter(([, actionClass]) => actionClass === KINDS[kind].actionClass).map(([name]) => name);
@@ -42,6 +43,7 @@ const withNames = (policy: ApprovalPolicy, on: boolean, kinds: readonly OwnYesKi
   const names = on ? [...others, ...tools] : others;
   return { approvalPolicy: { ...now.approvalPolicy, actionClasses: { ...now.approvalPolicy.actionClasses, [KINDS[kind].actionClass]: { ...rule, ...(names.length > 0 ? { ownYesFor: names } : {}) } } } };
 }, policy);
+export const withoutOwnYes = (policy: ApprovalPolicy, kinds: readonly OwnYesKind[]): ApprovalPolicy => withNames(policy, false, kinds);
 
 /** Why the own yes cannot count here, or null. `fenced` says whether commands run in the fence, now or after the change that comes with it. */
 export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boolean): string | null {
@@ -57,10 +59,24 @@ export function ownYesRefusal(rules: RulesInForce, kind: OwnYesKind, fenced: boo
   catch { return "AMC could not check the rules of your organisation, so two people have to say yes."; }
   try {
     const planned = loadActiveCompiledPolicy(workspace)?.runtimePolicy.approvals[actionClass];
-    if (planned !== undefined && !alone(planned)) return `A signed plan asks two people for ${what}. Make the plan again first: amc catalog compile.`;
+    if (planned !== undefined && !alone(planned)) return `A signed plan asks two people for ${what}. That stays until the plan itself asks for one.`;
   } catch { return "AMC could not check the signed plan, so two people have to say yes."; }
   return null;
 }
+
+/** Whether this list has a tool of the kind that asks for the own yes. */
+const inUse = ({ tools }: ToolsConfig, kind: OwnYesKind): boolean => tools.allowedTools.some(({ name, context, nativeSandbox }) =>
+  context?.kind !== "mcp" && toolsOf(kind).includes(name) && (kind !== "commands" || (nativeSandbox !== undefined && nativeSandbox.remote === undefined)));
+/**
+ * An own yes from before, when its tool comes back into the list. For commands it always ends: the owner signs it again,
+ * with the password. For web pages it stays only while it could be signed today, and the owner reads that it does.
+ */
+export function ownYesReturns(rules: RulesInForce, before: ToolsConfig, after: ToolsConfig): { readonly ends: readonly OwnYesKind[]; readonly stays: readonly OwnYesKind[] } {
+  const back = OWN_YES_KINDS.filter((kind) => ownYesOn(rules.approvals, kind) && !oneIsEnough(rules.approvals, kind) && !inUse(before, kind) && inUse(after, kind));
+  const ends = back.filter((kind) => kind === "commands" || ownYesRefusal(rules, kind, true) !== null);
+  return { ends, stays: back.filter((kind) => !ends.includes(kind)) };
+}
+export const staysWords = (kind: OwnYesKind): string => `Your own yes from before is enough to ${KINDS[kind].does} in a chat.`;
 
 /** For what AMC asks an owner if it should be two people again: a second one may say yes now, and nobody has answered since. */
 export const asksForTwoAgain = (rules: RulesInForce): OwnYesKind[] => OWN_YES_KINDS.filter((kind) => {
@@ -106,12 +122,16 @@ export async function signOwnYes({ workspace, ownerId, checkOwner }: OwnYesChang
   if (canonicalize(approvalPolicySchema.parse(YAML.parse(next.toString("utf8")))) !== canonicalize(then)) throw changed;
   const prepared = await captureApprovalPolicyPublication(workspace, next, { previous, beforePublish }).prepare();
   prepared.assertCurrent();
-  prepared.publish();
-  await prepared.appendSigned();
-  const rows = kinds.map((kind, at) => appendOpsAuditEvent({ workspace, auditType: KINDS[kind].changed, severity: "HIGH",
-    payload: { ownerUserId: ownerId, on, words: [seen.words[at]!], weaker: on ? [seen.weaker[at]!] : [], previousDigest: sha256Hex(bytes), digest: sha256Hex(next) } }).eventId);
-  houseChanged(workspace, "HOUSE_RULES_CHANGED");
-  return rows[0]!;
+  const write = (row: "started" | "changed"): string => kinds.map((kind, at) => appendOpsAuditEvent({ workspace, auditType: KINDS[kind][row], severity: "HIGH",
+    payload: { ownerUserId: ownerId, on, words: [seen.words[at]!], weaker: on ? [seen.weaker[at]!] : [], previousDigest: sha256Hex(bytes), digest: sha256Hex(next) } }).eventId)[0]!;
+  write("started");
+  try {
+    prepared.publish();
+    await prepared.appendSigned();
+    const eventId = write("changed");
+    houseChanged(workspace, "HOUSE_RULES_CHANGED");
+    return eventId;
+  } catch (error) { throw new ListRefusal("CHANGE_STOPPED", "The change stopped half-way. Open the page again to see which rules count now.", error); }
 }
 
 /** The owner read the question and keeps the own yes. */

@@ -12,7 +12,7 @@ import { rulesView } from "../rules/listView.js";
 import { keepOwnYes, keptWords } from "../rules/ownYes.js";
 import { ruleSentences, sentenceChange } from "../rules/proposalChange.js";
 import { editSite, siteName } from "../rules/siteRules.js";
-import { switchTools } from "../rules/toolSwitch.js";
+import { limitsUnknown, switchTools } from "../rules/toolSwitch.js";
 import { changeTried, siteTried, tryCall } from "../rules/tryCall.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import type { SigningRequest } from "../studio/studioPassword.js";
@@ -72,7 +72,7 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     try {
       const { change: asked, password, lastWeek: week, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer, weekOf: (digest: string) => weekOf(owner.ownerId, digest),
         ...(week ? { lastWeek: (lists: readonly [ToolsConfig, ToolsConfig], digest: string) => lastWeek(workspace, lists, owner.ownerId, digest) } : {}), confirmOwner: () => confirmOwner(signing, owner.ownerId, password) }, about = (kind: "command" | "file", text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, kind, text, before, after) });
-      const result = "names" in asked ? await changeList({ ...input, edit: switchTools(workspace, asked.names, asked.on) })
+      const result = "names" in asked ? await changeList({ ...input, ...(asked.on ? { tried: (before: ToolsConfig, after: ToolsConfig) => limitsUnknown(workspace, before, after) } : {}), edit: switchTools(workspace, asked.names, asked.on) })
         : "rule" in asked ? await changeList({ ...input, ...(asked.rule.on ? about("command", asked.rule.text.trim()) : {}), edit: editCommandRule(workspace, asked.rule) })
         : "looking" in asked ? await changeList({ ...input, edit: letLookAround(workspace) })
         : "closed" in asked ? await changeList({ ...input, ...("name" in asked.closed ? about("file", asked.closed.name.trim()) : {}), edit: editClosedNames(workspace, asked.closed) })

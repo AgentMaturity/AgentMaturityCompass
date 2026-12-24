@@ -97,7 +97,7 @@ describe("AMC signs nothing", () => {
   it("where a signed plan fixes the list", async () => {
     const dir = folder(), plan = (pipeline: object) => vi.spyOn(plans, "loadActiveCompiledPolicy").mockReturnValue({ runtimePolicy: { toolPipeline: pipeline } } as never);
     plan({ toolsConfigSha256: "a".repeat(64) });
-    const words = "A signed plan fixes the list of tools here. Without a new plan agents would stop at every call. Make the plan again first: amc catalog compile.";
+    const words = "A signed plan fixes the list of tools here. So change .amc/tools.yaml yourself, sign it with amc tools sign, then make a new plan: amc catalog compile.";
     expect(refused(await press(dir, off("ls")))).toEqual([409, "PLAN_FIXES_LIST", words]);
     plan({});
     expect(changes.planFixesList(dir), "a plan that says nothing about the list").toBe(false);

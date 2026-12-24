@@ -6,6 +6,8 @@ import { account, owner, rolesOf, time } from "../self/facts.js";
 import { close, lead, waiting } from "../self/parts.js";
 
 const mayChange = s => owner(s.me) && !!s.me.nativeCsrfToken && !s.readOnly;
+/** The list itself can change only while no signed plan fixes it. The number of people for a yes can change then too. */
+const mayChangeList = s => mayChange(s) && !s.rules.problem;
 
 /** The button of a row. Only an owner sees a switch, and everybody sees the way to another page. */
 function action(s, { action: does }, name) {
@@ -36,12 +38,12 @@ function earlierLists(s) {
     ${!lists ? html`<p role="alert">AMC could not read the earlier rules. Open the page again.</p>` : lists.length === 0 ? html`<p>Nobody has changed these rules yet.</p>`
       : html`<ul class="card i-rows">${lists.map(({ digest, at, who, words, why }) => html`<li class="i-row"><div>${at !== null && html`<h3>${time(at)}${who && html` · <bdi>${who}</bdi>`}</h3>`}
         ${words.map(text => html`<p dir="auto">${text}</p>`)}${why && html`<p><small>${why}</small></p>`}</div>
-        ${!why && !s.rules.problem && mayChange(s) && html`<button type="button" class="btn" data-act="switch" data-val="${JSON.stringify({ back: digest })}" aria-label="Put this one back: ${at === null ? words[0] : time(at)}">Put this one back</button>`}</li>`)}</ul>`}</section>`;
+        ${!why && mayChangeList(s) && html`<button type="button" class="btn" data-act="switch" data-val="${JSON.stringify({ back: digest })}" aria-label="Put this one back: ${at === null ? words[0] : time(at)}">Put this one back</button>`}</li>`)}</ul>`}</section>`;
 }
 
 const LISTS = { never: "Never runs", always: "Always asks", skip: "Runs without a question" }, ONLY = { starts: "Only what begins with this may run", exact: "Only exactly this may run" };
 const option = chosen => ([value, words]) => html`<option value="${value}"${value === chosen && html` selected`}>${words}</option>`;
-const ruleLine = (s, list, entry, words) => html`<li><code dir="auto">${words}</code>${mayChange(s) && html`<button type="button" class="btn quiet" data-act="switch"
+const ruleLine = (s, list, entry, words) => html`<li><code dir="auto">${words}</code>${mayChangeList(s) && html`<button type="button" class="btn quiet" data-act="switch"
   data-val="${JSON.stringify({ rule: { list, text: entry, on: false } })}" aria-label="Remove: ${words}">Remove</button>`}</li>`;
 
 const rulesOf = (s, list, title, entries) => entries.length > 0 && html`<h3>${title}</h3><ul class="i-list">${entries.map(text => ruleLine(s, list, text, text))}</ul>`;
@@ -52,17 +54,17 @@ function which(s, one) {
   if (one.id !== "commands" || !rules) return "";
   const { never, byHand, always, skip, asks, looking, starts, exact, notes } = rules, only = [...starts.map(text => ["starts", text]), ...exact.map(text => ["exact", text])];
   return html`<details class="i-which" id="which-commands"${s.which === "commands" && html` open`}><summary>Which commands</summary>
-    ${mayChange(s) && html`<form data-act="addRule" class="i-add"><label for="rule-text">Command</label>
+    ${mayChangeList(s) && html`<form data-act="addRule" class="i-add"><label for="rule-text">Command</label>
       <input id="rule-text" name="text" required maxlength="300" autocomplete="off" spellcheck="false" dir="auto" placeholder="git push" aria-describedby="rule-hint">
       <label for="rule-list">What happens<br><select id="rule-list" name="list">${Object.entries(LISTS).filter(([list]) => list !== "skip" || asks === null).map(option(s.list))}<optgroup class="pro" label="Nothing else may run">${Object.entries(ONLY).map(option(s.list))}</optgroup></select></label>
       <button class="btn" type="submit">Add</button>
       <p id="rule-hint">Never and Always asks hold for all commands that begin with these words. The rule git push also catches <code>sudo git push</code>, <code>/usr/bin/git push</code> and <code>bash -c "git push"</code>. It does not catch every way to write it, for example <code>git -C . push</code>.</p></form>`}
-    ${mayChange(s) && html`${s.sentences > 0 && html`<p>${s.sentences === 1 ? "1 sentence here forbids a command, and no rule holds it." : `${s.sentences} sentences here forbid a command, and no rule holds it.`}</p>`}
+    ${mayChangeList(s) && html`${s.sentences > 0 && html`<p>${s.sentences === 1 ? "1 sentence here forbids a command, and no rule holds it." : `${s.sentences} sentences here forbid a command, and no rule holds it.`}</p>`}
       <button type="button" class="btn" data-act="sentences">Find rules in AGENTS.md and CLAUDE.md</button>`}
-    ${mayChange(s) && looking.length > 0 && html`<p>Agents may look around without a question: ${looking.join(", ")}.</p><button type="button" class="btn" data-act="switch" data-val='{"looking":true}'>Let agents look around</button>`}
-    ${asks !== null && html`<p>${asks}</p>${asks.startsWith("First close") && mayChange(s) && filesButton({ commands: true }, "Close them for commands")}`}
+    ${mayChangeList(s) && looking.length > 0 && html`<p>Agents may look around without a question: ${looking.join(", ")}.</p><button type="button" class="btn" data-act="switch" data-val='{"looking":true}'>Let agents look around</button>`}
+    ${asks !== null && html`<p>${asks}</p>${asks.startsWith("First close") && mayChangeList(s) && filesButton({ commands: true }, "Close them for commands")}`}
     ${notes.map(text => html`<p>${text}</p>`)}
-    ${only.length > 0 && html`<p>Only ${only.length === 1 ? "1 command" : `${only.length} kinds of commands`} may run here.</p>`}
+    ${only.length > 0 && html`<p>Only ${only.length === 1 ? "1 command" : `${only.length} kinds of commands`} may run here.<span class="simple-only"> Switch to Pro to see them.</span></p>`}
     ${never.length > 0 && html`<h3>Never</h3><ul class="i-list">${never.map(({ entry, words }) => ruleLine(s, "never", entry, words))}</ul>`}
     ${rulesOf(s, "always", "Always asks", always)}${rulesOf(s, "skip", asks === null ? "Runs without a question" : "Would run without a question, and asks for now", skip)}
     ${byHand.length > 0 && html`<p>${byHand.length === 1 ? "1 more rule was" : `${byHand.length} more rules were`} written by hand.</p>`}
@@ -73,7 +75,7 @@ function which(s, one) {
 const filesButton = (change, words, name = words) => html`<button type="button" class="btn" data-act="switch" data-val="${JSON.stringify({ closed: change })}" aria-label="${name}">${words}</button>`;
 /** Which files stay closed by their name, for the file tools and for commands. */
 function closed(s, one) {
-  const files = s.rules.closed, may = mayChange(s);
+  const files = s.rules.closed, may = mayChangeList(s);
   if (one.id !== "read" || !files) return "";
   return html`<details class="i-which" id="which-closed"${s.which === "closed" && html` open`}><summary>Secret files</summary>
     ${files.usual.length > 0 && html`<p>${files.usual.length} usual names of files with keys and passwords are closed for every tool that opens files.</p>
@@ -91,14 +93,14 @@ function closed(s, one) {
     ${may && files.commands === "closed" && filesButton({ commands: false }, "Let commands open them")}</details>`;
 }
 
-const siteList = (s, use, title, names) => names.length > 0 && html`<h3>${title}</h3><ul class="i-list">${names.map(name => html`<li><code dir="auto">${name}</code>${mayChange(s) && html`<button type="button" class="btn quiet" data-act="switch"
+const siteList = (s, use, title, names) => names.length > 0 && html`<h3>${title}</h3><ul class="i-list">${names.map(name => html`<li><code dir="auto">${name}</code>${mayChangeList(s) && html`<button type="button" class="btn quiet" data-act="switch"
   data-val="${JSON.stringify({ site: { name, on: false, for: use } })}" aria-label="Remove: ${name}">Remove</button>`}</li>`)}</ul>`;
 /** Which web sites agents may open. A site to search with is for Pro, and so are the sites of programs outside the chat. */
 function sites(s, one) {
   const { pages, search, broad } = s.rules.sites ?? { pages: [], search: [], broad: [] };
-  if (one.id !== "web" || !s.rules.sites || (!mayChange(s) && pages.length + search.length + broad.length === 0)) return "";
+  if (one.id !== "web" || !s.rules.sites || (!mayChangeList(s) && pages.length + search.length + broad.length === 0)) return "";
   return html`<details class="i-which" id="which-sites"${s.which === "sites" && html` open`}><summary>Which sites</summary>
-    ${mayChange(s) && html`<form data-act="addSite" class="i-add"><label for="site-name">Name of the site</label>
+    ${mayChangeList(s) && html`<form data-act="addSite" class="i-add"><label for="site-name">Name of the site</label>
       <input id="site-name" name="name" required maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="docs.python.org" aria-describedby="site-hint">
       <label class="pro" for="site-for">What for<br><select id="site-for" name="for"><option value="pages">Open its pages</option><option value="search"${s.use === "search" && html` selected`}>Search the web with it</option></select></label>
       <button class="btn" type="submit">Add</button>
@@ -126,8 +128,8 @@ function tryIt(s) {
       <input id="try-text" name="text" required maxlength="8192" autocomplete="off" autocapitalize="none" spellcheck="false" dir="auto" placeholder="npm test" aria-describedby="try-hint">
       ${agents.length > 1 && html`<label class="pro" for="try-agent">Agent<br><select id="try-agent" name="agent">${agents.map(({ id }) => html`<option value="${id}"${id === s.agent && html` selected`}>${id}</option>`)}</select></label>`}
       <button class="btn" type="submit">Look</button><p id="try-hint">AMC starts nothing here. It only looks at the rules.</p></form>
-    <div role="status">${tried && (tried.why ? html`<p>${tried.why}</p>` : html`<p><code dir="auto">${tried.text}</code></p><dl class="i-tried">${tried.rows.map(one => html`<dt>${one.what}</dt><dd><strong>${ANSWERS[one.is]}</strong> ${one.sentence}</dd>`)}</dl>
-      ${tried.roles.length > 0 && html`<p class="pro">These roles can say yes: ${rolesOf(tried.roles)}.</p>`}`)}</div></section>`;
+    ${tried && html`<div data-result>${tried.why ? html`<p>${tried.why}</p>` : html`<p><code dir="auto">${tried.text}</code></p><dl class="i-tried">${tried.rows.map(one => html`<dt>${one.what}</dt><dd><strong>${ANSWERS[one.is]}</strong> ${one.sentence}</dd>`)}</dl>
+      ${tried.roles.length > 0 && html`<p class="pro">These roles can say yes: ${rolesOf(tried.roles)}.</p>`}`}</div>`}</section>`;
 }
 
 export function view(s) {
@@ -135,11 +137,11 @@ export function view(s) {
   if (pending) return pending;
   const { rules } = s;
   return html`${lead("What an AI may do", "These rules count for every AI in this folder.", owner(s.me) ? "" : "Only an owner can change them.")}
-    ${s.message && html`<p role="status" class="y-said">${s.message}</p>`}
+    ${s.message && html`<p class="y-said" data-result>${s.message}</p>`}
     ${!rules && html`<p role="alert">AMC could not read the rules now. Open the page again.</p>`}
     ${rules?.problem && html`<p role="alert">${rules.problem}</p>`}
     ${rules?.rows.length > 0 && html`${tryIt(s)}<ul class="card i-rows">${rules.rows.map(one => row(s, one))}</ul>
-    ${mayChange(s) && !rules.problem && html`<p class="i-bring"><button type="button" class="btn quiet" data-act="bring">Bring rules from Claude Code or Codex</button></p>`}
+    ${mayChangeList(s) && html`<p class="i-bring"><button type="button" class="btn quiet" data-act="bring">Bring rules from Claude Code or Codex</button></p>`}
     <div class="pro"><section class="block"><h2>All tools</h2><div class="card i-tools">${table(["Tool", "Kind", "What happens now", "Switch"], rules.tools.map(one => tool(s, one)))}</div></section>
       <p>These rules also count for Claude Code, Gemini CLI, pi and DeepSeek Harness, when AMC's hooks control them here.</p>
       <p>Private chats: ${rules.privateChats ? "allowed" : "not allowed"}. <a class="link" href="./settings#rules">Change this in Settings</a></p>
@@ -150,9 +152,9 @@ export function view(s) {
 
 const tick = (name, words) => html`<label class="y-pick"><input type="checkbox" id="${name}" name="${name}" value="1">${words}</label>`;
 /** What a command can reach, before the owner decides. The ticks are off at first. */
-export const commandsForm = ({ about, ownYes: { on, refusal } }, web) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
+export const commandsForm = ({ about, ownYes: { refusal } }, web) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
   ${about.map(text => html`<p>${text}</p>`)}
-  ${!on && (refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command")}</fieldset>` : html`<p>${refusal}</p>`)}
+  ${refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command")}</fieldset>` : html`<p>${refusal}</p>`}
   ${web && !web.on && web.refusal === null && html`<fieldset>${tick("ownYesWeb", "My own yes is enough to open web pages")}</fieldset>`}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 

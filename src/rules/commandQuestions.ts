@@ -15,7 +15,7 @@ import { FENCE_CLOSES_GIT, FENCE_HIDES_NAMES } from "../sandbox/fenceFields.js";
 import { commandVerdict, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { approvalRuleForCall, commandsFenced } from "./callRule.js";
-import { commandsKeepNames } from "./keptNames.js";
+import { commandsKeepNames, isName, openForCommands } from "./keptNames.js";
 import { proposedDenyPattern } from "./ruleProposal.js";
 
 const COMMAND = { toolName: "bash", actionClass: "WRITE_HIGH" } as const;
@@ -28,7 +28,8 @@ const WITH_WORD: Readonly<Record<string, ReadonlySet<string>>> = {
   git: new Set(["push", "clean", "reset", "restore", "checkout", "switch", "stash", "rm", "mv", "rebase", "filter-branch", "gc", "send-email", "-D", "--delete", "-d"]),
   find: new Set(["-delete"])
 };
-const PUBLISHES = new Set(["publish", "unpublish", "deprecate", "deploy", "release", "push", "upload", "clean", "prune", "rmi", "rm"]);
+const PUBLISHES = new Set(["publish", "unpublish", "deprecate", "deploy", "release", "push", "upload", "clean", "prune", "rmi", "rm",
+  "delete", "del", "destroy", "remove", "drop", "purge", "wipe", "reset", "erase"]);
 /** Whether a command deletes, moves away or sends. No rule and no yes for a whole chat takes the question away then. */
 export function deletesOrSends(words: readonly string[]): boolean {
   const [program = "", ...rest] = words.slice(words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))), name = basename(program).toLowerCase();
@@ -53,8 +54,16 @@ export function askRefusal(workspace: string, list: ToolsConfig): string | null 
     if (existsSync(actionPolicyPath(workspace)) && loadActionPolicy(workspace).actions.some((rule) => rule.actionClass === COMMAND.actionClass && rule.sensitive)) return "The house rules want a person for each command, so this rule would change nothing.";
   } catch { return "AMC could not check the house rules, so it asks before each command."; }
   if (!commandsFenced(workspace, list)) return "AMC takes the question away only for a command inside its fence, and there is none here.";
-  return commandsKeepNames(list) ? null : FENCE_HIDES_NAMES ? "First close the secret files for commands, under Read files." : "The fence of this AMC cannot close secret files for commands yet, so AMC asks before each command.";
+  if (commandsKeepNames(list)) return null;
+  if (openForCommands(list)?.some(isName) === false) return "Somebody closed files by hand, and commands can still read them, so AMC asks before each command. Under Read files, Pro shows them.";
+  return FENCE_HIDES_NAMES ? "First close the secret files for commands, under Read files." : "The fence of this AMC cannot close secret files for commands yet, so AMC asks before each command.";
 }
+
+/** Whether the rules want nobody's yes for a command, so that "Always asks" has nobody to ask. */
+export const nobodyAsked = (workspace: string): boolean => {
+  const { policy } = loadVerifiedApprovalPolicy(workspace);
+  return policy !== null && managedApprovalRequirement(loadManagedState(), COMMAND.toolName, null, COMMAND.actionClass) === null && approvalRuleForCall(policy, COMMAND).requiredApprovals === 0;
+};
 
 /** Why this one command keeps its question, or null. The words are plain, without a key in them. */
 export function keepsQuestion(command: string): string | null {
