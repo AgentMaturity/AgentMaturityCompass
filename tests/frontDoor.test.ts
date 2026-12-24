@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SignInReport, SignInState } from "../src/setup/agentSignIn.js";
 import {
   chatArgs,
@@ -40,6 +40,9 @@ it("offers to go on with the last chat only when there is one, by its first word
 const values = (s: FrontDoorState): FrontDoorChoice[] => menuOptions(s).map((option) => option.value);
 
 describe("front door gate", () => {
+  // The settings of whoever runs this test do not count.
+  beforeEach(() => { vi.stubEnv("AMC_HOME", join(tmpdir(), "amc-front-door-no-home")); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   const terminal = { args: [] as string[], env: {}, stdinTTY: true, stdoutTTY: true, operatorOk: true };
   it("shows the menu only for a bare amc in a terminal run by a person", () => {
     expect(shouldShowFrontDoor(terminal)).toBe(true);
