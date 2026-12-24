@@ -47,20 +47,21 @@ export const notice = s => html`${s.readOnly && html`<p role="alert">${locked}</
   ${s.result && html`<p data-result role="status">${s.result}</p>`}`;
 
 /**
- * A redraw replaces the original control. Keep a pending write exclusive across redraws too.
+ * A redraw replaces the original control. Keep a pending write exclusive across redraws too. `lock`: the word in the state
+ * that keeps it so. A long wait that changes nothing has its own, so that the other buttons still work.
  * @template {string} Name
  * @param {Record<Name, Function>} actions
  * @returns {Record<Name, (value: string, control: unknown, api: unknown) => Promise<void>>}
  */
-export function writes(actions) {
+export function writes(actions, lock = "busy") {
   return Object.fromEntries(Object.entries(actions).map(([name, act]) => [name, async (value, control, api) => {
-    if (api.state.busy || api.state.readOnly || !api.me) return;
-    api.set({ busy: true });
+    if (api.state[lock] || api.state.readOnly || !api.me) return;
+    api.set({ [lock]: true });
     try {
       await act(value, control, api);
     } catch (error) {
       if (error.code === "ACCOUNT_NEEDED") throw error;
       if (error.status !== 401) api.toast(problem(error), { stay: true });
-    } finally { api.set({ busy: false }); }
+    } finally { api.set({ [lock]: false }); }
   }]));
 }
