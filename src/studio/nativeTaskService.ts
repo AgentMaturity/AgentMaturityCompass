@@ -43,7 +43,7 @@ import { proxyHere, proxyProblem } from "./firmProxy.js";
 import { chatStart } from "./chatStart.js";
 import { folderChatMode } from "./folderChatApproval.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
-import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import { completionForTask, MOST_EVENT_BYTES, MOST_EVENTS, NOT_READ, readNativeTaskProjection, TOO_LONG, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
@@ -234,7 +234,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -640,14 +640,14 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const bodyHash = taskBodyHash(input);
       const sent = (d: NativeTaskDescriptor) => d.submissions.find(s => s.clientRequestId === input.clientRequestId);
       let preparedInput: PreparedNativeTaskInput | undefined;
-      let admitted = false;
+      let admitted = false, message = 0;
       if (!sent(entry.descriptor)) { // An exact retry of an admitted message starts nothing.
         assertNextMessage(entry, entry.descriptor, input.expectedRevision);
         assertUniqueSubmission(actor, taskId, input.clientRequestId);
         assertToolPin(entry.descriptor);
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
-        refresh(entry); assertNoStop(entry.descriptor, entry.projection?.stopCause);
+        refresh(entry); assertNoStop(entry.descriptor, entry.projection?.stopCause); message = 1 + (entry.projection ? Math.max(0, ...[...entry.projection.messages.values()].map(Number)) : entry.descriptor.revision);
         assertChatMonth(workspace, entry.descriptor);
         // The program holds the price that it began with. The month may have more now.
         if (entry.client && entry.projection?.stopCause?.condition === "max-cost-usd") await stop(entry);
@@ -665,7 +665,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           throw new NativeTaskServiceError("NOT_ACTIVE", 409, "This chat was stopped before your message was sent. Send it again.");
         assertToolPin(d);
         assertNativeTaskInputCapability(entry.client.capabilities, preparedInput!);
-        entry.descriptor = { ...d, revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
+        entry.descriptor = { ...withByItself(d, message, input.byItself === true), revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
           submissions: [...d.submissions, { clientRequestId: input.clientRequestId, bodyHash, revision: d.revision + 1 }] };
         descriptors.write(entry.descriptor); admitted = true;
       });
