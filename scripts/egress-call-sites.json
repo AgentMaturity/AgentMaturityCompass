@@ -798,7 +798,7 @@
       "source": "return fetch(url, { ...init, redirect: \"error\" });",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "One send for three owner requests to an AI company at its fixed address: its list of models, one question that tests a key, and the swap that ends an OpenRouter sign-in. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
+      "reason": "One send for four owner requests to an AI company at its fixed address: its list of models, one question that tests a key, what is left there, and the swap that ends an OpenRouter sign-in. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
     },
     {
       "siteId": "src/llm/providers/onDevice.ts:request:beb6995571db7df1:1",
