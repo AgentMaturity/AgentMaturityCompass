@@ -11,7 +11,7 @@ import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../toolhub/too
 import type { ActionClass } from "../types.js";
 import { earlierYes, jsonForTerminal, kindsOf, mcpAddReviewLines, ownYes, pagesBefore, pagesOf, readsPages, selectMcpTools, shownServerText, toolsIn, withPages, type McpAddSelection } from "./mcpAddReview.js";
 import { whyMcpFailed } from "./mcpCheck.js";
-import { McpReviewStopped, mcpConfigForEveryFolder, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
+import { McpReviewStopped, mcpConfigForEveryFolder, nameQuestion, prepareMcpYes, readMcpTools, sameMcpReview, saveMcpYes, signInForMcpTools, standingMcpYes, wantsSignIn, type McpReviewTarget, type McpSignInPerson, type McpToolsRead } from "./mcpReviewSteps.js";
 import { mcpKeysOf } from "./mcpRemove.js";
 import { mcpInUse, switchMcp } from "./mcpUse.js";
 import { writeScopedMcpConfig, type ScopedMcpConfig } from "./mcpScopes.js";
@@ -46,7 +46,7 @@ export async function askYes(question: string): Promise<boolean> {
 /** The person's part of a sign-in, in a terminal. */
 export const signInAtTerminal = (id: string): McpSignInPerson => ({
   open: url => { console.error(`Open this address in your browser and sign in to ${id}:\n${shownServerText(url, 4096)}\nAMC waits here for up to five minutes. To stop: Ctrl-C.`); },
-  mayRegister: host => askYes(`${id} wants to know which program asks. AMC sends its name and this computer's return address to ${shownServerText(host)}, and nothing about you. Type yes to allow it: `)
+  mayRegister: host => askYes(nameQuestion(id, host))
 });
 
 type StopReview = (message: string, code?: string) => void;

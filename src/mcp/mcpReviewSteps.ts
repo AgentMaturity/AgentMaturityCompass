@@ -11,7 +11,7 @@ import { prepareToolsConfigPair } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
 import type { ActionClass } from "../types.js";
 import { writeFileAtomic } from "../utils/fs.js";
-import { allowlistWithMcpGrants, kindsOf, reviewedMcpConfig, type McpAddSelection } from "./mcpAddReview.js";
+import { allowlistWithMcpGrants, kindsOf, reviewedMcpConfig, shownServerText, type McpAddSelection } from "./mcpAddReview.js";
 import { McpExecutableRefused, mcpFullPlaces, reviewMcpExecutable, type McpExecutablePin } from "./mcpExecutablePin.js";
 import { scopedMcpText, writeScopedMcpConfig, type McpScope, type McpScopeDirs } from "./mcpScopes.js";
 import { keepMcpWords } from "./mcpWords.js";
@@ -79,6 +79,8 @@ export function wantsSignIn(error: unknown, { server }: NativeMcpConfiguration):
     && ((error instanceof NativeMcpConfigError && error.wantsSignIn) || (error instanceof NativeMcpHttpRefused && error.code === "AUTH_REQUIRED"));
 }
 
+/** What a terminal asks before AMC tells a sign-in service its name. */
+export const nameQuestion = (id: string, host: string): string => `${id} wants to know which program asks. AMC sends its name and this computer's return address to ${shownServerText(host)}, and nothing about you. Type yes to allow it: `;
 export interface McpSignInPerson {
   /** The page of the service on which the person signs in. AMC waits on this computer until they are back. */
   readonly open: (url: string) => void;

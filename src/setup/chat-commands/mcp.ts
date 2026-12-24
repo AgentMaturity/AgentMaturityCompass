@@ -4,6 +4,7 @@ import { MCP_NOT_RECORDED, signInMcpByName, switchMcpOffByName, switchMcpOnByNam
 import { checkMcpServer } from "../../mcp/mcpCheck.js";
 import { findScopedMcp, listScopedMcpConfigs, McpScopeError, scopedMcpDirs, type ScopedMcpConfig } from "../../mcp/mcpScopes.js";
 import type { ChatServers } from "../../mcp/mcpForChat.js";
+import { nameQuestion } from "../../mcp/mcpReviewSteps.js";
 import { MCP_USE_UNREADABLE, mcpInUse, McpUseError } from "../../mcp/mcpUse.js";
 import { prepareForkConversation, selectForkPrefix } from "../../session/forkConversation.js";
 import { loadSessionEventHistory } from "../../session/sessionEventHistory.js";
@@ -69,7 +70,7 @@ async function login(chat: ChatCommandView, name: string): Promise<void> {
         chat.log(shownServerText(url, 4096));
         void chat.question("Press Enter to stop waiting: ", over.signal).then(() => { waiting.abort(); });
       },
-      mayRegister: async () => (await chat.question(`${id} wants to know which program asks. AMC sends its name and this computer's return address, and nothing about you. Type yes to allow it: `))?.trim().toLowerCase() === "yes"
+      mayRegister: async host => (await chat.question(nameQuestion(id, host)))?.trim().toLowerCase() === "yes"
     }), chat.servers.home)));
   } finally { over.abort(); }
 }
