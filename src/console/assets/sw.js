@@ -352,6 +352,7 @@ function staticAssets() {
     assetPath("assets/chat/poll.js"),
     assetPath("assets/chat/record.js"),
     assetPath("assets/chat/requests.js"),
+    assetPath("assets/chat/helpers.js"),
     assetPath("assets/chat/setup.js"),
     assetPath("assets/chat/steer.js"),
     assetPath("assets/chat/taskAddress.js"),
