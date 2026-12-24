@@ -5,6 +5,7 @@ import { btn, initials } from "../look/kit.js";
 import { keepMyWork } from "../look/parts/account.js";
 import { lead, waiting } from "../self/parts.js";
 import { NEVER } from "./never.js";
+import { over, overView } from "./over.js";
 import { dataOf, linesOf, partsFor } from "./parts.js";
 import { backButton, row, rowsOf } from "./rows.js";
 
@@ -110,6 +111,7 @@ export function view(s) {
     <div class="s-tools"><label class="s-find">${ico("search", 22)}<input id="set-find" name="find" type="search" autocomplete="off" spellcheck="false" aria-label="Look for a setting"
         aria-controls="set-part" placeholder="Look for a setting, for example thinking" value="${s.typed ?? ""}"></label>
       <button type="button" class="pill" data-act="set-mine" aria-pressed="${String(Boolean(s.mine))}">What I changed <b>${changed}</b></button></div>
+    ${overView(s.me.thisComputer ? null : dataOf(s, over), lines)}
     <div class="s-cols"><nav class="s-parts" aria-label="Parts of the settings">${groupsOf(s).map(({ id, title }) =>
       html`<a href="#${id}"${id === s.at.part && !s.mine && !s.typed && html` aria-current="true"`}>${title}</a>`)}</nav>
       <section id="set-part" class="s-part">${partView(s)}</section></div>

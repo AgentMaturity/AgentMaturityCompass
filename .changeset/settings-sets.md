@@ -8,6 +8,8 @@ Ready sets change many settings with one press: Balanced, Careful, Quick, Thorou
 
 You can take your settings along. **Save my settings as a file** and **Bring settings from a file** stand in the same part, and `amc settings export` and `amc settings import` do it in a terminal. The file holds no key. Before anything counts, AMC shows each change and says what stays behind and why. The same button reads the settings of Claude Code, Codex and pi, and so does `amc settings import --from codex`. Keys, sign-ins, rules that allow something and modes that ask less never come along.
 
+The page **Settings** says at the top what in the set-up is worth a look, for example that there is no copy of the records or that nobody else can say yes. Each line has one button.
+
 The new page "Old chats" takes chats from Claude Code, Codex, pi, ChatGPT and Claude. You can read them, find words in them, go on with one in a new chat, and delete them. AMC did not record them, so they are no evidence and stand apart from your own chats. The same in the terminal: `amc sessions bring <path>` and `amc sessions brought`.
 
 freeze-exception: SH-UI - `amc settings export` Save your settings in a file, or show them.

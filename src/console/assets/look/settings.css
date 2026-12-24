@@ -63,3 +63,7 @@
 .s-also { margin: 22px 0 8px; font-size: 18px; }
 .s-also ~ .s-tick { padding: 8px 0; }
 .s-left > p { margin-top: 14px; color: var(--ink-2); }
+.s-over { margin-top: 20px; color: var(--ink-2); }
+.s-over summary { min-height: 44px; padding: 10px 0; color: var(--ink); font-weight: 600; cursor: pointer; }
+.s-over .y-lines { max-width: 62rem; margin-top: 6px; }
+.s-over .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }

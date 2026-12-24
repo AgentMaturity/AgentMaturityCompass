@@ -7,6 +7,7 @@ import { onReturn, stale } from "./self/reads.js";
 import { acts, changed, drawPart, followLook, open, readKept } from "./preferences/change.js";
 import { nameOf } from "./preferences/rows.js";
 import { asKept } from "./preferences/several.js";
+import { over } from "./preferences/over.js";
 import { placeAt, shown, view } from "./preferences/view.js";
 
 const root = document.documentElement;
@@ -32,7 +33,7 @@ function goTo(api) {
 /** Each part reads its data when it comes on the screen for the first time. */
 const asked = new Set();
 function readShown(api) {
-  for (const part of shown(api.state).parts) {
+  for (const part of [over, ...shown(api.state).parts]) {
     if (!part.load || asked.has(part.id)) continue;
     asked.add(part.id);
     void read(part, api.me).then((data) => api.draw({ data: { ...api.state.data, [part.id]: data && { ...api.state.data?.[part.id], ...data } } }));

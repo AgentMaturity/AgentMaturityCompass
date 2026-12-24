@@ -8,6 +8,19 @@ Look for a word, or choose a part at the left. A change counts at once, unless t
 
 Every setting has an address. `/console/settings#chat` opens a part, and `/console/settings#chat.effort` opens one setting.
 
+## What AMC would look at
+
+A line at the top of the page says how many things in your set-up are worth a look. Open it to see at most five, the most important first, each with one button. AMC looks if:
+
+- it can use the rules of this folder, and you trust the folder
+- an AI is connected
+- your rules want a yes from two people while only one can give it
+- there is a copy of your records from the last 30 days
+- it asks you again after an AI read something from a stranger
+- an agent has a daily limit in money
+
+Without the role of an owner you see only the lines about AIs, and as an operator also the one about copies. AMC only reads for this. It gives no grade, and "Nothing needs you" means that these points are fine, not that nothing can go wrong. `amc doctor` checks AMC itself.
+
 ## Many settings at once
 
 The part **Sets and moving** has ready sets: Balanced, Careful, Quick, Thorough, Private, Programming and Easy to read. **See the changes** shows each change with a tick, what you have now and what you get. Nothing counts before you press **Use what is ticked**, and **Undo** takes all of it back. Balanced puts back everything that the other sets change.
