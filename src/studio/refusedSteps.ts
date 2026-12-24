@@ -1,10 +1,12 @@
 /**
- * Which steps of a chat AMC did not let run, and why: a person said no, nobody answered, or a rule stopped it. It comes
- * from the signed rows and never from the text of a step, because a command can print AMC's own sentences.
+ * What the signed record says about the answer to a step. AMC did not let it run: a person said no, nobody answered, or a
+ * rule stopped it. Or it ran without a question, on a yes for the whole chat. This never comes from the text of a step,
+ * because a command can print AMC's own sentences.
  */
+import { listApprovalDecisions } from "../approvals/approvalChainStore.js";
 import { denialWords } from "../approvals/seam/denialWords.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
-import { readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
+import { ON_CHAT_YES, readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
 import type { EvidenceEvent } from "../types.js";
 
 export interface RefusedStep {
@@ -13,27 +15,43 @@ export interface RefusedStep {
   readonly words?: string;
 }
 
-// An open chat is read again and again, and one look reads every signed answer of the folder. A settled no does not change.
-const settled = new Map<string, string | null>();
+/** Who said "Yes, for this chat", and when. */
+export interface AllowedStep {
+  readonly by: string;
+  readonly since: number;
+}
+
+export type StepAnswer = { readonly refused: RefusedStep } | { readonly allowed: AllowedStep };
+
+// An open chat is read again and again, and one look reads every signed answer of the folder. A settled answer does not change.
+const settled = new Map<string, string | AllowedStep | null>();
 const MAX_SETTLED = 1_000;
 
-function wordsOf(workspace: string, agentId: string, requestId: string): string | null {
+function once<T extends string | AllowedStep>(workspace: string, agentId: string, requestId: string, read: () => T | null): T | null {
   const key = JSON.stringify([workspace, agentId, requestId]);
   const known = settled.get(key);
-  if (known !== undefined) return known;
-  const words = denialWords(workspace, agentId, requestId);
-  settled.set(key, words);
+  if (known !== undefined) return known as T | null;
+  const found = read();
+  settled.set(key, found);
   if (settled.size > MAX_SETTLED) settled.delete(settled.keys().next().value!);
-  return words;
+  return found;
+}
+
+function chatYes(workspace: string, agentId: string, approvalRequestId: string): AllowedStep | null {
+  try {
+    const row = listApprovalDecisions({ workspace, agentId, approvalRequestId, includeUncounted: true }).find(({ standing }) => standing !== undefined);
+    return row === undefined ? null : { by: row.username, since: row.standing!.since };
+  } catch { return null; }
 }
 
 const stepKey = (turn: unknown, step: unknown, toolCallId: unknown): string => JSON.stringify([turn, step, toolCallId]);
 
 /** By the id of the signed result row. `rows` are authenticated and opened. */
-export function refusedSteps(workspace: string, agentId: string, rows: readonly EvidenceEvent[]): ReadonlyMap<string, RefusedStep> {
+export function stepAnswers(workspace: string, agentId: string, rows: readonly EvidenceEvent[]): ReadonlyMap<string, StepAnswer> {
   const asked = new Map<string, string>();
   const answered = new Map<string, RefusedStep & { readonly requestId: string | null }>();
-  const refused = new Map<string, RefusedStep>();
+  const onYes = new Map<string, string>();
+  const answers = new Map<string, StepAnswer>();
   for (const row of rows) {
     if (row.event_type === "approval/request") {
       const question = readApprovalRequestMeta(row.meta_json);
@@ -41,15 +59,23 @@ export function refusedSteps(workspace: string, agentId: string, rows: readonly 
     } else if (row.event_type === "approval/answer") {
       const answer = readApprovalAnswerMeta(row.meta_json), key = answer && asked.get(answer.approvalId);
       if (!answer || !key) continue;
-      if (answer.answer === "allow") answered.delete(key);
-      else answered.set(key, { by: answer.answer === "deny" && answer.approvalRequestId !== null ? "person" : "nobody", requestId: answer.approvalRequestId });
+      onYes.delete(key);
+      if (answer.answer === "allow") {
+        answered.delete(key);
+        if (answer.reason === ON_CHAT_YES && answer.approvalRequestId !== null) onYes.set(key, answer.approvalRequestId);
+      } else answered.set(key, { by: answer.answer === "deny" && answer.approvalRequestId !== null ? "person" : "nobody", requestId: answer.approvalRequestId });
     } else if (row.event_type === "tool/result") {
       const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
-      if (meta.outcome !== "DENIED") continue;
-      const { by, requestId } = answered.get(stepKey(meta.turn, meta.step, meta.toolCallId)) ?? { by: "rule" as const, requestId: null };
-      const words = by === "person" && requestId !== null ? wordsOf(workspace, agentId, requestId) : null;
-      refused.set(row.id, { by, ...(words === null ? {} : { words: redactSdkText(words) }) });
+      const key = stepKey(meta.turn, meta.step, meta.toolCallId), yes = onYes.get(key);
+      if (meta.outcome !== "DENIED") {
+        const allowed = yes === undefined ? null : once(workspace, agentId, yes, () => chatYes(workspace, agentId, yes));
+        if (allowed !== null) answers.set(row.id, { allowed });
+        continue;
+      }
+      const { by, requestId } = answered.get(key) ?? { by: "rule" as const, requestId: null };
+      const words = by === "person" && requestId !== null ? once(workspace, agentId, requestId, () => denialWords(workspace, agentId, requestId)) : null;
+      answers.set(row.id, { refused: { by, ...(words === null ? {} : { words: redactSdkText(words) }) } });
     }
   }
-  return refused;
+  return answers;
 }

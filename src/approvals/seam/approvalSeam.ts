@@ -161,6 +161,8 @@ export class ApprovalSeam {
    */
   async request(ask: ApprovalAsk): Promise<ApprovalDecision> {
     const approvalId = this.newApprovalId();
+    const { mayStand: offered, ...plain } = ask, humanRequired = this.needsPerson(ask);
+    const asked: ApprovalAsk = humanRequired ? { ...plain, humanRequired: true } : offered === true ? ask : plain;
     // The QUESTION is committed first. Ordering, not taste: an answerer that
     // settled before this row existed would leave a window in which the log
     // holds a grant for a question it never recorded being asked.
@@ -171,18 +173,11 @@ export class ApprovalSeam {
       question: ask.question,
       toolName: ask.toolName,
       actionClass: ask.actionClass,
-      ...(ask.argumentCoercions === undefined || ask.argumentCoercions.length === 0 ? {} : { argumentCoercions: ask.argumentCoercions })
+      ...(ask.argumentCoercions === undefined || ask.argumentCoercions.length === 0 ? {} : { argumentCoercions: ask.argumentCoercions }),
+      ...(asked.mayStand === true ? { mayStand: true as const } : {})
     });
 
-    // This can only raise the quorum. The native guard verifies the signature again before execution.
-    let humanRequired = ask.humanRequired === true
-      || agentRulesNeedPerson({ workspace: this.workspace, agentId: this.agentId, toolName: ask.toolName, actionClass: ask.actionClass }) !== null;
-    if (!humanRequired && existsSync(actionPolicyPath(this.workspace))) {
-      try {
-        humanRequired = loadActionPolicy(this.workspace).actions.some(rule => rule.actionClass === ask.actionClass && rule.sensitive);
-      } catch { humanRequired = true; }
-    }
-    const settled = await this.settle(approvalId, humanRequired ? { ...ask, humanRequired: true } : ask);
+    const settled = await this.settle(approvalId, asked);
 
     const answerRef = this.session.recordApproval({
       phase: "answer",
@@ -206,6 +201,16 @@ export class ApprovalSeam {
       requestEventId: requestRef.eventId,
       answerEventId: answerRef.eventId
     };
+  }
+
+  /** This can only raise the quorum. The native guard verifies the signature again before execution. */
+  private needsPerson(ask: ApprovalAsk): boolean {
+    if (ask.humanRequired === true
+      || agentRulesNeedPerson({ workspace: this.workspace, agentId: this.agentId, toolName: ask.toolName, actionClass: ask.actionClass }) !== null) return true;
+    if (!existsSync(actionPolicyPath(this.workspace))) return false;
+    try {
+      return loadActionPolicy(this.workspace).actions.some(rule => rule.actionClass === ask.actionClass && rule.sensitive);
+    } catch { return true; }
   }
 
   /**
@@ -248,6 +253,7 @@ export class ApprovalSeam {
       agentId: this.agentId,
       ...(this.initiator === undefined ? {} : { initiator: this.initiator }),
       approvalId,
+      sessionId: this.session.sessionId,
       ask,
       runtime: this.runtime,
       poll: this.poll,

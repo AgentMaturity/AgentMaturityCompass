@@ -23,3 +23,6 @@ export function dayKey(ts: number): string {
   const date = new Date(ts);
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
 }
+
+/** The time of day on this computer, for a person: 14:02. */
+export const clock = (ts: number): string => new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });

@@ -61,6 +61,8 @@ export interface ApprovalAsk {
   readonly display?: ApprovalAskDisplay;
   /** Require an actual signed human quorum even when this action class allows zero approvals. */
   readonly humanRequired?: true;
+  /** The asker lets one yes cover the same step for the rest of the chat. A rule that wants a person each time wins over it. */
+  readonly mayStand?: true;
   /** A surface may impose an additional signed approval rule without changing the tool's identity. */
   readonly classFloor?: ActionClass;
   /**

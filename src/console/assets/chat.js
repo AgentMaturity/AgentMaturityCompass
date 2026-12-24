@@ -24,6 +24,7 @@ import { observe, loadReviews, projectLink, record, recordActs } from "./chat/re
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { decide, readRequests } from "./chat/requests.js";
 import { whynot } from "./chat/no.js";
+import { allowedHere, endHere, loadAllowed } from "./chat/allowed.js";
 import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
 import { tuneActs } from "./chat/tune.js";
@@ -126,7 +127,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
-    ${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
+    ${!view.stale && allowedHere(view)}${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
       ${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : bar(view)}${keepMyWork(me)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}`}</div>`;
@@ -170,6 +171,7 @@ function mount(main, api) {
   void loadReviews(api);
   bindSetup(api);
   readRequests(api);
+  loadAllowed(api);
   void suggest(api);
   followOpen(api);
   twoAgain(state);
@@ -249,6 +251,7 @@ const acts = {
     await look();
   },
   whynot,
+  "allowed-end": endHere,
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,
   ...admissionActs,

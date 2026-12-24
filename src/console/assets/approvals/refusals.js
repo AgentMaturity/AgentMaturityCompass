@@ -19,6 +19,7 @@ const messages = {
   APPROVAL_MODE_CONFLICT: "The answer and run mode disagree. Reopen the request and choose one answer.",
   APPROVAL_QUORUM_FAILED: "This answer cannot count. Check who may still say yes.",
   APPROVAL_ROLE_DENIED: "Your role cannot decide this action. Ask a listed reviewer.",
+  CHAT_YES_REFUSED: "AMC asks each time before this step. You can still say yes for this once.",
   CANCEL_FORBIDDEN: "Only the requester or an owner can withdraw this request. Ask one of them.",
   COMMAND_UNAVAILABLE: "AMC can no longer confirm this command. Check the work order and ask for a fresh request.",
   PROJECT_PLAN_REVIEW_REQUIRED: "This plan needs a project review. Open Agent projects to check the plan and storage.",
@@ -112,6 +113,7 @@ export function reasonText(reasons) {
 
 export function refusal(error) {
   const code = error?.code;
+  if (code === "CHAT_YES_REFUSED" && error.message) return error.message;
   if (code === "A4_NOT_READY") {
     const detail = reasonText(error.data?.detail?.reasonCodes);
     if (detail) return detail;

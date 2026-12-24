@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { intersectDelegationScopes } from "../agent/delegationScope.js";
 import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsumed, loadApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { countedVotes } from "../approvals/standing/match.js";
 import { cliInitiator, consumeApprovedExecution, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
 import { firstPolicyBytes } from "../approvals/approvalPolicyEngine.js";
 import { activeUserRecord } from "../auth/authApi.js";
@@ -184,7 +185,9 @@ function approvalBinding(execution: ToolExecution, approvalRequestId: string): A
   if (!APPROVAL_REQUEST_ID.test(approvalRequestId)) return failed("approval_not_granted", "malformed approval request id");
   try {
     const request = loadApprovalRequestRecord({ workspace: execution.workspace, agentId: execution.agentId, approvalRequestId });
-    const approverIds = [...new Set(listApprovalDecisions({ workspace: execution.workspace, agentId: request.agentId, approvalRequestId })
+    // The person of a yes for the whole chat stands in the record too, while that yes holds.
+    const votes = listApprovalDecisions({ workspace: execution.workspace, agentId: request.agentId, approvalRequestId, includeUncounted: true });
+    const approverIds = [...new Set(countedVotes(execution.workspace, request, votes)
       .filter(decision => decision.decision !== "DENY").map(decision => decision.userId))].sort();
     if (approverIds.length === 0) return failed("approval_not_granted", `${approvalRequestId} has no approving decision`);
     if (request.expiresTs <= Date.now()) return failed("approval_expired", `${approvalRequestId} expired`);

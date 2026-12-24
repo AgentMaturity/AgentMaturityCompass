@@ -23,6 +23,26 @@ The AI reads the sentence in quotes and goes on without the step. The words stan
 
 AMC does not take words that look like a password or a key, and no more than 1,000 characters. The AI gets no words from an answer that nobody signed in for outside the chat's own terminal. Work that goes on after you left stops at a no, and your words stand in the record.
 
+### Say yes for the whole chat
+
+An agent often runs the same command again and again, for example `npm test`. In **Chat**, **Yes, for this chat** stands beside **Yes, once**. The same command in the same folder then runs without a question until this chat ends, 8 hours at most. In the terminal chat, type `a` and Enter.
+
+**What it covers.** One command, word for word, in one folder and one chat. Another command, folder, chat or agent asks. A copy of the chat begins without it. What the agent says about the command and its time limit do not count.
+
+**When AMC asks each time.** The button is not there, and AMC refuses it as well, when:
+
+- the step needs more than one person, a signature or a password;
+- AMC cannot read the command whole, for example because it holds `$(…)`;
+- the command deletes or sends, such as `rm`, `git push`, `git reset --hard` or `npm publish`;
+- the command would run without AMC's fence;
+- the chat asks before every step, or a rule wants a person for it.
+
+**See it and end it.** Above the message box, Chat says "2 steps run without a question in this chat." Open that line to see them and choose **End it now**. **Approvals** shows the same list to the person who said yes, to the person whose chat it is and to owners. In the terminal chat, `/allowed` lists them and `/allowed end 1` ends the first one. The yes also ends when the rules or the version of AMC change, and when the person who gave it loses the role.
+
+**In the records.** Every step still gets its own signed question and its own signed answer. The answer names the yes that it stands on, for example "On the yes of Ada from 14:02". It does not count as the answer of a person who signed in, so it is no vote for anything else. Two signed records, one for the yes and one for its end, stand in `.amc/governor/standing-yes/`. They hold a fingerprint of the step and not its words.
+
+Programs can use `lasts: "chat"` in `POST /approvals/requests/{id}/decide`, `GET /api/v1/approvals/standing` and `POST /api/v1/approvals/standing/{id}/end`.
+
 ### Choose who can decide
 
 An owner can open **House rules** from the picture menu. Under **Who must say yes**, select the action, set the number of approvals, roles and time to wait. Choose **Preview change**. Compare **Before** and **After** and read any warnings before **Save this rule**. When no rules exist, choose **Set up approval rules** or run `amc policy approval init`.

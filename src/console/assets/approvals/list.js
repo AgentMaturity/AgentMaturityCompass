@@ -4,6 +4,7 @@ import { btn, cmd, seg } from "../look/kit.js";
 import { table } from "../look/parts/table.js";
 import { seal } from "../look/parts/seal.js";
 import { demo, stamp } from "../home/facts.js";
+import { allowedSteps } from "../chat/allowed.js";
 import { plainCode } from "../plainError.js";
 import { closed, queue, safeId, vote, when } from "./facts.js";
 
@@ -103,6 +104,7 @@ export function listView(s) {
     ${s.error && html`<p role="alert">${s.error} This list is from ${stamp(s.now)}. ${btn("Refresh", { act: "reload" })}</p>`}
     ${q.notes.map(note => html`<p class="small">${note}</p>`)}
     ${q.last > 0 && html`<p data-range>Requests ${q.range}</p>`}
+    ${s.tab === "you" && allowedSteps(s.allowed)}
     ${s.tab === "you" ? forYou(q, s) : q.all.length ? rows(q.all, s) : html`<p>No entries to show here.</p>`}
     ${q.last > 0 && html`<div role="group" class="actions" aria-label="Request groups">
       ${q.group > 0 && btn("Previous group", { act: "group", val: q.group - 1 })}

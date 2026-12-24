@@ -20,6 +20,7 @@ import { isToolhubCommand } from "../toolhub/commandArguments.js";
 import { AI_REVIEW_TOOL, aiReviewFor } from "../residency/aiReview.js";
 import { inCheckPass } from "../utils/checkPass.js";
 import { countedApprovalDecisions, inspectApprovalActivityInventory, type ApprovalDecisionRecord } from "./approvalChainStore.js";
+import { countedVotes } from "./standing/match.js";
 import { alreadyApproved, requesterExcluded, studioRule } from "./approvalEligibility.js";
 import { approvalSettingsError, SUBJECT_ERASURE_APPROVAL_TOOL } from "./approvalEngine.js";
 import { contextReasonCode, getApprovalInboxItem, type ApprovalInboxItem } from "./approvalInbox.js";
@@ -226,7 +227,7 @@ export const waitingList: (workspace: string, context?: ApiRouteContext, forecas
           const votes = decisions.get(r.approvalRequestId) ?? [];
           const quorum = consumed.has(r.approvalRequestId)
             ? { status: "CONSUMED" as const, required: r.requiredApprovals, received: r.requiredApprovals }
-            : evaluateApprovalQuorum({ request: r, decisions: countedApprovalDecisions(votes), now });
+            : evaluateApprovalQuorum({ request: r, decisions: countedVotes(workspace, r, votes), now });
           const { policyHash, toolsHash, budgetsHash } = r.boundHashes;
           let error: unknown;
           try { error = settingsError(workspace, { policyHash, toolsHash, budgetsHash }); }

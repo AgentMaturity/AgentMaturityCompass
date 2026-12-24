@@ -44,6 +44,8 @@ import {
   type ApprovalPollSchedule,
   type ApprovalWaitRuntime
 } from "./approvalSeamTypes.js";
+import { ON_CHAT_YES } from "../../session/approvalEventMeta.js";
+import type { ApprovalRequestRecord } from "../approvalSchemas.js";
 import { denialWords } from "./denialWords.js";
 
 export interface EngineApprovalInput {
@@ -51,6 +53,8 @@ export interface EngineApprovalInput {
   readonly agentId: string;
   /** The seam's audit id. Passed to the engine as its `intentId`, so the two records name each other. */
   readonly approvalId: string;
+  /** The signed chat that asks. With it, and only then, a yes for this chat can answer (standing/grant.ts). */
+  readonly sessionId?: string | null;
   readonly ask: ApprovalAsk;
   readonly runtime: ApprovalWaitRuntime;
   readonly poll?: ApprovalPollSchedule;
@@ -109,6 +113,13 @@ function withdraw(workspace: string, agentId: string, approvalRequestId: string)
   }
 }
 
+/** Whether a yes for this chat has just answered the question. Then nobody is asked and no notice goes out. */
+async function answeredForChat({ workspace, sessionId, ask }: EngineApprovalInput, request: ApprovalRequestRecord): Promise<boolean> {
+  if (ask.mayStand !== true || ask.humanRequired === true || !sessionId || ask.display === undefined) return false;
+  const { answerOnStandingYes } = await import("../standing/grant.js");
+  return answerOnStandingYes(workspace, request, { sessionId, call: { toolName: ask.toolName, ...ask.display }, mayStand: true });
+}
+
 /**
  * Raise one approval and wait for the engine to settle it.
  *
@@ -164,8 +175,11 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
   }
 
   const approvalRequestId = raised.request.approvalRequestId;
-  input.onRaised?.(approvalRequestId);
-  void import("../../integrations/connectionNotices.js").then(m => m.reconcileNotices(workspace, "requests")).catch(() => {});
+  const onChatYes = await answeredForChat(input, raised.request);
+  if (!onChatYes) {
+    input.onRaised?.(approvalRequestId);
+    void import("../../integrations/connectionNotices.js").then(m => m.reconcileNotices(workspace, "requests")).catch(() => {});
+  }
   const deadline = raised.request.expiresTs;
   let delay = schedule.firstDelayMs;
 
@@ -197,7 +211,7 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
     }
 
     if (status !== "PENDING") {
-      return settle(input, approvalRequestId, status, quorum);
+      return settle(input, approvalRequestId, status, quorum, onChatYes);
     }
 
     if (runtime.now() >= deadline) {
@@ -233,7 +247,8 @@ function settle(
   input: EngineApprovalInput,
   approvalRequestId: string,
   status: string,
-  quorum: { required: number; received: number }
+  quorum: { required: number; received: number },
+  onChatYes: boolean
 ): EngineVerdict {
   if (status === "DENIED") {
     const said = denialWords(input.workspace, input.agentId, approvalRequestId);
@@ -272,6 +287,6 @@ function settle(
   return {
     answer: "allow",
     approvalRequestId,
-    reason: `quorum met and verified (${quorum.received}/${quorum.required} approvals)`
+    reason: onChatYes ? ON_CHAT_YES : `quorum met and verified (${quorum.received}/${quorum.required} approvals)`
   };
 }

@@ -1,10 +1,13 @@
+import { getCurrentUser } from "../api.js";
+import { clock } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { checkWords, planLine, stepLine, stopped, summary } from "./workFacts.js";
 
 export function steps(list, finished = false) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
-    <details><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}
+    <details><summary><bdi>${stepLine(step)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}</p>`}${
+      step.allowed && html`<p>Ran without a question. ${step.allowed.by === getCurrentUser()?.username ? "You" : step.allowed.by} allowed it at ${clock(step.allowed.since)}.</p>`}
       <p class="pro">${step.text} · ${step.status || "No status"}</p>
       ${step.id && html`<code class="pro">${step.id}</code>`}
       ${step.output && html`<pre tabindex="0" class="${stopped(step) ? "pro" : ""}">${step.output}</pre>`}</details></li>`)}</ol>`;

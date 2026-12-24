@@ -12,6 +12,7 @@ import { handleUsageRoute } from './usageRouter.js';
 import { handleWorkRoute } from './workRouter.js';
 import { handleRuntimeNowRoute } from './runtimeNowRouter.js';
 import { handleQuietRoute } from './quietRouter.js';
+import { handleStandingRoute } from './standingRouter.js';
 import { handleShieldRoute } from './shieldRouter.js';
 import { handleEnforceRoute } from './enforceRouter.js';
 import { handleVaultRoute } from './vaultRouter.js';
@@ -157,6 +158,11 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'fleet-quiet', description: 'Sign the interval between records for one agent',
     prefixes: ['/api/v1/fleet/quiet'], methods: ['POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleQuietRoute
+  },
+  {
+    id: 'standing-yes', description: 'Steps that run without a question until their chat ends',
+    prefixes: ['/api/v1/approvals/standing'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleStandingRoute
   },
   {
     id: 'program-chats', description: 'Personal chats with a verified local program',

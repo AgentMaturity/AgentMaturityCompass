@@ -258,7 +258,7 @@ async function decideRoute(ctx: StudioEsignContext, approvalId: string, explicit
     });
     ctx.onDecided(decided.approvalEvent, found.agentId);
     ctx.json(ctx.res, 200, { approval: decided.approval, approvalDelivery: decided.approvalDelivery,
-      ...approvalOutcomeFields(ctx.workspace, found.agentId, approvalId), ...(decided.signature === undefined ? {} : { signature: decided.signature }) });
+      ...approvalOutcomeFields(ctx.workspace, found.agentId, approvalId), ...(decided.forChat === undefined ? {} : { forChat: decided.forChat }), ...(decided.signature === undefined ? {} : { signature: decided.signature }) });
   } catch (error) {
     if (!answerError(ctx, error)) throw error;
   } finally {

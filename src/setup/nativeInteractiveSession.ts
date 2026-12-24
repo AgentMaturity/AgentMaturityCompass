@@ -198,10 +198,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       catch { finish(null); }
     });
   };
-  // An approval's y or n, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
-  const answer = (prompt: string, signal: AbortSignal): Promise<string | null> => {
+  // An approval's letter, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
+  const answer = (prompt: string, signal: AbortSignal, letters: readonly string[]): Promise<string | null> => {
     if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal);
+    return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal, letters);
   };
   const cancel = () => {
     if (cancelActiveCommand !== null) cancelActiveCommand();

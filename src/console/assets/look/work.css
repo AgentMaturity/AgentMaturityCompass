@@ -44,6 +44,8 @@
 .c-work p { margin-block: 6px; }
 .c-work li { list-style: none; }
 ol.c-work { padding-inline-start: 0; }
+.c-allowed ul { margin: 0; padding: 0; }
+.c-allowed li { padding-block: 8px; border-block-start: 1px solid var(--line-2); }
 .c-plan, #c-review { max-height: 22vh; overflow: auto; }
 .c-plan summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-dock:has(.c-work, #nativeTaskNotice) { max-height: 50vh; overflow-y: auto; }
@@ -79,5 +81,10 @@ ol.c-work { padding-inline-start: 0; }
   margin-inline-end: 6px;
   border-radius: 50%;
   background: var(--wait-mark);
+}
+/* Four answers one under the other would hide the question on a phone. */
+@media (max-width: 640px) {
+  .c-vote .actions { gap: 8px; }
+  .c-vote .actions .btn { width: auto; flex: 1 1 40%; padding-inline: 8px; }
 }
 .c-request .c-why { display: grid; gap: 8px; }

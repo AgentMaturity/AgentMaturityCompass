@@ -114,7 +114,7 @@ function refusalText(decision: ApprovalDecision, toolName: string): string {
 async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions, call: {
   readonly callId: string; readonly toolName: string; readonly where: string; readonly signal?: AbortSignal;
   readonly intent: AuthorizationIntentResult | null; readonly legacyPayload: Record<string, unknown>;
-  readonly display: ApprovalAskDisplay; readonly argumentCoercions?: ToolCallRequest["argumentCoercions"];
+  readonly display: ApprovalAskDisplay; readonly mayStand?: boolean; readonly argumentCoercions?: ToolCallRequest["argumentCoercions"];
 }): Promise<ApprovalDecision> {
   const intent = call.intent?.ok === true ? call.intent : null;
   const reviewed = options.reviewedActionClasses;
@@ -133,6 +133,7 @@ async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions,
     ...(intent?.reviewFiles ? { reviewFiles: intent.reviewFiles } : {}),
     // Not hashed, not stored: what a person at a prompt is shown.
     display: call.display,
+    ...(call.mayStand === true && options.detached !== true ? { mayStand: true as const } : {}),
     ...(call.argumentCoercions === undefined ? {} : { argumentCoercions: call.argumentCoercions }),
     // The turn's signal, so a cancelled turn withdraws the question instead of leaving a live grant behind.
     ...(call.signal === undefined ? {} : { signal: call.signal })
@@ -214,6 +215,9 @@ export function gateToolCallsOnApproval(
         where: `during turn ${request.turn}, step ${request.step}`, signal: request.signal,
         // Without an intent, the model's own arguments, verbatim.
         legacyPayload: { toolName: request.toolName, rawArguments: request.rawArguments }, display: { rawArguments: request.rawArguments },
+        // Never in a chat that asks before everything, nor where a hook or a rule asked for a person.
+        mayStand: forced !== "ask" && options.gatesClasses?.has("READ_ONLY") !== true && (inner.needsPerson?.(request.toolName) ?? null) === null
+          && managedApprovalRequirement(loadManagedState(), request.toolName, null, classOf(request.toolName, request.rawArguments)) === null,
         ...(request.argumentCoercions === undefined ? {} : { argumentCoercions: request.argumentCoercions }) });
 
       if (!decision.proceed) {

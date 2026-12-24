@@ -1,6 +1,6 @@
 /**
- * The y or n of an approval at the chat terminal: typed on an empty line, then Enter. It counts only when the submitted
- * line is exactly y or n and that key and the Enter were the only keys since the prompt could be read. Text typed before
+ * The letter that answers an approval at the chat terminal: typed on an empty line, then Enter. It counts only when the
+ * submitted line is exactly one of the letters of the question and that key and the Enter were the only keys since the prompt could be read. Text typed before
  * the prompt is cleared; a key in the first moment after the prompt appears, any second key (a typo and its correction
  * too), a bracketed paste, and a key and Enter that arrive in one read (a plain paste) each spoil the answer, and a
  * spoiled answer is no answer: the caller stops the turn. No timing on the key itself decides anything.
@@ -24,8 +24,9 @@ export interface ApprovalAnswerOptions {
   readonly settleMs?: number;
 }
 
-/** "y", "n", or null (anything else, Esc, Ctrl-C, abort): the caller treats null as stopping the turn. */
-export function readApprovalAnswer(options: ApprovalAnswerOptions, prompt: string, signal: AbortSignal): Promise<"y" | "n" | null> {
+/** One of `letters`, or null (anything else, Esc, Ctrl-C, abort): the caller treats null as stopping the turn. */
+export function readApprovalAnswer<Letter extends string = "y" | "n">(options: ApprovalAnswerOptions, prompt: string, signal: AbortSignal,
+  letters: readonly Letter[] = ["y", "n"] as unknown as readonly Letter[]): Promise<Letter | null> {
   const { terminal, input, output } = options;
   let keys = 0, spoiled = false, sameRead = false, armedAt = Number.POSITIVE_INFINITY;
   const onKey = (_text: string | undefined, info: KeyInfo) => {
@@ -45,10 +46,10 @@ export function readApprovalAnswer(options: ApprovalAnswerOptions, prompt: strin
   armedAt = Date.now() + (options.settleMs ?? SETTLE_MS);
   return asked.then((line) => {
     if (line === null) return null;
-    const word = line.toLowerCase();
-    if (word !== "y" && word !== "n") return null;
+    const word = letters.find((letter) => letter === line.toLowerCase());
+    if (word === undefined) return null;
     if (spoiled || keys !== 1) {
-      output.write("That answer does not count: type y or n on its own after the question appears, then Enter.\n");
+      output.write(`That answer does not count: type ${letters.slice(0, -1).join(", ")} or ${letters.at(-1)} on its own after the question appears, then Enter.\n`);
       return null;
     }
     return word;

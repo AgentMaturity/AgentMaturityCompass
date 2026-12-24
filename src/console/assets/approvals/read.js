@@ -1,5 +1,6 @@
 import { apiGet, apiNativeRequest } from "../api.js";
 import { a4Projects } from "../a4Approvals.js";
+import { endAnywhere, readAllowed } from "../chat/allowed.js";
 import { demo } from "../home/facts.js";
 import { activation, admin, digest, previewOf, queue } from "./facts.js";
 
@@ -39,8 +40,8 @@ export async function readQueue(me, tab = "you", agent = "") {
   if (demo(me)) return { me, tab, agent };
   const waiting = await waitingList(tab);
   const now = Date.parse(waiting.evaluatedAt);
-  const kill = await data("runtime/kill-switch").catch(() => null);
-  return { me, waiting, tab, agent, now, offset: now - Date.now(), kill, plans: await plansFor(waiting), error: "" };
+  const [kill, allowed] = await Promise.all([data("runtime/kill-switch").catch(() => null), tab === "you" ? readAllowed() : []]);
+  return { me, waiting, allowed, tab, agent, now, offset: now - Date.now(), kill, plans: await plansFor(waiting), error: "" };
 }
 
 function showGroup(api, group, backwards = false) {
@@ -52,6 +53,7 @@ function showGroup(api, group, backwards = false) {
 }
 
 export const listActs = {
+  "allowed-end": endAnywhere,
   group(value, button, api) { showGroup(api, Number(value)); },
   async tab(value, button, api) {
     if (api.state.busy || api.state.signedOut) return;

@@ -125,6 +125,8 @@ export interface NativeTaskEvent {
   readonly text: string; readonly toolCallId?: string; readonly status?: string;
   /** On the result of a step that AMC did not let run: who stopped it, from the signed record. */
   readonly refused?: import("./refusedSteps.js").RefusedStep;
+  /** On the result of a step that ran without a question, on a yes for the whole chat. */
+  readonly allowed?: import("./refusedSteps.js").AllowedStep;
   /** The message of the person that begins here, counted from 1. The fork route takes this number as `upTo`. */
   readonly message?: number;
   /** Metadata derived from authenticated original payload bytes, not a draft or an upload receipt. */

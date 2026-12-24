@@ -1,4 +1,4 @@
-import { aiRequest } from "../home/facts.js";
+import { aiRequest, clock } from "../home/facts.js";
 import { apiPost, apiNativeRequest, getCurrentUser } from "../api.js";
 import { bindSignButtons } from "../approvalSign.js";
 import { changed, closed, outcome, remaining } from "./facts.js";
@@ -33,7 +33,7 @@ export function submission(s, reason) {
       body: s.step === "change" ? body : { ...body, expectedRequestDigestSha256: gate.bindingDigest, expectedReadinessBindingDigest: readiness.bindingDigest } };
   }
   if (s.step === "cancel") return { path: one(s.id) + "/cancel", body: {} };
-  return { path: one(s.id) + "/decide", body: { decision: answers[s.step], ...(reason && { reason }),
+  return { path: one(s.id) + "/decide", body: { decision: answers[s.step], ...(reason && { reason }), ...(s.lasts && { lasts: s.lasts }),
     expectedRequestDigestSha256: s.record.requestBindingDigestSha256 } };
 }
 
@@ -46,7 +46,7 @@ export function recorded(result, answer) {
       return { ...result, happened: "unclear", detail: "AMC cannot confirm what happened. Check the record." };
     return result;
   }
-  return { ...result, happened: answer.happened, detail: answer.sentence };
+  return { ...result, happened: answer.happened, detail: answer.sentence + (result.lasts ?? "") };
 }
 
 // Keep the reviewed bytes only on this page and only for a verified, closed copy of the same request.
@@ -96,6 +96,9 @@ async function confirm(api, s, out, reason) {
       out.sentence || (s.step === "no" ? "The request ended." : s.step === "dry" ? "It does not count as a yes."
       : a.status === "PENDING" && a.quorum ? [remaining(a.quorum), outcome(out)].join(" ")
         : "AMC cannot confirm what happened. Check the record.");
+    // Kept apart, because AMC reads the record again and writes its sentence anew.
+    if (s.lasts) result.detail += result.lasts = out.forChat?.until ? ` The same command runs without a question in this chat until ${clock(Date.parse(out.forChat.until))}.`
+      : " AMC could not keep the yes for the whole chat, so it asks again next time.";
   }
   await completed(api, result);
 }
@@ -103,7 +106,7 @@ async function confirm(api, s, out, reason) {
 async function failure(api, s, error, sent, reason) {
   if (!stillHere(api)) return;
   const failed = text => { if (stillHere(api)) api.draw({ error: text, busy: false, reason }); };
-  if (error?.status === 429 || ["PASSWORD_REFUSED", "REASON_LOOKS_SECRET", "REASON_TOO_LONG"].includes(error?.code)) {
+  if (error?.status === 429 || ["PASSWORD_REFUSED", "REASON_LOOKS_SECRET", "REASON_TOO_LONG", "CHAT_YES_REFUSED"].includes(error?.code)) {
     api.draw({ busy: false, refusal: message(error), reason });
     return;
   }

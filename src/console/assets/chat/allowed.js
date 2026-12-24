@@ -1,0 +1,63 @@
+// "Yes, for this chat": the steps that run without a question until their chat ends. The same list stands above the
+// message bar of the chat and on Approvals. AMC decides what a person may see here and end.
+import { apiNativeRequest, getCurrentUser } from "../api.js";
+import { clock } from "../home/facts.js";
+import { html } from "../look/html.js";
+
+const PATH = "/api/v1/approvals/standing";
+
+/** Never an error for the page: a list that AMC cannot give only leaves its line out. */
+export async function readAllowed(sessionId) {
+  try {
+    const { steps } = await apiNativeRequest(PATH + (sessionId ? "?sessionId=" + encodeURIComponent(sessionId) : ""));
+    return Array.isArray(steps) ? steps : [];
+  } catch { return []; }
+}
+
+/** `here`: the chat itself shows them. Approvals has no chat, so each one names its agent. */
+export function allowedSteps(steps, here = false) {
+  const now = Date.now(), left = steps?.filter(step => Date.parse(step.until) > now) ?? [];
+  if (!left.length) return "";
+  const many = left.length > 1;
+  return html`<details class="c-work c-allowed" id="c-allowed"><summary>${left.length} ${many ? "steps run" : "step runs"} without a question${here && " in this chat"}.</summary>
+    <ul>${left.map(({ id, command, folder, agentName, givenBy, mine, from, until }) => html`<li>
+      ${command ? html`<code>${command}</code>` : "A command that AMC cannot show"}
+      <p>${!here && agentName + ". "}In ${folder && folder !== "." ? folder : "the main folder"}. ${mine ? "You" : givenBy} allowed it at ${clock(Date.parse(from))}. It ends with the chat, or at ${clock(Date.parse(until))}.</p>
+      <button type="button" class="btn" data-act="allowed-end" data-val="${id}" aria-label="End it now: ${command || "this step"}">End it now</button></li>`)}</ul></details>`;
+}
+
+/** Above the message bar. Read again when another chat is open or the work of this one began or stopped. */
+export function loadAllowed(api, again = false) {
+  const task = api.state.chat?.task, sessionId = task?.sessionId;
+  if (!sessionId || task.helperId || task.tools !== "workspace" || api.state.stale || document.hidden) return;
+  const key = sessionId + " " + task.state;
+  if (!again && api.state.allowed?.key === key) return;
+  api.set({ allowed: { key, sessionId, steps: api.state.allowed?.sessionId === sessionId ? api.state.allowed.steps : [] } });
+  void readAllowed(sessionId).then(steps => {
+    const { allowed } = api.state;
+    if (api.state.signedOut || allowed?.key !== key || JSON.stringify(allowed.steps) === JSON.stringify(steps)) return;
+    api.draw({ allowed: { ...allowed, steps } });
+  });
+}
+
+export const allowedHere = ({ task, allowed }) => task?.sessionId && allowed?.sessionId === task.sessionId ? allowedSteps(allowed.steps, true) : "";
+
+async function end(id, button, api, read) {
+  button.disabled = true;
+  try {
+    const { signed } = await apiNativeRequest(`${PATH}/${encodeURIComponent(id)}/end`, { method: "POST", body: {}, nativeCsrfToken: getCurrentUser()?.nativeCsrfToken });
+    await read();
+    api.toast(signed ? "AMC asks again before this step." : "AMC asks again before this step. It could not sign the end, so the record holds it without a signature.");
+  } catch (error) {
+    button.disabled = false;
+    if (error.status === 404) await read();
+    api.toast(error.status === 404 ? "This step asks already." : "AMC did not confirm this. Try again.");
+  }
+}
+
+/** The press in the chat, and the one on Approvals. */
+export const endHere = (id, button, api) => end(id, button, api, async () => {
+  const { allowed } = api.state;
+  if (allowed) api.draw({ allowed: { ...allowed, steps: await readAllowed(allowed.sessionId) } });
+});
+export const endAnywhere = (id, button, api) => end(id, button, api, async () => api.draw({ allowed: await readAllowed() }));

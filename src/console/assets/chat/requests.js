@@ -10,6 +10,7 @@ import { number } from "../home/facts.js";
 import { workspaceName } from "../look/places.js";
 import { owner } from "../self/facts.js";
 import { actions } from "../self/policy.js";
+import { loadAllowed } from "./allowed.js";
 import { noButton, noForm } from "./no.js";
 import { requestTitle } from "./workFacts.js";
 
@@ -94,6 +95,8 @@ function card(task, p, slot) {
   const { facts, reason } = s ? permission(s, p, task.agentId) : {};
   const now = Date.now() + (s?.offset || 0), ended = deadline(p, task.runtimeStopsAt) <= now;
   const call = facts && namedCall(r.call);
+  // Work that goes on after the person left has nobody who sees what runs without a question.
+  const forChat = r?.chatYes === true && !task.queue && !slot.onceOnly;
   const why = slot?.error || (ended ? "Time is up. Check the record in Approvals." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
     <strong>${requestTitle(p.toolName, call)}</strong>
@@ -105,9 +108,11 @@ function card(task, p, slot) {
     ${why ? html`<p role="status">${why}</p>` : !facts ? html`<p>Reading the request…</p>` : slot.sending
       ? html`<p role="status">Recording your answer…</p>`
       : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
-      : html`<div class="actions c-vote glass">${["yes", "no"].map(step => html`<button type="button" class="btn"
-        data-act="decide" data-val="${step}" data-request="${id}" data-binding="${r.requestBindingDigestSha256}">${
-        step === "yes" ? "Yes, once" : "No"}</button>`)}${noButton(id)}</div>`}
+      : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, this same command in this folder runs without a question until this chat ends, 8 hours at most.</p>`}
+        <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}<div class="actions">${
+        [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
+          html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"
+          data-binding="${r.requestBindingDigestSha256}" ${lasts && html`aria-describedby="c-lasts-${id}"`}>${words}</button>`)}${noButton(id)}</div></div>`}
     <p>${link(task.agentId, id)}</p></article>`;
 }
 
@@ -168,7 +173,8 @@ export async function decide(step, button, api) {
     || api.state.stale || task.approvalError || !button.isConnected || !["yes", "no"].includes(step)
     || binding !== slot.screen.record.requestBindingDigestSha256 || permission(slot.screen, p, task.agentId).reason) return;
   // Keep Approvals' transient form and queue updates separate from the conversation and the person's draft.
-  const pane = { me: api.me, state: { ...slot.screen, step },
+  const lasts = step === "yes" && slot.screen.record.chatYes === true && button.dataset.lasts === "chat" ? "chat" : "";
+  const pane = { me: api.me, state: { ...slot.screen, step, lasts },
     set(patch) { this.state = { ...this.state, ...patch }; },
     draw(patch) { this.set(patch); } };
   api.set({ decisions: { ...api.state.decisions, [id]: { ...slot, sending: true } } });
@@ -181,8 +187,10 @@ export async function decide(step, button, api) {
     await decisionActs.save("", form, pane);
     const { result, refusal, error } = pane.state;
     // AMC did not take the words. The question still waits, so the person can write them again.
-    update(api, pending, result ? { result, sending: false } : refusal && words ? { note: refusal, words, sending: false } :
+    // It did not take the yes for the whole chat either way: a yes for this once is still there.
+    update(api, pending, result ? { result, sending: false } : refusal && (words || lasts) ? { note: refusal, words, ...(lasts && { onceOnly: true }), sending: false } :
       { error: error || refusal || "Check the record in Approvals before trying again.", sending: false });
+    if (result && lasts) loadAllowed(api, true);
   } catch (error) {
     update(api, pending, { error: message(error), sending: false });
   }

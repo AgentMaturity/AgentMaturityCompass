@@ -19,11 +19,11 @@ function terminalFixture() {
     terminal.question(prompt, { signal }, done);
   });
   const controller = new AbortController();
-  const read = () => readApprovalAnswer({ terminal, input, output, question, settleMs: 60 }, "Allow this once? ", controller.signal);
+  const read = (letters?: string[]) => readApprovalAnswer({ terminal, input, output, question, settleMs: 60 }, "Allow this once? ", controller.signal, letters);
   /** Sends each piece as its own read, `gap` ms apart, once the prompt has settled. */
   const type = async (pieces: string[], gap = 30) => { await sleep(80); for (const piece of pieces) { input.write(piece); await sleep(gap); } };
   /** Whatever happens, a still-waiting prompt is ended so the answer settles. */
-  const settle = async (answer: Promise<"y" | "n" | null>) => { await sleep(60); controller.abort(); return answer; };
+  const settle = async (answer: Promise<string | null>) => { await sleep(60); controller.abort(); return answer; };
   return { input, read, type, settle, written: () => written };
 }
 
@@ -37,6 +37,19 @@ describe("approval answer at the chat terminal", () => {
       expect(t.written()).toContain("\u001b[?2004h");
       expect(t.written()).toContain("\u001b[?2004l");
     }
+  });
+
+  it("takes only the letters of the question", async () => {
+    const t = terminalFixture(), answer = t.read();
+    await t.type(["a", "\r"]);
+    expect(await answer).toBeNull();
+    const chat = terminalFixture(), forChat = chat.read(["y", "a", "n"]);
+    await chat.type(["a", "\r"]);
+    expect(await forChat).toBe("a");
+    const twice = terminalFixture(), spoiled = twice.read(["y", "a", "n"]);
+    await twice.type(["n", "\u007f", "a", "\r"]);
+    expect(await spoiled).toBeNull();
+    expect(twice.written()).toContain("type y, a or n on its own");
   });
 
   it("does not approve with input typed before the prompt appeared", async () => {

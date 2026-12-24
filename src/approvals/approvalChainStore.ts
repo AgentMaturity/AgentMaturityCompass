@@ -337,7 +337,7 @@ export function recordApprovalDecision(params: {
   reason: string;
   expectedRequestDigestSha256?: string;
   authentication: "authenticated" | "self-asserted" | "terminal";
-  esign?: ApprovalDecisionRecord["esign"];
+  esign?: ApprovalDecisionRecord["esign"]; standing?: ApprovalDecisionRecord["standing"];
 }): { decision: ApprovalDecisionRecord; path: string; sigPath: string } {
   const request = loadApprovalRequestRecord({
     workspace: params.workspace,
@@ -365,7 +365,7 @@ export function recordApprovalDecision(params: {
     decision: params.decision,
     reason: params.reason,
     ...(params.expectedRequestDigestSha256 === undefined ? {} : { requestDigestSha256: params.expectedRequestDigestSha256 }),
-    authentication: params.authentication,
+    authentication: params.authentication, ...(params.standing === undefined ? {} : { standing: params.standing }),
     ...esignDecisionFields(params.workspace, request, params), // HP-40: throws before any write when a required signature is missing
     decisionTs: Date.now()
   });
