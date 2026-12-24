@@ -42,6 +42,7 @@ Some settings count for everybody in a workspace, for example when a copy is too
 - When somebody else changed the same file while you looked at it, AMC changes nothing and asks you to look again.
 - AMC changes nothing for a program that an AI agent started, while its key store is locked, or in a file whose signature it cannot check.
 - Your own comments in the file stay.
+- **What changed here**, under **Records and copies**, lists these changes, and so does `amc settings history`. AMC checks each note before it shows it. Everybody who signed in sees what changed, and owners and auditors also see who did it. Your own settings are not signed, so they have no history.
 
 A few things need more than one owner, or have a page that explains them better. The settings page shows the way to them: which AIs may work here, who has to approve what, the tools and actions of agents, people and roles, budgets and leases.
 
@@ -63,6 +64,7 @@ amc settings get chat.effort          # shows one with everything it can be
 amc settings set chat.effort high     # changes one
 amc settings reset chat.effort        # puts one back
 amc settings reset --all              # puts all of yours back
+amc settings history                  # shows who changed the workspace's
 ```
 
 The terminal uses the account of the folder that has the name of your computer account. Without one, the terminal has settings of its own, and the browser does not show them. `amc chat` takes the settings of the part **Chat** for a new session. A flag that you type wins over them. A session that you open again keeps the way it worked.
@@ -80,6 +82,7 @@ The routes under `/api/v1/settings` work on the file of the signed-in person. No
 | `DELETE /api/v1/settings` | Puts everything back. The body is `{"confirmed":true}` |
 | `GET /api/v1/settings/chat?provider=&model=&tools=` | What a new chat with this AI can choose, and what it starts with |
 | `GET /api/v1/policy/settings` | The settings of the workspace, with the signed file each one stands in |
+| `GET /api/v1/setting-changes` | Who changed which setting of the workspace, from the signed notes, newest first |
 | `POST /api/v1/policy/settings` | An owner changes some of one file: `{"values":{"records.copy-warning":3},"seen":"<digest from the answer above>"}`. AMC answers 409 `WEAKER_NEEDS_YES` with a sentence when the change makes it less strict. `"confirmed":true` does it |
 
 `POST /api/v1/native-tasks` and its `fork` take `settings` for one chat. An unknown name gets 404 `SETTING_UNKNOWN`, a value that does not fit 400 `VALUE_REFUSED`, a value that the AI does not take 409 `AI_LACKS_VALUE`, and a setting of the organisation 403 `SET_BY_ORGANISATION`.

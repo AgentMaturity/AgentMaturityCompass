@@ -12,6 +12,7 @@ import { readEventPayload } from "../session/eventPayload.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { decisionTypes, strengthOf } from "./recordStrength.js";
+import { changesInWords, ownerOf, settingNote } from "./settingNote.js";
 import { accountEvent, agentActivity, kindOf, name, object, recordType, sentenceFor, subjectOf, whoOf, type Fields } from "./recordWords.js";
 
 const number = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe());
@@ -179,6 +180,17 @@ export class RecordReader {
         try { who = whoOf(type, object(JSON.parse(payload.bytes.toString("utf8"))), this.owner); } catch { /* old text */ }
       }
     }
+    // Which setting changed, and who did it, stands in the text too. Everybody who signed in may read these settings, but not who changed them.
+    let detail: string | null = null;
+    if (type === "SETTINGS_CHANGED") {
+      const full = this.ledger.db.prepare("SELECT * FROM evidence_events WHERE id=?").get(row.id) as EvidenceEvent;
+      const payload = readEventPayload(this.workspace, full, { maxBytes: 65536 });
+      const note = payload.status === "ok" ? settingNote(payload.bytes.toString("utf8")) : null;
+      if (note !== null) {
+        if (this.canReadContent(type)) who = ownerOf(this.workspace, note);
+        detail = `${who ?? "An owner"} changed ${changesInWords(note).map(change => `“${change.name}”`).join(", ")} for everybody here.`;
+      }
+    }
     if (type === "A4_STATE" && name(meta.projectId) && typeof meta.seq === "number") {
       const actor = this.ledger.db.prepare("SELECT actor_username FROM a4_transitions WHERE project_id=? AND seq=? AND evidence_event_id=?")
         .get(meta.projectId, meta.seq, row.id);
@@ -196,7 +208,7 @@ export class RecordReader {
         && d.decision === meta.decision && (!meta.reason || d.reason === meta.reason));
       if (matches.length === 1) who = matches[0]!.username;
     }
-    return { id: row.id, at: row.ts, type, kind, sentence: sentenceFor(typed ? type : "context", meta, who, strength), who, agentId, agentName,
+    return { id: row.id, at: row.ts, type, kind, sentence: detail ?? sentenceFor(typed ? type : "context", meta, who, strength), who, agentId, agentName,
       strength, fingerprint: row.event_hash, signed: signed(row), subject: subjectOf(type, meta, agentId), also,
       activity: !!agentActivity(row.event_type, raw),
       front: kind === "decision" || kind === "change" || type.endsWith("_DENIED") || type.endsWith("_REFUSED")

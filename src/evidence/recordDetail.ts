@@ -5,6 +5,7 @@ import { killSwitchStatus } from "../runtime/killSwitch.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import type { EvidenceEvent } from "../types.js";
 import { opened, type RecordReader } from "./recordList.js";
+import { changesInWords, settingNote } from "./settingNote.js";
 import { name, object, accountEvent, type Fields } from "./recordWords.js";
 import { verifyHexDigest } from "../crypto/keys.js";
 import { localLedgerRowKeys } from "../keys/operationalLedgerReader.js";
@@ -41,7 +42,7 @@ interface RecordDetail {
   metadata?: Fields;
 }
 
-function factsFor(reader: RecordReader, row: StoredRow, record: Description, meta: Fields, content: Fields): RecordDetail["facts"] {
+function factsFor(reader: RecordReader, row: StoredRow, record: Description, meta: Fields, content: Fields, words: string): RecordDetail["facts"] {
   const facts: RecordDetail["facts"] = [];
   function add(label: string, value: unknown) {
     const text = typeof value === "number" ? String(value) : name(value);
@@ -50,6 +51,14 @@ function factsFor(reader: RecordReader, row: StoredRow, record: Description, met
   add("Who", record.who);
   add("Agent", record.agentName);
   const type = record.type;
+  if (type === "SETTINGS_CHANGED") {
+    const note = settingNote(words);
+    if (note === null) return facts;
+    facts.push(...changesInWords(note));
+    if (reader.canReadContent(type)) add("Where", note.through === "terminal" ? "In a terminal" : "In the browser");
+    add("File", note.file);
+    return facts;
+  }
   if (accountEvent(type)) {
     if (reader.owner) { add("Account", meta.username); add("Change", meta.action); add("Stage", meta.stage); }
     return facts;
@@ -157,7 +166,7 @@ export function describeRecord(reader: RecordReader, window: RecordWindow): Reco
   if ((record.type === "FLEET_AGENT_FROZEN" || record.type === "FLEET_AGENT_FREEZE_LIFTED") && words) {
     try { content = object(JSON.parse(words)); } catch { /* old text */ }
   }
-  const facts = factsFor(reader, row, record, meta, content);
+  const facts = factsFor(reader, row, record, meta, content, words ?? "");
   if (tooLong) facts.push({ name: "Text", value: "The text is too long to show here." });
   return { record, facts, before: neighbour(window.before), after: neighbour(window.after), signed: record.signed,
     signingKey: signerOf(reader.workspace, row), text,

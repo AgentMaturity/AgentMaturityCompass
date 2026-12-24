@@ -1,9 +1,23 @@
-/** /api/v1/leaves in Studio's API description. src/api/leavesRouter.ts answers it, and docs/WHAT_LEAVES.md explains it. */
+/**
+ * /api/v1/leaves and /api/v1/setting-changes in Studio's API description. src/api/leavesRouter.ts and settingChangesRouter.ts answer
+ * them, and docs/WHAT_LEAVES.md and docs/SETTINGS.md explain them.
+ */
 import { flag, full, integer, list, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const way = object({ id: text, title: text, state: { ...text, enum: ["closed", "open", "unknown"] }, text,
   places: { ...stringList, description: "The names of the places, for an owner. Empty for others." }, page: { ...text, description: "The page of the console where it changes." } },
 ["id", "title", "state", "text", "places"]);
+
+const value = { description: "A yes or no, a number, words, a list of words, words by name, or null." };
+export function settingChangesOperations(): Paths {
+  return protectedEndpoints("Workspace policy", [
+    { method: "GET", path: "/setting-changes", summary: "Read who changed which setting of the workspace", data: full({
+      changes: list(full({ id: text, title: text, from: text, to: text, was: value, is: value, weaker: flag, at: integer, record: { ...text, description: "The signed record of the change." },
+        through: { ...text, enum: ["terminal", "browser"] }, who: { type: ["string", "null"], description: "The owner, for an owner or an auditor. Null for a change in a terminal." } })),
+      more: integer, unread: { ...integer, description: "Notes that did not pass their check. Nothing of them is shown." } }),
+      description: "Newest first, at most 200. Read from signed notes that AMC checks each time. A person's own settings are not signed and are not here." }
+  ]);
+}
 
 export function leavesOperations(): Paths {
   return protectedEndpoints("What leaves this computer", [
