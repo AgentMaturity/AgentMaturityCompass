@@ -38,7 +38,7 @@ export function findView({ found, problem }) {
     <form data-act="h-checks-add"><fieldset class="h-pick"><legend>Checks of this folder</legend><ul role="list">${found.map(({ id, command, script, from }) => html`<li><label><input type="checkbox" name="check" value="${id}" checked>
       <span><strong>${command}</strong><span>${script ? html`Now: <code>${script}</code>` : `From ${from}`}</span></span></label></li>`)}</ul></fieldset>
       <p>They can change files in this folder, as commands of the AI can. They cannot reach the internet.</p>
-      <p>This changes the signed rules of the folder. A chat that is open now then goes on in a copy: press "Go on under the new rules" there.</p>
+      <p>This changes the signed rules of the folder. A chat that is open now takes no more questions then. Open it: AMC offers a copy that goes on, or a new chat.</p>
       <label for="h-checks-word">Your password</label><input id="h-checks-word" name="password" type="password" autocomplete="current-password" required maxlength="1024">
       <div class="actions"><button type="submit" class="btn go">Use these checks</button>${btn("Not now", { act: "amc-shut" })}</div></form>`;
 }
