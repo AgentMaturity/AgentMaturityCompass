@@ -41,7 +41,7 @@ Response envelope:
 - every `/api/v1` response from Studio and the dashboard carries an `X-Request-Id` header; an error body's `requestId` is the same value
 - the id is a fresh random UUID. Studio uses an inbound `X-Request-Id` only on a request a trusted proxy forwarded (`AMC_TRUSTED_PROXY_HOPS` above 0 and a peer in `AMC_TRUSTED_PROXY_CIDRS` that sent `X-Forwarded-For`) and only when it matches `^[A-Za-z0-9._:-]{8,128}$`; the dashboard and every other caller ignore it. The id is a correlation hint, never an authorization, deduplication or idempotency key
 - each error response writes one JSON line to stderr: `ts`, `level` (`warn` for 4xx, `error` for 5xx), `requestId`, `method`, `path` (the pathname, never the query string), `status`, `durationMs` and `error`. A 500 line adds `detail` (name, message capped at 2,000 characters, stack capped at 10 lines), with secrets redacted by the shared redaction table. Headers, bodies, tokens and cookies are never logged
-- a 500 body is always `{ "ok": false, "error": "Internal server error", "requestId": "..." }`: it never contains exception text, file paths or storage errors. Look the id up in the log line for the detail. Deliberate 503 texts keep their message
+- a 500 body is `{ "ok": false, "error": "Internal server error", "requestId": "..." }`: it never contains exception text, file paths or storage errors. The chat routes under `/api/v1/native-tasks` answer with one fixed sentence instead: "AMC could not finish this request. Check the chat before you try again." Look the id up in the log line for the detail. Deliberate 503 texts keep their message
 - a request body over 1,048,576 bytes is 413 `JSON body exceeds 1048576 bytes` on every route: a declared `Content-Length` over the limit is refused before the route runs, and a streamed body without a length is cut off at the limit (413) when the route reads it
 - not covered yet: Studio's own 401, 403 and 429 replies inside `/api/v1` carry the header but no `requestId` in the body; A4 routes keep their own error body (header only); Studio's IP-allowlist 403 and write-rate-limit 429, answered before the `/api/v1` branch, and the dashboard's mutation 403 carry neither
 
@@ -185,6 +185,11 @@ one there is. When the folder holds several agents and none of these says which 
 `score/compare`, `score/evidence-drilldown`) needs no agent. `score/history` returns one agent's runs and
 names it: `{ "agentId": "…", "runs": [ … ], "total": 3 }`. When the report file of a run
 is gone, AMC cannot say whose run it was, and `withoutReport` lists its id. The order of the choice is in [Fleet Mode](FLEET.md#which-agent-a-command-means).
+
+**A run that measured nothing.** A run that accepted no evidence saves level 0 for every question, and an older report can hold no question
+levels at all. In `observe/timeline` and `agents/:id/timeline` the `score`, `scorePercent` and `deltaPercent` of such a run are `null`,
+which means not measured. The next change then counts from the last measured run. `integrityIndex` is `null` when the run accepted no evidence
+or its report has none.
 
 Webhook contract notes:
 - Public OpenAPI schemas live in `website/openapi.yaml` under `WebhookSignatureHeaders`, `WebhookEventEnvelope`, `WebhookDeliveryRequest`, `WebhookAttemptReceipt`, `WebhookDeliveryReceipt`, `PortalWebhookPayload`, `OutcomeWebhookPayload`, and `ValueWebhookPayload`.

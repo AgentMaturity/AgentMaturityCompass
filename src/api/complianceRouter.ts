@@ -12,6 +12,7 @@ import { handleRulesRoute } from './rulesRouter.js';
 import { verifyUsersConfigSignature } from '../auth/authApi.js';
 import { z } from 'zod';
 import { bodyJson, bodyJsonSchema, bodyWithoutQuery, apiRequestError, apiSuccess, apiError, isRequestBodyError, pathParam, queryParam } from './apiHelpers.js';
+import { DebtExpiryError, readDebtExpiry } from '../governor/policyDebt.js';
 import { verifyTrustConfigSignature } from '../trust/trustConfig.js';
 import { KEY_PROVIDER_ERRORS, KeyProviderError } from '../keys/provider.js';
 import { KeyRevokedError } from '../keys/keyRevocations.js';
@@ -534,32 +535,17 @@ export async function handleComplianceRoute(
       try {
         const body = await bodyJson<{
           agentId?: string; requirement: string; justification: string;
-          expires: string; createdBy?: string;
+          expires: unknown; createdBy?: string;
         }>(req);
         if (!body.requirement || !body.justification || !body.expires) {
           apiError(res, 400, 'requirement, justification, and expires required'); return true;
         }
         const debt = await import('../governor/policyCanary.js');
-        const agentId = body.agentId ?? 'default';
-        let expiresTs: number;
-        if (/^\d+$/.test(body.expires)) {
-          expiresTs = parseInt(body.expires, 10);
-        } else {
-          const match = body.expires.match(/^(\d+)([dhm])$/);
-          if (match) {
-            const val = parseInt(match[1]!, 10);
-            const unit = match[2];
-            const ms = unit === 'd' ? val * 86400000 : unit === 'h' ? val * 3600000 : val * 60000;
-            expiresTs = Date.now() + ms;
-          } else {
-            expiresTs = Date.now() + 86400000;
-          }
-        }
         const input = {
-          agentId,
+          agentId: body.agentId ?? 'default',
           waivedRequirement: body.requirement,
           justification: body.justification,
-          expiresTs,
+          expiresTs: readDebtExpiry(body.expires),
           createdBy: body.createdBy ?? 'operator',
         };
         const beforePublish = () => {
@@ -575,6 +561,7 @@ export async function handleComplianceRoute(
         apiSuccess(res, { debtId: entry.debtId }, 201);
       } catch (err) {
         if (res.headersSent) return true;
+        if (err instanceof DebtExpiryError) { apiError(res, 400, err.message); return true; }
         if (err instanceof KeyProviderError && Object.hasOwn(KEY_PROVIDER_ERRORS, err.code)) { apiError(res, KEY_PROVIDER_ERRORS[err.code], err.code + ': policy debt signing refused'); return true; }
         if (err instanceof KeyRevokedError) { apiError(res, 409, 'KEY_REVOKED: policy debt signing key was revoked'); return true; }
         if (isVaultLockedError(err)) { apiError(res, 423, 'VAULT_LOCKED: unlock the vault to sign policy debt'); return true; }
@@ -589,8 +576,8 @@ export async function handleComplianceRoute(
         const agentId = queryParam(req.url ?? '', 'agentId') ?? 'default';
         const includeExpired = queryParam(req.url ?? '', 'all') === 'true';
         const { getActivePolicyDebt, getExpiredPolicyDebt } = await import('../governor/policyCanary.js');
-        const active = getActivePolicyDebt(agentId);
-        const expired = includeExpired ? getExpiredPolicyDebt(agentId) : [];
+        const active = getActivePolicyDebt(agentId, workspace);
+        const expired = includeExpired ? getExpiredPolicyDebt(agentId, workspace) : [];
         apiSuccess(res, { active, expired, activeCount: active.length, expiredCount: expired.length });
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Policy debt list failed');

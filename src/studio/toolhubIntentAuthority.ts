@@ -73,7 +73,7 @@ export function authenticate(req: IncomingMessage, workspace: string, adminToken
 
   const agent = authenticateStudioAgent({
     workspace, headers: req.headers, rawHeaders: req.rawHeaders,
-    url: new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`),
+    url: new URL(req.url ?? "/", "http://studio.invalid"),
     allowQueryCarrier: leaseQueryCarrierEnabled(workspace)
   });
   return agent === null ? null : {
@@ -88,7 +88,7 @@ export function hasScope(auth: AuthContext, scope: string): boolean {
 }
 
 function carriedLease(workspace: string, req: IncomingMessage): { leaseToken: string | null; path: string } {
-  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);
+  const url = new URL(req.url ?? "/", "http://studio.invalid");
   return { leaseToken: extractLeaseCarrier({ headers: req.headers, url, allowQueryCarrier: leaseQueryCarrierEnabled(workspace) }).leaseToken, path: url.pathname };
 }
 
@@ -165,9 +165,9 @@ export class StudioToolhubIntentAuthorityError extends Error {
 export function captureStudioToolhubIntentAuthority(req: IncomingMessage, options: { workspace: string; token: string },
   agentId: string, expectedIdentity: Pick<AuthContext, "isAdmin" | "userId" | "agentId">) {
   const originalWorkspace = options.workspace, workspace = resolve(originalWorkspace), token = options.token;
-  const identity = { ...expectedIdentity }, method = req.method, pathname = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`).pathname;
+  const identity = { ...expectedIdentity }, method = req.method, pathname = new URL(req.url ?? "/", "http://studio.invalid").pathname;
   const carrier = () => extractLeaseCarrier({ headers: req.headers,
-    url: new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`), allowQueryCarrier: leaseQueryCarrierEnabled(originalWorkspace) });
+    url: new URL(req.url ?? "/", "http://studio.invalid"), allowQueryCarrier: leaseQueryCarrierEnabled(originalWorkspace) });
   const originalCarrier = canonicalize(carrier());
   // Authentication may consume several credentials while the lease reader selects only its first carrier.
   // Keep exact consumed values private; this comparison never supplies authentication or permission.
@@ -185,7 +185,7 @@ export function captureStudioToolhubIntentAuthority(req: IncomingMessage, option
     return canonicalize({ admin, session,
       headers: securityHeaders.map(name => [name, req.headers[name] ?? null]),
       names: names.sort(),
-      query: new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`).searchParams.getAll("amc_lease") });
+      query: new URL(req.url ?? "/", "http://studio.invalid").searchParams.getAll("amc_lease") });
   };
   const originalCredentials = credentialInputs();
   const assertOriginalCredentials = () => {
@@ -198,7 +198,7 @@ export function captureStudioToolhubIntentAuthority(req: IncomingMessage, option
     try {
       if (options.workspace !== originalWorkspace || resolve(originalWorkspace) !== workspace || options.token !== token
         || req.method !== method || method !== "POST"
-        || new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`).pathname !== pathname || pathname !== "/toolhub/intent")
+        || new URL(req.url ?? "/", "http://studio.invalid").pathname !== pathname || pathname !== "/toolhub/intent")
         throw new StudioToolhubIntentAuthorityError(401, "original tool intent request authority changed while signing");
       const current = authenticate(req, originalWorkspace, token);
       if (current === null || current.isAdmin !== identity.isAdmin || current.userId !== identity.userId || current.agentId !== identity.agentId)

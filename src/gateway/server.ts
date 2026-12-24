@@ -35,6 +35,7 @@ import { admitProviderHttpRequest, dataFlowRefusalBody } from "../dataflow/provi
 import { practiceHeader, practicePermits, practiceProbe, receiptClassification } from "./practiceRoute.js";
 import { relayGatewayResponse } from "./streamPassthrough.js";
 import { monitorPublicKeyFingerprint } from "../receipts/receipt.js";
+import { requestUrl } from "../utils/controlHttpResponses.js";
 import { sha256Hex } from "../utils/hash.js";
 import { leaseRunIdentity } from "../leases/leaseRunIdentity.js";
 import type { LeasePayload } from "../leases/leaseSchema.js";
@@ -1030,8 +1031,8 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
     const upstreamFailures: unknown[] = [];
     let upstreamTarget: { id: string; origin: string } | null = null, upstreamResponded = false; // responded: never "not sent"
     try {
-      const hostForUrl = req.headers.host ?? `${resolvedConfig.listen.host}:${resolvedConfig.listen.port}`;
-      const incomingUrl = new URL(req.url ?? "/", `http://${hostForUrl}`);
+      const incomingUrl = requestUrl(req, res);
+      if (!incomingUrl) return;
 
       if (incomingUrl.pathname === "/__amc/health") {
         const body = JSON.stringify({

@@ -80,7 +80,7 @@ Open **House rules** from your picture. Press a daily number to change [limits](
 
 Read `GET /api/v1/console/house-rules` to check which files AMC could verify. When saving limits, send the `digest` from the original `GET /budgets` as `expectedDigest` alongside the edited `config` to `POST /budgets/apply`. If someone else saved first, open the limits again and review their changes before editing.
 
-Owners can preview one approval rule through `POST /api/v1/policy/approval/edit`. Check the old and new values and read any warnings. To save, repeat the request with the preview's `previewDigest` as `confirmDigest`. A weaker rule also needs `confirmWeaker: true`. AMC refuses changes that would take a two-person rule down to one.
+Owners can preview one approval rule through `POST /api/v1/policy/approval/edit`. Check the old and new values and read any warnings. To save, repeat the request with the preview's `previewDigest` as `confirmDigest`. A weaker rule also needs `confirmWeaker: true`. AMC refuses changes that would take a two-person rule down to one. In agent mode it refuses the preview and the save.
 
 ### Sign out of a company workspace
 
@@ -151,7 +151,7 @@ These names and controls are for a local workspace. What you can change depends 
 
 - **Home** shows what needs your decision and what is waiting for someone else. Choose **See an agent at work** for North Clinic if you are an owner on this computer. Everyone else sees a prepared chat. Under **More**, choose **Check my agent** for its next step, **Try a guided example** for industry packs or **Workspace setup and score** to check the baseline.
   - The example you open with `amc up --demo` has made-up data and no account. Chat gives made-up answers at once. A page that needs your own AMC says what will stand there. Choose **Use AMC for real** for the next step.
-- **North Clinic, an example** uses made-up data. No AI ran. An owner signed in on this computer can give a reason and choose **Let it go on**. Read the letter, then choose **Yes, write it** or **No**. After a yes, choose **Save the file**. Send the check code separately so the reader can spot a replacement. Choose **Remove the example** before restarting Studio. Downloads stay on your computer.
+- **North Clinic, an example** uses made-up data. No AI ran. An owner signed in on this computer can give a reason and choose **Let it go on**. Read the letter, then choose **Yes, write it** or **No**. After a yes, choose **Save the file**. Send the check code separately so the reader can spot a replacement. If a step fails, choose **Try again**, then **Start again** or **Remove the example**. Remove it before restarting Studio. Downloads stay on your computer.
 - **Chat** asks **What do you need?** Write, or take an idea such as **Plan my week**. AMC shows live words when available. When no AI is connected yet, **Which AI should answer?** opens after you send. Paste a key, use an AI on this computer, connect OpenRouter, continue with ChatGPT where AMC offers it, or look first with made-up answers. AMC sends the waiting words when you connect an AI. The line below the message bar says where your words go.
   - A chat with a folder rests when AMC was closed. Write your next message and send it. AMC checks the record of the chat first, then the message goes out.
   - A chat that was closed or put away takes no more messages. It says **This chat is finished** and offers a new one. Its words and its record stay.
