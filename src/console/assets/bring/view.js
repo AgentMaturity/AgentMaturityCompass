@@ -67,10 +67,10 @@ function column(s, rows, kind) {
 function stays(s, groups) {
   const left = groups.flatMap(g => g.items.filter(it => it.kind === "instructions" || it.kind === "note")
     .flatMap(it => [...it.leftOut, ...(!it.comes ? [{ what: it.name, why: it.why }] : [])]));
-  if (!s.paste) left.push(...s.found.flatMap(p => p.stays.map(f => ({ what: p.name + " · " + f.what, why: f.why }))));
+  if (!s.paste) left.push(...s.found.flatMap(p => p.stays.map(f => ({ what: p.name + " · " + f.what, why: f.why, hooks: f.what === "Hooks" }))));
   else left.push({ what: "The answer itself", why: "AMC keeps only the lines you copy." });
   return left.length > 0 && html`<section class="n-stays"><h2>Stays behind</h2><ul>
-    ${left.map(f => html`<li>${ico("lock")}<p><strong>${f.what}</strong>${f.why}</p></li>`)}</ul></section>`;
+    ${left.map(f => html`<li>${ico("lock")}<p><strong>${f.what}</strong>${f.why}${f.hooks && html` <a href="./hooks?take=1">Look at them</a>`}</p></li>`)}</ul></section>`;
 }
 
 function found(s, { groups, rows }) {

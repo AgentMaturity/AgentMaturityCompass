@@ -131,7 +131,7 @@ const PROGRAMS: Readonly<Record<ProgramId, { readonly name: string; readonly fol
 /** What AMC never copies, whatever it found. It is said each time: with what is there, with a preview and with a copy. */
 const neverComes = (name: string): readonly Stays[] => [
   { what: "Keys and sign-ins", why: "AMC copies no sign-in, and leaves out what it recognizes as a key. Read each text and start command before you copy it. In AMC, sign in again and add each key again." },
-  { what: "Hooks", why: "They start programs on their own. AMC copies none of them." },
+  { what: "Hooks", why: "They start programs on their own. The page Hooks shows each one, and you decide there." },
   { what: "What it starts by itself", why: `Programs that ${name} starts by itself, like a status line, stay there. AMC starts nothing while it copies.` },
   { what: "Allow rules", why: `They let ${name} act without asking you. In AMC you decide again.` },
   { what: "Old chats", why: `They stay in ${name}. AMC does not read them.` }
