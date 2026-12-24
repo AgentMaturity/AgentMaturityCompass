@@ -82,7 +82,7 @@ import { nativeApprovalInstructions } from "./setup/nativeApprovalInstructions.j
 import { nativeMcpSamplingRun } from "./cli/nativeMcpSamplingRun.js";
 import { nativeApprovalRaised } from "./cli/nativeApprovalRaised.js";
 import { applyNativeDelegationPreset } from "./setup/nativePresetDelegation.js";
-import type { ActionClass } from "./types.js";
+import type { ActionClass } from "./types.js"; import { recordedLoopSteps, USUAL_STEPS } from "./agent/answerSteps.js";
 import { loadNativeImageFiles } from "./attachments/nativeImageFiles.js";
 import { loadNativeAudioManifest } from "./attachments/nativeAudioFiles.js";
 import type { NativeAudioPart } from "./attachments/nativeAudioInput.js";
@@ -143,9 +143,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--web-search-searxng <origin>", WEB_SEARCH_SEARXNG_HELP)
     .option("--max-tokens <n>", "output-token limit per request (default 512)"),
     "enabled or disabled: DeepSeek (tools-free chat requires disabled), Anthropic, Gemini (includeThoughts) and Ollama (think)")
-    .option("--max-steps <n>", "model steps per turn (default 8, or 2 for stub)")
+    .option("--max-steps <n>", "model steps per turn (default: your setting chat.steps, or 64; 2 for stub)")
     .option("--context-window <tokens>", "override the reviewed model context window for automatic compaction")
-    .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95; requires --context-window)")
+    .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95)").option("--keep-recent-steps <n>", "newest steps that automatic compaction leaves word for word (1-1024, default 2)")
     .option("--no-auto-summary", "prune old tool output only; never run a model-written summary step")
     .option("--no-auto-compact", "turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--session <id>", "resume this unsealed session; each turn verifies before acquiring its writer")
@@ -185,9 +185,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--mcp <id>", "mount a scoped server from .amc/mcp or <AMC home>/mcp by id (project:<id> or user:<id> when both exist); repeatable", collectOption)
     .option("--max-tokens <n>", "provider max_tokens for each request"),
     "enabled or disabled: DeepSeek, Anthropic (adaptive, or manual with --thinking-budget), Gemini (includeThoughts) and Ollama (think)")
-    .option("--max-steps <n>", "how many model steps one turn may take")
+    .option("--max-steps <n>", "how many model steps one turn may take (default 64)")
     .option("--context-window <tokens>", "override the reviewed model context window for automatic compaction")
-    .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95; requires --context-window)")
+    .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95)").option("--keep-recent-steps <n>", "newest steps that automatic compaction leaves word for word (1-1024, default 2)")
     .option("--no-auto-summary", "prune old tool output only; never run a model-written summary step")
     .option("--no-auto-compact", "turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--tools <mode>", 'tool seam: "workspace" (the governed built-ins), "echo", or "none"')
@@ -349,7 +349,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // Prefer the explicit flag, then the signed preset, then the default.
       const providerId = opts.provider ?? preset?.providerId ?? STUB_PROVIDER_ID;
       const maxTokens = integerOption(io, "--max-tokens", opts.maxTokens, preset?.maxTokens ?? 1024);
-      const maxSteps = integerOption(io, "--max-steps", opts.maxSteps, preset?.maxSteps ?? 8);
+      const askedSteps = integerOption(io, "--max-steps", opts.maxSteps, preset?.maxSteps ?? USUAL_STEPS);
       const failFirst = integerOption(io, "--fail-first", opts.failFirst, 0);
       const thinkMs = integerOption(io, "--think-ms", opts.thinkMs, 0);
       const cancelAfter = integerOption(io, "--cancel-after", opts.cancelAfter, 0);
@@ -383,7 +383,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const maxDelegationDepth = integerOption(
         io, "--max-delegation-depth", opts.maxDelegationDepth, DEFAULT_MAX_DELEGATION_DEPTH
       );
-      if (maxTokens === null || maxSteps === null || failFirst === null || thinkMs === null || cancelAfter === null || steerAfter === null
+      if (maxTokens === null || askedSteps === null || failFirst === null || thinkMs === null || cancelAfter === null || steerAfter === null
         || maxDelegationDepth === null || delegateTimeout === null) return;
       const piRoute = await piAiRouteSelection(io, providerId, opts, opts.model ?? preset?.model);
       if (piRoute === null) return;
@@ -466,7 +466,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
 
       const model = route.models?.[0] ?? STUB_PROVIDER_MODEL;
       const compaction = compactionOption(io, opts, preset?.compaction, { providerId: route.providerId, model });
-      if (compaction === null) return;
+      if (compaction === null) return; const maxSteps = opts.maxSteps === undefined && preset?.maxSteps === undefined && opts.session !== undefined ? recordedLoopSteps(process.cwd(), opts.session, compaction) ?? askedSteps : askedSteps;
       // Loaded and announced only where the in-process workspace grant carries them: a foreign runner cannot enforce one,
       // goal-round children get none, and a run without workspace tools has no delegate at all.
       const offersDefinitions = wantsDelegation && toolMode === "workspace" && opts.delegateProvider === undefined && opts.goalRounds === undefined;

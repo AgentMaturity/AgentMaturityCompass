@@ -22,6 +22,7 @@ import { saveText } from "./save.js";
 import { canScript, scriptBox } from "./script.js";
 import { reportFile } from "./study.js";
 import { archive, MOVED_ON } from "./send.js";
+import { canShorten } from "./shorten.js";
 import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { usageFacts } from "../nativeTasksView.js";
@@ -214,6 +215,7 @@ function chatMenu(_, button, api) {
   const { task } = api.state.chat, away = !task.trial && !task.archived && awayLine(api.state, task);
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${soFar(task, api.state.sum)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
+    ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}${canShorten(api.state, task) && line("list", "Shorten now", { act: "shorten", text: "The AI writes a short form, and you choose" })}
     ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
       away}${task.trial || task.terminal || task.helperId ? "" : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")

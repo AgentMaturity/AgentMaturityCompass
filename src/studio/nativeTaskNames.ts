@@ -11,7 +11,7 @@ import { openLedger } from "../ledger/ledger.js";
 import { openSessionEventStore, resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
-import { readEventPayload } from "../session/eventPayload.js";
+import { readPersonWords } from "../session/spill/spillInput.js";
 import { decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "../storage/blobs/blobEncryptor.js";
 import { ensureBlobKey, readBlobKeyMaterial } from "../storage/blobs/blobKeys.js";
 import type { EvidenceEvent } from "../types.js";
@@ -79,7 +79,7 @@ export const WORDS_REMOVED = "The words of this chat were removed, so AMC keeps 
 export function firstWordsIn(workspace: string, messages: Iterable<EvidenceEvent>): FirstWords {
   let removed = false;
   for (const row of messages) {
-    const read = readEventPayload(workspace, row);
+    const read = readPersonWords(workspace, row);
     if (read.status === "pruned") { removed = true; continue; }
     if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
     const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(redactSdkText(text));

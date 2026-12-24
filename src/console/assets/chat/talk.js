@@ -13,7 +13,12 @@ import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { words } from "../look/words.js";
 import { answeredBy } from "./aiFacts.js";
-import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer } from "./ais.js";
+import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "./ais.js";
+import { beginning } from "./earlier.js";
+import { shortened } from "./memory.js";
+import { takesPlace } from "./shorten.js";
+import { longLine, nearLine } from "./near.js";
+import { stopLine } from "./stopAt.js";
 import { failCard } from "./fails.js";
 import { later } from "./later.js";
 import { ownPicture } from "./pictures.js";
@@ -55,14 +60,14 @@ const folded = (you, id) => html`<span class="sr">You wrote: </span><details cla
 const question = ({ you, files, pictures, helperId }, index, now, asked = !helperId && studyQuestion(you, `c-asked-${now.task?.taskId ?? "new"}-${index}`)) => html`<div class="c-you native-task-event-user">${
   asked || (!helperId && isLong(you) ? folded(you, `c-you-${now.task?.taskId ?? "new"}-${index}`) : html`<p><span class="sr">You wrote: </span>${helperId ? html`<bdi>${you}</bdi>` : you}</p>`)}${
   files.length + pictures.length > 0 && html`<ul class="c-files">${files.map((name) => html`<li>${ico("file", 18)}${name}</li>`)}${
-    pictures.map(({ byteLength, type, mimeType, sha256, own = sha256 }) => html`<li>${ownPicture(own)}${type === "audio" ? "Audio" : "A picture"}, ${size(byteLength)}
+    pictures.map(({ byteLength, type, mimeType, sha256, own = sha256 }) => html`<li>${mimeType === PDF ? ico("file", 18) : ownPicture(own)}${type === "audio" ? "Audio" : mimeType === PDF ? "A PDF" : "A picture"}, ${size(byteLength)}
       ${sha256 && html`<details class="pro"><summary>Recorded original</summary>${mimeType} · ${byteLength} bytes
         <code>${sha256}</code> AMC supplied this fingerprint. This page did not check the bytes.</details>`}</li>`)}</ul>`}</div>${
   !asked && under(you, index, now)}`;
 
 /** The quiet buttons under an own question. */
 function under(you, index, now) {
-  const change = canChange(now, index), keep = you && !now.readOnly && !now.task?.helperId && !isPrivate(now) && canKeep();
+  const change = canChange(now, index), keep = you && !now.turns[index].lost && !now.readOnly && !now.task?.helperId && !isPrivate(now) && canKeep();
   return (change || keep) && html`<div class="c-change">${change && html`<button type="button" class="c-act" data-act="change-question" data-val="${index}" aria-label="Change question ${index + 1}">${ico("edit", 18)}<span>Change</span></button>`}${
     keep && html`<button type="button" class="c-act" data-act="keep-question" data-val="${index}" aria-label="Keep question ${index + 1}">${ico("save", 18)}<span>Keep</span></button>`}</div>`;
 }
@@ -100,10 +105,10 @@ function foot(turn, index, view, last) {
 
 /** Why an answer is shorter than it could be, and the press that gets the rest. AMC does not say who stopped an answer, so
  *  the page says "you" only when the person did it here. halted: the number of that question. */
-function cut({ turnEndReason, lastClientRequestId }, say, halted) {
+function cut({ turnEndReason, lastClientRequestId }, began, halted) {
   if (turnEndReason === "cancelled") {
     const who = halted === lastClientRequestId ? "You stopped it" : "It was stopped";
-    return say ? [`${who} here.`, "Go on"] : [`${who} before an answer came.`, "Ask again"];
+    return began ? [`${who} here.`, "Go on"] : [`${who} before an answer came.`, "Ask again"];
   }
   if (turnEndReason === "max_tokens") return ["The answer reached its limit.", "Go on"];
   return turnEndReason === "max_steps" ? ["It reached the number of steps that it may take.", "Go on"] : null;
@@ -141,15 +146,16 @@ function writingNow(turn, index, view) {
 function answer(turn, index, now, last) {
   const { task, used, ask, fresh, fail, halted } = now, ai = turn.provider ? known(turn) : now.writer;
   const plan = last && !fail && studyPlan(now);
-  const end = !task.trial && !task.queue && last && !fail && cut(task, turn.say, halted);
+  const began = Boolean(turn.say) || turn.steps.length > 0; // steps without words are work too: "Go on" must not ask the question again
+  const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, began, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
     madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
-    ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: turn.say ? "go-on" : "again" })}</p>`}</div>
+    ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: end[1] === "Go on" ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, began, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${last && usedLine(used)}${turn.say && !plan && foot(turn, index, now, last)}${last && everyTime(ask)}</div>`;
+    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used)}${turn.say && !plan && foot(turn, index, now, last)}${last && everyTime(ask)}${takesPlace(turn, last, now)}</div>`;
 }
 
 const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">
@@ -183,8 +189,8 @@ function change(turns, index) {
 function turnOf(turn, index, now) {
   const last = index === now.turns.length - 1, waits = last && now.busy;
   const by = tookOver(now.task, turn, index);
-  const said = turn.say || turn.steps.length > 0 || (last && now.task && cut(now.task, turn.say));
-  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${
+  const said = turn.say || turn.steps.length > 0 || (last && now.task && (now.task.stop || cut(now.task, turn.say)));
+  return html`${!by && change(now.turns, index)}<li class="c-turn${last && " is-last"}${waits && " is-busy"}">${question(turn, index, now)}${by && html`<p class="c-note">${ico("retry", 18)}<span>${by}</span></p>`}${shortened(now.task, turn)}${
     waits ? writingNow(turn, index, now) : last && now.two ? pair(turn, now) : said ? answer(turn, index, now, last)
       : !turn.notices?.length && !(last && now.fail) && html`<p class="c-cut">No answer came.</p>`}${
     turn.notices?.map(text => html`<p class="c-note" role="status">${ico("alert", 18)}<span>${text}</span></p>`)}${
@@ -200,5 +206,5 @@ function turnOf(turn, index, now) {
  * @param {object} now what flow.js makes of the state: { turns, task, writer, busy, stopping, fail, used, ask, fresh, next, … }
  */
 export const talk = (now) => html`<ol class="c-turns" id="nativeTaskTranscript">${
-  now.task?.droppedEvents > 0 && mark("The beginning of this chat is too long for this page. It stands in the record.")}${
+  beginning(now)}${
   now.turns.map((turn, index) => turnOf(turn, index, now))}${now.next && mark(now.next)}</ol>`;

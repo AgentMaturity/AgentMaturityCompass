@@ -2,24 +2,25 @@
 // `now` makes of it what the parts draw. ask.js sends the questions.
 import { btn } from "../look/kit.js";
 import { grow } from "../look/words.js";
-import { COMPANIES, PLAN, known, madeUp, nameOf, offerOf, ordered, recall, same, takeNext } from "./ais.js";
+import { COMPANIES, PLAN, known, madeUp, nameOf, offerOf, ordered, PDF, recall, same, takeNext } from "./ais.js";
 import { draft, write } from "./bar.js";
 import { endedBadly } from "./fails.js";
 import { keptChoices, staying } from "./kept.js";
 import { follow, pour, tail, writing } from "./live.js";
+import { tellOnce } from "./near.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
 import { usualWeb, webFor, withWork, workingRules } from "./setup.js";
 import { chatLocation } from "./taskAddress.js";
 import { along } from "./reading.js";
 import { unreadBack } from "./steer.js";
-import { alive, endsAt, turnsOf } from "./turns.js";
+import { alive, endsAt, joined, turnsOf } from "./turns.js";
 
 /* ---- the state, and what is drawn of it ---- */
 
 const asked = ({ text, files, ai: { provider, model, helperId } }) => ({
   you: text, files: files.filter(({ type }) => !type).map(({ name }) => name),
-  pictures: files.filter(({ type }) => type).map(({ bytes, type, own }) => ({ byteLength: bytes, type, own })), say: "", steps: [], provider, model, helperId
+  pictures: files.filter(({ type }) => type).map(({ bytes, type, mimeType, own }) => ({ byteLength: bytes, type, mimeType, own })), say: "", steps: [], provider, model, helperId
 });
 
 /** The state of the page as the parts draw it: the turns of the open chat, and whether somebody writes in it. */
@@ -87,13 +88,13 @@ export function whyNot(can, ai) {
 export const put = (all, task, old) => [task, ...all.filter(({ taskId }) => taskId !== task.taskId && taskId !== old)]
   .filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
 
-export const failOf = ({ can }, kind, ai, more) => ({
-  kind, ai, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
+export const failOf = ({ can, chat }, kind, ai, more) => ({
+  kind, ai, stop: chat?.task.stop, owner: can.owner, through: can.proxy?.through, other: usable(can).find((one) => one.provider !== ai.provider && !madeUp(one)), ...more
 });
 
 /** When AMC restarts, an answer counts as cancelled, and AMC does not say by whom. This page knows: its stream broke, and the
  *  person did not press Stop here. */
-const cutOff = ({ halted }, task) => task.turnEndReason === "cancelled" && following?.id === task.taskId && following.broke
+const cutOff = ({ halted }, task) => task.turnEndReason === "cancelled" && !task.stop && following?.id === task.taskId && following.broke
   && halted !== task.lastClientRequestId;
 
 /** How the last answer of a chat ended badly, as the card needs it, or null. */
@@ -101,7 +102,7 @@ function badEnd(state, { task, events }, ai) {
   if (task.helperId) return null;
   const turn = turnsOf(events, task).at(-1), kind = endedBadly(task, turn) ?? (cutOff(state, task) ? "restarted" : null);
   return kind && failOf(state, kind, ai, {
-    why: ["locked", "proxy"].includes(kind) ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, closed: task.state === "closed"
+    why: ["locked", "proxy"].includes(kind) ? task.error : undefined, text: turn?.you, returnsAt: task.failure?.returnsAt, pictures: turn?.pictures.length > 0, pdf: turn?.pictures.some(({ mimeType }) => mimeType === PDF), closed: task.state === "closed"
   });
 }
 
@@ -127,7 +128,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null, ...start
+    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: chat?.task.tools === "web", folder: null, two: null, halted: null, shortLeft: null, near: null, ...start
   };
 }
 
@@ -185,7 +186,7 @@ export async function openChat(api, id, how = "pushState") {
   if (api.state.pending || api.state.changing || api.state.steering || api.state.sent && !api.state.sent.there && !api.state.fail)
     return api.toast("Wait for AMC to confirm the message or refresh status.");
   const request = ++opening, original = api.state.sent;
-  const chat = id === "new" ? null : await read(id);
+  const chat = id === "new" ? null : await read(id, 0, api.state.chat);
   if (api.state.signedOut || request !== opening || api.state.sent && api.state.sent !== original || api.state.changing || api.state.pending) return;
   if (chat && api.state.open === id && chat.task.updatedAt < api.state.chat?.task.updatedAt) return;
   const next = stateFor(api.state, chat);
@@ -229,6 +230,7 @@ export function followOpen(api) {
     words: (text) => poured.to(text),
     waiting: (yes) => { following.waiting = yes; showNote("c-complete", yes); },
     held: (yes) => showNote("c-held", yes),
+    have: () => api.state.open === open ? api.state.chat : null,
     seen: (next) => { showNote("c-lost", false); void seen(api, next); },
     broke: () => { following.broke = true; },
     mismatch: () => api.toast("AMC could not match the live words to the record. Check the finished answer.", { stay: true }),
@@ -253,8 +255,8 @@ export function followOpen(api) {
   }, chat.task.revision) };
 }
 
-async function seen(api, chat) {
-  const { state } = api, before = state.chat;
+async function seen(api, next) {
+  const { state } = api, before = state.chat, chat = joined(before, next);
   if (state.open !== chat.task.taskId || !before || chat.task.revision < before.task.revision
     || (chat.task.revision === before.task.revision && (chat.task.helperId
       // A helper's admission carries a local time. Only the server event order is comparable here.
@@ -287,6 +289,6 @@ async function settled(api, { chat, chats: all, sent, times: reported }) {
   leave();
   const wish = api.state.wishId && api.state.wishId === task.lastClientRequestId && !fail && task.turnEndReason === "complete";
   const offered = api.state.offered ?? (wish ? turnsOf(chat.events, task).at(-1)?.n : null);
-  api.draw({ chat, chats: all, sent, offered, wishId: null, times: task.helperId ? reported : times, fresh: true, fail: fail && { ...fail, live: true }, stopping: false, ...unreadBack(api.state, chat) });
+  api.draw({ chat, chats: all, sent, offered, near: tellOnce(task), wishId: null, times: task.helperId ? reported : times, fresh: true, fail: fail && { ...fail, live: true }, stopping: false, ...unreadBack(api.state, chat) });
   await learnMore(api);
 }

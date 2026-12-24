@@ -52,7 +52,7 @@ test("Chat keeps the composer first, setup folded and the exact text file previe
   const { taskSetup, fileReview, folderOptions } = await import("../src/console/assets/chat/setup.js");
   const { bar } = await import("../src/console/assets/chat/bar.js");
   const can = { providers: [{ id: "stub", model: "fixed" }], scope: { tools: [] }, boundary: "Signed rules",
-    limits: { maxPromptBytes: 16384, maxSteps: 4, maxTokens: 2048 } };
+    limits: { maxPromptBytes: 16384, maxSteps: 256, steps: 64, maxTokens: 2048 } };
   const ai = { provider: "stub", model: null };
   const view = { can, ai, agent: "clinic", typed: "Hello", files: [], work: true };
   const form = String(bar(view, true));
@@ -62,9 +62,9 @@ test("Chat keeps the composer first, setup folded and the exact text file previe
   expect(setup).toContain('value="clinic"');
   expect(setup).toContain('id="nativeTaskProvider"');
   const rules = String(folderOptions({ ...view, task: null }));
-  for (const text of ["Signed rules", "Check the work with", "Maximum steps", "Maximum output tokens"]) expect(rules).toContain(text);
-  const preview = String(fileReview({ ...view, files: [{ name: "memo.txt", text: "Notes", bytes: 5 }] }));
-  for (const text of ["Up to four text files.", "nativeTaskDraftBytes", "nativeTaskSubmittedText", "Notes", "Hello"]) expect(preview).toContain(text);
+  for (const text of ["Signed rules", "Check the work with", "Maximum output tokens"]) expect(rules).toContain(text);
+  const preview = String(fileReview({ ...view, chat: null, settings: {}, files: [{ name: "memo.txt", text: "Notes", bytes: 5 }] }));
+  for (const text of ["Up to 20 text files.", "nativeTaskDraftBytes", "nativeTaskSubmittedText", "Notes", "Hello"]) expect(preview).toContain(text);
   expect(setup + rules + preview).not.toMatch(/<details[^>]*\\sopen/);
 });
 
@@ -77,7 +77,7 @@ test("the first-run layout puts the prompt and Run task directly under the provi
   expect(at('id="nativeTaskSubmit"')).toBeLessThan(at('id="nativeTaskAttachmentsDisclosure"'));
   expect(at('id="nativeTaskSubmit"')).toBeLessThan(at('id="nativeTaskValidationSetup"'));
   // The truthfulness wording is kept, only folded away: each caveat sits inside a <details> that is closed by default.
-  for (const caveat of ["Submission order: task text and text-file context first", "Up to four text files.", 'id="nativeTaskDraftBytes"',
+  for (const caveat of ["Submission order: task text and text-file context first", "Up to 20 text files.", 'id="nativeTaskDraftBytes"',
     'id="nativeTaskBoundary"', 'id="nativeTaskLimits"', 'id="nativeTaskValidationSetup"']) {
     const before = html.slice(0, at(caveat));
     expect(before.lastIndexOf("<details"), caveat).toBeGreaterThan(before.lastIndexOf("</details>"));
@@ -97,4 +97,18 @@ test("a signed-in demo viewer is told why public checks are unavailable, not ask
   const message = inspectNativeTaskValidation(undefined, true).message;
   expect(message).not.toMatch(/sign in/i);
   expect(message).toMatch(/demo tasks run with no tools/);
+});
+
+test("a message with too many words says what fits, and what works better in a folder or for a chat that goes on alone", async () => {
+  const { pack } = await import("../src/console/assets/chat/ask.js");
+  const state = { can: { providers: [{ id: "stub" }], limits: { maxPromptBytes: 262_144 } }, chat: null, folder: null, settings: {} };
+  const ai = { provider: "stub", model: null }, note = (name: string, size: number) => ({ name, text: "a".repeat(size), bytes: size });
+  expect(pack(state, "Read this.", [note("log.txt", 200_000)], ai).body?.prompt).toContain("a".repeat(200_000));
+  const two = [note("a.txt", 200_000), note("b.txt", 148_150)];
+  expect(pack(state, "Read this.", two, ai)).toEqual({ no: "This message has 340 KB of words. Up to 256 KB fit. Send the rest in a second message." });
+  expect(pack({ ...state, folder: "digest" }, "Read this.", two, ai)).toEqual({ no: "This message has 340 KB of words. Up to 256 KB fit. "
+    + "Put the text as a file into the folder of this chat and name it here. The AI then reads it in parts." });
+  expect(pack({ ...state, settings: { detached: true } }, "a".repeat(17_000), [], ai)).toEqual({ no:
+    "This message has 17 KB of words. Up to 16 KB fit when AMC keeps working after you leave. Send the rest in a second message." });
+  expect(pack(state, "Read", Array.from({ length: 21 }, (_, index) => note(`${index}.txt`, 1)), ai)).toEqual({ no: "Up to 20 files fit into one message. Take some out." });
 });

@@ -1,11 +1,11 @@
 // The small boxes around the message bar: who answers, what the AI may use, and what goes along with the words.
-import { readNativeTextAttachment } from "../nativeTaskSubmission.js";
+import { isPdf, readNativeTextAttachment } from "../nativeTaskSubmission.js";
 import { bookmark } from "../look/boxes.js";
 import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, pickName, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, known, madeUp, modelOf, nameOf, noPdf, offerOf, onThisComputer, pickName, readsPdf, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
@@ -19,7 +19,7 @@ import { helperGroup, scope } from "./programView.js";
 import { everything } from "./slash.js";
 import { factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
-import { audio, checkWeb, folderOptions, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
+import { audio, checkWeb, folderOptions, inKB, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
 import { fitTo, fixed } from "./tune.js";
 import { acts as webActs, changeWeb } from "./web.js";
 import { wordsOnly } from "./turns.js";
@@ -274,8 +274,8 @@ async function add(_, button, api) {
   const typed = () => /^\/(\S*)$/.exec(field()?.value ?? ""), sign = typed();
   if (!sign && api.state.settings?.detached) return api.toast("Background work takes text only.");
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
-  const { ai } = api.state, [list, questions] = await Promise.all([skills(), ownQuestions()]), takes = pictures(api.state).length > 0;
-  const why = takes ? "From this computer" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
+  const { ai } = api.state, [list, questions] = await Promise.all([skills(), ownQuestions()]), takes = pictures(api.state).length > 0, reads = readsPdf(api.state.can, ai);
+  const why = takes ? "Up to twenty in one message. AMC makes a large one smaller" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
   const cards = list.map(({ name, about }) => line("memory", name, { act: "skill", val: name, text: about }));
   if (sign) {
     const slash = typed();
@@ -287,6 +287,7 @@ async function add(_, button, api) {
   menu(api, button, "Add to your message", html`
     ${line("file", "A file", { act: "pick", val: "file", text: "Text, Word, Excel, PowerPoint or code" })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
+    ${line("file", "A PDF", { act: "pick", val: "pdf", off: !reads, text: reads ? `Up to ${inKB(offerOf(api.state.can, ai).input.maxImagesBytes)}` : ai ? noPdf(api.state.can, ai) : "Choose an AI first" })}
     ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message" })}
     ${line("search", "Research a question", { act: "study", text: "A plan, many sources, and a report" })}
     ${hasPictureKey(api.state) && line("picture", "Make a picture", { act: "picture", text: "OpenAI makes it with your key" })}
@@ -299,7 +300,7 @@ async function add(_, button, api) {
 function pick(kind, _, api) {
   const input = document.getElementById("c-file");
   // AMC makes a JPEG of a kind of picture that the AI does not take.
-  input.accept = kind === "picture" ? "image/*" : kind === "audio" ? "audio/wav" : `${TEXTS},${OFFICE}`;
+  input.accept = kind === "picture" ? "image/*" : kind === "pdf" ? ".pdf" : kind === "audio" ? "audio/wav" : `${TEXTS},${OFFICE}`;
   api.shut();
   input.click();
 }
@@ -361,9 +362,9 @@ async function readFiles(api, files, here) {
   if (!here()) return refuse(`“${files[0].name}” does not go along, because you opened another chat.`);
   if (api.state.settings?.detached) return refuse("Background work takes text only.");
   if (api.state.ai?.helperId) return refuse(scope(api.state.programs));
-  const { can, ai } = api.state, input = pictures(api.state).length > 0 || audio(api.state) ? offerOf(can, ai).input : null;
+  const { can, ai } = api.state, input = pictures(api.state).length > 0 || readsPdf(can, ai) || audio(api.state) ? offerOf(can, ai).input : null;
   const fitted = await fitPictures(files, input, { words: field()?.value ?? "", there: api.state.files });
-  const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name)
+  const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name) || isPdf(file)
     ? readMedia(file, input, fitted.get(file)) : isOffice(file.name) ? readOfficeFile(file, can.limits.maxPromptBytes) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
   if (api.state.signedOut) return "";
   if (!here()) return refuse(`“${files[0].name}” does not go along, because you opened another chat.`);
@@ -372,11 +373,13 @@ async function readFiles(api, files, here) {
   if (good.length > 0) api.draw({ files: [...api.state.files, ...good] });
   field()?.focus();
   if (bad.length > 0) {
-    const [{ name, type }] = bad, picture = type.startsWith("image/");
-    const blind = picture && pictures(api.state).length === 0, { plain } = read[files.indexOf(bad[0])].reason;
-    if (!blind && plain) return refuse(`“${name}” does not go along. ${plain}`);
-    return refuse(blind ? `${ai ? `${nameOf(ai)} cannot see pictures.` : "Choose an AI first."} “${name}” does not go along.`
-      : `AMC could not take “${name}”. ${picture ? "A picture may have about 700 KB." : "Take a text file of up to 16 KB."}`);
+    const [{ name, type, size }] = bad, picture = type.startsWith("image/"), pdf = isPdf(bad[0]), { plain } = read[files.indexOf(bad[0])].reason;
+    const missing = pdf ? !readsPdf(can, ai) : picture && pictures(api.state).length === 0;
+    if (missing) return refuse(`${!ai ? "Choose an AI first." : pdf ? noPdf(can, ai) : `${nameOf(ai)} cannot see pictures.`} “${name}” does not go along.`);
+    if (plain) return refuse(`“${name}” does not go along. ${plain}`);
+    const most = pdf ? input?.maxImagesBytes : picture ? input?.maxFileBytes : /^audio/.test(type) ? input?.maxAudioFileBytes : can.limits.maxPromptBytes;
+    return refuse(size > most ? `${pdf ? "This PDF" : picture ? "This picture" : `“${name}”`} has ${inKB(size)}. Up to ${inKB(most)} fit.`
+      : pdf ? `“${name}” is not a PDF.` : `AMC could not take “${name}”. ${picture ? "Take a picture as PNG, JPEG, GIF or WebP." : "Take a file with plain text."}`);
   }
   return "";
 }

@@ -131,7 +131,7 @@ export function goOnStudy(api) {
   const { fresh, fail, changing, steering, signedOut, halted, open: id } = api.state;
   if (!going || !fresh || signedOut || fail || changing || steering || waitsIn(id)) return;
   const view = now(api.state), last = view.turns.at(-1), study = view.task && studyOf(view);
-  if (quiet(view) || last?.you !== going || view.task.turnEndReason !== "complete" || halted === view.task.lastClientRequestId) return;
+  if (quiet(view) || last?.you !== going || view.task.turnEndReason !== "complete" || view.task.stop || halted === view.task.lastClientRequestId) return;
   going = "";
   if (study?.parts && !study.report) void next(api, study);
 }

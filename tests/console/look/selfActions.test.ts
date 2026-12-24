@@ -111,3 +111,21 @@ test.each(["APPROVAL_FLOOR", "SAVE_INCOMPLETE"])("approval confirmation keeps ea
   if (code === "APPROVAL_FLOOR") expect(api.toast).toHaveBeenCalledWith("A sentence from the server.", { stay: true });
   else expect(api.state.message).toBe("A sentence from the server.");
 });
+
+test("one press takes over the larger numbers for every agent and keeps everything else", async () => {
+  const { api, server, posts } = workspace();
+  const larger = { daily: { maxLlmRequests: 5000 }, perMinute: { maxLlmRequests: 120 } };
+  Object.assign(api.state.config.budgets.perAgent.second, { acceptUnknownUsageBefore: "2026-12-01T00:00:00.000Z" });
+  Object.assign(api.state.house.limits, { largerNumbers: larger });
+  await acts.larger("", null, api);
+  expect(posts).toEqual([["/w/demo/budgets/apply", { expectedDigest: digest, config: { budgets: { version: 1, perAgent: { default: larger,
+    second: { ...larger, acceptUnknownUsageBefore: "2026-12-01T00:00:00.000Z" } } } } }]]);
+  expect(api.state.message).toBe("AMC uses the larger numbers now.");
+  server.digest = "c".repeat(64);
+  Object.assign(api.state, { digest, config: budget(500), house: { limits: { digest, state: "signed", largerNumbers: larger } } });
+  await acts.larger("", null, api);
+  expect(api.state.message).toBe("It changed while you were reading. Open it again.");
+  Object.assign(api.me, { roles: ["VIEWER"] });
+  await acts.larger("", null, api);
+  expect(posts).toHaveLength(2);
+});

@@ -27,7 +27,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-type Point = "in-summary-step" | "after-summary" | "complete";
+type Point = "in-running-answer" | "in-summary-step" | "after-summary" | "complete";
 /** Runs the real loop in a child and returns once it has exited, by SIGKILL or normally. */
 async function runChild(point: Point): Promise<{ dir: string; sessionId: string; signal: NodeJS.Signals | null }> {
   const child = fork(fileURLToPath(new URL("./fixtures/compactionCrashProcess.ts", import.meta.url)), [point], {
@@ -90,6 +90,23 @@ describe("PI-025: an interrupted automatic compaction recovers to its last consi
     validateSurfaceCompactions(dir, rows);
     expect(verifyLedgerIntegrity(dir).errors).toEqual([]);
     // The resumed writer continues on the recovered surface.
+    service.startTurn({ trigger: "user" }); service.recordUserMessage("after recovery"); service.endTurn({ reason: "complete" }); service.sealTurn();
+    expect(visible(dir, rowsOf(dir, sessionId)).at(-1)).toBe("user:after recovery");
+  }, 60_000);
+
+  it("killed while the running answer is summarized: every step of it is still there, and the chat goes on", async () => {
+    const { dir, sessionId } = await runChild("in-running-answer");
+    const crashed = rowsOf(dir, sessionId), plan = crashed.find(row => (JSON.parse(row.meta_json) as { auditType?: unknown }).auditType === "COMPACTION_SUMMARY_PLAN")!;
+    const called = (rows: readonly EvidenceEvent[]) => foldSurfaceEntries(rows).filter(entry => entry.part.kind === "tool_use" || entry.part.kind === "tool_result").map(entry => entry.slot);
+    expect((JSON.parse(plan.meta_json) as { target: unknown[] }).target).toHaveLength(2); // the first call and its result
+    const { service, report } = resume(dir, sessionId);
+    expect(report.interruptedCompactions).toBe(1);
+    const rows = rowsOf(dir, sessionId);
+    expect(summaries(rows)).toEqual([]);
+    expect(called(rows)).toEqual(["one", "two", "three"].flatMap(id => [`tool_use:${id}`, `tool_result:${id}`]));
+    expect(visible(dir, rows)[0]).toBe("user:first request");
+    validateSurfaceCompactions(dir, rows);
+    expect(verifyLedgerIntegrity(dir).errors).toEqual([]);
     service.startTurn({ trigger: "user" }); service.recordUserMessage("after recovery"); service.endTurn({ reason: "complete" }); service.sealTurn();
     expect(visible(dir, rowsOf(dir, sessionId)).at(-1)).toBe("user:after recovery");
   }, 60_000);

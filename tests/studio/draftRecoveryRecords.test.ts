@@ -5,6 +5,7 @@ import { bindTrialWorker } from "../../src/acp/acpTrial.js";
 import { ON_DEVICE_MODEL, onDeviceTransport } from "../../src/llm/providers/onDevice.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { recoverDrafts, reviewWindow, settleDraft, stopPair } from "../../src/studio/draftRecovery.js";
+import { LONGEST_TIMES } from "../../src/studio/chatTimes.js";
 import { NativeTaskDescriptors } from "../../src/studio/nativeTaskDescriptors.js";
 import type { Entry } from "../../src/studio/nativeTaskEntry.js";
 import { LiveWords } from "../../src/studio/nativeTaskLive.js";
@@ -68,7 +69,7 @@ test("expiry waits for both records and preserves the sealed reply alongside the
 test("an active worker needs the same signed review and confirmed shutdown before either draft is stopped", async () => {
   const { workspace, hooks, first, second, queue, descriptors, parent, child } = drafts();
   const entry: Entry = { descriptor: first.descriptor, state: "verifying", work: Promise.resolve(), error: null,
-    live: new LiveWords(), runtimeStartedAt: 0, projectionAt: 0, touchedAt: 0, verification: "not-verified",
+    live: new LiveWords(), times: LONGEST_TIMES, runtimeStartedAt: 0, projectionAt: 0, touchedAt: 0, verification: "not-verified",
     startupCancelled: false, startupAbort: new AbortController() };
   const settle = settleDraft({ ...hooks, active: id => id === first.taskId ? entry : undefined });
   const refused = "authenticated task record";

@@ -14,6 +14,9 @@ import type { LiveReader, LiveStream } from "./nativeTaskLive.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import type { SettingValue } from "../settings/settingTypes.js";
 
+/** `holds`: the chat takes no message before its person says that it goes on. `more`: what one press adds. `unmeasured`: the AI did not say what a request used, so AMC can no longer count. `fixed`: the organisation set the limit, so a person cannot raise it. */
+export interface NativeTaskStop { readonly condition: import("../session/sessionTypes.js").TurnLimitCondition | "month"; readonly at: number; readonly holds: boolean; readonly more?: number; readonly unmeasured?: true; readonly fixed?: true }
+
 /** Browser-safe contract. Workspace, credentials, process and grant selection stay server-owned. */
 /** Studio never takes an endpoint or a credential name from the browser. */
 export const STUDIO_QUEUE_STATES = ["QUEUED", "CLAIMED", "RUNNING", "WAITING_APPROVAL", "INTERRUPTED", "NEEDS_RECONCILE",
@@ -52,7 +55,7 @@ export interface NativeTaskStart {
 /** Original bytes only. Filenames, URLs, paths and caller-supplied commitments are not authority. */
 export type NativeTaskInputPart =
   | { readonly type: "text"; readonly text: string }
-  | { readonly type: "image"; readonly mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp"; readonly data: string }
+  | { readonly type: "image"; readonly mimeType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf"; readonly data: string }
   | { readonly type: "audio"; readonly mimeType: "audio/wav"; readonly data: string };
 export interface NativeTaskStructuredInput {
   readonly format: "amc-image-input@2" | "amc-audio-input@1";
@@ -68,7 +71,9 @@ export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
   readonly imageMimeTypes: readonly string[]; readonly audioMimeTypes: readonly string[];
   readonly maxParts: number; readonly maxImages: number; readonly maxAudios: number;
-  readonly maxTextBytes: number; readonly maxSerializedPartsBytes: number; readonly maxPromptFrameBytes: number;
+  /** As the files stand on the disk. `maxFileBytes`: one picture. `maxImagesBytes`: all pictures and PDFs of one message, and so the most for one PDF. */
+  readonly maxAudioFileBytes: number; readonly maxImagesBytes: number;
+  readonly maxTextBytes: number; readonly maxFileBytes: number; readonly maxSerializedPartsBytes: number; readonly maxPromptFrameBytes: number;
   readonly modelSupport: "not-probed";
 }
 export interface NativeTaskValidationSelection { readonly configSha256: string; readonly checkIds: readonly string[] }
@@ -82,7 +87,9 @@ export interface NativeTaskValidationOutput {
   readonly truncated: boolean; readonly redacted: boolean; readonly bytes: number | null;
 }
 export interface NativeTaskLimits {
-  readonly maxMessages: number; readonly maxActive: number; readonly maxSteps: number; readonly maxTokens: number;
+  readonly maxMessages: number; readonly maxActive: number; readonly maxTokens: number;
+  /** `maxSteps` is the most that a request may name, `steps` what a chat of the page has when nobody chose. */
+  readonly maxSteps: number; readonly steps: number;
   readonly turnTimeoutMs: number; readonly idleTimeoutMs: number; readonly lifetimeMs: number;
   readonly maxEvents: number; readonly maxEventBytes: number; readonly maxPromptBytes: number;
 }
@@ -149,6 +156,8 @@ export interface NativeTaskPlan {
 export interface NativeTaskHistory {
   /** A writer moved the head during this read. Retry only the read, never the submission. */
   readonly retryable?: boolean;
+  /** The record is whole, and it is longer than AMC can open. */
+  readonly tooLong?: true;
   /** "not-read" only in a row of the list: open the chat to have its record checked. */
   readonly status: "not-started" | "authenticated" | "unavailable" | "not-read";
   readonly backend: "sqlite" | "jsonl" | "postgres" | null;
@@ -182,6 +191,8 @@ export interface NativeTaskView {
   /** Latest authenticated standing lists, separate from historical transcript and approvals. */
   readonly plans?: readonly NativeTaskPlan[];
   readonly usage?: NativeTaskUsage;
+  /** How full the memory of the AI is, in tokens, and where a short form took the place of an older part. */
+  readonly memory?: import("../session/memoryParts.js").ChatMemory;
   readonly maxSteps: number; readonly maxTokens: number;
   /** The settings the chat started with, except for plain defaults. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
@@ -192,6 +203,10 @@ export interface NativeTaskView {
   /** Without a question another AI answered this message, because this one did not. The settings of the person allowed it. */
   readonly tookOver?: { readonly provider: NativeTaskProvider; readonly message: number };
   readonly turnEndReason: string | null; readonly error: string | null;
+  /** The limit that the last answer reached. */
+  readonly stop?: NativeTaskStop;
+  /** A limit that is nearly used up, after an answer that ended while this AMC runs. */
+  readonly near?: import("./nativeTaskNear.js").NativeTaskNear;
   /** "anchored-prefix" (P0-14): anchored, but over a verified prefix; never the same state as "externally-anchored". */
   /** Only present when every check except the recorder key admission succeeded at this exact head. */
   readonly verificationReason?: "MONITOR_PIN_REQUIRED";
@@ -215,7 +230,8 @@ export interface NativeTaskView {
   /** The signed delegation chain this process's runtime lease binds (P2-25); null when its lease is v1 or none was minted. */
   readonly delegation: DelegationChainView | null;
 }
-interface NativeTaskPageOptions { readonly cursor?: string; readonly limit?: number }
+/** `before`: the newest parts that stand before this position of the usual reading, for a page that shows a long chat. */
+interface NativeTaskPageOptions { readonly cursor?: string; readonly limit?: number; readonly before?: number }
 type NativeTaskPage = Omit<AcpSessionUpdatePage, "updates">;
 export interface NativeTaskPoll {
   readonly task: NativeTaskView; readonly events: readonly NativeTaskEvent[]; readonly truncated: boolean;
@@ -255,6 +271,9 @@ export interface NativeTaskService {
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   release(actor: NativeTaskActor, taskId: string, expectedRevision: number, intent?: "end-permission"): Promise<NativeTaskView>;
+  /** Puts the answer to `message`, a short form, in the place of the older part of the AI's memory. */
+  goPast(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly how: "more" | "none" }): Promise<NativeTaskView>;
+  shorten(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly message: number }): Promise<NativeTaskView>;
   resume(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   verify(actor: NativeTaskActor, taskId: string, expectedRevision: number): Promise<NativeTaskView>;
   /** fork (P2-13): the child task's own request ID, and the parent's current revision. */

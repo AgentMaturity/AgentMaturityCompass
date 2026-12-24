@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { joinStops } from "../agent/runLimits.js";
 import { imageTypeForFilename } from "../attachments/nativeImageInput.js";
 import { isOffice, OFFICE_MOST_BYTES, officeWords } from "../attachments/officeFile.js";
 import { askedLines, takeLines } from "../cli/ask/fileLines.js";
@@ -124,9 +125,9 @@ function readBounded(workspace: string, path: string, size: number): Buffer {
  * extensions, presets and validation are never restored either.
  */
 const RESTORED_CHAT_OPTIONS = ["provider", "model", "tools", "maxSteps", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "commandMinutes", "commandOutputKb",
-  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold"] as const;
+  "cacheRetention", "maxRetries", "retryMaxDelay", "retryMaxProviderDelay", "contextWindow", "compactThreshold", "keepRecentSteps"] as const;
 type RestoredKey = typeof RESTORED_CHAT_OPTIONS[number];
-export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false };
+export type ChatSettings = Partial<Record<RestoredKey, string>> & { readonly autoSummary?: false; readonly autoCompact?: false; /** The `--stop` conditions, with a space between them. */ readonly stop?: string };
 
 function settingsDir(workspace: string, amcHome: string): string {
   let real: string;
@@ -141,7 +142,7 @@ function settingsPath(workspace: string, sessionId: string, amcHome: string): st
 export function saveChatSettings(workspace: string, sessionId: string, settings: ChatSettings, amcHome = resolveAmcHome()): void {
   const path = settingsPath(workspace, sessionId, amcHome);
   if (path === null) return;
-  const kept = Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact"].flatMap(key => {
+  const kept = Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact", "stop"].flatMap(key => {
     const value = (settings as Record<string, unknown>)[key];
     return value === undefined ? [] : [[key, value]];
   }));
@@ -159,7 +160,7 @@ export function loadChatSettings(workspace: string, sessionId: string, amcHome =
     const row = JSON.parse(readFileSync(path, "utf8")) as { schemaVersion?: unknown; sessionId?: unknown; settings?: Record<string, unknown> };
     if (row.schemaVersion !== 2 || row.sessionId !== sessionId || row.settings === null || typeof row.settings !== "object") return null;
     const settings: Record<string, string | false> = {};
-    for (const key of RESTORED_CHAT_OPTIONS) if (typeof row.settings[key] === "string" && row.settings[key] !== "") settings[key] = row.settings[key] as string;
+    for (const key of [...RESTORED_CHAT_OPTIONS, "stop"]) if (typeof row.settings[key] === "string" && row.settings[key] !== "") settings[key] = row.settings[key] as string;
     for (const key of ["autoSummary", "autoCompact"]) if (row.settings[key] === false) settings[key] = false;
     return settings as ChatSettings;
   } catch { return null; }
@@ -167,7 +168,7 @@ export function loadChatSettings(workspace: string, sessionId: string, amcHome =
 
 /** The choices of the chat before go when an old chat brings its own. */
 export const withoutChatSettings = <T extends object>(options: T): T =>
-  ({ ...options, ...Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact"].map(key => [key, undefined])) });
+  ({ ...options, ...Object.fromEntries([...RESTORED_CHAT_OPTIONS, "autoSummary", "autoCompact", "stop"].map(key => [key, undefined])) });
 
 /**
  * Fill in what the person did not pass from a session's saved settings; anything passed on the command line wins. The tool
@@ -180,5 +181,6 @@ export function withChatSettings<T extends object>(options: T, settings: ChatSet
   for (const key of RESTORED_CHAT_OPTIONS) if (key !== "tools" && current[key] === undefined && settings[key] !== undefined) merged[key] = settings[key];
   // Commander leaves these true unless --no-auto-summary / --no-auto-compact was passed, so only a saved false applies.
   for (const key of ["autoSummary", "autoCompact"] as const) if (settings[key] === false) merged[key] = false;
+  if (settings.stop !== undefined) merged.stop = joinStops(current.stop as readonly string[] | undefined, settings.stop.split(" "));
   return merged as T;
 }
