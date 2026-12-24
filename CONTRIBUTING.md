@@ -456,7 +456,7 @@ export const myModule: ScoringModule = {
 3. **Build:** `npm run build` — must compile with 0 errors
 4. **Test:** `npm test` — the collected Vitest suite must pass
 5. **Commit** with a descriptive message (`feat:`, `fix:`, `docs:`, `test:`)
-6. **Push** and open a PR
+6. **Push** and open a PR against `development`
 
 ### PR checklist
 
@@ -466,7 +466,9 @@ export const myModule: ScoringModule = {
 - [ ] Referenced research papers are cited
 - [ ] README/docs updated if adding user-facing features
 
-PRs are reviewed by maintainers. One approval required. Squash merge preferred.
+PRs are reviewed by maintainers. One approval required. Squash merge preferred for a contribution.
+
+Three branches carry the work: `development` takes the PRs, `staging` holds the next release for testing, and `main` is what the website and the images are built from. A move from one of them to the next is a PR with a merge commit, never a squash, because some records name earlier commits.
 
 ---
 
