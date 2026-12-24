@@ -16,6 +16,7 @@ import type { EvidenceEvent } from "../types.js";
 import { mayGetLines } from "./aboutYouCompanies.js";
 import { aboutYouAllowed, browserPerson, terminalPerson } from "./aboutYouPerson.js";
 import { wordsForAi } from "./alwaysText.js";
+import { wayForAi } from "./ownWay.js";
 import { NOTHING_KEPT, readAboutYou, type AboutYou } from "./aboutYouStore.js";
 
 interface Chat {
@@ -57,13 +58,16 @@ export function terminalAboutYou(chat: Chat & { readonly goesOn: boolean }): rea
 }
 
 /**
- * Set for the program of a chat in which the person wants to be nobody: `none`. The value can only take something away, so
- * every other one counts as `none` too.
+ * Set for the program of a chat. `none`: the person wants to be nobody there. `own-way`: the chat chose the way of
+ * answering that the person wrote (./ownWay.ts). Any other value counts as `none`.
  */
 export const CHAT_ABOUT_YOU_ENV = "AMC_CHAT_ABOUT_YOU";
+/** What a chat sets there. A chat without the person has no way of theirs either. */
+export const chatAboutYouEnv = (aboutMe: boolean, ownWay: boolean): { readonly [CHAT_ABOUT_YOU_ENV]?: string } =>
+  !aboutMe ? { [CHAT_ABOUT_YOU_ENV]: "none" } : ownWay ? { [CHAT_ABOUT_YOU_ENV]: "own-way" } : {};
 
 /** Nothing when the person switched it off for this chat. Then no mark of the person stands in the record of the parts either. */
-const partFor = (person: string, chat: Chat): ContextPlugin | undefined => process.env[CHAT_ABOUT_YOU_ENV] !== undefined ? undefined
+const partFor = (person: string, chat: Chat): ContextPlugin | undefined => ![undefined, "own-way"].includes(process.env[CHAT_ABOUT_YOU_ENV]) ? undefined
   : aboutYouContextPlugin({ person, sessionId: chat.sessionId, lines: () => linesFor(person, chat) });
 const kept = (person: string, { amcHome }: Chat): AboutYou | "damaged" => readAboutYou(person, amcHome === undefined ? {} : { amcHome });
 
@@ -91,7 +95,7 @@ function linesFor(person: string, chat: Chat): readonly GivenLine[] {
   try {
     const value = kept(person, chat);
     if (value === "damaged") return [];
-    const lines = wordsForAi(value);
+    const lines = [...wordsForAi(value), ...(process.env[CHAT_ABOUT_YOU_ENV] === "own-way" ? wayForAi(value) : [])];
     return lines.length > 0 && mayRead(value, chat) && !worksForOthers(chat) ? lines : [];
   } catch {
     // A wish is never worth a failed message: when anything here cannot be read, the AI gets no lines.

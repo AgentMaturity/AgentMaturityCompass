@@ -38,6 +38,8 @@ export interface AboutYouView {
   readonly lines: readonly LineView[];
   /** The person's own text for every AI, or null when there is none. */
   readonly always: { readonly text: string; readonly on: boolean; readonly at: string } | null;
+  /** The person's own way of answering, or null. Only a chat that chose it brings it, so it is not in `goesAlong`. */
+  readonly way: { readonly name: string; readonly text: string; readonly at: string } | null;
   /**
    * Word for word what goes along with a message now, or null when nothing does. A line about tools never does.
    * `characters` counts the lines, as the limit does. `companies` says who gets it.
@@ -70,6 +72,7 @@ export function aboutYouView(workspace: string, person: string | null, options: 
     on: value.on, allowed, reason: reason ?? problem ?? (value.hiddenFrom.every(isKnownAi) ? null : UNKNOWN_COMPANY), damaged: problem !== null,
     lines: value.lines.map(line => ({ ...line, because: becauseOf(line.because), assistant: line.assistant === undefined ? null : assistantName(line.assistant), checked: line.checked ?? null })),
     always: value.always === undefined ? null : { text: value.always.text, on: value.always.on, at: value.always.at },
+    way: value.way === undefined ? null : { name: value.way.name, text: value.way.text, at: value.way.at },
     goesAlong: going.length === 0 ? null : { text: aboutYouPart(going), lines: lines.length, characters: charactersForAi(lines) },
     notice: value.notice !== false, noticed: noticedNow(value), order: value.order, work: workNow(value), hiddenFrom: value.hiddenFrom, companies: aiCompanies(value.hiddenFrom), limits: ABOUT_YOU_LIMITS
   };

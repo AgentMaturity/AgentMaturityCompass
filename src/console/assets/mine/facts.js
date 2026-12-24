@@ -3,9 +3,9 @@ import { PROGRAMS, SMALL } from "../chat/ais.js";
 
 export const kinds = { name: "What to call you", answers: "How you like answers", language: "Your language",
   work: "Your work", tools: "Which AI for what" };
-/** The kinds a chat can have been given: the ones above, and the person's own text. */
-const given = { ...kinds, text: "Your text for every AI" };
-export const ownCount = (text, { textCharacters: most }) => `${text.length.toLocaleString("en")} of ${most.toLocaleString("en")} characters`;
+/** The kinds a chat can have been given: the ones above, and the two texts of the person. */
+const given = { ...kinds, text: "Your text for every AI", way: "Your own way of answering" };
+export const ownCount = (text, { textCharacters }, most = textCharacters) => `${text.length.toLocaleString("en")} of ${most.toLocaleString("en")} characters`;
 export const jobs = { write: "Texts", research: "Research", code: "Code", data: "Tables and numbers", plan: "Plans" };
 /** The languages that a press can choose, on this page and under an answer in a chat. */
 export const LANGUAGES = {

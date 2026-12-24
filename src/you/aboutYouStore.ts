@@ -14,7 +14,7 @@ import { PersonalFile, type PersonalFileOptions, type PersonalFileRefusal } from
 
 export const ABOUT_YOU_KINDS = ["name", "answers", "language", "work", "tools"] as const;
 export const WORK_KINDS = ["write", "research", "code", "data", "plan"] as const;
-export const ABOUT_YOU_LIMITS = Object.freeze({ lines: 24, lineCharacters: 160, onCharacters: 1500, textCharacters: 4000 });
+export const ABOUT_YOU_LIMITS = Object.freeze({ lines: 24, lineCharacters: 160, onCharacters: 1500, textCharacters: 4000, wayNameCharacters: 40, wayCharacters: 1000 });
 const DIR = "state/about-you";
 const randomNumber = z.string().regex(/^[0-9a-f]{32}$/);
 /** Kept open in the file: a company, an assistant or a button a later version drops must not make the file unreadable. */
@@ -38,12 +38,19 @@ const alwaysSchema = z.strictObject({
   id: randomNumber, on: z.boolean(), at: z.iso.datetime(),
   text: z.string().min(1).max(ABOUT_YOU_LIMITS.textCharacters).regex(/^(?:[^\p{Cc}\p{Zl}\p{Zp}]|\n)+$/u)
 });
+const waySchema = z.strictObject({
+  /** A random number, a new one for new words. The name goes to no AI and into no record. */
+  id: randomNumber, name: z.string().min(1).max(ABOUT_YOU_LIMITS.wayNameCharacters).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u), at: z.iso.datetime(),
+  text: z.string().min(1).max(ABOUT_YOU_LIMITS.wayCharacters).regex(/^(?:[^\p{Cc}\p{Zl}\p{Zp}]|\n)+$/u)
+});
 const fileSchema = z.strictObject({
   type: z.literal("amc.about-you"), version: z.literal(1), on: z.boolean(),
   lines: z.array(lineSchema).max(ABOUT_YOU_LIMITS.lines)
     .refine(lines => charactersForAi(lines) <= ABOUT_YOU_LIMITS.onCharacters && [lines.map(line => line.id), lines.map(line => line.number)].every(all => new Set<unknown>(all).size === all.length)),
   /** The person's own text for every AI (./alwaysText.ts). A file from an older AMC has none. */
   always: alwaysSchema.optional(),
+  /** The person's own way of answering (./ownWay.ts). It goes along only in a chat that chose it. */
+  way: waySchema.optional(),
   /** The highest number a line ever had here. */
   lastNumber: z.number().int().min(0),
   /** The person's AIs, first one first, and the AI they want first for a kind of work. */

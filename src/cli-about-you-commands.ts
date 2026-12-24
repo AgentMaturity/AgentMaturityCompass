@@ -9,6 +9,7 @@ import { assertAboutYouAllowed, terminalPerson } from "./you/aboutYouPerson.js";
 import { workLine } from "./you/aboutYouSignals.js";
 import { ABOUT_YOU_KINDS, changeAboutYou, DAMAGED, removeAboutYou, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type WorkKind } from "./you/aboutYouStore.js";
 import { aboutYouView, type LineView } from "./you/aboutYouView.js";
+import { changeWay } from "./you/ownWay.js";
 import { rememberedSentence, rememberWords } from "./you/remember.js";
 import { THIS_COMPUTER } from "./you/personalFile.js";
 import { toErrorMessage } from "./utils/errors.js";
@@ -49,6 +50,7 @@ function show(workspace: string, person: string): string {
       : "About you, for your account in this folder.",
     ...lines.flatMap(line => [`${line.number}. ${line.text}${line.on ? "" : " (off)"}`, `   ${cameFrom(line)}`]),
     ...(view.always === null ? [] : [`Your text for every AI${view.always.on ? "" : " (off)"}:`, ...view.always.text.split("\n").map(line => `  ${line}`)]),
+    ...(view.way === null ? [] : [`Your own way of answering, for chats that chose it: ${view.way.name}`, ...view.way.text.split("\n").map(line => `  ${line}`)]),
     ...(lines.length === 0 && view.always === null && !damaged ? ['AMC keeps no lines about you yet. Add one: amc me add "Short answers first."'] : []),
     ...new Set([reason, problem, problem === DAMAGED ? EVERYTHING : null].filter(text => text !== null)),
     ...(on ? [] : [`You paused your lines, so AMC adds them to no message. To end the pause: amc me on. ${OLD_CHATS}`]),
@@ -128,6 +130,17 @@ export function registerAboutYouCommands(program: Command): void {
       const { always } = changeAboutYou(person, value => changeAlways(value, text === undefined ? { on: on === true } : { text }), { workspace });
       if (always === undefined) return `Your text is gone. ${OLD_CHATS}`;
       return always.on ? `Kept, ${always.text.length.toLocaleString("en-US")} characters. Every AI you chat with gets it from your next message on.` : "Off. No message brings it now. To switch it on again: amc me always --on";
+    }));
+  me.command("way [name] [text]").description("Write your own way of answering, which you can choose in a chat with /style own")
+    .option("--file <path>", "take the words from this file").option("--delete", "take your way of answering away")
+    .action((name: string | undefined, words: string | undefined, { file, delete: gone }: { file?: string; delete?: boolean }) => answer((workspace, person) => {
+      const text = gone ? "" : file === undefined ? words : readFileSync(file, "utf8");
+      if (text === undefined || gone === (name !== undefined) || words !== undefined && file !== undefined) throw new Error('Say a name and the words: amc me way "Dry" "Facts only. No small talk." To take the words from a file: amc me way "Dry" --file way.md. To take it away: amc me way --delete');
+      if (!gone && !text.trim()) throw new Error("There are no words, so nothing changed.");
+      if (!gone) assertAboutYouAllowed(workspace);
+      const { way } = changeAboutYou(person, value => changeWay(value, { name: name ?? "", text }), { workspace });
+      return way === undefined ? `Your way of answering is gone. A chat that chose it goes on in the normal way. ${OLD_CHATS}`
+        : `Kept: ${way.name}. Choose it in a chat with /style own, or for all new chats: amc settings set chat.style own`;
     }));
   const pause = (on: boolean, said: string): Promise<void> => answer((workspace, person) => { changeAboutYou(person, value => changeChoices(value, { on }), { workspace }); return said; });
   me.command("pause").description("Pause everything: no AI gets your lines or your text until you end the pause")

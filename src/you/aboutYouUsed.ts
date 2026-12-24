@@ -3,7 +3,7 @@
  * today's file. The signed list of parts gives the number and the kind of each line, the signed message to the AI gives
  * the words. Deleting a line does not change what is read here.
  */
-import { givenText, givenTexts, linesNamedIn } from "../prompt/context/aboutYouContext.js";
+import { givenText, givenTexts, isText, linesNamedIn } from "../prompt/context/aboutYouContext.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { authenticatedHistory } from "../studio/nativeTaskProjection.js";
@@ -62,9 +62,9 @@ export function usedAboutYou(workspace: string, principalId: string, chat: strin
   return rows.flatMap((row, index) => row.event_type === "turn/start" ? [metas[index]!.turn!] : []).map(turn => {
     const named = linesNamedIn(parts.get(`context ${turn}`) ?? {});
     const message = named.length === 0 ? null : messageOf(workspace, rows.find(row => row.id === parts.get(`context-delivery ${turn}`)?.contextEventId));
-    const lines = named.filter(line => line.kind !== "text"), words = message === null || lines.length === 0 ? null : givenTexts(message, lines.length);
+    const lines = named.filter(line => !isText(line.kind)), words = message === null || lines.length === 0 ? null : givenTexts(message, lines.length);
     return { turn, lines: named.map(line => {
-      if (line.kind !== "text") return { ...line, text: words?.[lines.indexOf(line)] ?? null };
+      if (!isText(line.kind)) return { ...line, text: words?.[lines.indexOf(line)] ?? null };
       const whole = message === null ? null : givenText(message, line.id);
       if (whole !== null) texts.set(line.id, whole);
       return { ...line, text: message === null ? null : texts.get(line.id) ?? null };

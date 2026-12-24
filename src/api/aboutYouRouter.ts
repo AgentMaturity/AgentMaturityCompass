@@ -13,6 +13,7 @@ import { answerAsk, assertPress, countPress, type Ask } from "../you/aboutYouSig
 import { ABOUT_YOU_KINDS, ABOUT_YOU_LIMITS, AboutYouError, changeAboutYou, choiceSchema, providerId, readAboutYou, removeAboutYou, WORK_KINDS, type AboutYou } from "../you/aboutYouStore.js";
 import { firstNumberOf, ownChat, recentUses, usedAboutYou } from "../you/aboutYouUsed.js";
 import { aboutYouView } from "../you/aboutYouView.js";
+import { changeWay } from "../you/ownWay.js";
 import { rememberedSentence, rememberWords } from "../you/remember.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError, pathParam } from "./apiHelpers.js";
 import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
@@ -25,6 +26,7 @@ const newLines = z.strictObject({ lines: z.array(newLine).min(1).max(ABOUT_YOU_L
   .refine(({ from, assistant }) => from === "brought" || assistant === undefined);
 const lineChange = z.strictObject({ text: z.string().optional(), on: z.boolean().optional(), stillTrue: z.literal(true).optional() }).refine(something);
 const always = z.strictObject({ text: z.string().optional(), on: z.boolean().optional() }).refine(something);
+const way = z.strictObject({ name: z.string().default(""), text: z.string() });
 const knownAi = z.string().refine(isKnownAi);
 const aiChoice = choiceSchema.extend({ provider: knownAi });
 const choices = z.strictObject({
@@ -103,6 +105,13 @@ export async function handleAboutYouRoute(
         // Taking words away and switching them off works everywhere.
         if (input.text?.trim() || input.on === true) assertAboutYouAllowed(workspace);
         return changeAlways(value, input);
+      });
+      return true;
+    }
+    if (pathname === "/api/v1/about-you/way" && method === "PUT") {
+      await change(way, (value, input) => {
+        if (input.text.trim()) assertAboutYouAllowed(workspace);
+        return changeWay(value, input);
       });
       return true;
     }

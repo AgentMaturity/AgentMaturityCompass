@@ -34,6 +34,13 @@ export const acts = {
   "v-close": (_, b, api) => api.draw({ edit: "" }),
   "v-kind": (kind, _, api) => api.draw({ kind }),
   "v-skip": (kind, _, api) => api.draw({ skips: [...api.state.skips ?? [], kind] }),
+  "v-way-new": (_, b, api) => { api.draw({ way: { name: "", text: "" }, result: "" }); document.getElementById("v-way-name")?.focus(); },
+  "v-way-close": (_, b, api) => api.draw({ way: undefined }),
+  "v-way-from": (index, _, api) => {
+    const [title, text] = api.state.ready[index], name = document.getElementById("v-way-name").value;
+    api.draw({ way: { name: name || `My ${title.toLowerCase()}`, text } });
+    document.getElementById("v-way-words").focus();
+  },
   "v-turn": (_, b, api) => {
     api.draw({ back: !api.state.back, as: "", result: "" });
     document.querySelector(".v-say h1")?.focus();
@@ -41,7 +48,7 @@ export const acts = {
   "v-as": (as, _, api) => api.draw({ as }),
   "v-copy": (_, button, api) => api.copy(api.state.note.goesAlong.text, { button }),
   "v-wipe": (_, b, api) => api.ask("Delete everything about you?",
-    "All lines, your text, what AMC noticed, the pause and your AI choices go. Companies you switched off stay off. AMC may ask again. Old chats keep the words they were given. You cannot take this back.",
+    "All lines, your text, your way of answering, what AMC noticed, the pause and your AI choices go. Companies you switched off stay off. AMC may ask again. Old chats keep the words they were given. You cannot take this back.",
     html`${btn("Delete everything", { act: "v-wiped" })}${btn("Keep it", { act: "amc-shut", quiet: true })}`),
   ...writes({
     "v-name": (_, form, api) => {
@@ -63,6 +70,9 @@ export const acts = {
     },
     "v-own-on": (_, b, api) => save(api, "/always", { on: !api.state.note.always.on }, "PUT"),
     "v-own-gone": (_, b, api) => save(api, "/always", { text: "" }, "PUT", { own: undefined, first: false, result: "Deleted. Old chats keep the words they were given." }),
+    "v-way": (_, form, api) => save(api, "/way", { name: form.elements.first.value, text: form.elements.words.value }, "PUT",
+      { way: undefined, result: "Saved. Choose it in a chat, under “Tune”." }),
+    "v-way-gone": (_, b, api) => save(api, "/way", { text: "" }, "PUT", { way: undefined, result: "Deleted. A chat that chose it goes on in the normal way." }),
     "v-switch": (id, _, api) => save(api, "/lines/" + encodeURIComponent(id), { on: !line(api, id).on }, "PATCH"),
     "v-delete": (id, _, api) => save(api, "/lines/" + encodeURIComponent(id), {}, "DELETE", {
       gone: api.state.note.allowed && line(api, id).on ? line(api, id) : null, result: "Forgotten. Old chats keep the words they were given.", first: false
@@ -91,20 +101,36 @@ export const acts = {
   })
 };
 
+/** The ready ways to start from, without the sentences that AMC adds to each of them (src/prompt/answerStyles.ts). */
+async function readyWays() {
+  const { settings } = await get("settings"), { control, reads } = settings.find(({ id }) => id === "chat.style");
+  return Object.entries(reads).filter(([key]) => key !== "own").map(([key, text]) => [control.values[key], text.split(" The person's current message wins.")[0]]);
+}
+
 export function mount(main, api) {
   if (!api.state.note) return;
   if (!api.state.reading) {
     api.set({ reading: true });
+    if (location.hash === "#v-way") document.getElementById("v-way")?.scrollIntoView({ block: "center" });
     void options().then(data => api.draw({ options: data }), () => api.draw({ options: null }));
     void get(path + "/used").then(data => api.draw({ recent: data.chats }), () => api.draw({ recent: null }));
   }
   const stop = onReturn(api, async (_, safe) => {
-    if (api.state.edit || api.state.own !== undefined || main.querySelector("#v-name")?.value) return;
+    if (api.state.edit || api.state.own !== undefined || api.state.way || main.querySelector("#v-name")?.value) return;
     const before = api.state.note;
     try {
       const note = await get(path);
       if (safe() && api.state.note === before) api.draw({ note, reading: false, now: Date.now(), at: Date.now(), result: "" });
     } catch { if (safe()) api.toast(stale(api.state.at), { stay: true }); }
+  });
+  if (main.querySelector("#v-way-name") && !api.state.ready && !api.state.readyAsked) {
+    api.set({ readyAsked: true });
+    void readyWays().then((ready) => api.draw({ ready }), () => api.draw({ ready: [] }));
+  }
+  const wayName = main.querySelector("#v-way-name"), wayWords = main.querySelector("#v-way-words");
+  for (const field of [wayName, wayWords]) field?.addEventListener("input", () => {
+    api.set({ way: { name: wayName.value, text: wayWords.value } });
+    main.querySelector("#v-way-count").textContent = ownCount(wayWords.value, api.state.note.limits, api.state.note.limits.wayCharacters);
   });
   const own = main.querySelector("#v-own-words");
   own?.addEventListener("input", () => {

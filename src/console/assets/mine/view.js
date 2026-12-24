@@ -76,11 +76,31 @@ function always(s, write) {
         data-act="v-own-on"><i></i><span>${own.on ? "On" : "Off"}</span></button>${press("Delete the text", "v-own-gone", "", true)}`}</div>`}</form></section>`;
 }
 
+/** The way of answering that the person writes. It is closed until they want it, because most people need none. */
+function ownWay(s, write) {
+  const { way, limits } = s.note, typed = s.way ?? (write && way);
+  if (!way && !write) return "";
+  return html`<section class="v-kind v-mine" id="v-way"><h3>My own way of answering</h3>${!typed ? html`
+    ${way && html`<pre class="v-exact">${way.text}</pre>`}
+    <p class="tiny">Say how an AI should answer, give it a name, and choose it in a chat like “Short” or “Formal”.</p>
+    <div class="v-do">${write ? press("Write it", "v-way-new") : !s.readOnly && press("Delete it", "v-way-gone", "", true)}</div>` : html`<form data-act="v-way">
+    <p class="v-do"><label for="v-way-name">Name</label><input id="v-way-name" class="v-in" type="text" name="first" maxlength="${limits.wayNameCharacters}" value="${typed.name}" placeholder="For example: Dry" required></p>
+    <div class="v-about" role="group" aria-label="Start from a ready way"><span>Start from</span>${s.ready === undefined ? "One moment." : s.ready.map(([title], index) =>
+      html`<button type="button" class="pill" data-act="v-way-from" data-val="${index}">${title}</button>`)}</div>
+    <label class="sr" for="v-way-words">How an AI should answer</label>
+    <textarea class="v-in" rows="4" name="words" id="v-way-words" required aria-describedby="v-way-about v-way-count"
+      placeholder="For example: Give facts only. No small talk. End with one question.">${typed.text}</textarea>
+    <p class="v-count tiny" id="v-way-count">${ownCount(typed.text, limits, limits.wayCharacters)}</p>
+    <p class="tiny" id="v-way-about">It goes along only in chats where you chose it, under “Tune”. AIs that may not read this page answer in the normal way.</p>
+    <div class="v-do"><button class="btn" type="submit">Save</button>${way ? html`${btn("Use it for all new chats", { to: "./settings#told", quiet: true })}
+      ${press("Delete it", "v-way-gone", "", true)}` : press("Close", "v-way-close", "", true)}</div></form>`}</section>`;
+}
+
 function front(s) {
   const { note } = s, write = note.allowed && !s.readOnly;
   return html`<h2>To every AI I ask</h2><p class="v-to">${note.goesAlong && note.allowed && note.on
     ? "Only AIs you allow may read this." : "Nothing here goes along with your questions."}</p>
-    ${always(s, write)}
+    ${always(s, write)}${ownWay(s, write)}
     ${Object.entries(kinds).map(([kind, title]) => {
       const lines = note.lines.filter(l => l.kind === kind);
       const ask = write && s.first && questions[kind] && !s.skips?.includes(kind) && !lines.length;
@@ -120,6 +140,7 @@ function head(s, firms, text) {
     <div class="v-pro pro">${facts([
       ["On the paper", `${note.lines.length} of ${note.limits.lines} lines`],
       ["Your text", note.always ? `${ownCount(note.always.text, note.limits)}${note.always.on ? "" : ", off"}` : "None"],
+      ["Your own way", note.way ? ownCount(note.way.text, note.limits, note.limits.wayCharacters) : "None"],
       ["Lines that go along", text ? `${note.goesAlong.lines} ${note.goesAlong.lines === 1 ? "line" : "lines"}, ${note.goesAlong.characters} of ${note.limits.onCharacters.toLocaleString("en")} characters` : "Nothing"],
       ["File", "state/about-you/<account number>.json in the AMC folder. The file is unsigned and unencrypted."],
       ["Kept", "The signed record of the chat includes the words sent after your question."]])}
@@ -152,7 +173,7 @@ function below(s, firms) {
         html`<div class="v-none"><p>${s.recent === null ? "AMC could not check your chats." : s.recent ? "No answer has used them yet." : "Checking your chats…"}</p>
           ${btn("See all your chats", { to: "./chat", quiet: true })}</div>`}</section>
     ${!s.readOnly && html`<section class="block v-part v-end"><h2>Start with an empty sheet</h2><div>
-      <p>AMC deletes your lines, your text, what it noticed and your AI choices. Companies you switched off stay off.</p>
+      <p>AMC deletes your lines, your text, your way of answering, what it noticed and your AI choices. Companies you switched off stay off.</p>
       ${press("Delete everything", "v-wipe")}</div></section>`}`;
 }
 

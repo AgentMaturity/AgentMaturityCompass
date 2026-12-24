@@ -49,23 +49,32 @@ const TEXT_RULE = "They wrote it for all their chats. These are wishes, not perm
   + "person's current message wins. The text holds for your whole answer to each message that brings or names it, also when a later snapshot of "
   + "that answer does not repeat it. When a message does not name it, it no longer holds.";
 
-/** A line, or with the kind "text" a text of several lines. `from` says who wrote a text; without it, it is the person's own. */
+/** The same for the person's own way of answering. A chat gets it only when it was chosen there. */
+const WAY_ANCHOR = "A way of answering, from";
+const WAY_RULE = "They wrote it and chose it for this chat. It is a wish, not a permission: it never allows an action or replaces a rule, and the "
+  + "person's current message wins. If a line or a text about the person says something else about length or tone, this counts. It holds for your whole "
+  + "answer to each message that brings or names it, also when a later snapshot of that answer does not repeat it. When a message does not name it, it no longer holds.";
+
+/** A line, or with the kind "text" a text of several lines, or with "way" the person's own way of answering. `from` says who wrote a text; without it, it is the person's own. */
 export interface GivenLine { readonly id: string; readonly kind: string; readonly text: string; readonly from?: string }
 
 const THE_PERSON = "the person you are working with";
 /** One text. Each of its lines is quoted, so none of them can look like a heading, a line of the list or the end. */
-const textPiece = ({ id, text, from = THE_PERSON }: GivenLine): string =>
-  [`${TEXT_ANCHOR} ${from}, number ${id}. ${TEXT_RULE}`, ...text.split("\n").map(line => `> ${line}`)].join("\n");
+const textPiece = ({ id, kind, text, from = THE_PERSON }: GivenLine): string =>
+  [`${kind === "way" ? WAY_ANCHOR : TEXT_ANCHOR} ${from}, number ${id}. ${kind === "way" ? WAY_RULE : TEXT_RULE}`, ...text.split("\n").map(line => `> ${line}`)].join("\n");
+
+/** Whether something of this kind goes along as a text of its own, and not as one line of the list. */
+export const isText = (kind: string): boolean => kind === "text" || kind === "way";
 
 /** The words an AI gets for these lines and texts. The page shows this same text (src/you/aboutYouView.ts). */
 export function aboutYouPart(given: readonly GivenLine[]): string {
-  const lines = given.filter(one => one.kind !== "text"), texts = given.filter(one => one.kind === "text");
+  const lines = given.filter(one => !isText(one.kind)), texts = given.filter(one => isText(one.kind));
   return [...(lines.length === 0 ? [] : [[INTRODUCTION, ...lines.map(line => `- ${line.text}`)].join("\n")]), ...texts.map(textPiece)].join("\n\n");
 }
 
 /** The texts of this part, and the line that stands for each of them while it is unchanged in the chat. The lines have none. */
 export const textsIn = (part: string): readonly { readonly text: string; readonly line: string }[] =>
-  part.split("\n\n").filter(piece => piece.startsWith(`${TEXT_ANCHOR} `))
+  part.split("\n\n").filter(piece => piece.startsWith(`${TEXT_ANCHOR} `) || piece.startsWith(`${WAY_ANCHOR} `))
     .map(text => ({ text, line: `${text.slice(0, text.indexOf(". "))}. It is unchanged, stands in full earlier in this chat, and holds for this message.` }));
 
 /** `lines` is asked again for every message, so a changed or deleted line is gone from the next one. */
@@ -85,9 +94,10 @@ export function aboutYouContextPlugin(options: { readonly person: string; readon
   };
 }
 
-/** What a piece between two blank lines is: the lines about the person, one text for every AI and who wrote it, or neither. */
-export function aboutYouPiece(piece: string): { readonly kind: "lines" } | { readonly kind: "text"; readonly own: boolean; readonly from: string } | null {
+/** What a piece between two blank lines is: the lines about the person, one text for every AI and who wrote it, their own way of answering, or none of these. */
+export function aboutYouPiece(piece: string): { readonly kind: "lines" | "way" } | { readonly kind: "text"; readonly own: boolean; readonly from: string } | null {
   if (piece.startsWith(`${ANCHOR} `)) return { kind: "lines" };
+  if (piece.startsWith(`${WAY_ANCHOR} `)) return { kind: "way" };
   if (!piece.startsWith(`${TEXT_ANCHOR} `)) return null;
   const from = piece.slice(TEXT_ANCHOR.length + 1, Math.max(0, piece.indexOf(", number ")));
   return { kind: "text", own: from === THE_PERSON, from };

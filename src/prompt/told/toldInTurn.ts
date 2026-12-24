@@ -151,7 +151,7 @@ function drafts(piece: Piece, at: Row, since: number, step: number): readonly Dr
   }
   if (piece.name === ABOUT_YOU_CONTEXT) return piece.text.split("\n\n").map(text => {
     const one = aboutYouPiece(text);
-    return draft(one?.kind !== "text" ? ["about-you", "Lines about you", "You"] : one.own ? ["about-you", "Your text for every AI", "You"] : ["other", "A text for every AI", one.from], text);
+    return draft(one?.kind === "way" ? ["about-you", "Your own way of answering", "You"] : one?.kind !== "text" ? ["about-you", "Lines about you", "You"] : one.own ? ["about-you", "Your text for every AI", "You"] : ["other", "A text for every AI", one.from], text);
   });
   if (piece.name === "context:operator-skill" && piece.text.startsWith("# Skill: ")) return [draft(["skill", piece.text.slice(2, piece.text.indexOf("\n")), "Whoever wrote the skill"], piece.text)];
   return [draft(known(piece.name, piece.names), piece.text)];
