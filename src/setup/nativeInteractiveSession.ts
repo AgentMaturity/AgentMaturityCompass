@@ -26,10 +26,10 @@ import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
 import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
 import type { ChatAiChange } from "./chat-commands/own.js";
-import { chatCopyFor, nothingWasSent, type ChatCopy } from "./nativeChatCopies.js";
+import { chatCopyFor, nothingWasSent, recordGone, type ChatCopy } from "./nativeChatCopies.js";
 import { readLine, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
-import { lastAnswer } from "./chat-commands/copy.js";
+import { hasAnswer } from "./chat-commands/copy.js";
 import { companyName } from "./chat-commands/model.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
 import { createNativeInteractiveMcpView } from "./nativeInteractiveMcp.js";
@@ -626,6 +626,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const result = parseNativeChatResult({ stdout: outcome.stdout, truncated: outcome.truncated,
         requestedSessionId: priorSession, forkFrom: pendingFork, previousSummary, childVaultLocked: outcome.vaultLocked });
       if (!result.ok) {
+        const old = pendingFork ?? priorSession, noOutput = outcome.code !== 0 && outcome.stdout.trim() === "" && result.code === "RESULT_INVALID";
+        const gone = noOutput && old !== null ? recordGone(cwd, old) : null;
+        // The program could not begin: there is nothing to guess about, and the words are not lost.
+        if (gone !== null) { if (before !== null) back(); io.error(ownSentence(gone)); returned = [...returned, sent.back()]; return; }
         unresolvedOutcome = true;
         if (result.code === "VAULT_LOCKED") { io.error(result.message); io.fail(); leaving = true; return; }
         // The line above names the server and the way on. The question was not sent.
@@ -649,7 +653,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const split = live === "" ? -1 : fresh.findIndex((_, at) => flat(fresh.slice(at).join(" ")) === live);
       const shownLive = split >= 0;
       // A copy and an old chat hold older answers. They are no answer to this question.
-      const noAnswer = !shownLive && previous === null && (pendingFork ?? priorSession) !== null && lastAnswer(cwd, sessionId) === undefined;
+      const found = shownLive || previous !== null || (pendingFork ?? priorSession) === null || hasAnswer(cwd, sessionId), noAnswer = found !== true;
+      if (found === null) say("AMC could not read the record of this chat, so it cannot show which answer belongs to this question.");
       // Earlier replies of a session this chat already showed (a /model fork) are not repeated.
       const unshown = noAnswer ? [] : shownLive ? ((pendingFork !== null && previousSummary !== null) || endShown === (pendingFork ?? priorSession) ? [] : fresh.slice(0, split)) : fresh;
       if (unshown.length > 0) {
@@ -696,6 +701,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (usageNotice !== null) io.error(`The next model request may be refused: ${usageNotice}`);
     };
     const typedCommands = chatOwnCommands({ workspace: cwd, agentId: guide.agentId }, { say, log: io.log, error: io.error }, stop => { cancelActiveCommand = stop; });
+    const refuse = (error: unknown): void => {
+      const refused = escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.");
+      io.error(refused.includes(": amc ") ? refused : ownSentence(refused)); // a command stays in one piece, so that it can be copied
+    };
     /** One line of the person: a command, or words for the AI. */
     const hear = async (line: string, sent: Sent): Promise<void> => {
       if (line.trim() === "") return;
@@ -716,7 +725,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (command.needsChat === true && commandView.sessionId === null) { io.error("There is no chat yet. Ask something first."); return; }
       let written: string | void;
       try { written = await runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(words, commandView)); }
-      catch (error) { io.error(escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.")); io.fail(); return; }
+      catch (error) { refuse(error); io.fail(); return; }
       // The command wrote the question.
       if (!leaving && typeof written === "string" && written.trim() !== "") await ask(written, readLine(written, CHAT_COMMANDS).kind === "command");
     };
@@ -731,10 +740,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (read.kind === "command" && read.command?.name !== "steer") {
         const { name, command, words } = read;
         if (command?.whileWorking !== true) { wait(sent, `/${escapeTerminalControls(name)} cannot run while the AI works.`); return; }
-        runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(sent.whole(words), commandView)).catch((error: unknown) => {
-          const refused = escapeTerminalControls(error instanceof Error ? error.message : "Native command refused.");
-          io.error(refused.includes(": amc ") ? refused : ownSentence(refused)); // a command stays in one piece, so that it can be copied
-        });
+        runNativeInteractiveCommand({ workspace: cwd, command: command.name, sessionId }, () => command.run(sent.whole(words), commandView)).catch(refuse);
         return;
       }
       const said = (text: string) => read.kind === "command" ? text.replace(/^\/steer\s*/, "") : text;
