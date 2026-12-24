@@ -3,7 +3,7 @@ import { z } from "zod";
 import { helpersOfChat, stepsOfHelper } from "../studio/chatHelpers.js";
 import { messageNumber } from "../studio/nativeTaskInput.js";
 import { NativeTaskServiceError, type NativeTaskActor } from "../studio/nativeTaskTypes.js";
-import { apiError, apiSuccess } from "./apiHelpers.js";
+import { apiSuccess } from "./apiHelpers.js";
 import { bodyJsonSchema, type NativeTaskApiContext } from "./nativeTasksRouter.js";
 
 /**
@@ -11,9 +11,8 @@ import { bodyJsonSchema, type NativeTaskApiContext } from "./nativeTasksRouter.j
  * `POST …/helpers/<record>/stop`. The service looks the chat up for this person first, as for every other address of a chat.
  */
 export async function handleChatHelpers({ actor, taskId, helperId, stop }: { actor: NativeTaskActor; taskId: string; helperId: string | undefined; stop: boolean },
-  method: string, req: IncomingMessage, res: ServerResponse, context: { workspace: string; nativeTasks: NativeTaskApiContext; revalidateAuthority?: () => boolean }): Promise<void> {
+  req: IncomingMessage, res: ServerResponse, context: { workspace: string; nativeTasks: NativeTaskApiContext; revalidateAuthority?: () => boolean }): Promise<void> {
   const { service } = context.nativeTasks;
-  if (method !== (stop ? "POST" : "GET")) return apiError(res, 405, stop ? "Stopping a helper needs its button." : "The helpers of a chat can only be read here.");
   const { expectedRevision } = !stop ? { expectedRevision: 0 } : await bodyJsonSchema(req, z.object({ expectedRevision: messageNumber }).strict());
   if (context.revalidateAuthority?.() === false) return;
   const { task } = service.poll(actor, taskId);
