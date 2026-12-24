@@ -1,4 +1,4 @@
-const CACHE_NAME = "amc-console-v64";
+const CACHE_NAME = "amc-console-v66";
 
 function scopeBasePath() {
   const scope = new URL(self.registration.scope);
@@ -92,6 +92,7 @@ function staticAssets() {
     assetPath("assets/connections/change.js"),
     assetPath("assets/connections/review.js"),
     assetPath("assets/connections/ai.js"),
+    assetPath("assets/connections/aiMore.js"),
     assetPath("assets/connections/art.js"),
     assetPath("assets/connections/board.js"),
     assetPath("assets/connections/data.js"),
@@ -407,6 +408,12 @@ function staticAssets() {
     assetPath("assets/chat/slash.js"),
     assetPath("assets/chat/reading.js"),
     assetPath("assets/chat/longResult.js"),
+    assetPath("assets/chat/takeOver.js"),
+    assetPath("assets/chat/kinds.js"),
+    assetPath("assets/chat/later.js"),
+    assetPath("assets/chat/usual.js"),
+    assetPath("assets/chat/aiFacts.js"),
+    assetPath("assets/chat/web.js"),
     assetPath("about-you"),
     assetPath("skills"),
     assetPath("changes"),
@@ -474,6 +481,7 @@ function staticAssets() {
     assetPath("assets/preferences/parts/helpers.js"),
     assetPath("assets/preferences/parts/here.js"),
     assetPath("assets/preferences/parts/mac.js"),
+    assetPath("assets/preferences/parts/models.js"),
     assetPath("assets/preferences/parts/note.js"),
     assetPath("assets/preferences/parts/places.js"),
     assetPath("assets/preferences/parts/programs.js"),
@@ -487,6 +495,14 @@ function staticAssets() {
     assetPath("assets/people/facts.js"),
     assetPath("assets/people/forms.js"),
     assetPath("assets/people/view.js"),
+    assetPath("ai-rules"),
+    assetPath("assets/look/aiRules.css"),
+    assetPath("assets/aiRules.js"),
+    assetPath("assets/aiRules/acts.js"),
+    assetPath("assets/aiRules/ownYes.js"),
+    assetPath("assets/aiRules/patternWords.js"),
+    assetPath("assets/aiRules/view.js"),
+    assetPath("assets/preferences/parts/rules.js"),
     assetPath("assets/houseRules.js"),
     assetPath("assets/houseRules/acts.js"),
     assetPath("assets/houseRules/facts.js"),

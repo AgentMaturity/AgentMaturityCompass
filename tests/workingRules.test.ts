@@ -154,7 +154,8 @@ describe("an owner switches the working rules on, and back", () => {
     const after = (text: string) => missingWorkingRules({ policy: codingActionPolicy(), tools, toolsDigest: sha256Hex(text), approvals: defaultApprovalPolicy(), firewall: true });
     const { tools: next, kinds } = after(written)!, added = ["ls", "glob", "grep"];
     expect(kinds).toEqual([]);
-    expect(next.tools.allowedTools.filter(({ name }) => !added.includes(name))).toEqual(tools.tools.allowedTools);
+    const kept = next.tools.allowedTools.filter(({ name }) => !added.includes(name)); // the file tools close more usual names of secret files
+    expect(kept).toEqual(tools.tools.allowedTools.map((tool) => ({ ...tool, ...(tool.name.startsWith("fs.") && { deny: { ...tool.deny, paths: expect.arrayContaining(tool.deny!.paths!) as unknown } }) })));
     expect(next.tools.allowedTools.map(({ name }) => name)).toEqual(expect.arrayContaining(["bash", ...added]));
     expect(after(`${written}# mine\n`), "one line more, and somebody wrote it").toBeNull();
   });

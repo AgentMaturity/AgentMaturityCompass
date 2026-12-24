@@ -27,11 +27,17 @@ function connecting({ can, plan }) {
     : "Uses your ChatGPT plan. OpenAI shows you what you share.", PLAN)}
     ${leads(can, COMPANIES) && way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others.", "key")}
     ${leads(can, PROGRAMS) && here(small)}
-    ${leads(can, { openrouter: 1 }) && way("globe", "Connect OpenRouter", "One account, many AIs. You choose a spending limit.", "openrouter")}`;
+    ${leads(can, { openrouter: 1 }) && way("globe", "Connect OpenRouter", "One account, many AIs. You choose a spending limit.", "openrouter")}
+    ${!ruled(can) && plans(plan)}`;
 }
 
 const here = (small) => way("computer", "Use an AI on this computer",
   `Ollama, LM Studio${small ? ", or the small AI of this Mac" : " and others"}. Free.`, "local");
+
+/** Read on the companies' own pages. AMC never signs in with a Claude or a Google plan. */
+const plans = (chatgpt) => html`<p class="u-tell">Which plans work? ${chatgpt && html`<strong>ChatGPT:</strong> yes, for a chat of words on this computer.`}
+  <strong>Claude:</strong> only in Anthropic's own program, Claude Code, and AMC can watch it there. <strong>Google:</strong> not in AMC.
+  <strong>Everybody else:</strong> with a key.</p>`;
 
 /** Only an owner may save a key. Everybody else can use what an owner has connected, and what runs on this computer. */
 function asking({ can }) {

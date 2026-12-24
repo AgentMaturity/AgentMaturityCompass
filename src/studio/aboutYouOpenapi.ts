@@ -14,6 +14,7 @@ const id = { ...text, pattern: "^[a-f0-9]{32}$" };
 const kind = { ...text, enum: [...ABOUT_YOU_KINDS] };
 const sentence = { ...text, minLength: 1, description: `At most ${ABOUT_YOU_LIMITS.lineCharacters} characters. Words with an address, a number or a key that points to a person are refused.` };
 const choice = only({ provider: text, model: text });
+const inMenu = only({ provider: text, model: text, called: { ...text, minLength: 1, maxLength: 40, description: "The person's own name for this AI. No AI and no record of a chat gets it." } }, ["provider", "model"]);
 const byWork = (value: object) => some(Object.fromEntries(WORK_KINDS.map(work => [work, value])));
 const newLine = only({ kind, text: sentence });
 const newList = (item: object) => only({ was: list(item, 40), is: list(item, 40) });
@@ -25,7 +26,7 @@ const view = {
   goesAlong: { anyOf: [full({ text, lines: integer, characters: integer }), { type: "null" }],
     description: "Word for word what goes along with a message now, null when nothing does. A line of the kind tools stays with AMC. characters counts the lines and not the words AMC puts before them. An AI of a company with gets false in companies gets none of it." },
   noticed: list(full({ signal: text, count: integer, chats: integer, kind, text, because: text, ask: { ...id, description: "The number of the question that waits for an answer." } })),
-  order: list(choice), work: object(Object.fromEntries(WORK_KINDS.map(work => [work, choice]))), hiddenFrom: stringList,
+  order: list(inMenu), work: object(Object.fromEntries(WORK_KINDS.map(work => [work, choice]))), hiddenFrom: stringList,
   companies: list(full({ name: text, ais: stringList,
     gets: { ...flag, description: "Whether hiddenFrom leaves the lines to the AIs of this company. It stays true during a pause and where allowed is false: goesAlong says what goes along now." } })),
   limits: full({ lines: integer, lineCharacters: integer, onCharacters: integer })
@@ -44,8 +45,8 @@ export function aboutYouOperations(): Paths {
     { method: "GET", path: "/about-you", summary: "Read what AMC keeps about the signed-in person", data: full(view),
       description: "Always the own file of the person who signed in. No role reads the file of somebody else. The admin token and the demo read an empty one." },
     { method: "PATCH", path: "/about-you", ...write, summary: "Pause the lines, hide them from AI companies, or set the first choices",
-      description: "hiddenFrom and order take the whole new list as is, and the list that the page had read as was. When that is not the list of now, nothing changes. work changes the kinds it names, and null takes the choice for a kind away.",
-      body: some({ on: flag, hiddenFrom: newList(text), order: newList(choice), work: byWork({ anyOf: [choice, { type: "null" }] }) }) },
+      description: "hiddenFrom and order take the whole new list as is, and the list that the page had read as was. When that is not the list of now, nothing changes. work changes the kinds it names, and null takes the choice for a kind away. Two AIs never have one name, and no AI gets the name of another one.",
+      body: some({ on: flag, hiddenFrom: newList(text), order: newList(inMenu), work: byWork({ anyOf: [choice, { type: "null" }] }) }) },
     { method: "DELETE", path: "/about-you", ...write, summary: "Delete everything AMC keeps about the signed-in person",
       description: "Only hiddenFrom stays, so that no company reads again without a new yes. Signed records of old chats keep the words that the AI was given.", body: only({ confirmed: { const: true } }) },
     { method: "POST", path: "/about-you/lines", ...write, summary: "Keep one line, or several together or none of them",
@@ -65,6 +66,18 @@ export function aboutYouOperations(): Paths {
     { method: "POST", path: "/about-you/asked/{id}", ...write, parameters: { id }, summary: "Answer a question with yes or no",
       description: "The answer counts until the person deletes everything.",
       body: { oneOf: [only({ answer: { const: "yes" }, text: sentence }, ["answer"]), only({ answer: { const: "no" } })] }, responses: { ...refused, ...missing } },
+    { method: "GET", path: "/about-you/ais", summary: "Read how the AIs did in the signed-in person's own chats",
+      description: "Counted from signed records only. AMC names no winner.",
+      data: full({ takenKnown: { ...flag, description: "False: AMC cannot check which answers were taken." },
+        ais: list(full({ provider: text, model: text, answers: integer, noAnswer: { ...integer, description: "Requests that failed or that somebody stopped." },
+          waitMs: { type: ["number", "null"], description: "The median time to the end of an answer." }, usd: { type: ["number", "null"] }, estimate: flag, unknownRequests: integer,
+          chats: { ...list(full({ chat: text, at: integer }), 5), description: "The newest chats with this AI that are still in the list." },
+          asked: { ...integer, description: "How often this model gave one of two answers side by side." }, taken: { ...integer, description: "How often the person took its answer." } })) }),
+      responses: { "409": { description: "AMC cannot check its records, so there are no numbers." } } },
+    { method: "POST", path: "/about-you/ais", nativeIntent: true, summary: "Record which of two answers the person took",
+      description: "Both are chats of the signed-in person. AMC signs the two chats and the names of their AIs, and no words.",
+      body: only({ took: text, left: text }), data: full({ counted: flag }),
+      responses: { "404": { description: "A chat is not one of the signed-in person." }, "409": { description: "These are not two answers to choose from." } } },
     { method: "GET", path: "/about-you/used", query: { chat: text }, summary: "Read the last four chats that used your note or the lines sent in one chat",
       description: "Read from the signed record of the chat. A line stays in the chat, so the AI reads it again with every later message. text is null when the words of the record were removed.",
       data: { oneOf: [full({ turns: list(full({ turn: integer, lines: list(full({ id, kind, text: orNull })) })) }),

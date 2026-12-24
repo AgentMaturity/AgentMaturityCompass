@@ -227,7 +227,7 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
           return true;
         }
         browserOwnerId = actor.userId;
-        if (params.pathname === "/api/v1/memory/review" && params.signing) {
+        if ((params.pathname === "/api/v1/memory/review" || params.pathname === "/api/v1/policy/ai-rules") && params.signing) {
           memoryReview = { ...params.signing, workspace: params.workspace, req: params.req, auth: apiAuth, clientIp: params.clientIp };
         }
       } else if (!signedObservation) {

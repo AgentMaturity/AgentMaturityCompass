@@ -28,6 +28,8 @@ export class SettingsStandIn {
   fixed: Values = {};
   /** Rows that only a test has. */
   more: readonly Row[] = [];
+  /** The companies in the order of the person, for the setting "ai.fallback". null: AMC says what is missing. */
+  mayTakeOver: string[] | null = null;
   /** What is wrong with the file of the person. */
   problem: string | null = null;
   /** The answer to the next change, in place of a saved one. */
@@ -51,7 +53,8 @@ export class SettingsStandIn {
 
   view(account: boolean): Omit<SettingsView, "settings"> & { readonly settings: readonly Row[] } {
     const all = settingsView(null), own = account && !this.problem ? this.values ?? {} : {};
-    const settings = [...all.settings, ...this.more].map((row): Row =>
+    const known = all.settings.map((row) => row.id === "ai.fallback" && this.mayTakeOver ? { ...row, offered: this.mayTakeOver, note: undefined } : row);
+    const settings = [...known, ...this.more].map((row): Row =>
       row.id in this.fixed ? { ...row, value: this.fixed[row.id]!, from: "organisation" }
         : row.id in own ? { ...row, value: own[row.id]!, from: "you" } : { ...row, value: row.control.default, from: "default" });
     return { ...all, settings, keeps: account && !this.problem, problem: account ? this.problem : null };

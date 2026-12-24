@@ -8,14 +8,11 @@ import { approvalRuleForAction } from "../approvals/approvalPolicyEngine.js";
 import type { ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
 import type { ActionPolicy } from "../governor/actionPolicySchema.js";
 import { writeRuntimeFirewallPolicy } from "../runtime/firewall.js";
+import { SECRET_PATHS } from "../toolhub/closedPaths.js";
 import { defaultToolsConfig, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import type { ActionClass } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-
-/** Files that usually hold secrets: the file tools a set-up offers never read or write them. */
-const SECRET_PATHS: readonly string[] = ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ed25519*",
-  "**/.ssh/**", "**/.aws/**", "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/secrets/**"];
 
 /** The kinds for which a yes can make the call run: a change to a file, and an action such as sending or deleting. */
 export type WorkingKind = Extract<ActionClass, "WRITE_LOW" | "WRITE_HIGH">;
@@ -23,11 +20,15 @@ const WORKING_KINDS: readonly WorkingKind[] = ["WRITE_LOW", "WRITE_HIGH"];
 
 const defaultTool = (name: string): ToolDefinition => defaultToolsConfig().tools.allowedTools.find((tool) => tool.name === name)!;
 
+/** The names of secret files that AMC closed until 25 December 2026. Only for knowing a list from before. */
+const CLOSED_BEFORE: readonly string[] = ["**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ed25519*",
+  "**/.ssh/**", "**/.aws/**", "**/.gnupg/**", "**/.netrc", "**/.npmrc", "**/.pypirc", "**/secrets/**"];
+
 /** fs.read, fs.write and fs.edit over the workspace folder, without the files that usually hold secrets. */
-function fileToolRows(): ToolDefinition[] {
+export function fileToolRows(closed: readonly string[] = SECRET_PATHS): ToolDefinition[] {
   return ["fs.read", "fs.write", "fs.edit"].map((name) => {
     const tool = defaultTool(name);
-    return { ...tool, allow: { ...tool.allow, paths: ["./**"] }, deny: { ...tool.deny, paths: [...(tool.deny?.paths ?? []), ...SECRET_PATHS] } };
+    return { ...tool, allow: { ...tool.allow, paths: ["./**"] }, deny: { ...tool.deny, paths: [...(tool.deny?.paths ?? []), ...closed] } };
   });
 }
 
@@ -57,12 +58,18 @@ export function startingToolsConfig(): ToolsConfig {
   return toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), ...searchRows(), { name: "delegate", actionClass: "READ_ONLY" }] } });
 }
 
-/** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. */
-export function starterToolsText({ webHosts = [], spillRead = false, search = false }: { readonly webHosts?: readonly string[]; readonly spillRead?: boolean; readonly search?: boolean }): string {
+/** The line for commands: in the fence of this computer, changing files only in this folder, without the internet. */
+export function fencedCommandTool(): ToolDefinition {
+  return { ...defaultTool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } };
+}
+
+/** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. `closed`: the names of secret files, when they are not today's. */
+export function starterToolsText({ webHosts = [], spillRead = false, search = false, closed }: { readonly webHosts?: readonly string[]; readonly spillRead?: boolean; readonly search?: boolean;
+  readonly closed?: readonly string[] }): string {
   const { tools } = defaultToolsConfig();
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
-  const config = toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(), ...(search ? searchRows() : []),
-    { ...defaultTool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."] } },
+  const config = toolsConfigSchema.parse({ tools: { ...tools, allowedTools: [...fileToolRows(closed), ...(search ? searchRows() : []),
+    fencedCommandTool(),
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
@@ -86,10 +93,10 @@ const EARLIER_DEFAULT_LISTS: ReadonlySet<string> = new Set([
 /** Whether a tool list is one that AMC wrote by itself and nobody touched. */
 export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
 
-/** The coding list of `amc init --coding` as AMC wrote it before it searched text, with ls, glob and grep added; null for every other list. */
+/** For the coding list of `amc init --coding` as AMC wrote it before it searched text: today's, with ls, glob and grep and more closed names. Null for every other list. */
 function codingListWithSearch(tools: ToolsConfig, digest: string): ToolsConfig | null {
   const coding = { webHosts: tools.tools.allowedTools.find(({ name }) => name === "web_fetch")?.allow?.hostAllowlist ?? [], spillRead: true };
-  return sha256Hex(starterToolsText(coding)) !== digest ? null : toolsConfigSchema.parse(YAML.parse(starterToolsText({ ...coding, search: true })));
+  return sha256Hex(starterToolsText({ ...coding, closed: CLOSED_BEFORE })) !== digest ? null : toolsConfigSchema.parse(YAML.parse(starterToolsText({ ...coding, search: true })));
 }
 
 /**

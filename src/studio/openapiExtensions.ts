@@ -12,6 +12,7 @@ import { nativeTaskEndpoints, nativeTaskSchemas } from "./nativeTaskOpenapi.js";
 import { operatorEndpoints, operatorSchemas } from "./operatorOpenapi.js";
 import { programPassOperations } from "./programPassOpenapi.js";
 import { projectTraceEndpoints, projectTraceSchemas } from "./projectTraceOpenapi.js";
+import { aiRulesOperations } from "./aiRulesOpenapi.js";
 import { keptSettingsOperations, settingsOperations } from "./settingsOpenapi.js";
 import { skillsOperations } from "./skillsOpenapi.js";
 
@@ -32,6 +33,7 @@ export function studioExtensionPaths() {
     ...programPassOperations(),
     ...aboutYouOperations(),
     ...chatsOperations(),
+    ...aiRulesOperations(),
     ...settingsOperations(),
     ...keptSettingsOperations(),
   };

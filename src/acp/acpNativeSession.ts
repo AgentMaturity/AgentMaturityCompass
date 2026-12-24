@@ -11,6 +11,7 @@ import { NativeMcpConfigError, reviewNativeMcpConfigurations, reviewedNativeMcpA
 import { disabledNativeMcpSampling } from "../mcp/nativeMcpSampling.js";
 import { NativeMcpSamplingRefused } from "../mcp/nativeMcpServerSampling.js";
 import { bindNativeMcpResourceStatus, projectNativeResourceStatus, type NativeMcpResourceSource } from "../prompt/context/nativeResourceStatus.js";
+import { signedRuleFor } from "../rules/commandQuestions.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
 import { NativeUpdatePolicyRefused } from "../lifecycle/admitNativeUpdate.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
@@ -60,7 +61,7 @@ export async function prepareAcpNativeSession(options: {
       if (!options.approval) return inner;
       const approval = new ApprovalSeam({ session: context.session, workspace: options.session.workspace,
         agentId: options.session.agentId, initiator: options.initiator, onRaised: event => { waits.raised(event); options.onApprovalRaised(event); } });
-      return waits.timeCalls(gateToolCallsOnApproval(inner, waits.track(approval), { ...options.approval,
+      return waits.timeCalls(gateToolCallsOnApproval(inner, waits.track(approval), { ...options.approval, signedRule: call => signedRuleFor(options.session.workspace, call),
         ...(options.session.journalAllCalls ? { detached: true } : {}), ...reviewedNativeMcpApprovalOptions(reviewed) }));
     }
   };

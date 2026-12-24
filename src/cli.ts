@@ -20914,16 +20914,15 @@ enforce
   .option("--json", "Output as JSON")
   .action(async (agentId: string, tool: string, action: string, opts: { json?: boolean }) => {
     try {
-      const { PolicyFirewall } = await import("./enforce/index.js");
-      const fw = new PolicyFirewall();
-      fw.addRule({ id: "cli-rule", pattern: action, action: "allow" });
-      const result = fw.check(agentId, tool, action);
+      const { tryTool } = await import("./rules/tryCall.js");
+      const { is, sentence } = tryTool(process.cwd(), agentId, tool, action), result = { decision: ({ yes: "allow", asks: "ask", never: "deny" } as const)[is], reason: sentence };
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
       console.log(chalk.bold.hex('#4AEF79')("\n⚖️  Policy Check"));
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Tool:"), tool);
       console.log(chalk.gray("Action:"), action);
       console.log(chalk.gray("Decision:"), result.decision === "allow" ? chalk.green("allow") : chalk.red(result.decision));
+      console.log(chalk.gray("Why:"), sentence);
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
   });
 

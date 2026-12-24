@@ -1,6 +1,7 @@
 // One row for every setting, for the settings page and for the box in the chat. The server sends the words, the value and
 // what the value can be (src/settings/register.ts). `does` names the acts of the page: "set" for set-choice, "tune" for tune-choice.
 import { html } from "../look/html.js";
+import { ico } from "../look/icons.js";
 import { btn, seg } from "../look/kit.js";
 
 /** A value for data-val: the name of the setting and the choice. */
@@ -36,7 +37,8 @@ const typedWords = (value) => Array.isArray(value) ? value.join("\n")
 
 /** The words for what a setting has now, for the voice of the page. */
 export const valueWords = ({ control, value }) => control.kind === "choice" ? control.values[value] : typeof value === "boolean" ? value ? "On" : "Off"
-  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? "Automatic" : "";
+  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? "Automatic"
+  : control.kind === "list" && control.values ? value.map((key) => control.values[key]).join(", ") || "Nothing ticked" : "";
 
 function field(one, name, does) {
   const { control, id, value } = one, off = (one.locked || ["organisation", "ai"].includes(one.from)) && html` disabled`;
@@ -50,6 +52,11 @@ function field(one, name, does) {
   }
   if (control.kind === "number") return html`<span class="s-number"><input type="number" inputmode="decimal" ${what} min="${control.min}" max="${control.max}" step="${control.step ?? 1}"
     value="${value ?? ""}" placeholder="${control.default === null ? "Automatic" : control.default}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
+  if (control.kind === "list" && control.values) {
+    const ticks = Object.entries(control.values).filter(([key]) => !one.offered || one.offered.includes(key) || value.includes(key));
+    return html`<div class="pills" role="group" id="${name}" tabindex="-1" aria-labelledby="${name}-title" aria-describedby="${name}-help">${ticks.map(([key, words]) =>
+      html`<button type="button" class="pill" data-act="${does}-tick" data-val="${id + NAMED + key}" aria-pressed="${String(value.includes(key))}"${off}>${value.includes(key) && ico("check", 18)}<span>${words}</span></button>`)}</div>`;
+  }
   const long = control.kind !== "text" || control.lines;
   return html`<form class="s-words" data-act="${does}-words" data-val="${id}">${long
     ? html`<textarea ${what} rows="${control.kind === "text" ? 4 : 3}" spellcheck="${String(control.kind === "text")}">${typedWords(value)}</textarea>`

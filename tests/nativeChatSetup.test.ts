@@ -65,6 +65,33 @@ describe("chat setup never dead-ends on provider, model or key", () => {
     await expect(resolveChatSetup({ workspace: "/ws" }, deps().deps)).resolves.toBeNull();
   });
 
+  it("begins with the person's usual AI and asks nothing, and a flag wins", async () => {
+    const usual = async () => [{ provider: "anthropic", model: "claude-x", name: "Claude" }, { provider: "openai", model: "gpt-x", name: "OpenAI" }];
+    const t = deps({ usual, env: { OPENAI_API_KEY: "x" } });
+    expect(await resolveChatSetup({ workspace: "/ws" }, t.deps)).toMatchObject({ provider: "anthropic", model: "claude-x" });
+    expect([t.asked, t.lines]).toEqual([[], ["Claude answers (claude-x). It is your usual AI."]]);
+    const flag = deps({ usual });
+    expect(await resolveChatSetup({ workspace: "/ws", provider: "openai", model: "gpt-y" }, flag.deps)).toMatchObject({ provider: "openai", model: "gpt-y" });
+    expect(flag.lines).toEqual([]);
+  });
+
+  it("passes over an AI that cannot answer here, and says why", async () => {
+    const usual = async () => [{ provider: "chatgpt", model: "m", name: "ChatGPT" }, { provider: "xai", model: "m", name: "Grok", refused: true },
+      { provider: "anthropic", model: "claude-x", name: "Claude" }, { provider: "openai", model: "gpt-x", name: "OpenAI" }];
+    const inspect = vi.fn(async ({ provider }: { provider?: string }) => guide(provider === "anthropic" ? "needs-credential" : "ready"));
+    const t = deps({ usual, inspect });
+    expect(await resolveChatSetup({ workspace: "/ws" }, t.deps)).toMatchObject({ provider: "openai", model: "gpt-x" });
+    expect(t.lines).toEqual(["ChatGPT answers only in the browser. The rules here do not allow Grok. AMC has no key for Claude here. OpenAI answers (gpt-x). It is the next one in your order."]);
+    expect(inspect).not.toHaveBeenCalledWith(expect.objectContaining({ provider: "xai" }));
+    expect(t.deps.askSecret).not.toHaveBeenCalled();
+  });
+
+  it("never gives an old chat to the usual AI by itself", async () => {
+    const t = deps({ usual: async () => [{ provider: "anthropic", model: "claude-x", name: "Claude" }], answers: ["stub"] });
+    expect(await resolveChatSetup({ workspace: "/ws", session: "old" }, t.deps)).toMatchObject({ provider: "stub" });
+    expect(t.asked).toEqual(["AI company or local AI: "]);
+  });
+
   it("reads model families from the workspace taxonomy (its default when the file is absent)", () => {
     const ws = mkdtempSync(join(tmpdir(), "amc-chat-setup-"));
     roots.push(ws);

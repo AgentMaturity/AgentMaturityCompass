@@ -55,7 +55,7 @@ describe("a setting for one start", () => {
   });
 
   // A new chat setting is covered here by itself.
-  test.each(SETTING_IDS.filter(id => settingAt(id).chat === true))("%s reaches the program that runs the chat, by a switch that it knows", id => {
+  test.each(SETTING_IDS.filter(id => settingAt(id).chat === true && settingAt(id).once !== true))("%s reaches the program that runs the chat, by a switch that it knows", id => {
     const [word, value] = another(settingAt(id).control);
     expect(forOneStart([`${id}=${word}`])).toEqual({ [id]: value });
     const switches = asSwitches(flags([`${id}=${word}`]));

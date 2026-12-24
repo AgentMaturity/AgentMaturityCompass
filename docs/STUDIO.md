@@ -27,6 +27,22 @@ Vault passphrase:
 - In a new folder, plain `amc up` in your own terminal can use the same local password file as `amc`. Keep the folder private.
 - After `amc up` remembers the vault passphrase, owner-mode commands in that workspace (`amc`, `amc verify`, `amc user init`, `amc user add`) use it only when an interactive operator runs them: stdin is a terminal, the workspace is not in agent mode and no agent marker is set; governance commands ask y/N first. `AMC_VAULT_PASSPHRASE` in the environment overrides it; agents started by AMC never receive it. See [VAULT.md](VAULT.md) for the full rule and its limits.
 
+## Behind the proxy of a firm
+
+Some firms let requests out only through a proxy. `amc up` takes the names that other programs take from the shell too:
+
+| Name | What it does |
+| --- | --- |
+| `HTTPS_PROXY`, or `HTTP_PROXY` when the first is not set | The proxy, for example `http://proxy.example.org:8080` |
+| `NO_PROXY` | Names that are asked without the proxy. AMC adds this computer itself, so Ollama and similar programs stay direct |
+| `NODE_EXTRA_CA_CERTS` | A file with more certificates to trust, when the firm uses its own |
+
+Set them before `amc up`. When AMC runs already, type `amc down` first. Chats in the browser and AMC's own questions to AI companies, such as the list of models, then use the proxy. With "Pro", the page Connections says so under **Your AIs**. It never shows a user name or a password of the proxy.
+
+A chat never goes around a proxy that is set. When AMC cannot use it, nothing is sent and the chat says why. AMC takes proxies that begin with `http://` or `https://`, and needs Node 22.21 or Node 24. AMC has no switch that ignores certificates. A ChatGPT plan does not work behind a proxy yet: use an AI with a key there.
+
+`amc chat`, `amc ask`, `amc review`, `amc models list`, `amc usage --left` and `amc credentials set` use the proxy in the same way. A key that you paste into `amc chat` is kept there without a test: `amc models list` shows whether it works. `amc studio start` and the other commands run in your own shell as it is. Set these two names there too: `NODE_USE_ENV_PROXY=1`, so that Node uses the proxy, and `NO_PROXY=localhost,127.0.0.1,::1` together with what you have there already, so that the questions for an AI on this computer do not go to the proxy. Do not set `NODE_TLS_REJECT_UNAUTHORIZED` there: Node would accept every certificate. Tools that open web pages do not use the proxy yet.
+
 ## Local API
 
 Studio host/port come from runtime config (`AMC_BIND`, `AMC_STUDIO_PORT`). The dashboard port is `AMC_DASHBOARD_PORT` (default 4173); `amc dashboard build` writes `.amc/agents/<agent>/dashboard`, the directory Studio serves.

@@ -8,7 +8,8 @@ import { checkEgress, refusedProviders } from "../residency/checkEgress.js";
 import { prepareForkWords } from "../session/forkWords.js";
 import type { EvidenceEvent } from "../types.js";
 import { browserAboutYou } from "../you/aboutYouChat.js";
-import { aiName } from "../you/aboutYouCompanies.js";
+import { settingsOf } from "../settings/settingsStore.js";
+import { aiName, mainAi } from "../you/aboutYouCompanies.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { readAboutYou } from "../you/aboutYouStore.js";
 import { assertPersonal, aiView } from "./nativePlanChat.js";
@@ -17,7 +18,20 @@ import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { authenticatedHistory } from "./nativeTaskProjection.js";
 import type { NativeTaskActor, NativeTaskConfiguration, NativeTaskProvider } from "./nativeTaskTypes.js";
 
-interface Suggestion { provider: NativeTaskProvider; model: string; name: string; online: boolean; sentence: string }
+interface Suggestion {
+  provider: NativeTaskProvider; model: string; name: string; online: boolean; sentence: string;
+  /** The number of the message that this AI may answer without a question, because the person ticked its company. */
+  takesOver?: number;
+}
+
+/** These mean that no answer came. A key or a sign-in that is refused is for the person to repair. */
+const NO_ANSWER: readonly string[] = ["NO_CONTACT", "AI_BUSY", "QUOTA", "PLAN_USED_UP"];
+
+/** The setting "ai.fallback". Once for each message, and never the first way out of this computer. */
+export function mayTakeOver(chat: Pick<NativeTaskDescriptor, "provider" | "model" | "tookOver">, code: string, person: string, next: Suggestion, message: number): boolean {
+  if (!NO_ANSWER.includes(code) || chat.tookOver?.message === message || !settingsOf(person).get("ai.fallback").includes(mainAi(next.provider))) return false;
+  return !next.online || chat.provider !== "ondevice" && !credentialOptionalOrigin(destination(chat.provider, chat.model ?? ""));
+}
 
 // Use the same fixed Studio endpoints as ACP. Constructing an envelope sends nothing.
 function destination(provider: NativeTaskProvider, model: string): string {
@@ -56,7 +70,7 @@ export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: Nat
   // A rejected transport can leave pendingTurn set. Use the signed failure of this revision and a sealed turn.
   const failure = aiView(chat).failure;
   if (!failure || !["NO_CONTACT", "AI_BUSY", "KEY_REFUSED", "QUOTA", "PLAN_USED_UP", "SIGN_IN_AGAIN", "PLAN_NOT_ALLOWED"].includes(failure.code)
-      || !chat.sessionId || chat.continuedBy || chat.archivedAt
+      || !chat.sessionId || chat.continuedBy || chat.archivedAt || chat.setup // a set-up names its AI, so no other one goes on
       || (chat.tools === "workspace" && (!config.scope.ready || config.scope.digest !== chat.toolsDigest))) return null;
   const person = browserPerson(chat.principalId);
   if (!person) return null;
@@ -69,7 +83,7 @@ export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: Nat
   for (const choice of prefs.order.slice(current + 1)) {
     const offered = config.providers.find(p => p.id === choice.provider), model = choice.model;
     if (!offered || offered.id === "stub" || offered.credential?.configured === false || (chat.tools === "web" && !offered.web?.available)
-      || (offered.models && !offered.models.some(m => m.id === model)) || (offered.id === chat.provider && model === chat.model)) continue;
+      || (offered.models && !offered.models.some(m => m.id === model)) || mainAi(offered.id) === mainAi(chat.provider)) continue; // the same company has the same trouble
     const provider = offered.id;
     try {
       assertChosenAi(actor, { provider, model, tools: chat.tools });
@@ -78,8 +92,9 @@ export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: Nat
     const target = wordsDestination(workspace, chat, rows, provider, model);
     if (!target) continue;
     const sentence = "It gets your messages and the finished answers of this chat.";
-    return { provider, model, name: aiName(provider), online: target.online,
+    const next: Suggestion = { provider, model, name: aiName(provider), online: target.online,
       sentence: target.online ? sentence + " Your words will leave this computer." : sentence };
+    return mayTakeOver(chat, failure.code, person, next, copy.messages) ? { ...next, takesOver: copy.messages } : next;
   }
   return null;
 }

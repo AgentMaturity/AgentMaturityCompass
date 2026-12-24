@@ -55,6 +55,7 @@ const views: [string, string, ...string[]][] = [
   ["skills", "Skills", "Write one", "Bring some from another assistant"],
   ["bring", "Bring your things", "Claude Code and Codex", "Paste what any assistant knows about you"],
   ["profile", "Your profile", "How you sign in", "End it"],
+  ["ai-rules", "What an AI may do", "Switch off"],
   ["house-rules", "House rules", "See rule sets", "See who decides what"],
   ["toolbox", "All tools", "First match", "All parts"],
   ["users", "People and roles", "Invite someone", "Add", "Change role", "Take out"],

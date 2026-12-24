@@ -5,20 +5,23 @@ import { unavailable, refused } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import {
-  COMPANIES, PLAN, PROGRAMS, SMALL, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, remember, same, sees, stays
+  COMPANIES, PLAN, PROGRAMS, SMALL, calledOf, companyOf, known, madeUp, modelOf, nameOf, offerOf, onThisComputer, pickName, remember, same, sees, stays
 } from "./ais.js";
 import { field, keepDraft, write } from "./bar.js";
 import { again, lastQuestion, question } from "./ask.js";
-import { now, openChat, usable } from "./flow.js";
+import { inMenu, now, openChat } from "./flow.js";
 import { canMove, modelsOf, setups, skills } from "./server.js";
 import { staying } from "./kept.js";
 import { fitPictures, readMedia } from "./pictures.js";
 import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
 import { helperGroup, scope } from "./programView.js";
 import { everything } from "./slash.js";
-import { audio, checkWeb, folderOptions, webAccess, workingRules } from "./setup.js";
+import { factsLine, pricesNote } from "./aiFacts.js";
+import { acts as usualActs, usualLine } from "./usual.js";
+import { audio, checkWeb, folderOptions, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
 import { setupLines, startWith } from "./setups.js";
-import { fitTo } from "./tune.js";
+import { fitTo, fixed } from "./tune.js";
+import { acts as webActs, changeWeb } from "./web.js";
 import { wordsOnly } from "./turns.js";
 
 /* ---- a box beside the button that opened it ---- */
@@ -31,7 +34,7 @@ export function hold() {
   if (button) button.dataset.near = "";
 }
 export function menu({ show }, button, title, content, look = "") {
-  anchor = bookmark(button);
+  if (!button?.closest("#pop")) anchor = bookmark(button); // a box that a line of a box opens stands at the same place
   hold();
   show(html`<h2 class="menu-head" tabindex="-1">${title}</h2>${content}`, { label: title, look: `menu c-pop ${look}` });
 }
@@ -42,8 +45,8 @@ export function menu({ show }, button, title, content, look = "") {
 let offered = [], picked = take;
 const offer = (ai, now) => {
   offered.push(ai);
-  return line(madeUp(ai) ? "eye" : onThisComputer(ai) ? "computer" : "cloud", modelOf(ai), {
-    act: "take", val: offered.length - 1, text: whereTo(ai), on: now ? same(ai, now) : undefined
+  return line(madeUp(ai) ? "eye" : onThisComputer(ai) ? "computer" : "cloud", pickName(ai), {
+    act: "take", val: offered.length - 1, text: html`${calledOf(ai) && `${modelOf(ai)} · `}${whereTo(ai)}${factsLine(ai)}`, on: now ? same(ai, now) : undefined
   });
 };
 function whereTo(ai) {
@@ -59,12 +62,13 @@ const small = (can) => (offerOf(can, { provider: SMALL })?.models ?? []).map(({ 
   ({ provider: SMALL, model: id, name, leaves: false, pictures: false }));
 const houseOf = (provider) => (provider === PLAN ? "your ChatGPT plan" : companyOf({ provider }));
 
-/** The AIs that this browser knows, then a way to the others of the same companies. The one that answers now has a mark. */
+/** The AIs of the menu, then a way to the others of the same companies. The one that answers now has a mark. */
 export function choices({ can, ai: now }, { without, pick = take } = {}) {
   offered = [];
   picked = pick;
-  const known = usable(can), own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
-  const ais = [...known.slice(0, 6), ...own].filter((ai) => !without || !same(ai, without));
+  const listed = inMenu(can, without), here = !without && now && !listed.some((one) => same(one, now)) && !madeUp(now) && now.model && !now.helperId;
+  const known = here ? [...listed, now] : listed, own = small(can).filter((ai) => !offerOf(can, ai)?.refused && !known.some((one) => same(one, ai)));
+  const ais = [...known, ...own].filter((ai) => !without || !same(ai, without));
   const more = can.providers.filter(p => !p.refused).filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
     || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
   return html`${unavailable(can)}${ais.map((ai) => offer(ai, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
@@ -81,7 +85,7 @@ async function who(_, button, api) {
       line("connections", "Use AMC for real", { act: "amc-real", text: "Then Claude, GPT or an AI on this computer can answer." })}`, "c-right");
   }
   const signed = await setups();
-  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${setupLines(signed, now(api.state))}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
+  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${usualLine(api.state)}${setupLines(signed, now(api.state))}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
 }
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */
@@ -99,8 +103,8 @@ async function models(provider, _, api) {
   }
   const { ai } = api.state, first = ({ id }) => id !== found.suggested;
   const all = [...found.models].sort((one, two) => first(one) - first(two));
-  api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, name, leaves = null, pictures = null }) =>
-    offer({ provider, model: id, name, leaves, pictures }, ai))}`, look);
+  api.show(html`${head}${all.length > 12 && seekField()}${all.map(({ id, ...facts }) =>
+    offer({ leaves: null, pictures: null, ...facts, provider, model: id }, ai))}${pricesNote(all)}`, look);
 }
 
 /** Filters the lines below it (`seek` in chat.js). `skill`: the letters after a slash. */
@@ -197,7 +201,7 @@ export async function plainChat(api, more, text) {
 async function takeNew(index, _, api) {
   const ai = remember(offered[index]), { text, files } = api.state.fail ? question(api) : { text: "", files: [] };
   api.shut();
-  if (!await plainChat(api, { ai, files }, text)) return;
+  if (!await plainChat(api, { ai, files, web: usualWeb(api.state.can, ai) }, text)) return;
   field()?.focus();
 }
 
@@ -218,14 +222,14 @@ const notReady = ({ can: { scope: { ready, message = "" } }, ai }) => {
 function may(_, button, api) {
   const view = now(api.state), { can, chat, ai, web, folder } = view, access = webAccess(can, ai);
   const ready = !can.demo && can.scope.ready && !(ai && noFolder(api.state, ai));
-  const locked = Boolean(chat || view.pending || view.waits);
+  const why = view.folder && chat ? "This chat works in a folder. Start a new chat for the web." : chat ? fixed(view) : "", locked = Boolean(why || view.pending || view.waits);
   menu(api, button, "What may it use in this chat?", html`
     ${line("chat", "Only this chat", { act: "use", val: "chat", on: !folder && !web, off: locked,
       text: "The AI gets this chat. AMC opens no folder for it." })}
     ${line("globe", "The web", { act: "use", val: "web", on: web, off: locked || !access.available, text: access.text })}
-    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: locked || !ready,
+    ${line("folder", "A folder", { act: "use", val: "folder", on: Boolean(folder), off: Boolean(chat) || locked || !ready,
       text: ready ? "The AI reads the files of this workspace. It asks you before it changes one." : notReady(api.state) })}
-    ${locked && btn("Start a new chat", { act: "new-access" })}
+    ${why && html`<p class="c-why">${why}</p>`}${(chat || locked) && btn("Start a new chat", { act: "new-access" })}
     ${workingRules(api.state)}${(folder || view.work) && folderOptions(view)}`);
 }
 
@@ -235,7 +239,7 @@ async function newAccess(_, __, api) {
   api.shut();
   await openChat(api, "new");
   if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
-  api.draw({ ai });
+  api.draw({ ai, web: webFor(api.state.can, ai, api.state.web !== false) });
   if (value) {
     keepDraft(open, "");
     write(value);
@@ -247,8 +251,9 @@ async function newAccess(_, __, api) {
 function use(what, _, api) {
   const view = now(api.state), web = what === "web", folder = what === "folder" ? view.can.scope.digest : null;
   api.shut();
-  if (view.chat || view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
-  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return undefined;
+  if (view.chat) return folder || view.pending || view.waits ? undefined : changeWeb(api, web);
+  if (view.pending || view.waits || web && !webAccess(view.can, view.ai).available) return undefined;
+  if (Boolean(folder) === Boolean(view.folder) && web === view.web) return void api.set({ web }); // chosen now, not only usual
   api.draw({ web, folder, setup: null, settings: staying(api.state.settings, folder), work: Boolean(folder) || api.state.work });
   const url = new URL(location.href);
   if (folder) url.searchParams.set("folder", "1");
@@ -386,6 +391,7 @@ function skill(name, _, api) {
 }
 
 export const acts = {
+  ...usualActs, ...webActs,
   who, models, named, may, "folder-settings": may, "new-access": newAccess, use, add, pick, drop, skill,
   take: (index, _, api) => picked(api, offered[index]),
   "take-setup": async (name, _, api) => startWith(api, name),
