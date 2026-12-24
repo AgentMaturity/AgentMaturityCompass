@@ -8,9 +8,13 @@ import { NativeTaskServiceError } from "./nativeTaskTypes.js";
 
 type Recorded = Pick<NativeTaskDescriptor, "settings">;
 
+/** An agent with its own instruction gets no way of answering, so the record of its chat names none. */
+const fitting = (ai: ChatAi, asked: Choices | undefined): Choices | undefined =>
+  ai.ownInstruction === true && asked !== undefined ? Object.fromEntries(Object.entries(asked).filter(([id]) => id !== "chat.style")) : asked;
+
 function recorded(ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: Choices | undefined, tried = false): Recorded {
   try {
-    const settings = recordedChoices(chatChoices(ai, kept, asked, tried));
+    const settings = recordedChoices(chatChoices(ai, kept, fitting(ai, asked), tried));
     return Object.keys(settings).length === 0 ? {} : { settings };
   } catch (error) {
     throw error instanceof SettingsError ? new NativeTaskServiceError(error.code, error.statusCode, error.message) : error;

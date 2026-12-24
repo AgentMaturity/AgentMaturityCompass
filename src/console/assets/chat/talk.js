@@ -23,6 +23,11 @@ const KINDS = {
   name: "your name", work: "your work", answers: "how you like answers", language: "your language", tools: "which AI for what", text: "your text for every AI"
 };
 
+/** What a chosen way of answering asked for (src/prompt/answerStyles.ts). */
+export const WAYS = {
+  short: "short answers", thorough: "thorough answers", explains: "answers that explain", teaches: "answers that teach you", formal: "formal answers", asks: "answers that ask back"
+};
+
 /** The page Evidence, at the record of this answer. */
 const recordOf = ({ record }, agent = "default") => `./evidence?agent=${encodeURIComponent(agent)}${record ? `&record=${encodeURIComponent(record)}` : ""}`;
 
@@ -84,9 +89,9 @@ function cut({ turnEndReason, lastClientRequestId }, say, halted) {
   return turnEndReason === "max_steps" ? ["It reached the number of steps that it may take.", "Go on"] : null;
 }
 
-const usedLine = (lines) => lines.length > 0 && html`<button type="button" class="c-used" data-act="used">${
+const usedLine = (lines, way) => (lines.length > 0 || way) && html`<button type="button" class="c-used" data-act="used">${
   ico("memory", 16)}<span>Used: ${
-  Object.keys(KINDS).filter((kind) => lines.some((one) => one.kind === kind)).map((kind) => KINDS[kind]).join(", ")}</span></button>`;
+  Object.keys(KINDS).filter((kind) => lines.some((one) => one.kind === kind)).map((kind) => KINDS[kind]).concat(way || []).join(", ")}</span></button>`;
 
 /** One question after a wish, when AMC noticed that it is always the same one. It shows the very words that AMC would keep. */
 const everyTime = (ask) => ask && html`<div class="c-every"><span>${ico("memory", 20)}
@@ -121,7 +126,7 @@ function answer(turn, index, now, last) {
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${last && usedLine(used)}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}</div>`;
+    ${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && foot(turn, index, now, last)}${last && everyTime(ask)}</div>`;
 }
 
 const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">

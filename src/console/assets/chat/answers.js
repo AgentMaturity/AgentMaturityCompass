@@ -13,7 +13,7 @@ import { menu } from "./menus.js";
 import { canAskBoth } from "./two.js";
 import { archive } from "./send.js";
 import { act, answerAsk, canForget, canMove, forgetLine, rename, signal } from "./server.js";
-import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
+import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { clock, over, wordsOnly } from "./turns.js";
 
 const LANGUAGES = {
@@ -94,9 +94,10 @@ async function branch(index, _, api) {
 
 /* ---- what AMC knew about the person, and the one question ---- */
 
+const styleLine = (style) => WAYS[style] && html`<div class="c-line"><span>You chose ${WAYS[style]}.</span>${btn("All settings", { to: "./settings#told", quiet: true })}</div>`;
 const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, kind, text }) =>
   html`<div class="c-line"><span>${text ?? "The words of this line were deleted."}</span>${
-    kind === "text" ? btn("Change it", { to: "./about-you", quiet: true }) : btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}`);
+    kind === "text" ? btn("Change it", { to: "./about-you", quiet: true }) : btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}${styleLine(api.state.chat?.task.settings?.["chat.style"])}`);
 
 async function forget(id, _, api) {
   await forgetLine(id);

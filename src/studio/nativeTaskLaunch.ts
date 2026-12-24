@@ -1,8 +1,11 @@
 /** How Studio starts the program of a chat: from the chat's signed record and the operator's setup, never from a request. */
 import { NATIVE_DETACHED_TASK_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV, NATIVE_TRIAL_REVIEW_ENV } from "../acp/acpRuntimeContracts.js";
+import { styleWords } from "../prompt/answerStyles.js";
+import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import type { AMCNativeClientOptions } from "../sdk/nativeAgentClient.js";
 import { programOptions } from "../settings/chatSettings.js";
 import { taskApprovalOptions } from "./folderChatApproval.js";
+import { NATIVE_DEFAULT_SYSTEM_PROMPT } from "./nativeTaskContext.js";
 import { operatorRef } from "./nativeTaskConnections.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { isPersonOnlyProvider } from "./nativeTaskTypes.js";
@@ -16,11 +19,17 @@ export interface ChatProgram extends Pick<AMCNativeClientOptions, "command" | "l
   readonly unconfinedShell: boolean;
 }
 
+/** The instruction of a chat: the agent's own or AMC's general one, and behind the general one the way of answering that the person chose. */
+function instructionOf(workspace: string, d: NativeTaskDescriptor, systemPrompt: string | null): string | null {
+  const style = styleWords(d.settings?.["chat.style"]);
+  return style === null || keepsOwnInstruction(workspace, d) ? systemPrompt : `${systemPrompt ?? NATIVE_DEFAULT_SYSTEM_PROMPT}\n\n${style}`;
+}
+
 export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, validationConfig, leaseToken, ...setup }: ChatProgram): AMCNativeClientOptions {
-  const credential = operatorRef(d.provider);
+  const credential = operatorRef(d.provider), instruction = instructionOf(setup.workspace, d, systemPrompt);
   return {
     ...setup, ...(leaseToken === undefined ? {} : { leaseToken }), env: { ...environment,
-      ...(systemPrompt === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: systemPrompt }),
+      ...(instruction === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: instruction }),
       ...(d.trial ? { [NATIVE_TRIAL_REVIEW_ENV]: d.trial.reviewDigest } : {}),
       ...(d.detached ? { [NATIVE_DETACHED_TASK_ENV]: d.taskId } : {}),
       // P1-78: the task's Studio principal raises its runtime's approvals (`LOCAL_USER:<id>`, `WORKSPACE_ROUTER:<id>`, or the admin token).
