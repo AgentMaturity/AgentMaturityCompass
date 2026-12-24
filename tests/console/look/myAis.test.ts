@@ -13,7 +13,7 @@ test("only a kind of work with an AI of its own has a button", () => {
   expect(kinds({ can: { start: { ais: [claude, gpt] } }, ai: claude, kind: "" })).toBe(false);
   expect(kinds({ can: {}, ai: null, kind: "" })).toBe(false);
   const drawn = String(kinds({ can: { start: { ais: [], work: { data: gpt, code: claude } } }, ai: claude, kind: "code" }));
-  expect([...drawn.matchAll(/aria-pressed="(\w+)">(\w+)</g)].map(([, on, name]) => [name, on])).toEqual([["Code", "true"], ["Numbers", "false"]]);
+  expect([...drawn.matchAll(/aria-pressed="(\w+)">(\w+)</g)].map(([, on, name]) => [name, on])).toEqual([["Code", "true"], ["Data", "false"]]);
 });
 
 if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("my own AIs", { timeout: BUSY_MAC }, () => {

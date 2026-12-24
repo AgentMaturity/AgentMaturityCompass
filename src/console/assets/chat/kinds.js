@@ -4,8 +4,8 @@ import { known, nameOf, offerOf, same } from "./ais.js";
 import { available } from "./flow.js";
 import { take } from "./menus.js";
 
-const KINDS = { write: "Text", research: "Research", code: "Code", data: "Numbers", plan: "Plan" };
-const WORK = { write: "texts", research: "research", code: "code", data: "numbers", plan: "plans" };
+const KINDS = { write: "Text", research: "Research", code: "Code", data: "Data", plan: "Plan" };
+const WORK = { write: "texts", research: "research", code: "code", data: "data", plan: "plans" };
 const chosen = ({ start }, kind) => start?.work?.[kind];
 
 /** Only the kinds that have an AI of their own. */

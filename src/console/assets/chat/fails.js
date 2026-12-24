@@ -47,7 +47,7 @@ const FAILS = {
   signin: () => ["OpenAI asks you to sign in again.", `${KEPT} They go out when you are signed in.`,
     ["Sign in to ChatGPT", { act: "ways", val: "chatgpt" }]],
   away: ({ ai, other: next, through }) => (next && onThisComputer(next)
-    ? [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} You can try another AI.`, other({ other: next })]
+    ? [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} ${through ? `AMC asked through the proxy ${through}. ` : ""}You can try another AI.`, other({ other: next })]
     : [`AMC could not reach ${companyOf(ai)}.`, `${KEPT} ${through ? `AMC asks through the proxy ${through}. Check the connection, or ask the people who run the proxy.`
       : "Check the internet connection of this computer."}`, AGAIN]),
   proxy: ({ why }) => ["Nothing was sent.", `${KEPT} ${String(why ?? "").replace(/ Nothing was sent\.$/, "")}`, AGAIN],

@@ -2,7 +2,7 @@
 // The open page waits, as it does when another AI takes over (takeOver.js). help.js presses "Try again" when the time has come.
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
-import { companyOf } from "./ais.js";
+import { companyOf, nameOf } from "./ais.js";
 import { moment } from "./turns.js";
 
 const LONGEST = 7 * 86_400_000; // a plan counts by the week at most
@@ -22,7 +22,7 @@ export function waitFor({ task, fail }, go) {
   stopWaiting();
   const { taskId, revision } = task, at = fail.returnsAt;
   wait = { taskId, revision, at, timer: setTimeout(() => { wait = null; go({ taskId, revision }); }, at + SPARE - Date.now()) };
-  return `It goes on ${moment(at)}. Leave this chat open until then.`;
+  return `${nameOf(task)} goes on ${moment(at)}. Leave this chat open until then.`;
 }
 
 export function stopWaiting() {
@@ -35,7 +35,7 @@ export const wentOut = (taskId, n) => { tried = { taskId, n }; };
 /** What stands at the end of the card, or "". */
 export function later({ task, fail, turns, readOnly }) {
   if (!task || task.helperId || !fail || fail.goes || readOnly) return "";
-  if (waits(task)) return html`<p role="status">It goes on ${moment(wait.at)}. Leave this chat open until then.</p>
+  if (waits(task)) return html`<p role="status">${nameOf(fail.ai)} goes on ${moment(wait.at)}. Leave this chat open until then.</p>
     <div class="actions">${btn("Do not wait", { act: "no-wait", quiet: true })}</div>`;
   const again = tried?.taskId === task.taskId && tried.n === turns.at(-1)?.n && ["plan", "fault"].includes(fail.kind)
     && html`<p>It is still not free. AMC does not try again by itself.</p>`;
