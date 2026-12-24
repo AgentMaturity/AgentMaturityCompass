@@ -1,5 +1,6 @@
 import { handleProgramTasksRoute } from "./programTasksRouter.js";
 import { handleMcpServersRoute } from "./mcpServersRouter.js";
+import { handleMcpServerAddRoute } from "./mcpServerAddRouter.js";
 import { handleMcpServerStepsRoute } from "./mcpServerStepsRouter.js";
 /**
  * api/index.ts — Central API route dispatcher.
@@ -137,7 +138,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   {
     id: 'mcp-servers', description: 'Saved tool programs in user and project scope, and what the owner does with one of them (docs/NATIVE_MCP.md)',
     prefixes: ['/api/v1/mcp/servers'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'router-local',
-    handler: async (...request) => await handleMcpServersRoute(...request) || handleMcpServerStepsRoute(...request)
+    handler: async (...request) => await handleMcpServersRoute(...request) || await handleMcpServerAddRoute(...request) || handleMcpServerStepsRoute(...request)
   },
   {
     id: 'usage', description: 'Recorded AI costs by company, model, agent and local day',

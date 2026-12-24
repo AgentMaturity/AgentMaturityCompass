@@ -100,6 +100,8 @@ function staticAssets() {
     assetPath("assets/connections/parts.js"),
     assetPath("assets/connections/plug.js"),
     assetPath("assets/connections/servers.js"),
+    assetPath("assets/connections/serverAdd.js"),
+    assetPath("assets/connections/serverTools.js"),
     assetPath("assets/connections/view.js"),
     assetPath("native-tasks"),
     assetPath("a4"),
