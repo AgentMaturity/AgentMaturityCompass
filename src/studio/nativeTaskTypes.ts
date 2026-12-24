@@ -68,7 +68,8 @@ export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
   readonly imageMimeTypes: readonly string[]; readonly audioMimeTypes: readonly string[];
   readonly maxParts: number; readonly maxImages: number; readonly maxAudios: number;
-  readonly maxTextBytes: number; readonly maxSerializedPartsBytes: number; readonly maxPromptFrameBytes: number;
+  /** `maxFileBytes`: one picture or sound file, as it stands on the disk. */
+  readonly maxTextBytes: number; readonly maxFileBytes: number; readonly maxSerializedPartsBytes: number; readonly maxPromptFrameBytes: number;
   readonly modelSupport: "not-probed";
 }
 export interface NativeTaskValidationSelection { readonly configSha256: string; readonly checkIds: readonly string[] }

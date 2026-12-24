@@ -1,6 +1,7 @@
 /** How Studio starts the program of a chat: from the chat's signed record and the operator's setup, never from a request. */
 import { NATIVE_DETACHED_TASK_ENV, NATIVE_TASK_INITIATOR_ENV, NATIVE_TASK_SYSTEM_PROMPT_ENV, NATIVE_TRIAL_REVIEW_ENV } from "../acp/acpRuntimeContracts.js";
 import type { AMCNativeClientOptions } from "../sdk/nativeAgentClient.js";
+import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { programOptions } from "../settings/chatSettings.js";
 import { taskApprovalOptions } from "./folderChatApproval.js";
 import { operatorRef } from "./nativeTaskConnections.js";
@@ -33,6 +34,6 @@ export function chatProgram({ task: d, environment, systemPrompt, unconfinedShel
     ...(d.toolsDigest === null ? {} : { expectedToolsDigest: d.toolsDigest }),
     ...(d.toolNames ? { toolNames: d.toolNames } : {}),
     ...(d.validation ? { ...(validationConfig === undefined ? {} : { validationConfig }), validationConfigSha256: d.validation.configSha256, validate: d.validation.checkIds } : {}),
-    credentialsMode: "operator-only", maxSteps: d.maxSteps, maxTokens: d.maxTokens
+    credentialsMode: "operator-only", maxSteps: d.maxSteps, maxTokens: d.maxTokens, inputBytes: MAX_CHAT_LINE_BYTES
   };
 }

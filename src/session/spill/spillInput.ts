@@ -32,6 +32,7 @@
  */
 import type { EvidenceEvent } from "../../types.js";
 import { sha256Hex } from "../../utils/hash.js";
+import { readEventPayload, type EventPayloadRead } from "../eventPayload.js";
 import { canonicalize } from "../../utils/json.js";
 import { inspectSpilledEvent, type SpillRetrievalOptions } from "./spillEvidence.js";
 import { extractSpillRef, parseSpillLocator, SPILL_META_KEY, type SpillRef } from "./spillTypes.js";
@@ -48,6 +49,8 @@ export const SPILL_COMMITMENT_EVENT_TYPE = "tool/spill-commitment" as const;
 export const SPILL_SUBJECT_META_KEY = "subject";
 /** Subject of a commitment that precedes a queued `loop/inbox` row (see `resolveSpilledInboxPayload`). */
 export const SPILL_INBOX_SUBJECT = "loop/inbox" as const;
+/** Subject of a commitment that precedes a long message of the person. The message row carries the same reference in its meta. */
+const SPILL_WORDS_SUBJECT = "user/message" as const;
 /** Meta key on a `loop/inbox` commitment naming the one queued message it retains bytes for. */
 export const SPILL_INBOX_MESSAGE_META_KEY = "messageId";
 
@@ -61,6 +64,7 @@ export const SPILL_INBOX_MESSAGE_META_KEY = "messageId";
 export type SpillCommitmentSubject =
   | { readonly subject: "user/attachment"; readonly filename: string }
   | { readonly subject: typeof SPILL_INBOX_SUBJECT; readonly messageId: string }
+  | { readonly subject: typeof SPILL_WORDS_SUBJECT }
   | { readonly subject: "file/checkpoint"; readonly callId: string }
   | { readonly subject: typeof SPILL_FULL_CAPTURE_SUBJECT; readonly callId: string };
 
@@ -76,6 +80,7 @@ const SPILL_CHECKPOINT_SUBJECT = "file/checkpoint" as const;
 /** The subject's contribution to the commitment row's signed meta. */
 export function spillCommitmentMeta(subject: SpillCommitmentSubject): Record<string, unknown> {
   if (subject.subject === SPILL_CHECKPOINT_SUBJECT || subject.subject === SPILL_FULL_CAPTURE_SUBJECT) return { [SPILL_SUBJECT_META_KEY]: subject.subject, callId: subject.callId };
+  if (subject.subject === SPILL_WORDS_SUBJECT) return { [SPILL_SUBJECT_META_KEY]: SPILL_WORDS_SUBJECT };
   return subject.subject === SPILL_INBOX_SUBJECT
     ? { [SPILL_SUBJECT_META_KEY]: SPILL_INBOX_SUBJECT, [SPILL_INBOX_MESSAGE_META_KEY]: subject.messageId }
     : { [SPILL_SUBJECT_META_KEY]: "user/attachment", filename: subject.filename };
@@ -84,6 +89,7 @@ export function spillCommitmentMeta(subject: SpillCommitmentSubject): Record<str
 /** The store's object-name seed for a subject: the filename, the queued message id, or the tool call id. */
 export function spillCommitmentNameSeed(subject: SpillCommitmentSubject): string {
   if (subject.subject === SPILL_CHECKPOINT_SUBJECT || subject.subject === SPILL_FULL_CAPTURE_SUBJECT) return subject.callId;
+  if (subject.subject === SPILL_WORDS_SUBJECT) return "message";
   return subject.subject === SPILL_INBOX_SUBJECT ? subject.messageId : subject.filename;
 }
 const MAX_DESCRIPTOR_BYTES = 1024;
@@ -219,6 +225,19 @@ export function resolveSpilledInputPayload(input: {
     commitmentEventId = commitment.id;
   }
   return readCommittedObject(input.workspace, event, ref, commitmentEventId, input.options);
+}
+
+/**
+ * The words of a `user/message` row as the person wrote them: its payload, or the whole text that a long message keeps
+ * in the encrypted store. Every reader that shows, names or copies a message asks here, so none takes the descriptor for words.
+ */
+export function readPersonWords(workspace: string, event: EvidenceEvent, events?: readonly EvidenceEvent[],
+  payload: EventPayloadRead = readEventPayload(workspace, event)): EventPayloadRead {
+  if (payload.status !== "ok" || metaOf(event)[SPILL_META_KEY] == null) return payload;
+  if (sha256Hex(payload.bytes) !== event.payload_sha256) return { status: "missing", detail: `event ${event.id}: its payload does not match its signed digest` };
+  const spilled = resolveSpilledInputPayload({ workspace, event, payload: payload.bytes, ...(events === undefined ? {} : { events }) });
+  return spilled.status === "ok" ? { status: "ok", bytes: spilled.bytes }
+    : { status: "missing", detail: spilled.status === "not-spilled" ? `event ${event.id} has an unreadable reference` : spilled.detail };
 }
 
 /**

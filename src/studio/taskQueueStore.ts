@@ -18,7 +18,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { nativeTaskId, taskBodyHash } from "./nativeTaskDescriptors.js";
-import { nativeTaskStartSchema } from "./nativeTaskInput.js";
+import { NATIVE_TASK_MAX_TEXT_BYTES, nativeTaskStartSchema } from "./nativeTaskInput.js";
 import { STUDIO_QUEUE_STATES as states, NativeTaskServiceError, type NativeTaskStartRequest } from "./nativeTaskTypes.js";
 
 const capability = claimTaskQueueSessionCapability();
@@ -53,8 +53,10 @@ const draftDelivery = z.strictObject({
   combined: z.strictObject({ archiveSha256: hex, parentCommit: revision, commits: z.tuple([revision, revision]) }).optional()
 });
 export type DraftDelivery = z.infer<typeof draftDelivery>;
+// A job stands in one signed row, so its words keep the size of a row.
+const queuedStart = nativeTaskStartSchema.refine(input => Buffer.byteLength(input.prompt ?? "", "utf8") <= NATIVE_TASK_MAX_TEXT_BYTES);
 const registration = z.strictObject({
-  principalId: z.string().regex(/^session:LOCAL_USER:[^\s]{1,200}$/), input: nativeTaskStartSchema,
+  principalId: z.string().regex(/^session:LOCAL_USER:[^\s]{1,200}$/), input: queuedStart,
   parentTaskId: hex.nullable(), scheduleId: z.string().min(1).max(128).nullable(), occurrence: z.string().min(1).max(128).nullable(),
   draft: draftAdmission.optional(),
   workflow: z.strictObject({ definition: hex, configDigest: hex, ordinal: count.min(1).max(32), permit: permitRecord.optional(),

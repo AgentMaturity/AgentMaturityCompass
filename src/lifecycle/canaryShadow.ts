@@ -118,7 +118,7 @@ function baselineInput(workspace: string, agentId: string, sessionId: string, pl
     const messages = inTurn.filter(row => row.event_type === "user/message");
     const meta = messages.length === 1 ? monitoringMeta(messages[0]!) : {};
     if (messages.length !== 1 || inTurn.some(row => row.event_type === "user/attachment")
-      || meta.sourceInputFormat !== undefined || meta.sourceSteeringMessageId !== undefined) {
+      || meta.sourceInputFormat !== undefined || meta.spilled != null || meta.sourceSteeringMessageId !== undefined) {
       throw new Error("The session's first turn is not one plain text input, so it cannot be sent again exactly.");
     }
     const bytes = evidence.readPayload(messages[0]!);

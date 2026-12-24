@@ -31,7 +31,7 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", line =
     if (mode === "late") { send(reply(request.id, {})); for (const part of history) send(update(part)); }
     else if (mode === "oversize") {
       const bytes = Buffer.alloc(180000); Buffer.from(png, "base64").copy(bytes);
-      for (let index = 0; index < 40; index++) send(update({ type: "image", mimeType: "image/png", data: bytes.toString("base64") }));
+      for (let index = 0; index < 150; index++) send(update({ type: "image", mimeType: "image/png", data: bytes.toString("base64") }));
       send(reply(request.id, {}));
     } else { for (const part of history) send(update(mode === "malformed" && part.type === "image" ? { ...part, data: part.data + "\n" } : part)); send(reply(request.id, {})); }
   } else send({ jsonrpc: "2.0", id: request.id, error: { code: -32601, message: "Unknown fixture method" } });

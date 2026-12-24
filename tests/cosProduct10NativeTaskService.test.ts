@@ -674,7 +674,7 @@ describe("a chat goes on without a button", () => {
     const s = service(), id = await chat(s);
     await s.release(actor, id, 1);
     await expect(say(s, id, 2)).rejects.toMatchObject({ code: "NATIVE_STALE_REVISION" });
-    await expect(s.turn(actor, id, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "x".repeat(20_000) })).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+    await expect(s.turn(actor, id, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "x".repeat(262_145) })).rejects.toMatchObject({ code: "NATIVE_INPUT_TOO_LARGE" });
     const open = await chat(s);
     current = { ...current, closed: true };
     expect((await s.verify(actor, open, 1)).state).toBe("closed");

@@ -7,6 +7,7 @@ import { historyRefuse } from "./sessionHistoryReader.js";
 import type { SessionService, SessionEventRef } from "./sessionService.js";
 import { extractEnvelope } from "./sessionTypes.js";
 import { foldSurfaceEntries } from "./surfaceProjection.js";
+import { readPersonWords } from "./spill/spillInput.js";
 import { DEFAULT_SPILL_POLICY, extractSpillRef } from "./spill/spillTypes.js";
 import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
 import { assertNativeImageBytes } from "../attachments/nativeImageInput.js";
@@ -75,7 +76,8 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     }
     const meta = JSON.parse(source.meta_json) as Record<string, unknown>;
     const providerName = meta.providerName as { encoderId?: unknown } | undefined;
-    if (extractSpillRef(source.meta_json) !== null || meta.spilled != null || meta.gemini !== undefined
+    const long = source.event_type === "user/message" && extractSpillRef(source.meta_json) !== null;
+    if ((!long && meta.spilled != null) || meta.gemini !== undefined
         || meta.sourceInputEventId !== undefined || meta.sourceInputFormat !== undefined || entry.part.kind === "audio"
         || providerName?.encoderId === "ollama-chat" || providerName?.encoderId === "gemini-generate-content"
         || (typeof meta.toolCallId === "string" && meta.toolCallId.startsWith(OLLAMA_CALL_KEY_PREFIX))) {
@@ -85,7 +87,9 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     if (payload.status !== "ok" || sha256Hex(payload.bytes) !== source.payload_sha256) {
       return historyRefuse("TAMPERED", "Fork conversation payload is unavailable or does not match its signed digest.");
     }
-    const content = Buffer.from(payload.bytes);
+    const whole = long ? readPersonWords(workspace, source, rows, payload) : payload;
+    if (whole.status !== "ok") return historyRefuse("TAMPERED", "Fork conversation payload is unavailable or does not match its signed digest.");
+    const content = Buffer.from(whole.bytes);
     let copy: ForkPart["copy"];
     if (entry.role === "system" && entry.part.kind === "text") {
       const text = content.toString("utf8");
@@ -138,11 +142,20 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
   return parts;
 }
 
+/** What was written: the payload of a row, or the whole text of a long message, which each chat keeps under its own name. */
+function writtenDigest(session: SessionService, eventId: string, payloadSha256: string, source: EvidenceEvent): readonly [string, string] {
+  const long = source.event_type === "user/message" ? extractSpillRef(source.meta_json) : null;
+  if (long === null) return [payloadSha256, source.payload_sha256];
+  const copied = session.readEvents().find(row => row.id === eventId);
+  return [(copied && extractSpillRef(copied.meta_json)?.contentSha256) ?? "", long.contentSha256];
+}
+
 /** `writers`: who wrote the answers of the old chat. The new chat has another AI, so its record names them again. */
 export function copyForkConversation(session: SessionService, parts: readonly ForkPart[], writers: ReadonlyMap<string, AnswerWriter>): void {
   for (const part of parts) {
     const copied = part.copy(session);
-    if (copied.payloadSha256 !== part.source.payload_sha256) {
+    const [now, before] = writtenDigest(session, copied.eventId, copied.payloadSha256, part.source);
+    if (now !== before) {
       historyRefuse("UNSUPPORTED_FORMAT", "Current input or redaction policy changed inherited bytes; the partial child was not admitted.");
     }
     const forkSource = { sessionId: part.source.session_id, eventId: part.source.id, eventHash: part.source.event_hash,

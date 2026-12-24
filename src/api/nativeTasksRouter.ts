@@ -1,4 +1,4 @@
-import { assertNativeTaskData, messageNumber, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
+import { assertNativeTaskData, messageNumber, NATIVE_MESSAGE_BYTES, NATIVE_REQUEST_BYTES, wordsRefusal, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -31,8 +31,12 @@ const releaseSchema = controlSchema.extend({ intent: z.literal("end-permission")
 const steerSchema = controlSchema.extend({ text: z.string() });
 const listQuerySchema = z.object({ agentId: agentIdSchema.optional(), includeArchived: z.enum(["true", "false"]).optional() }).strict();
 
+/** The first and the next message of a chat may carry pictures. Any other request keeps the size of every route. */
+export const chatMessageBytes = (pathname: string, method: string): number | undefined =>
+  method === "POST" && /^\/api\/v1\/native-tasks(?:\/[a-zA-Z0-9_-]{8,128}\/turn)?$/.test(pathname) ? NATIVE_MESSAGE_BYTES : undefined;
+
 /** Native admission hashes the exact supported body: never sanitize away unknown fields first. */
-export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessage, schema: T): Promise<z.output<T>> {
+export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessage, schema: T, maxBytes = NATIVE_REQUEST_BYTES): Promise<z.output<T>> {
   const bytes = await new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let length = 0, refused = false;
@@ -41,7 +45,7 @@ export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessag
       if (refused) return; // Drain without retaining an oversized request.
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
       length += bytes.length;
-      if (length > 1024 * 1024) { fail(new NativeTaskServiceError("INPUT_TOO_LARGE", 413, "Native JSON request exceeds 1 MiB.")); return; }
+      if (length > maxBytes) { fail(new NativeTaskServiceError("INPUT_TOO_LARGE", 413, `This request is larger than ${maxBytes / NATIVE_REQUEST_BYTES} MB. Send less at once.`)); return; }
       chunks.push(bytes);
     });
     req.once("end", () => { if (!refused) resolve(Buffer.concat(chunks)); });
@@ -52,7 +56,7 @@ export async function bodyJsonSchema<T extends z.ZodTypeAny>(req: IncomingMessag
   if (!Buffer.from(text, "utf8").equals(bytes)) throw new NativeTaskServiceError("INPUT_INVALID", 400, "Native JSON requires lossless UTF-8.");
   let value: unknown;
   try { value = JSON.parse(text); } catch { throw new NativeTaskServiceError("INPUT_INVALID", 400, "Native request body must be JSON."); }
-  assertNativeTaskData(value);
+  assertNativeTaskData(value, maxBytes);
   return schema.parse(value);
 }
 
@@ -76,6 +80,7 @@ function actorFor(workspace: string, context: NativeTaskApiContext, rawAgent?: s
 
 function sendFailure(res: ServerResponse, error: unknown): void {
   if (isRequestBodyError(error)) { apiError(res, error.statusCode, error.message); return; }
+  if (error instanceof z.ZodError) error = wordsRefusal(error) ?? error;
   if (error instanceof z.ZodError) { apiError(res, 400, "AMC did not understand this request. Load the page again."); return; }
   // Native service errors are explicitly public, unlike provider/process/credential exceptions.
   if (error instanceof NativeTaskServiceError || error instanceof NativeAdmissionError) {
@@ -116,7 +121,7 @@ export async function handleNativeTasksRoute(
     }
     if (pathname === prefix && method === "POST") {
       assertQuery(params, []);
-      const input = await bodyJsonSchema(req, startSchema);
+      const input = await bodyJsonSchema(req, startSchema, NATIVE_MESSAGE_BYTES);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Ask the owner to check its signatures before starting a chat.");
       const actor = actorFor(context.workspace, native, input.agentId);
@@ -201,7 +206,7 @@ export async function handleNativeTasksRoute(
       apiError(res, 405, "AMC did not understand this request. Load the page again."); return true;
     }
     if (action === "turn") {
-      const input = await bodyJsonSchema(req, turnSchema);
+      const input = await bodyJsonSchema(req, turnSchema, NATIVE_MESSAGE_BYTES);
       if (context.revalidateAuthority && !context.revalidateAuthority()) return true;
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Your message was not sent. Ask the owner to check its signatures.");
       const current = await native.service.poll(actor, taskId);

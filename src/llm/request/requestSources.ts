@@ -430,11 +430,11 @@ function assembleRequestSources(input: RequestSourceInput,
     if ((entry.part.kind === "image" || entry.part.kind === "audio") && (sha256Hex(bytes) !== row.payload_sha256 || entry.part.sha256 !== row.payload_sha256)) {
       return failure("evidence-inconsistent", `${entry.part.kind} ${row.id} bytes or surface digest do not match the committed payload_sha256; refusing tampered binary input`, notes);
     }
-    // An attachment above the per-event cap stores a descriptor as its payload and its original bytes in the
+    // An attachment or a message above the per-event cap stores a descriptor as its payload and its original bytes in the
     // spill store (src/session/spill/spillInput.ts). Resolve them against the row's signed reference, require
     // the signed commitment row that preceded the object, and only then let them become a part.
     let content = bytes;
-    if (row.event_type === "user/attachment") {
+    if (row.event_type === "user/attachment" || row.event_type === "user/message") {
       const spilled = resolveSpilledInputPayload({ workspace: input.workspace, event: row, payload: bytes, events: prefix });
       if (spilled.status === "ok") {
         content = spilled.bytes;

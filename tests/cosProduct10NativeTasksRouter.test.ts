@@ -108,6 +108,26 @@ describe("P10 native media HTTP admission", () => {
     expect(f.service.turn.mock.calls[0]![2].input?.parts).toEqual(body.input.parts);
   });
 
+  test("a message has 12 MB of room, every other request keeps 1 MB, and nobody without a sign-in sends either", async () => {
+    const f = await fixture(), data = "A".repeat(3 * 1024 * 1024), turn = `/api/v1/native-tasks/${taskId}/turn?agentId=default`;
+    const words = { clientRequestId: requestId, expectedRevision: 1, prompt: "a".repeat(200_000) };
+    expect((await f.post(turn, words)).status).toBe(202);
+    expect(f.service.turn).toHaveBeenLastCalledWith(expect.anything(), taskId, words);
+    const long = await f.post(turn, { ...words, prompt: "a".repeat(340 * 1024) });
+    expect([long.status, await long.json()]).toEqual([413, { ok: false, code: "NATIVE_INPUT_TOO_LARGE",
+      error: "This message has 340 KB of words. Up to 256 KB fit. Send the rest in a second message." }]);
+    // Three megabytes are read here and refused for what they are, not for their size.
+    const other = await f.post(turn, { ...words, padding: data });
+    expect([other.status, await other.text()]).toEqual([400, expect.stringContaining("AMC did not understand this request")]);
+    expect((await f.post("/api/v1/native-tasks", { padding: data })).status).toBe(400);
+    expect((await f.post(turn, { padding: data.repeat(5) })).status).toBe(413);
+    for (const action of ["steer", "fork", "title", "release"]) expect((await f.post(`/api/v1/native-tasks/${taskId}/${action}`, { padding: data })).status, action).toBe(413);
+    expect(f.service.turn).toHaveBeenCalledTimes(1);
+    const anonymous = await fixture(null);
+    expect([401, 403]).toContain((await anonymous.post(turn, words)).status);
+    expect(anonymous.service.turn).not.toHaveBeenCalled();
+  });
+
   test("a chat gets its name from its own person, with the checks of every other change", async () => {
     const f = await fixture(), path = `/api/v1/native-tasks/${taskId}/title`;
     const named = await f.post(`${path}?agentId=default`, { title: "Garden" });
@@ -237,7 +257,7 @@ describe("P10 native media HTTP admission", () => {
     const f = await fixture(), response = await fetch(`${f.origin}/api/v1/native-tasks/options?agentId=default`);
     expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toMatchObject({ data: { nativeCsrfToken: proof, providers: [{
-      input: { formats: ["text", "amc-image-input@2", "amc-audio-input@1"], modelSupport: "not-probed", maxPromptFrameBytes: 262144 }
+      input: { formats: ["text", "amc-image-input@2", "amc-audio-input@1"], modelSupport: "not-probed", maxPromptFrameBytes: 12_582_912 }
     }] } });
     const schemas = nativeTaskSchemas();
     expect(schemas.NativeTaskStart).toMatchObject({ properties: { input: { $ref: "#/components/schemas/NativeTaskStructuredInput" } } });

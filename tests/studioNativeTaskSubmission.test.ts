@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { captureNativeSubmission, chosenMaxTokens, nativeSubmissionAcknowledged, nativeSubmissionScopeMatches,
+import { ALONE_TEXT_BYTES, assertNativeTaskRequestSize, captureNativeSubmission, composeNativeTaskPrompt, nativeTaskMediaCapabilities, chosenMaxTokens, nativeSubmissionAcknowledged, nativeSubmissionScopeMatches,
   definiteNativeSubmissionRefusal } from "../src/console/assets/nativeTaskSubmission.js";
+import { nativeTaskInputCapabilities, NATIVE_TASK_MAX_TEXT_BYTES } from "../src/studio/nativeTaskInput.js";
 import { nativeTasksShell } from "../src/console/assets/nativeTasksView.js";
 
 const scope = { agentId: "reviewer", workspaceScope: "https://studio.example/w/review",
@@ -82,4 +83,16 @@ describe("refusal versus uncertain earlier admission", () => {
     expect(definiteNativeSubmissionRefusal(error)).toBe(false);
     expect(definiteNativeSubmissionRefusal(error, true)).toBe(false);
   });
+});
+
+test("the page takes the sizes that AMC offers, and twenty text files", () => {
+  const offered = nativeTaskInputCapabilities("gemini-audio");
+  expect(nativeTaskMediaCapabilities(offered)).toMatchObject({ maxTextBytes: 262_144, maxFileBytes: 655_360,
+    maxSerializedPartsBytes: offered.maxSerializedPartsBytes, maxPromptFrameBytes: offered.maxPromptFrameBytes });
+  expect(nativeTaskMediaCapabilities({ ...offered, maxTextBytes: 1e9, maxPromptFrameBytes: 1e9 })).toMatchObject({ maxTextBytes: 262_144, maxPromptFrameBytes: 12_582_912 });
+  const files = (many: number) => Array.from({ length: many }, (_, index) => ({ name: `${index}.txt`, text: "a", bytes: 1 }));
+  expect(composeNativeTaskPrompt("Read", files(20), 262_144)).toContain("19.txt");
+  expect(() => composeNativeTaskPrompt("Read", files(21), 262_144)).toThrow(/at most 20 text files/);
+  expect(() => assertNativeTaskRequestSize({ data: "a".repeat(11 * 1024 * 1024) })).not.toThrow();
+  expect(ALONE_TEXT_BYTES).toBe(NATIVE_TASK_MAX_TEXT_BYTES);
 });

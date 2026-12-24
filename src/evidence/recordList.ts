@@ -9,6 +9,7 @@ import type { Ledger } from "../ledger/ledger.js";
 import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { extractSpillRef } from "../session/spill/spillTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { decisionTypes, strengthOf } from "./recordStrength.js";
@@ -149,10 +150,16 @@ export class RecordReader {
     this.helpers ??= new Set((this.ledger.db.prepare(`SELECT ${columns} FROM evidence_events
       WHERE event_type='agent_delegation_started'`).all() as Summary[])
       .map(item => name(eventMeta(opened(this.workspace, item)).childSessionId)));
+    // A long message stands in the encrypted store twice, for the queue and for the chat. Both references name the same words.
+    const long = extractSpillRef(row.meta_json)?.contentSha256;
+    const kept = long === undefined ? [] : (this.ledger.db.prepare(`SELECT ${columns} FROM evidence_events WHERE session_id = ?
+      AND event_type = 'tool/spill-commitment' AND rowid < ?`).all(row.session_id, row.rowid) as Summary[])
+      .map(item => opened(this.workspace, item)).filter(item => extractSpillRef(item.meta_json)?.contentSha256 === long).map(item => eventMeta(item).messageId);
+    const queuedLong = (queued: Fields): boolean => Array.isArray(queued.messageIds) && queued.messageIds.some(id => kept.includes(id));
     return !this.helpers.has(row.session_id) && (this.sessions.get(row.session_id) ?? []).some(item => {
       const queued = eventMeta(item);
       return item.event_type === "loop/inbox" && queued.op === "insert" && (queued.origin === "followup" || queued.origin === "steer")
-        && (item.id === meta.sourceInputEventId || item.payload_sha256 === row.payload_sha256
+        && (item.id === meta.sourceInputEventId || item.payload_sha256 === row.payload_sha256 || queuedLong(queued)
           || (Array.isArray(queued.messageIds) && queued.messageIds.includes(meta.sourceSteeringMessageId)));
     });
   }

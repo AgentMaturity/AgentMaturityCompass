@@ -4,6 +4,8 @@ import { completionStatuses, completionReasons } from "../agent/taskCompletion.j
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { STUDIO_TRIAL_CONNECTIONS } from "../llm/studioProviders.js";
 import { NATIVE_TASK_MAX_MESSAGES, STUDIO_QUEUE_STATES, STUDIO_NATIVE_PROVIDERS, STUDIO_TRIAL_PROVIDERS } from "./nativeTaskTypes.js";
+import { NATIVE_TASK_MAX_FILE_BYTES } from "./nativeTaskInput.js";
+import { CHAT_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
 import type { OpenApiOperation } from "./openapiTypes.js";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -22,8 +24,9 @@ const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
 const chatSettings = { type: "object", maxProperties: 64, additionalProperties: { description: "A yes or no, a number, words, a list of words, or words by name." } };
 const agent = { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$" };
-const prompt = { type: "string", minLength: 1, maxLength: 16384,
-  description: "Nonblank task text, at most 16 KiB UTF-8. Control characters other than tabs/newlines are rejected." };
+const words = (most: number, about: string) => ({ type: "string", minLength: 1, maxLength: most,
+  description: `${about}, at most ${most / 1024} KB in UTF-8. Control characters other than tabs and line breaks are refused.` });
+const prompt = words(CHAT_MAX_TEXT_BYTES, "The words of the message. A detached task takes 16 KB");
 const object = (properties: Record<string, unknown>, required = Object.keys(properties), optional: readonly string[] = []) =>
   ({ type: "object", additionalProperties: false, required: required.filter(key => !optional.includes(key)), properties });
 const envelope = (data: Record<string, unknown>) => object({ ok: { type: "boolean", const: true }, data });
@@ -159,15 +162,15 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }] },
     NativeTaskStructuredInput: { ...object({ format: { type: "string", enum: ["amc-image-input@2", "amc-audio-input@1"] },
       parts: { type: "array", minItems: 1, maxItems: 256, items: { oneOf: [
-        object({ type: { type: "string", const: "text" }, text: { type: "string", maxLength: 16384 } }),
-        object({ type: { type: "string", const: "image" }, mimeType: { type: "string", enum: ["image/png", "image/jpeg", "image/gif", "image/webp"] }, data: { type: "string", minLength: 1, maxLength: 260096, contentEncoding: "base64" } }),
-        object({ type: { type: "string", const: "audio" }, mimeType: { type: "string", const: "audio/wav" }, data: { type: "string", minLength: 1, maxLength: 260096, contentEncoding: "base64" } })
+        object({ type: { type: "string", const: "text" }, text: { type: "string", maxLength: CHAT_MAX_TEXT_BYTES } }),
+        object({ type: { type: "string", const: "image" }, mimeType: { type: "string", enum: ["image/png", "image/jpeg", "image/gif", "image/webp"] }, data: { type: "string", minLength: 1, maxLength: Math.ceil(NATIVE_TASK_MAX_FILE_BYTES / 3) * 4, contentEncoding: "base64" } }),
+        object({ type: { type: "string", const: "audio" }, mimeType: { type: "string", const: "audio/wav" }, data: { type: "string", minLength: 1, maxLength: Math.ceil(NATIVE_TASK_MAX_FILE_BYTES / 3) * 4, contentEncoding: "base64" } })
       ] } } }),
-      description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most eight images and eight audio parts, aggregate text 16 KiB UTF-8, serialized parts 260096 bytes and complete ACP frame 262144 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
+      description: "Exact ordered text/original canonical-base64 parts; empty and adjacent text are preserved. At most eight images and eight audio parts, text of all parts together 256 KB, each file 640 KB, serialized parts 12580864 bytes and complete ACP frame 12582912 bytes. Image format requires an image and forbids audio; audio format requires audio and literal gemini-audio. Gemini refuses GIF. No URLs, filenames, paths, annotations, transcoding or client commitments. Native header checks and runtime negotiation still apply; no remote model support is claimed." },
     NativeTaskControl: object({ expectedRevision: revision }),
     NativeTaskRelease: object({ expectedRevision: revision,
       intent: { type: "string", const: "end-permission", description: "Refuse if the task gained a session or no permission awaits retirement." } }, ["expectedRevision"]),
-    NativeTaskSteer: { ...object({ expectedRevision: revision, text: prompt }),
+    NativeTaskSteer: { ...object({ expectedRevision: revision, text: words(16_384, "A short word into the running answer") }),
       description: "Text only, up to four submissions per turn. The current task revision identifies the turn and steering does not advance it." },
     NativeTaskTitle: { ...object({ title: { type: "string", description: "One line of at most 80 visible characters (grapheme clusters), without direction controls. An empty text brings back the first words of the chat." } }),
       description: "The name is no message: revision and updatedAt stay. A closed or archived chat can get one too." },
@@ -295,7 +298,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     }, ["cursor", "kind", "text", "evidence"]),
     NativeTaskInputCapabilities: { ...object({ formats: { type: "array", items: { type: "string", enum: ["text", "amc-image-input@2", "amc-audio-input@1"] } },
       imageMimeTypes: strings, audioMimeTypes: strings, maxParts: integer, maxImages: integer, maxAudios: integer,
-      maxTextBytes: integer, maxSerializedPartsBytes: integer, maxPromptFrameBytes: integer, modelSupport: { type: "string", const: "not-probed" } }),
+      maxTextBytes: integer, maxFileBytes: integer, maxSerializedPartsBytes: integer, maxPromptFrameBytes: integer, modelSupport: { type: "string", const: "not-probed" } }),
       description: "Native input bindings and local admission bounds, not live model qualification. Dispatch separately requires the running client's exact input contract." },
     NativeTaskToolScope: object({ ready: bool, digest: { ...digest, type: ["string", "null"] }, approvalRequired: { type: "boolean", const: true },
       tools: { type: "array", items: object({ name: string, actionClass: string, paths: strings, deniedPaths: strings, hosts: strings, binaries: strings,

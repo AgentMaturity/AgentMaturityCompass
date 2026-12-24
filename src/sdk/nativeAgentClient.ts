@@ -11,7 +11,7 @@ import { NATIVE_ORDERED_INPUT_FORMAT, type NativeInputPart } from "../attachment
 import type { NativeImageInput } from "../attachments/nativeImageInput.js";
 import { NATIVE_AUDIO_INPUT_FORMAT, type NativeAudioPart } from "../attachments/nativeAudioInput.js";
 import { advertisesNativeAudio, materializeAcpAudio, nativeAudioPartsToAcp } from "../acp/acpAudioInput.js";
-import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
+import { inputFrameBytes, MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { forwardNativeShellWarnings } from "./nativeShellWarnings.js";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { validClientRequestId } from "../session/loopEventMeta.js";
@@ -95,7 +95,7 @@ export type AMCNativeMcpStatus = NativeMcpStatus;
   readonly maxRetries?: number;
   readonly retryMaxDelayMs?: number;
   /** Ceiling on a provider-requested wait. Defaults to the local ceiling here (not the CLI's 60 s): this client's prompt deadline is `timeoutMs`, and the child cannot see it. */ readonly retryMaxProviderDelayMs?: number;
-  readonly maxSteps?: number;
+  readonly maxSteps?: number; /** Room for one line to the agent, 262144 (the default) to 12582912. */ readonly inputBytes?: number;
   /** Defaults to the CLI shipped in this same installed package. Never resolves another AMC from PATH. */
   readonly command?: readonly [string, ...string[]];
   /**
@@ -266,7 +266,7 @@ export class AMCNativeClient {
       ["--credentials-home", options.credentialsHome], ["--credentials-file", options.credentialsFile], ["--credentials-mode", options.credentialsMode],
       ["--thinking", options.thinking], ["--reasoning-effort", options.reasoningEffort], ["--thinking-budget", options.thinkingBudget],
       ["--cache-retention", options.cacheRetention], ["--max-retries", options.maxRetries], ["--retry-max-delay", options.retryMaxDelayMs], ["--retry-max-provider-delay", options.retryMaxProviderDelayMs ?? options.retryMaxDelayMs ?? 10_000],
-      ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps]] as const) {
+      ["--max-tokens", options.maxTokens], ["--max-steps", options.maxSteps], ["--input-bytes", options.inputBytes]] as const) {
       if (value !== undefined) args.push(flag, String(value));
     }
     if (options.toolNames !== undefined) {
@@ -598,8 +598,8 @@ export class AMCNativeClient {
   private write(frame: JsonObject): void {
     this.assertAvailable();
     const line = JSON.stringify(frame) + "\n";
-    const bytes = Buffer.byteLength(line);
-    if (bytes - 1 > MAX_WIRE_LINE_BYTES) throw new AMCNativeProtocolError("native request exceeds the ACP ingress frame limit (256 KiB including JSON/base64 overhead)");
+    const bytes = Buffer.byteLength(line), most = inputFrameBytes(this.extension().limits);
+    if (bytes - 1 > most) throw new AMCNativeProtocolError(`native request exceeds the ACP ingress frame limit (${most / 1024} KiB including JSON/base64 overhead)`);
     if (this.outbound.length >= MAX_WRITE_QUEUE_FRAMES) throw new AMCNativeLimitError("write-queue", MAX_WRITE_QUEUE_FRAMES);
     if (this.outboundBytes + this.child.stdin.writableLength + bytes > MAX_WRITE_QUEUE_BYTES) {
       throw new AMCNativeLimitError("write-queue", MAX_WRITE_QUEUE_BYTES);

@@ -1,7 +1,7 @@
 import { deviceQuestionProblem } from "../llm/request/onDeviceChatEncoder.js";
 import { z } from "zod";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
-import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
+import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { materializeAcpImages } from "../acp/acpPromptInput.js";
 import { advertisesNativeAudio, materializeAcpAudio } from "../acp/acpAudioInput.js";
 import { NativeImageInputError } from "../attachments/nativeImageInput.js";
@@ -18,14 +18,28 @@ import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
 import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { forkWordsSchema } from "../session/forkWords.js";
-import { NATIVE_TASK_MAX_TEXT_BYTES, nativeTaskText as text } from "../utils/nativeTaskText.js";
-export { NATIVE_TASK_MAX_TEXT_BYTES };
+import { CHAT_MAX_TEXT_BYTES, chatText as text, NATIVE_TASK_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
+export { CHAT_MAX_TEXT_BYTES, NATIVE_TASK_MAX_TEXT_BYTES };
 // Reserve more than the worst escaped 200-character descriptor session ID plus RPC metadata.
-export const NATIVE_TASK_MAX_PARTS_BYTES = MAX_WIRE_LINE_BYTES - 2048;
+export const NATIVE_TASK_MAX_PARTS_BYTES = MAX_CHAT_LINE_BYTES - 2048;
+/** One picture or sound. When a chat goes on, its history comes back in frames of 900,000 bytes, and a file must fit into one as text. */
+export const NATIVE_TASK_MAX_FILE_BYTES = 640 * 1024;
+const fileText = z.string().min(1).max(Math.ceil(NATIVE_TASK_MAX_FILE_BYTES / 3) * 4);
+const kilobytes = (bytes: number): string => `${Math.ceil(bytes / 1024)} KB`;
+/** Refuses words above their size, and says both sizes. `wordsRefusal` finds the sentence again. */
+function wordsFit(bytes: number, most: number, rest: string, context: z.RefinementCtx): void {
+  if (bytes > most) context.addIssue({ code: "custom", params: { tooManyWords: true },
+    message: `This message has ${kilobytes(bytes)} of words. Up to ${kilobytes(most)} fit${rest}. Send the rest in a second message.` });
+}
+/** The sentence for a message with too many words, or null when a request was refused for something else. */
+export function wordsRefusal(error: z.ZodError): NativeTaskServiceError | null {
+  const issue = error.issues.find(item => item.code === "custom" && item.params?.tooManyWords === true);
+  return issue ? new NativeTaskServiceError("INPUT_TOO_LARGE", 413, issue.message) : null;
+}
 const image = z.object({ type: z.literal("image"), mimeType: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]),
-  data: z.string().min(1).max(NATIVE_TASK_MAX_PARTS_BYTES) }).strict();
+  data: fileText }).strict();
 const audio = z.object({ type: z.literal("audio"), mimeType: z.literal("audio/wav"),
-  data: z.string().min(1).max(NATIVE_TASK_MAX_PARTS_BYTES) }).strict();
+  data: fileText }).strict();
 export const nativeTaskStructuredInputSchema = z.object({
   format: z.enum([NATIVE_ORDERED_INPUT_FORMAT, NATIVE_AUDIO_INPUT_FORMAT]),
   parts: z.array(z.discriminatedUnion("type", [z.object({ type: z.literal("text"), text }).strict(), image, audio])).min(1).max(256)
@@ -34,10 +48,10 @@ export const nativeTaskStructuredInputSchema = z.object({
   const audios = value.parts.filter(part => part.type === "audio").length;
   if (images > 8 || audios > 8 || (value.format === NATIVE_ORDERED_INPUT_FORMAT ? !images || audios > 0 : !audios))
     context.addIssue({ code: "custom", message: "Choose the exact image-bearing or audio-bearing input format, with at most eight of each attachment." });
-  if (value.parts.reduce((sum, part) => sum + (part.type === "text" ? Buffer.byteLength(part.text, "utf8") : 0), 0) > NATIVE_TASK_MAX_TEXT_BYTES)
-    context.addIssue({ code: "custom", message: "Combined text parts exceed the 16 KiB Studio bound." });
+  wordsFit(value.parts.reduce((sum, part) => sum + (part.type === "text" ? Buffer.byteLength(part.text, "utf8") : 0), 0), CHAT_MAX_TEXT_BYTES, "", context);
 });
-const payload = { prompt: text.refine(value => value.trim().length > 0, "Enter a task.").optional(),
+const payload = { prompt: text.refine(value => value.trim().length > 0, "Enter a task.")
+  .superRefine((value, context) => wordsFit(Buffer.byteLength(value, "utf8"), CHAT_MAX_TEXT_BYTES, "", context)).optional(),
   input: nativeTaskStructuredInputSchema.optional() };
 function exactlyOne(value: { prompt?: string; input?: unknown }, context: z.RefinementCtx): void {
   if ((value.prompt !== undefined) === (value.input !== undefined))
@@ -63,6 +77,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   if ((value.validation || value.acceptanceChecks) && value.tools !== "workspace") context.addIssue({ code: "custom", message: "Public checks require signed workspace tools." });
   if (value.acceptanceChecks && (!value.detached || value.validation)) context.addIssue({ code: "custom", message: "Choose one signed set of checks for a detached task." });
   if (value.detached && (value.input || isPersonOnlyProvider(value.provider))) context.addIssue({ code: "custom", message: "Detached tasks require text and an operator connection." });
+  if (value.detached) wordsFit(Buffer.byteLength(value.prompt ?? "", "utf8"), NATIVE_TASK_MAX_TEXT_BYTES, " when a chat goes on after you leave", context);
 }).transform(({ acceptanceChecks, ...value }) => ({ ...value, ...(acceptanceChecks ? { validation: acceptanceChecks } : {}) }) as NativeTaskStartRequest);
 /** Messages are counted from 1, so this is also the number of the last one a caller has seen (`expectedRevision`). */
 export const messageNumber = z.number().int().min(1).max(NATIVE_TASK_MAX_MESSAGES);
@@ -75,13 +90,16 @@ export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(
   expectedRevision: messageNumber, ...payload
 }).strict().superRefine(exactlyOne).transform(value => value as NativeTaskTurn);
 
+/** Any request to the chats, and the ones that carry a message with its pictures. */
+export const NATIVE_REQUEST_BYTES = 1024 * 1024, NATIVE_MESSAGE_BYTES = MAX_CHAT_LINE_BYTES;
+
 /** Inspect data descriptors before a schema can invoke caller accessors or erase unknown authority fields. */
-export function assertNativeTaskData(value: unknown): void {
+export function assertNativeTaskData(value: unknown, maxBytes = NATIVE_REQUEST_BYTES): void {
   let nodes = 0, bytes = 0;
   const refuse = (): never => { throw new NativeTaskServiceError("INPUT_INVALID", 400, "Native requests require bounded plain data, without accessors, sparse arrays or hidden fields."); };
   const visit = (item: unknown, depth: number): void => {
     if (++nodes > 4096 || depth > 8) refuse();
-    if (typeof item === "string") { bytes += Buffer.byteLength(item, "utf8"); if (bytes > 1024 * 1024) refuse(); return; }
+    if (typeof item === "string") { bytes += Buffer.byteLength(item, "utf8"); if (bytes > maxBytes) refuse(); return; }
     if (item === null || item === undefined || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))) return;
     if (typeof item !== "object") return refuse();
     const array = Array.isArray(item), prototype = Object.getPrototypeOf(item);
@@ -106,8 +124,8 @@ export function nativeTaskInputCapabilities(provider: NativeTaskProvider): Nativ
   return { formats: ["text", ...(images ? [NATIVE_ORDERED_INPUT_FORMAT] as const : []), ...(audio ? [NATIVE_AUDIO_INPUT_FORMAT] as const : [])],
     imageMimeTypes: !images ? [] : provider === "gemini" || audio ? ["image/png", "image/jpeg", "image/webp"] : ["image/png", "image/jpeg", "image/gif", "image/webp"],
     audioMimeTypes: audio ? ["audio/wav"] : [], maxParts: 256, maxImages: images ? 8 : 0, maxAudios: audio ? 8 : 0,
-    maxTextBytes: NATIVE_TASK_MAX_TEXT_BYTES, maxSerializedPartsBytes: NATIVE_TASK_MAX_PARTS_BYTES,
-    maxPromptFrameBytes: MAX_WIRE_LINE_BYTES, modelSupport: "not-probed" };
+    maxTextBytes: CHAT_MAX_TEXT_BYTES, maxFileBytes: NATIVE_TASK_MAX_FILE_BYTES, maxSerializedPartsBytes: NATIVE_TASK_MAX_PARTS_BYTES,
+    maxPromptFrameBytes: MAX_CHAT_LINE_BYTES, modelSupport: "not-probed" };
 }
 export type PreparedNativeTaskInput =
   | { readonly kind: "text"; readonly text: string }
@@ -122,17 +140,17 @@ export function assertQueuedInputWithinCap(input: PreparedNativeTaskInput, cap: 
 
 /** Synchronous pre-admission snapshot. Never persist the browser's bytes in the task descriptor. */
 export function prepareNativeTaskInput(request: NativeTaskPrompt, provider: NativeTaskProvider): PreparedNativeTaskInput {
-  assertNativeTaskData(request);
+  assertNativeTaskData(request, NATIVE_MESSAGE_BYTES);
   if (request.input === undefined) {
     const prompt = payload.prompt.safeParse(request.prompt);
-    if (!prompt.success || prompt.data === undefined) throw new NativeTaskServiceError("PROMPT_INVALID", 400, "Enter a task of at most 16 KiB without control characters.");
+    if (!prompt.success || prompt.data === undefined) throw (prompt.error && wordsRefusal(prompt.error)) ?? new NativeTaskServiceError("PROMPT_INVALID", 400, "Write something first. A message may not have control characters.");
     const problem = provider === "ondevice" ? deviceQuestionProblem(prompt.data) : null;
     if (problem) throw new NativeTaskServiceError("PROMPT_INVALID", 400, problem);
     return Object.freeze({ kind: "text", text: prompt.data });
   }
   if (request.prompt !== undefined) throw new NativeTaskServiceError("INPUT_INVALID", 400, "Prompt and ordered input are mutually exclusive.");
   const parsed = nativeTaskStructuredInputSchema.safeParse(request.input);
-  if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "Invalid ordered native task input.");
+  if (!parsed.success) throw wordsRefusal(parsed.error) ?? new NativeTaskServiceError("INPUT_INVALID", 400, "Invalid ordered native task input.");
   const input = parsed.data, supported = nativeTaskInputCapabilities(provider);
   if (!supported.formats.includes(input.format) || input.parts.some(part => part.type === "image" && !supported.imageMimeTypes.includes(part.mimeType)))
     throw new NativeTaskServiceError("INPUT_UNSUPPORTED", 400, "The pinned provider does not support this original input format or MIME. No conversion or fallback was used.");
@@ -140,7 +158,7 @@ export function prepareNativeTaskInput(request: NativeTaskPrompt, provider: Nati
   const params = { sessionId: "\u0000".repeat(200), prompt: input.parts,
     _meta: { "dev.agentmaturity.amc": { inputFormat: input.format } } };
   if (Buffer.byteLength(JSON.stringify(input.parts), "utf8") > NATIVE_TASK_MAX_PARTS_BYTES
-    || Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: Number.MAX_SAFE_INTEGER, method: "session/prompt", params }), "utf8") > MAX_WIRE_LINE_BYTES)
+    || Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: Number.MAX_SAFE_INTEGER, method: "session/prompt", params }), "utf8") > MAX_CHAT_LINE_BYTES)
     throw new NativeTaskServiceError("INPUT_TOO_LARGE", 413, "Original input exceeds the Studio ACP frame bound, including base64 and metadata. No partial input was admitted.");
   try {
     const images = materializeAcpImages(input.parts.filter(part => part.type === "image"));

@@ -106,6 +106,7 @@ export interface AcpAgentInit {
   readonly trialGuard?: import("./acpTrial.js").TrialGuard;
   readonly onUnusable?: () => void;
   readonly log?: (message: string) => void;
+  readonly inputBytes?: number;
 }
 
 interface PromptSlot {
@@ -165,8 +166,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
   const loading = new Set<string>();
 
   const connection = createAcpConnection({
-    write: init.write,
-    log,
+    write: init.write, log, ...(init.inputBytes === undefined ? {} : { inputBytes: init.inputBytes }),
     onUnusable: () => {
       if (init.onUnusable) init.onUnusable();
       else void close().catch(() => log("ACP shutdown could not seal all sessions"));
@@ -351,7 +351,7 @@ export function createAcpAgent(init: AcpAgentInit): AcpAgent {
       // Empty: this agent authenticates nothing, because the workspace was
       // decided by whoever spawned the process.
       authMethods: [],
-      agentCapabilities: nativeAcpCapabilities({ route: init.promptRoute, orderedImageInput, audioInput,
+      agentCapabilities: nativeAcpCapabilities({ route: init.promptRoute, ...(init.inputBytes === undefined ? {} : { inputBytes: init.inputBytes }), orderedImageInput, audioInput,
         loadSession: init.resumeSessionFactory !== undefined, forkSession: init.forkSessionFactory !== undefined,
         lineageFork: init.lineageForkFactory !== undefined, nativeExecution: init.nativeExecution,
         steerTurn: init.steeringOwner !== undefined, personWaits: init.nativeExecution !== undefined,

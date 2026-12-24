@@ -1,6 +1,8 @@
 import chalk from "chalk";
 import type { EvidenceEvent } from "../types.js";
 import { readEventPayload } from "./eventPayload.js";
+import { readPersonWords } from "./spill/spillInput.js";
+import { SPILL_META_KEY } from "./spill/spillTypes.js";
 import { foldSurfaceEntries } from "./surfaceProjection.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -44,7 +46,11 @@ export function renderSessionTranscript(workspace: string, events: readonly Evid
       lines.push(chalk.dim(`  [${entry.part.kind}: ${payload?.status === "pruned" ? "removed by retention" : "not readable here"}]`));
       continue;
     }
-    const text = payload.bytes.toString("utf8");
+    // A long message keeps its words in the encrypted store and only their reference in the row.
+    const long = event.event_type === "user/message" && (JSON.parse(event.meta_json) as Record<string, unknown>)[SPILL_META_KEY] != null;
+    const words = long ? readPersonWords(workspace, event, events, payload) : payload;
+    if (words.status !== "ok") { unreadable++; lines.push(chalk.dim("  [text: not readable here]")); continue; }
+    const text = words.bytes.toString("utf8");
     // The system prompt and the runtime-context snapshots are model-visible but not the conversation: named, not printed (--json has them).
     if (entry.part.kind === "text" && (entry.role === "system" || text.startsWith("Current runtime context."))) {
       lines.push(chalk.dim(`  [${entry.role === "system" ? "system prompt" : "runtime context snapshot"}, ${text.split("\n").length} lines]`));

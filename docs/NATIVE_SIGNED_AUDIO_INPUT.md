@@ -51,7 +51,7 @@ history and an independent 32 MiB request-body bound. No truncation or upload is
 performed to fit a limit.
 
 **Lower surface limits remain.** ACP ingress/public-client submission is 256 KiB
-per JSON line including metadata/base64. ACP history preflight is 900,000 bytes
+per JSON line including metadata/base64, or up to 12 MiB with `--input-bytes`. ACP history preflight is 900,000 bytes
 per update and 8 MiB aggregate. A valid larger native/CLI input can therefore be
 refused by ACP submission or load. Whole history preflight precedes any replay
 prefix. Audio did not widen those existing transport/output bounds.

@@ -7,6 +7,7 @@ import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "./nativeTaskContext.js";
 import { trialBinding, type TrialBinding } from "./nativeTrialBinding.js";
+import { NATIVE_TASK_MAX_TEXT_BYTES } from "../utils/nativeTaskText.js";
 import { NativeTaskServiceError,
   type NativeTaskActor, type NativeTaskStartRequest, type NativeTaskProvider } from "./nativeTaskTypes.js";
 
@@ -59,7 +60,7 @@ export function approvedTrialMatches(binding: Omit<TrialBinding, "reviewDigest">
 export function validateTrial(actor: NativeTaskActor, input: NativeTaskStartRequest, trial: TrialLaunch): void {
   const { reviewDigest, ...binding } = trialBinding.parse(trial.binding);
   if (actor.demo || !actor.principalId.startsWith("session:LOCAL_USER:") || input.tools !== "none" ||
-    input.maxSteps !== 1 || input.maxTokens !== 1024 || !input.prompt || input.validation !== undefined ||
+    input.maxSteps !== 1 || input.maxTokens !== 1024 || !input.prompt || Buffer.byteLength(input.prompt, "utf8") > NATIVE_TASK_MAX_TEXT_BYTES || input.validation !== undefined ||
     !!binding.approvedPlan !== !!trial.dispatchSession ||
     (binding.approvedPlan && !approvedTrialMatches(binding, input.provider, input.model)) ||
     (binding.practice && (!supportsTrialPractice(input.provider, binding.connection) || trial.checks || binding.repeatOf)) ||

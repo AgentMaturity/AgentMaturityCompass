@@ -52,6 +52,7 @@ import { forkSession } from "../session/sessionResume.js";
 import { nativeStartNotice } from "../session/nativeSessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
 import { ACP_MAX_TURN_UPDATE_BYTES } from "./acpCommittedUpdates.js";
+import { MAX_CHAT_LINE_BYTES, MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import type { AcpSink } from "./acpConnection.js";
 import { acpAskUserAnswerer } from "./acpAskUser.js";
 import { searxngSearchProvider } from "../tools/builtin/webSearchProviders.js";
@@ -132,6 +133,8 @@ export interface AcpStdioInit {
   readonly baseUrl?: string;
   readonly credential?: string;
   readonly systemPrompt: string;
+  /** `--input-bytes`: the longest line the client may send. Studio asks for more room, for long messages and pictures. */
+  readonly inputBytes?: number;
   /** Review digest for the one-turn Studio example. Only the two reviewed messages may be model-visible. */
   readonly trialReview?: string;
   readonly detachedTask?: string;
@@ -294,6 +297,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const maxTokens = init.maxTokens ?? 512;
   const maxSteps = init.maxSteps ?? (init.providerId === STUB_PROVIDER_ID ? 2 : USUAL_STEPS);
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000 || !Number.isSafeInteger(maxSteps) || maxSteps < 1 || maxSteps > 1024) throw new Error("ACP token/step limits are outside the supported positive integer bounds.");
+  if (init.inputBytes !== undefined && (!Number.isSafeInteger(init.inputBytes) || init.inputBytes < MAX_WIRE_LINE_BYTES || init.inputBytes > MAX_CHAT_LINE_BYTES))
+    throw new Error(`--input-bytes must be a whole number from ${MAX_WIRE_LINE_BYTES} to ${MAX_CHAT_LINE_BYTES}.`);
   if (init.trialReview !== undefined && (!/^[0-9a-f]{64}$/.test(init.trialReview) || !init.steeringTaskId ||
     !init.initiator?.startsWith("LOCAL_USER:") || init.credentialsMode !== "operator-only" || tools !== "none" ||
     maxSteps !== 1 || maxTokens !== 1024 || init.maxRetries !== "0" || init.compaction || init.askUser || init.webSearchSearxng ||
@@ -486,6 +491,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     promptRoute: registry.pin({ providerId: route.providerId, model: route.models?.[0] ?? "" }),
     orderedImageInput: true,
     audioInput: true,
+    ...(init.inputBytes === undefined ? {} : { inputBytes: init.inputBytes }),
     forkSessionFactory: params => init.forkSessionFactory === undefined
       ? forkNative(params, true) : init.forkSessionFactory({ ...params, ...sessionLease() }),
     lineageForkFactory: params => forkNative(params, params.words !== undefined),

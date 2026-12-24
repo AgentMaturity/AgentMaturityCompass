@@ -1,6 +1,7 @@
 import { UNSIGNED } from "../agent/runReport.js";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
 import { readEventPayload, type EventPayloadRead } from "../session/eventPayload.js";
+import { readPersonWords } from "../session/spill/spillInput.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -120,7 +121,7 @@ export function projectSessionUpdates(
     const update = currentPlan ?? (options.includeUser && event.event_type === "user/attachment"
       ? projectAcpAttachment(workspace, event, events)
       : options.includeUser && event.event_type === "user/message"
-        ? userUpdate(payloadText(workspace, event, replay)) : updateFor(workspace, event, options.includeThoughts === true, replay));
+        ? userUpdate(personText(workspace, event, events, replay)) : updateFor(workspace, event, options.includeThoughts === true, replay));
     if (update) {
       if (options.includeUser) {
         // The replay array is preflighted before session/load emits ANY prefix.
@@ -143,6 +144,14 @@ export function projectSessionUpdates(
   }
 
   return { updates, unsigned, ...(options.includeEventIdentity ? { entries } : {}) };
+}
+
+/** The whole message, also when it is longer than one signed row holds. */
+function personText(workspace: string, event: EvidenceEvent, events: readonly EvidenceEvent[], payload?: EventPayloadRead): string | null {
+  const words = readPersonWords(workspace, event, events, payload);
+  if (words.status !== "ok") throw new AcpFailure(ACP_ERROR.internal,
+    "Committed ACP text payload is unavailable; the stream cannot faithfully continue.", { reason: `payload-${words.status}` });
+  return words === payload ? payloadText(workspace, event, payload) : words.bytes.toString("utf8");
 }
 
 function userUpdate(text: string | null): AcpSessionUpdate | null {

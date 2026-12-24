@@ -34,6 +34,13 @@ Use the same private stdio connection that started the active prompt. A second A
 
 The response is `consumed` with `turn` and `requestEventId` once AMC records a signed model request that includes the text. `not-consumed` or `refused` returns `turn` and `reason`. The turn is `null` when there is no active prompt to identify. Text can only reach the targeted turn and remains subject to its existing approval and tool policies. Cancellation still uses `session/cancel`.
 
+## Size of a line
+
+One line to the server may have 262,144 bytes. `--input-bytes <n>` gives more room, up to 12,582,912 bytes, for long
+messages and for pictures, which grow by a third on their way as text. Studio starts its own programs with the most. The
+server names its number as `limits.inputFrameBytes` in `agentCapabilities._meta["dev.agentmaturity.amc"]`. A line above it
+closes the connection.
+
 ## `session/update` kinds
 
 | Kind | Source |

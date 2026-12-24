@@ -25,7 +25,7 @@ export const MAX_FRAME_BYTES = 1024 * 1024;
 export const MAX_TURN_BYTES = 32 * 1024 * 1024;
 /** Hard retention ceilings, independently applied to each turn and each history replay. */
 export const AMC_NATIVE_EVENT_LIMITS = Object.freeze({ maxEvents: 8192, maxBytes: MAX_TURN_BYTES });
-export const MAX_WRITE_QUEUE_BYTES = 8 * 1024 * 1024;
+export const MAX_WRITE_QUEUE_BYTES = 16 * 1024 * 1024;
 export const MAX_WRITE_QUEUE_FRAMES = 64;
 
 /** Lower the retention ceilings; no event is silently dropped when a ceiling is reached. @public */

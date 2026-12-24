@@ -4,6 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { startAcpStdio, type AcpStdioHandle } from "../src/acp/acpStdioMain.js";
+import { projectSessionUpdates } from "../src/acp/acpProjection.js";
+import { listRecords, RecordReader } from "../src/evidence/recordList.js";
+import { openLedger } from "../src/ledger/ledger.js";
+import { buildSessionExport } from "../src/observability/sessionExport.js";
+import { renderSessionTranscript } from "../src/session/sessionTranscript.js";
 import { deriveSessionRequests } from "../src/llm/request/deriveRequest.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -78,5 +83,36 @@ describe("a chat goes on with another AI", () => {
       await next.release(child);
     }
     expect(readNativeSessionEvents(workspace, parent)).toEqual(before);
+  }, 240_000);
+  test("200 KB of words reach every AI word for word, and every page and copy of the chat shows the words, not where they are kept", async () => {
+    const words = Array.from({ length: 5000 }, (_, line) => `Line ${line}: the café opens at 8 o’clock.`).join("\n");
+    expect(Buffer.byteLength(words)).toBeGreaterThan(200_000);
+    for (const [index, from] of AI_COMPANIES.entries()) {
+      const chat = await connect(from), id = await chat.open();
+      await chat.say(id, words); await chat.say(id, "What is line 7?");
+      for (const { company, body } of companies.requests.slice(-2)) { expect(company).toBe(from); expect(heardBy(body)[0]).toEqual({ role: "user", text: words }); }
+      await chat.release(id);
+      const rows = readNativeSessionEvents(workspace, id);
+      expect(deriveSessionRequests({ workspace, sessionId: id }).map(({ status, inconsistencies }) => ({ status, inconsistencies })))
+        .toEqual(Array.from({ length: 2 }, () => ({ status: "reconstructed", inconsistencies: [] })));
+      const shown = projectSessionUpdates(workspace, rows, 0, { includeUser: true }).updates.filter(update => update.sessionUpdate === "user_message_chunk");
+      expect(shown.map(update => (update.content as { text: string }).text)).toEqual([words, "What is line 7?"]);
+      if (index) continue;
+      const seen = renderSessionTranscript(workspace, rows, null);
+      expect(seen.unreadable).toBe(0); expect(seen.lines.join("\n")).toContain("Line 4999: the café"); expect(seen.lines.join("\n")).not.toContain("amc-spill");
+      const long = rows.find(row => row.event_type === "user/message" && row.meta_json.includes("amc-spill"))!;
+      expect(buildSessionExport({ workspace, sessionId: id, includeContent: true, decryptContent: true }).content![long.id]).toMatchObject({ text: words, source: "spill", truncated: false });
+      const ledger = openLedger(workspace, { readonly: true });
+      try {
+        const record = listRecords(new RecordReader(ledger, new Set(["OWNER"])), { limit: 200 }).records.find(item => item.id === long.id);
+        expect(record).toMatchObject({ kind: "chat", strength: "said" }); expect(record!.sentence).not.toContain("AMC added");
+      } finally { ledger.close(); }
+      const next = await connect("ollama"), forked = await next.fork(id, {});
+      expect(forked.error).toBeUndefined();
+      const copy = forked.result!.sessionId as string;
+      await next.say(copy, "Go on.");
+      expect(heardBy(companies.requests.at(-1)!.body)[0]).toEqual({ role: "user", text: words });
+      await next.release(copy);
+    }
   }, 240_000);
 });

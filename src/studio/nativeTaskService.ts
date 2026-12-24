@@ -10,7 +10,7 @@ import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTr
   stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
 import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, dispatchNativeTaskInput,
-  nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES } from "./nativeTaskInput.js";
+  nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES, CHAT_MAX_TEXT_BYTES, NATIVE_MESSAGE_BYTES, wordsRefusal } from "./nativeTaskInput.js";
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,7 +50,7 @@ import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdraw
 import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
   type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES,
-  idleTimeoutMs: 15 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: 16_384 });
+  idleTimeoutMs: 15 * 60_000, maxEvents: 512, maxEventBytes: 2 * 1024 * 1024, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
 /** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
 const REQUEST_TIMEOUT_MS = 120_000;
 const SWEEP_MS = 10_000;
@@ -476,9 +476,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     async start(actor, input, trial, source) {
       assertActor(actor);
-      assertNativeTaskData(input);
+      assertNativeTaskData(input, NATIVE_MESSAGE_BYTES);
       const parsed = nativeTaskStartSchema.safeParse(input);
-      if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC did not understand this request. Load the page again.");
+      if (!parsed.success) throw wordsRefusal(parsed.error) ?? new NativeTaskServiceError("INPUT_INVALID", 400, "AMC did not understand this request. Load the page again.");
       input = parsed.data; // Own every check ID and original ordered input before asynchronous startup.
       if (input.agentId !== actor.agentId) throw new NativeTaskServiceError("SCOPE_REFUSED", 403, "You cannot use this agent. Choose another one.");
       assertChosenAi(actor, input, !!trial);
@@ -613,9 +613,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       requireWeb(workspace, actor, entry.descriptor);
       if (entry.descriptor.provider === "chatgpt" && (!await actor.plan?.signedIn() || Date.now() >= runtimeEnd(entry)))
         throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Open this chat again to check your ChatGPT sign-in.");
-      assertNativeTaskData(input);
+      assertNativeTaskData(input, NATIVE_MESSAGE_BYTES);
       const parsed = nativeTaskTurnSchema.safeParse(input);
-      if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC did not understand this message. Load the page again.");
+      if (!parsed.success) throw wordsRefusal(parsed.error) ?? new NativeTaskServiceError("INPUT_INVALID", 400, "AMC did not understand this message. Load the page again.");
       input = parsed.data;
       const bodyHash = taskBodyHash(input);
       const sent = (d: NativeTaskDescriptor) => d.submissions.find(s => s.clientRequestId === input.clientRequestId);

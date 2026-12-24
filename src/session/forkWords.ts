@@ -17,6 +17,7 @@ import { assertForkTurns, type ForkPart } from "./forkConversation.js";
 import { failedRequestBlocks } from "./historyRule.js";
 import { historyRefuse } from "./sessionHistoryReader.js";
 import { extractEnvelope } from "./sessionTypes.js";
+import { readPersonWords } from "./spill/spillInput.js";
 import { extractSpillRef } from "./spill/spillTypes.js";
 import { readTurnEndMeta } from "./turnLifecycleMeta.js";
 
@@ -41,10 +42,11 @@ export function messageCounter(): (row: EvidenceEvent) => number | null {
 }
 
 function textOf(workspace: string, row: EvidenceEvent): string {
-  const meta = JSON.parse(row.meta_json) as Record<string, unknown>, read = readEventPayload(workspace, row);
-  if (extractSpillRef(row.meta_json) !== null || meta.spilled != null) historyRefuse("UNSUPPORTED_FORMAT", "A part of this chat is kept outside its record, so AMC cannot copy its words.");
+  const meta = JSON.parse(row.meta_json) as Record<string, unknown>, long = row.event_type === "user/message" && extractSpillRef(row.meta_json) !== null;
+  const read = long ? readPersonWords(workspace, row) : readEventPayload(workspace, row);
+  if (!long && meta.spilled != null) historyRefuse("UNSUPPORTED_FORMAT", "A part of this chat is kept outside its record, so AMC cannot copy its words.");
   if (read.status === "pruned") return historyRefuse("UNSUPPORTED_FORMAT", "The words of this chat were removed, so AMC has nothing to copy.");
-  if (read.status !== "ok" || sha256Hex(read.bytes) !== row.payload_sha256) return historyRefuse("TAMPERED", "A message of this chat is missing or does not match its record.");
+  if (read.status !== "ok" || (!long && sha256Hex(read.bytes) !== row.payload_sha256)) return historyRefuse("TAMPERED", "A message of this chat is missing or does not match its record.");
   const text = read.bytes.toString("utf8");
   return Buffer.from(text).equals(read.bytes) ? text : historyRefuse("TAMPERED", "A message of this chat is not valid text.");
 }

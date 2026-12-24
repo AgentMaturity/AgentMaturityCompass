@@ -61,6 +61,8 @@ export interface AcpHandlers {
 export interface AcpConnectionInit {
   readonly write: AcpSink;
   readonly handlers: AcpHandlers;
+  /** The longest frame the client may send. Without it: MAX_WIRE_LINE_BYTES. */
+  readonly inputBytes?: number;
   /** Diagnostics. Never the peer's bytes -- they can forge lines in a log. */
   readonly log?: (message: string) => void;
   /** Called once when the stream becomes unusable. */
@@ -93,7 +95,7 @@ export interface AcpConnection {
 }
 
 export function createAcpConnection(init: AcpConnectionInit): AcpConnection {
-  const framer = new NdjsonFramer();
+  const framer = new NdjsonFramer(init.inputBytes);
   const inbound = new Map<string, InFlight>();
   const outbound = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>();
   let nextOutbound = 0;
