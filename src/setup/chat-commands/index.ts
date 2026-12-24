@@ -1,3 +1,4 @@
+import { again } from "./again.js";
 import { allowed } from "./allowed.js";
 import { bookmark, bookmarks } from "./bookmarks.js";
 import type { ChatCommand } from "./command.js";
@@ -5,4 +6,4 @@ import { cost } from "./cost.js";
 import { withdraw } from "./withdraw.js";
 
 /** The commands of the terminal chat that stand in files of their own, in the order of /help. The rest is in nativeInteractiveSession.ts. */
-export const CHAT_COMMANDS: readonly ChatCommand[] = [cost, allowed, withdraw, bookmark, bookmarks];
+export const CHAT_COMMANDS: readonly ChatCommand[] = [cost, allowed, again, withdraw, bookmark, bookmarks];

@@ -4,15 +4,19 @@
  * because a command can print AMC's own sentences.
  */
 import { listApprovalDecisions } from "../approvals/approvalChainStore.js";
+import { againMessage } from "../approvals/again.js";
 import { denialWords } from "../approvals/seam/denialWords.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { ON_CHAT_YES, readApprovalAnswerMeta, readApprovalRequestMeta } from "../session/approvalEventMeta.js";
+import { readEventPayload } from "../session/eventPayload.js";
 import type { EvidenceEvent } from "../types.js";
 
 export interface RefusedStep {
   readonly by: "person" | "nobody" | "rule";
   /** What the person wrote with the no, from the signed decision. */
   readonly words?: string;
+  /** The message that asks the AI to send this step once more. A rule would stop it again, so then there is none. */
+  readonly again?: string;
 }
 
 /** Who said "Yes, for this chat", and when. */
@@ -44,6 +48,12 @@ function chatYes(workspace: string, agentId: string, approvalRequestId: string):
   } catch { return null; }
 }
 
+function againWords(workspace: string, call: EvidenceEvent | undefined): string {
+  if (call === undefined) return againMessage("", null);
+  const { toolName } = JSON.parse(call.meta_json) as { toolName?: unknown }, payload = readEventPayload(workspace, call);
+  return againMessage(typeof toolName === "string" ? toolName : "", payload.status === "ok" ? payload.bytes.toString("utf8") : null);
+}
+
 const stepKey = (turn: unknown, step: unknown, toolCallId: unknown): string => JSON.stringify([turn, step, toolCallId]);
 
 /** By the id of the signed result row. `rows` are authenticated and opened. */
@@ -52,8 +62,12 @@ export function stepAnswers(workspace: string, agentId: string, rows: readonly E
   const answered = new Map<string, RefusedStep & { readonly requestId: string | null }>();
   const onYes = new Map<string, string>();
   const answers = new Map<string, StepAnswer>();
+  const calls = new Map<string, EvidenceEvent>();
   for (const row of rows) {
-    if (row.event_type === "approval/request") {
+    if (row.event_type === "tool/call") {
+      const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+      calls.set(stepKey(meta.turn, meta.step, meta.toolCallId), row);
+    } else if (row.event_type === "approval/request") {
       const question = readApprovalRequestMeta(row.meta_json);
       if (question) asked.set(question.approvalId, stepKey(question.turn, question.step, question.toolCallId));
     } else if (row.event_type === "approval/answer") {
@@ -74,7 +88,8 @@ export function stepAnswers(workspace: string, agentId: string, rows: readonly E
       }
       const { by, requestId } = answered.get(key) ?? { by: "rule" as const, requestId: null };
       const words = by === "person" && requestId !== null ? once(workspace, agentId, requestId, () => denialWords(workspace, agentId, requestId)) : null;
-      answers.set(row.id, { refused: { by, ...(words === null ? {} : { words: redactSdkText(words) }) } });
+      answers.set(row.id, { refused: { by, ...(words === null ? {} : { words: redactSdkText(words) }),
+        ...(by === "rule" ? {} : { again: once(workspace, agentId, `again ${row.id}`, () => againWords(workspace, calls.get(key)))! }) } });
     }
   }
   return answers;

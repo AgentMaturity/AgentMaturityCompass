@@ -18,16 +18,17 @@ import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArgume
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { plainWords } from "../approvals/plain/commandWords.js";
-import { chatYesRefusal, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
+import { chatYesRefusal, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { countedApprovalDecisions, listApprovalDecisions, type ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { countedApprovalDecisions, listApprovalDecisions, loadApprovalRequestRecord, type ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import { approvalRuleForAction, loadApprovalPolicy, loadVerifiedApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { projectHookRuns, type HookRunView } from "../extensions/nativeCommandHookEvidence.js";
 import { buildSessionExport } from "../observability/sessionExport.js";
 import { renderSessionExportHtml } from "../observability/sessionExportHtml.js";
+import { readApprovalAnswerMeta } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory, loadCompleteSessionEventHistory, loadListableSessionHistory, SessionHistoryRefused, type SessionHistoryRefusal } from "../session/sessionEventHistory.js";
 import { summarizeNativeSessions } from "../session/latestSession.js";
@@ -322,6 +323,30 @@ export function askedStep(workspace: string, request: ApprovalRequestRecord): As
 const askedRow = (events: readonly EvidenceEvent[], request: ApprovalRequestRecord): EvidenceEvent | undefined =>
   events.find((row) => row.event_type === "approval/request" && meta(row).approvalId === request.intentId);
 
+/** A person said no to this same step earlier in this chat: who, and when. Read from the signed answers; null when nobody did. */
+export function earlierNo(workspace: string, request: ApprovalRequestRecord): { readonly by: string; readonly at: number } | null {
+  const same = (call: { toolName: string; rawArguments: string }): string => {
+    const command = shellStep(call);
+    return canonicalize([call.toolName, command ?? JSON.parse(call.rawArguments === "" ? "{}" : call.rawArguments)]);
+  };
+  try {
+    const events = loadCompleteSessionEventHistory({ workspace }).events, asked = askedRow(events, request);
+    const call = asked === undefined ? null : recordedCall(workspace, request, events);
+    if (asked === undefined || call === null || "unavailable" in call) return null;
+    const answers = events.slice(0, events.indexOf(asked)).filter((row) => row.session_id === asked.session_id && row.event_type === "approval/answer").reverse();
+    for (const row of answers) {
+      const { answer, approvalRequestId } = readApprovalAnswerMeta(row.meta_json) ?? {};
+      if (answer !== "deny" || !approvalRequestId) continue;
+      const which = { workspace, agentId: request.agentId, approvalRequestId };
+      const before = recordedCall(workspace, loadApprovalRequestRecord({ ...which, requireValidSignature: true }), events);
+      if (before === null || "unavailable" in before || same(before) !== same(call)) continue;
+      const no = listApprovalDecisions(which).find((entry) => entry.decision === "DENY");
+      if (no !== undefined) return { by: no.username, at: no.decisionTs };
+    }
+    return null;
+  } catch { return null; }
+}
+
 /** The approval's own session row, then the tool call it asked about; null when no session recorded it. */
 function recordedCall(workspace: string, request: ApprovalRequestRecord, events = loadCompleteSessionEventHistory({ workspace }).events):
   null | { toolName: string; rawArguments: string; adjusted?: Coercions } | { unavailable: string } {
@@ -488,7 +513,8 @@ const DECIDING_ROLES = ["APPROVER", "OWNER", "AUDITOR"];
 export function approvalCallField(workspace: string, request: ApprovalRequestRecord, status: string,
   viewer: { readonly isAdmin: boolean; readonly userId: string | null; readonly roles: Iterable<string>; readonly username?: string | null; readonly sessionAuthSource?: string },
   source?: CommandSource): { readonly call?: ReturnType<typeof approvalCallFor>; /** One yes may cover this step for the whole chat. */ readonly chatYes?: true;
-    /** One yes may cover every small change of this chat: now, or once this owner allows it for the folder. */ readonly smallChanges?: "yes" | "owner" } {
+    /** One yes may cover every small change of this chat: now, or once this owner allows it for the folder. */ readonly smallChanges?: "yes" | "owner";
+    /** Somebody said no to this same step earlier in this chat. */ readonly earlierNo?: { readonly by: string; readonly at: number } } {
   const roles = [...viewer.roles];
   // A pending ToolHub command comes from memory. Only a local user who can
   // sign this request may open it. The list and admin views never carry it.
@@ -519,11 +545,12 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
   const raised = viewer.userId !== null && request.initiator !== undefined && (request.initiator === viewer.userId || request.initiator.endsWith(`:${viewer.userId}`));
   if (!decides && !raised) return {};
   const call = approvalCallFor(workspace, request, status);
+  const no = status === "PENDING" ? earlierNo(workspace, request) : null, told = no === null ? {} : { earlierNo: no };
   const step = call.approveHere !== true || viewer.isAdmin || !decides || status !== "PENDING" ? null : askedStep(workspace, request);
-  if (step === null) return { call };
-  if (request.toolName === "bash") return { call, ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const } : {}) };
-  if (smallChangesRefusal(workspace, request, step, false, roles.includes("OWNER")) !== null) return { call };
-  return { call, smallChanges: smallChangesRefusal(workspace, request, step, false) === null ? "yes" : "owner" };
+  if (step === null) return { call, ...told };
+  if (request.toolName === "bash") return { call, ...told, ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const } : {}) };
+  if (smallChangesRefusal(workspace, request, step, false, roles.includes("OWNER")) !== null) return { call, ...told };
+  return { call, ...told, smallChanges: smallChangesRefusal(workspace, request, step, false) === null ? "yes" : "owner" };
 }
 
 /**

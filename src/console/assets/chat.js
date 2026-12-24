@@ -24,6 +24,7 @@ import { observe, loadReviews, projectLink, record, recordActs } from "./chat/re
 import { withWork, bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { allsmall, decide, readRequests } from "./chat/requests.js";
 import { whynot } from "./chat/no.js";
+import { again } from "./chat/again.js";
 import { allowedHere, endHere, loadAllowed } from "./chat/allowed.js";
 import { plans } from "./chat/workView.js";
 import { talk } from "./chat/talk.js";
@@ -252,7 +253,7 @@ const acts = {
   },
   whynot,
   allsmall,
-  "allowed-end": endHere,
+  "allowed-end": endHere, "ask-again": again,
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },
   ...recordActs,
   ...admissionActs,

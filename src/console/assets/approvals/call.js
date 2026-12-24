@@ -3,7 +3,7 @@ import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { plainCode } from "../plainError.js";
 import { aiPaper } from "../make/switchView.js";
-import { aiRequest, demo, planUrl, workspaceStop } from "../home/facts.js";
+import { aiRequest, clock, demo, planUrl, workspaceStop } from "../home/facts.js";
 import { reasonText } from "./refusals.js";
 import { offersApprove } from "../approvalCallView.js";
 import { activation, admin, changed, closed, digest, outcome, reviewers, rowFacts, safeId, starterListed } from "./facts.js";
@@ -167,6 +167,7 @@ export function callPaper(s, facts, fold = false) {
     </article>`;
   return html`<div class="approval-call d-letters">
     ${shown && inWords(call)}
+    ${hasText(s.record.earlierNo?.by) && html`<p><strong>${s.record.earlierNo.by === s.me?.username ? "You" : s.record.earlierNo.by} said no to this same step at ${clock(s.record.earlierNo.at)}.</strong></p>`}
     ${papers.length > 1 && html`<p>Read all ${papers.length} parts before you answer.</p>`}
     ${readablePapers}
     ${s.result?.step === "yes" && s.result.happened === "waiting" && s.record.status === "PENDING" && html`<p>Another reviewer needs to decide.</p>`}

@@ -34,6 +34,14 @@ The AI reads the sentence in quotes and goes on without the step. The words stan
 
 AMC does not take words that look like a password or a key, and no more than 1,000 characters. The AI gets no words from an answer that nobody signed in for outside the chat's own terminal. Work that goes on after you left stops at a no, and your words stand in the record.
 
+### Get the same question once more
+
+A no by mistake, or a question that ran out, is not the end of the step. In **Chat**, the last answer shows **Ask me again** at a step that a person refused or that nobody answered. In the terminal chat, type `/again`.
+
+Both send a message for you, for example "Please try this step again, exactly as before: `npm test`." The message ends with "(AMC wrote this line for you.)", and it is no yes. The AI sends the step again and AMC asks as before. When a person said no, the new question says so, for example "You said no to this same step at 14:02." The first no stays in the record.
+
+A step that a rule stopped has no button, because a yes would not change that. When AMC cannot show the step in one line, or it holds something that looks like a key, the message names it without its words.
+
 ### Say yes for the whole chat
 
 An agent often runs the same command again and again, for example `npm test`. In **Chat**, **Yes, for this chat** stands beside **Yes, once**. The same command in the same folder then runs without a question until this chat ends, 8 hours at most. In the terminal chat, type `a` and Enter.

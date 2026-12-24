@@ -14,4 +14,6 @@ In House rules, an owner who changes how long a question waits changes nothing e
 
 `amc approvals` shows what agents ask in this folder, one question after the other, and takes the answer with one letter. With `--watch` it stays open for the next one. The sign-in lives only in this program and ends with it.
 
+**Ask me again** in Chat, and `/again` in the terminal chat, get the same question once more after a no by mistake or after the time ran out. The new question says who said no to this step before, and when.
+
 freeze-exception: SH-UI - `amc approvals` Answer what an agent asks, one question after the other.
