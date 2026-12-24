@@ -68,7 +68,7 @@ or [troubleshooting](docs/TROUBLESHOOTING.md#first-run-problems).
 ## For developers
 
 [![Published release](https://img.shields.io/github/v/release/AgentMaturity/AgentMaturityCompass)](https://github.com/AgentMaturity/AgentMaturityCompass/releases)
-[![Test source files](https://img.shields.io/badge/test%20source%20files-3%2C585-blue)](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml)
+[![Test source files](https://img.shields.io/badge/test%20source%20files-3%2C589-blue)](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml)
 
 The badge counts files. [See CI for test results](https://github.com/AgentMaturity/AgentMaturityCompass/actions/workflows/ci.yml).
 When a web request names a file, AMC can open or write files only in that request’s workspace.
@@ -676,7 +676,7 @@ AMC is MIT licensed. We welcome contributions — especially new **assurance pac
 
 ```bash
 git clone https://github.com/AgentMaturity/AgentMaturityCompass.git
-cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,585<!-- /amc:count --> test source files; Vitest reports run outcomes
+cd AgentMaturityCompass && pnpm install --frozen-lockfile && npm test   # <!-- amc:count:testFiles -->3,589<!-- /amc:count --> test source files; Vitest reports run outcomes
 ```
 
 **→ [CONTRIBUTING.md](CONTRIBUTING.md)** — includes guides for writing packs, mapping research papers, and adding adapters.
