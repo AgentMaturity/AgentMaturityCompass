@@ -1,5 +1,6 @@
 // What a person can do with an answer, and with a whole chat: copy it, ask for it in another form, open it as a page, go
 // on from it in a new chat, give the chat a name, take it out of the list.
+import { chosen } from "../choices.js";
 import { recordMenu } from "./record.js";
 import { withWork } from "./setup.js";
 import { html } from "../look/html.js";
@@ -178,7 +179,8 @@ export const NO_MARKS = { away: null, pinned: null, seen: null, back: null };
 async function gone(way, _, api) {
   const { title, button } = GONE[way];
   const { taskId } = api.state.chat.task;
-  let { text } = GONE[way];
+  const days = chosen("list.words-go-after"), goes = way === "archive" && Number(days) > 0 && api.state.sorted && !api.state.sorted.here;
+  let text = goes ? `Nobody can write in this chat again. You can still read it under “Put away”. After ${days} days AMC deletes its words, as you chose in the settings.` : GONE[way].text;
   if (way !== "archive") {
     api.ask(title, "One moment. AMC looks whether it can delete this chat.", "");
     try { ({ question: text } = await askDeletion(taskId)); }
