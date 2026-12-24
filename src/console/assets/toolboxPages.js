@@ -81,6 +81,7 @@ export const toolboxPages = [
   ["systemic", "Risks that teams share", "Compare teams", "What could go wrong in more than one team.", "danger", "Shared risks"],
   ["commitments-org", "A team's promise", "Compare teams", "What it wants to do better, and for how long.", "improve plan", "Team commitments"],
   ["chat", "Chat", "Start", "Ask an AI or continue an earlier chat.", "run a task ask AI", "Chat"],
+  ["changes", "What a chat changed", "Start", "The files that one chat changed. Open the chat, then What changed.", "diff files put back commit pull request review", "Changes"],
   ["about-you", "About you", "Look after AMC", "Choose what AIs may read about you.", "note memory preferences", "About you"],
   ["skills", "Skills", "Look after AMC", "Write and review instructions for chats.", "slash command recipe", "Skills"],
   ["hooks", "Hooks", "Look after AMC", "Let your own program check what an AI does.", "guard script pretooluse before after", "Hooks"],
