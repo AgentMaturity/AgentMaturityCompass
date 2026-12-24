@@ -2,6 +2,8 @@ import { runSentences } from "./recordSentences.js";
 import { decisionTypes, personAnswered, type RecordStrength } from "./recordStrength.js";
 
 export type Fields = Record<string, unknown>;
+/** Names in the records that mean AMC itself or the whole workspace, not an agent, for example for the yes to a tool program ("mcp-pin"). No list of agents shows them. */
+export const NOT_AGENTS: ReadonlySet<string> = new Set(["system", "workspace", "unknown", "any", "mcp-pin"]);
 export type RecordKind = "chat" | "action" | "decision" | "change" | "other";
 
 export function name(value: unknown): string | null {

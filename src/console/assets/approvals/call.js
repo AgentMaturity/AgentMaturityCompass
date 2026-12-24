@@ -108,7 +108,7 @@ export function callFacts(s) {
   const people = reviewers(q, { ...record.quorum, after }, me.username);
   const agent = q?.agentName || r.agentId;
   const title = ai ? (checked ? s.aiPaper.title : q?.summary || "Change the AIs allowed here")
-    : r.toolName ? callTitle(agent, r.toolName) : call?.title || "One request";
+    : r.toolName ? callTitle(agent, q?.toolWords ?? r.toolName) : call?.title || "One request";
   return { title, subject: "",
     requirement: html`${people} ${call?.paper?.kind === "message" || (Array.isArray(call?.paper) && call.paper[0]?.kind === "message")
       ? "A sent message cannot be taken back." : ""}`,

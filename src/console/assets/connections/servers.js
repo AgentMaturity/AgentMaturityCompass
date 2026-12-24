@@ -60,7 +60,7 @@ function timing(server) {
     ${amount("all-seconds", "Seconds in all", "So long may one call take while it says that it still works. At most 3,600 seconds.", allMs, 3600)}
     ${field("tool-loading", "When an AI gets its tools", "By itself: from the start, when the programs of a chat have 20 tools or fewer together. Otherwise the AI searches for them.",
       html`<select id="tool-loading" name="tool-loading" aria-describedby="tool-loading-hint">${Object.entries(LOADING).map(([value, words]) => html`<option value="${value}"${value === loading && html` selected`}>${words}</option>`)}</select>`)}
-    ${tokens && html`<p>${many === 1 ? "Its tool takes" : `Its ${many} tools take`} about ${about(tokens)} tokens in each question when they are always there.</p>`}
+    ${tokens && html`<p>${many === 1 ? "Its tool takes" : `Its ${many} tools take`} about ${about(tokens)} tokens in each question when ${many === 1 ? "it is" : "they are"} always there.</p>`}
     <button type="submit" class="btn">Look at the change</button></form></section>`;
 }
 function timingBox(server, next) {

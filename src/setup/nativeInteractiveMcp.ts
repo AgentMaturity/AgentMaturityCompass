@@ -63,7 +63,7 @@ export function createNativeInteractiveMcpView(): { accept(value: unknown): void
     settled() { closed = true; },
     render() {
       const lines = refused ? [`MCP mount receipt refused (${refused}): malformed, oversized or duplicate child receipt. That mount's state is unavailable.`] : [];
-      if (!mounts.size) return refused ? lines : ["No MCP mount receipt has been received from this child; mounted state is unavailable."];
+      if (!mounts.size) return refused ? lines : ["No MCP mount receipt has been received. After your next question it says here which programs started."];
       for (const { receipt, toolNames } of mounts.values()) {
         lines.push(
           `MCP mount receipt · server ${receipt.serverId} · state ${closed ? "closed (child settled)" : "active at mount"}. This view does not probe current connection health.`,
