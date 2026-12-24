@@ -32,6 +32,7 @@ const body = (schema: string) => ({ required: true, content: { "application/json
 
 const agentParameter = { name: "agentId", in: "query", required: false, schema: agent,
   description: "Selected agent; defaults to the workspace selection. A task remains pinned to its original owner and agent." };
+const helperParameter = { name: "helperId", in: "path", required: true, schema: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,128}$" }, description: "The number of the helper's own record, as the list gives it." };
 const taskParameter = { name: "taskId", in: "path", required: true, schema: digest };
 export const mutationHeaders = [
   { name: "x-amc-native-intent", in: "header", required: true,
@@ -97,6 +98,9 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/timeline`]: { get: operation("Read the latest 256 authenticated task milestones and check for interrupted effects",
       "NativeTaskTimelineResponse", false, undefined, "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/live`]: { get: liveWords() },
+    [`${prefix}/{taskId}/helpers`]: { get: operation("List the helpers of the last answer of a chat, with what each one does now", "ChatHelpersResponse", false, undefined, "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/helpers/{helperId}`]: { get: operation("Read the steps of one helper of this chat", "ChatHelperStepsResponse", false, undefined, "200", [taskParameter, helperParameter, agentParameter]) },
+    [`${prefix}/{taskId}/helpers/{helperId}/stop`]: { post: operation("Stop one helper of the running answer. The answer goes on. HELPER_FINISHED if it is not at work any more", "ChatHelperStopResponse", true, "NativeTaskControl", "200", [taskParameter, helperParameter, agentParameter]) },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
       get: operation("List native tasks owned by the caller and selected agent", "NativeTaskListResponse", false, undefined, "200", [agentParameter,
@@ -319,6 +323,12 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       review: { type: "string", enum: ["not-started", "check-effects", "none-flagged"] },
       events: { type: "array", maxItems: 256, items: object({ index: integer, type: string, ts: integer, eventHash: digest }) } })),
     NativeTaskOptionsResponse: envelope(ref("NativeTaskOptions")),
+    ChatHelper: { ...object({ id: string, name: string, task: string, state: { type: "string", enum: ["working", "done", "stopped", "failed"] }, note: string, startedAt: integer,
+      endedAt: { type: ["integer", "null"], minimum: 0 }, lastStep: { oneOf: [object({ text: string, status: string }), { type: "null" }] }, tokens: { type: ["integer", "null"], minimum: 0 }, unchecked: string },
+      ["id", "name", "task", "state", "startedAt", "endedAt", "lastStep", "tokens"]), description: "Name and task are words of an AI. unchecked: AMC could not check the record of this helper, so nothing from it is shown." },
+    ChatHelpersResponse: envelope(object({ helpers: { type: "array", items: ref("ChatHelper") } })),
+    ChatHelperStepsResponse: envelope(object({ helper: ref("ChatHelper"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") } })),
+    ChatHelperStopResponse: envelope(object({ status: { type: "string", const: "stopped" } })),
     NativeTaskListResponse: envelope(object({ tasks: { type: "array", items: ref("NativeTask") } })),
     NativeTaskPollResponse: envelope(object({ task: ref("NativeTask"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") }, truncated: bool,
       page: ref("NativeTaskPage") }, ["task", "events", "truncated"]))

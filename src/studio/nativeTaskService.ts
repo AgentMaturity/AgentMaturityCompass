@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError } from "../sdk/nativeAgentClient.js";
 import type { ForkWords } from "../session/forkWords.js";
-import { bindStudioSteeringLaunch, bindStudioTurn } from "../sdk/nativeSdkLaunch.js";
+import { bindStudioSteeringLaunch, bindStudioTurn, stopChatHelper } from "../sdk/nativeSdkLaunch.js";
 import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
@@ -659,6 +659,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         throw error;
       });
       return answerSteerWithin(answer);
+    },
+    async stopHelper(actor, taskId, expectedRevision, helperId) {
+      const { client, session, turn, descriptor } = control(actor, taskId, expectedRevision); assertPersonal(actor, descriptor);
+      return client && session && turn ? stopChatHelper(client, session.sessionId, helperId) : "finished";
     },
     cancel(actor, taskId, expectedRevision) { const entry = control(actor, taskId, expectedRevision);
       const d = entry.descriptor;

@@ -9,6 +9,7 @@ import { ACP_NATIVE_AUDIO_CONTRACT, acpSupportsAudioInput } from "./acpAudioInpu
 import { validClientRequestId } from "../session/loopEventMeta.js";
 import { EXECUTION_API_VERSION } from "../execution/executionContract.js";
 import { NATIVE_MCP_STATUS_FORMAT } from "../mcp/nativeMcpStatus.js";
+import type { SteeringOwner } from "../agent/steering.js";
 import type { ForkWords } from "../session/forkWords.js";
 
 /** Shared wire contract for SDKs. None of these declarations is a cold-verifier verdict. */
@@ -84,7 +85,9 @@ export interface PersonWait { readonly kind: "approval"; readonly approvalReques
  * A session as the ACP runtime holds it: an {@link AgentSession} that may also say which signed approval request its
  * running turn waits on now (src/acp/acpPersonWait.ts). Internal to the ACP host, so it is not part of the SDK surface.
  */
-export type AcpAgentSession = AgentSession & { personWait?(): PersonWait | null };
+export type AcpAgentSession = AgentSession & { personWait?(): PersonWait | null;
+  /** Ends one helper of a running answer (src/agent/readingHelpers.ts). */
+  stopHelper?(helperId: string, by: SteeringOwner): "stopped" | "finished" };
 
 export function nativeAcpCapabilities(options: {
   readonly route?: AcpPromptRoute;

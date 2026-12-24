@@ -63,7 +63,7 @@ export async function prepareAcpNativeSession(options: {
         ...(options.session.journalAllCalls ? { detached: true } : {}), ...reviewedNativeMcpApprovalOptions(reviewed) }));
     }
   };
-  const init = options.helpers ? withReadingHelpers(chat, options.helpers, options.approval, options.initiator) : chat;
+  const helped = options.helpers && withReadingHelpers(chat, options.helpers, options.approval, options.initiator), init = helped?.init ?? chat;
   let session: OrderedAgentSession;
   try { session = options.claimant ? resumeAgentSession({ ...init, claimant: options.claimant }) : openAgentSession(init); }
   catch (error) {
@@ -117,7 +117,7 @@ export async function prepareAcpNativeSession(options: {
     })();
     return finishing;
   };
-  return { ...session, personWait: () => waits.current(),
+  return { ...session, personWait: () => waits.current(), ...(helped && { stopHelper: helped.stop }),
     // Tool invocations receive the native turn signal. Cancelling one prompt
     // must not permanently abort the reviewed mount needed by the next prompt.
     // The server lifetime is stopped only by preparation failure or teardown.

@@ -14,6 +14,7 @@ import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/b
 import { connect, firstSend } from "./chat/connect.js";
 import { followOpen, learnMore, leave, look, now, openChat, refresh, stateFor } from "./chat/flow.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
+import { followHelpers, helperActs } from "./chat/helpers.js";
 import { find, firstWords, list, nameOfChat } from "./chat/list.js";
 import { acts as menuActs, hold, takeFiles } from "./chat/menus.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
@@ -171,6 +172,7 @@ function mount(main, api) {
   readRequests(api);
   void suggest(api);
   followOpen(api);
+  followHelpers(api);
   twoAgain(state);
   if (!first) return;
   first = false;
@@ -255,6 +257,7 @@ const acts = {
   ...programActs,
   ...menuActs,
   ...tuneActs,
+  ...helperActs,
   ...helpActs,
   ...twoActs,
   ...wayActs,

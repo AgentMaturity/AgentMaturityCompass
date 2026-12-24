@@ -124,6 +124,13 @@ export async function handleNativeTasksRoute(
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }
+    const helpers = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})\/helpers(?:\/([a-zA-Z0-9_-]{1,128})(\/stop)?)?$/);
+    if (helpers) {
+      assertQuery(params, ["agentId"]);
+      const { handleChatHelpers } = await import("./chatHelpersRouter.js"), actor = actorFor(context.workspace, native, params.get("agentId"));
+      await handleChatHelpers({ actor, taskId: helpers[1]!, helperId: helpers[2], stop: helpers[3] !== undefined }, method, req, res, { ...context, nativeTasks: native });
+      return true;
+    }
     const match = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})(?:\/(turn|steer|cancel|release|resume|verify|archive|fork|title|timeline|live|draft|next))?$/);
     if (!match) { apiError(res, 404, "AMC could not find this chat. Open the chat list again."); return true; }
     const taskId = match[1]!;

@@ -15,7 +15,7 @@ import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { forwardNativeShellWarnings } from "./nativeShellWarnings.js";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { validClientRequestId } from "../session/loopEventMeta.js";
-import { nativeSdkLaunch, studioCapabilities, studioForkWords, studioPersonWaitCheck, studioTurn, takeLiveText, type StudioTurn } from "./nativeSdkLaunch.js";
+import { letStudioAsk, nativeSdkLaunch, studioCapabilities, studioForkWords, studioPersonWaitCheck, studioTurn, takeLiveText, type StudioTurn } from "./nativeSdkLaunch.js";
 import { personWaitCeilingMs } from "../acp/acpPersonWait.js";
 import { EXECUTION_API_VERSION, type ExecutionStatus } from "../execution/executionContract.js";
 import { admitVerifierReport, approveThroughCli, pendingApprovals, reportedExecution, runPinnedCli, type AMCNativeApproval,
@@ -234,7 +234,7 @@ export class AMCNativeClient {
     // The child reports its physical process.cwd(). Pin that same directory,
     // so an authorized symlink alias is not mistaken for a second root.
     this.workspace = realpathSync(resolve(options.workspace));
-    this.personWaitCheck = studioPersonWaitCheck(options); this.studio = studioTurn(options);
+    this.personWaitCheck = studioPersonWaitCheck(options); this.studio = studioTurn(options); letStudioAsk(this, (method, params) => this.request(method, params));
     this.timeout = options.timeoutMs ?? 120_000;
     if (!Number.isSafeInteger(this.timeout) || this.timeout <= 0 || this.timeout > 2_147_483_647) {
       throw new AMCNativeInputError("timeoutMs must be a positive integer no greater than 2147483647");
