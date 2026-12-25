@@ -187,21 +187,13 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleExampleRoute
   },
   {
-    id: 'a4',
-    description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
-    prefixes: ['/api/v1/a4'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'a4', description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
+    prefixes: ['/api/v1/a4'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleA4Route
   },
   {
-    id: 'operator',
-    description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
-    prefixes: ['/api/v1/operator'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'operator', description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
+    prefixes: ['/api/v1/operator'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleOperatorRoute
   },
   {

@@ -4,13 +4,16 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { assertHoursAllowed, withAccountRule } from "../auth/signInTime.js";
+import { EFFORT_LEVELS } from "../llm/reasoningParams.js";
+import { learnLocalModel } from "../llm/companyRequest.js";
 import { forgetSet, keepSet } from "../settings/profiles.js";
 import { changeSettings, resetSettings, SettingsError } from "../settings/settingsStore.js";
 import { readAnySettings } from "../settings/otherPrograms.js";
 import { MOST_FILE_CHARACTERS, settingsFile } from "../settings/transfer.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
 import type { ChatAi } from "../settings/chatSettings.js";
-import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
+import { chatView, NOBODY, settingsView, type SettingsView } from "../settings/settingsView.js";
 import { directChatPerson } from "../studio/chatDraft.js";
 import { nameFromGit } from "../toolhub/personCommit.js";
 import { personMonth } from "../studio/personMonth.js";
@@ -23,12 +26,12 @@ const changes = z.strictObject({ values: z.record(settingIdShape, storedValue.nu
 const named = z.strictObject({ name: z.string().max(200) });
 const words = z.strictObject({ text: z.string().max(MOST_FILE_CHARACTERS) });
 const yes = z.strictObject({ confirmed: z.literal(true) });
-const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]), agentId: agentIdSchema.optional() });
+const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]), agentId: agentIdSchema.optional(), effort: z.enum(["auto", ...EFFORT_LEVELS]).optional(), private: z.literal("true").optional() });
 const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 400, "AMC did not understand this request. Nothing changed. Open the page again.");
 
 export async function handleSettingsRoute(
   pathname: string, method: string, req: IncomingMessage, res: ServerResponse,
-  context: { readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean; readonly workspace: string }
+  context: { readonly workspace: string; readonly nativeTasks?: NativeTaskApiContext; readonly revalidateAuthority?: () => boolean }
 ): Promise<boolean> {
   if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return false;
   res.setHeader("cache-control", "no-store");
@@ -36,7 +39,9 @@ export async function handleSettingsRoute(
   // The browser of this computer has no account yet, so its choices stay in that browser.
   const person = context.nativeTasks.admissionActor.thisComputer ? null : browserPerson(context.nativeTasks.principalId);
 
-  const { service } = context.nativeTasks, chatAi = (ai: ChatAi, agentId?: string): ChatAi => service?.chatAi?.(ai, agentId) ?? ai;
+  const account = person !== null && /^(?:session:)?LOCAL_USER:/.test(context.nativeTasks.principalId);
+  const view = (): SettingsView => withAccountRule(context.workspace, account, settingsView(person));
+  const { service } = context.nativeTasks, chatAi = (ai: ChatAi): ChatAi => service?.chatAi?.(ai) ?? ai;
 
   // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
   const query = [...new URL(req.url ?? "/", "http://amc.invalid").searchParams], asked = Object.fromEntries(query);
@@ -49,16 +54,19 @@ export async function handleSettingsRoute(
     const input = await bodyJsonSchema(req, schema);
     if (context.revalidateAuthority?.() === false) return;
     apply(person, input);
-    apiSuccess(res, settingsView(person));
+    apiSuccess(res, view());
   };
 
   try {
-    if (pathname === PREFIX && method === "GET") { nothingAsked(); apiSuccess(res, settingsView(person)); }
+    if (pathname === PREFIX && method === "GET") { nothingAsked(); apiSuccess(res, view()); }
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
-      const { provider, model = null, tools, agentId } = ai.data;
-      apiSuccess(res, chatView(person, chatAi({ provider, model, tools }, agentId), context.workspace));
+      const { provider, model = null, tools, agentId, effort, private: secret } = ai.data;
+      // Only a person who may chat makes AMC ask a program on this computer, and only at its fixed address.
+      if (context.nativeTasks.executionAllowed()) await learnLocalModel(context.workspace, provider, model);
+      if (context.revalidateAuthority?.() === false) return true;
+      apiSuccess(res, chatView(person, chatAi({ provider, model, tools, workspace: context.workspace, agentId, effort, private: secret !== undefined }), context.workspace));
     }
     else if (pathname === `${PREFIX}/month` && method === "GET") {
       nothingAsked();
@@ -74,9 +82,9 @@ export async function handleSettingsRoute(
       if (found === null) throw new SettingsError("NO_NAME", 409, "Git has no name and address of yours on this computer. Write them into the field instead.");
       if (context.revalidateAuthority?.() === false) return true;
       changeSettings(person, { "code.chat-name": `${found.name} <${found.address}>` });
-      apiSuccess(res, settingsView(person));
+      apiSuccess(res, view());
     }
-    else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => changeSettings(own, input.values));
+    else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => { if (account) assertHoursAllowed(context.workspace, input.values); changeSettings(own, input.values); });
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));
     else if (pathname === `${PREFIX}/sets` && method === "POST") await change(named, (own, input) => { keepSet(own, input.name); });
     else if (pathname === `${PREFIX}/sets` && method === "DELETE") await change(named, (own, input) => forgetSet(own, input.name));

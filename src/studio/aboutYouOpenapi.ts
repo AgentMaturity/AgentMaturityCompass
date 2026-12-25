@@ -78,6 +78,7 @@ export function aboutYouOperations(): Paths {
     { method: "GET", path: "/about-you/ais", summary: "Read how the AIs did in the signed-in person's own chats",
       description: "Counted from signed records only. AMC names no winner.",
       data: full({ takenKnown: { ...flag, description: "False: AMC cannot check which answers were taken." },
+        harder: { ...full({ asked: integer, taken: integer }), description: "How often the same AI answered twice, once thinking harder, and how often the person took the harder answer. These do not count below." },
         ais: list(full({ provider: text, model: text, answers: integer, noAnswer: { ...integer, description: "Requests that failed or that somebody stopped." },
           waitMs: { type: ["number", "null"], description: "The median time to the end of an answer." }, usd: { type: ["number", "null"] }, estimate: flag, unknownRequests: integer,
           chats: { ...list(full({ chat: text, at: integer }), 5), description: "The newest chats with this AI that are still in the list." },

@@ -45,7 +45,8 @@ function mark(id, value) {
 }
 
 export function useChoices(values) {
-  const next = Object.fromEntries(Object.entries({ ...chosenHere(), ...values }).filter(([, value]) => value !== null));
+  // How somebody is shown belongs to the account. Kept here, it would greet the next person who signs in with this browser.
+  const next = Object.fromEntries(Object.entries({ ...chosenHere(), ...values }).filter(([id, value]) => value !== null && !id.startsWith("account.")));
   copy = Object.freeze(next);
   for (const [id, value] of Object.entries(values)) {
     if (id in OWN_KEYS) store(OWN_KEYS[id], value === null ? null : { true: "on", false: "off" }[value] ?? value);

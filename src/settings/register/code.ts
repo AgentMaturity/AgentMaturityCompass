@@ -19,7 +19,7 @@ export const CODE_SETTINGS = {
     help: "The commands of an AI in your chats do not know your name, so Git refuses their commits. Write Sam Fox <sam@example.org>, and they carry your name. Empty means no name. A folder that has a name of its own keeps that one.",
     careful: "The commands of your chats can read this name and this address.",
     find: "commits in my chats carry my name git commit author email user.name user.email identity unknown tell me who you are", takesEffect: "now",
-    control: { kind: "text", longest: 300, form: { pattern: "^(?:[^<>]+<[^<>\\s]+@[^<>\\s]+>)?$", words: "Write it like this: Sam Fox <sam@example.org>" }, default: "" }
+    control: { kind: "text", longest: 300, like: "^(?:[^<>]+<[^<>\\s]+@[^<>\\s]+>)?$", example: "Sam Fox <sam@example.org>", default: "" }
   },
   "code.hidden-words": {
     group: "privacy", title: "Words that an AI does not see",

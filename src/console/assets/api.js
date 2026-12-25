@@ -4,8 +4,9 @@ import { startReady } from "./startCode.js";
 import "./shell.js";
 import { renderNavSession, renderTopbar, reportNoAnswer, setNavBadge, showShellNotice } from "./shell.js";
 import "./focusableScroll.js";
+import { watchHere } from "./hereNow.js";
 import { reloadWhenRestored } from "./consoleRefresh.js";
-import { adoptChoices, chosenHere, useChoices } from "./choices.js";
+import { adoptChoices, chosen, chosenHere, useChoices } from "./choices.js";
 import { trackRequest } from "./actionFeedback.js";
 import { plainCode, plainErrorText } from "./plainError.js";
 import { showOwnerNotices } from "./ownerNotices.js";
@@ -104,7 +105,8 @@ function checkConnectivity() {
 
 const state = {
   adminToken: null,
-  me: null
+  me: null,
+  locked: null
 };
 
 // Background refreshes must not start new requests as the browser unloads this page.
@@ -176,11 +178,13 @@ export function applyRoleGates(scope = document) {
   app.parentNode.insertBefore(note, app); // outside #app, so a re-render keeps it and the #app observer does not refire
 }
 
+const signInAddress = () => `./login?next=${encodeURIComponent(`${window.location.pathname.split("/").pop() || "home"}${window.location.search}`)}`;
+
 /** A signed-out page links to sign-in, which returns here afterwards (M9). */
 export function showSignIn(statusEl) {
   if (!statusEl) return;
   const link = document.createElement("a");
-  link.href = `./login?next=${encodeURIComponent(`${window.location.pathname.split("/").pop() || "home"}${window.location.search}`)}`;
+  link.href = signInAddress();
   link.textContent = "Sign in";
   statusEl.replaceChildren("Authentication required. ", link);
 }
@@ -267,6 +271,34 @@ async function request(path, options) {
   }
 }
 
+/** One window tells the others of this browser to ask whether AMC is locked. */
+const otherWindows = typeof BroadcastChannel === "undefined" || typeof document === "undefined" ? null : new BroadcastChannel("amc-lock");
+const askLocked = () => void requestOnce("/auth/me", { allowAuthErrors: true }).catch(() => undefined);
+
+/** The name of the person whose sign-in is locked in this browser. */
+export const lockedPerson = () => state.locked;
+
+/** Nothing of the page stays to be seen, and the page for signing in asks for the password. It comes back here afterwards. */
+export function showLock(name) {
+  state.locked = name;
+  state.me = null;
+  if (document.body.dataset.page === "login") return undefined;
+  document.body.style.display = "none";
+  otherWindows?.postMessage("locked");
+  window.location.replace(signInAddress());
+  return new Promise(() => {}); // the page is going, so nothing in it has to deal with an answer
+}
+
+/** Only a sign-in with a password that is kept here can be locked: not the start link, the example, or a workspace of a host. */
+export const canLock = (me) => Boolean(me?.nativeCsrfToken) && !me.thisComputer && me.userId !== "local-demo" && runtimeBasePrefix() === "";
+
+/** Locks every window of this browser. Chats and plans go on. */
+export async function lockAmc() {
+  const { username } = state.me;
+  await requestOnce("/auth/lock", { method: "POST", headers: { "content-type": "application/json" }, body: {} });
+  await showLock(username);
+}
+
 async function requestOnce(path, options) {
   if (startReady) await startReady;
   let response;
@@ -286,6 +318,12 @@ async function requestOnce(path, options) {
     if (error?.name !== "AbortError") checkConnectivity();
     throw error;
   }
+  const text = await response.text();
+  if (response.status === 401 && typeof document !== "undefined") {
+    let answer;
+    try { answer = JSON.parse(text); } catch { /* handled below */ }
+    if (answer?.code === "LOCKED") await showLock(answer.username);
+  }
   // A session that ended mid-visit: one sign-in prompt instead of each page's own error (C-11). /auth/me asks on purpose.
   if (response.status === 401 && state.me && (!options?.allowAuthErrors || path === "/auth/me")
       && path !== "/auth/login" && path !== "/auth/owner-check") {
@@ -298,7 +336,6 @@ async function requestOnce(path, options) {
       renderNavSession(document, null);
     }
   }
-  const text = await response.text();
   let parsed;
   try { parsed = text ? JSON.parse(text) : {}; }
   catch { throw new ConsoleApiError("Studio returned an unreadable response. Refresh the task status before trying another action.", response.status, "INVALID_RESPONSE"); }
@@ -416,6 +453,13 @@ export async function whoami() {
   if (body && state.me?.userId === "local-demo" && state.me.a4Preview !== true) document.getElementById?.("a4NavLink")?.setAttribute("hidden", "");
   if (body && !result.ok && !getAdminToken()) body.dataset.session = "none";
   if (body && result.ok) delete body.dataset.session;
+  if (body && canLock(state.me)) {
+    watchHere({ minutes: () => chosen("privacy.lock-after"),
+      // Without an answer the next one counts. The notice about the connection says the rest.
+      tell: () => void requestOnce("/auth/here", { method: "POST", headers: { "content-type": "application/json" }, body: {} }).catch(() => undefined),
+      look: askLocked });
+    otherWindows.onmessage = askLocked;
+  }
   if (body) showOwnerNotices(state.me, (seen) => apiPost("/users/notices/read", { seen }));
   // Standalone pages such as A4 use the shared session client without loading app.js.
   // Pin the first reader. A later session lookup must never reassign an existing draft.
@@ -495,7 +539,7 @@ export async function apiNativeRequest(path, options = {}) {
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
   const details = /^\/api\/v1\/agents\/[a-z0-9_-]+\/(?:details|tests-plan|score-limits)$/.test(path);
-  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|instructions|told|skills|hooks|addons|bring|mcp|fence|keeping|program-passes|policy\/signatures|approvals\/standing|changes|folders|computer|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|instructions|told|skills|hooks|addons|bring|account|mcp|fence|keeping|program-passes|policy\/signatures|approvals\/standing|changes|folders|computer|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};
@@ -524,6 +568,7 @@ export async function apiNativeRequest(path, options = {}) {
 export function adoptView(view) {
   state.me = { ...state.me, settings: Object.fromEntries(view.settings.filter(one => one.page && (one.from !== "default" || one.start !== undefined)).map(one => [one.id, one.value])) };
   adoptChoices(state.me.settings);
+  window.dispatchEvent(new CustomEvent("amc-person-changed")); // the frame draws the sign of the person again
 }
 
 /**

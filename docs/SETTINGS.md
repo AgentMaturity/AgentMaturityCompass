@@ -89,7 +89,7 @@ An organisation sets values in its [managed policy](https://github.com/AgentMatu
 
 ## Settings of the workspace
 
-Some settings count for everybody in a workspace, for example when a copy is too old. They stand in the signed files of the workspace, and the list of all settings names the file for each one. Everybody who signed in can read them. Only an owner can change them, on the settings page or in a terminal in the folder of the workspace.
+Some settings count for everybody in a workspace, for example when a copy is too old, or how hard an AI may think at most. They stand in the signed files of the workspace, and the list of all settings names the file for each one. Everybody who signed in can read them. Only an owner can change them, on the settings page or in a terminal in the folder of the workspace.
 
 - AMC signs the changed file and leaves a signed note in the evidence. The note says who changed what, and when.
 - A change that makes AMC less strict needs a second yes. The page asks for it, and the terminal wants `--yes`.
@@ -104,7 +104,17 @@ A few things need more than one owner, or have a page that explains them better.
 
 ## In a chat
 
+**New chats begin with my folder** and **Way of working in new chats** press the two buttons of the message box for you when a chat begins. You can take both back in the chat. When the folder is not ready, or the AI cannot use one, the chat begins without it and says why. The rules of the folder stay as they are. When new chats may also look things up on the web, the folder goes first, because one chat has the folder or the web. In a terminal: `amc settings set start.way plan`. `amc chat` takes **Plan first** and **Ask before everything** from there. **Only read** counts in the browser alone.
+
 The button with the sliders in the message bar shows the settings of this chat. A change there counts for this chat only. **Use for all new chats** makes it your usual choice.
+
+**Always with GPT** (or the AI that answers in this chat) keeps only the level of "How hard the AI thinks", and only for this AI. AMC writes it into the list `ai.effort`, one line for each AI: company, `/`, model, a space and the level, for example `openai/gpt-6.3-astra high`. Both ways of OpenAI count as one company. In a new chat this level counts before your usual one, also when a chat goes on with that AI. What your organisation set stands above both. `amc chat` reads the list too:
+
+```bash
+amc settings set ai.effort "openai/gpt-6.3-astra low" "anthropic/claude-opus-5-6 high"
+```
+
+This writes the whole list. To take an AI out, take its line out.
 
 Not every AI takes every value. The box shows what the AI of this chat takes. When your usual choice does not work with an AI, AMC leaves it out for that chat and says so. It never puts another value in its place. When you chose a value for this one chat and the AI does not take it, AMC refuses and says why.
 

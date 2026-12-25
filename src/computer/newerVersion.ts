@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { join, sep } from "node:path";
 import { getMode } from "../mode/mode.js";
+import { noWayOut } from "../net/networkFailure.js";
 import { isEgressRefusal, residencyFetch } from "../residency/checkEgress.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { agentMarker } from "../vault/operatorContext.js";
@@ -32,6 +33,8 @@ async function newestRelease(workspace: string): Promise<string> {
     to = answer.headers.get("location");
   } catch (error) {
     if (isEgressRefusal(error)) throw new StepRefusal(403, "RULES_SAY_NO", "The rules of this workspace do not let AMC ask for a newer version. An owner can look on agentmaturity.co instead.");
+    const way = noWayOut(error);
+    if (way !== null) throw new StepRefusal(409, "NO_ANSWER", way);
     throw new StepRefusal(409, "NO_ANSWER", "AMC got no answer. Look whether this computer is online, and try again.");
   }
   const found = NEWEST.exec(to ?? "")?.[1];

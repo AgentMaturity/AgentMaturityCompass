@@ -83,7 +83,7 @@ function howItEnded(answer: AgentPromptResult, record: string): { readonly exitC
 export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
   const { folder, agentId, ai, shape } = input, registry = new AdapterRegistry();
   let route: ReturnType<typeof nativeRouteFor>;
-  try { route = nativeRouteFor(ai.provider, input.route, ai.model ?? undefined, folder); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
+  try { route = nativeRouteFor(ai.provider, { ...input.route, ...input.flags, patience: input.flags?.patience ?? "auto" }, ai.model ?? undefined, folder); } catch (error) { throw new AskRefusal(plainLine((error as Error).message)); }
   registry.register(route);
   const model = route.models?.[0] ?? "", can = registry.pin({ providerId: route.providerId, model }).capabilities;
   if (can?.usage !== "reported-required" || can.features["tool-calls"] !== "supported") throw new AskRefusal(NO_SHAPES);
@@ -101,7 +101,7 @@ export async function askForShape(input: ShapeQuestion): Promise<ShapeAnswer> {
       session = openAgentSession({ workspace: folder, agentId, sessionId: record, systemPrompt: PERSONA, tools: "none", verifyOnStop: false, maxSteps: TRIES,
         harnessVersion: amcVersion, compositionDigest: sha256Hex(JSON.stringify({ surface: "ask-shape", provider: route.providerId, model, shape: shape.shapeSha256, maxTokens: input.maxTokens })),
         policyDigest: sha256Hex(JSON.stringify({ tools: "none", output: OUTPUT })),
-        route: { providerId: route.providerId, model, params: paramsFor(route.providerId, input.maxTokens, { ...(input.route.baseUrl === undefined ? {} : { baseUrl: input.route.baseUrl }), ...input.flags }) },
+        route: { providerId: route.providerId, model, params: paramsFor(route.providerId, input.maxTokens, { ...(input.route.baseUrl === undefined ? {} : { baseUrl: input.route.baseUrl }), ...input.flags, model, workspace: folder, agentId }) },
         makeLlm: own => new LlmRuntime({ session: own, registry, credentials }),
         bindTools: ({ session: own }) => { writer = own; return seam; } });
     } catch (error) { throw new AskRefusal(plainLine(error instanceof Error ? error.message : ENDED[1]!)); }

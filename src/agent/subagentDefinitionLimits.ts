@@ -39,7 +39,7 @@ function stricterMode(name: string, mode: ApprovalMode, parent: ParentLimits): C
   const missing = [...(parent.gate.gatesClasses ?? new Set(ACTION_CLASSES))].filter(cls => !asked.has(cls));
   if (missing.length > 0) return refuse(`that mode does not ask about ${missing.join(", ")}, which this run asks about`);
   const exempt = (parent.gate.exemptToolNames ?? []).filter(tool => approvalModeExemptTools(mode).includes(tool));
-  return { ok: true, approvalMode: mode, gate: { ...parent.gate, gatesClasses: asked, exemptToolNames: exempt,
+  return { ok: true, approvalMode: mode, gate: { ...parent.gate, mode, gatesClasses: asked, exemptToolNames: exempt,
     ...(mode === "refuse" ? { refuses: true as const } : {}) } };
 }
 

@@ -13,7 +13,9 @@ import type { PasswordProof } from "./auth/passwordSession.js";
 import { maskedPrompt, promptNewSecret } from "./cli/initPassphrase.js";
 import { hasSpareCodeForm, recoveryWords } from "./auth/passwordRecoveryWords.js";
 import type { Command } from "commander";
+import { lendCli } from "./auth/accountTimes.js";
 import { peopleState } from "./auth/firstPerson.js";
+import { assertEndDay, endOfDay } from "./auth/userSchema.js";
 import { MIN_PASSWORD_LENGTH } from "./auth/passwordHash.js";
 import {
   parseRolesCsv,
@@ -48,6 +50,9 @@ function ownerUsername(given: string | undefined): string {
   console.log(`Using your OS user name: ${name} (pass --username to choose another).`);
   return name;
 }
+
+const dayWords = (ts: number): string => new Date(ts).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const OLDER = "Every AMC that opens this folder must have this version. An older one drops the day when it saves the list of accounts.";
 
 type ProofOptions = { authenticatorFile?: string; sessionFile?: string; currentPasswordFile?: string; asUser?: string };
 const SESSION = ["--session-file <path>", "prove your current local session with a private file"] as const;
@@ -120,16 +125,36 @@ export function registerUserCommands(program: Command): void {
     .requiredOption("--role <roles>", "comma-separated roles, e.g. APPROVER or OWNER,APPROVER")
     .option(...PASSWORD_FILE)
     .option("--full-name <name>", "printed name shown on this user's electronic signatures (default: the username)")
-    .action(async (opts: { username: string; role: string; passwordFile?: string; fullName?: string }) => {
+    .option("--until <day>", "last day of this account, for example 2027-01-08")
+    .action(async (opts: { username: string; role: string; passwordFile?: string; fullName?: string; until?: string }) => {
+      const endsTs = opts.until === undefined ? undefined : endOfDay(opts.until);
+      if (endsTs !== undefined) assertEndDay(endsTs);
       const created = await userAddCli({
         workspace: process.cwd(),
         username: opts.username,
         roles: parseRolesCsv(opts.role),
         ...(opts.fullName === undefined ? {} : { fullName: opts.fullName }),
+        ...(endsTs === undefined ? {} : { endsTs }),
         password: await accountPassword(opts.username, opts.passwordFile)
       });
       console.log(chalk.green(`User added: ${created.username}`));
       console.log(`Roles: ${created.roles.join(",")}`);
+      if (endsTs !== undefined) console.log(`Last day: ${dayWords(endsTs)}. ${OLDER}`);
+    });
+
+  user
+    .command("lend")
+    .description("Give somebody a role until a day, while another person is away")
+    .argument("<username>", "who answers")
+    .option("--role <roles>", "approver, auditor or operator")
+    .option("--until <day>", "last day, for example 2027-01-08")
+    .option("--for <name>", "who is away")
+    .option("--end", "take the lent role back now", false)
+    .action(async (username: string, opts: { role?: string; until?: string; for?: string; end: boolean }) => {
+      const { lent, ...person } = await lendCli({ workspace: process.cwd(), username, roles: opts.role === undefined ? [] : parseRolesCsv(opts.role), until: opts.until, for: opts.for, end: opts.end });
+      if (!lent) return console.log(chalk.green(`${person.username} has only the own roles again: ${person.roles.join(",")}`));
+      console.log(chalk.green(`${person.username} also has ${lent.roles.join(",")}${lent.for ? ` for ${lent.for}` : ""} until the end of ${dayWords(lent.untilTs)}.`));
+      console.log(`${person.username} answers under their own name and signs in again. ${OLDER}`);
     });
 
   user
@@ -142,7 +167,9 @@ export function registerUserCommands(program: Command): void {
         return;
       }
       for (const row of rows) {
-        console.log(`${row.username} | roles=${row.roles.join(",")} | status=${row.status} | created=${new Date(row.createdTs).toISOString()}`);
+        console.log(`${row.username} | roles=${row.roles.join(",")} | status=${row.ended ? "ENDED" : row.status} | created=${new Date(row.createdTs).toISOString()}`
+          + (row.endsTs === undefined ? "" : ` | last day=${dayWords(row.endsTs)}`)
+          + (row.lent === undefined ? "" : ` | lent=${row.lent.roles.join(",")}${row.lent.for ? ` for ${row.lent.for}` : ""} until ${dayWords(row.lent.untilTs)}`));
       }
     });
 
@@ -188,6 +215,7 @@ export function registerUserCommands(program: Command): void {
       });
       console.log(chalk.green(`User roles updated: ${out.username}`));
       console.log(`Roles: ${out.roles.join(",")}`);
+      if (out.lentEnded) console.log(`The lent rights of ${out.username} ended with it.`);
     });
 
   user

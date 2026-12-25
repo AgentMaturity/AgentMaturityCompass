@@ -38,7 +38,7 @@ export const MESSAGE_SETTINGS = {
     careful: "A request that nobody answers in time ends without a yes.",
     find: "do not disturb night evening sleep pause mute notification", page: true, takesEffect: "now",
     control: { kind: "text", longest: 11, default: "",
-      form: { pattern: "^(?:|(?!(.{5})-\\1$)(?:[01]\\d|2[0-3]):[0-5]\\d-(?:[01]\\d|2[0-3]):[0-5]\\d)$", words: "Write two different times, such as 22:00-07:00." } }
+      like: "^(?:|(?!(.{5})-\\1$)(?:[01]\\d|2[0-3]):[0-5]\\d-(?:[01]\\d|2[0-3]):[0-5]\\d)$", example: "22:00-07:00" }
   },
   "start.tips": {
     group: "look", title: "Tips on Home",

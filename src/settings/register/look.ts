@@ -28,7 +28,7 @@ export const LOOK_SETTINGS = {
     group: "look", title: "A font of your own", help: "The name of a font on your computer, for example OpenDyslexic. AMC never loads a font from the web.",
     find: "font typeface dyslexia hyperlegible name", page: true, pro: true, takesEffect: "now",
     // The same signs as fontName in console/assets/pageTransition.js.
-    control: { kind: "text", longest: 60, form: { pattern: "^[\\p{L}\\p{N} .-]*$", words: "Write the name of a font as your computer shows it." }, default: "" }
+    control: { kind: "text", longest: 60, like: "^[\\p{L}\\p{N} .-]*$", example: "Atkinson Hyperlegible", default: "" }
   },
   "look.contrast": {
     group: "look", title: "Stronger contrast", help: "Darker words on light, lighter words on dark, full lines and solid panels, in AMC alone.",

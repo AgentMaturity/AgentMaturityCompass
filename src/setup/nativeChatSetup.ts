@@ -6,6 +6,7 @@
  */
 import { defaultModelTaxonomy, modelTaxonomyPath, readSignedModelTaxonomy } from "../bridge/modelTaxonomy.js";
 import { pathExists } from "../utils/fs.js";
+import type { newChatWay } from "../llm/providers/openaiLevels.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { NATIVE_FIRST_USE_PROVIDER_LIST, NATIVE_FIRST_USE_PROVIDERS, type NativeFirstUseGuide, type NativeFirstUseOptions } from "./nativeFirstUseGuide.js";
 
@@ -21,7 +22,9 @@ export interface ChatSetupDeps {
   /** Family patterns per taxonomy provider, e.g. anthropic → ["claude-*"]. */
   readonly modelFamilies: (workspace: string, provider: string) => readonly string[];
   /** The AIs that this person put in order, first one first (docs/ABOUT_YOU.md). `refused`: the rules here do not allow it. */
-  readonly usual?: (workspace: string) => Promise<readonly UsualAi[]>;
+  readonly usual?: (workspace: string, agentId?: string) => Promise<readonly UsualAi[]>;
+  /** Which of OpenAI's two ways a new chat with this model takes here (src/llm/providers/openaiLevels.ts). */
+  readonly openaiWay?: (options: NativeFirstUseOptions, model: string) => Promise<ReturnType<typeof newChatWay>>;
 }
 export interface UsualAi { readonly provider: string; readonly model: string; readonly name: string; readonly refused?: boolean }
 
@@ -57,7 +60,7 @@ export function workspaceModelFamilies(workspace: string, provider: string): rea
 /** The first AI of the person's own order that can answer here, or null. It says which AIs it passed over, and why. */
 async function usualSetup(options: NativeFirstUseOptions, deps: ChatSetupDeps): Promise<{ provider: string; model: string; guide: NativeFirstUseGuide } | null> {
   const passed: string[] = [];
-  for (const { provider, model, name, refused } of await deps.usual?.(options.workspace) ?? []) {
+  for (const { provider, model, name, refused } of await deps.usual?.(options.workspace, options.agentId) ?? []) {
     if (!NATIVE_FIRST_USE_PROVIDERS.includes(provider)) { passed.push(`${name} answers only in the browser.`); continue; }
     if (refused) { passed.push(`The rules here do not allow ${name}.`); continue; }
     const guide = await deps.inspect({ ...options, provider, model });
@@ -91,6 +94,12 @@ export async function resolveChatSetup(options: NativeFirstUseOptions & { readon
     const answer = await deps.ask(`Model name${families.length > 0 ? ` (this folder expects ${families.join(" or ")} for ${provider})` : ""}: `);
     if (answer === null) return null;
     model = answer.trim();
+  }
+  // Who typed --provider openai asked for that way.
+  if (options.provider === undefined && provider === "openai" && model) {
+    const way = await deps.openaiWay?.(options, model);
+    provider = way?.provider ?? provider;
+    if (way?.why !== undefined) deps.log(way.why);
   }
   const chosen = { ...options, provider, model };
   let guide = await deps.inspect(chosen);

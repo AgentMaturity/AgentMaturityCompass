@@ -85,7 +85,8 @@ export function keeper<C>({ read, digestOf = sha256Hex, parse, weakenings, sign,
       const before = parse(now.bytes);
       return {
         digest: now.digest,
-        values: Object.fromEntries(Object.keys(file.settings).map(id => [id, valueAt(before, steps(id)) ?? unset(id)])),
+        // A file from before a setting was there does not name it. Then AMC works with the first value.
+        values: Object.fromEntries(Object.entries(file.settings).map(([id, { control }]) => [id, valueAt(before, steps(id)) ?? control.default])),
         weaker: changes => Object.keys(changes).filter(id => weakenings(before, parse(changed(now.bytes, { [id]: changes[id]! }))).length > 0),
         looser: () => Object.entries(file.settings).filter(([id, { control }]) => weakenings(parse(changed(now.bytes, { [id]: control.default })), before).length > 0).map(([id]) => id),
         signedAt: now.signedAt,

@@ -1,5 +1,6 @@
 // Your chats: the column on the left, and the same list in a box when the window has no room for a column.
 import { day as date } from "../look/dates.js";
+import { asksLine } from "./handed.js";
 import { waitingLine } from "./requests.js";
 import { taskStateLabel } from "../nativeTasksView.js";
 import { onWeb, withWork } from "./setup.js";
@@ -19,6 +20,7 @@ import { projectOf } from "./project.js";
 import { onlyPrograms } from "./servers.js";
 import { tidyable, tidyList } from "./tidy.js";
 import { alive, clock, dayOf } from "./turns.js";
+import { asksAgain } from "./waits.js";
 
 const LONGEST = 60; // characters, as many as AMC gives to a name
 const day = (time) => date(time, { year: false });
@@ -43,11 +45,12 @@ const when = (time) => (["Today", "Yesterday"].includes(dayOf(time)) ? clock(tim
 
 /** The two lines of a chat in the list: its name, and who answers in it and when. */
 function about(task, state) {
-  const { names, open, chat, decisions, stale } = state;
+  const { names, open, chat, decisions, stale, declined } = state;
   const current = task.taskId === open;
-  const wait = waitingLine(current && chat ? chat.task : task, decisions, current && stale);
+  const shown = current && chat ? chat.task : task, no = current && declined !== undefined && declined === shown.handed?.turn;
+  const wait = waitingLine(shown, decisions, current && stale) || (no ? "" : asksLine(shown));
   const resting = task.archived || !task.queue && ["idle", "released"].includes(task.state);
-  const time = when(task.updatedAt), status = resting ? time : withWork(task) ? taskStateLabel(task) + " · " + time : writing(task) ? "is writing" : time;
+  const time = when(task.updatedAt), status = resting ? time : withWork(task) ? taskStateLabel(task) + " · " + time : writing(task) ? asksAgain(current && chat ? chat.task : task) ? "asks again soon" : "is writing" : time;
   const who = [task.helperId && "Helper", task.terminal && "Terminal", isPrivate({ task }) && "Private", nameOf(known(task))].filter(Boolean).join(" · ");
   return { wait, lines: html`<strong>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong>${status === time && !wait ? html`<small class="c-one"><span>${who}</span><span> · ${status}</span></small>` : html`<small>${who} · ${wait || status}</small>`}` };
 }

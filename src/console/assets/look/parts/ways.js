@@ -222,7 +222,7 @@ const BEGIN = {
   }).then(({ open: link }) => link)
 };
 const HOW_IT_STANDS = {
-  [PLAN]: () => plan("status").then(({ state, notice }) => ({ state, reason: ENDS[state], notice })),
+  [PLAN]: () => plan("status").then(({ state, notice }) => state === "failed" ? { state, reason: notice ?? ENDS[state] } : { state, reason: ENDS[state], notice }),
   openrouter: () => keys("status").then(({ companies }) => companies.find(({ id }) => id === "openrouter").signIn ?? { state: "failed" })
 };
 

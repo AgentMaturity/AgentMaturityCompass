@@ -44,7 +44,8 @@ import {
 } from "./hostDb.js";
 import { issueTrackedHostSession, legacyHostSessionLink, parentSessionCurrent } from "./hostSessionLink.js";
 import { verifyHostSessionToken } from "./hostAuth.js";
-import { parseCookieHeader, type SessionPayload } from "../auth/sessionTokens.js";
+import { seenFrom } from "../auth/browserSignIn.js";
+import { OLD_SESSION_COOKIE, parseCookieHeader, SESSION_COOKIE_OF_A_FOLDER, type SessionPayload } from "../auth/sessionTokens.js";
 import { createTrackedSessionAsync, revokeSessionByToken, verifyTrackedSessionToken } from "../auth/authApi.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
 import { createWorkspaceLeaseAdmission } from "./workspaceLeaseAdmission.js";
@@ -417,11 +418,16 @@ function parseUrlEncodedForm(raw: string): Record<string, string> {
   return out;
 }
 
+/** This server signs people in under its own cookies and checks those. The AMC behind it would read the cookie of a folder first, which could name another person. */
+function withoutFolderSignIns(cookies: string): string {
+  return cookies.split(";").filter(part => !SESSION_COOKIE_OF_A_FOLDER.test(part.split("=", 1)[0]!.trim())).join(";");
+}
+
 function replaceSessionCookie(cookieHeader: string | undefined, token: string): string {
   const retained = (cookieHeader ?? "")
     .split(";")
     .map((part) => part.trim())
-    .filter((part) => part.length > 0 && !part.startsWith("amc_session="));
+    .filter((part) => part.length > 0 && !part.startsWith(`${OLD_SESSION_COOKIE}=`));
   retained.push(`amc_session=${encodeURIComponent(token)}`);
   return retained.join("; ");
 }
@@ -448,6 +454,14 @@ function verifyWorkspaceSession(
   } catch {
     return { ok: false, payload: null };
   }
+}
+
+/** A person in a browser comes back to the page for signing in, and it says who refused, or that the way there did not open. A program gets the status and the error. */
+function refuseCompanySignIn(req: IncomingMessage, res: ServerResponse, providerId: string, status: number, error: string, what: "refused" | "unopened" = "refused"): void {
+  if (!/\btext\/html\b/.test(req.headers.accept ?? "")) return writeControlError(res, status, error);
+  res.statusCode = 303;
+  res.setHeader("location", `/host/console#${what}=${/^[A-Za-z0-9-]{1,64}$/.test(providerId) ? providerId : ""}`);
+  res.end();
 }
 
 export async function startWorkspaceRouter(options: StartWorkspaceRouterOptions, prepare?: () => Promise<void>): Promise<HostRuntime> {
@@ -539,7 +553,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
     return workspaceApis.withSessionWrite(workspaceId, async () => {
       if (!proof) { writeControlError(res, 401, "sign in again"); return false; }
       const workspaceDir = manager.withWorkspace(workspaceId, (context) => context.workspaceDir);
-      const issued = await createTrackedSessionAsync({ workspace: workspaceDir, ...user, ...proof, roles, ttlMs: 8 * 60 * 60_000, authSource: "WORKSPACE_ROUTER" });
+      const issued = await createTrackedSessionAsync({ workspace: workspaceDir, ...user, ...proof, roles, ttlMs: 8 * 60 * 60_000, authSource: "WORKSPACE_ROUTER", seen: seenFrom(res.req) });
       if (workspaceApis.blocked(workspaceId) || !workspaceSessionAuthorityCurrent(options.hostDir, workspaceId, issued.payload)) {
         revokeSessionByToken({ workspace: workspaceDir, token: issued.token });
         writeControlError(res, 401, "workspace session authority changed");
@@ -553,6 +567,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
   const server = createServer(async (req, res) => {
     if (workspaceApis.closing) { writeControlError(res, 503, "workspace router is stopping"); return; }
     bindAnswerWorkspace(res, options.hostDir);
+    if (req.headers.cookie) req.headers.cookie = withoutFolderSignIns(req.headers.cookie);
     try {
       const url = requestUrl(req, res);
       if (!url) return;
@@ -742,7 +757,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
             priorSessionId
           });
         } catch (error) {
-          writeControlError(res, 400, String(error));
+          refuseCompanySignIn(req, res, providerId, 400, String(error), "unopened");
           return;
         }
         setOidcCorrelationCookie({
@@ -763,7 +778,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         const code = url.searchParams.get("code") ?? "";
         const state = url.searchParams.get("state") ?? "";
         if (!code || !state) {
-          writeControlError(res, 400, "missing code/state");
+          refuseCompanySignIn(req, res, providerId, 400, "missing code/state");
           return;
         }
         const browserToken = oidcCorrelationTokenFromCookie(req.headers.cookie) ?? "";
@@ -782,18 +797,18 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         } catch (error) {
           const message = String(error);
           if (message.includes("state mismatch") || message.includes("state expired")) {
-            writeControlError(res, 400, message);
+            refuseCompanySignIn(req, res, providerId, 400, message);
             return;
           }
           if (message.includes("nonce mismatch") || message.includes("signature invalid")) {
-            writeControlError(res, 401, message);
+            refuseCompanySignIn(req, res, providerId, 401, message);
             return;
           }
           if (message.includes("missing email") || message.includes("email not verified")) {
-            writeControlError(res, 403, message);
+            refuseCompanySignIn(req, res, providerId, 403, message);
             return;
           }
-          writeControlError(res, 401, message);
+          refuseCompanySignIn(req, res, providerId, 401, message);
           return;
         }
         setSingleSignOnCookie(identityConfig, completed.token, (_name, value) => appendSetCookie(res, value));
@@ -832,7 +847,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
             address: clientIp
           });
         } catch (error) {
-          writeControlError(res, 400, String(error));
+          refuseCompanySignIn(req, res, providerId, 400, String(error), "unopened");
           return;
         }
         res.statusCode = 302;
@@ -848,7 +863,7 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         const samlResponse = form.SAMLResponse ?? "";
         const relayState = form.RelayState ?? "";
         if (!samlResponse || !relayState) {
-          writeControlError(res, 400, "missing SAMLResponse or RelayState");
+          refuseCompanySignIn(req, res, providerId, 400, "missing SAMLResponse or RelayState");
           return;
         }
         let completed;
@@ -863,18 +878,18 @@ async function startOwnedWorkspaceRouter(options: StartWorkspaceRouterOptions, r
         } catch (error) {
           const message = String(error);
           if (message.includes("relay state")) {
-            writeControlError(res, 400, message);
+            refuseCompanySignIn(req, res, providerId, 400, message);
             return;
           }
           if (message.includes("invalid SAML response")) {
-            writeControlError(res, 401, message);
+            refuseCompanySignIn(req, res, providerId, 401, message);
             return;
           }
           if (message.includes("missing required")) {
-            writeControlError(res, 403, message);
+            refuseCompanySignIn(req, res, providerId, 403, message);
             return;
           }
-          writeControlError(res, 401, message);
+          refuseCompanySignIn(req, res, providerId, 401, message);
           return;
         }
         setSingleSignOnCookie(identityConfig, completed.token, (name, value) => res.setHeader(name, value));

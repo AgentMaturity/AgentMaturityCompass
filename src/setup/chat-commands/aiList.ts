@@ -2,6 +2,7 @@
 import { openStore } from "../../cli-credentials-commands.js";
 import { myAis, type MyAis } from "../../llm/myAis.js";
 import { chatStartOf } from "../../studio/chatStart.js";
+import { forNewChat } from "../../studio/chatNext.js";
 import { proxyHere } from "../../studio/firmProxy.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { listChats } from "../nativeInteractiveNavigation.js";
@@ -24,8 +25,11 @@ async function everyAi({ workspace, amc, own: { credentialsHome: home, credentia
 
 /** `problems`: why a company with a key gave no list. A program that does not run here is no problem. */
 export async function aiList(chat: ChatCommandView): Promise<{ readonly ais: readonly AiChoice[]; readonly problems: readonly string[] }> {
-  const lists = await everyAi(chat), all = lists.flatMap(({ provider, models }) => models.map(({ id }): AiChoice => ({ provider, model: id })));
+  const now = chat.model === null ? null : { provider: chat.provider, model: chat.model }, newer = forNewChat(chat.workspace, chat.agentId);
+  /** The AI of this chat keeps its way to OpenAI. */
+  const way = (ai: AiChoice): AiChoice => sameAi(ai, now) ? ai : newer(ai);
+  const lists = await everyAi(chat), all = lists.flatMap(({ provider, models }) => models.map(({ id }) => way({ provider, model: id })));
   const own: readonly AiChoice[] = chatStartOf(terminalPerson(chat.workspace))?.ais ?? [], used = listChats(chat.workspace, chat.agentId).flatMap(({ ai }): AiChoice[] => ai === null ? [] : [ai]);
-  const first = [...own, ...used].filter((ai, at, every) => all.some(one => sameAi(one, ai)) && every.findIndex(one => sameAi(one, ai)) === at);
+  const first = [...own, ...used].map(way).filter((ai, at, every) => all.some(one => sameAi(one, ai)) && every.findIndex(one => sameAi(one, ai)) === at);
   return { ais: [...first, ...all.filter(ai => !first.some(one => sameAi(one, ai)))], problems: lists.flatMap(({ problem, silent }) => problem === null || silent ? [] : [problem]) };
 }

@@ -38,14 +38,15 @@ const standingYesSchema = z.strictObject({
   stepSha256: digest,
   /** The signed rules and the version of AMC when the yes was given. */
   rulesSha256: digest,
-  /** The question that the person read, and the signed yes to it. */
-  approvalRequestId: z.string().min(1),
-  approvalDecisionId: z.string().min(1),
+  /** The question that the person read, and the signed yes to it. Both null: small changes that the person allowed before the AI asked, so this record is the yes. */
+  approvalRequestId: z.string().min(1).nullable(),
+  approvalDecisionId: z.string().min(1).nullable(),
   givenBy: z.strictObject({ userId: z.string().min(1), username: z.string().min(1), roles: z.array(z.enum(USER_ROLES)).min(1),
     authentication: z.enum(["authenticated", "terminal"]) }),
   from: isoTimeSchema,
   until: isoTimeSchema
-});
+}).refine(({ covers, approvalRequestId, approvalDecisionId }) => (approvalRequestId === null) === (approvalDecisionId === null) && (approvalRequestId !== null || covers === "small-changes"),
+  "Only a yes for small changes stands without a question.");
 export type StandingYes = z.infer<typeof standingYesSchema>;
 
 const endSchema = z.strictObject({ schema: z.literal("amc.standing-yes-end/v1"), standingId: z.union([standingId, permissionId]), endedBy: z.string().min(1), endedAt: isoTimeSchema });

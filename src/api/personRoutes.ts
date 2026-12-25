@@ -5,6 +5,7 @@
 import type { ApiRouteDefinition } from './index.js';
 import { handleHooksRoute } from '../extensions/hooksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
+import { handleAccountRoute } from './accountRouter.js';
 import { handleBringRoute } from './bringRouter.js';
 import { handleChangesRoute } from './changesRouter.js';
 import { handleComputerRoute } from './computerRouter.js';
@@ -80,6 +81,10 @@ export const PERSON_ROUTES: readonly ApiRouteDefinition[] = [
     id: 'bring', description: 'Bringing things over from Claude Code and Codex on this computer: what is there, what a copy would bring, the copy, and taking it back (docs/NATIVE_SKILLS.md)',
     prefixes: ['/api/v1/bring'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleBringRoute
+  },
+  {
+    id: 'account', description: 'This computer and its people: the way out through the network of a company (docs/COMPANY_NETWORK.md), and the own password',
+    prefixes: ['/api/v1/account'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleAccountRoute
   },
   {
     id: 'program-passes', description: 'Passes with which a program of the owner can only read: the list, a new one, and the end of one (docs/PROGRAM_PASS.md)',

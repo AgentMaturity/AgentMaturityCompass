@@ -35,7 +35,7 @@ export function requireRecoveryVault(workspace: string): void {
 }
 
 export function recoveryRoute(pathname: string, method: string): boolean {
-  if (method === "POST") return ["/auth/login", "/auth/owner-check", "/auth/logout", "/api/v1/a4/catalog-refresh"].includes(pathname);
+  if (method === "POST") return ["/auth/login", "/auth/owner-check", "/auth/logout", "/auth/lock", "/auth/unlock", "/auth/here", "/api/v1/a4/catalog-refresh"].includes(pathname);
   return method === "GET" && (["/auth/me", "/auth/owner-check", "/health", "/healthz", "/api/v1/a4/options", "/api/v1/a4/catalog-refresh"].includes(pathname)
     || /^\/api\/v1\/a4\/projects\/a4p_[0-9a-f]{32}(?:\/(?:readiness|verify))?$/.test(pathname));
 }

@@ -40,7 +40,16 @@ function passwordFlow(host: boolean): Control[] {
       responses: { "404": { description: "No such sign-in." } } }) });
   return [
     ...(!host ? [{ method: "GET", path: "/auth/sessions", access: "session", summary: "List your live sign-ins",
-      data: { type: "array", items: object({ id: text, since: integer, until: integer, here: flag }) } } satisfies Control] : []),
+      description: "here: true marks the one of this request. browser, system and place are words for reading. A sign-in without a known browser has none of them.",
+      data: { type: "array", items: object({ id: text, since: integer, until: integer, here: flag, browser: text, system: text, place: text }, ["id", "since", "until", "here"]) } } satisfies Control] : []),
+    ...(!host ? [
+      { method: "POST", path: "/auth/lock", access: "session", summary: "Lock this browser", data: object({ ok: flag }),
+        description: "Until the password is typed again, every request of this sign-in gets 401 with the code LOCKED. Chats and handed-over work go on.",
+        responses: { "409": { description: "NO_PASSWORD_HERE: the password of this sign-in is not kept here. Sign out instead." } } } satisfies Control,
+      { method: "POST", path: "/auth/unlock", access: "session", summary: "Open a locked browser again", body: object({ password: secret }, ["password"]), data: object({ ok: flag }),
+        responses: { "403": { description: "PASSWORD_WRONG. The browser stays locked." }, "429": { description: "TOO_MANY_TRIES. Wait before trying again." } } } satisfies Control,
+      { method: "POST", path: "/auth/here", access: "session", summary: "Say that somebody types or moves the mouse", data: object({ ok: flag }),
+        description: "A page sends it at most once a minute. AMC keeps only the last moment and compares it with the setting privacy.lock-after." } satisfies Control] : []),
     login(prefix + "/auth/login"), logout(prefix + "/auth/logout"),
     ...(host ? [login(prefix + "/login"), logout(prefix + "/logout")] : []),
     { method: "GET", path: challenge, access: "public", summary: "Read the pending sign-in step for " + where,
@@ -77,7 +86,7 @@ export function signInOperations(): Paths {
         localAuth: object({ enabled: flag, passwordLoginEnabled: flag }), identitySignatureValid: flag }) },
     start("oidc"), start("saml"),
     { method: "GET", path: "/host/api/auth/oidc/{providerId}/callback", access: "oidcState", status: 302,
-      description: "Requires the initiating browser’s matching amc_oidc_state cookie. Missing or mismatched state returns HTTP 400.",
+      description: "Requires the initiating browser’s matching amc_oidc_state cookie. Missing or mismatched state returns HTTP 400. A refused request that accepts text/html goes back to /host/console#refused={providerId} instead, and one that cannot start to #unopened={providerId}.",
       summary: "Complete OpenID Connect sign-in and return to the host console", responses: refused,
       query: { code: secret, state: secret }, requiredQuery: ["code", "state"] },
     { method: "GET", path: "/host/api/auth/saml/{providerId}/metadata", access: "public",

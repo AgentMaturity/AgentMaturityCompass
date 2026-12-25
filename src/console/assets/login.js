@@ -1,5 +1,5 @@
 // The bare frame has no navigation, stop stream or signed-in page loader.
-import { apiGet, checkOwner, firstOwnerStatus, whoami, withBase } from "./api.js";
+import { apiGet, checkOwner, firstOwnerStatus, lockedPerson, whoami, withBase } from "./api.js";
 import { startReady, takeOwnerCode } from "./startCode.js";
 import { drawOwnerQr } from "./ownerCheck.js";
 import { BOXES, quiet, startBoxes } from "./look/boxes.js";
@@ -7,7 +7,8 @@ import { coverActs, coverPerson, startCover } from "./look/cover.js";
 import { fill } from "./look/html.js";
 import { lightUp } from "./look/light.js";
 import { macApp } from "./look/parts/account.js";
-import { loginState, problem, remaining } from "./login/facts.js";
+import { companySignIns, loginState, problem, refusedBy, remaining } from "./login/facts.js";
+import { lockedProblem } from "./login/locked.js";
 import { view } from "./login/view.js";
 import { acts as own } from "./login/actions.js";
 
@@ -33,13 +34,23 @@ function draw(patch) {
   const address = document.getElementById("pairQr");
   if (address) address.textContent = location.origin + withBase("/console/login");
   const heading = main.querySelector("h1");
-  document.title = (state.step === "workspaces" ? "Workspaces" : "Sign in") + " · AMC";
+  document.title = ({ workspaces: "Workspaces", locked: "Locked" }[state.step] ?? "Sign in") + " · AMC";
   if (state.step === "unavailable") main.querySelector(".w-lock").classList.add("w-unavailable");
-  heading.focus({ preventScroll: true });
+  (state.step === "locked" ? document.getElementById("loginPass") : heading).focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
 
 const api = { get state() { return state; }, draw, say };
+
+/** The line of the company. Nothing waits for it for long, and without it the page is as it was. */
+const ofCompany = () => host || team ? null : Promise.race([apiGet("/auth/organisation").then(({ message }) => message), new Promise((done) => setTimeout(done, 2000, null))]).catch(() => null);
+
+/** The buttons of the companies on a shared server. Without the list the page is as it was. */
+async function ofTeam() {
+  const found = companySignIns(await apiGet("/host/api/auth/providers").catch(() => null)), refused = refusedBy(location.hash, found.companies);
+  if (/^#(refused|unopened)=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  return { ...found, refused };
+}
 
 async function start() {
   document.body.insertAdjacentHTML("beforeend", String(BOXES));
@@ -50,16 +61,18 @@ async function start() {
   draw({ step: "loading" });
   const failed = await startReady;
   if (failed) return draw({ step: failed });
-  const code = takeOwnerCode();
+  const code = takeOwnerCode(), company = ofCompany();
   const me = await whoami();
-  coverPerson(me);
-  const full = me && !me.thisComputer;
-  const prompt = demo || full || code ? null : await checkOwner();
+  coverPerson(me ?? { username: lockedPerson() ?? "" });
+  if (lockedPerson()) return draw({ step: "locked", locked: lockedPerson() });
+  const full = me && !me.thisComputer, linking = new URLSearchParams(location.search).has("phone"); // from "Add a second step" on the profile
+  const prompt = demo || code || (full && !linking) ? null : await checkOwner();
   const setup = demo || host || full || prompt?.step ? "closed" : await firstOwnerStatus();
   const owner = Boolean(code);
   if (team && full) return draw({ step: "workspaces", me, workspaces: (await apiGet("/host/api/workspaces")).workspaces });
+  if (team) state = { ...state, ...await ofTeam() };
   const step = loginState({ setup, me, owner, prompt, mac: state.mac });
-  draw({ step, me, prompt, owner, creating: step === "first" });
+  draw({ step, me, prompt, owner, company: await company, creating: step === "first" });
   if (owner && step === "first") document.getElementById("firstOwnerCode").value = code;
 }
 
@@ -75,7 +88,7 @@ async function press(control) {
   } catch (error) {
     if (state.owner && state.step === "first" && error?.status === 403) return draw({ step: "linkDone" });
     const message = control.dataset.act === "cancel" ? "AMC could not sign you out. Try again." :
-      problem(state.step, error, !!document.getElementById("loginForgot"));
+      state.step === "locked" ? lockedProblem(error) : problem(state.step, error, !!document.getElementById("loginForgot"));
     if (alert) {
       alert.hidden = false;
       alert.textContent = message;

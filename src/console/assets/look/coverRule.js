@@ -39,13 +39,15 @@ export function keepCover(on) {
 /** The body may hold these words and no other: a yes that an address takes one day is refused by itself. */
 const only = (...words) => (body) => Object.keys(body ?? {}).every((word) => words.includes(word));
 const MESSAGE = ["clientRequestId", "expectedRevision", "prompt", "input"];
+/** A way of working can only make AMC stricter (src/studio/chatWay.ts). Small changes without a question are a yes and no way. */
+const NEXT = [...MESSAGE, "way", "wayBefore", "byItself"];
 const START = only(...MESSAGE, "agentId", "provider", "model", "tools", "settings", "maxSteps", "maxTokens");
 
 const PASS = [
   // A new chat, but not one with a folder: that carries a yes to its tools.
   ["POST", /^\/api\/v1\/native-tasks$/, (body) => ["none", "web"].includes(body?.tools) && START(body)],
   // The next message, which may have to open the chat again, and its stop.
-  ["POST", /^\/api\/v1\/native-tasks\/[\w-]+\/(?:turn|steer|cancel|release|resume)$/, only(...MESSAGE, "text")],
+  ["POST", /^\/api\/v1\/native-tasks\/[\w-]+\/(?:turn|steer|cancel|release|resume)$/, only(...NEXT, "text")],
   // How a person sorts their own list, which AMC also does by itself when an answer was read, and a search in the own chats.
   ["POST", /^\/api\/v1\/chats\/marks$/, only("chats")],
   ["POST", /^\/api\/v1\/chats\/search$/, only("words", "after")],
@@ -59,7 +61,7 @@ const PASS = [
   ["POST", /^\/api\/v1\/a4\/connections\/(?:keys|chatgpt)$/, (body) => body?.action === "status" && only("action")(body)],
   // The settings of the person. Those of the workspace have another address.
   ["PATCH", /^\/api\/v1\/settings$/],
-  ["POST", /^\/(?:auth\/(?:login|logout|owner-check)|pair\/claim)$/]
+  ["POST", /^\/(?:auth\/(?:login|logout|owner-check|lock|unlock|here)|pair\/claim)$/]
 ];
 
 /** Why this write may not go out now, or null. */
@@ -84,7 +86,7 @@ let names = [];
  *  because "Will" and "Mark" are words too. */
 export function learnNames(me, space = "") {
   const full = String(me?.fullName ?? "").trim();
-  const known = [me?.thisComputer ? "" : me?.username, full, space, ...(me?.ownerNotices ?? []).map(({ osUser }) => osUser)];
+  const known = [me?.thisComputer ? "" : me?.username, full, me?.settings?.["account.shown-name"]?.trim(), space, ...(me?.ownerNotices ?? []).map(({ osUser }) => osUser)];
   names = [whole(known.filter((word) => typeof word === "string" && word), "giu"),
     whole(full.split(/\s+/).filter((word) => word.length > 2), "gu")].filter(Boolean);
 }

@@ -4,6 +4,7 @@ import { UNSIGNED } from "../agent/runReport.js";
 import { projectNativeCost } from "../budgets/nativeCostProjection.js";
 import { redactSdkText } from "../sdk/amcEvidence.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { summaryOf } from "../session/openaiItemMeta.js";
 import { failedRequestBlocks } from "../session/historyRule.js";
 import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import { readSessionSpillObject } from "../session/spill/spillRead.js";
@@ -79,6 +80,8 @@ export function costsOf(rows: readonly EvidenceEvent[], sessionId: string): { an
     unpriced: cost.requests.filter(({ attributedCostUsd }) => attributedCostUsd === null).length } };
 }
 
+/** What OpenAI wrote about its own thinking. The row itself is empty then. */
+const summaryIn = (row: EvidenceEvent): string => summaryOf((JSON.parse(row.meta_json) as { openai?: unknown }).openai);
 const MOST_THOUGHTS = 256 * 1024, NOTHING = sha256Hex("");
 /** cut: the text was longer than this address gives. gone: AMC does not keep a part of it any more. */
 export interface ReadThoughts { readonly text: string; readonly cut: boolean; readonly gone: boolean }
@@ -86,7 +89,7 @@ export interface ReadThoughts { readonly text: string; readonly cut: boolean; re
 /**
  * The rows with what the AI was thinking, by the hash of the turn/end of their answer. The same rows count as in the words of a
  * chat: signed ones, without a summary that AMC asked for itself, and without a try that was asked again. A row without words
- * (the company kept them back) does not count.
+ * (the company kept them back) counts only with the summary that OpenAI put beside them.
  */
 export function thinkingRows(rows: readonly EvidenceEvent[]): ReadonlyMap<string, readonly EvidenceEvent[]> {
   const answers = new Map<string, readonly EvidenceEvent[]>(), inSummary = compactionSummaryRows(rows), failed = failedRequestBlocks(rows);
@@ -94,8 +97,8 @@ export function thinkingRows(rows: readonly EvidenceEvent[]): ReadonlyMap<string
   for (const row of rows) {
     if (row.event_type === "turn/start") open = [];
     else if (row.event_type === "turn/end") { answers.set(row.event_hash, open); open = []; }
-    else if (row.event_type === "assistant/block" && row.payload_sha256 !== NOTHING && row.writer_sig !== UNSIGNED && failed.get(row.id) !== true
-      && !inSummary(row) && (JSON.parse(row.meta_json) as { blockKind?: unknown }).blockKind === "thinking") open.push(row);
+    else if (row.event_type === "assistant/block" && row.writer_sig !== UNSIGNED && failed.get(row.id) !== true
+      && !inSummary(row) && (JSON.parse(row.meta_json) as { blockKind?: unknown }).blockKind === "thinking" && (row.payload_sha256 !== NOTHING || summaryIn(row) !== "")) open.push(row);
   }
   return answers;
 }
@@ -103,6 +106,7 @@ export function thinkingRows(rows: readonly EvidenceEvent[]): ReadonlyMap<string
 /** The words of these rows, with their secrets hidden before the text is cut. */
 export function thoughtsOf(workspace: string, rows: readonly EvidenceEvent[]): ReadThoughts {
   const read = rows.map(row => {
+    if (row.payload_sha256 === NOTHING) return summaryIn(row);
     const payload = readEventPayload(workspace, row);
     if (payload.status === "ok" && sha256Hex(payload.bytes) !== row.payload_sha256) throw new Error("The thinking does not match its signed row.");
     return payload.status === "ok" ? payload.bytes.toString("utf8") : null;

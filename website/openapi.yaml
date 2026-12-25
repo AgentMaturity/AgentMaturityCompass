@@ -2690,6 +2690,28 @@ components:
         acceptanceChecks:
           $ref: "#/components/schemas/NativeTaskValidationSelection"
           description: For detached work with workspace tools. Choose these signed checks or validation, never both.
+        way:
+          type: string
+          enum:
+            - plan
+            - read
+            - ask-all
+          description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and
+            ends with a plan. read: it only reads. ask-all: it asks before every step, also before it reads.
+            Without it the AI works as usual."
+        wayBefore:
+          description: "Only beside way: plan. The chat asked before every step before it planned, so the work after the
+            plan asks again."
+          enum:
+            - ask-all
+        smallChanges:
+          type: boolean
+          description: Let small changes to files run without a question in this chat from the first message on. Only
+            for a signed-in person who may say yes to such a change alone, once an owner allowed it for the folder
+            (scope.smallChanges). It ends with the chat, with a stop, when the signed rules change, and after 8
+            hours.
+          enum:
+            - true
         prompt:
           type: string
           minLength: 1
@@ -2716,6 +2738,12 @@ components:
             description: A yes or no, a number, words, a list of words, or words by name.
           description: Choices for this chat by the name of the setting, from GET /settings/chat. They win over the ones
             the person keeps.
+        fast:
+          type: boolean
+          description: The faster way of this AI for this one chat, at a higher price. GET /settings/chat says whether
+            the AI has it and what it costs. Not with the web and not for detached work.
+          enum:
+            - true
         setup:
           type: object
           additionalProperties: false
@@ -2797,6 +2825,20 @@ components:
           maxLength: 262144
           description: The words of the message. A detached task takes 16 KB, at most 256 KB in UTF-8. Control
             characters other than tabs and line breaks are refused.
+        way:
+          type: string
+          enum:
+            - plan
+            - read
+            - ask-all
+          description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and
+            ends with a plan. read: it only reads. ask-all: it asks before every step, also before it reads.
+            Without it the AI works as usual."
+        wayBefore:
+          description: "Only beside way: plan. The chat asked before every step before it planned, so the work after the
+            plan asks again."
+          enum:
+            - ask-all
         byItself:
           description: The message waited until the AI was free, and the open page sent it without another press.
           enum:
@@ -3648,6 +3690,7 @@ components:
                 - checks-outdated
                 - multiple-turns
                 - editable-check
+                - day-limit
             turn:
               type: integer
               minimum: 0
@@ -3671,6 +3714,105 @@ components:
           maxItems: 2
           items:
             $ref: "#/components/schemas/NativeTaskPlan"
+        way:
+          type: string
+          enum:
+            - plan
+            - read
+            - ask-all
+          description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and
+            ends with a plan. read: it only reads. ask-all: it asks before every step, also before it reads.
+            Without it the AI works as usual."
+        wayBefore:
+          description: "Only beside way: plan. The chat asked before every step before it planned, so the work after the
+            plan asks again."
+          enum:
+            - ask-all
+        handed:
+          type: object
+          additionalProperties: false
+          required:
+            - kind
+          properties:
+            turn:
+              type: integer
+              minimum: 0
+            kind:
+              type: string
+              enum:
+                - plan
+                - question
+            text:
+              type: string
+            sha256:
+              type: string
+              pattern: ^[a-f0-9]{64}$
+            questions:
+              type: array
+              maxItems: 4
+              description: The questions of the AI, as plain text. The reply of the person is the next message.
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - question
+                  - choices
+                  - allowOther
+                  - multiSelect
+                properties:
+                  question:
+                    type: string
+                  choices:
+                    type: array
+                    items:
+                      type: string
+                    nullable: true
+                  allowOther:
+                    type: boolean
+                  multiSelect:
+                    type: boolean
+            unconfirmed:
+              type: boolean
+              description: The answer was asked to plan, and its record does not say that it only read.
+              enum:
+                - true
+            answered:
+              type: boolean
+              description: A message came after it.
+              enum:
+                - true
+          description: The plan or the questions that the last answer put in front of the person. In the list of chats
+            it only has the kind.
+        kept:
+          type: object
+          additionalProperties: false
+          required:
+            - line
+            - named
+            - outside
+            - before
+            - commands
+          properties:
+            line:
+              type: string
+            named:
+              type: array
+              items:
+                type: string
+            outside:
+              type: array
+              items:
+                type: string
+            before:
+              type: array
+              items:
+                type: string
+            commands:
+              type: integer
+              minimum: 0
+          description: "The files that the work after a plan changed: the ones that the plan names, the ones that it
+            does not name, and the ones that were changed before there was a plan. It compares names and does not
+            judge the work. Commands are only counted."
         usage:
           type: object
           description: Bounded NativeRunUsage recorded-session aggregates with issueCount and optional apiCost for one
@@ -3801,9 +3943,20 @@ components:
           additionalProperties:
             description: A yes or no, a number, words, a list of words, or words by name.
           description: The settings the chat started with. One that has its default is not here.
+        fast:
+          type: boolean
+          description: The chat asks for the faster way, at a higher price. The record of each answer says which speed ran.
+          enum:
+            - true
         setup:
           type: string
           description: The name of the set-up the chat started with.
+        asking:
+          type: string
+          enum:
+            - untrusted
+            - plan
+          description: "The set-up asks before every step, or only reads and plans. Left out: the chat asks as usual."
         state:
           type: string
           enum:
@@ -3909,13 +4062,61 @@ components:
                 - PICTURE_LIMIT
                 - DEVICE_LENGTH
                 - DEVICE_MARK
+                - SUMMARY_REFUSED
+                - THINKING_LIMIT
+                - PROXY_UNREADABLE
+                - PROXY_AWAY
+                - PROXY_SIGN_IN
+                - PROXY_REFUSES
+                - CERTIFICATE_UNKNOWN
+                - CERTIFICATE_ENDED
+                - CERTIFICATE_OTHER
                 - AIS_BROKEN
                 - AIS_UNTRUSTED
                 - OTHER_ADDRESS
-                - THINKING_LIMIT
             returnsAt:
               type: integer
               minimum: 0
+        waiting:
+          description: "Only while an answer is being written: since when AMC waits for the AI, or when it asks again."
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required:
+                - since
+              properties:
+                since:
+                  type: integer
+                  minimum: 0
+            - type: object
+              additionalProperties: false
+              required:
+                - again
+                - reason
+                - words
+                - attempt
+                - of
+              properties:
+                again:
+                  type: integer
+                  minimum: 0
+                reason:
+                  type: string
+                  enum:
+                    - busy
+                    - away
+                    - silent
+                    - broken
+                    - minute
+                words:
+                  type: string
+                  description: Why AMC asks again, as a sentence for a person.
+                attempt:
+                  type: integer
+                  minimum: 0
+                of:
+                  type: integer
+                  nullable: true
         leftOut:
           type: integer
           minimum: 1
@@ -4786,6 +4987,37 @@ components:
                 nullable: true
         message:
           type: string
+        ways:
+          type: array
+          items:
+            type: string
+            enum:
+              - plan
+              - read
+              - ask-all
+            description: "How the AI works for this one message of a chat with a folder. plan: the answer only reads and
+              ends with a plan. read: it only reads. ask-all: it asks before every step, also before it reads.
+              Without it the AI works as usual."
+          description: The ways that a message in a chat with this folder and agent may have.
+        questions:
+          type: boolean
+          description: In a new chat of the console with this folder the AI may ask the person questions.
+          enum:
+            - true
+        smallChanges:
+          type: boolean
+          description: This person can let small changes run without a question before the AI asks.
+          enum:
+            - true
+        noSmallChanges:
+          type: string
+          description: Why not, when they cannot.
+        chatTools:
+          type: array
+          items:
+            type: string
+          description: Every tool that a new chat of the console has with this folder. A chat with fewer tools names the
+            ones that it keeps as toolNames.
     NativeTaskOptions:
       type: object
       additionalProperties: false
@@ -4851,6 +5083,12 @@ components:
               refused:
                 enum:
                   - rules
+              olderOnly:
+                type: array
+                items:
+                  type: string
+                description: The models whose signed price names only the older of OpenAI's two ways. A new chat with one of
+                  them takes openai and not openai-responses.
               web:
                 type: object
                 additionalProperties: false
@@ -8435,6 +8673,9 @@ components:
           type: string
           minLength: 1
           maxLength: 256
+        endsTs:
+          type: integer
+          description: The account ends at this moment, within a year.
         username:
           type: string
           pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$

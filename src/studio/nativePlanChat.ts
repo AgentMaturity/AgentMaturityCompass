@@ -91,7 +91,7 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
         return code === null ? null : { kind: "ai", revision, code };
       }
       if (failure.code === "TIMEOUT") {
-        const duration = /^model stream (?:connect|first-byte|idle) timeout after (120000|180000|300000)ms$/.exec(failure.message);
+        const duration = /^model stream (?:connect|first-byte|idle) timeout after (\d+)ms$/.exec(failure.message);
         if (duration) {
           let attempts = 0;
           for (let j = i - 1; j >= 0; j--) {
@@ -103,8 +103,8 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
           if (attempts) entry.silence = `The AI sent nothing for ${Number(duration[1]) / 60_000} minutes. AMC asked ${asked}.`;
         }
       }
-      const code = d.tools === "web" && (httpStatus === 400 || httpStatus === 403)
-        ? "WEB_REFUSED" : recordedAiFailure(d.provider === "chatgpt", failure.code, failure.message);
+      const known = recordedAiFailure(d.provider === "chatgpt", failure.code, failure.message);
+      const code = known !== "SUMMARY_REFUSED" && d.tools === "web" && (httpStatus === 400 || httpStatus === 403) ? "WEB_REFUSED" : known;
       if (!code) return null;
       if (failure.code === "AUTH") entry.forgetPlan?.();
       const delay = failure.providerRetryAfterMs;
@@ -115,8 +115,9 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
   return null;
 }
 
-export function aiView(d: NativeTaskDescriptor): { failure?: AiFailure } & Pick<NativeTaskDescriptor, "settings"> & { setup?: string } {
+export function aiView(d: NativeTaskDescriptor): { failure?: AiFailure } & Pick<NativeTaskDescriptor, "settings" | "fast"> & { setup?: string; asking?: "untrusted" | "plan" } {
   const f = d.lastFailure;
-  return { ...(d.settings === undefined ? {} : { settings: d.settings }), ...(d.setup === undefined ? {} : { setup: d.setup.name }),
+  return { ...(d.settings === undefined ? {} : { settings: d.settings }), ...(d.fast ? { fast: true } : {}), ...(d.setup === undefined ? {} : { setup: d.setup.name }),
+    ...(d.approvalMode === undefined || d.approvalMode === "default" ? {} : { asking: d.approvalMode }),
     ...(f?.kind === "ai" && f.revision === d.revision ? { failure: { code: f.code, ...(f.returnsAt === undefined ? {} : { returnsAt: f.returnsAt }) } } : {}) };
 }

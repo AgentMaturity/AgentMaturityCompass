@@ -1,11 +1,12 @@
 import { accountName } from "../login/facts.js";
 // The two menus of the frame: the one behind the picture of the person, and More on a phone.
+import { canLock } from "../api.js";
 import { plainCode } from "../plainError.js";
 import { themeChoice } from "../shell.js";
 import { show } from "./boxes.js";
 import { coverLine } from "./cover.js";
 import { html } from "./html.js";
-import { face, line, seg } from "./kit.js";
+import { face, line, seg, shownAs } from "./kit.js";
 import { PLACES, workspaceName } from "./places.js";
 
 const LOOKS = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]];
@@ -22,9 +23,9 @@ export function choicesNow() {
 }
 
 export function openPersonMenu(me) {
-  const now = choicesNow();
-  show(html`<div class="menu-who">${face(me?.thisComputer ? "" : me?.username)}<span><strong>${me ? accountName(me) : "You are not signed in"}</strong>${
-    me && html`<small>${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
+  const now = choicesNow(), own = shownAs(me);
+  show(html`<div class="menu-who">${face(me?.thisComputer ? "" : me?.username, 40, own)}<span><strong dir="auto">${own.name ?? (me ? accountName(me) : "You are not signed in")}</strong>${
+    me && html`<small>${own.name && `${me.username}, `}${me.roles.map(plainCode).join(", ")}, ${workspaceName()}</small>`}</span></div>
     ${choice("Look", "amc-look", now["amc-look"], LOOKS)}
     ${choice("Detail", "amc-detail", now["amc-detail"], DETAILS)}
     ${line("person", "Your profile", { to: "./profile" })}
@@ -41,7 +42,7 @@ export function openPersonMenu(me) {
     ${me?.userId === "local-demo" && line("agents", "Check my agent", { to: "./agent?agent=default" })}
     ${freeze(me)}
     ${me?.userId === "local-demo" ? line("connections", "Use AMC for real", { act: "amc-real" })
-      : me ? line("lock", "Sign out", { act: "amc-out" }) : line("lock", "Sign in", { to: "./login" })}`,
+      : me ? html`${(canLock(me) || me.thisComputer) && line("lock", "Lock AMC", { act: "amc-lock" })}${line("back", "Sign out", { act: "amc-out" })}` : line("lock", "Sign in", { to: "./login" })}`,
   { label: "You", look: "menu" });
 }
 

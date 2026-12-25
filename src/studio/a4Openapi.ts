@@ -477,7 +477,7 @@ export function a4Schemas(): Record<string, unknown> {
       ["clientRequestId", "name", "expertise"]),
     A4Invite: control({ username: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$" },
       workspaceRoles: { type: "array", items: { type: "string", enum: ["APPROVER", "AUDITOR"] }, minItems: 1, maxItems: 2 } }, ["username"]),
-    A4People: object({ clientRequestId: requestId, fullName: { type: "string", minLength: 1, maxLength: 256 }, username: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$" },
+    A4People: object({ clientRequestId: requestId, fullName: { type: "string", minLength: 1, maxLength: 256 }, endsTs: { type: "integer", description: "The account ends at this moment, within a year." }, username: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$" },
       workspaceRoles: { oneOf: [
         { type: "array", items: { type: "string", enum: ["APPROVER", "AUDITOR"] }, minItems: 1, maxItems: 2 },
         { type: "array", items: { type: "string", enum: ["OPERATOR", "VIEWER"] }, minItems: 1, maxItems: 1 }

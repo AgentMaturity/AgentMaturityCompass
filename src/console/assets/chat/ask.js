@@ -3,7 +3,7 @@
 import { ALONE_TEXT_BYTES, composeNativeTaskInput, NATIVE_TEXT_ATTACHMENT_LIMIT } from "../nativeTaskSubmission.js";
 import { admit, capture, reconcile } from "./admission.js";
 import { inKB, RESTS, roomFor, searchRules, setupProblem, withWork } from "./setup.js";
-import { madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, sees } from "./ais.js";
+import { forNew, madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
@@ -20,6 +20,7 @@ import { act, modelsOf } from "./server.js";
 import { goesWithout, takeAlong } from "./servers.js";
 import { carried, chosenFor, fitTo, uncounted } from "./tune.js";
 import { turnsOf } from "./turns.js";
+import { afterPlan, hasWay, wayFor } from "./ways.js";
 import { moveList, wentOut } from "./waiting.js";
 
 /** A number for one question. crypto.randomUUID is missing where a page came over http from another computer. */
@@ -59,11 +60,11 @@ export function pack(state, text, files, ai) {
 }
 
 /** The usual AI of a company, when a person never chose one. Only an owner may ask for the list. */
-export async function withModel(ai) {
+export async function withModel(ai, can) {
   if (ai.model || madeUp(ai)) return ai;
   const { models, suggested } = await modelsOf(ai.provider);
   const { id: model, name, leaves, pictures } = models.find(({ id }) => id === suggested) ?? models[0];
-  return remember({ provider: ai.provider, model, name, leaves, pictures });
+  return remember(forNew(can, { provider: ai.provider, model, name, leaves, pictures }));
 }
 
 export function refuse(api, why) {
@@ -71,6 +72,9 @@ export function refuse(api, why) {
   document.getElementById("c-in")?.focus();
   return false;
 }
+
+/** What AMC remembers while the AI plans: the work after the plan asks before every step again. */
+const beforeOf = (state, way) => (way === "plan" ? afterPlan(state) : undefined);
 
 /** Why these words cannot go out now, or "". */
 function hindrance(state, text, { busy, writer }) {
@@ -97,16 +101,18 @@ export const lastQuestion = () => last;
  */
 export async function ask(api, words, files = [], upTo, wish = false, byItself = false) {
   // Sending is the press that lets a resting chat go on. When AMC refuses, the state says why, and nothing goes out.
-  if (clean(words) && !api.state.ai?.helperId && setupProblem(api.state) === RESTS) await confirmControl("resume", null, api);
+  // A message with another way starts the program anew by itself, so it needs no start before that.
+  const view = now(api.state), chat = view.task, way = wayFor(view), newWay = hasWay(view) && way !== chat?.way;
+  if (clean(words) && !api.state.ai?.helperId && !(chat && newWay) && setupProblem(api.state) === RESTS) await confirmControl("resume", null, api);
   const { state } = api, asked = clean(words), { ai, open } = state, text = ai?.helperId ? asked : withWhole(asked, clean);
   if (state.pending || state.steering || state.readOnly) return false;
-  const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state).replace(RESTS, "AMC could not let this chat go on. Use More to check the record."));
+  const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state).replace(RESTS, chat && newWay ? "" : "AMC could not let this chat go on. Use More to check the record."));
   if (why) return refuse(api, why);
   if (ai?.helperId) return askProgram(api, text, clean(field().value) === text);
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, byItself, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, servers: state.servers, setup: state.chat ? null : state.setup,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, byItself, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, servers: state.servers, setup: state.chat ? null : state.setup, way, wayBefore: beforeOf(state, way), newWay,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
   const typed = field()?.value ?? "", sending = clean(typed) === asked;
@@ -125,7 +131,7 @@ export async function ask(api, words, files = [], upTo, wish = false, byItself =
 async function go(api, sent) {
   leave();
   try {
-    const ai = await withModel(sent.ai);
+    const ai = await withModel(sent.ai, api.state.can);
     if (!stillHere(api, sent)) return;
     if (api.state.sent.stop) {
       const typed = [sent.text, field()?.value].filter(Boolean).join("\n\n");
@@ -174,7 +180,7 @@ async function arrived(api, sent, task) {
   if (!here) return api.draw({ chats: all }); // the person reads another chat. This one stands in the list
   const { chat, names, sent: { stop } } = api.state;
   api.draw({
-    ...(stop && { halted: task.lastClientRequestId }), pending: null, checking: false, settings: {}, tune: {}, servers: null, setup: null, notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
+    ...(stop && { halted: task.lastClientRequestId }), pending: null, checking: false, settings: {}, tune: {}, servers: null, setup: null, ...(sent.way === "small" && { way: undefined }), notice: "", chats: all, open: task.taskId, chat: { task, events: chat?.events ?? [] }, ai: sent.ai,
     sent: { ...sent, open: task.taskId, there: true, stop },
     names: { ...names, [task.taskId]: names[task.taskId] ?? names[sent.open] ?? firstWords(sent.text) }
   });
@@ -244,10 +250,10 @@ export function question({ state }) {
 }
 
 /** Sends the last question again: the same one when it never arrived, else a new one with the same words. */
-export async function again(api, ai = api.state.ai, byItself = false) {
+export async function again(api, ai = api.state.ai, { changed = false, byItself = false } = {}) {
   const { state } = api, { sent } = state, view = now(state);
   if (view.waits) return onceMore(api, sent, ai);
-  const turn = view.turns.at(-1), files = filesOf(turn, view.task), other = !same(ai, view.task);
+  const turn = view.turns.at(-1), files = filesOf(turn, view.task), other = changed || !same(ai, view.task);
   if (!files) {
     api.draw({ ai, fail: null });
     write(turn.you);
@@ -265,8 +271,9 @@ async function onceMore(api, sent, ai) {
   if (no) return refuse(api, no);
   if (!same(ai, sent.ai)) await fitTo(api, ai).catch(() => undefined); // when AMC is away, sending it says so
   if (!stillHere(api, sent)) return false;
-  const { tune, servers, web } = api.state, known = same(ai, sent.ai) && tune === sent.tune && servers === sent.servers && web === sent.web;
-  const next = { ...sent, stop: false, ai, body, tune, servers, web, setup: same(ai, sent.ai) ? sent.setup : null, ...(!known && { id: newNumber(), copy: newNumber(), mcp: undefined }) };
+  const { tune, servers, web } = api.state, way = wayFor(now(api.state));
+  const known = same(ai, sent.ai) && tune === sent.tune && servers === sent.servers && web === sent.web && way === sent.way;
+  const next = { ...sent, stop: false, ai, body, tune, servers, web, way, wayBefore: beforeOf(api.state, way), setup: same(ai, sent.ai) ? sent.setup : null, ...(!known && { id: newNumber(), copy: newNumber(), mcp: undefined }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;
@@ -278,7 +285,7 @@ async function afresh(api, ai, { you }, files) {
   if (state.open !== task.taskId) return false;
   leave();
   moveList(task.taskId, "new"); // before the question goes: the person can open another chat meanwhile
-  api.set({ ...stateFor(state, null), ai, web: state.web, folder: state.folder, work: Boolean(state.folder), settings: state.settings, tune: { ...has, ...state.tune },
+  api.set({ ...stateFor(state, null), ai, web: state.web, folder: state.folder, work: Boolean(state.folder), way: state.way, beforePlan: state.beforePlan, without: false, notice: "", settings: state.settings, tune: { ...has, ...state.tune },
     servers: task.mcp?.map(({ id }) => id) ?? [], chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.

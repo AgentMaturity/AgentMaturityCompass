@@ -52,6 +52,7 @@ function detail(t) {
     <p>Limits · ${t.maxSteps} steps · ${t.maxTokens} output tokens</p>
     <p>Tools · ${t.toolNames?.join(", ") || t.tools} · ${t.toolsDigest}</p>
     ${t.settings && html`<p>Settings · ${Object.entries(t.settings).map(([id, value]) => `${id} ${JSON.stringify(value)}`).join(" · ")}</p>`}
+    ${t.fast && html`<p>Speed · Faster, for more money</p>`}
     <p>History · ${t.history.status} ${t.history.backend} · ${t.history.message}</p>
     <p>${t.history.eventCount} events · ${t.history.headEventHash}</p>
     ${t.delegation && html`<h3>Delegation</h3><pre>${JSON.stringify(t.delegation, null, 2)}</pre>`}

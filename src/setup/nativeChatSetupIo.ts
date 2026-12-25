@@ -16,10 +16,10 @@ async function orNull<T>(question: () => Promise<T>): Promise<T | null> {
 }
 
 /** The order that the person at this terminal keeps. A file or an account that AMC cannot check chooses nothing. */
-export async function usualAis(workspace: string): Promise<readonly UsualAi[]> {
-  const order = chatStartOf(terminalPerson(workspace))?.ais ?? [];
-  if (order.length === 0) return [];
-  const { refusedChatRoutes } = await import("../studio/chatNext.js");
+export async function usualAis(workspace: string, agentId?: string): Promise<readonly UsualAi[]> {
+  const saved = chatStartOf(terminalPerson(workspace))?.ais ?? [];
+  if (saved.length === 0) return [];
+  const { forNewChat, refusedChatRoutes } = await import("../studio/chatNext.js"), order = saved.map(forNewChat(workspace, agentId));
   const refused: ReadonlySet<string> = refusedChatRoutes(workspace, STUDIO_TRIAL_PROVIDERS.filter(id => order.some(({ provider }) => provider === id)));
   return order.map(({ provider, model }) => ({ provider, model, name: aiName(provider), refused: refused.has(provider) }));
 }
@@ -42,6 +42,7 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
       }
     },
     modelFamilies: workspaceModelFamilies,
-    usual: usualAis
+    usual: usualAis,
+    openaiWay: async ({ workspace, agentId }, model) => (await import("../studio/chatNext.js")).openaiWays(workspace, agentId)(model)
   };
 }

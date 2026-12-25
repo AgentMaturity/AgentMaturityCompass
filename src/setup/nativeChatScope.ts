@@ -37,6 +37,7 @@ export function chatScope({ route, options, presetId, extensions, checks, plan, 
     ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${refuses ? "Actions that need a yes are refused." : gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
     : tools === "echo" ? "The agent can repeat text. It cannot edit files here."
       : "No tools. The AI cannot edit files through this chat.");
+  if (route.onlyTools !== null) say(`This chat only has: ${route.onlyTools.join(", ")}.`);
   const asks = "When a rule asks first, read the request here. If you can decide alone, type y or n and press Enter. Otherwise a signed-in reviewer decides.";
   if (approvalMode !== null) say(`Approval mode: ${approvalMode}${refuses ? ". What needs a yes is not done, and nobody is asked. The AI goes on without it." : modeGated ? `. ${asks}` : " (nothing executes: every call outside READ_ONLY is simulated)."}`);
   if (approvalClass !== undefined) say(`Approval required: ${approvalClass}, risk ${approvalRisk}. ${asks}`);

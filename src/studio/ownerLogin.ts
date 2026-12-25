@@ -1,10 +1,12 @@
 import { join } from "node:path";
 import { createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
-import { activeUserRecord, authenticateUser, clearSessionCookie, createPasswordSession, listVerifiedUsers, pendingBrowserLoginIsCurrent, setSessionCookie,
+import { clearSignIn, doubledSignIn, giveSignIn, seenFrom } from "../auth/browserSignIn.js";
+import { parseCookieHeader, sessionCookie } from "../auth/sessionTokens.js";
+import { activeUserRecord, authenticateUser, createPasswordSession, listVerifiedUsers, pendingBrowserLoginIsCurrent, signInFrom, signInRule,
   verifyTrackedSessionToken, type LoginRehashOutcome } from "../auth/authApi.js";
-import { normalizeUsername, type UserRecord } from "../auth/userSchema.js";
+import { factorAccount, phoneLinked, SECOND_STEP_LOST, secondStepOf, type LinkPhone } from "../auth/secondStep.js";
+import { needsSecondStep, normalizeUsername, type UserRecord } from "../auth/userSchema.js";
 import { nameForRecord } from "../auth/passwordRecoveryWords.js";
 import { checkOwnerCode, factorConfigured } from "../auth/ownerFactor.js";
 import { ownerChecks, type CodeInput } from "../auth/ownerChallenge.js";
@@ -13,14 +15,17 @@ import { secretEquals } from "../utils/secretEquals.js";
 import { createLoginThrottle, admitLoginAttempt } from "./loginThrottle.js";
 import { recordRecoveryLogin } from "./catalogRecovery.js";
 import { writeStudioAuditEventAsync } from "./studioAudit.js";
+import { ownSignInMs } from "../auth/signInTime.js";
 import { publishWithRetirement, SignInActivationFailed, SignInChanged, SignInRestoreFailed } from "../auth/sessionRecords.js";
 
 function previousBrowserSignIn(workspace: string, cookies?: string): string | null {
   if (!cookies) return null;
-  const entries = cookies.split(";").filter(row => row.split("=", 1)[0]?.trim() === "amc_session");
-  if (!entries.length) return null;
-  const token = parseCookieHeader(cookies, "amc_session");
-  if (entries.length !== 1 || !token) throw new SignInChanged();
+  if (doubledSignIn(workspace, cookies)) throw new SignInChanged();
+  const token = signInFrom(workspace, cookies);
+  if (!token) {
+    if (parseCookieHeader(cookies, sessionCookie(workspace)) !== null) throw new SignInChanged();
+    return null;
+  }
   const current = verifyTrackedSessionToken({ workspace, token, acceptScope: "this_computer" });
   if (current.payload?.scope === "this_computer") return null;
   if (current.error === "session expired" || current.error === "session revoked") return null;
@@ -28,7 +33,7 @@ function previousBrowserSignIn(workspace: string, cookies?: string): string | nu
   return token;
 }
 
-type Identity = Pick<UserRecord, "userId" | "username" | "passwordChangedTs"> & { rehash?: LoginRehashOutcome; previousDigest: string | null };
+type Identity = Pick<UserRecord, "userId" | "username" | "passwordChangedTs"> & { rehash?: LoginRehashOutcome; previousDigest: string | null; linking?: boolean };
 type Input = CodeInput & { username?: unknown; password?: unknown; deviceProof?: unknown };
 const local = new Set(["::1", "127.0.0.1", "::ffff:127.0.0.1"]);
 
@@ -41,7 +46,9 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
     let previous: string | null;
     try { previous = previousBrowserSignIn(workspace, req.headers.cookie); }
     catch {
-      clearSessionCookie(res, "/", secure);
+      clearSignIn(workspace, req, res, secure);
+      // The page only looks whether a check is open. Without the old sign-in it can show the fields at once, for example after a new role.
+      if (check && req.method === "GET") return send(200, {});
       return send(400, { error: "The previous sign-in could not be verified. Sign in again." });
     }
     const previousDigest = previous === null ? null : sha256Hex(previous);
@@ -60,7 +67,8 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
       return refused();
     }
     if (!username || (!check && !password)) return send(400, { error: "username and password are required" });
-    if (check && req.method === "GET") return send(200, pending.view(req));
+    const rule = signInRule(workspace), asks = (one: UserRecord) => needsSecondStep(one, rule);
+    if (check && req.method === "GET") return send(200, { ...pending.view(req), ...(!activeUserRecord(workspace, prior!.userId)?.roles.includes("OWNER") && { member: true }) });
     const named = nameForRecord(username, () => listVerifiedUsers(workspace).users.some(one => one.username.toLowerCase() === normalizeUsername(username).toLowerCase()));
     if (!await admitLoginAttempt(throttle, { username, clientIp, addressTrusted,
       refuse: (retryAfter, error) => { res.setHeader("retry-after", String(retryAfter)); send(429, { error }); },
@@ -74,7 +82,7 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
     let method = "password";
     if (prior) {
       const current = activeUserRecord(workspace, prior.userId);
-      if (!current || current.username !== username || current.passwordChangedTs !== prior.passwordChangedTs || !current.roles.includes("OWNER")) {
+      if (!current || current.username !== username || current.passwordChangedTs !== prior.passwordChangedTs || !(asks(current) || prior.linking)) {
         pending.clear(req);
         return fail("account changed during sign-in");
       }
@@ -88,30 +96,37 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
       ownerGeneration = proof.generation;
       method = proof.method;
       user = current;
+      if (!user.roles.includes("OWNER") && !user.secondStep) { user = await phoneLinked(workspace, user); previous = null; }
       rehash = prior.rehash;
     } else {
       const auth = authenticateUser({ workspace, username, password });
       if (!auth.ok || !auth.user) return fail(auth.error ?? "invalid credentials");
       user = auth.user;
       rehash = auth.rehash;
-      if (user.roles.includes("OWNER")) {
-        const account = { kind: "workspace" as const, root: workspace, userId: user.userId, username: user.username };
+      const step = secondStepOf(workspace, user);
+      if (step === "lost") {
+        await recordLogin({ workspace, auditType: "HUMAN_LOGIN_FAILED", severity: "MEDIUM", payload: { username: named, reason: "the file of the linked phone is missing or damaged" } });
+        return send(403, { code: "SECOND_STEP_LOST", error: SECOND_STEP_LOST });
+      }
+      if (step !== "off") {
+        const account = factorAccount(workspace, user);
         if (typeof data.oneTimeCode === "string" && factorConfigured(account)) {
           ownerGeneration = checkOwnerCode(account, data.oneTimeCode) ?? undefined;
           if (!ownerGeneration) return fail("second factor refused");
           method = "authenticator";
+          if (step !== "owner" && !user.secondStep) { user = await phoneLinked(workspace, user); previous = null; }
         } else {
           // Local Studio can pair the owner it just created without disclosing the bootstrap credential.
           const device = Boolean(bootstrap && local.has(req.socket.remoteAddress ?? "") && !req.headers.origin &&
             !Object.keys(req.headers).some(key => key === "forwarded" || key.startsWith("x-forwarded-")) &&
             secretEquals(data.deviceProof, createHmac("sha256", bootstrap).update(JSON.stringify(["amc-device-enrollment/v1", username, password])).digest("hex")));
-          pending.start(req, res, secure, account, { username: user.username, userId: user.userId, passwordChangedTs: user.passwordChangedTs, rehash, previousDigest }, data, device);
+          pending.start(req, res, secure, account, { username: user.username, userId: user.userId, passwordChangedTs: user.passwordChangedTs, rehash, previousDigest }, data, device || step === "unlinked");
           return send(202, { check: true });
         }
       }
     }
     if (!prior) pending.clear(req);
-    const session = await createPasswordSession({ workspace, user, ownerGeneration, waitForAudit: true });
+    const session = await createPasswordSession({ workspace, user, ownerGeneration, waitForAudit: true, seen: seenFrom(req), ttlMs: ownSignInMs(workspace, user.userId) });
     const maxAgeSec = Math.max(60, Math.floor((session.payload.expiresTs - Date.now()) / 1000));
     const assertCurrent = (priorToken?: string | null) => {
       if (res.destroyed || res.headersSent || req.aborted) throw new SignInChanged();
@@ -133,8 +148,14 @@ export function studioPasswordLogin(workspace: string, recoveryHead: string | nu
       if (interrupted) return send(503, { error: "Studio could not save the sign-in. Check the workspace and try again." });
       return send(409, { error: "The sign-in changed before it could finish. Sign in again." });
     }
-    setSessionCookie(res, session.token, maxAgeSec, "/", secure);
+    giveSignIn(workspace, req, res, session.token, maxAgeSec, secure);
     send(200, { ok: true, user: { userId: user.userId, username: user.username, roles: user.roles } });
   };
-  return { handle, clear: pending.clear };
+  /** Somebody who is signed in and has just typed the password again links a phone. The page of the sign-in does the rest. */
+  const link: LinkPhone = (req, res, secure, user) => {
+    const token = signInFrom(workspace, req.headers.cookie);
+    pending.start(req, res, secure, factorAccount(workspace, user), { username: user.username, userId: user.userId, passwordChangedTs: user.passwordChangedTs,
+      previousDigest: token ? sha256Hex(token) : null, linking: true }, {}, true);
+  };
+  return { handle, link, clear: pending.clear };
 }

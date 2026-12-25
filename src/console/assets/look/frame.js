@@ -28,7 +28,7 @@ import { startReady } from "../startCode.js";
 import { startSheet, startView } from "./parts/start.js";
 import { accountNeeded, accountView, macApp, practiceView, showAccount } from "./parts/account.js";
 import { startStopBand } from "./stops.js";
-import { apiGet, withBase, keepChoices, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
+import { apiGet, getCurrentUser, withBase, keepChoices, lockAmc, logout, forgetPendingCount, pendingApprovalCount, whoami } from "../api.js";
 import { chosen } from "../choices.js";
 import { plainErrorText } from "../plainError.js";
 import { showShellNotice } from "../shell.js";
@@ -38,7 +38,7 @@ import { findActs } from "./findMore.js";
 import { helpActs } from "./help.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
-import { btn, face } from "./kit.js";
+import { btn, face, shownAs } from "./kit.js";
 import { coverActs, coverPerson, startCover } from "./cover.js";
 import { COVERED, hide } from "./coverRule.js";
 import { markFind, openKeys, pressed, run } from "./keys.js";
@@ -91,6 +91,11 @@ export async function start({ page, title, place = page, load = async () => ({})
     showShellNotice("signedOut");
   }
   if (protectedPage) window.addEventListener("amc-session-ended", endVisit);
+  window.addEventListener("amc-person-changed", () => {
+    if (!me || state.signedOut) return;
+    me = getCurrentUser();
+    frame.showPerson(me);
+  });
   const accountPage = (view = accountView) => {
     startSheet(document);
     fill(frame.page, view(page, title, macApp()));
@@ -204,7 +209,7 @@ function showPerson(world, me) {
       <span>You are looking at an example. Made-up data. No AI ran.</span>
       ${btn("Use AMC for real", { act: "amc-real" })}</aside>`));
   }
-  fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username));
+  fill(world.querySelector(".me"), face(me?.thisComputer ? "" : me?.username, 40, shownAs(me)));
   showApprovals(world);
 }
 
@@ -351,6 +356,7 @@ const frameActs = (api, frame, begin) => ({
   "amc-look": (look) => pick("amc-look", "look.theme", look),
   "amc-detail": (detail) => pick("amc-detail", "look.depth", detail),
   "amc-copy": (text, button) => copy(text, { button }),
+  "amc-lock": () => api.me?.thisComputer ? showAccount("Lock AMC", api.me, "", api.me.account ? "Sign in with your password first. Then you can lock AMC." : "Make an account first. Then you can lock AMC.") : lockAmc(),
   "amc-out": async () => {
     // Also when AMC did not answer: the page for signing in then says what is wrong.
     await logout().catch(() => undefined);

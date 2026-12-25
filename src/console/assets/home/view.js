@@ -1,6 +1,7 @@
 import { chatRole } from "../self/facts.js";
 import { clinicOwner } from "../example/facts.js";
 import { QUARTERS } from "../look/parts/dial.js";
+import { companyLine } from "../look/parts/company.js";
 import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { installed, stops } from "./routes.js";
 import { ownYesQuestion } from "../aiRules/ownYes.js";
@@ -8,7 +9,8 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd } from "../look/kit.js";
 import { keepMyWork } from "../look/parts/account.js";
-import { agentUrl, builder, clock, cost, day, deadline, demo, greetingName, owner, planUrl, projects, records, stamp } from "./facts.js";
+import { asksLine } from "../chat/handed.js";
+import { agentUrl, builder, chatsHere, clock, cost, day, deadline, demo, greetingName, owner, planUrl, projects, records, stamp } from "./facts.js";
 import { sinceCard } from "./since.js";
 import { tip } from "./tips.js";
 import { blocked, jobDoor, notices, stopWords, summary, update } from "./common.js";
@@ -60,11 +62,12 @@ function scene(q, now) {
 
 /** The desk: agents that wait for this person first, then the last chats. One place stays for a chat. */
 function desk(s, steps = []) {
-  const chats = s.tasks?.tasks?.filter(t => !t.trial && !t.archived && t.agentId === s.id) ?? [];
-  const list = [...steps.slice(0, chats.length ? 2 : 3).map(step => ({ to: step.to, title: step.name, line: step.text, small: QUARTERS[PARTS.indexOf(step.part)] })),
-    ...chats.map(t => ({ to: `./chat?agent=${encodeURIComponent(s.id)}&chat=${encodeURIComponent(t.taskId)}`,
-      title: t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider), line: t.title && (t.model || t.provider),
-      small: stamp(t.updatedAt), last: t.provider === "stub" && "No AI ran." }))].slice(0, 3);
+  const chats = chatsHere(s), asking = chats.filter(asksLine).length;
+  const agents = steps.slice(0, chats.length ? 2 : 3).map(step => ({ to: step.to, title: step.name, line: step.text, small: QUARTERS[PARTS.indexOf(step.part)] }));
+  const cards = chats.map(t => ({ to: `./chat?agent=${encodeURIComponent(s.id)}&chat=${encodeURIComponent(t.taskId)}`,
+      title: t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider), line: asksLine(t) ? `It ${asksLine(t)}.` : t.title && (t.model || t.provider),
+      small: stamp(t.updatedAt), last: t.provider === "stub" && "No AI ran." }));
+  const list = [...cards.slice(0, asking), ...agents, ...cards.slice(asking)].slice(0, 3);
   return html`<div class="h-desk" data-lamp="1.1">
     ${s.tasks === null && html`<p>AMC could not read your last chats.</p>`}
     <ul class="h-chats" aria-label="${steps.length ? "Where you left off" : "Your last chats"}">${list.map((card, i) =>
@@ -223,6 +226,6 @@ export function view(s) {
   if (s.me.thisComputer) return html`${first(s, "Welcome to AMC.")}${tip(s)}`;
   const d = day(s), two = s.house?.approvals?.askTwoAgain, asks = owner(s.me) && two?.length > 0 && two;
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
-    ${notices(s)}${asks && ownYesQuestion(asks, s.writing)}${headline(s, d)}${d.kind !== "first" && html`<div id="homeSince">${sinceCard(s)}</div>${today(s)}`}${more(s, d)}${
+    ${notices(s)}${asks && ownYesQuestion(asks, s.writing)}${headline(s, d)}${companyLine(s.company?.message)}${d.kind !== "first" && html`<div id="homeSince">${sinceCard(s)}</div>${today(s)}`}${more(s, d)}${
       (d.kind === "first" || d.kind === "quiet" && !d.steps && !asks) && tip(s)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;
 }

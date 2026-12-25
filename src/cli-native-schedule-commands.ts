@@ -178,7 +178,7 @@ export function registerNativeScheduleCommands(program: Command, io: AgentLoopCl
         const pollMs = integerOption(io, "--poll-ms", opts.pollMs, 30000);
         if (maxTokens === null || maxSteps === null || pollMs === null) return;
         if (maxTokens < 1 || maxSteps < 1) throw new Error("Scheduled rounds require positive --max-tokens and --max-steps.");
-        const requestParams = paramsFor(opts.provider, maxTokens, opts);
+        const requestParams = paramsFor(opts.provider, maxTokens, { ...opts, workspace: root });
         const admission = { workspace: root, expectedSchedulesDigest: opts.expectDigest,
           expectedToolsDigest: opts.expectToolsDigest, approvalClass: gate.actionClass };
         assertNativeScheduleAdmission(admission);

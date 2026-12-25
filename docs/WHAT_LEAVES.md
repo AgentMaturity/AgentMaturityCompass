@@ -23,6 +23,7 @@ The page reads each way as it is set up at this moment:
 | A database for the records | The records of the workspace, when you keep them in your own Postgres. Without one they lie in the folder of the workspace. |
 | A second signer | The fingerprint of what it signs. AMC signs on this computer until you set up another signer ([Notary](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NOTARY.md)). |
 | Skills and add-ons from an address | Nothing until you take one from an address. AMC then asks that address. |
+| Trying the way out | Nothing until a person presses **Try it** at the network of a company. AMC then asks the address of the AI that the person chose. It sends no key and no words. |
 | A newer version of AMC | Nothing until a person presses **Look for a newer version** or types `amc update`. AMC then asks github.com for the number of the newest version. |
 
 **Only when you ask** means that nothing goes out by itself. When the computer names a proxy, the line about the AIs says that your words go through it.
@@ -47,7 +48,7 @@ The value stands in the signed file `.amc/ops-policy.yaml` (`opsPolicy.onlyAis`)
 
 ## What went out
 
-Below stands what went out in the last 30 days: the place, how often, how often AMC refused it, and when it was last. AMC counts this from its signed records and checks each signature first. A record names the place and not what was sent there. An AI on this computer is not in the list. An add-on that you took from an address and a look for a newer version are not counted there either.
+Below stands what went out in the last 30 days: the place, how often, how often AMC refused it, and when it was last. AMC counts this from its signed records and checks each signature first. A record names the place and not what was sent there. An AI on this computer is not in the list. An add-on that you took from an address a try of the way out and a look for a newer version are not counted there either.
 
 ## Who sees what
 

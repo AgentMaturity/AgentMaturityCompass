@@ -8,6 +8,7 @@ import { credentialRef, type CredentialRef } from "../credentials/credentialRef.
 import { ShadowedWriteError } from "../credentials/credentialsErrors.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { ManagedModelRefused } from "../managed/managedFloor.js";
+import { noWayOut } from "../net/networkFailure.js";
 import { EgressBlocked, isEgressRefusal } from "../residency/checkEgress.js";
 import { AI_COMPANY_IDS, aiCompany, companyKeyName, guessCompany, type AiCompanyId } from "./aiCompanies.js";
 import { askWithKey, BrokenKeyError, ProxyUnusable, type CompanyKey } from "./companyRequest.js";
@@ -77,8 +78,8 @@ export async function testCompanyKey(workspace: string, id: AiCompanyId, key: Co
   try { answer = await askWithKey(workspace, id, key); }
   catch (error) {
     if (error instanceof BrokenKeyError) return { test: "refused", reason: error.message };
-    // The error's own text stays out: a network error can quote the request.
-    return { test: "not-tested", reason: notAllowed(error, name)?.words
+    // The error's own text stays out: a network error can quote the request. AMC's own words about the way out may be read.
+    return { test: "not-tested", reason: notAllowed(error, name)?.words ?? noWayOut(error)
       ?? `AMC could not reach ${name}, so the key is not tested yet. Check your internet connection, then test the key again.` };
   }
   if (host !== null) return ownAddressSays(host, answer?.status ?? null);

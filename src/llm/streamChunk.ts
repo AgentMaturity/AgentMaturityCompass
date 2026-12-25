@@ -229,6 +229,8 @@ export function isFailedFinish(
 export interface StreamTokenUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
+  /** Which speed the company says it answered with (src/llm/providers/fastWays.ts). Absent when it said nothing. */
+  readonly speed?: "fast" | "standard";
   readonly cacheReadTokens?: number;
   readonly cacheWriteTokens?: number;
   readonly reasoningTokens?: number;

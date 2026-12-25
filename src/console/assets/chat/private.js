@@ -39,7 +39,7 @@ export const privateActs = {
     dropChoices(); // a private chat has no folder, and no choice of the chat before
     await openChat(api, "new");
     if (api.state.open !== "new") return; // the page waits for AMC and has said so
-    api.draw({ tune: { [PRIVATE]: true } });
+    api.draw({ tune: { [PRIVATE]: true }, folder: null, work: false, way: undefined, without: false, notice: "" });
     api.say("Private chat. Its words go when you end it.");
     document.getElementById("c-in")?.focus();
   }

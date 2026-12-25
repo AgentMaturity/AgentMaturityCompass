@@ -147,6 +147,9 @@ const dollars = (usd) => (usd === 0 ? "free" : usd < 0.01 ? "under $0.01" : `$${
 
 const priced = ({ usd, estimate }) => (estimate && usd >= 0.01 ? `about ${dollars(usd)}` : dollars(usd));
 
+/** Whether this answer gave work to helpers. What they cost stands in records of their own. */
+export const sentHelpers = turn => turn?.steps.some(({ text }) => text.split(" ")[0] === "delegate") ?? false;
+
 /** What an answer cost, or null when nobody knows. The sum of a chat is the cost of its answer only when it has one. */
 export function costOf({ cost }, task, answers) {
   if (cost) return priced(cost);

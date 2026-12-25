@@ -33,6 +33,7 @@ import { checkNotaryTrust, loadTrustConfig, verifyTrustConfigSignature } from ".
 import { signDigestWithPolicyAsync } from "../crypto/signing/signer.js";
 import { verifyKeyHistoryChain } from "../crypto/keys.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
+import { companyNetworkCheck } from "./companyNetworkCheck.js";
 import { nativeModuleCheck } from "./nativeModuleProbe.js";
 import { diskSpaceCheck } from "./diskSpaceCheck.js";
 import { incidentDetectorCheck } from "./incidentDetectorCheck.js";
@@ -282,6 +283,7 @@ export async function runDoctorRules(workspace: string, options: DoctorOptions =
   );
   checks.push(nativeModuleCheck());
   checks.push(amcHomeCheck());
+  checks.push(companyNetworkCheck(workspace));
   checks.push(...localMcpChecks(workspace));
   if (process.platform === "win32") checks.push({ id: "windows-shell", status: "INFO", message: WINDOWS_REFUSAL });
   else checks.push(commandFenceCheck());

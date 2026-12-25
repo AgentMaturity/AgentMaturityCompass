@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { settingsOf } from "../settings/settingsStore.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { UserRole } from "./roles.js";
 import { verifySessionToken, type SessionPayload } from "./sessionTokens.js";
@@ -21,6 +22,14 @@ export interface SessionStoreRecord {
   revokedTs?: number;
   tokenSha256?: string;
   authSource?: "LOCAL_USER" | "WORKSPACE_ROUTER";
+  /** Two words from the head of the sign-in, for the list on the profile page. They never reach a signed record. */
+  seenAs?: { browser: string; system: string };
+  /** The browser ran on the computer of AMC. */
+  here?: boolean;
+  /** Locked since then (lock.ts). Only the password of the same person takes it away. */
+  lockedTs?: number;
+  /** The last moment somebody typed or moved the mouse there. Only the last one, and only here. */
+  hereTs?: number;
 }
 
 export function sessionsDir(workspace: string): string {
@@ -40,6 +49,17 @@ export function forEachSessionRecord(workspace: string, visit: (path: string, pa
 }
 
 type Credential = { workspace: string; token: string };
+
+/** What the check of a sign-in answers while it is locked. */
+export const SIGN_IN_LOCKED = "sign-in locked";
+
+/** Locked by the person, or nobody was there for as long as the person chose. A sign-in without a browser has nobody who could move a mouse, so it never locks by itself. */
+export function lockedNow(record: SessionStoreRecord): boolean {
+  if (record.lockedTs !== undefined) return true;
+  if (!record.seenAs || record.thisComputer || record.authSource !== "LOCAL_USER") return false;
+  const after = settingsOf(record.userId).get("privacy.lock-after");
+  return after !== "never" && Date.now() - Math.max(record.issuedTs, record.hereTs ?? 0) >= Number(after) * 60_000;
+}
 
 export function matchingSessions(params: Credential, payload: SessionPayload) {
   const digest = sha256Hex(params.token);
@@ -94,15 +114,55 @@ export function manageSignIns(workspace: string, token: string | null | undefine
   }
 }
 
+type SignIn = { id: string; since: number; until: number; here: boolean; browser?: string; system?: string; place?: string };
+
+/** `beside`: the reader sits at the computer of AMC. From elsewhere AMC cannot say whether two browsers share a computer. */
+function whereSeen({ seenAs, here }: SessionStoreRecord, beside: boolean): Pick<SignIn, "browser" | "system" | "place"> {
+  if (!seenAs) return {};
+  const place = seenAs.system === "a phone" ? "on a phone" : here ? (beside ? "on this computer" : "on the computer that runs AMC") :
+    beside ? "on another computer" : "on a computer";
+  return { browser: seenAs.browser, system: seenAs.system, place };
+}
+
+/** The sign-ins a person can still use, for `amc account`. */
+export function countSignIns(workspace: string, userId: string): number {
+  let count = 0;
+  forEachSessionRecord(workspace, (_, record) => {
+    if (record.userId === userId && record.revoked === false && !record.pendingLogin && !record.terminalProof && record.expiresTs > Date.now()) count++;
+  });
+  return count;
+}
+
+/** Changes the record of a live sign-in under the lock of the records. `change` gives null when there is nothing to do. */
+function changeSignIn(params: Credential, change: (record: SessionStoreRecord) => SessionStoreRecord | null): boolean {
+  return retiring(params.workspace, () => {
+    const { path, record } = uniqueRecord(params);
+    if (record.revoked !== false || record.pendingLogin) throw new SignInChanged();
+    const next = change(record);
+    if (next) writeFileAtomic(path, JSON.stringify(next, null, 2), 0o600);
+    return next !== null;
+  });
+}
+
+/** True when this call locked it. */
+export const lockSignIn = (params: Credential): boolean =>
+  changeSignIn(params, record => record.lockedTs === undefined ? { ...record, lockedTs: Date.now() } : null);
+/** Call it after the password was checked and the record of it was written. */
+export const openSignIn = (params: Credential): boolean =>
+  changeSignIn(params, ({ lockedTs: _lockedTs, ...record }) => ({ ...record, hereTs: Date.now() }));
+/** Somebody is there. It never opens a lock. */
+export const noteHere = (params: Credential): boolean =>
+  changeSignIn(params, record => lockedNow(record) ? null : { ...record, hereTs: Date.now() });
+
 /** A public selector never doubles as the bearer credential or as a filesystem path. */
 function ownSessions(params: Credential, end?: { everywhere: true } | { id: string }): {
-  sessions: { id: string; since: number; until: number; here: boolean }[]; ended: number; logoutHere: boolean;
+  sessions: SignIn[]; ended: number; logoutHere: boolean;
 } {
   return retiring(params.workspace, () => {
     const current = uniqueRecord(params);
     const now = Date.now(), me = current.record;
     if (me.revoked || me.pendingLogin || me.expiresTs <= now) throw new SignInChanged();
-    const sessions: { id: string; since: number; until: number; here: boolean }[] = [];
+    const sessions: SignIn[] = [];
     let ended = 0, logoutHere = false;
     forEachSessionRecord(params.workspace, (path, record) => {
       if (record.userId !== me.userId || record.authSource !== me.authSource || record.username !== me.username ||
@@ -110,7 +170,7 @@ function ownSessions(params: Credential, end?: { everywhere: true } | { id: stri
           typeof record.sessionId !== "string" || (record.revoked && !pendingLogin(record))) return;
       const id = sha256Hex("amc/window/v1:" + record.sessionId), here = path === current.path;
       const visible = !record.terminalProof && !record.pendingLogin && !record.revoked;
-      if (visible) sessions.push({ id, since: record.issuedTs, until: record.expiresTs, here });
+      if (visible) sessions.push({ id, since: record.issuedTs, until: record.expiresTs, here, ...whereSeen(record, me.here === true) });
       if (!end || ("id" in end && (!visible || end.id !== id))) return;
       if (here) { logoutHere = "id" in end; return; }
       markRevoked(path, record);

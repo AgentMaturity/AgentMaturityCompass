@@ -21,7 +21,7 @@ function lines(workspace: string, reader: ListReader, by: string): Line[] {
   };
   const permission = reader.owner ? smallChangesPermission(workspace) : null;
   return [...chatRows(workspace, reader).map((row): Line => ({ ...chatWords(row), end: ended(row.id) })),
-    ...otherRows(workspace, reader).map((row): Line => ({ title: row.covers === "note" ? "A note for one run" : "An exception from a rule", more: row.words, end: row.id === null ? null : ended(row.id) })),
+    ...otherRows(workspace, reader).map((row): Line => ({ title: { note: "A note for one run", rule: "A signed rule", exception: "An exception from a rule" }[row.covers], more: row.words, end: row.id === null ? null : ended(row.id) })),
     ...(permission === null ? [] : [{ title: "People may allow small changes for a chat here", more: `Allowed by ${permission.givenBy.username}. The end counts in every chat.`,
       end: () => endSmallChanges(workspace, permission, by) }])];
 }

@@ -2,6 +2,8 @@ import { resolve } from "node:path";
 import { ControlCheckpointRootInWorkspaceError, loadActiveCompiledPolicy,
   type ActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { emitGuardEvent, getWorkspaceScope } from "../enforce/evidenceEmitter.js";
+import { trustFor } from "../net/certificates.js";
+import { assertProxyUsable, wayOutFailure } from "../net/networkFailure.js";
 import { assertEgressNotKilled, KillSwitchDenied } from "../runtime/killSwitch.js";
 import { managedResidencyRules } from "../managed/managedFloorMerge.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -185,7 +187,9 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
 export function checkEgress(input: CheckEgressInput, transport?: HttpTransport): Accepted {
   if (typeof input.workspace !== "string" || !input.workspace.trim()) return block(input, "registry_unverifiable", "workspace_scope_required");
   const call = { ...input, workspace: resolve(input.workspace) };
-  return outside(call, evaluate(call, context(call, false), transport));
+  const accepted = outside(call, evaluate(call, context(call, false), transport));
+  trustFor(call.url);
+  return accepted;
 }
 /** A call that every other rule lets out still stays in where an owner lets AMC reach only the AIs. */
 function outside(input: CheckEgressInput, accepted: Accepted): Accepted {
@@ -235,13 +239,17 @@ export function checkScopedEgress(workspace: string | undefined, channel: Egress
   if (workspace !== undefined && (typeof workspace !== "string" || !workspace.trim())) return block({ workspace, channel, url }, "registry_unverifiable", "workspace_scope_required");
   const scoped = workspace ?? getWorkspaceScope();
   const input: CheckEgressInput = { ...details, workspace: resolve(scoped ?? process.cwd()), channel, url };
-  return outside(input, evaluate(input, context(input, scoped === undefined)));
+  const accepted = outside(input, evaluate(input, context(input, scoped === undefined)));
+  assertProxyUsable(url);
+  trustFor(url);
+  return accepted;
 }
 /** Preflight only. A 3xx response is returned without following, never reported as an undispatched residency denial. */
 export async function residencyFetch(workspace: string | undefined, channel: EgressChannel, url: string, init: RequestInit = {},
   details: Pick<CheckEgressInput, "providerId"> = {}): Promise<Response> {
   checkScopedEgress(workspace, channel, url, details);
-  return fetch(url, { ...init, redirect: init.redirect === "error" ? "error" : "manual", signal: init.signal ?? AbortSignal.timeout(30_000) });
+  return fetch(url, { ...init, redirect: init.redirect === "error" ? "error" : "manual", signal: init.signal ?? AbortSignal.timeout(30_000) })
+    .catch(wayOutFailure(url));
 }
 /**
  * Refuses regulated session admission unless the pinned profile's declared storage destination passes every applicable

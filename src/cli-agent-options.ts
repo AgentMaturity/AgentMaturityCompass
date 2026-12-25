@@ -24,8 +24,13 @@ import { createOllamaRoute } from "./llm/providers/ollamaRoute.js";
 import { ollamaParams } from "./llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "./llm/providers/openaiCompatibleRoutes.js";
 import { reasoningParamsFor } from "./llm/reasoningParams.js";
-import { isCacheRetention } from "./llm/request/cacheRetentionEncoders.js";
-import { DEFAULT_INITIAL_DELAY_MS, DEFAULT_MAX_DELAY_MS, MAX_RETRY_DELAY_MS, type RetryPolicyConfig } from "./llm/retryPolicy.js";
+import { assertNamedLevel } from "./llm/providers/compatibleLevels.js";
+import { assertOpenaiRequest, isOpenai } from "./llm/providers/openaiLevels.js";
+import { fastByFlag } from "./llm/fastRules.js";
+import { withFineFlags, type FineFlags } from "./llm/fineValues.js";
+import { withFineOptions } from "./cli/fineFlags.js";
+import { routeExtras } from "./cli/routeExtras.js";
+import { withinHighest } from "./llm/highestEffort.js";
 import { credentialRef } from "./credentials/credentialRef.js";
 import { STUB_PROVIDER_ID, STUB_PROVIDER_MODEL, stubProviderAdapter, stubProviderRoute } from "./agent/stubProvider.js";
 import type { CompactionConfig, LoopNotification } from "./agent/loopTypes.js";
@@ -88,7 +93,7 @@ export async function importRunner(io: AgentLoopCliIo): Promise<typeof import(".
   }
 }
 
-export interface RunOptions extends CommandLimitOptions {
+export interface RunOptions extends CommandLimitOptions, FineFlags {
   image?: string[];
   audioInput?: string;
   validationConfig?: string;
@@ -131,6 +136,10 @@ export interface RunOptions extends CommandLimitOptions {
   retryMaxDelay?: string;
   /** Ceiling on a provider-requested wait (Retry-After, reset headers); a surface with a turn deadline sets it to fit. */
   retryMaxProviderDelay?: string;
+  /** Minutes AMC waits for a silent AI (src/llm/patience.ts), or "auto". */
+  patience?: string;
+  /** The faster way of the AI, at a higher price (src/llm/fastRules.ts). */
+  fast?: boolean;
   maxSteps?: string;
   contextWindow?: string;
   compactThreshold?: string;
@@ -384,15 +393,33 @@ export function compactionOption(io: AgentLoopCliIo, options: Pick<RunOptions, "
 }
 
 /** The flags paramsFor reads. */
-export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools">;
+export type ParamsOptions = Pick<RunOptions, "baseUrl" | "effort" | "thinking" | "reasoningEffort" | "thinkingBudget" | "tools" | "model" | "fast" | keyof FineFlags> & {
+  /** Where the run is, for the highest level of thinking there. */
+  readonly workspace?: string | undefined;
+  /** Whose signed limits count there. */
+  readonly agentId?: string | undefined;
+};
+
+/**
+ * Groq, "Reasoning" (console.groq.com/docs/reasoning, read 2026-12-24): these write their thinking into the words of the
+ * answer unless the request asks for it apart. gpt-oss sends it apart by itself. Not verified with a key.
+ */
+const GROQ_THINKS_ALOUD = /^(?:qwen\/qwen3|minimaxai\/minimax-m|meta-models\/muse-spark)/;
 
 /** The default wire params for each supported adapter, and why each one is there. */
 export function paramsFor(providerId: string, maxTokens: number, options: ParamsOptions = {}): Record<string, unknown> {
   // SH-PROVIDERS-02: one provider-honest mapping; unused reasoning options are refused, never ignored.
-  const reasoning = reasoningParamsFor(providerId, options, { maxTokens, ...(options.tools === undefined ? {} : { tools: options.tools }) });
+  let reasoning = reasoningParamsFor(providerId, options, { maxTokens, ...(options.tools === undefined ? {} : { tools: options.tools }) });
+  // In words, before a session exists. The runtime checks every request again.
+  if (isOpenai(providerId) && options.model) assertOpenaiRequest(providerId, options.model, reasoning, options.tools === "workspace");
+  if (options.model && (providerId === "ollama" || openaiCompatibleRouteFor(providerId) !== null)) assertNamedLevel(providerId, options.model, reasoning);
+  if (options.workspace !== undefined && options.model) withinHighest(options.workspace, providerId, options.model, reasoning);
+  reasoning = withFineFlags(providerId, options.model, reasoning, options);
+  if (options.fast === true) reasoning = fastByFlag(providerId, options, reasoning);
   // P1-38: pi-ai encoders own stream and stream_options; only the output bound is passed.
   if (providerId.startsWith(PI_AI_ROUTE_PREFIX)) return { max_tokens: maxTokens };
-  if (providerId === "ondevice" || openaiCompatibleRouteFor(providerId) !== null) return { max_tokens: maxTokens };
+  if (providerId === "groq" && GROQ_THINKS_ALOUD.test(options.model ?? "")) return { max_tokens: maxTokens, reasoning_format: "parsed", ...reasoning };
+  if (providerId === "ondevice" || openaiCompatibleRouteFor(providerId) !== null) return { max_tokens: maxTokens, ...reasoning };
   switch (providerId) {
     case "ollama":
       // The native contract validates the bound and maps it to options.num_predict.
@@ -411,12 +438,12 @@ export function paramsFor(providerId: string, maxTokens: number, options: Params
       return {}; // The plan endpoint does not accept max_output_tokens.
     case "openai-responses":
       // The Responses encoder owns stream; its output bound has a different name.
-      return { max_output_tokens: maxTokens };
+      return { max_output_tokens: maxTokens, ...reasoning };
     case "openai":
       // The Chat encoder owns stream/include_usage and rejects collisions.
       // Keeping those fields there also guarantees usage on every native surface.
       return options.baseUrl === undefined || new URL(options.baseUrl).origin === "https://api.openai.com"
-        ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens };
+        ? { max_completion_tokens: maxTokens, ...reasoning } : { max_tokens: maxTokens, ...reasoning };
     default:
       // `anthropic-messages@1` does not own `stream`, so the caller supplies it;
       // the stub route shares the encoder and is happy with the same shape.
@@ -452,54 +479,23 @@ function nativeAdapterFor(providerId: string): LlmAdapter {
 
 export { commandLimitsOf } from "./agent/commandLimits.js";
 /** Route-level options every native route accepts from the command line: retry policy and cache retention. */
-export type RouteOptions = Pick<RunOptions, "baseUrl" | "credential" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay">;
+export type RouteOptions = Pick<RunOptions, "baseUrl" | "credential" | "cacheRetention" | "maxRetries" | "retryMaxDelay" | "retryMaxProviderDelay" | "patience" | "effort" | "reasoningEffort">;
 
 /** The reasoning, route and command flags `agent-loop run` and `chat` share; chat forwards them verbatim to each turn's run. */
 export function withReasoningAndRouteOptions(command: Command, thinkingHelp: string): Command {
-  return command
-    .option("--effort <level>", "one reasoning scale for every provider: off, low, medium, high or max; a level the provider has no exact setting for is refused (replaces --thinking, --reasoning-effort and --thinking-budget)")
+  return withFineOptions(command)
+    .option("--effort <level>", "one reasoning scale for every provider: off, low, medium, high, xhigh or max; a level the provider has no exact setting for is refused (replaces --thinking, --reasoning-effort and --thinking-budget)")
     .option("--thinking <mode>", thinkingHelp)
-    .option("--reasoning-effort <effort>", "sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort, only on models Anthropic documents it for), Gemini MINIMAL|LOW|MEDIUM|HIGH (thinkingLevel), Ollama low|medium|high|max (think)")
+    .option("--reasoning-effort <effort>", "sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort, only on models Anthropic documents it for), Gemini MINIMAL|LOW|MEDIUM|HIGH|XHIGH (thinkingLevel), Ollama low|medium|high|max (think)")
     .option("--thinking-budget <tokens>", "Anthropic manual budget_tokens (Claude 4.5/4.6; >= 1024, below --max-tokens) or Gemini thinkingBudget")
     .option(...COMMAND_MINUTES)
     .option(...COMMAND_OUTPUT_KB)
     .option("--cache-retention <mode>", "short or long prompt-cache retention on anthropic, openai and openai-responses routes (refused elsewhere)")
     .option("--max-retries <n>", "model-request retries after the first attempt (default 5; 0 gives up on the first failure)")
     .option("--retry-max-delay <ms>", "local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")
-    .option("--retry-max-provider-delay <ms>", "ceiling on a provider-requested wait (Retry-After, reset headers), default 60000; never below --retry-max-delay");
-}
-
-/** A flag's integer, or a refusal naming the flag; the bounds are the ones resolveRetryPolicy enforces, checked here so the operator reads the flag's name, not a config path. */
-function flagInteger(flag: string, raw: string | undefined, min: number, max: number, bound: string): number | undefined {
-  if (raw === undefined) return undefined;
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`${flag} must be an integer ${bound}.`);
-  return value;
-}
-
-function retryFromFlags(options: RouteOptions): RetryPolicyConfig | undefined {
-  if (options.maxRetries === undefined && options.retryMaxDelay === undefined && options.retryMaxProviderDelay === undefined) return undefined;
-  const maxRetries = flagInteger("--max-retries", options.maxRetries, 0, Number.MAX_SAFE_INTEGER, "of 0 or more");
-  const maxDelayMs = flagInteger("--retry-max-delay", options.retryMaxDelay, DEFAULT_INITIAL_DELAY_MS, MAX_RETRY_DELAY_MS,
-    `of milliseconds from ${DEFAULT_INITIAL_DELAY_MS} (the initial delay) through ${MAX_RETRY_DELAY_MS}`);
-  // Never below the local ceiling, which is the default when --retry-max-delay is absent.
-  const localCeiling = maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
-  const maxProviderDelayMs = flagInteger("--retry-max-provider-delay", options.retryMaxProviderDelay, localCeiling, MAX_RETRY_DELAY_MS,
-    `of milliseconds from the local ceiling (${localCeiling}, --retry-max-delay) through ${MAX_RETRY_DELAY_MS}`);
-  const backoff = { ...(maxDelayMs === undefined ? {} : { maxDelayMs }), ...(maxProviderDelayMs === undefined ? {} : { maxProviderDelayMs }) };
-  return { mode: "normal", ...(maxRetries === undefined ? {} : { maxRetries }), ...(Object.keys(backoff).length === 0 ? {} : { backoff }) };
-}
-
-/** Providers whose adapter has a reviewed retention wire (the registry enforces the same set by adapter id). */
-const RETENTION_PROVIDERS: readonly string[] = ["anthropic", "openai", "openai-responses"];
-
-function routeExtras(providerId: string, options: RouteOptions): Pick<LlmRouteConfig, "retry" | "cacheRetention"> {
-  const retry = retryFromFlags(options);
-  if (options.cacheRetention !== undefined && !isCacheRetention(options.cacheRetention)) throw new Error("--cache-retention must be short or long.");
-  if (options.cacheRetention !== undefined && !RETENTION_PROVIDERS.includes(providerId)) {
-    throw new Error(`--cache-retention is not admitted for provider ${providerId}: only ${RETENTION_PROVIDERS.join(", ")} have a reviewed retention wire.`);
-  }
-  return { ...(retry === undefined ? {} : { retry }), ...(options.cacheRetention === undefined ? {} : { cacheRetention: options.cacheRetention }) };
+    .option("--retry-max-provider-delay <ms>", "ceiling on a provider-requested wait (Retry-After, reset headers), default 60000; never below --retry-max-delay")
+    .option("--patience <minutes>", "how long to wait for a silent AI: 1 to 60 minutes (default 5, and 15 for a local AI or from --effort high on)")
+    .option("--fast", "the faster way of this AI, for two times its usual price or more (Claude Opus 5.5, Fable 5.2 and Mythos 5.2, and most GPT models)");
 }
 
 /** Pure operator selection shared with ACP. It never resolves a credential,
@@ -703,7 +699,7 @@ export function routeFor(
   options: RunOptions,
   model: string | undefined
 ): LlmRouteConfig | null {
-  try { return nativeRouteFor(providerId, options, model, process.cwd()); }
+  try { return nativeRouteFor(providerId, { ...options, patience: options.patience ?? "auto" }, model, process.cwd()); }
   catch (error) {
     io.error(chalk.red(error instanceof Error ? error.message : "Native provider selection failed."));
     io.fail();
@@ -719,10 +715,11 @@ export function renderNotification(notification: LoopNotification): string | nul
     case "step-start":
       return chalk.gray(`  step ${notification.turn}.${notification.step} → model`);
     case "retry":
+      if (notification.minute) return chalk.yellow(`  step ${notification.turn}.${notification.step} waits for ${notification.delayMs ?? 0}ms: many requests in one minute`);
       return notification.decision === "retry"
         ? chalk.yellow(
             `  step ${notification.turn}.${notification.step} attempt ${notification.attempt} failed; ` +
-              `retrying in ${notification.delayMs ?? 0}ms`
+              `retrying in ${notification.delayMs ?? 0}ms${notification.asked ? ` (${notification.asked.provider}, ${notification.asked.code})` : ""}`
           )
         : chalk.red(
             `  step ${notification.turn}.${notification.step} attempt ${notification.attempt} failed; not retrying`

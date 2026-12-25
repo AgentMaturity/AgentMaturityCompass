@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1519,
+      "line": 1520,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1525,
+      "line": 1526,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2314,
+      "line": 2315,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2315,7 +2315,7 @@
     {
       "siteId": "src/sandbox/bwrapBackend.ts:rmSync:f311a1459737794d:1",
       "path": "src/sandbox/bwrapBackend.ts",
-      "line": 333,
+      "line": 336,
       "call": "rmSync",
       "source": "if (temporary) rmSync(temporary, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2381,7 +2381,7 @@
     {
       "siteId": "src/sandbox/seatbeltBackend.ts:rmSync:796fc8c32bc5e476:1",
       "path": "src/sandbox/seatbeltBackend.ts",
-      "line": 173,
+      "line": 174,
       "call": "rmSync",
       "source": "rmSync(profileDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2391,7 +2391,7 @@
     {
       "siteId": "src/sandbox/seatbeltNativeShell.ts:rmSync:046a6218d4127c76:1",
       "path": "src/sandbox/seatbeltNativeShell.ts",
-      "line": 257,
+      "line": 258,
       "call": "rmSync",
       "source": "if (launcher) rmSync(launcher, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2589,7 +2589,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 145,
+      "line": 155,
       "call": "rmSync",
       "source": "const interrupted = (): void => { rmSync(temp, { recursive: true, force: true }); process.exit(130); };",
       "status": "blocked-pending",
@@ -2599,7 +2599,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:5dc6f8ffa41ab291:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 156,
+      "line": 167,
       "call": "rmSync",
       "source": "rmSync(join(repo, \".git\"), { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2609,7 +2609,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:2",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 169,
+      "line": 180,
       "call": "rmSync",
       "source": "rmSync(temp, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2754,7 +2754,7 @@
     {
       "siteId": "src/studio/studioSupervisor.ts:unlinkSync:0bf9036c70f4fbce:1",
       "path": "src/studio/studioSupervisor.ts",
-      "line": 105,
+      "line": 106,
       "call": "unlinkSync",
       "source": "unlinkSync(filePath);",
       "status": "blocked-pending",

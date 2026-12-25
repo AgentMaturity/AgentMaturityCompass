@@ -407,7 +407,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         images = loadNativeImageFiles(opts.image);
       } catch (error) { io.error(error instanceof Error ? error.message : "Native image input refused."); io.fail(); return; }
       let requestParams: Record<string, unknown>;
-      try { requestParams = paramsFor(providerId, maxTokens, opts); }
+      try { requestParams = paramsFor(providerId, maxTokens, { ...opts, model: route.models?.[0], workspace: process.cwd(), agentId }); }
       catch (error) { io.error(error instanceof Error ? error.message : "Invalid provider parameters."); io.fail(); return; }
       // SH-EXT-02: scoped ids become explicit paths plus exact-bytes pins before the unchanged review below.
       try { opts = mergeScopedMcpSelection(opts, process.cwd()); }
@@ -444,7 +444,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         io.error("This preset needs its reviewed native tool selection and matching signed policy. Review the current grants in A4.");
         io.fail(); return;
       }
-      const continuity = resolveContinuityRun(io, opts, { workspace: process.cwd(), agentId, wantsDelegation, toolMode });
+      const continuity = resolveContinuityRun(io, opts, { workspace: process.cwd(), agentId, wantsDelegation, toolMode, namedByPreset: preset?.toolNames !== undefined || preset?.toolMode === "code", checks: validation?.checks });
       if (continuity === null) return;
       opts = { ...opts, session: continuity.session };
       const skillUse = admitLoadedSkill(process.cwd(), opts.session, skillTurn); if (skillUse !== undefined) { io.error(chalk.red(skillUse)); io.fail(); return; } // HP-29 M1
@@ -542,7 +542,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(continuity.planMode ? { planMode: true } : {}),
           ...(approvalMode === undefined ? {} : { approvalMode }),
           ...(preset?.toolNames ? { toolNames: preset.toolNames, expectedToolsDigest: preset.toolsDigest! }
-            : trust.toolsDigest === null ? {} : { expectedToolsDigest: trust.toolsDigest }),
+            : continuity.onlyTools ? { toolNames: continuity.onlyTools.names, expectedToolsDigest: trust.toolsDigest ?? continuity.onlyTools.digest } : trust.toolsDigest === null ? {} : { expectedToolsDigest: trust.toolsDigest }),
           ...breadth.toolset,
           ...shellOptIn
         });
@@ -699,7 +699,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
                   actionClass: gate.actionClass,
                   riskTier: gate.riskTier,
                   ...(gate.gatesClasses === undefined ? {} : { gatesClasses: gate.gatesClasses }),
-                  ...(gate.exemptToolNames === undefined ? {} : { exemptToolNames: gate.exemptToolNames }), ...(gate.refuses === undefined ? {} : { refuses: gate.refuses }),
+                  ...(gate.exemptToolNames === undefined ? {} : { exemptToolNames: gate.exemptToolNames }), ...(gate.mode === undefined ? {} : { mode: gate.mode }), ...(gate.refuses === undefined ? {} : { refuses: gate.refuses }),
                   forcedQuestions: opts.interactiveApprovals === true || process.stdin.isTTY === true, // HP-28 review M4: someone can answer
                   answerers: gate.answerers,
                   onRaised: nativeApprovalRaised(opts, io, agentId)

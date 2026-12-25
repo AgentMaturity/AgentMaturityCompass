@@ -17,9 +17,9 @@ import { verifySignatureEnvelope } from "./signatureEnvelope.js";
 import type { SignatureEnvelope } from "./signerTypes.js";
 import * as http from "node:http";
 import * as https from "node:https";
-import { isIP, type LookupFunction } from "node:net";
 import { resolve } from "node:path";
-import { canonicalHost, resolveAndCheck } from "../../enforce/egressAllowlist.js";
+import { canonicalHost } from "../../enforce/egressAllowlist.js";
+import { checkWayOut, recordUnchecked, wayOut } from "../../net/outgoing.js";
 import { checkScopedEgress } from "../../residency/checkEgress.js";
 import { assertKeyNotRevoked, KeyRevokedError } from "../../keys/keyRevocations.js";
 import { boundProviderKey, keysetDeclared } from "../../keys/keyset.js";
@@ -125,19 +125,16 @@ async function postNotaryAsync(workspace: string, params: NotaryRequest, beforeR
   try {
   let url: URL;
   try { url = new URL(params.path, params.baseUrl); } catch { throw new Error("notary transport destination invalid"); }
-  let lookup: LookupFunction | undefined;
+  let way: ReturnType<typeof wayOut> = {};
   if (params.unixSocketPath === null) {
     // The exact operator-signed notary destination supplies the allowed host. A DNS name does not implicitly
     // grant a private/loopback address; those require an explicitly configured IP literal, as decideEgress requires.
     checkScopedEgress(workspace, "bridge", url.href, { dataClasses: null, purpose: null });
     if (controller.signal.aborted || performance.now() >= deadlineAt) throw new Error("notary transport deadline exceeded");
-    const host = canonicalHost(url.hostname), checked = await notaryWithinDeadline(resolveAndCheck(host, { allowHosts: [host] }), controller.signal);
-    const address = checked.addresses[0];
-    if (!checked.decision.allowed || address === undefined) throw new Error("notary transport egress refused");
-    const family = isIP(address);
-    lookup = (_name, options, callback) => {
-      if (options.all) callback(null, [{ address, family }]); else callback(null, address, family);
-    };
+    const host = canonicalHost(url.hostname), checked = await notaryWithinDeadline(checkWayOut(host, url.port || (url.protocol === "https:" ? 443 : 80), { allowHosts: [host] }), controller.signal);
+    if (!checked.decision.allowed) throw new Error("notary transport egress refused");
+    recordUnchecked(checked, host, url.port || (url.protocol === "https:" ? 443 : 80), workspace);
+    way = wayOut(url.protocol, { ...checked, addresses: checked.addresses.slice(0, 1) });
     // Recheck native policy immediately before creating the socket, after DNS may have yielded.
     checkScopedEgress(workspace, "bridge", url.href, { dataClasses: null, purpose: null });
   }
@@ -155,7 +152,7 @@ async function postNotaryAsync(workspace: string, params: NotaryRequest, beforeR
       const send = params.unixSocketPath || url.protocol === "http:" ? http.request : https.request;
       request = send(params.unixSocketPath ? { method: "POST", socketPath: params.unixSocketPath, path: params.path, signal: controller.signal,
         headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(params.body)), ...params.headers } }
-        : { method: "POST", hostname: url.hostname, port: url.port || (url.protocol === "https:" ? 443 : 80), agent: false, lookup, signal: controller.signal,
+        : { method: "POST", hostname: url.hostname, port: url.port || (url.protocol === "https:" ? 443 : 80), ...way, signal: controller.signal,
           path: url.pathname + url.search,
           headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(params.body)), ...params.headers } }, res => {
         const chunks: Buffer[] = []; let size = 0;

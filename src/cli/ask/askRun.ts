@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { Command } from "commander";
 import inquirer from "inquirer";
 import { resolveAgentId } from "../../fleet/paths.js";
-import { chatCommandLimits, chatDefaults, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
+import { chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "../../setup/nativeChatDefaults.js";
 import { attachMentionedFiles } from "../../setup/nativeChatInput.js";
 import { chatVaultPassphrase, defaultChatVaultDeps } from "../../setup/nativeChatVault.js";
 import { styleWords } from "../../prompt/answerStyles.js";
@@ -20,6 +20,7 @@ import { openKeptFolder } from "../../vault/keptFolder.js";
 import { rememberNobodyHere } from "../../vault/nobodyHere.js";
 import { interactiveOperator } from "../../vault/operatorContext.js";
 import { unlockWithPassphraseFile } from "../../vault/passphraseFile.js";
+import { learnLocalModel } from "../../llm/companyRequest.js";
 import { unlockVault, vaultExists, vaultStatus } from "../../vault/vault.js";
 import { registerAgentCommands } from "../../cli-agent-commands.js";
 import type { AgentLoopCliIo } from "../../cli-agent-options.js";
@@ -197,10 +198,11 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
     assertWayOut(folder, ai);
     host.chosen?.(ai);
-    const { tools, maxTokens } = chatDefaults(folder, ai.provider, ai.model, opts.set);
-    assertForOneStart(opts.set, { thinking: false }, { ...ai, tools, ownInstruction: keepsOwnInstruction(folder, { agentId }) });
+    await learnLocalModel(folder, ai.provider, ai.model);
+    const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId, ownInstruction: keepsOwnInstruction(folder, { agentId }) };
+    assertForOneStart(opts.set, { thinking: false }, which);
     const chosen = { ...(earlier === null ? {} : { forkFrom: earlier.id }), ...(opts.set === undefined ? {} : { set: opts.set }), ...(opts.stop === undefined ? {} : { stop: opts.stop }) };
-    const { flags } = usualThinking(folder, chosen, { ...ai, tools }), limits = usualLimits(folder, chosen, { ...ai, tools });
+    const { flags } = usualThinking(folder, chosen, which), limits = usualLimits(folder, chosen, which), maxTokens = chatRoom(folder, agentId, ai, { ...flags, ...chosen });
     if (shape !== null) {
       const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
         flags, ...(images.length === 0 ? {} : { images }) });

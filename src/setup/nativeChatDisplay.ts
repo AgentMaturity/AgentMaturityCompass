@@ -3,6 +3,7 @@ import chalk from "chalk";
 import { escapeExceptColour, escapeTerminalControls } from "../utils/terminalEscape.js";
 import { LIVE_FRAME } from "../llm/adapter/liveTextPreview.js";
 import { endMarkdown, inline, lastBreak, renderMarkdownLine, wrapLine, type MarkdownState } from "../utils/terminalMarkdown.js";
+import { waitingReason, waitingWords } from "../studio/nativeTaskWaiting.js";
 import { readStepLine, stepLines, stepNow, type StepFrame } from "./nativeChatSteps.js";
 
 /**
@@ -185,8 +186,9 @@ export function createChatDisplay(options: {
     const step = /^step (\d+\.\d+) → model$/.exec(text.trim());
     if (step) { busy("Waiting for the AI"); return; }
     // The chat says the reason in its own words when the answer ended.
-    const tried = /^ {2}step \S+ attempt (\d+) failed; (not )?retrying/.exec(text);
-    if (tried && options.spinner) { if (tried[2] === undefined) busy(`The AI did not answer. AMC asks again, try ${Number(tried[1]) + 1}`); return; }
+    const tried = /^ {2}step \S+ attempt (\d+) failed; (not )?retrying(?:.* \((\S+), (\S+)\))?/.exec(text);
+    if (tried && options.spinner) { if (tried[2] === undefined) busy(`${waitingWords(waitingReason(tried[4]), tried[3] ?? "the AI")} AMC asks again, try ${Number(tried[1]) + 1}`); return; }
+    if (options.spinner && /^ {2}step \S+ waits for \d+ms: many requests/.test(text)) { busy(`${waitingWords("minute", "")} AMC goes on by itself`); return; }
     const fault = /^ {2}native error at turn \d+, step \d+: (\w+)/.exec(text);
     if (fault) { failing = true; failure = fault[1]!; return; }
     if (failing && text.startsWith("  Next: ")) { failing = false; return; }
@@ -194,7 +196,7 @@ export function createChatDisplay(options: {
     if (refused) { clear(); failure = refused[1]!; return; }
     const context = /^step \d+\.\d+ context: prompt (\d+|unmeasured) tokens(?: of (\d+))?/.exec(text.trim());
     if (context) { reading = { promptTokens: context[1] === "unmeasured" ? null : Number(context[1]), windowTokens: context[2] === undefined ? null : Number(context[2]) }; return; }
-    if (/^turn \d+ ended: (complete|error)$/.test(text)) { clear(); return; }
+    if (/^turn \d+ ended: (complete|error|blocked)$/.test(text)) { clear(); return; }
     if (isSetupLine(text)) return;
     if (text.startsWith("plan mode: only ")) { clear(); wrapLine("Plan first: the AI only reads for this answer. /mode usual lets it work again.", options.columns()).forEach(part => { out(`${chalk.dim(part)}\n`); }); return; }
     clear();

@@ -84,7 +84,13 @@
   --btn: rgb(255 255 255 / .07);
   --btn-edge: rgb(255 255 255 / .57);
 
-  /* the face of a person: saturation and lightness, the hue comes from the name */
+  /* the face of a person: saturation and lightness. The hue comes from the name, or is one of these six */
+  --face-green: 145;
+  --face-blue: 215;
+  --face-violet: 265;
+  --face-pink: 330;
+  --face-orange: 22;
+  --face-yellow: 52;
   --face: 26% 24%;
   --face-ink: 60% 90%;
   --face-ring: rgb(6 8 7);

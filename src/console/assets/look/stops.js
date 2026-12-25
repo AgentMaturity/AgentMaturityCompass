@@ -67,7 +67,7 @@ export function observeStops(read, url, draw, agentId) {
   };
   const requests = ["APPROVAL_REQUEST_CREATED", "APPROVAL_DECISION_RECORDED", "APPROVAL_QUORUM_MET",
     "APPROVAL_DENIED", "APPROVAL_CANCELLED", "APPROVAL_EXPIRED", "APPROVAL_CONSUMED", "AUDIT_EVIDENCE_REQUEST_UPDATED",
-    "ADVISORY_CREATED", "ADVISORY_ACKNOWLEDGED"];
+    "ADVISORY_CREATED", "ADVISORY_ACKNOWLEDGED", "CHAT_WAITS"];
   if (["approvals", "memory"].includes(doc?.body?.dataset?.page)) requests.push(...changes);
   const refresh = () => { if (current) window.dispatchEvent(new Event("amc-requests-changed")); };
   const connect = () => {

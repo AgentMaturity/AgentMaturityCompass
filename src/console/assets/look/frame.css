@@ -477,6 +477,19 @@ button[aria-busy=true] {
   color: var(--ink);
 }
 
+/* Several accounts can have changed: one below the other, and in front of what hangs from the top of a page. */
+#ownerNotices {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+#ownerNotices :is(h3, button) {
+  margin-top: 14px;
+}
+
 /* Nobody is signed in and the page holds nothing: the notice is the one thing to do, so it stands in the middle. */
 main:has(> .page > h1.sr:only-child) > .shell-notice[data-kind="signedOut"] {
   flex-direction: column;

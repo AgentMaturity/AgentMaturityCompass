@@ -37,7 +37,7 @@ Auth and stability:
 - unsupported HTTP methods require `OWNER` before normal route handling, and unknown state-changing routes default to `OPERATOR`/`OWNER`
 - only the explicit public compatibility paths in `PUBLIC_API_V1_PATHS` bypass Studio auth
 - treat the surface as internal and keep Studio network-restricted
-- Studio does not accept an API key from the legacy local store. A protected `/api/v1` route requires a console session (`amc_session`) or, where permitted, an `x-amc-admin-token` header or a pass for programs. The local commands remain available to existing scripts and are hidden from normal help. A model connection can use the provider’s own key. Keep it separate from Studio access.
+- Studio does not accept an API key from the legacy local store. A protected `/api/v1` route requires a console session (the cookie of the sign-in) or, where permitted, an `x-amc-admin-token` header or a pass for programs. The local commands remain available to existing scripts and are hidden from normal help. A model connection can use the provider’s own key. Keep it separate from Studio access.
 
 Response envelope:
 - most `/api/v1` routes return success as `{ "ok": true, "data": ... }`
@@ -622,7 +622,7 @@ Decision and cancel contracts document `403` role/policy denials separately from
 Auth:
 - session cookie or admin token
 - RBAC enforced for protected actions
-- `amc_session` is HttpOnly and SameSite=Strict; it is also Secure when Studio receives HTTPS directly or through `x-forwarded-proto: https`
+- the session cookie is named `amc_session_` and ten letters that stand for the folder, so two folders on one computer do not end each other's sign-in. `amc_session` of an older version still counts in the folder that made it. The cookie is HttpOnly and SameSite=Strict; it is also Secure when Studio receives HTTPS directly or through `x-forwarded-proto: https`
 
 This is the largest API surface today and should be treated as internal operational contract.
 
