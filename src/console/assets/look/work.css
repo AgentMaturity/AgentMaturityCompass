@@ -125,7 +125,8 @@ ol.c-work { padding-inline-start: 0; }
   background: var(--solid);
 }
 .c-vote > .small { margin: 8px 12px 4px; }
-.c-sites { margin: 0 12px; }
+.c-sites { display: flex; align-items: center; gap: 12px; margin: 0 12px; }
+.c-sites > span { flex: 1; }
 /* The question comes to rest above the answers that lie over it. */
 .c-request .paper { scroll-margin-bottom: 120px; }
 .c-vote > .actions:first-child { margin-top: 0; }

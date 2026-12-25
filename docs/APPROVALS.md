@@ -74,7 +74,7 @@ An agent often runs the same command again and again, for example `npm test`. In
 
 **Let the AI look around.** At the first question about `ls`, `pwd`, `git status` or another command that only looks, the button says **Let it look around without asking**. One signature covers all seven of them. Where commands could still open secret files such as `.env`, the same signature closes these files for commands first.
 
-**Web sites for a command.** When `npm install`, `pip install`, `cargo build` or `git fetch` asks and its web sites are closed, the question says so. An owner presses **Open these sites**, or types `w` in the terminal chat, and signs. AMC then asks about the same step again and names the sites that it can reach.
+**Web sites for a command.** When `npm install`, `pip install`, `cargo build` or a `git fetch` from GitHub asks and its web sites are closed, the question says so. An owner presses **Open these sites**, or types `w` in the terminal chat, and signs. AMC then asks about the same step again and names the sites that it can reach.
 
 **In the records.** Every step still gets its own signed question and its own signed answer. The answer names the yes that it stands on, for example "On the yes of Ada from 14:02". It does not count as the answer of a person who signed in, so it is no vote for anything else. Two signed records, one for the yes and one for its end, stand in `.amc/governor/standing-yes/`. They hold a fingerprint of the step and not its words.
 

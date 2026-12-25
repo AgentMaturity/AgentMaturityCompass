@@ -19,7 +19,7 @@ const mayRule = ({ record, me }) => owner(me) && Boolean(commandOf(record));
 /** Beside the other ways to say yes. The caller offers it only where one yes may cover this command for the whole chat, because then a rule can take the question away too. */
 export const alwaysButton = (screen) => mayRule(screen) && html`<button type="button" class="btn" data-act="rule-always" data-val="${screen.record.request.approvalRequestId}">${screen.record.looks ? "Let it look around without asking" : "Always, in this folder"}</button>`;
 /** Before the answers: a command that loads packages fails while its web sites are closed. */
-export const sitesLine = ({ record, me }) => record.needsSites && html`<p class="c-sites">This command needs the web sites for ${record.needsSites.title}. They are closed, so it would fail. ${owner(me)
+export const sitesLine = ({ record, me }) => record.needsSites && html`<p class="c-sites"><span>This command needs the web sites for ${record.needsSites.title}. They are closed, so it would fail.</span> ${owner(me)
   ? html`<button type="button" class="btn quiet" data-act="rule-sites" data-val="${record.needsSites.id}">Open these sites</button>` : "An owner opens them under What an AI may do."}</p>`;
 export const neverLine = (screen) => mayRule(screen) && html`<details class="c-every"><summary>Never run this command here</summary><p>This makes a rule for this command. AMC shows it to you before you sign.</p>
     <div class="actions"><button type="button" class="btn quiet" data-act="rule-never" data-val="${screen.record.request.approvalRequestId}">Never, in this folder</button></div></details>`;
