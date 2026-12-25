@@ -14,7 +14,13 @@ export function loadNativeImageFiles(paths: readonly string[] = []): readonly Na
     const filename = basename(path), mediaType = imageTypeForFilename(filename);
     if (mediaType === null) throw new NativeImageInputError("--image supports explicit .png, .jpg, .jpeg, .gif or .webp files only.");
     if (typeof constants.O_NOFOLLOW !== "number") throw new NativeImageInputError("This platform cannot enforce native image no-follow file admission.");
-    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    let fd: number;
+    try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+    catch (error) {
+      // The system names the whole path; the name is enough for the person.
+      const { code } = error as NodeJS.ErrnoException;
+      throw new NativeImageInputError(`${code === "ENOENT" || code === "ENOTDIR" ? "There is no picture" : code === "ELOOP" ? "AMC does not follow links, and this is one:" : "AMC cannot open the picture"} ${JSON.stringify(filename)}. Nothing was sent.`);
+    }
     try {
       const before = fstatSync(fd);
       if (!before.isFile() || before.size < 1 || before.size > MAX_NATIVE_IMAGE_BYTES) throw new NativeImageInputError("--image requires a nonempty regular file within the native per-image byte limit.");

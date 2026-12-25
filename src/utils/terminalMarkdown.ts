@@ -121,7 +121,7 @@ function lineOutsideTable(line: string, state: MarkdownState, width: number | nu
     state.inCode = !state.inCode;
     const label = line.trim().replace(/^(```|~~~)/, "");
     state.label = label;
-    return state.inCode && label ? [chalk.dim(`  ${label}`)] : [];
+    return state.inCode && label ? [chalk.dim(`  ── ${label}`)] : [];
   }
   // A line that begins like a step of AMC gets a bar, so that nobody takes the words of an AI for a step.
   const bar = /^\s*[✓✗○▸?]/.test(line) ? "│ " : "";

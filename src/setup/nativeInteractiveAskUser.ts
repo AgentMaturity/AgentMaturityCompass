@@ -110,7 +110,7 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
     const question: AskUserQuestion = { ...file.record, questionSha256: file.digestSha256 };
     await options.ready?.(signal);
     if (closed || signal.aborted) return null;
-    options.log(ownSentence(`The agent asks (${question.questionId}, signed question sha256 ${question.questionSha256}):`));
+    options.log("The AI asks you:");
     const answers: string[][] = [];
     for (const [index, item] of question.questions.entries()) {
       // Escaped again here: the signed record is the tool's, but the terminal must never interpret what the model wrote.
@@ -118,7 +118,7 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
       item.choices?.forEach((choice, at) => options.log(`  ${at + 1}. ${escapeTerminalControls(choice)}`));
       const hint = item.choices === null ? "your answer" : `${item.multiSelect ? "numbers separated by commas" : "a number"}${item.allowOther ? " or your own text" : ""}`;
       for (;;) {
-        const typed = await options.question(`Answer with ${hint} (blank gives no answer): `, signal);
+        const typed = await options.question(`Answer with ${hint} (Enter alone gives no answer): `, signal);
         if (typed === null || typed.trim().length === 0) return null;
         const selected = parseAskUserInput(item, typed);
         if (selected) { answers.push(selected); break; }
@@ -140,8 +140,8 @@ export function createNativeInteractiveAskUser(options: NativeAskUserPromptOptio
     const controller = new AbortController();
     aborts.set(asked.questionId, controller);
     queue = queue.then(() => ask(asked, controller.signal)).then(
-      (answer) => { if (!answer) options.log("No answer given; the agent's ask_user call fails."); reply(asked.questionId, closed ? null : answer); },
-      (error: unknown) => { options.error(`ask_user refused: ${error instanceof Error ? error.message : "question unavailable"}. No answer was given.`); reply(asked.questionId, null); }
+      (answer) => { if (!answer) options.log("The AI goes on without your answer."); reply(asked.questionId, closed ? null : answer); },
+      (error: unknown) => { options.error(`AMC could not take this question: ${error instanceof Error ? error.message : "it is not there any more"}. The AI goes on without your answer.`); reply(asked.questionId, null); }
     ).finally(() => { aborts.delete(asked.questionId); });
   };
   options.child.on("message", onMessage);

@@ -4392,7 +4392,7 @@ studioLan
   .description("Enable LAN mode with pairing gate")
   .option("--bind <host>", "bind address", "0.0.0.0")
   .option("--port <port>", "port", "3212")
-  .option("--cidr <cidr...>", "the networks that may open AMC, for example 192.168.1.0/24")
+  .option("--cidr <cidr...>", "the networks that may open AMC, for example 192.168.1.0/24. At least one is needed: without it nothing changes, and only this computer can open AMC")
   .action(async (opts: { bind: string; port: string; cidr?: string[] }) => {
     if (opts.cidr === undefined) throw new Error(`Nothing was changed. Say with --cidr which network may open AMC. ${networkWords()}`);
     const workspace = process.cwd(), params = { workspace, bind: opts.bind, port: Number(opts.port), allowedCIDRs: opts.cidr === undefined ? undefined : [...opts.cidr], requirePairing: true };

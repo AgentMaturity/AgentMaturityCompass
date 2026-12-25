@@ -101,7 +101,8 @@ export async function readHeadlessPrompt(io: AgentLoopCliIo, input: { readonly p
   if (!beside) return text === null ? positional : text.trim();
   if (text === null || text.trim() === "") return positional;
   if (text.includes("\0")) { io.error(chalk.red("What came through the pipe is not text, so nothing was sent.")); io.fail(); return null; }
-  io.error(chalk.dim(`${Math.ceil(Buffer.byteLength(text) / 1024)} KB came through the pipe.`));
+  const size = Buffer.byteLength(text);
+  io.error(chalk.dim(`${size < 1024 ? "Less than 1" : Math.ceil(size / 1024)} KB came through the pipe.`));
   return `${positional}\n\nText from the pipe:\n${fencedText(text)}`;
 }
 

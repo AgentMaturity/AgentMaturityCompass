@@ -69,8 +69,8 @@ const NO_BROWSER = "AMC cannot check the records of the chats from the browser, 
 export const LOCKED = "The words of these chats are locked. Type the command in a terminal, where AMC asks for the passphrase, or set AMC_VAULT_PASSPHRASE_FILE.";
 
 /** Names and words of chats are for a person, not for an AI that runs commands here. */
-export function assertChatPerson(workspace: string): void {
-  if (agentMarker() !== null || getMode(workspace) === "agent") throw new NativeTaskServiceError("CHAT_PRIVATE", 403, "Only a person can open this list.");
+export function assertChatPerson(workspace: string, why = "Only a person can open this list."): void {
+  if (agentMarker() !== null || getMode(workspace) === "agent") throw new NativeTaskServiceError("CHAT_PRIVATE", 403, why);
 }
 
 /** Who sits at this terminal: the account named as the computer account, or the only account when it has no name yet. On the page it is who signed in. */
