@@ -18,6 +18,7 @@ import { isPersonOnlyProvider, NATIVE_TASK_MAX_MESSAGES, STUDIO_TRIAL_PROVIDERS,
   type NativeTaskStartRequest, type NativeTaskTurn } from "./nativeTaskTypes.js";
 
 import { CHAT_MAX_TOKENS } from "../llm/chatOutputLimit.js";
+import { openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
 import { MOST_STEPS } from "../agent/answerSteps.js";
 import { chosenForChat } from "../settings/settingTypes.js";
 import { forkWordsSchema } from "../session/forkWords.js";
@@ -136,12 +137,13 @@ export function assertNativeTaskData(value: unknown, maxBytes = NATIVE_REQUEST_B
 }
 
 export function nativeTaskInputCapabilities(provider: NativeTaskProvider): NativeTaskInputCapabilities {
-  // deepseek-chat@1 refuses signed image input at its encoder; ollama-chat@1 carries images in its separate array.
-  const images = ["openai", "openai-responses", "chatgpt", "anthropic", "gemini", "gemini-audio", "ollama"].includes(provider), audio = provider === "gemini-audio";
+  // The companies with the Chat dialect name PNG and JPEG alike, so the page turns the other kinds into JPEG for them.
+  const alike = openaiCompatibleRouteFor(provider) !== null, audio = provider === "gemini-audio";
+  const images = alike || ["openai", "openai-responses", "chatgpt", "anthropic", "gemini", "gemini-audio", "ollama", "deepseek"].includes(provider);
   // Claude, Gemini and OpenAI's newer interface read a PDF. AMC sends it as it is, and never reads one itself.
   const pdf = ["openai-responses", "anthropic", "gemini", "gemini-audio"].includes(provider) ? [PDF_MEDIA_TYPE] : [];
   return { formats: ["text", ...(images ? [NATIVE_ORDERED_INPUT_FORMAT] as const : []), ...(audio ? [NATIVE_AUDIO_INPUT_FORMAT] as const : [])],
-    imageMimeTypes: !images ? [] : provider === "gemini" || provider === "ollama" || audio ? ["image/png", "image/jpeg", "image/webp", ...pdf] : ["image/png", "image/jpeg", "image/gif", "image/webp", ...pdf],
+    imageMimeTypes: !images ? [] : alike ? ["image/png", "image/jpeg"] : provider === "gemini" || provider === "ollama" || audio ? ["image/png", "image/jpeg", "image/webp", ...pdf] : ["image/png", "image/jpeg", "image/gif", "image/webp", ...pdf],
     audioMimeTypes: audio ? ["audio/wav"] : [], maxParts: 256, maxImages: images ? MAX_NATIVE_IMAGES : 0, maxAudios: audio ? 8 : 0,
     maxTextBytes: CHAT_MAX_TEXT_BYTES, maxFileBytes: MAX_NATIVE_IMAGE_BYTES, maxAudioFileBytes: MAX_NATIVE_AUDIO_BYTES, maxImagesBytes: MAX_CHAT_PICTURES_BYTES, maxSerializedPartsBytes: NATIVE_TASK_MAX_PARTS_BYTES,
     maxPromptFrameBytes: MAX_CHAT_LINE_BYTES, modelSupport: "not-probed" };

@@ -117,7 +117,7 @@ export function usesProviderToolNames(encoderId: string, version: number): boole
   return (encoderId === "openai-chat" && version >= 3 && version <= 7)
     || (encoderId === "anthropic-messages" && version >= 3 && version <= 7)
     || (encoderId === "openai-responses" && version >= 2 && version <= 6)
-    || (encoderId === "deepseek-chat" && (version === 1 || version === 2))
+    || (encoderId === "deepseek-chat" && version >= 1 && version <= 3)
     || (encoderId === "ollama-chat" && version === 1)
     || (encoderId === "gemini-generate-content" && (version === 1 || version === 2))
     // P1-38: pi-ai encoders alias through encodeProviderToolNames(request, "openai-chat").

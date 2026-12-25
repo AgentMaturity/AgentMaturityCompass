@@ -58,8 +58,9 @@ The adapter carries `DEEPSEEK_CAPABILITIES`, with protocol
 before a request header or transport dispatch, rather than silently omitting
 reasoning or inventing a tool grant.
 
-`deepseek-chat@1` and `deepseek-chat@2` (the active version: a user message's text parts
-separated by a blank line instead of concatenated) are registered in `builtInEncoders.ts`, hence available to both
+`deepseek-chat@1`, `deepseek-chat@2` (a user message's text parts separated by a blank line
+instead of concatenated) and `deepseek-chat@3` (the active version: the bytes of `@2`, and the pictures of a user
+message as `image_url` parts) are registered in `builtInEncoders.ts`, hence available to both
 preparation and the default cold reconstruction registry. Its exact identity is
 also included in `providerToolNames.ts::usesProviderToolNames`. The runtime binds
 provider aliases against the offered schema names captured at preparation, not
@@ -115,7 +116,8 @@ behavior, endpoint-policy and budget qualification, independent review, human
 usefulness, comparator outcomes and release gates remain unqualified. Verification
 calls authored inside a fixture have not themselves been executed. Final checks
 remain deferred until all remaining implementation is complete, not merely this
-DeepSeek slice. Signed image input and its attachment chain, other major/local
+DeepSeek slice. Pictures of a person go along since `deepseek-chat@3`
+([the guide of DeepSeek](https://api-docs.deepseek.com/guides/vision/), read on 2026-12-25). Other major/local
 native protocols and richer modalities remain open full-goal requirements.
 
 ## Dated official contract
