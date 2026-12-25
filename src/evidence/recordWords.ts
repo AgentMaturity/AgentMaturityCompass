@@ -125,7 +125,7 @@ export const sentences: Readonly<Record<string, string>> = {
   FOLDER_TRUSTED: "An owner trusted this folder.",
   FOLDER_TRUST_ENDED: "An owner stopped trusting a folder.",
   FOLDER_TRUST_NOT_CHANGED: "AMC could not write its list of trusted folders.",
-  FOLDER_AMC_STARTED: "An owner started AMC in another folder.",
+  FOLDER_AMC_STARTED: "An owner asked AMC to start in another folder.",
   SKILL_SWITCHED: "An owner chose whether an AI may start skills by itself.",
   SKILL_TOOL_ADDED: "An owner let the AIs of this folder read accepted skills by themselves.",
   HOOKS_DECIDED: "An owner decided about the hooks of this folder.",
