@@ -41,6 +41,11 @@ const runBody = reviewBody.extend({ confirmed: z.literal(true), reviewDigest: z.
 
 /** Where a request came from, kept while its connection was open: for a route whose work counts even after the person left the page. */
 export interface KeptConnection { readonly connection?: Pick<A4Route["req"]["socket"], "remoteAddress" | "localAddress" | "localPort"> }
+/** A closed connection has no address, and the person may leave the page while a company answers. */
+export function keepConnection(asked: A4Route): A4Route & KeptConnection {
+  const { remoteAddress, localAddress, localPort } = asked.req.socket;
+  return { ...asked, connection: { remoteAddress, localAddress, localPort } };
+}
 
 /** Kept narrower than ordinary A4 reads. No forwarding, remote workspace or admin token can start a trial or link an account. */
 export function localOwner(route: A4Route) {

@@ -2538,6 +2538,7 @@ Ask one question and get only the answer.
 | `--json` | - |
 | `--shape <file>` | - |
 | `--continue` | - |
+| `--also <company/model>` | - |
 | `--from <record>` | - |
 | `--provider <id>` | - |
 | `--model <name>` | - |

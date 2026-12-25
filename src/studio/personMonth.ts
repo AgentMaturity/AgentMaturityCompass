@@ -1,5 +1,5 @@
 /**
- * The limit that a person sets for himself for one month: what his chats in this workspace cost since the first day, by
+ * The limit that a person sets for himself for one month: what his chats and pictures in this workspace cost since the first day, by
  * the calendar of this computer. It is a wish of one person and no rule, so the signed limits of the workspace stay.
  */
 import { readDisplayEvents } from "../budgets/displayEvents.js";
@@ -12,6 +12,7 @@ import type { EvidenceEvent } from "../types.js";
 import { browserPerson, terminalPerson } from "../you/aboutYouPerson.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { picturesUsd } from "./monthPictures.js";
 
 /** Nobody pays these by use: they run on this computer, or a plan covers them. */
 const FREE: ReadonlySet<string> = new Set(["stub", "ondevice", "codex", "chatgpt", ...STUDIO_LOCAL_PROVIDERS]);
@@ -41,7 +42,7 @@ function monthOf(workspace: string, person: string, rows: readonly EvidenceEvent
   for (const { event_type, session_id, meta_json } of rows) if (event_type === "agent_delegation_started" && owners.has(session_id))
     owners.set(String((JSON.parse(meta_json) as { childSessionId?: unknown }).childSessionId), owners.get(session_id)!);
   const atTheTerminal = terminalPerson(workspace), since = monthStart(now);
-  let usd = 0, uncounted = 0;
+  let usd = picturesUsd(workspace, rows, person, since), uncounted = 0;
   for (const { key, cost } of foldUsageReport(rows, { since, until: now, by: "session", includeEval: true }, "signed-rows (unanchored)").buckets) {
     // There is no sign-in at a terminal, so its chats belong to the person whose computer this is.
     if ((owners.has(key) ? owners.get(key) : atTheTerminal) !== person) continue;
@@ -89,6 +90,13 @@ function roomFor(workspace: string, person: string | null, provider: string, ses
 export function assertMonth(workspace: string, person: string | null, provider: string, now = Date.now()): void {
   const room = roomFor(workspace, person, provider, null, now);
   if (room && room.left < SMALLEST) throw new NativeTaskServiceError("MONTH_USED_UP", 409, monthUsedUp(room.limit, now));
+}
+
+/** Before a picture. Its price is known, so it has to fit into what is left. */
+export function assertMonthHas(workspace: string, person: string | null, provider: string, usd: number, now = Date.now()): void {
+  assertMonth(workspace, person, provider, now);
+  const room = roomFor(workspace, person, provider, null, now);
+  if (room && room.left < usd) throw new NativeTaskServiceError("MONTH_USED_UP", 409, `Less than ${Math.ceil(usd * 100)} cents are left of your limit for this month. Change it in Settings.`);
 }
 
 /**

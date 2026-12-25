@@ -21,7 +21,7 @@ import { STUDIO_LOCAL_PROVIDERS } from "../studio/nativeTaskTypes.js";
 import { a4Fail, assertQuery, readJson, type A4Route } from "./a4Router.js";
 import { A4StoreError } from "./a4Store.js";
 import { modelsOf } from "./modelChoices.js";
-import { localChatPerson, localPerson, ownerScope, type KeptConnection } from "./trialRouter.js";
+import { keepConnection, localChatPerson, localPerson, ownerScope } from "./trialRouter.js";
 
 const provider = z.enum(AI_COMPANY_IDS);
 const isCompany = (id: string): id is AiCompanyId => provider.safeParse(id).success;
@@ -93,7 +93,7 @@ const save = (route: A4Route, id: AiCompanyId, key: string, confirmed = false) =
   return { saved: true, ...tested };
 });
 
-const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson) => withStore(route, (store) => {
+export const savedKey = (route: A4Route, id: AiCompanyId, person = localPerson) => withStore(route, (store) => {
   const key = store.resolve(credentialRef(companyKeyName(id)));
   if (key === null) throw a4Fail(409, "A4_KEY_MISSING", `No key from ${aiCompany(id).name} is saved yet. Paste one first.`);
   return key;
@@ -134,9 +134,7 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
 
 export async function handleKeys(asked: A4Route): Promise<void> {
   localChatPerson(asked);
-  // A closed connection has no address, and the person may leave the page while a company answers. The session, the role and the emergency stop are looked up again each time.
-  const { remoteAddress, localAddress, localPort } = asked.req.socket;
-  const route: A4Route & KeptConnection = { ...asked, connection: { remoteAddress, localAddress, localPort } };
+  const route = keepConnection(asked); // The session, the role and the emergency stop are looked up again each time.
   assertQuery(route.params, []);
   const { body } = await readJson(route, keyBody, wipeKey);
   const person = body.action === "models" ? localChatPerson : localPerson;

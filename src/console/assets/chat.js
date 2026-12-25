@@ -3,6 +3,7 @@
 // This file loads the page, draws it and joins the presses. The parts stand in chat/: list.js the chats, talk.js the
 // conversation, bar.js the message bar, fails.js what went wrong. ask.js sends a question, flow.js follows its answer.
 // answers.js, two.js, menus.js, help.js and connect.js hold what the buttons do. Only server.js asks AMC.
+import { pictureActs } from "./chat/newPicture.js";
 import { account, chatRole, localStudio } from "./self/facts.js";
 import { greetingName } from "./home/facts.js";
 import { clinicOwner } from "./example/facts.js";
@@ -58,6 +59,7 @@ import { tuneActs } from "./chat/tune.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
+import { goOnStudy, studyActs, studyLine } from "./chat/study.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
 import { earlier, emptyLists, moveList, sendNext, waitingActs, whileBusy } from "./chat/waiting.js";
 import { folderActs, folderNote } from "./folders/card.js";
@@ -167,7 +169,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${!view.stale && allowedHere(view)}${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
 
 let person = null;
 function render(state) {
@@ -223,7 +225,7 @@ function mount(main, api) {
   twoAgain(state);
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
   if (state.fresh) showQuestion();
-  if (state.fresh) queueMicrotask(() => sendNext(api)); // one drawing must not start inside another
+  if (state.fresh) queueMicrotask(() => { sendNext(api); goOnStudy(api); }); // one drawing must not start inside another
   if (!first) return;
   first = false;
   // With a mouse the person can write at once. On a phone the keyboard would jump over the page.
@@ -368,6 +370,7 @@ const acts = {
   ...stopActs,
   ...helpActs,
   ...twoActs,
+  ...studyActs, ...pictureActs,
   ...wholeActs,
   ...tidyActs,
   ...saveActs,
