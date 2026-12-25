@@ -3,12 +3,18 @@ import inquirer from "inquirer";
 import { openStore, readSecretFromStdinOrPrompt } from "../cli-credentials-commands.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { keepNamedKey } from "../llm/companyKeys.js";
+import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
+import { resolveAgentId } from "../fleet/paths.js";
+import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
 import { chatStartOf } from "../studio/chatStart.js";
+import { proxyHere } from "../studio/firmProxy.js";
 import { aiName } from "../you/aboutYouCompanies.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { inspectNativeFirstUse } from "./nativeFirstUseGuide.js";
 import { workspaceModelFamilies, type ChatSetupDeps, type UsualAi } from "./nativeChatSetup.js";
+import { chooseAi, rowPicker } from "./starterAi.js";
+import { plainLines } from "./terminalChoices.js";
 
 /** Ctrl-C at an inquirer question rejects; chat treats it as a cancelled question. */
 async function orNull<T>(question: () => Promise<T>): Promise<T | null> {
@@ -19,30 +25,62 @@ async function orNull<T>(question: () => Promise<T>): Promise<T | null> {
 export async function usualAis(workspace: string, agentId?: string): Promise<readonly UsualAi[]> {
   const saved = chatStartOf(terminalPerson(workspace))?.ais ?? [];
   if (saved.length === 0) return [];
-  const { forNewChat, refusedChatRoutes } = await import("../studio/chatNext.js"), order = saved.map(forNewChat(workspace, agentId));
-  const refused: ReadonlySet<string> = refusedChatRoutes(workspace, STUDIO_TRIAL_PROVIDERS.filter(id => order.some(({ provider }) => provider === id)));
+  const { forNewChat } = await import("../studio/chatNext.js"), order = saved.map(forNewChat(workspace, agentId));
+  const refused = await refusedHere(workspace, order.map(({ provider }) => provider));
   return order.map(({ provider, model }) => ({ provider, model, name: aiName(provider), refused: refused.has(provider) }));
 }
 
+/** Which of these AIs the rules of the folder, the organisation or the proxy keep from answering here. */
+async function refusedHere(workspace: string, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  const { refusedChatRoutes } = await import("../studio/chatNext.js");
+  return refusedChatRoutes(workspace, STUDIO_TRIAL_PROVIDERS.filter(id => ids.includes(id)));
+}
+
 export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDeps {
+  const ask: ChatSetupDeps["ask"] = (message) => orNull(async () => (await inquirer.prompt<{ answer: string }>([{ type: "input", name: "answer", message }])).answer);
+  const askSecret: ChatSetupDeps["askSecret"] = (ref) => orNull(() => readSecretFromStdinOrPrompt(credentialRef(ref)));
+  const storeCredential: ChatSetupDeps["storeCredential"] = async ({ ref, value, options }) => {
+    const store = openStore({ projectDir: options.workspace, home: options.credentialsHome, file: options.credentialsFile });
+    try {
+      const tested = await keepNamedKey(store, options.workspace, credentialRef(ref), value);
+      if (tested !== null) io.log(tested.reason);
+      return store.paths.file;
+    } finally {
+      await store.close();
+    }
+  };
   return {
     env: process.env,
     log: io.log,
-    ask: (message) => orNull(async () => (await inquirer.prompt<{ answer: string }>([{ type: "input", name: "answer", message }])).answer),
-    askSecret: (ref) => orNull(() => readSecretFromStdinOrPrompt(credentialRef(ref))),
+    ask,
+    askSecret,
     inspect: inspectNativeFirstUse,
-    storeCredential: async ({ ref, value, options }) => {
-      const store = openStore({ projectDir: options.workspace, home: options.credentialsHome, file: options.credentialsFile });
-      try {
-        const tested = await keepNamedKey(store, options.workspace, credentialRef(ref), value);
-        if (tested !== null) io.log(tested.reason);
-        return store.paths.file;
-      } finally {
-        await store.close();
-      }
-    },
+    storeCredential,
     modelFamilies: workspaceModelFamilies,
     usual: usualAis,
+    choose: async (options) => {
+      const { workspace } = options, find = (): LocalCredentialsService => openStore({ projectDir: workspace, home: options.credentialsHome, file: options.credentialsFile });
+      if (options.credential !== undefined && options.credential !== nativeRouteDefaults(options.provider ?? "")?.defaultCredentialRef) return "type";
+      let store: LocalCredentialsService | null = null;
+      try {
+        // Node takes the proxy of a firm only when it starts, so this process cannot read the lists. The names can be typed.
+        if (proxyHere(workspace, process.env).through !== null) return "type";
+        store = find();
+        return await chooseAi({
+          workspace, agentId: resolveAgentId(workspace, options.agentId), log: io.log, pick: rowPicker({ plain: plainLines(workspace), log: io.log, ask }), refused: (ids) => refusedHere(workspace, ids),
+          credentials: { resolve: (name) => store?.resolve(name) ?? null },
+          keepKey: async (ref) => {
+            const value = (await askSecret(ref))?.trim();
+            if (!value) return false;
+            await storeCredential({ ref, value, options });
+            await store?.close();
+            store = find(); // it read the keys when it was opened
+            return true;
+          }
+        }, options.provider);
+      } catch { return "type"; } // the questions for the names say what is wrong with this folder or this file
+      finally { await store?.close(); }
+    },
     openaiWay: async ({ workspace, agentId }, model) => (await import("../studio/chatNext.js")).openaiWays(workspace, agentId)(model)
   };
 }

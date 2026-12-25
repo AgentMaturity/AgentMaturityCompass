@@ -158,10 +158,10 @@ describe("provider key detection (quick setup's list)", () => {
 
 interface Fake { io: FrontDoorIo; lines: string[]; amc: string[][]; tools: string[]; opened: string[]; saved: FrontDoorChoice[]; scores: string[] }
 
-function fake(picks: FrontDoorChoice[], over: Partial<FrontDoorIo> & { states?: FrontDoorState[]; answers?: boolean[]; origin?: (string | null)[]; codes?: number[] } = {}): Fake {
+function fake(picks: FrontDoorChoice[], { answers: replies, ...over }: Omit<Partial<FrontDoorIo>, "answers"> & { states?: FrontDoorState[]; answers?: boolean[]; origin?: (string | null)[]; codes?: number[] } = {}): Fake {
   const f: Fake = { lines: [], amc: [], tools: [], opened: [], saved: [], scores: [] } as unknown as Fake;
   const states = over.states ?? [state({ signIn: [report("claude", "signed-in"), report("codex", "signed-in")] })];
-  const answers = [...(over.answers ?? [])];
+  const answers = [...(replies ?? [])];
   const origins = [...(over.origin ?? [null, "http://127.0.0.1:4000"])];
   const codes = [...(over.codes ?? [])];
   let detected = 0;

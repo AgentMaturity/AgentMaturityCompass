@@ -36,11 +36,11 @@ test("who is no owner reads who decides, and gets no password field", () => {
   expect(first).toMatch(/Make yourself the owner of this folder first[^]*amc trust workspace[^]*amc-account/);
   expect(helper).toContain("An owner of this folder decides this. Ask one.");
   expect(first + helper).not.toContain("password");
-  expect(String(foldersView({ owner: false, list: null }))).toContain("Ask an owner of this folder.");
+  expect(String(foldersView({ owner: false, list: null, key: null }))).toContain("Ask an owner of this folder.");
 });
 
 test("a folder that is gone can leave the list", () => {
-  const page = String(foldersView({ owner: true, list: { here: { ...card, state: "trusted", path: mine.path }, folders: [mine, gone] } }));
+  const page = String(foldersView({ owner: true, key: null, list: { here: { ...card, state: "trusted", path: mine.path }, folders: [mine, gone] } }));
   expect(page).toMatch(/Garden shop[^]*This folder[^]*Trusted since 20 December 2026\.[^]*This folder is not there any more\. Take it off the list\./);
   expect(String(endView(gone))).toContain("AMC forgets that you trusted it. No file changes.");
 });

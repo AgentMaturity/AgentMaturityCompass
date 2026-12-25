@@ -130,6 +130,16 @@ program that an AI started, a request from another computer and a person who is 
 cannot read is never written over: `amc trust workspace --repair-store` moves it aside. While AMC runs with
 `AMC_TRUST_WORKSPACE=1`, the page cannot end the trust in its own folder, because the next chat would write it again.
 
+**The key for your records.** One key signs every record of a folder. Schedules, scores and other verified results wait
+until a person confirms that key on this computer. **Confirm the key** stands on those pages and under **Folders**. The
+box shows the fingerprint of the key before it asks an owner for the password. Keep a copy of the fingerprint outside the
+folder. AMC then checks the whole record with this key, as `amc trust pin-monitor` does, and accepts it on this computer
+for a year. The first time, AMC also makes a file that renews this and shows where it is. Copy it to a safe place away
+from the computer. The signed rows are `MONITOR_KEY_CONFIRMED_BY_OWNER`, and `MONITOR_KEY_NOT_CONFIRMED` when the check did
+not finish. The page never confirms a key that ran out, was taken back or changed while the box was open. It also refuses
+while the folder itself waits for a decision, from another computer, and when an AI's program runs AMC. In all these
+cases use `amc trust pin-monitor --status` in a terminal first.
+
 ## A floor above the workspace
 
 Consent decides whether this machine applies a workspace's own signed settings. It cannot stop someone who makes a

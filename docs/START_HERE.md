@@ -14,7 +14,8 @@
 
 In Chat, press **Choose an AI** or the current AI’s name. The line below the box tells you who receives your words. If you see a list of AIs, choose **Connect another AI** to see the options. Use fictional details. Choosing an AI after you press **Send** can send the waiting question.
 
-- **Use an AI on this computer** can find Ollama, LM Studio, vLLM or llama.cpp. Check where the words go. Some models use the cloud.
+- An AI that runs on this computer stands first in the list, by its name. One press takes it, and your question goes out.
+- **Use an AI on this computer** can find Ollama, LM Studio, vLLM or llama.cpp. It is called **Another AI on this computer** when AMC found one already. Check where the words go. Some models use the cloud.
 - Where available, **Continue with ChatGPT** opens OpenAI’s sign-in for your personal plan. You can also [use an existing Codex sign-in for a reviewed example](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md#use-your-existing-codex-sign-in-for-reviewed-examples).
 - A local owner can choose **Paste a key** for an AI company such as Anthropic, or **Connect OpenRouter**. Never put a key in your message. Online requests can cost money or use your plan allowance.
 - For a Claude subscription, [copy the prompt into Claude yourself](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md#use-a-claude-subscription-in-claude). AMC treats pasted replies as self-reported. Use an Anthropic API key for a recorded Claude answer.

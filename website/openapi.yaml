@@ -5172,6 +5172,11 @@ components:
               address:
                 type: string
                 description: "The host that an owner of this workspace named for this AI. Absent: the usual one."
+              costs:
+                type: object
+                additionalProperties: true
+                description: "What AMC's own dated price list says about the AIs of this company, by model. Absent: AMC knows
+                  none."
         scope:
           $ref: "#/components/schemas/NativeTaskToolScope"
         validation:

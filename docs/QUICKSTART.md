@@ -6,7 +6,7 @@ Ask “What is missing from a meeting notice without a date?”
 AMC repeats your words to test recording. No AI answers. Type `/exit`, then `amc verify`.
 If the key is unfamiliar, [check the fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace).
 
-For a real answer, use `amc chat --tools none`, then choose the AI and model.
+For a real answer, use `amc chat --tools none`, then choose the AI from the list.
 For an agent with tools, read [the setup guide](NATIVE_AGENT_WORKFLOW.md) before giving access.
 Run `amc up` for a private link to Chat on this computer. Use `amc down` in the same folder to stop it.
 

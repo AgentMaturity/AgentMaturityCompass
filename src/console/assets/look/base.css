@@ -148,6 +148,17 @@ select:not([multiple], [size]) {
   cursor: pointer;
 }
 
+/* What folds has a quiet chevron, not the black triangle of the browser. It is a letter, so it follows the colours of each look. A part with a mark of its own keeps that. */
+:where(summary) {
+  list-style-type: "\203a\00a0\00a0";
+}
+:where(details[open] > summary) {
+  list-style-type: "\2304\2009\00a0";
+}
+summary::marker {
+  color: var(--ink-3);
+}
+
 button {
   cursor: pointer;
 }

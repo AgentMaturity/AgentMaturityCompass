@@ -32,7 +32,7 @@ function refresh() {
     section("maintenance", "/ops/maintenance/stats"),
     section("backup", "/ops/backup/status", (backup) => backup?.warning
       ? `<p class="status-bad"><strong>${backup.lastBackupTs ? `The last backup is older than ${esc(backup.warningThresholdDays ?? 7)} days.` : "No backup has been made yet."}</strong>
-        Make one with <code>amc backup create</code> in the workspace folder.</p>` : "<p>Backup is recent enough.</p>")
+        An owner makes one under <a href="./settings#records">Settings</a>. In a terminal: <code>amc backup create</code></p>` : "<p>Backup is recent enough.</p>")
   ]);
 }
 

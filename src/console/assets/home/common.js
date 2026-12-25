@@ -1,6 +1,7 @@
 import { dial } from "../look/parts/dial.js";
 import { html } from "../look/html.js";
-import { btn, cmd } from "../look/kit.js";
+import { keyOffer } from "../folders/key.js";
+import { btn } from "../look/kit.js";
 import { owner } from "../self/facts.js";
 import { clock, demo, workspaceStop } from "./facts.js";
 import { reportedLevel } from "../firstScore.js";
@@ -33,8 +34,7 @@ export const update = s => html`<div class="actions h-update"><span class="soft"
 export function recordingKeyHelp(s) {
   if (s.assessment?.state !== "untrusted" || s.assessment.reason !== "MONITOR_UNPINNED") return "";
   if (!owner(s.me)) return html`<p>Ask an owner to confirm the recording key.</p>`;
-  return html`<p>Confirm the key that AMC uses to record. Type this once in the terminal:</p>
-    ${cmd("amc trust pin-monitor", null)}`;
+  return html`<p>First confirm the key that AMC uses to record.</p>${keyOffer()}`;
 }
 
 export function summary(s, digits = 1) {

@@ -113,6 +113,9 @@ ol.c-work { padding-inline-start: 0; }
   padding: 8px;
   background: var(--solid);
 }
+.c-vote > .small { margin: 8px 12px 4px; }
+/* The question comes to rest above the answers that lie over it. */
+.c-request .paper { scroll-margin-bottom: 120px; }
 .c-vote > .actions:first-child { margin-top: 0; }
 /* In a low window the page itself moves. */
 @media (max-height: 560px) { .c-request .c-vote { bottom: 0; } }
