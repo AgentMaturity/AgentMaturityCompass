@@ -29,6 +29,7 @@ import { CredentialVaultLockedError } from "./credentials/credentialsVault.js";
 import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { vaultExists, vaultStatus } from "./vault/vault.js";
+import { isVaultLockedError } from "./vault/vaultLockedError.js";
 import { LocalCredentialsService } from "./credentials/localCredentialsService.js";
 import { projectEnvAdmitted, skippedProjectEnvWords } from "./security/workspaceTrust.js";
 
@@ -206,6 +207,7 @@ async function runWithStore(
   try {
     await body(store);
   } catch (error) {
+    if (isVaultLockedError(error)) throw error; // a person at a terminal is asked for the key store (src/vault/operatorContext.ts)
     reportError(io, error);
   } finally {
     await store.close();

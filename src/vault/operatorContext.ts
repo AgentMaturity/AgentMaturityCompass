@@ -14,6 +14,7 @@ import { getMode, OWNER_ONLY_COMMAND_PATHS } from "../mode/mode.js";
 import { STARTED_BY_AI } from "../utils/providerKeys.js";
 import { forgetRememberedUnlock, rememberedUnlockLocation } from "./passphraseStore.js";
 import { lockVault, unlockVault, vaultExists, vaultOpensWith, vaultStatus } from "./vault.js";
+import { isVaultLockedError } from "./vaultLockedError.js";
 
 /**
  * Set by an AMC-launched agent (AMC_LEASE, AMC_TOKEN, AMC_EVALUATED_AGENT), by AMC in the commands and hooks it runs for
@@ -69,7 +70,7 @@ const DSAR_SIGNING_PATHS = [
 
 const GOVERNANCE_PREFIXES = [
   ...DSAR_SIGNING_PATHS,
-  "watch profiler-start", "compliance regulatory-check",
+  "watch profiler-start", "compliance init", "compliance regulatory-check", "budgets sign", "guardrails enable", "guardrails disable", "guardrails profile",
   "account", "user", "trust", "rules", "sandbox sites", "sandbox servers", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
   "connect hooks remove", "native-extension hooks trust", "native-extension hooks untrust", "lease issue", "gateway", "ticket issue", "workorder", "notary sign",
   "mcp add", "mcp bring", "mcp sign", "mcp review", "mcp on", "mcp remove", "mcp test", "mcp login", "mcp logout", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
@@ -148,8 +149,30 @@ export async function unlockSavedForReading(workspace: string, env: NodeJS.Proce
  * the environment. Agents (marker or agent mode) and shells without a terminal keep the refusal.
  */
 export async function askToUnlockForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  if (!signsWithVault(path) || (env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim().length > 0) return;
+  if (signsWithVault(path)) await askForSigning(workspace, path, env);
+}
+
+/**
+ * A command that stopped because it could not sign. Most commands learn only while they work whether they sign, so they
+ * are not in the list above. The same person is asked the same question then, once, and the answer says whether the
+ * command may start again, which is what the refusal tells them to do by hand.
+ */
+export async function opensAfterRefusal(error: unknown, workspace: string, path: string): Promise<boolean> {
+  if (asked || !causes(error).some(isVaultLockedError)) return false;
+  await askForSigning(workspace, path, process.env);
+  return vaultStatus(workspace).unlocked;
+}
+
+function causes(error: unknown, depth = 0): unknown[] {
+  return error instanceof Error && depth < 8 ? [error, ...causes(error.cause, depth + 1)] : [];
+}
+
+let asked = false;
+
+async function askForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv): Promise<void> {
+  if ((env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim().length > 0) return;
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked || !interactiveOperator({ workspace, env }).ok) return;
+  asked = true;
   const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
   // A folder set up by bare `amc` keeps its passphrase in .amc/local-vault-passphrase, which the person never saw. It is
   // offered by name (same gates as loadLocalVaultPassphrase: not an agent, and only a vault this machine created), with

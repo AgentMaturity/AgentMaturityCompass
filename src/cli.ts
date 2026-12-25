@@ -338,7 +338,7 @@ import { installFatalHandlers } from "./runtime/fatalDiagnostic.js";
 import { changeVaultPassphraseInteractive, initVaultInteractive, lockVaultNow, printVaultPassphraseChange, promptPassphrase, unlockVaultInteractive, vaultStatusNow } from "./vault/vaultCli.js";
 import { forgetVaultPassphrase, unlockWithRememberedPassphrase } from "./vault/passphraseStore.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
-import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
+import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
 import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table } from "./cliFormat.js";
@@ -2148,6 +2148,7 @@ program
     process.stdout.write(body.endsWith("\n") ? body : `${body}\n`);
   });
 let inHomeFolder = false;
+let mayAsk: { workspace: string; path: string } | undefined;
 const opensFrontDoor = (workspace: string): boolean => shouldShowFrontDoor({ args: process.argv.slice(2), env: process.env,
   stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace }).ok });
 program.hook("preAction", async (_thisCommand, actionCommand) => {
@@ -2192,7 +2193,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   // LIVE-VAULT-01: the unlock is for an interactive operator only, and a governance command then confirms it.
   if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { unlockWithRememberedPassphrase(commandRoot); await confirmRememberedUnlock(commandRoot, path); }
   // A signing command asks an interactive operator for the passphrase rather than refusing (agents and pipes keep the refusal).
-  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) await askToUnlockForSigning(commandRoot, path);
+  if (!/^(up|mcp serve|connect hooks forward)( |$)/.test(path)) { mayAsk = { workspace: commandRoot, path }; await askToUnlockForSigning(commandRoot, path); }
   await signaturesFor(path, commandRoot); // before a command reads all records, all cores work out the signatures; the check itself runs as always
 });
 installClaimLabelHooks(program);
@@ -23782,7 +23783,10 @@ if (isTopLevelHelpRequest(process.argv)) {
 // The root action reports an unknown command itself; commander's default would refuse its token as "too many
 // arguments" first. Set last, so no subcommand inherits it (commander copies the setting when a command is created).
 program.allowExcessArguments(true);
-program.parseAsync(process.argv).catch((error: unknown) => {
+program.parseAsync(process.argv).catch(async (error: unknown) => {
+  if (!mayAsk || !await opensAfterRefusal(error, mayAsk.workspace, mayAsk.path)) throw error;
+  await program.parseAsync(process.argv);
+}).catch((error: unknown) => {
   const message = normalizeCliErrorMessage(error);
   const unknownToken = parseUnknownCommandToken(message);
   if (unknownToken) {
