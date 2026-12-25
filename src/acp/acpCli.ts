@@ -39,6 +39,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--unsafe-unconfined-shell", "macOS without Seatbelt only: offer the native shell UNCONFINED, with your full user rights; ignored where Seatbelt or Bubblewrap confines it, refused on Windows")
     .option("--trust-workspace", "trust this workspace's signed configuration (key set, tools policy and presets) on this machine, recording the consent in the AMC home; otherwise a workspace this machine never trusted is refused (AMC_TRUST_WORKSPACE=1 for headless hosts)")
     .option("--keep-chats", "Put a chat aside when the editor closes it, and list these chats so that the editor can go on with one")
+    .option("--editor <name>", "The editor that starts this: zed or jetbrains. It may send a yes when a person allowed that with amc editor")
     .option("--ask-user", "Send ask_user to the client as _amc/ask_user and sign its answer host-side; requires workspace tools")
     .option("--web-search-searxng <origin>", "Opt-in web_search provider: a SearXNG JSON origin, also granted under web_search in the signed tools policy")
     .option("--expected-tools-digest <sha256>", "Refuse any workspace tool call after its signed policy digest changes")
@@ -85,6 +86,7 @@ export function registerAcpCommands(program: Command): void {
       credentialsMode: string;
       tools: string;
       unsafeUnconfinedShell?: boolean;
+      editor?: string;
       askUser?: boolean;
       keepChats?: boolean;
       webSearchSearxng?: string;
@@ -129,7 +131,7 @@ export function registerAcpCommands(program: Command): void {
         const leaseToken = takeNativeTaskLease();
         const taskId = takeNativeTaskSteeringId();
         const compaction = compactionFromFlags(opts);
-        openKeyForEditor(process.cwd());
+        const editor = openKeyForEditor(process.cwd(), opts.editor);
         handle = startAcpStdio({
           ...(taskId === undefined ? {} : { steeringTaskId: taskId }),
           ...(sdk === "sdk" || sdk === "denied" ? { sdkSteering: sdk } : {}),
@@ -145,6 +147,7 @@ export function registerAcpCommands(program: Command): void {
           tools: opts.tools as "none" | "workspace" | "web",
           ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: true } : {}), ...commandLimitsOf(opts),
           ...(opts.trustWorkspace === true ? { trustWorkspace: true } : {}),
+          ...(editor === null ? {} : { editor }),
           ...(opts.askUser === true ? { askUser: true } : {}),
           ...(opts.keepChats === true ? { keepChats: true } : {}),
           ...(opts.webSearchSearxng === undefined ? {} : { webSearchSearxng: opts.webSearchSearxng }),

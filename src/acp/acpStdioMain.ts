@@ -49,6 +49,7 @@ import { amcVersion } from "../version.js";
 import { createAcpAgent, type AcpAgent, type AcpApprovalRaisedHook } from "./acpAgentServer.js";
 import { liveTextNotifier } from "./acpLiveText.js";
 import { createAcpPermissionHandler } from "./acpPermission.js";
+import type { EditorName } from "../approvals/editorYes.js";
 import { readNativeApprovalActor } from "../setup/nativeApprovalIdentity.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
@@ -146,6 +147,8 @@ export interface AcpStdioInit {
   readonly detachedTask?: string;
   /** The chat is private: no lines about the person go along. */
   readonly privateChat?: boolean;
+  /** `--editor`: the editor that started this. Its yes counts only while a person allows that (approvals/editorYes.ts). */
+  readonly editor?: EditorName;
   /** `--reviewer-session-token-file`: offer `allow_once` on `session/request_permission`, decided under this tracked login (SH-UI-04). */
   readonly reviewerSessionTokenFile?: string;
   /** `--reviewer-reason`: the decision reason when the client's response carries none. */
@@ -470,6 +473,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   if (init.reviewerSessionTokenFile !== undefined) readNativeApprovalActor(init.workspace, init.reviewerSessionTokenFile); // Refuse a dead login at launch, not at the first approval.
   const permission = approval === undefined ? undefined : createAcpPermissionHandler({ workspace: init.workspace, agentId: init.agentId,
     cli: { execPath: process.execPath, execArgv: process.execArgv, entry: init.cliEntry ?? process.argv[1] ?? "" },
+    ...(init.editor === undefined ? {} : { editor: init.editor }),
     ...(init.reviewerSessionTokenFile === undefined ? {} : { reviewer: { tokenFile: init.reviewerSessionTokenFile, ...(init.reviewerReason === undefined ? {} : { reason: init.reviewerReason }) } }),
     log: message => stderr.write(`amc acp: ${message}\n`) });
   const claimant = { pid: process.pid, hostId: hostname(), bootId: randomUUID(), startedAt: Date.now() };

@@ -54,6 +54,7 @@ const artifactKindSchema = z.enum([
     "standing-yes",
     "standing-yes-end",
     "small-changes-permission",
+    "editor-permission",
     "break-glass",
     "review-record",
     "change-envelope"
