@@ -81,6 +81,9 @@ function personHere(workspace: string, signedIn?: string): { readonly person: st
     seesTerminal: alone || account?.roles.includes("OWNER") === true };
 }
 
+/** Whether this signed-in person may see the chats of the terminal. Their record does not say who wrote them, so only somebody alone here may. */
+export const seesTerminalChats = (workspace: string, signedIn: string): boolean => personHere(workspace, signedIn).seesTerminal;
+
 /** The helpers of other chats: a chat's record names each one that it started. */
 function helpers(history: SessionEventHistory): ReadonlySet<string> {
   return new Set(history.events.flatMap(row => {
