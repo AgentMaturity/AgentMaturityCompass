@@ -470,7 +470,7 @@ describe("AMC-1481 fail-closed approval activity search", () => {
     } finally {
       process.chdir(previousCwd);
     }
-    expect(JSON.parse(logs.join("\n"))).toEqual(expected);
+    expect(JSON.parse(logs.join("\n"))).toEqual({ ...expected, kinds: { [request.id]: "Going live" } });
     expect(logs.join("\n")).toContain(request.id);
   });
 
