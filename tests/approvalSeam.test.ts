@@ -2,6 +2,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { gateToolCallsOnApproval } from "../src/agent/approvalGate.js";
+import { pipelineToolSeam } from "../src/agent/pipelineToolSeam.js";
+import { ToolPipeline } from "../src/tools/toolPipeline.js";
+import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
@@ -655,4 +659,64 @@ describe("P3.3 — an unverifiable approval policy refuses through the seam", ()
     expect(answer?.answer).toBe("unavailable");
     expect(answer?.reason).toMatch(/refused to raise the question/);
   });
+});
+
+test.each(["terminal", "page"])("a signed House rule ends the waiting question from %s", async source => {
+  const { workspace, session, finish } = newFixture();
+  const policy = loadActionPolicy(workspace);
+  const seam = new ApprovalSeam({ workspace, session, agentId: "default", initiator: source === "page" ? "session:LOCAL_USER:ada" : source,
+    runtime: decidingRuntime(workspace, () => initActionPolicy(workspace, { ...policy, actions: policy.actions.map(rule =>
+      rule.actionClass === "READ_ONLY" ? { ...rule, sensitive: !rule.sensitive } : rule) })) });
+  const decision = await seam.request(ASK);
+  expect(decision).toMatchObject({ answer: "unavailable", proceed: false, listChanged: true });
+  expect(listApprovalRequests({ workspace, agentId: "default" }).filter(r => r.status === "PENDING")).toHaveLength(0);
+  finish();
+});
+
+test.each(["program", "background job"])("a signed House rule asks again before a step in a %s", async source => {
+  const { workspace, session, finish } = newFixture();
+  const registry = new ToolRegistry(), body = vi.fn(() => ({ ok: true, output: "ran" }));
+  registry.define({ name: "peek", actionClass: "READ_ONLY", description: "Read", parameters: { type: "object" }, body });
+  const pipeline = new ToolPipeline({ registry, workspace }), ids: string[] = [];
+  const seam = new ApprovalSeam({ workspace, session, agentId: "default", runtime: {
+    now: () => Date.now(), sleep: async () => {
+      const pending = listApprovalRequests({ workspace, agentId: "default" }).find(request => request.status === "PENDING")!;
+      ids.push(pending.approvalRequestId);
+      if (ids.length === 1) {
+        const policy = loadActionPolicy(workspace);
+        initActionPolicy(workspace, { ...policy, actions: policy.actions.map(rule =>
+          rule.actionClass === "READ_ONLY" ? { ...rule, sensitive: !rule.sensitive } : rule) });
+      } else {
+        approveAs(workspace, pending.approvalRequestId, "ada");
+        approveAs(workspace, pending.approvalRequestId, "grace");
+      }
+    }
+  } });
+  gateToolCallsOnApproval(pipelineToolSeam({ pipeline, registry, agentId: "default" }), seam, { actionClass: "WRITE_HIGH", riskTier: "high" });
+  try {
+    const outcome = await pipeline.execute({ name: "peek", agentId: "default", arguments: {}, requestedMode: "EXECUTE",
+      parentToken: "parent", rootCallId: "root", ...(source === "background job" ? { background: { timeoutMs: 60_000 } } : {}) });
+    expect(new Set(ids).size).toBe(2);
+    expect(outcome.denied).toBeNull();
+    expect(body).toHaveBeenCalledOnce();
+    expect(listApprovalRequests({ workspace, agentId: "default" }).some(request => request.status === "PENDING")).toBe(false);
+  } finally { finish(); }
+});
+
+test.each(["half written", "unsigned"])("a %s House rule leaves the question waiting for the same two people", async kind => {
+  const { workspace, session, finish } = newFixture();
+  const file = join(workspace, ".amc/action-policy.yaml"), signed = readFileSync(file, "utf8");
+  let ticks = 0;
+  const seam = new ApprovalSeam({ workspace, session, agentId: "default", runtime: {
+    now: () => Date.now(), sleep: async () => {
+      if (++ticks === 1) { writeFileSync(file, kind === "unsigned" ? signed + "\n# note" : "actions: ["); return; }
+      writeFileSync(file, signed);
+      const id = listApprovalRequests({ workspace, agentId: "default" })[0]!.approvalRequestId;
+      approveAs(workspace, id, "ada");
+      approveAs(workspace, id, "grace");
+    }
+  } });
+  expect(await seam.request(ASK)).toMatchObject({ answer: "allow", proceed: true });
+  expect(ticks).toBe(2);
+  finish();
 });
