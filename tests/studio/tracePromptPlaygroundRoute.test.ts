@@ -29,7 +29,7 @@ beforeAll(async () => {
     serveTracePromptPlayground(req, res, workspace, "csrf\"token", () => (available ? span : null), () => {
       rechecks++;
       if (failRecheckAt && rechecks >= failRecheckAt) throw new Error("Grant revoked.");
-    }).catch((error: Error) => { res.statusCode = 500; res.end(error.message); });
+    }).catch((error: Error) => { res.writeHead(500, { "Content-Type": "text/plain" }).end(error.message); });
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
