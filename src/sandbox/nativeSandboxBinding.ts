@@ -80,6 +80,8 @@ export function createNativeSandboxBash(options: {
   readonly hasJobs?: BashToolDeps["hasJobs"];
   readonly limits?: BashToolDeps["limits"];
   readonly record: (execution: ToolExecution, outcome: SandboxOutcome) => void;
+  /** Whether the web sites are closed for this chat now (src/enforce/ownChatInput.ts). */
+  readonly closesSites?: () => boolean;
   /** Records each egress proxy decision; without it a signed egress allowlist refuses the call. */
   readonly recordEgress?: (execution: ToolExecution, row: ShellEgressRow) => void;
 }): ToolDefinition {
@@ -103,13 +105,13 @@ export function createNativeSandboxBash(options: {
       const verdict = validateToolRequest({ workspace, tool: admission.tool, args: execution.arguments,
         nativeSandboxPermit: permit });
       if (!verdict.ok) throw new Error(`Native shell policy refused: ${verdict.reason ?? "unknown reason"}`);
-      const { nativeShellSandboxPolicy } = await import("./nativeSandboxPolicy.js");
+      const { nativeShellSandboxPolicy } = await import("./nativeSandboxPolicy.js"), { commitNames } = await import("./commitName.js");
       if (executionJson(execution) !== admission.executionJson || execution.signal !== admission.signal) throw new Error("Native shell execution changed after admission.");
       if (execution.signal?.aborted) throw new Error("Native shell was cancelled before dispatch.");
       const policy = { ...nativeShellSandboxPolicy(workspace, timeoutMs, execution.signal, scrubValues, admission.policySha256),
         egressScope: { workspace, agentId: execution.agentId }, outputBytes: outputBytes(options.limits),
         // A rule may have narrowed this session's list; it can only remove hosts (sessionEgress.ts).
-        egressNarrowing: sessionEgressNarrowing(execution.ownerStep?.sessionId),
+        egressNarrowing: [...(options.closesSites?.() === true ? [[]] : []), ...sessionEgressNarrowing(execution.ownerStep?.sessionId)],
         egressHowToAllow: allowInSignedRules,
         // A background job's buffer and the call's full capture (HL-20) both receive the same scrubbed text.
         ...(options.onOutput || capture ? { onOutput: (stream: "stdout" | "stderr", text: string) => { options.onOutput?.(execution, stream, text); capture?.(stream, text); } } : {}),
@@ -126,7 +128,8 @@ export function createNativeSandboxBash(options: {
         // Backends use their cwd as the mount root. Keep that root and change only the command's directory.
         // Exit on a failed cd before any part of the original shell script can run.
         const script = execution.arguments.workdir === undefined ? command : `cd '${cwd.replaceAll("'", "'\\''")}' || exit\n${command}`;
-        outcome = await withCommandHome(workspace, policy.readDeny ?? [], extra => new SandboxRunner({ backends: [shellFence()] }).run(["/bin/sh", "-c", script], workspace, { ...policy, ...(policy.onEgress ? watchedNetwork(policy) : {}), ...extra }));
+        outcome = await withCommandHome(workspace, policy.readDeny ?? [], extra => new SandboxRunner({ backends: [shellFence()] }).run(["/bin/sh", "-c", script], workspace, { ...policy, ...(policy.onEgress ? watchedNetwork(policy) : {}), ...extra,
+          toolNames: { ...extra.toolNames, ...commitNames(workspace) } }));
       }
     } catch (error) {
       outcome = { confined: false, backend: "none", failure: { kind: "runner-failure",

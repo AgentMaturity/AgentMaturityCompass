@@ -6,7 +6,7 @@ import { commandHookMatches, type NativeCommandHookEvent, type NativeCommandHook
 
 /** A hook as one sentence, for a person who never opened the file: when AMC runs it, which program, and what it may do. */
 const DOES: Readonly<Record<string, string>> = {
-  "fs.read": "reads a file", "fs.write": "writes a file", "fs.edit": "changes a file", apply_patch: "changes files with a patch",
+  "fs.read": "reads a file", folder_read: "reads in another folder", "fs.write": "writes a file", "fs.edit": "changes a file", apply_patch: "changes files with a patch",
   ls: "lists a folder", glob: "looks for files", grep: "searches in files", bash: "runs a command", job_start: "starts a command in the background",
   terminal_open: "opens a terminal", terminal_send: "types into a terminal",
   web_fetch: "opens a web page", web_search: "searches the web", ask_user: "asks you something", "skill.load": "starts a skill",

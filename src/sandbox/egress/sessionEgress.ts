@@ -32,6 +32,9 @@ export function proxyEnvironment(url: string): Record<string, string> {
   for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]) env[name] = env[name.toLowerCase()] = url;
   // Node's fetch ignores the proxy variables unless told to read them; it would connect directly and be denied.
   env["NODE_USE_ENV_PROXY"] = "1";
+  // pip and Git fail behind this proxy on a Mac without these two. Certificates are still checked: pip then uses its own list of signers.
+  env["PIP_USE_DEPRECATED"] = "legacy-certs";
+  env["GIT_HTTP_PROXY_AUTHMETHOD"] = "basic";
   return env;
 }
 

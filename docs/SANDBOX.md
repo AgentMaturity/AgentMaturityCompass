@@ -339,6 +339,14 @@ it, and Git lists its files as not permitted.
 **Your name in a commit.** Git does not see your own settings inside the fence. When this
 folder holds no name, a commit stops, and AMC says what to type in your own terminal:
 `git config user.name "Your name"` and `git config user.email "you@example.org"`.
+Or give the commands of all your chats your name: **Settings**, **Tools and connections**,
+**Your name in commits of an AI**. The terminal and an account in the
+browser each keep their own, so for chats in the terminal use
+`amc settings set code.chat-name "Sam Fox <sam@example.org>"`.
+**Use my name from Git** fills it in. It is your own setting, off at first. The commands get
+it as `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` and the two for the committer, so they can read
+it. The signed row of a command says that these names were there and not what they hold. A
+name in the settings of the folder wins, and a command in a container gets none.
 
 **An unfinished rebase** can hold lines that start a program, and Git runs them when you
 go on with it. AMC names a rebase that a command left behind or changed. Read it with
@@ -448,6 +456,91 @@ who guesses a short command can compare its SHA-256. When the output goes along 
 message, it is part of the record of that chat, as every message is. A connection to an
 allowed site leaves its own row, `NATIVE_SHELL_EGRESS`. `amc doctor` says whether this
 computer has a fence.
+
+## Read one more folder
+
+An AI works in one folder and its file tools open nothing outside it. An owner can open one more
+folder for reading, for one agent: **What an AI may do**, **Read files**, **More folders**,
+or in a terminal:
+
+```bash
+amc rules folders add ~/projects/api
+amc rules folders
+amc rules folders remove ~/projects/api
+```
+
+`--agent <name>` names another agent than the one of this folder. The agent then has the
+tool `folder_read`: it lists that folder, reads a file in it and searches the text of its
+files. It changes nothing there. The change is signed and asks for a tick, because what an agent
+reads goes to the AI it works with. An open chat stops then, and a new one follows the new rules.
+
+AMC looks at each call where the name really leads. A link that leads out of the open folder
+does not open, and `.git`, `.amc`, the files that usually hold keys and the names that an
+owner closed for the file tools stay closed. The list of a folder still shows their names.
+AMC refuses your home folder as a whole, a folder that programs keep keys in, and every
+folder that holds the workspace. When something else stands in the place of the
+folder later, nothing opens until an owner opens it again.
+
+A file from there counts as text from outside, so commands that run without a question ask
+again after it (see **After the web** below). This opens nothing for commands: what they
+can read stands under [Your home folder](#your-home-folder). It does not count for Claude Code or
+another program that works under the hooks of AMC. An agent whose own rules keep it in
+one folder cannot get another one.
+
+In the signed list this is `folders: [{ path: /Users/you/projects/api, agent: default }]`
+on the line of `folder_read`, and it needs `version: 4`.
+
+## Test servers
+
+A test often starts a server on this computer and asks it something. On a Mac an owner
+can allow that: **What an AI may do**, **Run commands**, **Test servers**, or in a terminal
+`amc sandbox servers on`. It is off at first, and `amc sandbox servers off` ends it.
+
+A command may then listen on this computer, reach its own servers, and reach the servers of
+other commands of the same chat that still run. Every port on which another program listens
+stays closed, and so do the ports of AMC. AMC reads the ports before each command, writes
+them into the rules of the fence, and tries from inside whether the fence keeps them
+closed. When AMC cannot read them, or one of them answers, the command runs without this
+permission and its output says so.
+
+`amc sandbox servers add 5432` opens the port of one program that runs already, such as a
+database. AMC refuses its own ports.
+
+What this does not close: a program that begins to listen while a command runs can be
+reached by that command. A server that listens on every address of the Mac may be reached
+from other devices in your network, unless the firewall of macOS stops it. Open such a server
+as `http://localhost:3000` and not with `127.0.0.1`, because a browser sends what it keeps for
+AMC to every port of the same address. The signed row of a command says that servers were
+allowed and how many ports were closed. AMC does not offer this on Linux.
+
+In the signed list this is `nativeSandbox.localServers: { reach: [5432] }`, which needs
+`version: 4`.
+
+## Limits of commands
+
+On the page **What an AI may do**, in the row **Run commands**, an owner also sets:
+
+- On a Mac, whether commands may read the rest of the home folder (`homeReading: closed`
+  in `nativeSandbox`). In a folder where they may, the page says so and offers to close it.
+- In Pro, under **Limits of commands**, how long a command runs and how many programs it
+  starts at once. `times: { usual: 2, longest: 10 }` holds minutes, needs `version: 4`, and
+  goes up to ten. The usual time counts when the AI names none. A person can choose less
+  for their own chats. The checks of the folder and a command in the background have
+  their own time.
+- In Pro, under **After the web**, what happens once a chat read a web page, got the answer
+  of another program, read a file from [one more folder](#read-one-more-folder) or ran a command that reached a web site. AMC cannot tell whether such a
+  text holds orders for the AI. So commands that a rule lets run without a question ask again until the
+  chat ends, also after a restart, and also in a chat that goes on from this one. A yes for
+  the whole chat, for one command or for small changes, ends as well, and a new one counts
+  until the next such text. The question says why. `afterWeb: usual` in `nativeSandbox` ends that, and asks for a tick.
+  `sitesAfterWeb: closed` also closes the open web sites for the commands of such a chat.
+  A new chat begins without either. A rule that lets a command run without a question
+  counts in the chats of the page and of an editor. The chat in the terminal asks anyway.
+
+In the row **Change files**, **Keys and passwords** sets `contentGuard`: AMC refuses to write
+what looks like a key into a file. It does not look at what a command writes.
+
+Each change is signed, and what makes AMC less strict asks for a tick first.
 
 ## What commands reached
 
@@ -578,8 +671,34 @@ unconfined-grader opt-in.
 ## Shell egress allowlist
 
 Without `egress`, the native shell reaches nothing. On a Mac AMC's filter runs all the
-same, with an empty list, so each try gets the words below and a signed row. To let it reach named hosts,
-add a signed allowlist to the `bash` entry and run `amc tools sign`:
+same, with an empty list, so each try gets the words below and a signed row.
+
+An owner opens sites on the page **What an AI may do**, under **Run commands**, **Web sites
+for commands**, or in a terminal. A ready group opens what one package program needs:
+
+```text
+$ amc sandbox sites add npm
+Commands can reach: registry.npmjs.org, registry.yarnpkg.com.
+A package can run a program of its own while it is installed. It runs inside the fence too.
+```
+
+| Group | Sites |
+| --- | --- |
+| `npm` | `registry.npmjs.org`, `registry.yarnpkg.com` |
+| `python` | `pypi.org`, `files.pythonhosted.org` |
+| `rust` | `index.crates.io`, `static.crates.io` |
+| `github` | `github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `raw.githubusercontent.com`, `release-assets.githubusercontent.com` |
+
+`amc sandbox sites` shows what is open and what commands wanted to reach.
+`amc sandbox sites remove npm` closes a group again, and a name such as `example.org` works in
+its place. No ready group has a site that is made for uploads or notes. AMC sees the
+name of a site and not what goes there, so a command can also send something to a site that
+is open. Each change is signed, stands under **Earlier rules**, and ends the open chats of
+this folder. An agent cannot make one: the page asks for an owner, and the command asks
+for a person at a terminal. AMC refuses a site that the organisation closes, and an
+address inside your own network.
+
+The same list by hand, in the `bash` entry of `.amc/tools.yaml`, before `amc tools sign`:
 
 ```yaml
 nativeSandbox:
@@ -611,7 +730,7 @@ connects only to the addresses it checked, trying each in turn. Denials answer H
 the command's error output ends with one plain line per blocked host, for example:
 
 ```text
-amc: blocked a network connection to example.org port 443: example.org is not in the egress allowlist. To allow it, add "example.org" under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign.
+amc: blocked a network connection to example.org port 443: example.org is not in the egress allowlist. To allow it, an owner opens What an AI may do, or types in a terminal of their own: amc sandbox sites add example.org.
 ```
 
 On macOS the proxy also holds its port on `::1`, so the profile's

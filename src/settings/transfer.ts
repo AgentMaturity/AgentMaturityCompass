@@ -1,6 +1,6 @@
 /**
  * A person's settings in a file, and back (docs/SETTINGS.md). The file holds what the person changed and, only when they
- * ask for it, their lines about themselves. It never holds a key, a password or a rule of the workspace.
+ * ask for it, their lines about themselves, their name for commits and the words that no AI shall see. It never holds a key, a password or a rule of the workspace.
  *
  * Reading a file changes nothing. It gives the values that fit this AMC and says why the others stay behind. The person
  * sees them first, and what they pick goes through `changeSettings` like any other change.
@@ -34,11 +34,14 @@ export interface Brought {
   readonly left: readonly LeftBehind[];
 }
 
-/** The file as a person can read it. `aboutMe` also takes the lines of About you. */
+/** Settings that say who the person is or whom they know. Somebody who hands the file on must not hand these on unasked. */
+const PERSONAL: ReadonlySet<string> = new Set(["code.chat-name", "code.hidden-words"]);
+
+/** The file as a person can read it. `aboutMe` also takes the lines of About you and the personal settings. */
 export function settingsFile(person: string, aboutMe: boolean, options: PersonalFileOptions = {}): string {
   const about = aboutMe ? readAboutYou(person, options) : null;
   if (about === "damaged") throw new SettingsError("DAMAGED", 409, "AMC cannot read your lines about you now. Save the file without them.");
-  return `${JSON.stringify({ type: KIND, version: 1, settings: changedBy(person, options),
+  return `${JSON.stringify({ type: KIND, version: 1, settings: Object.fromEntries(Object.entries(changedBy(person, options)).filter(([id]) => aboutMe || !PERSONAL.has(id))),
     ...(about === null ? {} : { aboutMe: about.lines.map(({ kind, text }) => ({ kind, text })) }) }, null, 2)}\n`;
 }
 
