@@ -7,6 +7,7 @@ import YAML from "yaml";
 import { approvalRuleForAction } from "../approvals/approvalPolicyEngine.js";
 import type { ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
 import type { ActionPolicy } from "../governor/actionPolicySchema.js";
+import { LOOKING } from "../rules/keptNames.js";
 import { writeRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { SECRET_PATHS } from "../toolhub/closedPaths.js";
 import { defaultToolsConfig, toolsConfigSchema, type ToolDefinition, type ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -82,14 +83,16 @@ export function fencedCommandTool(): ToolDefinition {
 }
 
 /** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. `record`: with the to-do list, the plan and the questions of the AI. `look`: with `amc_look`.
+ *  `hide`: commands cannot open the secret files either. `looking`: commands that only look run without a question.
  *  `before`: as AMC wrote it until 25 December 2026, to know such a list. `closed`: the names of secret files, when they are not the ones of that time. */
-export function starterToolsText({ webHosts = [], spillRead = false, search = false, record = false, look = false, before = false, closed = before ? CLOSED_BEFORE : SECRET_PATHS }: { readonly webHosts?: readonly string[];
-  readonly spillRead?: boolean; readonly search?: boolean; readonly record?: boolean; readonly look?: boolean; readonly before?: boolean; readonly closed?: readonly string[] }): string {
+export function starterToolsText({ webHosts = [], spillRead = false, search = false, record = false, look = false, hide = false, looking = false, before = false, closed = before ? CLOSED_BEFORE : SECRET_PATHS }: { readonly webHosts?: readonly string[];
+  readonly spillRead?: boolean; readonly search?: boolean; readonly record?: boolean; readonly look?: boolean; readonly hide?: boolean; readonly looking?: boolean; readonly before?: boolean; readonly closed?: readonly string[] }): string {
   const { tools } = defaultToolsConfig();
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
-  const { nativeSandbox: _fence, ...plain } = fencedCommandTool(), then: ToolDefinition = { ...plain, nativeSandbox: { kind: "os-native", writableDirectories: ["."] } };
-  const config = toolsConfigSchema.parse({ tools: { ...tools, ...(before ? {} : NO_KEYS_IN_FILES), allowedTools: [...fileToolRows(closed), ...(search ? searchRows() : []),
-    ...(before ? [then] : [fencedCommandTool(), SKILLS]),
+  const { nativeSandbox: fence, ...plain } = fencedCommandTool(), then: ToolDefinition = { ...plain, nativeSandbox: { kind: "os-native", writableDirectories: ["."] } };
+  const command: ToolDefinition = { ...plain, ...(looking ? { questions: { skip: [...LOOKING] } } : {}), nativeSandbox: { ...fence!, ...(hide ? { hiddenNames: [...SECRET_PATHS] } : {}) } };
+  const config = toolsConfigSchema.parse({ tools: { ...tools, ...(before ? {} : NO_KEYS_IN_FILES), ...(hide || looking ? { version: 4 } : {}), allowedTools: [...fileToolRows(closed), ...(search ? searchRows() : []),
+    ...(before ? [then] : [command, SKILLS]),
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(spillRead && !before ? BACKGROUND_TOOLS : []),
     ...(record ? recordToolRows() : []),
@@ -104,6 +107,9 @@ export function starterToolsText({ webHosts = [], spillRead = false, search = fa
     "# Note: each entry covers ports 443 and 80 only; write host:port for another port.",
     ...(before ? [] : ["# homeReading: on a Mac, commands read this folder and your tools, and nothing else of your home folder.",
       "# contentGuard: AMC refuses to write what looks like a key of a known service into a file. Commands are not checked."]),
+    ...(hide ? ["# hiddenNames: commands cannot open these files either. A program that reads .env when it starts then fails; take the name out here,",
+      "# and out of deny.paths of the file tools, or change both on the page What an AI may do."] : []),
+    ...(looking ? ["# questions.skip: these commands only look at this folder, so they run without a question."] : []),
     YAML.stringify(config)
   ].join("\n");
 }
@@ -123,7 +129,8 @@ const EARLIER_DEFAULT_LISTS: ReadonlySet<string> = new Set([
 /** Whether a tool list is one that AMC wrote by itself and nobody touched. */
 export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
 
-/** Today's coding list, when this one is an earlier list of `amc init --coding` that nobody touched; null for every other list. */
+/** The coding list for a folder that has one already, when it is an earlier list of `amc init --coding` that nobody touched; null for every other list.
+ *  What a new folder starts with on top (`hide`, `looking`) is the owner's own choice there, on the page What an AI may do. */
 function codingListOfToday(tools: ToolsConfig, digest: string): ToolsConfig | null {
   const coding = { webHosts: tools.tools.allowedTools.find(({ name }) => name === "web_fetch")?.allow?.hostAllowlist ?? [], spillRead: true };
   // Before it searched text, before it closed more names, before it had the skills and commands in the background, before it had the list, the plan and the questions of the AI, and before it had `amc_look`.

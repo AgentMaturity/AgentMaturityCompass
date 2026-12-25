@@ -174,7 +174,8 @@ names for different tools, the page says so and offers **Make them the same**. A
 what the others close.
 
 A command does not use the file tools, so these names do not hold for it by themselves. The page offers
-**Close them for commands too**, and commands that are switched on there begin that way.
+**Close them for commands too**, and commands that are switched on there begin that way, as in a new folder made with
+`amc init --coding` or `amc init --regulated`.
 AMC writes the names into `nativeSandbox.hiddenNames`, which needs `version: 4` of the list. Programs that read `.env` when
 they start, for example tests, then fail. What Git has kept can still be read, for example an older `.env`, and so can a file
 that only a pattern by hand closes. Where commands run in a container, AMC cannot close names for them, and the page says so.
