@@ -14,7 +14,7 @@ let finder;
 const more = ["options", "projects", "inventory", "tasks", "setup", "inbox", "assessment", "today", "reports", "usage", "runtime", "house"];
 void start({
   page: "home", title: "Home",
-  load: api => load(api, "home", api.me.thisComputer ? [] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
+  load: api => load(api, "home", api.me.thisComputer ? ["tasks"] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
   render: s => view({ ...s, agents: agents(s) }),
   acts: { ...acts, ...folderActs(), ...keyActs({ after: api => refresh(api, ["assessment"]) }) },
   mount(main, api) {

@@ -153,6 +153,7 @@ const usualNote = (text, damaged) => text && html`<p class="small" role="status"
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
   ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
+  ${view.chats.length === 0 && !view.work && (view.can.owner || me?.thisComputer) && html`<p class="small"><a class="link" href="./settings#start">Set AMC up in four steps</a></p>`}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}

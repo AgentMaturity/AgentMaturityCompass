@@ -56,9 +56,15 @@ function scene(q, now) {
     <span>${q.id ? deadline(q.expiresTs, now) : "Check it before carrying it out."}</span></div></div></div></div>`;
 }
 
+const chatsOf = s => s.tasks?.tasks?.filter(t => !t.trial && !t.archived && t.agentId === s.id) ?? [];
+
+/** The second day of a person without an account: the last chats stand where the welcome stood. */
+const again = s => html`<div class="h-page"><div class="h-calm"><h1 id="homeGreeting"><span class="dim">${hello(s)}</span> Go on where you stopped.</h1>
+  ${desk(s)}${keepMyWork(s.me)}</div>${shelf(s)}</div>`;
+
 /** The desk: agents that wait for this person first, then the last chats. One place stays for a chat. */
 function desk(s, steps = []) {
-  const chats = s.tasks?.tasks?.filter(t => !t.trial && !t.archived && t.agentId === s.id) ?? [];
+  const chats = chatsOf(s);
   const list = [...steps.slice(0, chats.length ? 2 : 3).map(step => ({ to: step.to, title: step.name, line: step.text, small: QUARTERS[PARTS.indexOf(step.part)] })),
     ...chats.map(t => ({ to: `./chat?agent=${encodeURIComponent(s.id)}&chat=${encodeURIComponent(t.taskId)}`,
       title: t.title || t.model || (t.provider === "stub" ? "Made-up answers" : t.provider), line: t.title && (t.model || t.provider),
@@ -76,20 +82,20 @@ function stopTitle(s) {
   return stop.mode === "stop_new_effects" ? "Changes through AMC are stopped." : "Work through AMC is stopped.";
 }
 
+const hello = (s, hour = new Date(s.now).getHours(), name = s.greeting ?? greetingName(s.me)) =>
+  `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${name ? ", " + name : ""}.`;
+
 function headline(s, d) {
-  const hour = new Date(s.now).getHours();
-  const name = s.greeting ?? greetingName(s.me);
-  const hello = `Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${name ? ", " + name : ""}.`;
   const notes = d.notes.map(t => html`<p class="sub">${t}</p>`);
   if (d.kind === "first") return first(s, d.title);
   if (["quiet", "partial"].includes(d.kind)) return html`<div class="h-calm">
-    <h1 id="homeGreeting"><span class="dim">${hello}</span> ${d.title}</h1>${notes}
+    <h1 id="homeGreeting"><span class="dim">${hello(s)}</span> ${d.title}</h1>${notes}
     ${desk(s, d.steps)}
     ${others(d.list, s.now)}</div>`;
   const stopped = d.kind === "stop", step = d.step, q = d.first;
   const action = stopped ? ["See what stopped", stops] : step ? ["Carry out the plan", planUrl(step)] : [q.button, q.to];
   return html`<div class="h-main"><div class="h-say">
-    <h1 id="homeGreeting"><span class="dim">${stopped ? stopTitle(s) : hello}</span> ${d.title}</h1>
+    <h1 id="homeGreeting"><span class="dim">${stopped ? stopTitle(s) : hello(s)}</span> ${d.title}</h1>
     <p class="sub">${stopped ? stopWords(s) : step ? `The plan for ${step.name} has enough approvals.`
       : `First, ${q.title}. ${q.note} ${deadline(q.expiresTs, s.now)}.`}</p>${notes}
     <div class="actions">${btn(action[0], { to: action[1], go: true, cls: "big" })}
@@ -218,7 +224,7 @@ function more(s, d) {
 export function view(s) {
   const problem = blocked(s, "Home");
   if (problem) return problem;
-  if (s.me.thisComputer) return first(s, "Welcome to AMC.");
+  if (s.me.thisComputer) return chatsOf(s).length ? again(s) : first(s, "Welcome to AMC.");
   const d = day(s);
   return html`<div class="h-page ${s.offline ? "stale" : ""}" id="homeStart" data-a4-access="${owner(s.me) ? "owner" : "operator"}">
     ${notices(s)}${owner(s.me) && s.house?.approvals?.askTwoAgain?.length > 0 && ownYesQuestion(s.house.approvals.askTwoAgain, s.writing)}${headline(s, d)}${d.kind !== "first" && today(s)}${more(s, d)}${(!demo(s.me) || s.offline || s.kill === null) && update(s)}</div>`;

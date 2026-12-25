@@ -18,7 +18,7 @@ const verification = {
   "workspace-key-consistency": "Verified against workspace keys",
   "externally-anchored": "Verified against the configured monitor fingerprint",
   "anchored-prefix": "Only the first part of the record was checked.",
-  failed: "Evidence verification failed", "not-verified": "Recorded. The full record has not been checked."
+  failed: "Evidence verification failed", "not-verified": "AMC recorded this chat."
 };
 
 function verdict(t) {
@@ -42,8 +42,9 @@ function usage(t) {
     <p>Reported subtotals may overlap. Do not add them for billing.</p>`;
 }
 
-function detail(t) {
-  return html`<details class="c-work pro"><summary>Record details</summary>
+/** `quiet`: what stands above it while something needs a look. In a calm chat it waits in here. */
+function detail(t, quiet) {
+  return html`<details class="c-work pro" id="c-record"><summary>Record details</summary>${quiet}
     ${taskRouteSteps(t).map(s => html`<p>${s.label} · ${s.state} ${s.hint}</p>`)}
     <p>${t.agentId} · ${t.provider} ${t.model} · Chat ${t.taskId} · Revision ${t.revision}</p>
     ${t.hosts?.length > 0 && html`<p>Your questions went to ${t.hosts.join(", ")}</p>`}
@@ -104,20 +105,21 @@ export function record(view) {
     || ["failed", "anchored-prefix"].includes(t.verification) || ["pending", "failed", "unavailable"].includes(t.validation?.status)
     || t.completion && !["checks-passed", "not-checkable"].includes(t.completion.status);
   const quiet = !attention && !busy && !t.queue && !t.trial;
+  const state = html`<strong id="nativeTaskState">${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>`;
+  const outcome = html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}
+        A record does not tell you whether the answer is correct.</p>${verdict(t)}`;
+  const checked = html`${view.observed && html`<small>Last checked ${stamp(view.observed)}</small>`}
+      <button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>`;
   return html`<div class="c-work" id="nativeTaskRecord" aria-busy="${String(Boolean(view.changing))}">
     ${t.trial && reviews(view.reviews)}
-    <strong id="nativeTaskState"${quiet && html` class="pro"`}>${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>
+    ${!quiet && state}
     ${stale ? html`<p id="nativeTaskError">${view.notice}</p><p id="nativeTaskUsage">Current status is unconfirmed.</p>` : html`
       ${background(t)}${t.recovery && html`<p id="nativeTaskRecovery" data-native-recovery-state="${t.recovery.state}">${t.recovery.message}</p>`}
       ${t.resumeBlockedReason && html`<p>${t.resumeBlockedReason}</p>`}
       ${!view.turns.length && !t.trial && requests(view)}
-      ${!busy && html`<div class="${quiet ? "pro" : ""}"><p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}
-        A record does not tell you whether the answer is correct.</p>${verdict(t)}</div>`}${detail(t)}`}
+      ${!busy && !quiet && outcome}${detail(t, quiet && html`${state}${outcome}${checked}`)}`}
     ${busy && html`<button class="c-act" type="button" data-act="latest">Jump to new activity</button>`}
-    <div class="${unread ? "" : "pro"}">
-      ${view.observed && html`<small>Last checked ${stamp(view.observed)}</small>`}
-      <button type="button" class="c-act" id="nativeTaskRefresh" data-act="recheck">Refresh status</button>
-    </div>
+    ${!quiet && html`<div class="${unread ? "" : "pro"}">${checked}</div>`}
     ${t.continuedBy && html`<button class="c-act" data-act="open" data-val="${t.continuedBy}">Open the next chat</button>`}
     </div>`;
 }

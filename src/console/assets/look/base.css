@@ -148,6 +148,17 @@ select:not([multiple], [size]) {
   cursor: pointer;
 }
 
+/* What folds has a plus and a minus, not the black triangle of the browser. A part with a mark of its own keeps that. */
+:where(summary) {
+  list-style-type: "+\00a0\00a0";
+}
+:where(details[open] > summary) {
+  list-style-type: "\2212\00a0\00a0";
+}
+summary::marker {
+  color: var(--ink-3);
+}
+
 button {
   cursor: pointer;
 }
