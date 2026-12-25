@@ -210,6 +210,8 @@ export function seatbeltNativeShell(): SandboxBackend {
         const capped = policy.maxProcesses === undefined || process.geteuid?.() === 0 ? null : processLimit(policy.maxProcesses);
         const probe = join(launcher, "probe");
         const marker = join(privateTmp, MARKER);
+        // The preparation above takes a moment. A person who stopped meanwhile leaves nothing to settle.
+        if (policy.signal?.aborted) return { ...declined("The shell was cancelled before launch."), cancelled: true };
         launched = true;
         const startedAt = Date.now();
         const running = runProcess({
