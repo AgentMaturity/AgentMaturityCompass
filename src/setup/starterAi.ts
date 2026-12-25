@@ -1,5 +1,5 @@
 /**
- * `amc chat` without the name of an AI: a list of what can answer now. AMC looks only at the programs on this computer by
+ * `amc` and `amc chat` without the name of an AI: the AI of the last chat here, else a list of what can answer now. AMC looks only at the programs on this computer by
  * itself. It asks a company for its AIs after the person chose this company, and never a company whose key it lacks.
  */
 import inquirer from "inquirer";
@@ -88,12 +88,12 @@ async function newKey(ask: StarterAsk, without: readonly AiCompanyId[]): Promise
   return await ask.keepKey(placeOf(ask.workspace, taken.id)!.keyName!) ? ofCompany(taken.id, ask) : null;
 }
 
-/** The AI of the newest chat here stands first, so one Enter goes on with it. */
+/** The AI of the newest chat here. */
 function lastAi({ workspace, agentId }: StarterAsk): { readonly provider: string; readonly model: string } | null {
   try { return listChats(workspace, agentId).find(({ ai }) => ai !== null)?.ai ?? null; } catch { return null; }
 }
 
-/** `type`: AMC asks for the names, as somebody wants who knows them. Null: the person leaves. */
+/** The AI of the last chat answers again without a question while it can; /model and --ai take another. `type`: AMC asks for the names, as somebody wants who knows them. Null: the person leaves. */
 export async function chooseAi(ask: StarterAsk, company?: string): Promise<ChosenAi | typeof TYPE_IT | null> {
   const known = AI_COMPANIES.find(({ id }) => id === company)?.id, program = STUDIO_LOCAL_PROVIDERS.find(id => id === company);
   const hasKey = (id: AiCompanyId): boolean => placedKey(ask.workspace, id, name => ask.credentials.resolve(credentialRef(name))) !== null;
@@ -105,15 +105,14 @@ export async function chooseAi(ask: StarterAsk, company?: string): Promise<Chose
   const refused = await ask.refused([...STUDIO_LOCAL_PROVIDERS, ...AI_COMPANIES.map(({ id }) => id)]);
   const here = (await aisHere(ask.workspace)).filter(({ provider }) => !refused.has(provider));
   const allowed = AI_COMPANIES.filter(({ id }) => !refused.has(id)), last = lastAi(ask);
+  if (last !== null && (here.some(({ provider, models }) => provider === last.provider && models.some(({ id }) => id === last.model)) || allowed.some(({ id }) => id === last.provider && hasKey(id)))) return last;
   if (here.length === 0) ask.log("No AI runs on this computer now. Ollama and LM Studio are free programs that run one here.");
   for (;;) {
     const keyed = allowed.filter(({ id }) => hasKey(id)), keyless = allowed.filter(({ id }) => !hasKey(id)).map(({ id }) => id);
     const direct = here.filter(({ models }) => models.length <= PER_PROGRAM).flatMap(modelRows);
-    const isLast = ({ value }: Row<ChosenAi>): boolean => value.provider === last?.provider && value.model === last.model;
-    const again = last !== null && keyed.some(({ id }) => id === last.provider) ? [{ name: `${last.model} · ${keyed.find(({ id }) => id === last.provider)!.name} · as in your last chat`, value: last }] : [];
     type Step = () => Promise<ChosenAi | typeof TYPE_IT | null>;
     const step = await ask.pick<Step>("Which AI should answer?", [
-      ...[...again, ...direct.filter(isLast), ...direct.filter(row => !isLast(row))].map(({ name, value }) => ({ name, value: async () => value })),
+      ...direct.map(({ name, value }) => ({ name, value: async () => value })),
       ...here.filter(({ models }) => models.length > PER_PROGRAM).map(found => ({ name: `${found.name}, ${found.models.length} AIs on this computer`, value: async () => ask.pick(`Which AI of ${found.name}?`, modelRows(found)) })),
       ...keyed.map(({ id, ...company }) => ({ name: `${named(company)} · your key is here, you pay by use`, value: async () => ofCompany(id, ask) })),
       ...(keyless.length === 0 ? [] : [{ name: "Paste the key of an AI company", value: async () => newKey(ask, keyless) }]),

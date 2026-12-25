@@ -1,3 +1,4 @@
+import { besideAnother, listChats as personChats } from "../session/chatRows.js";
 import { resolveLatestSession, summarizeNativeSessions, type NativeSessionSummary } from "../session/latestSession.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
@@ -5,7 +6,7 @@ import { readEventPayload } from "../session/eventPayload.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
 import { foldSurfaceEntries } from "../session/surfaceProjection.js";
 import { sessionWaits } from "../studio/handedOver.js";
-import { firstWordsOf } from "../studio/nativeTaskNames.js";
+import { firstWordsOf, UNREADABLE } from "../studio/nativeTaskNames.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { escapeTerminalControls, oneLineText } from "../utils/terminalEscape.js";
@@ -29,7 +30,7 @@ function answers(head: EvidenceEvent): boolean { try { assertSessionOwnerAvailab
 /** An earlier chat as a person knows it. */
 export interface NativeChatRow {
   readonly chat: NativeInteractiveSessionSummary;
-  /** The first words of its first question; null when AMC cannot show them. */
+  /** What the person called it (namedChats), else the first words of its first question; null when AMC cannot show them. */
   readonly name: string | null;
   /** The AI that was asked last, as the signed record names it. */
   readonly ai: { readonly provider: string; readonly model: string } | null;
@@ -55,21 +56,30 @@ export function listChats(workspace: string, agentId: string): NativeChatRow[] {
     if (words !== null) names.set(row.session_id, words === "" ? "" : firstWordsOf(words));
   }
   return listNativeInteractiveSessions(workspace, agentId, history).filter(chat => mine.has(chat.sessionId) && chat.turns > 0 && names.get(chat.sessionId) !== ""
-    && !(chat.state === "sealed" && chat.parentSessionId !== null && chat.turns === 1))
+    && !besideAnother(chat))
     .map(chat => ({ chat: { ...chat, waits: chat.state === "sealed" ? undefined : sessionWaits(workspace, own.get(chat.sessionId) ?? []) }, name: named ? names.get(chat.sessionId) ?? null : null, ai: ais.get(chat.sessionId) ?? null }));
 }
 
-/** The first words of the chat that `amc chat --continue` takes, empty when AMC cannot show them, null when there is no such chat. */
+/** The same chats with the names that `amc sessions list` and the page show: what the person called them, else their first words. */
+export function namedChats(workspace: string, agentId: string): NativeChatRow[] {
+  const rows = listChats(workspace, agentId);
+  let names: ReadonlyMap<string | null, string>;
+  try { names = new Map(personChats(workspace, agentId).rows.map(row => [row.sessionId, row.name])); }
+  catch { return rows; } // the first words are there already
+  return rows.map(row => { const name = names.get(row.chat.sessionId); return name === undefined || name === UNREADABLE ? row : { ...row, name }; });
+}
+
+/** The name of the chat that `amc chat --continue` takes, empty when AMC cannot show them, null when there is no such chat. */
 export function lastChatName(workspace: string, agentId: string): string | null {
   try {
     const latest = resolveLatestSession({ workspace, agentId });
-    return latest.ok ? listChats(workspace, agentId).find(row => row.chat.sessionId === latest.session.sessionId)?.name ?? "" : null;
+    return latest.ok ? namedChats(workspace, agentId).find(row => row.chat.sessionId === latest.session.sessionId)?.name ?? "" : null;
   } catch { return null; } // A folder without a record, or with one that AMC cannot check: the chat itself says why.
 }
 
 const DAY = 86_400_000;
 /** `today 16:20`, `yesterday 16:20`, `3 Dec 16:20`, and the year when it is another one. */
-function when(at: number, now: number): string {
+export function when(at: number, now: number): string {
   const day = new Date(at), midnight = new Date(now).setHours(0, 0, 0, 0), time = day.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   if (at >= midnight) return `today ${time}`;
   if (new Date(at).setHours(0, 0, 0, 0) === new Date(midnight - DAY / 2).setHours(0, 0, 0, 0)) return `yesterday ${time}`;

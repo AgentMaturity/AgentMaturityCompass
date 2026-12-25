@@ -52,7 +52,7 @@ const looked = new Map<string, string>();
 /** Why this plan waits, in words, or null. It starts by itself as soon as the reason is gone. */
 export function nightWaits(workspace: string, plan: NightPlan): string | null {
   if (process.env.AMC_NO_SIGN === "1") return "AMC runs without signing here, so no tests start by plan.";
-  if (!vaultStatus(workspace).unlocked) return "The vault is locked, so AMC cannot sign a result. In a terminal in this folder, type amc down and then amc.";
+  if (!vaultStatus(workspace).unlocked) return "The vault is locked, so AMC cannot sign a result. In a terminal in this folder, type amc down and then amc up.";
   try {
     if (!verifyTrustConfigSignature(workspace).valid) return "The signature of the trust settings does not fit. An owner has to look at it.";
     const owner = activeUserRecord(workspace, plan.signedBy);

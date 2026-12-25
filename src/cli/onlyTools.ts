@@ -11,7 +11,7 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import { fileExpectation } from "../tools/builtin/fileAcceptance.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 
-export const ONLY_TOOLS_HELP = "use only these tools of the folder, with commas: fs.read,ls,glob (needs --tools workspace). The list, the plan and the questions of the AI stay";
+export const ONLY_TOOLS_HELP = "only these tools of the folder, for example fs.read,ls,glob";
 
 export interface OnlyTools { readonly names: readonly string[]; readonly digest: string }
 

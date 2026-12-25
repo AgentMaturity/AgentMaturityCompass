@@ -1,7 +1,7 @@
 # AMC Installation Guide
 
 For the chat and project menu, use [the source installer](#option-b-from-github-development).
-Open a new terminal in an empty folder and type `amc`. Read the private link on this computer.
+Open a new terminal in an empty folder and type `amc up`. Read the private link on this computer.
 Type `amc down` where you started AMC to close it.
 
 **Windows users** can install AMC, but the native shell is unavailable on Windows.
@@ -151,7 +151,7 @@ pnpm run build
 npm link            # makes `amc` available globally
 ```
 
-In a project folder with files, type `amc` to choose a job. In an empty folder AMC starts Chat.
+Type `amc` in any folder to chat in the terminal, `amc up` to chat in your browser, or `amc menu` to choose a job.
 See [Your first five minutes](FIRST_FIVE_MINUTES.md) for a first question.
 
 In your own terminal, `amc` and plain `amc up` can create and keep a password for new signing keys.

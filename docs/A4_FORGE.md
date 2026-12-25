@@ -346,7 +346,7 @@ completes Aspire, Assemble and Adapt and stops at Activate's release approval (s
    fills a field the pack suggests (the sector, the risk level, the governance and the rules to check), even when it is
    pressed before the pack's suggestions arrive. Pack content is experimental
    and AI-drafted until a named expert signs it, and starting from a pack does not show the agent meets any rule. In a project folder, the
-   `amc` menu offers **Give an agent a job** for a new plan. It starts AMC with the preview enabled.
+   `amc menu` offers **Give an agent a job** for a new plan. It starts AMC with the preview enabled.
 
    **One section at a time.** The project page keeps open only the section the next step needs, and the Approvals card
    while an approval is under way. Every other section of the stage, Members included, is under "Everything else in this

@@ -2,7 +2,7 @@
 
 Run `amc dashboard open` to open [Home in AMC](CONSOLE.md) on this computer. AMC reuses a running local Studio or starts a temporary server on port 3210. Use `--no-open` to print the address without opening it. Use `--port` for a separate server.
 
-For a first local account, start AMC with `amc` in the workspace. Choose **Keep my work** for instructions. In your terminal, run `amc account` and open its private link. If people already sign in here, ask an owner to add you.
+For a first local account, start AMC with `amc up` in the workspace. Choose **Keep my work** for instructions. In your terminal, run `amc account` and open its private link. If people already sign in here, ask an owner to add you.
 
 ## Find a record or make a case file
 

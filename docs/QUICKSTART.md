@@ -171,7 +171,7 @@ there and writes the kit; like the move below, that needs you at your own termin
 a code span and no rule word, so `amc harness show` reports zero listed sentences for the new `AGENTS.md` and
 `amc rules propose` proposes nothing from it.
 
-A folder you already set up with bare `amc` can move to the same setup in place: choose **Set up file edits and commands (asks you first)** in the `amc` menu, or run `amc init --coding` there in your own terminal. It shows what
+A folder you already set up with bare `amc` can move to the same setup in place: choose **Set up file edits and commands (asks you first)** in `amc menu`, or run `amc init --coding` there in your own terminal. It shows what
 the setup allows (the file tools never open `.env` or key files, but a command you approve can read anything your
 account can), changes nothing until you type the phrase it shows, keeps the folder's keys, records and history, and
 asks you to type a vault passphrase of your own and the owner's login (it never takes them from the environment or a
@@ -217,8 +217,8 @@ mkdir my-agent && cd my-agent
 amc
 ```
 
-In a project with files, type `amc` and choose **Give an agent a job** to write a plan, or watch a signed-in helper. For the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home.
-At home or in an empty folder, `amc` opens Chat in the browser. For a score, run `amc --no-menu` in the project folder.
+In a project with files, type `amc menu` and choose **Give an agent a job** to write a plan, or watch a signed-in helper. For the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home.
+`amc` opens a chat in the terminal, and `amc up` opens it in the browser. For a score, run `amc --no-menu` in the project folder.
 A new folder without a terminal needs `amc --yes` before AMC can set it up.
 
 On a clean project, the report can be signed and `VALID` while evidence readiness is `INSUFFICIENT_EVIDENCE`. This is the honest first baseline: the artifact is intact, but AMC has not yet observed enough execution evidence to support external claims.
@@ -264,7 +264,7 @@ amc demo share --public-base-url https://reports.example.com/amc-demo
 ## 3. Read your result
 
 ```bash
-amc --no-menu       # or amc, then "Score this folder"
+amc --no-menu       # or amc menu, then "Score this folder"
 ```
 
 AMC returns a maturity level from **L0** (no governance) to **L5** (self-governing), plus a gap analysis showing what to fix first.

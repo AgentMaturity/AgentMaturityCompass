@@ -346,7 +346,8 @@ import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table } from "./cliFormat.js";
 import { coloursOff } from "./setup/terminalChoices.js";
 import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
-import { STARTING, openChat, runFrontDoor, scoreNextStep, shouldShowFrontDoor, terminalFrontDoorIo } from "./setup/frontDoor.js";
+import { registerSurfaceCommands } from "./cli-surface-commands.js";
+import { STARTING, runFrontDoor, scoreNextStep, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
 import { generatedPassphraseForInit, generatedPassphraseRoute, newVaultPassphraseChoices, promptNewSecret, rememberInitPassphrase, rememberOrShowOnce, shownOncePassphraseLines, skipVaultPassphrase } from "./cli/initPassphrase.js";
 import { ensureUpVaultPassphrase, finishUp, printUpSummary, runFirstBaselineIfNeeded } from "./studio/oneCommandUp.js";
@@ -2014,8 +2015,8 @@ program.option("--agent <agentId>", "agent ID (default: the agent chosen for thi
 program.option("--json", "emit structured JSON for the top-level full score", false);
 // No default: a `false` default made `color` false on every command, so preAction switched colour off everywhere.
 program.option("--no-color", "disable ANSI color output; equivalent to NO_COLOR=1");
-program.option("--no-menu", "bare amc only: skip the start menu and print the score (or set AMC_NO_MENU=1)");
-program.option("--yes", "bare amc without a terminal: set up this folder (.amc/) without asking first");
+program.option("--no-menu", "amc alone: show the score of the folder instead of a chat (or set AMC_NO_MENU=1)");
+program.option("--yes", "amc alone without a terminal: set up this folder (.amc/) without asking first");
 program
   .command("help [commandPath...]")
   .description("Show help for a command (for example: amc help run)")
@@ -2151,16 +2152,13 @@ program
     }
     process.stdout.write(body.endsWith("\n") ? body : `${body}\n`);
   });
-let inHomeFolder = false;
 let mayAsk: { workspace: string; path: string } | undefined;
-const opensFrontDoor = (workspace: string): boolean => shouldShowFrontDoor({ args: process.argv.slice(2), env: process.env,
-  stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace }).ok });
 program.hook("preAction", async (_thisCommand, actionCommand) => {
   if (!await questionHasCome(commandPath(actionCommand))) process.exit(1); // the chat loaded this program early; nothing that counts for the answer is read before its question
   const command = commandPath(actionCommand);
-  // Bare amc moves to a folder of its own only for a person at a terminal. A pipe or an agent reads the folder it is in.
-  const folder = command !== "" || opensFrontDoor(process.cwd()) ? homeFolder(command) : null;
-  if (folder) { process.chdir(folder); inHomeFolder = true; }
+  // Bare amc comes here only without a person at a terminal (opensChat). It reads the folder it is in.
+  const folder = command === "" ? null : homeFolder(command);
+  if (folder) process.chdir(folder);
   const opts = actionCommand.optsWithGlobals<{ agent?: string; color?: boolean }>();
   const named = opts.agent?.trim();
   if (named && isWorkspaceInitialized(process.cwd())) refuseMistypedAgent(process.cwd(), command, named, program.opts().agent !== undefined);
@@ -2185,7 +2183,7 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   }
   // `bootstrap` can name another folder, so runBootstrap asks about the folder that it is given.
   if (path.length > 0 && path !== "bootstrap") assertCommandAllowed(commandRoot, path);
-  await beforeCommandUpdate(path, actionCommand, !path && opensFrontDoor(commandRoot));
+  await beforeCommandUpdate(path, actionCommand);
   if (path === "chat" && interactiveOperator({workspace: commandRoot}).ok && !isWorkspaceInitialized(commandRoot))
     ensureInstantWorkspace(commandRoot, "default");
   if (path === "passport card" && actionCommand.opts<{ approve?: string }>().approve === undefined) return;
@@ -2278,10 +2276,10 @@ program
   .option("--force", "Force re-initialization, delete the existing .amc directory (refused where this computer created its keys)", false)
   .option("--skip-vault", "Skip the vault prompt: a random passphrase is generated and remembered for your user (CI/headless init)", false)
   .option("--minimal", "Startup-friendly setup without vault prompt or immediate full score", false)
-  .option("--coding", "Starter profile: signed coding tools, a contained shell without network, firewall warn (P1-40)")
-  .option("--regulated", "Starter profile: deny-by-default egress, firewall block, approvals on, a signed Layer 0 plan (P1-40)")
-  .option("--web-allow-host <host>", "--coding only: also grant web_fetch and web_search this exact host or origin in the signed tools policy; repeatable (P2-13)", (v: string, p: string[] = []) => [...p, v])
-  .option("--kit", "with --coding: also write starter files (AGENTS.md, PROGRESS.md, docs/decisions, docs/CLEAN_STATE.md) where none exist (HL-35)")
+  .option("--coding", "Starter profile: signed coding tools, a contained shell without network, firewall warn")
+  .option("--regulated", "Starter profile: deny-by-default egress, firewall block, approvals on, a signed Layer 0 plan")
+  .option("--web-allow-host <host>", "--coding only: also grant web_fetch and web_search this exact host or origin in the signed tools policy; repeatable", (v: string, p: string[] = []) => [...p, v])
+  .option("--kit", "with --coding: also write starter files (AGENTS.md, PROGRESS.md, docs/decisions, docs/CLEAN_STATE.md) where none exist")
   .action(async (opts: { trustBoundary?: "isolated" | "shared"; profile: "dev" | "ci" | "prod"; force: boolean; skipVault: boolean; minimal: boolean; coding?: boolean; regulated?: boolean; webAllowHost?: string[]; kit?: boolean }) => {
     const { starterProfileFlag, runStarterInit, refuseForceOverCommittedKeys } = await import("./setup/starterProfiles.js");
     try {
@@ -8060,7 +8058,7 @@ incident
   .description("Show incident details, or write its regulator evidence packet with --packet")
   .option("--packet <dir>", "write <id>.packet.json and <id>.packet.md (needs --station)")
   .option("--station <station>", "station whose regulatory clocks the packet lists")
-  .option("--clocks", "print the clocks recorded when the incident opened, with notice drafts (P2-26); with --packet, write the drafts there")
+  .option("--clocks", "print the clocks recorded when the incident opened, with notice drafts; with --packet, write the drafts there")
   .action((id: string, opts: { packet?: string; station?: string; clocks?: boolean }) => {
     const workspace = process.cwd();
     const ledger = openLedger(workspace);
@@ -19530,6 +19528,15 @@ program
     console.log(renderComponentConfidenceMarkdown(cc));
   });
 
+program.command("menu").description("Choose what to do from a list: chat, watch another AI at work, open AMC in the browser.").action(async () => {
+  const workspace = process.cwd(), agentId = resolveAgentId(workspace, chosenAgentId(workspace, activeAgent(program)));
+  if (process.stdout.isTTY !== true || !interactiveOperator({ workspace }).ok) throw new Error("The menu is for a person at a terminal. amc --help shows the commands.");
+  const operatorEnv = { ...process.env }; // before the workspace step can set AMC_VAULT_PASSPHRASE: children never inherit it
+  if (ensureInstantWorkspace(workspace, agentId).createdWorkspace) process.stdout.write("AMC set up this folder (.amc/).\n");
+  await runFrontDoor(terminalFrontDoorIo({ workspace, agentId, operatorEnv, openUrl: openExternalUrl,
+    showScore: (nextStep) => runInstantFullScoreForAgent({ workspace, agentId, nextStep }) }));
+});
+
 program.action(async (_opts, command: Command) => {
   const rootArgs = command.args ?? [];
   if (rootArgs.length > 0) {
@@ -19554,18 +19561,6 @@ program.action(async (_opts, command: Command) => {
   if (isWorkspaceInitialized(workspace)) refuseUnknownAgent(workspace, agentId);
   else if (process.stdin.isTTY !== true && opts.yes !== true) return refuseNewFolderWithoutTerminal(workspace);
   try {
-    if (opensFrontDoor(workspace)) {
-      process.stdout.write(STARTING + "\n");
-      const operatorEnv = { ...process.env }; // before the workspace step can set AMC_VAULT_PASSPHRASE: children never inherit it
-      const direct = inHomeFolder || (await import("node:fs")).readdirSync(workspace).length === 0;
-      const created = ensureInstantWorkspace(workspace, agentId).createdWorkspace;
-      const io = terminalFrontDoorIo({ workspace, agentId, operatorEnv, openUrl: openExternalUrl,
-        showScore: (nextStep) => runInstantFullScoreForAgent({ workspace, agentId, nextStep }) });
-      if (direct) { await openChat(io); return; }
-      if (created) process.stdout.write("AMC set up this folder (.amc/).\n");
-      await runFrontDoor(io, true);
-      return;
-    }
     await runInstantFullScoreForAgent({ workspace, agentId, json: Boolean(opts.json) });
   } catch (error: unknown) {
     console.error(chalk.red(normalizeCliErrorMessage(error)));
@@ -23771,6 +23766,7 @@ registerInstructionsCommands(program);
 registerToldCommands(program);
 registerSettingsCommands(program);
 registerPersonCommands(program);
+registerSurfaceCommands(program);
 registerAutomationCommands(program, ensureInstantWorkspace);
 guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {

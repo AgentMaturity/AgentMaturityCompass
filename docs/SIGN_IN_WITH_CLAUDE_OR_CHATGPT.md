@@ -75,7 +75,7 @@ status answer. It never reads a password, a token, a credentials file or a keych
 In the project folder, in a terminal:
 
 ```bash
-amc
+amc menu
 ```
 
 Choose "Watch Claude Code as it works" or "Watch Codex as it works". AMC starts on this machine, asks before it installs the observe-mode hook below, and offers to start the agent in this folder: three answers in all, with no separate signing question. If the agent is installed but signed out, the menu shows "Sign in to Claude Code first" (or Codex) instead; that runs the vendor's own sign-in and returns to the menu. [Your first five minutes](FIRST_FIVE_MINUTES.md) shows each question it asks.

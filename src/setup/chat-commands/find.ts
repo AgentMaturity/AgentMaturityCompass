@@ -14,7 +14,7 @@ export type TypedLine =
 /** What a line of the person is: words for the AI, or a command. A path such as /Users/me/notes.txt is words. */
 export function readLine(line: string, commands: readonly ChatCommand[]): TypedLine {
   const text = line.trim();
-  if (text === "?") return readLine("/help", commands);
+  if (text === "?" || text === "/") return readLine("/help", commands);
   if (!text.startsWith("/") || /^\/\S*\//.test(text)) return { kind: "message" };
   const typed = COMMAND.exec(text);
   if (typed === null) return { kind: "refused", why: unknownCommand(/^\/(\S*)/.exec(text)![1]!, commands.map(one => one.name)) };
@@ -26,7 +26,7 @@ export function readLine(line: string, commands: readonly ChatCommand[]): TypedL
 /** What other programs do behind a sign, and AMC does outside the chat. */
 const OUTSIDE: Readonly<Record<string, string>> = {
   settings: "settings list", config: "settings list", theme: "settings list colour", voice: "settings list voice", "privacy-settings": "leaves", login: "login", logout: "login",
-  agents: "fleet status", "add-dir": "rules folders", rename: "session rename <chat> <name>", update: "update", upgrade: "update", ide: "editor", import: "sessions bring <folder>"
+  agents: "fleet status", "add-dir": "rules folders", menu: "menu", update: "update", upgrade: "update", ide: "editor", import: "sessions bring <folder>"
 };
 
 /** Says that nobody has this name, and which name is near. */

@@ -484,7 +484,7 @@ export type RouteOptions = Pick<RunOptions, "baseUrl" | "credential" | "cacheRet
 /** The reasoning, route and command flags `agent-loop run` and `chat` share; chat forwards them verbatim to each turn's run. */
 export function withReasoningAndRouteOptions(command: Command, thinkingHelp: string): Command {
   return withFineOptions(command)
-    .option("--effort <level>", "one reasoning scale for every provider: off, low, medium, high, xhigh or max; a level the provider has no exact setting for is refused (replaces --thinking, --reasoning-effort and --thinking-budget)")
+    .option("--effort <level>", "how hard the AI thinks: off, low, medium, high, xhigh or max. AMC refuses a level that this AI does not have (replaces --thinking, --reasoning-effort and --thinking-budget)")
     .option("--thinking <mode>", thinkingHelp)
     .option("--reasoning-effort <effort>", "sent verbatim: DeepSeek low|high|max, Anthropic low|medium|high|xhigh|max (output_config.effort, only on models Anthropic documents it for), Gemini MINIMAL|LOW|MEDIUM|HIGH|XHIGH (thinkingLevel), Ollama low|medium|high|max (think)")
     .option("--thinking-budget <tokens>", "Anthropic manual budget_tokens (Claude 4.5/4.6; >= 1024, below --max-tokens) or Gemini thinkingBudget")

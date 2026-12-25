@@ -5,6 +5,7 @@ import type { AskHost, AskOptions } from "./cli/ask/askRun.js";
 import { asAmcCalls } from "./cli/otherNames.js";
 import type { MakeOptions } from "./cli/passCommand.js";
 import type { ReviewOptions } from "./review/reviewCommand.js";
+import { opensChat } from "./setup/frontDoor.js";
 
 const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
 const more = (flags: string, words: string): Option => new Option(flags, words).helpGroup("More:");
@@ -120,6 +121,7 @@ function registerPass(program: Command): void {
 
 export function registerAutomationCommands(program: Command, setUp: AskHost["setUp"]): void {
   process.argv = withShortForm(process.argv);
+  if (opensChat(process.argv.slice(2))) process.argv = [...process.argv, "chat"];
   registerAsk(program, setUp);
   registerReview(program, setUp);
   registerEditor(program);

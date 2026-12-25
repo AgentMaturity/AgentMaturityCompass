@@ -20,7 +20,7 @@ This test uses no tools. You can do this on your own. For a real release from an
 
 ## Use an existing agent
 
-With a [source build](INSTALL.md#option-b-from-github-development), open a terminal in your project folder. In a folder with files, type `amc` and choose **Watch Claude Code as it works** or **Watch Codex as it works** if offered. Review any proposed changes to the project before you enable recording. Check [which actions your setup captures](ADAPTER_COMPATIBILITY.md).
+With a [source build](INSTALL.md#option-b-from-github-development), open a terminal in your project folder. In a folder with files, type `amc menu` and choose **Watch Claude Code as it works** or **Watch Codex as it works** if offered. Review any proposed changes to the project before you enable recording. Check [which actions your setup captures](ADAPTER_COMPATIBILITY.md).
 
 For a local model or another framework, [start with its example](agent-framework-compatibility.md#try-one-local-model). If you prefer to run a task through AMC directly, use `amc agent-loop guide` and follow the [native workflow](QUICKSTART.md#give-an-agent-a-job).
 

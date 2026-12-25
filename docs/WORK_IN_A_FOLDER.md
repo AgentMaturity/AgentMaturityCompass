@@ -30,7 +30,7 @@ When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, bec
 In a new folder, commands are off. There are two ways to switch them on:
 
 - **In the browser**, an owner opens the menu under the initials, chooses **Settings**, then **What an AI may do**, and presses **Let agents run commands**.
-- **In a terminal**, type `amc` in the folder and choose **Set up file edits and commands**. AMC says what changes and asks for a passphrase and an owner account.
+- **In a terminal**, type `amc menu` in the folder and choose **Set up file edits and commands**. AMC says what changes and asks for a passphrase and an owner account.
 
 AMC runs commands inside a fence: they can change this folder and cannot reach the internet unless an owner allows a site. On Windows there is no fence yet, so AMC does not switch commands on there.
 

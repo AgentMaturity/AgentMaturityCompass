@@ -57,7 +57,7 @@ import { createChatDisplay, isSetupLine, RUN_LIMIT } from "./nativeChatDisplay.j
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
-import { earlierQuestions, searchList, searchQuestions } from "./nativeChatHistory.js";
+import { earlierQuestions, searchList, searchQuestions, searchQuestionsInLines } from "./nativeChatHistory.js";
 import { editWords } from "./nativeChatEditor.js";
 import { droppedPicture, picturesRefusal } from "./nativeChatFiles.js";
 import { createChatNotice, type ChatNotice } from "./nativeChatNotice.js";
@@ -189,7 +189,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   const waiting = createChatWaiting();
   /** Words that go back into the box, or are named when this terminal has none. */
   let returned: readonly string[] = [];
-  const box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
+  const box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
     completes: extras.completes, picture: droppedPicture,
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
@@ -229,7 +229,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       pendingAnswer = finish;
       chatDisplay.clear();
       signal?.addEventListener("abort", aborted, { once: true });
-      try { terminal.question(prompt, { signal: controller.signal }, finish); }
+      try { terminal.question(ownSentence(prompt), { signal: controller.signal }, finish); }
       catch { finish(null); }
     });
   };
@@ -522,7 +522,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         chatDisplay.clear();
         const chosen = plain ? null : box.choose(signal => searchList(message, rows.map(row => row.name), signal));
         if (chosen !== null) return rows[await chosen ?? -1]?.value ?? null;
-        rows.slice(0, 20).forEach((row, at) => { io.log(`${at + 1}. ${escapeTerminalControls(row.name)}`); });
+        rows.slice(0, 20).forEach((row, at) => { say(`${at + 1}. ${escapeTerminalControls(row.name)}`); });
         if (rows.length > 20) io.log(`The list has ${rows.length - 20} more. Their numbers count too.`);
         const taken = (await question(`${message} Type a number (Enter cancels): `))?.trim();
         if (!taken) return null;

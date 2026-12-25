@@ -4,7 +4,7 @@ export const remember: ChatCommand = {
   name: "remember",
   also: ["memory"],
   group: "ai",
-  words: "<words>",
+  words: "<text>",
   description: "Keep a sentence for every chat",
   changes: true,
   run: async (words, chat) => {

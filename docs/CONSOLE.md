@@ -2,7 +2,7 @@
 
 ## Start
 
-Type `amc` in an empty folder to open Chat in your browser. From home, AMC usually saves work in `~/AMC`. Try a fictional question first. To keep your work under your name, run `amc account` in the same workspace. Open the private link, choose a name and password, then press **Go on**.
+Type `amc up` in an empty folder to open Chat in your browser. From home, AMC usually saves work in `~/AMC`. Try a fictional question first. To keep your work under your name, run `amc account` in the same workspace. Open the private link, choose a name and password, then press **Go on**.
 
 In the [Mac preview](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), choose **Keep my work**, then **Make an account**. If a team set up AMC, use its address and your workspace sign-in.
 

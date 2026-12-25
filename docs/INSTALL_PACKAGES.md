@@ -2,7 +2,7 @@
 
 For Chat and the project menu, use [the source installer](INSTALL.md#option-b-from-github-development).
 You need Git and Node.js 22 or 24 with Corepack. Open a new terminal in an empty folder.
-Type `amc` and follow [your first chat](FIRST_FIVE_MINUTES.md). Type `amc down` when you finish.
+Type `amc up` and follow [your first chat](FIRST_FIVE_MINUTES.md). Type `amc down` when you finish.
 
 Use the older release below only when you need that specific build. It lacks the current menu.
 

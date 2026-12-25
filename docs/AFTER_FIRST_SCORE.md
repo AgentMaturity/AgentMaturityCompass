@@ -1,6 +1,6 @@
 # AFTER_FIRST_SCORE.md — What to do after your first AMC score
 
-You ran `amc` and got a full score: in a terminal, by choosing "Score this folder" in the start menu (or with `amc --no-menu`); in a script or CI, `amc` prints it directly (in a folder AMC has not set up yet, `amc --yes`). This page explains the next moves without drowning you in every command AMC has.
+You got a full score: in a terminal, by choosing "Score this folder" in `amc menu` (or with `amc --no-menu`); in a script or CI, `amc` prints it directly (in a folder AMC has not set up yet, `amc --yes`). This page explains the next moves without drowning you in every command AMC has.
 
 ---
 
@@ -97,7 +97,7 @@ Start with:
 
 If you tested AMC on a toy path first, connect the real agent next.
 
-- **Claude Code or Codex:** run `amc` and choose "Watch Claude Code as it works" or "Watch Codex as it works". AMC adds an observe-mode hook to the project and records each tool call the agent reports ([Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md)).
+- **Claude Code or Codex:** run `amc menu` and choose "Watch Claude Code as it works" or "Watch Codex as it works". AMC adds an observe-mode hook to the project and records each tool call the agent reports ([Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md)).
 - **Another runtime:** run it through an adapter.
 
 ```bash

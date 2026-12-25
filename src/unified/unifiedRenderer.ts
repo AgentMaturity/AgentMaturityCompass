@@ -102,7 +102,7 @@ export function renderUnifiedResult(result: UnifiedRunResult, opts?: { ci?: bool
     // The same rule as bare amc's empty score: with nothing to assess there is no grade to show.
     lines.push(`  ${BOLD}${WHITE}Overall Grade:${RESET}  none yet${gradeDetails(result)}`);
     lines.push(`  ${DIM}AMC has not seen your agent do anything yet, so there is nothing to grade.${RESET}`);
-    lines.push(`  ${DIM}Let it watch your agent work (run amc and pick from the menu), then run this again.${RESET}`);
+    lines.push(`  ${DIM}Let it watch your agent work (type amc menu and choose), then run this again.${RESET}`);
   } else {
     const overallColor = gradeColor(result.overallGrade);
     lines.push(`  ${BOLD}${WHITE}Overall Grade:${RESET}  ${overallColor}${BOLD}${result.overallGrade}${RESET}  ${DIM}(${result.overallScore}/100)${gradeDetails(result)}${RESET}`);

@@ -39,9 +39,9 @@ export async function prepareFirstChat(workspace: string): Promise<void> {
 const say = (line: string) => process.stdout.write(line + "\n");
 /** The address of the page, and over SSH how to reach it from the computer in front of the person. */
 const sayWithWay = (line: string, base: string) => [line, ...openFromAnother(base)].forEach(say);
-const restart = "AMC could not check the running copy of Studio. Type amc down, then amc.";
+const restart = "AMC could not check the running copy of Studio. Type amc down, then amc up.";
 // A Studio that an agent or a build started keeps their environment, and every link would be refused there.
-const noLinks = "The running AMC takes no link. An agent or a build may have started it. Type amc down, then amc.";
+const noLinks = "The running AMC takes no link. An agent or a build may have started it. Type amc down, then amc up.";
 
 async function showLink(workspace: string, base: string, purpose: "owner" | "chat", open: boolean): Promise<void> {
   const code = await issueStartCode(workspace, purpose);

@@ -16,7 +16,7 @@ import { writeStudioAuditEventAsync } from "./studioAudit.js";
 
 const local = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const input = z.strictObject({ code: z.string().regex(/^[\w-]{32}$/) });
-export const linkDone = { ok: false, code: "START_LINK_DONE", error: "This link has done its work. Type amc again." };
+export const linkDone = { ok: false, code: "START_LINK_DONE", error: "This link has done its work. Type amc up for a new one." };
 
 export function mayStartHere(options: { workspace: string; host: string; routerSecret?: string; trustedProxyHops?: number;
   trustedProxyCidrs?: readonly string[]; sessionAuthority?: unknown; hostedTraceIdentity?: unknown }): boolean {

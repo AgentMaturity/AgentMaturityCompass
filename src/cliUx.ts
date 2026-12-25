@@ -306,11 +306,12 @@ export function renderCommandInventoryMarkdown(entries: CliCommandInventoryEntry
 
 /** The short task list `amc --help` and `amc help` print; each row only when its command is registered. */
 const START_ROWS: ReadonlyArray<[path: string, shown: string, description: string]> = [
-  ["", "", "Open AMC or choose a job."],
+  ["", "", "Chat with an AI in this folder."],
+  ["menu", "menu", "Choose what to do from a list."],
   ["up", "up / amc down", "Start or close AMC."],
-  ["chat", "chat", "Ask an AI a question."],
   ["ask", "ask", "Ask one question and get only the answer."],
   ["agent-loop chat", "agent-loop chat", "Chat with an agent."],
+  ["look", "look", "See what AMC knows about your agent."],
   ["login status", "login status", "Check helper sign-ins."],
   ["connect", "connect", "Watch an agent."],
   ["doctor", "doctor", "Check this folder."],
@@ -333,9 +334,9 @@ export function renderGroupedHelp(program: Command): string {
 
 /** Group help only. The parser and the order of options in commands --json stay intact. */
 export function guideTerminalCommands(program: Command): void {
-  const chat = ["--provider", "--model", "--agent"];
+  const chat = ["--ai", "--continue", "--effort", "--fast", "--tools", "--only-tools", "--agent", "--provider", "--model"];
   const guides: Record<string, [string[], string]> = {
-    chat: [chat, "amc chat --provider stub --tools none"],
+    chat: [chat, "amc chat"],
     "agent-loop chat": [chat, "amc agent-loop chat --provider stub --tools none"],
     up: [["--demo", "--no-open"], "amc up"],
     status: [[], "amc status"],
@@ -376,7 +377,7 @@ export function guideTerminalCommands(program: Command): void {
         if (termWidth + 28 > (helper.helpWidth ?? 80)) {
           return "  " + term + (description ? "\n" + fold(description, "    ") : "");
         }
-        return fold(help.formatItem.call(helper, term, termWidth, description, helper), "");
+        return help.formatItem.call(helper, term, termWidth, description, helper);
       }
     });
     cmd.addHelpText("after", () => success("\nNext: " + next));
@@ -574,7 +575,7 @@ export function cliDiscoverabilityFooter(): string {
     "  • Run a native task     → amc agent-loop guide",
     "  • Assess evidence       → amc (baseline/assessment)",
     "  • Connect an agent      → amc connect",
-    "  • First-time setup      → amc          (menu) / amc up",
+    "  • First-time setup      → amc          (chat) / amc up",
     "  • Health check          → amc doctor",
     "  • Start services        → amc up",
     "  • Full assessment       → amc          / amc run / amc score",

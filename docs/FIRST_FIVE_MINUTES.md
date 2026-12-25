@@ -14,7 +14,7 @@ Open a new terminal after the build. [Other installation options](INSTALL.md) in
 
 ## Ask a question
 
-Type `amc`. The chat opens in your browser. If it does not, open the link that AMC printed. AMC also printed the folder where it works. From your home folder it takes `~/AMC` or `~/AMC-workspace`.
+Type `amc up`. The chat opens in your browser. If it does not, open the link that AMC printed. AMC also printed the folder where it works. From your home folder it takes `~/AMC` or `~/AMC-workspace`.
 
 1. Type “The clinic opens on Monday. What information is missing from this notice?” and press **Send**.
 2. AMC asks **Which AI should answer?** Take an AI on this computer, your ChatGPT plan or a key. To look around first, take **Look first, with made-up answers**: AMC repeats your words and no AI runs.
@@ -22,7 +22,7 @@ Type `amc`. The chat opens in your browser. If it does not, open the link that A
 
 A good answer asks about the opening hours. A bad one invents them.
 
-Prefer the terminal? Type `amc chat` and choose an AI from the list. `/help` shows the commands, `/exit` leaves.
+Prefer the terminal? Type `amc` and choose an AI from the list. The next time the chat opens at once. `/` shows everything, `/score` and `/a4` look at AMC, `/exit` leaves.
 [Every way to connect an AI](CONNECT_AIS_AND_TOOLS.md).
 
 ## Keep your work
@@ -46,7 +46,7 @@ amc verify                # check the whole folder
 
 ## Work in a folder with files
 
-In a folder that holds files, `amc` shows a menu instead of the browser. Move with the arrow keys and press Enter. What it offers depends on your folder and on what is installed.
+`amc` opens the chat in a folder with files too. `amc menu` shows what else you can do there. Move with the arrow keys and press Enter. What it offers depends on your folder and on what is installed.
 
 - **Chat here in the terminal** or **Chat with an AI in my browser** asks an AI. The first line names the AI that AMC found.
 - **Set up file edits and commands** lets an AI ask you for changes in this folder. [Let an AI work in a folder](WORK_IN_A_FOLDER.md) goes on from there.
@@ -58,7 +58,7 @@ In a folder that holds files, `amc` shows a menu instead of the browser. Move wi
 ## When you are done
 
 Type `amc down` in the folder where you started AMC. The private link works once, for ten minutes, so do not share it.
-Next time, type `amc` again, or `amc sessions list` to see your chats in the terminal.
+Next time, type `amc up` for the browser or `amc` for the terminal, or `amc sessions list` to see your chats in the terminal.
 Does something not work? Type `amc doctor`, or see [first-run problems](TROUBLESHOOTING.md#first-run-problems).
 
 ## Words you will meet

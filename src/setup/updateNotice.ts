@@ -31,20 +31,20 @@ function recheck(workspace: string, chats: boolean, digest: string): boolean {
   return true;
 }
 
-export async function beforeCommandUpdate(path: string, command: Command, frontDoor: boolean): Promise<void> {
+export async function beforeCommandUpdate(path: string, command: Command): Promise<void> {
   const opts = command.optsWithGlobals();
   // `--example` prints made-up values. It leaves the workspace alone, and even a reader touches the record's index file.
   if (opts.demo || opts.readOnly || opts.example === true) return;
-  if ((!path && !frontDoor && !opts.yes) || opts.dryRun || opts.status) return;
+  if ((!path && !opts.yes) || opts.dryRun || opts.status) return;
   if (!opts.apply && !opts.signConfig && !opts.relabelLegacy && !opts.approve && !opts.liveProbes &&
     (/(^| )(status|show|list|verify|health|healthcheck|ping|doctor|inspect|describe|diff|print|help|search|history|view|read|explain|check|info|get|tail|logs|version|providers|models|compare|guide|preview|validate|verify-[a-z-]+)$/.test(path)
-      || /^(verify all|down|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|passport card|vault history review)$/.test(path))) return;
+      || /^(verify all|down|look|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|passport card|vault history review)$/.test(path))) return;
 
   const service = /^(studio start|bootstrap)$/.test(path);
   const explicit = service || /^(backup (create|restore)|_studio-daemon|connect hooks )/.test(path);
   const workspace = resolve(explicit && typeof opts.workspace === "string" ? opts.workspace :
     (service && process.env.AMC_WORKSPACE_DIR) || process.cwd());
-  const chats = !path || /^(up|studio start|_studio-daemon|chat|ask|review|agent-loop (run|chat)|account|console)$/.test(path);
+  const chats = !path || /^(up|menu|studio start|_studio-daemon|chat|ask|review|agent-loop (run|chat)|account|console)$/.test(path);
   const { notice } = probeUpdate(workspace, chats);
   if (!notice) return;
   const previous = process.env.AMC_UPDATE_REVIEW;

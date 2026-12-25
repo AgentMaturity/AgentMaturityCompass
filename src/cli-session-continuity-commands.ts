@@ -29,8 +29,8 @@ export function registerSessionContinuityCommands(session: Command): void {
         console.log(chalk.dim("continue it with: amc agent-loop run --continue \"<prompt>\" (the original run's flags are required)"));
         return;
       }
-      console.error(chalk.red(escapeTerminalControls(`${latest.code}: ${latest.reason}`)));
-      for (const row of latest.skipped) console.error(chalk.dim(escapeTerminalControls(`  skipped ${row.sessionId}: ${row.reason}`)));
+      console.error(chalk.red(escapeTerminalControls(latest.reason)));
+      for (const row of latest.skipped) console.error(chalk.dim(escapeTerminalControls(`  ${row.sessionId}: ${row.reason}`)));
       process.exitCode = 1;
     });
 }

@@ -5,9 +5,9 @@ import { checkpointRootInWorkspace } from "../catalog/compiler/activate.js";
 
 /** Resolve before the CLI looks for a vault or an agent in the home directory. */
 export function homeFolder(command: string, cwd = process.cwd()): string | null {
-  if (!["","chat","up","account","status","down"].includes(command) ||
+  if (!["chat","menu","up","account","status","down"].includes(command) ||
       realpathSync(cwd) !== realpathSync(homedir()) || !checkpointRootInWorkspace(cwd)) return null;
-  const create = ["","chat","up"].includes(command);
+  const create = ["chat","menu","up"].includes(command);
   let available: string | undefined, example: string | undefined;
   for (const name of ["AMC", "AMC-workspace"]) {
     const path = join(cwd, name);
