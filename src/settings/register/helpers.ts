@@ -5,7 +5,7 @@ export const HELPER_SETTINGS = {
     group: "helpers", title: "May use helpers",
     help: "The AI may send out other AIs that read and search in your folder, several at once.",
     careful: "Each one asks the AI by itself, and that costs extra.",
-    find: "helper subagent subagents agent agents delegate parallel team", pro: true, chat: true, takesEffect: "chat",
+    find: "helper subagent subagents agent agents delegate parallel team", chat: true, takesEffect: "chat",
     control: { kind: "switch", default: false }
   },
   "chat.helpers.may": {

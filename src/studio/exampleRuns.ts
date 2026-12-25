@@ -260,7 +260,8 @@ export async function handleExampleRoute(pathname: string, method: string, req: 
       // One example for each person at a time. Whoever comes back, or opens another window, goes on with the one that waits.
       const mine = [...runs.values()].filter(r => r.workspace === context.workspace && r.actor.id === actor.id);
       const existing = mine.find(r => r.clientRequestId === body.clientRequestId) ?? mine.find(r => r.child.connected);
-      await existing?.step?.catch(() => { /* its result says so below */ });
+      // Nothing may wait between this look and `launch`, or a double press starts two.
+      if (existing?.step) await existing.step.catch(() => { /* its result says so below */ });
       if (existing?.busy) return changed();
       if (existing) {
         if (!existing.result) return unavailable();
