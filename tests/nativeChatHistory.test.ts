@@ -8,6 +8,10 @@ import { LoopInbox } from "../src/agent/inbox.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import { handoffDraftPrompt } from "../src/session/handoffDraft.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { whereItStands } from "../src/setup/whereItStands.js";
+import * as changes from "../src/session/sessionRewindChanges.js";
+import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
+import { QUESTION_READY_AUDIT } from "../src/agent/handOver.js";
 import { earlierQuestions, searchQuestions } from "../src/setup/nativeChatHistory.js";
 import { listChats } from "../src/setup/nativeInteractiveNavigation.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -26,7 +30,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
 /** A chat as the engine leaves it: the question goes in through the signed queue, then into the conversation. */
-function chat(questions: readonly string[], agentId = "default"): string {
+function chat(questions: readonly string[], agentId = "default", auditType?: string): string {
   const session = new SessionService(root);
   session.open({ agentId, harnessVersion: "history", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
   const inbox = new LoopInbox(session, () => {});
@@ -35,11 +39,36 @@ function chat(questions: readonly string[], agentId = "default"): string {
     session.startTurn({ trigger: "user" });
     session.recordUserMessage("AMC says what the folder is.");
     session.recordUserMessage(question);
+    if (auditType) session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType } });
     session.endTurn({ reason: "complete" }); session.sealTurn();
   }
   session.releaseWithoutClosing();
   return session.sessionId;
 }
+
+test("a chat left for three hours shows the last question and the file count on return", () => {
+  const sessionId = chat(["First", "Read the notes"]);
+  const last = loadSessionEventHistory({ workspace: root, sessionId }).events.filter(row => row.event_type === "loop/inbox").at(-1)!;
+  const boundary = last.ts + 3 * 3_600_000;
+  expect(whereItStands(root, sessionId, boundary - 1)?.away).toBe(false);
+  expect(whereItStands(root, sessionId, boundary + 1)).toMatchObject({ away: true, line: expect.stringContaining('you asked "Read the notes". No file changed.') });
+});
+
+test("an empty chat has no recap", () => {
+  expect(whereItStands(root, chat([]))).toBeNull();
+});
+
+test("the recap says when AMC cannot check the folder", () => {
+  const id = chat(["Look"]);
+  const failure = vi.spyOn(changes, "sessionChanges").mockImplementation(() => { throw new Error("unreadable"); });
+  try { expect(whereItStands(root, id)?.line).toContain("AMC cannot say which files changed"); }
+  finally { failure.mockRestore(); }
+});
+
+test.each([["NATIVE_PLAN_MODE", "A plan waits for your yes."], [QUESTION_READY_AUDIT, "The AI waits for your answer."]])(
+  "the recap includes what waits after %s", (audit, line) => {
+    expect(whereItStands(root, chat(["Look"], "default", audit))?.line).toContain(line);
+  });
 
 test("the newest question stands first, each one once, without what AMC adds and without other agents", () => {
   chat(["one", "two\nlines"]); chat(["of another agent"], "other"); chat(["three", "one", "look at @a.txt\n\nAttached file a.txt:\n```\nx\n```"]);
@@ -65,6 +94,7 @@ test("a person without that right gets the questions of this chat only", () => {
   const mine = chat(["mine"]); chat(["of somebody"]);
   initUsersConfig({ workspace: root, username: "the-owner", password: "a-long-passphrase-1" });
   addUser({ workspace: root, username: "second-person", roles: ["VIEWER"], password: "a-long-passphrase-2" });
+  expect(whereItStands(root, mine)).toBeNull();
   expect(earlierQuestions(root, "default", mine)).toEqual(["mine"]);
   expect(earlierQuestions(root, "default", null)).toEqual([]);
 }, 60_000);

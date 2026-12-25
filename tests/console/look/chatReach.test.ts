@@ -49,7 +49,7 @@ const CHAT: Record<string, State> = {
   },
   "code in an answer, and a long question": { show: (page) => page.getByText("Show all of it").waitFor(), chats: () => { const chats = clinic(); chats.add(["One line of a log\n".repeat(20), CODE]); return chats; } },
   "a recap after a break": {
-    show: (page) => page.getByRole("button", { name: "What happened here?" }).waitFor(),
+    show: (page) => page.getByRole("button", { name: "Ask the AI for more" }).waitFor(),
     chats: () => { const chats = clinic(); for (const { view } of chats.chats.values()) chats.chats.delete(view.taskId); chats.add(["One", "First.", "Two", "Second.", "Three", "Third."], { at: Date.now() - 9 * 3_600_000 }); return chats; }
   },
   "the files of the folder": { show: async (page) => { await page.locator("#c-in").pressSequentially("Read @"); await box(page).getByText("2 files.").waitFor(); }, chats: () => clinic({ folder: true, files: ["src/app.ts", "my notes.md"] }), at: "?chat=new&folder=1" },

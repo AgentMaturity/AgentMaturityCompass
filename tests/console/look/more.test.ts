@@ -117,14 +117,15 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
 
   /* ---- after a break, and after a reload ---- */
 
-  test("after eight hours one press asks for a recap, once, and not before", () => {
+  test("after three hours one press asks for a recap, once, and not before", () => {
     const hour = 3_600_000, talk = ["One", "First.", "Two", "Second.", "Three", "Third."];
     const chats = clinic({ say: () => ({ text: "You wanted three things." }) });
-    const old = chats.add(talk, { at: Date.now() - 9 * hour, title: "This morning" }), young = chats.add(talk, { at: Date.now() - 7 * hour, title: "At noon" });
-    const short = chats.add(talk.slice(0, 4), { at: Date.now() - 9 * hour, title: "Two only" });
-    const button = (page: Page) => page.getByRole("button", { name: "What happened here?" });
+    const old = chats.add(talk, { at: Date.now() - 4 * hour, title: "This morning" }), young = chats.add(talk, { at: Date.now() - 2 * hour, title: "At noon" });
+    const short = chats.add(talk.slice(0, 4), { at: Date.now() - 4 * hour, title: "Two only" });
+    const button = (page: Page) => page.getByRole("button", { name: "Ask the AI for more" });
     return withChat(browser, async ({ page, console: base }) => {
-      await page.getByText("This asks the AI once more.").waitFor();
+      expect(await page.locator(".c-recap").innerText()).toContain("you asked “Three”");
+      expect(chats.sent.filter(({ path }) => path.endsWith("/turn"))).toHaveLength(0);
       await picture(page, "recap-1440-dark");
       await field(page).fill("My own words");
       await button(page).click();
@@ -293,6 +294,16 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("with an answer and wi
     expect(await last(page).locator(gone).isVisible()).toBe(false);
     expect(await last(page).locator(gone).count()).toBe(1);
   }, { chats: clinic({ say: () => ({ text: "A made-up answer.", costUsd: 0.04 }), settings: new SettingsStandIn({ values: { [id]: false } }) }) }));
+
+  test("the chat menu opens this chat in another window", () => withChat(browser, async ({ page }) => {
+    await press(page, "Name, save or remove this chat");
+    const [other] = await Promise.all([page.context().waitForEvent("page"), press(page, "Open in a new window")]);
+    try {
+      await last(other).waitFor();
+      expect(await last(other).locator(".c-you").innerText()).toBe(await last(page).locator(".c-you").innerText());
+      expect(await other.evaluate(() => window.opener === null)).toBe(true);
+    } finally { await other.close(); }
+  }));
 
   test("another name stands in the head and in the list", () => withChat(browser, async ({ page }) => {
     await press(page, "Name, save or remove this chat");
