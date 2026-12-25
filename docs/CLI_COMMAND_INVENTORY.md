@@ -95,7 +95,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc archetype apply` | Apply archetype context/targets/guardrails/evals to an agent | `--agent <agentId>` | - |
 | `amc archetype describe` | Describe an archetype | - | - |
 | `amc archetype list` | List built-in archetype packs | - | - |
-| `amc ask` | Ask one question and get only the answer. | `--ai <company/model>`<br>`--file <name>`<br>`--json`<br>`--shape <file>`<br>`--continue`<br>`--from <record>`<br>`--provider <id>`<br>`--model <name>`<br>`--base-url <address>`<br>`--credential <name>`<br>`--tools <what>`<br>`--image <file>`<br>`--stop <limit>`<br>`--set <name=value>`<br>`--tell [channel]`<br>`--events`<br>`--quiet` | - |
+| `amc ask` | Ask one question and get only the answer. | `--ai <company/model>`<br>`--file <name>`<br>`--json`<br>`--shape <file>`<br>`--continue`<br>`--also <company/model>`<br>`--from <record>`<br>`--provider <id>`<br>`--model <name>`<br>`--base-url <address>`<br>`--credential <name>`<br>`--tools <what>`<br>`--image <file>`<br>`--stop <limit>`<br>`--set <name=value>`<br>`--tell [channel]`<br>`--events`<br>`--quiet` | - |
 | `amc assurance` | Assurance Lab red-team packs | - | - |
 | `amc assurance advanced-threats` | Run advanced threats assurance pack | `--agent <agentId>`<br>`--json` | - |
 | `amc assurance cert-issue` | Issue signed assurance certificate for a run | `--run <id>`<br>`--out <file.amccert>` | - |

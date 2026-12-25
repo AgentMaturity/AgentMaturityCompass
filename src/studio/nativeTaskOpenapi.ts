@@ -341,6 +341,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       provider: { ...string, description: "Who wrote this answer. In a copied chat it is the AI that wrote it, not the AI of the copy." }, model: string,
       answered: { type: ["string", "null"], description: "The model that the provider says it answered with. Null: it gave no name." },
       at: { ...integer, description: "When this answer was written." }, toolCallId: string, status: string, evidence: { type: "string", const: "committed" },
+      file: { ...string, description: "The file that this step names, as a path from the workspace." },
       refused: { ...object({ by: { type: "string", enum: ["person", "nobody", "rule"] }, words: string, again: string }, ["by"]), description: "On the result of a step that AMC did not let run: a person said no, with the words when there are some, nobody answered, or a rule stopped it. again: the message that asks the AI to send the step once more; it is no yes." },
       allowed: { ...object({ by: string, since: integer }, ["by", "since"]), description: "On the result of a step that ran without a question: who said yes for the whole chat, and when." },
       message: { ...integer, minimum: 1, description: "The number of the person's message that begins here. The fork route takes it as upTo." },

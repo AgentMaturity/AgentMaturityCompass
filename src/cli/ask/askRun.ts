@@ -58,6 +58,8 @@ export interface AskHost {
   readonly readStdin: NonNullable<AgentLoopCliIo["readStdin"]>;
   /** What `amc chat` does for a person in a new folder. */
   readonly setUp: (workspace: string, agentId: string) => unknown;
+  /** Hears which AI it is, before the question goes out. */
+  readonly chosen?: (ai: AskAi) => void;
 }
 
 export const askHost = (setUp: AskHost["setUp"]): AskHost => ({ setUp, readStdin: readProcessStdin,
@@ -195,6 +197,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
     const address = { ...(opts.baseUrl === undefined ? {} : { baseUrl: opts.baseUrl }), ...(opts.credential === undefined ? {} : { credential: opts.credential }) };
     ai = await findAi({ workspace: folder, agentId, ...(named.provider ? { provider: named.provider } : {}), ...(named.model ? { model: named.model } : {}), ...address }, setupDeps(host.error, person()));
     assertWayOut(folder, ai);
+    host.chosen?.(ai);
     await learnLocalModel(folder, ai.provider, ai.model);
     const { tools } = chatDefaults(folder, ai.provider, ai.model), which = { ...ai, tools, workspace: folder, agentId, ownInstruction: keepsOwnInstruction(folder, { agentId }) };
     assertForOneStart(opts.set, { thinking: false }, which);

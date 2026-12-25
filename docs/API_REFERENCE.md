@@ -1,6 +1,6 @@
 # AMC API Reference
 
-> Auto-generated from source on 2026-12-24
+> Auto-generated from source on 2026-12-25
 
 ## Table of Contents
 
@@ -2560,6 +2560,7 @@ Ask one question and get only the answer.
 | `--json` | - |
 | `--shape <file>` | - |
 | `--continue` | - |
+| `--also <company/model>` | - |
 | `--from <record>` | - |
 | `--provider <id>` | - |
 | `--model <name>` | - |
