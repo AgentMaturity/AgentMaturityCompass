@@ -118,7 +118,8 @@ export async function start({ page, title, place = page, load = async () => ({})
         startVisits(me);
         telling = true;
       }
-      const byItself = openedByItself(), notHere = (view) => byItself ? location.replace("./home") : accountPage(view);
+      const byItself = me && openedByItself(), // who signs in first comes back here, and it counts then
+         notHere = (view) => byItself ? location.replace("./home") : accountPage(view);
       if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page) && !(page === "about-you" && keepsAboutYou(me))) return notHere();
       if (me?.userId === "local-demo" && NOT_IN_PRACTICE.includes(page)) return notHere(practiceView);
       // Nobody chose a page: the example, and a role that cannot ask an AI, begin with Home.

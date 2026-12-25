@@ -8,6 +8,7 @@ import { clock, day } from "../../look/dates.js";
 import { fill, html } from "../../look/html.js";
 import { ico } from "../../look/icons.js";
 import { address, btn, cmd } from "../../look/kit.js";
+import { stillHere } from "../../self/reads.js";
 import { field, keepDraft, write } from "../bar.js";
 import { shutMade } from "../made.js";
 import { scope } from "../programView.js";
@@ -56,6 +57,7 @@ function steps(api, { surface, steps: all }) {
 
 /** Only what changed is drawn: the page is drawn again with every part of an answer, and the card keeps its place meanwhile. */
 function draw(api) {
+  if (api.state.signedOut) return shutCard();
   const { surface, aside } = shown, { name, icon, asks } = surfaceOf(surface), card = cardOf(surface), note = told[surface];
   const content = html`<div class="c-made-top"><button type="button" class="btn quiet c-made-back" data-act="surface-shut">${ico("back", 20)}<span>Back to the chat</span></button>
       <span class="s-sign">${ico(icon, 24)}</span><h2 id="s-name" tabindex="-1">${name}<small>${agentName(agent(), api.state.agents) || "Your agent"}</small></h2>
@@ -69,12 +71,13 @@ function draw(api) {
         ${card.at && html`<p class="tiny">Measured on ${day(card.at)}, ${clock(card.at)}.</p>`}`
     : note ? html`<p class="s-note" role="status">${note}</p><div class="actions">${btn("Try again", { act: "surface", val: surface, icon: "retry" })}</div>` : html`<p class="s-note">One moment.</p>`}</div>
     ${card && html`<div class="c-made-foot"><div class="actions">${field() && btn("Ask the AI about this", { act: "surface-ask", icon: "chat" })}${!api.me?.thisComputer && link("Open the whole page", card.page, { quiet: true, icon: "open" })}</div></div>`}`;
-  if (shown.text === String(content)) return;
+  if (shown.text === String(content)) return undefined;
   shown.text = String(content);
   const held = aside.contains(document.activeElement) ? document.activeElement : null, again = bookmark(held);
   aside.setAttribute("aria-label", `Beside the chat: ${name}`);
   fill(aside, content);
   if (held && !held.isConnected) (again() ?? document.getElementById("s-name")).focus({ preventScroll: true });
+  return undefined;
 }
 
 /** After every drawing of the page. The card stands outside of what the frame draws, so it follows by itself. */
@@ -139,7 +142,8 @@ export function openCard(surface, button, api) {
   if (!inside) document.getElementById("s-name").focus({ preventScroll: true });
 }
 
-const failed = (error) => error.status === 403 ? "Your current sign-in cannot do this. Ask an owner."
+const failed = (error, what) => what === "shield" && error.status === 409 ? "Nobody has set up yet which AI plays this agent in the test, so nothing was tested. “amc assurance run --help” in a terminal says how."
+  : error.status === 403 ? "Your current sign-in cannot do this. Ask an owner."
   : error.status === 423 ? "AMC’s key store is locked. Unlock it on the computer where AMC runs, with “amc vault unlock”, then try again."
     : error.status === 429 ? "AMC is busy. Try again in a moment."
       : error.status ? "AMC could not finish this. Open the whole page to see more." : "AMC did not answer. Look at the card again before you start it a second time.";
@@ -152,10 +156,11 @@ async function run(what, _, api) {
   draw(api);
   let note = "";
   try {
+    if (!await stillHere(api)) return forgetCard(); // another person signed in meanwhile: nothing runs in their name
     const answer = await apiPost(RUNS[what].to(of), RUNS[what].body(of));
     if (answer?.ok === false) note = "AMC could not finish this. Open the whole page to see more.";
     else if (answer?.structured?.signed === false) note = "The measurement ran, but AMC could not sign it, so it does not count.";
-  } catch (error) { note = failed(error); }
+  } catch (error) { note = failed(error, what); }
   if (running !== mine) return; // the session ended meanwhile
   await readCard(surface).catch(() => { note ||= "It is done. AMC could not read the new card. Open it again."; });
   if (running !== mine) return;
