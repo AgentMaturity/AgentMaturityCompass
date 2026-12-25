@@ -56,8 +56,8 @@ async function runStep({ amc, say }: ChatCommandView, command: string, quiet: bo
   return code === 0;
 }
 
-/** A step with a word such as <name> in it needs something that only the person knows. */
-const runsHere = (command: string): boolean => !/[<>"'[\]]/.test(command);
+/** A step with a word such as <name> in it needs something that only the person knows. These commands ask the person themselves, which only their own window can do. */
+const runsHere = (command: string): boolean => !/[<>"'[\]]|^(?:vault unlock|agent add|approvals|leaves|init|passport verify)\b/.test(command);
 
 async function show(chat: ChatCommandView, surface: Surface): Promise<string | void> {
   const { workspace, agentId, say, log, pick } = chat;
@@ -80,6 +80,7 @@ async function show(chat: ChatCommandView, surface: Surface): Promise<string | v
       // A folder where the page never ran has no rules for passports yet. The page writes the usual ones too.
       if (taken.run === "passport" && !pathExists(passportPolicyPath(workspace)) && !await runStep(chat, "passport init", true)) return;
       if (!await runStep(chat, command, taken.run !== undefined) || taken.run === undefined) return;
+      if (taken.run === "passport") say("The passport is a file in this folder. Its name ends in .amcpass. Give it on together with the two files beside it that begin with the same name.");
       continue; // the same card with its new facts
     }
     if (command !== undefined) { say("Type this in another terminal window:"); log(`  amc ${escapeTerminalControls(command)}`); return; }
