@@ -95,7 +95,8 @@ describe("in a real chat", () => {
     expect(existsSync(join(workspace, "..", "outside.txt"))).toBe(false);
   }, 240_000);
 
-  it("needs an owner once for the folder, and is over in every chat when an owner ends it", async () => {
+  it("needs folder permission with two owners and ends in every chat when revoked", async () => {
+    addUser({ workspace, username: "ben", password: PASSWORD, roles: ["OWNER"] });
     addUser({ workspace, username: "vera", password: PASSWORD, roles: ["APPROVER"] });
     let said = "";
     await write("notes/one.txt", { person: async request => {
@@ -132,30 +133,32 @@ describe("in a real chat", () => {
     expect(smallChangesPermission(workspace)).toBeNull();
     writeFileSync(path, bytes);
     expect(standingYesNow(workspace)).toHaveLength(1);
+    const giver = { userId: userId("ada"), authentication: "authenticated" } as const;
     const call = { toolName: "fs.write", arguments: { path: "notes/one.txt" } }, asked = { sessionId: chat, call, mayStand: true };
-    expect(smallChangesRefusal(workspace, last, asked, false)).toBeNull();
-    expect(smallChangesRefusal(workspace, last, { ...asked, mayStand: false }, false)).toBe(STRICT);
-    expect(smallChangesRefusal(workspace, { ...last, actionClass: "WRITE_HIGH" }, asked, false)).toBe(NOT_SMALL);
-    expect(smallChangesRefusal(workspace, { ...last, files: [...last.files!, { op: "delete", path: "old.txt", beforeSha256: null }] }, asked, false)).toBe(NOT_SMALL);
+    expect(smallChangesRefusal(workspace, last, asked, giver)).toBeNull();
+    expect(smallChangesRefusal(workspace, last, { ...asked, mayStand: false }, giver)).toBe(STRICT);
+    expect(smallChangesRefusal(workspace, { ...last, actionClass: "WRITE_HIGH" }, asked, giver)).toBe(NOT_SMALL);
+    expect(smallChangesRefusal(workspace, { ...last, files: [...last.files!, { op: "delete", path: "old.txt", beforeSha256: null }] }, asked, giver)).toBe(NOT_SMALL);
     addUser({ workspace, username: "ines", password: PASSWORD, roles: ["OWNER"] });
     setUserRoles({ workspace, username: "ada", roles: ["APPROVER"] });
     expect([smallChangesPermission(workspace), standingYesNow(workspace)]).toEqual([null, []]);
-    expect(smallChangesRefusal(workspace, last, asked, false)).toBe(ASK_OWNER);
+    expect(smallChangesRefusal(workspace, last, asked, giver)).toBe(ASK_OWNER);
     const policy = loadApprovalPolicy(workspace);
     policy.approvalPolicy.actionClasses.WRITE_LOW!.requiredApprovals = 2;
     initApprovalPolicy(workspace, policy);
-    expect(smallChangesRefusal(workspace, last, asked, false, true)).toBe(MORE_PEOPLE);
+    expect(smallChangesRefusal(workspace, last, asked, giver, true)).toBe(MORE_PEOPLE);
   }, 180_000);
 
-  it("is offered with s at the terminal once an owner has allowed it, and /allowed ends it", async () => {
+  it("offers s to a sole owner or with folder permission, and /allowed ends it", async () => {
     for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
     const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY"), prompts: string[] = [], logs: string[] = [];
     Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
     const typing = (letter: string) => async (request: ApprovalRequestRecord) => {
       const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) }) as unknown as ChildProcess;
       const log = (line: string) => { logs.push(line); };
+      let more = letter === "s";
       const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused.js", question: async () => "", log, error: log,
-        answer: async (prompt, _signal, letters) => { prompts.push(prompt); return letters.includes(letter) ? letter : null; } });
+        answer: async (prompt, _signal, letters) => { prompts.push(prompt); if (more) { more = false; return "?"; } return letters.includes(letter) ? letter : null; } });
       child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: request.intentId,
         approvalRequestId: request.approvalRequestId, call: askedStep(workspace, request)!.call });
       await vi.waitFor(() => expect(logs.join("\n")).toMatch(/allowed for this chat|Refused\. Recorded/), { timeout: 20_000 });
@@ -163,11 +166,16 @@ describe("in a real chat", () => {
     };
     try {
       await write("notes/one.txt", { person: typing("n") });
-      expect(prompts).toEqual([expect.not.stringContaining("small changes")]);
+      expect(prompts).toEqual([expect.stringContaining("s (yes, and all small changes in this chat)")]);
+      expect(smallChangesPermission(workspace)).toBeNull();
+      addUser({ workspace, username: "ben", password: PASSWORD, roles: ["OWNER"] });
+      logs.length = 0;
+      await write("notes/one.txt", { person: typing("n") });
+      expect(prompts[1]).not.toContain("small changes");
       await allowSmallChanges(workspace, userId("ada"));
       logs.length = 0;
       const { chat } = await write("notes/one.txt", { person: typing("s") });
-      expect(prompts[1]).toContain("s (yes, and all small changes in this chat)");
+      expect(prompts[2]).toContain("s (yes, and all small changes in this chat)");
       expect(logs.join("\n")).toContain("Commands, sending, deleting and moving still ask.");
       expect((await write("notes/two.txt", { chat })).asked).toBe(0);
       const said: string[] = [], say = (line: string) => { said.push(line); };
