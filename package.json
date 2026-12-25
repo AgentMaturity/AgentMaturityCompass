@@ -32,7 +32,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.json && npm run check:gates && npm run copy-assets && node scripts/bundle-kernel.mjs && npm run api:build && npm run build:verifier && node scripts/pack-program.mjs",
+    "build": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.json && npm run copy-assets && npm run check:gates && node scripts/bundle-kernel.mjs && npm run api:build && npm run build:verifier && node scripts/pack-program.mjs",
     "build:verifier": "tsc -p packages/verifier/tsconfig.json",
     "test:verifier-conformance": "node packages/verifier/conformance/run.mjs --cmd \"node packages/verifier/bin/amc-verify.mjs\" --out tmp/conformance-results.json",
     "build:pages": "node scripts/build-pages-site.mjs",

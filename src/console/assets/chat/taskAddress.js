@@ -57,6 +57,6 @@ export function sample(id, answer, owner = false) {
           <article class="paper"><header class="d-to d-text"><span>New file</span><strong>summary.md</strong></header>
             <div class="d-text">All three orders arrived on time.</div></article>
           <p>Answer as you like. This example writes no file.</p>
-          <div class="actions c-vote glass">${btn("Yes, once", { act: "practice", val: "yes", go: true })}${btn("No", { act: "practice", val: "no" })}</div>
+          <div class="actions c-vote glass">${btn("Yes, once", { act: "practice", val: "yes" })}${btn("No", { act: "practice", val: "no" })}</div>
         </article>`}</div></div></div></div></section>`;
 }

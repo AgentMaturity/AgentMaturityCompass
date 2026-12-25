@@ -63,7 +63,7 @@ const eligible = me => !me?.thisComputer && me?.roles?.some(role => role === "OW
 export async function discover(me) {
   if (agent() !== "default") return { notice: "Helpers use personal chats. Open Chat without an agent to use one." };
   if (me?.thisComputer && !me.account) return {
-    notice: "A helper needs an account on this computer. Type amc account in the terminal. In the Mac app, choose Keep my work."
+    notice: "A helper needs an account on this computer.", account: true
   };
   if (!eligible(me)) return { notice: programProblem({ code: "PERSON_ONLY" }) };
   try {

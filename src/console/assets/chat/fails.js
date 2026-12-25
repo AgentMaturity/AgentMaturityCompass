@@ -4,7 +4,6 @@ import { rulesNotice } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
-import { toFolders } from "../look/parts/facts.js";
 import { companyOf, madeUp, nameOf, onThisComputer } from "./ais.js";
 import { MOVED_ON } from "./send.js";
 import { stopWords, wayPast } from "./stopAt.js";
@@ -121,8 +120,7 @@ const FAILS = {
   moved: () => ["An owner gave this AI another address.", `${KEPT} Nothing went to the old address. Send them again: AMC then uses the new one.`, AGAIN],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
   untrusted: () => ["This computer does not trust this folder yet.",
-    `${KEPT} Its settings may come from somebody else. An owner looks at them and trusts the folder on the page Folders.`,
-    ["Open Folders", { to: toFolders() }]],
+    `${KEPT} Its settings may come from somebody else. Look at them first. Then send your words again.`, ["Look at it and decide…", { act: "fo-trust" }]],
   neverClosed: () => ["The record of this folder has a part that was never closed.", html`${KEPT} AMC starts no chat before it is closed. In a terminal,
     <code>amc verify --repair</code> shows it and changes nothing. Then <code>amc verify --repair --apply</code> closes it.`, AGAIN],
   broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC starts no chat until that is solved. In a terminal, <code>amc verify</code> shows what is wrong.`, AGAIN],
@@ -237,5 +235,5 @@ export function failCard(fail, more = "") {
       ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p>
       ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${fail.kind === "choice" && btn(...AGAIN)}</div>${more}</div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}</div>${more}</div></div>`;
 }

@@ -2,6 +2,7 @@ import type { NativeExtensionManager } from "../../extensions/nativeExtensionRun
 import { toErrorMessage } from "../../utils/errors.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatContextReading } from "../nativeChatDisplay.js";
+import type { StatusLine } from "../starterStatus.js";
 import type { NativeChatRow } from "../nativeInteractiveNavigation.js";
 import type { ChatCommand } from "./command.js";
 
@@ -22,7 +23,10 @@ export interface ChatOwn {
   readonly plan: { readonly on: boolean; readonly refusal: string | null };
   /** The lines at the start of a chat: which AI, which tools, what asks first. */
   readonly scope: () => readonly string[];
-  readonly status: () => readonly string[];
+  /** The AI runs on this computer, so nobody sends a bill. */
+  readonly free: () => boolean;
+  /** `all`: every detail. Without it the lines that fit how much the person wants to see. */
+  readonly status: (all: boolean) => readonly StatusLine[];
   /** The first words of the messages that wait until the answer is there. */
   readonly waiting: () => readonly string[];
   /** The record of the answer that is being written, or of the last one. */

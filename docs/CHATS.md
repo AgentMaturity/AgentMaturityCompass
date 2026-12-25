@@ -156,6 +156,7 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc session find tomatoes water` | Shows the chats in which these words were said, with the line |
 | `amc sessions list --away` | Shows what you put away |
 | `amc session open 3f2a` | Goes on with the chat |
+| `amc session check 3f2a` | Checks the signed record of the chat and says in words what the check found. Without a chat it takes the newest one |
 | `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
 | `amc session project 3f2a "North Clinic"` | Gives it a project. `""` takes the project off |
 | `amc usage --by project` | Shows what your projects cost |
@@ -163,6 +164,8 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc session delete 3f2a` | Deletes its words, after a question |
 | `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
 | `amc session away --older-than 90d` | Puts away all that nobody used for 90 days |
+
+`amc session check` gives the same verdict as `amc agent-loop verify`, in words. "Checked" means that the record is whole and that it is signed with the key that you confirmed for this folder with `amc trust pin-monitor`. "Half checked" means that the parts of the record fit together and nobody confirmed the key yet, and the command then ends with an error for scripts. "Not checked to the end" names what is open, for example another chat of the folder that you have not finished. No such check shows whether an answer is right.
 
 In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
 

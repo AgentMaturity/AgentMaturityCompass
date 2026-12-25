@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { join, sep } from "node:path";
 import { getMode } from "../mode/mode.js";
-import { noWayOut } from "../net/networkFailure.js";
+import { assertWayOut, noWayOut } from "../net/networkFailure.js";
 import { isEgressRefusal, residencyFetch } from "../residency/checkEgress.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { agentMarker } from "../vault/operatorContext.js";
@@ -29,6 +29,7 @@ export interface NewerVersion {
 async function newestRelease(workspace: string): Promise<string> {
   let to: string | null;
   try {
+    assertWayOut(RELEASES);
     const answer = await residencyFetch(workspace, "network-tool", RELEASES, { method: "HEAD", headers: { "user-agent": "agent-maturity-compass" }, credentials: "omit", signal: AbortSignal.timeout(10_000) });
     to = answer.headers.get("location");
   } catch (error) {

@@ -48,6 +48,12 @@ function costOf(provider: string, model: string, now: number): ModelFacts["cost"
   return now - checked >= (OLD_AFTER_DAYS + 1) * DAY_MS ? "old" : null;
 }
 
+/** Every AI of this company whose price AMC knows today. It asks nobody. */
+export const listedCosts = (provider: string, now = Date.now()): Record<string, ModelCost> => Object.fromEntries(Object.keys(MODEL_PRICING).flatMap((model) => {
+  const cost = costOf(provider, model, now);
+  return cost === null || cost === "old" ? [] : [[model, cost]];
+}));
+
 /** `reads`: what the company itself says, which wins over AMC's list. */
 export function factsOf(provider: string, model: string, reads: number | null = null, now = Date.now()): ModelFacts {
   const protocol = companyListFor(provider)?.protocols[0];

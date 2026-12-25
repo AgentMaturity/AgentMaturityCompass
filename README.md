@@ -67,7 +67,7 @@ The [Windows source installer](docs/INSTALL.md) has not been tested on a real Wi
 3. **Check the work.** Did the answer mention the missing time? Choose **Recorded** under the answer when available to open **Evidence**. Check the record separately with `amc verify` in the folder AMC printed. [Check the signing key](docs/GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) before trusting the result.
 
 When started from home, AMC normally uses `~/AMC` or `~/AMC-workspace`. Run `amc down` where you started AMC to stop it.
-For a real answer in the terminal, run `amc chat --tools none` and enter a key only at the hidden prompt.
+For a real answer in the terminal, run `amc chat --tools none` and choose an AI from the list: one that runs on this computer, or one of a company. Enter a key only at the hidden prompt.
 
 ### Give an agent a job
 
@@ -638,7 +638,7 @@ This image installs the published release 1.1.1 after a SHA-256 check, not this 
 | [Community Demo Kit](docs/COMMUNITY_DEMO_KIT.md) | [Why AMC One-Pager](docs/WHY_AMC_ONE_PAGER.md) |
 | [Solo Dev Quickstart](docs/SOLO_DEV_QUICKSTART.md) | [Platform Engineer Quickstart](docs/PLATFORM_ENGINEER_QUICKSTART.md) |
 | [Security & Compliance Quickstart](docs/SECURITY_COMPLIANCE_QUICKSTART.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) |
-| [CLI Reference (1,631 command paths)](docs/CLI_COMMAND_INVENTORY.md) | [Architecture](docs/ARCHITECTURE_MAP.md) |
+| [CLI Reference (1,632 command paths)](docs/CLI_COMMAND_INVENTORY.md) | [Architecture](docs/ARCHITECTURE_MAP.md) |
 | [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md) | [Starter Blueprints](docs/STARTER_BLUEPRINTS.md) |
 | [Install Packages](docs/INSTALL_PACKAGES.md) | [Support Policy](docs/SUPPORT_POLICY.md) |
 | [Release Cadence](docs/RELEASE_CADENCE.md) | [CI Templates](docs/CI_TEMPLATES.md) |

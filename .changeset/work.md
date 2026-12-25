@@ -25,3 +25,5 @@ Kept to the plan? Under finished work a chat says which changed files its plan h
 freeze-exception: SH-UI - `amc session plan` lets a person at the terminal compare the files that a chat changed with the files that its plan named.
 
 Go on until the list is done. On the to-do list of a chat you can let AMC send "Go on with your list" by itself, up to 3, 5, 10 or 20 times. It stops when the list is done, when nothing gets done and when the AI needs you.
+
+sdk-api: `AgentSessionInit` gains the optional fields `planMode` (`true` ends with a plan, `"read"` lets the AI only read and ends without one) and `questionsEndAnswer`: a question that the AI asks with choices ends the answer, and the choice of the person comes back as the next message.

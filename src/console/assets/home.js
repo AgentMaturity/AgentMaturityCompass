@@ -1,10 +1,11 @@
 import { mountFinder } from "./a4Finder.js";
 import { builder, demo, owner } from "./home/facts.js";
 import { folderActs, folderNote } from "./folders/card.js";
+import { keyActs } from "./folders/key.js";
 import { start } from "./look/frame.js";
 import { mountHomePacks } from "./homeView.js";
 import { installWelcomeGuide } from "./welcomeGuide.js";
-import { load, watch } from "./home/read.js";
+import { load, refresh, watch } from "./home/read.js";
 import { acts } from "./home/actions.js";
 import { sinceActs, tellSince } from "./home/since.js";
 import { tipActs } from "./home/tips.js";
@@ -15,9 +16,9 @@ let finder;
 const more = ["company", "options", "projects", "inventory", "tasks", "setup", "inbox", "assessment", "today", "reports", "usage", "runtime", "house"];
 void start({
   page: "home", title: "Home",
-  load: api => load(api, "home", api.me.thisComputer ? [] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
+  load: api => load(api, "home", api.me.thisComputer ? ["tasks"] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
   render: s => view({ ...s, agents: agents(s) }),
-  acts: { ...acts, ...sinceActs, ...tipActs, ...folderActs() },
+  acts: { ...acts, ...sinceActs, ...tipActs, ...folderActs(), ...keyActs({ after: api => refresh(api, ["assessment"]) }) },
   mount(main, api) {
     void folderNote(api);
     const home = main.querySelector("#homeStart");

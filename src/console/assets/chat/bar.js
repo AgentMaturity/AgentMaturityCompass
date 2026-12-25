@@ -8,6 +8,7 @@ import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { sendWords, sends } from "../look/keys.js";
 import { goesTo, madeUp, modelOf, nameOf, PDF, pickName, whyOlder } from "./ais.js";
+import { payWords } from "./aiFacts.js";
 import { ring } from "./memory.js";
 import { codex, scope } from "./programView.js";
 import { hasWay, underField, wayPill } from "./ways.js";
@@ -134,7 +135,7 @@ export const bar = (view, big) => {
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : `${line(view)} ${task ? "" : whyOlder(view.can, ai)}`.trim()}${big && ` ${payWords(ai, view.can)}`}${!queues && sendWords() && ` ${sendWords()}`}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

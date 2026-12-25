@@ -35,6 +35,7 @@ AMC repeats your words. Read the line under the answer. Type `/exit` to leave th
 In a project with files, `amc` shows a menu. Move with the arrow keys and press Enter.
 Available choices depend on your folder, AI keys and installed helpers.
 
+- **Chat here in the terminal** asks an AI about this folder. AMC finds an AI that runs on this computer by itself.
 - **Give an agent a job** opens the five questions for a new plan after you agree. For the [guided example](A4_FORGE.md#try-one-task-before-asking-for-approval), open **More** on Home.
 - **Try made-up answers** lets you see how recording works.
 - **Score this folder** uses records AMC already has. A new folder may have no score.

@@ -1,8 +1,9 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { count } from "../connections/facts.js";
+import { trustButton, trustStep } from "../folders/card.js";
 import { btn, cmd } from "../look/kit.js";
-import { facts, lede, link, toFolders } from "../look/parts/facts.js";
+import { facts, lede, link } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
 import { counted, secret } from "../skills/view.js";
 import { EXAMPLE, heading, noteRows, toRead, triedWords } from "./facts.js";
@@ -73,8 +74,8 @@ export function hooksView(s) {
   const fallback = unavailable(s, "Hooks");
   if (fallback) return fallback;
   const [known, fresh] = heading(s), open = toRead(s.state);
-  return html`${notice(s)}${lede(known, fresh, s.state === "folder-not-trusted" ? "Nobody has trusted this folder on this computer, so its hooks do not run." : s.why)}
-    ${s.state === "folder-not-trusted" && html`<div class="actions">${btn("Open Folders", { to: toFolders(), go: true })}</div>`}
+  return html`${notice(s)}${lede(known, fresh, trustStep(s.why).words)}
+    ${s.state === "folder-not-trusted" && html`<div class="actions">${trustButton(true)}</div>${cmd("amc trust workspace", "The same in the terminal")}`}
     ${mayAdd(s) && html`<div class="actions"${s.state === "none" && html` data-lamp`}>${btn("New hook", { to: "./hooks?new=1", icon: "plus", go: s.state === "none" })}${btn("Take over hooks", { to: "./hooks?take=1" })}</div>`}
     ${s.state === "none" && first()}
     ${s.hooks.length > 0 && html`<section><h2 class="sr">Your hooks</h2><ul class="k-cards">${s.hooks.map(hook => card(hook, s))}</ul></section>`}

@@ -374,7 +374,7 @@ export function scorePanel(ctx, response, window = "14d", menu) {
   const { project } = ctx;
   const refresh = '<button class="secondary" type="button" data-assess="refresh">Check history</button>';
   if (response?.agentId === project.agentId && response.state === "untrusted" && response.reason === "MONITOR_UNPINNED") {
-    return `<h3>No maturity level</h3><p>This workspace needs a trusted monitor key. Ask the operator to compare the key with the fingerprint recorded at setup, then run <code>amc trust pin-monitor</code> in this workspace.</p>${refresh}`;
+    return `<h3>No maturity level</h3><p>First an owner confirms the key that signs the records here.</p><p><a href="./folders#key">Confirm the key</a></p>${refresh}`;
   }
   if (response?.agentId !== project.agentId || (response.state !== "empty" && response.state !== "setup"
     && (response.state !== "reported" || !response.latest?.runId))) {

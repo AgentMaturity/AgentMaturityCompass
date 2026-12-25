@@ -23,7 +23,7 @@ import { appendOpsAuditEvent } from "../ops/audit.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { loadLocalVaultPassphrase, localVaultPassphrasePath } from "../vault/localPassphrase.js";
 import { vaultExists, vaultOpensWith, vaultStatus } from "../vault/vault.js";
-import { interactiveOperator, confirmOperatorFactor, type OperatorFactorIo } from "../vault/operatorContext.js";
+import { interactiveOperator, confirmOperatorFactor, type OperatorFactor, type OperatorFactorIo } from "../vault/operatorContext.js";
 import { readPinnedTrustRoots } from "./rootRotation.js";
 import { admitKey, type IssuerAdmission } from "./admission.js";
 import { loadTrustContext } from "./trustContext.js";
@@ -129,11 +129,14 @@ async function confirmLocalPin(workspace: string, fingerprint: string, ask: (fin
   return { user:userInfo().username, host:hostname(), how:"yes at the terminal", checked:"interactive operator, generated local vault and monitor fingerprint" };
 }
 
-/** Pin the workspace's monitor key for ledger-row in the AMC home trust list, after the ledger verifies under it. */
-export async function pinMonitorKey(workspace: string, opts: { rootKeyPath?: string; io?: OperatorFactorIo; now?: Date; accountConfirm?: (fingerprint: string) => Promise<string> } = {}): Promise<PinMonitorResult> {
+/**
+ * Pin the workspace's monitor key for ledger-row in the AMC home trust list, after the ledger verifies under it. `factor`: Studio has
+ * taken the word and the password of an owner already (src/studio/folderKey.ts), so no terminal is asked.
+ */
+export async function pinMonitorKey(workspace: string, opts: { rootKeyPath?: string; io?: OperatorFactorIo; now?: Date; accountConfirm?: (fingerprint: string) => Promise<string>; factor?: OperatorFactor } = {}): Promise<PinMonitorResult> {
   const key = workspaceMonitorKey(workspace);
   // A locked vault hides the contents of the records from the check, so the passphrase comes first there.
-  const early = !opts.accountConfirm && vaultExists(workspace) && !vaultStatus(workspace).unlocked ? await confirmOperatorFactor(workspace, PIN_MONITOR_COMMAND, opts.io) : null;
+  const early = opts.factor ?? (!opts.accountConfirm && vaultExists(workspace) && !vaultStatus(workspace).unlocked ? await confirmOperatorFactor(workspace, PIN_MONITOR_COMMAND, opts.io) : null);
   // The ledger must verify under exactly this key (pinned for this check only) before anyone vouches for it.
   const verdict = verifyLedgerForIssuance(workspace, { trust: loadTrustContext({ expectMonitor: key.fingerprint }), checks: issuanceChecks(workspace) });
   if (!verdict.ok) throw new Error(`the evidence ledger does not verify under this monitor key, so it is not pinned: ${verdict.errors.slice(0, 5).join("; ")}`);

@@ -1,4 +1,5 @@
 import { moment } from "../chat/turns.js";
+import { keyOffer } from "../folders/key.js";
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
 import { back, facts, group, lede } from "../look/parts/facts.js";
@@ -11,8 +12,10 @@ const STATES = { on: "On", paused: "Paused", asking: "Asking now", over: "Finish
 const RESULTS = { asking: "It answers now", answered: "Answered", stopped: "Stopped", failed: "No answer" };
 const write = "./schedules?new=1";
 
-/** A reason of AMC, and its command as something to copy when it names one. */
+/** A reason of AMC, and its command as something to copy when it names one. The page does the step itself where it can. */
 function reason(words) {
+  const step = / In a terminal in this folder, type amc trust pin-monitor\.$/; // the end of the sentence in src/studio/planAdmission.ts
+  if (step.test(words)) return html`<p class="p-why">${words.replace(step, "")}</p>${keyOffer({ go: true })}`;
   const [, command] = /type (amc [a-z -]+)\.$/.exec(words) ?? [];
   return html`<p class="p-why">${words}</p>${command && cmd(command, null)}`;
 }

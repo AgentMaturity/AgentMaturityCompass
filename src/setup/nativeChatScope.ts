@@ -5,9 +5,11 @@ import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
 interface ChatScopeInput {
   readonly route: ChatRoute;
-  readonly options: NativeChatOptions;
+  readonly options: Pick<NativeChatOptions, "tools" | "delegate">;
+  /** Who gets the words, and who sends a bill. */
+  readonly goesTo: string;
   readonly presetId: string | null;
-  readonly extensions: readonly { readonly id: string }[];
+  readonly extensions: readonly string[];
   /** The titles of the public checks that were chosen. */
   readonly checks: readonly string[];
   /** The words about planning, null when it is off. */
@@ -22,8 +24,8 @@ interface ChatScopeInput {
 export const otherAddress = ({ provider, goesTo }: Pick<ChatRoute, "provider" | "goesTo">): string | null =>
   provider === "stub" || goesTo === usualBase(provider) ? null : `AI address: ${goesTo}`;
 
-/** The lines at the start of a chat and in /status: which AI, which tools, what asks first. */
-export function chatScope({ route, options, presetId, extensions, checks, plan, month, sessionId, forkFrom }: ChatScopeInput): string[] {
+/** Every line at the start of a chat (Pro) and in `/status all`: which AI, which tools, what asks first. */
+export function chatScope({ route, options, goesTo, presetId, extensions, checks, plan, month, sessionId, forkFrom }: ChatScopeInput): string[] {
   const { provider, model, guide, tools, gateActive, modeGated, approvalMode, approvalClass, approvalRisk, maxSteps, maxTokens } = route, refuses = approvalMode === "refuse";
   const lines: string[] = [], say = (line: string) => { lines.push(line); };
   say(`Chat with ${provider === "stub" ? "made-up answers" : model + " (" + provider + ")"} · agent ${guide.agentId}`);
@@ -32,7 +34,7 @@ export function chatScope({ route, options, presetId, extensions, checks, plan, 
   if (guide.credential !== null) say(`Key name: ${guide.credential.ref}. Source: ${guide.credential.source ?? "unavailable"}. AMC has not checked access yet.`);
   if (presetId !== null) say(`Signed native preset: ${presetId}; changes require a new reviewed chat.`);
   if (options.delegate) say("Native in-process delegation enabled under the signed tool grant, configured scope and depth bound.");
-  say(provider === "stub" ? "No AI runs. AMC repeats your words so you can check the record." : isLoopbackHttp(new URL(route.goesTo)) ? "Your words go to an AI program on this computer. If it uses a cloud model, it sends them on." : "Your words go to the selected AI. The AI company may charge you.");
+  say(goesTo);
   say(tools === "workspace"
     ? `Tools for this folder are on${options.tools === undefined ? " (use --tools none to turn them off)" : ""}. Signed rules decide what can run. ${refuses ? "Actions that need a yes are refused." : gateActive ? "Some actions need approval." : "Allowed actions run without asking anyone."}`
     : tools === "echo" ? "The agent can repeat text. It cannot edit files here."
@@ -44,7 +46,7 @@ export function chatScope({ route, options, presetId, extensions, checks, plan, 
   if (route.mcpArgs.length > 0) say("MCP tools use each reviewed catalog and pinned config. Each turn starts and disposes its own configured servers; a changed catalog or config refuses the run. /mcp details shows each mount.");
   const programs = route.mcp.kept.map(({ name }) => name.slice(name.indexOf(":") + 1));
   if (programs.length > 0) say(`Tool programs in this chat: ${programs.join(", ")}. See, try and switch them: /mcp. What they offer you: /${programs[0]}: and @${programs[0]}: with the Tab key. Without them: amc chat --no-mcp`);
-  if (extensions.length > 0) say(`Signed native extensions: ${extensions.map(item => item.id).join(", ")}. /extensions lists their commands and reviewed digests.`);
+  if (extensions.length > 0) say(`Signed native extensions: ${extensions.join(", ")}. /extensions lists their commands and reviewed digests.`);
   if (checks.length > 0) say(`Public task checks: ${checks.join(", ")}. Existing shell permissions and approvals still apply.`);
   say(`Limits per question: ${maxSteps} steps. Each AI answer can use up to ${maxTokens} tokens.`);
   if (month !== null) say(month);

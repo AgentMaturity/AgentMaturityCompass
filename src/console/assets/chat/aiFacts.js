@@ -2,7 +2,7 @@
 // `cost`, `reads` and `ends` come from the server (src/llm/modelFacts.ts). An AI without them gets no words.
 import { day as dayOf } from "../look/dates.js";
 import { html } from "../look/html.js";
-import { companyOf, madeUp, onThisComputer } from "./ais.js";
+import { companyOf, madeUp, offerOf, onThisComputer, PLAN } from "./ais.js";
 
 /** The company names a day and no moment, so it is the same day in every time zone. */
 const day = (iso) => dayOf(`${iso.slice(0, 10)}T12:00`);
@@ -21,11 +21,23 @@ function end(ends) {
   return `${ends < new Date().toISOString().slice(0, 10) ? "ended" : "ends"} on ${day(ends)}`;
 }
 
+/** The price that AMC knows for an AI, also when no list of its company was read. Null: it knows none. */
+export const costOf = (can, ai) => offerOf(can, ai)?.costs?.[ai?.model] ?? null;
+
+/** One sentence before the first answer: does it cost something, and about how much? */
+export function payWords(ai, can) {
+  if (!ai || madeUp(ai)) return "";
+  if (ai.provider === PLAN) return "Your ChatGPT plan pays for it.";
+  if (onThisComputer(ai)) return ai.leaves === true ? `${companyOf(ai)} says what that costs.` : "An answer costs nothing.";
+  const cost = costOf(can, ai);
+  return cost ? `A long answer costs ${cents(cost.longAnswer)}.` : `You pay ${companyOf(ai)} for each answer.`;
+}
+
 /** Only for the AIs of a list: there the server said something about each one, and be it that it knows no price. */
 export function factsLine(ai) {
   if (ai.cost === undefined) return "";
   const { cost, reads, pictures, ends } = ai, known = cost && cost !== "old";
-  const simple = [known && `${cents(cost.longAnswer)} for a long answer`, pictures && "reads pictures", end(ends)].filter(Boolean).join(", ");
+  const simple = [known ? `${cents(cost.longAnswer)} for a long answer` : !onThisComputer(ai) && ai.provider !== PLAN && "you pay for each answer", pictures && "reads pictures", end(ends)].filter(Boolean).join(", ");
   const price = known ? `${dollars(cost.reads)} in, ${dollars(cost.writes)} out for a million tokens${MORE[cost.more] ?? ""}.`
     : cost === "old" ? "AMC checked this price more than 90 days ago, so it shows none." : onThisComputer(ai) ? "" : "AMC does not know the price.";
   const more = [reads && `Reads ${reads.toLocaleString("en-US")} tokens at once.`, price].filter(Boolean).join(" ");

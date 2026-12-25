@@ -1,5 +1,6 @@
+import { keyActs as recordKeyActs } from "./folders/key.js";
 import { start } from "./look/frame.js";
-import { load, watch } from "./home/read.js";
+import { load, refresh, watch } from "./home/read.js";
 import { agentUrl, owner } from "./home/facts.js";
 import { view } from "./agentPage/view.js";
 import { stopActs } from "./agentPage/actions.js";
@@ -20,7 +21,7 @@ const more = tab ? ["config", "sets", "options"] : ["config", "waiting", "option
 void start({
   page: "agent", title: tab ? "Agent score" : "My agent", place: "agents",
   load: api => load(api, tab ? "score" : "agent", tab ? [...main, "assessment"] : main),
-  render: tab ? scoreView : view, acts: { ...stopActs, ...keyActs, ...scoreActs, ...detailsActs, ...nightActs, ...limitsActs },
+  render: tab ? scoreView : view, acts: { ...stopActs, ...keyActs, ...scoreActs, ...detailsActs, ...nightActs, ...limitsActs, ...recordKeyActs({ after: api => refresh(api, ["assessment"]) }) },
   mount(root, api) {
     const picker = root.querySelector("#agentPicker");
     if (picker) picker.onchange = () => location.assign(agentUrl(picker.value) + (tab ? "&tab=score" : ""));

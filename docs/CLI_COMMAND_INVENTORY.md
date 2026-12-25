@@ -1314,6 +1314,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session away` | Put a chat away. It leaves the list and does not end. | `--older-than <days>`<br>`--agent <id>` | - |
 | `amc session back` | Bring a chat that you put away back into the list. | `--agent <id>` | - |
 | `amc session changes` | Show what a chat changed in your files, line by line | `--answer <n>`<br>`--git`<br>`--json` | - |
+| `amc session check` | Check the signed record of one of your chats, the newest one when you name none. | `--agent <id>` | - |
 | `amc session checks` | Run the checks of this folder inside the fence, and show which pass | - | - |
 | `amc session commit` | Make a Git commit of the files a chat changed; you choose the files and the words | `-m, --message <words>` | - |
 | `amc session compact` | List signed history origins, then apply an explicit native summary or drop without rewriting evidence | `--list`<br>`--origins <ids>`<br>`--summary-file <path>`<br>`--expect-head <hash>`<br>`--reason <text>`<br>`--summary-role <role>`<br>`--replace`<br>`--drop`<br>`--json` | - |
