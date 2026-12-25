@@ -92,7 +92,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
   const { file } = resolveCredentialsPaths({ env: environment, homeDir: amcHome,
     ...(options.credentialsFile ? { path: options.credentialsFile } : {}) });
   const { describeProviders, childEnvironment, removeChatKey, openKeyStore, describeKeys, keyRefusal } = taskConnections(workspace, environment, { amcHome, file }, queuedInputCap);
-  const command = [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))] as const;
+  const command = [process.execPath, fileURLToPath(new URL("../amc.js", import.meta.url))] as const;
   const entries = new Map<string, Entry>(), openLive = liveDoor(), names = nativeTaskNames(workspace, descriptors);
   let shuttingDown = false, shutdown: Promise<void> | undefined;
   function assertActor(actor: NativeTaskActor): void {

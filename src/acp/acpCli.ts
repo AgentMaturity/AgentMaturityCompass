@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { beginSignatureChecks } from "../ledger/signaturesAhead.js";
 import { COMMAND_MINUTES, COMMAND_OUTPUT_KB, commandLimitsOf } from "../agent/commandLimits.js";
 import { commitsFor } from "../sandbox/commitName.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
@@ -196,6 +197,7 @@ export function registerAcpCommands(program: Command): void {
         void serveAcpStartupRefusal(error, { stdin: process.stdin, stdout: process.stdout }).finally(() => process.exit(2));
         return;
       }
+      void beginSignatureChecks(process.cwd());
       for (const signal of ["SIGINT", "SIGTERM"] as const) {
         process.on(signal, () => {
           void handle.close().then(() => process.exit(0), () => {

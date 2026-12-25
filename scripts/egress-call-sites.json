@@ -32,8 +32,8 @@
       "reason": "probeDestination receives the A4 store workspace, verifies the same operator destination and health path for each GET, and sends the matched DNS-pinned address through fetchPinned; no credential or probe turn is sent. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:0d31ed41b2bd054a:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:0d31ed41b2bd054a:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 72,
       "call": "fetch",
       "source": "const response = await fetch(url, {",
@@ -42,8 +42,8 @@
       "reason": "Hook event, correlation and control POSTs to AMC's Bridge check bridge residency with the hook's workspace immediately before fetch, outside each retry loop, as AMC's own traffic (agentId system: kill-exempt; the Bridge's control route enforces the kill). Typed refusal is not retried or reported as unavailable; Claude Code control answers a named residency deny."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:7b487e08e406e787:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:7b487e08e406e787:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 175,
       "call": "fetch",
       "source": "const response = await fetch(url, {",
@@ -52,8 +52,8 @@
       "reason": "Hook event, correlation and control POSTs to AMC's Bridge check bridge residency with the hook's workspace immediately before fetch, outside each retry loop, as AMC's own traffic (agentId system: kill-exempt; the Bridge's control route enforces the kill). Typed refusal is not retried or reported as unavailable; Claude Code control answers a named residency deny."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:13b5c25482898474:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:13b5c25482898474:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 274,
       "call": "fetch",
       "source": "const response = await fetch(url, {",
@@ -62,8 +62,8 @@
       "reason": "Hook event, correlation and control POSTs to AMC's Bridge check bridge residency with the hook's workspace immediately before fetch, outside each retry loop, as AMC's own traffic (agentId system: kill-exempt; the Bridge's control route enforces the kill). Typed refusal is not retried or reported as unavailable; Claude Code control answers a named residency deny."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:3e9e823edef62a9e:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:3e9e823edef62a9e:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 426,
       "call": "fetch",
       "source": "const response = await fetch(`${authorization.bridgeBase}${CONTROL_HOOK_PATH}`, {",
@@ -72,8 +72,8 @@
       "reason": "Hook event, correlation and control POSTs to AMC's Bridge check bridge residency with the hook's workspace immediately before fetch, outside each retry loop, as AMC's own traffic (agentId system: kill-exempt; the Bridge's control route enforces the kill). Typed refusal is not retried or reported as unavailable; Claude Code control answers a named residency deny."
     },
     {
-      "siteId": "src/adapters/hookForwarder.ts:fetch:5853b0cf0f575cb6:1",
-      "path": "src/adapters/hookForwarder.ts",
+      "siteId": "src/adapters/hookForward.ts:fetch:5853b0cf0f575cb6:1",
+      "path": "src/adapters/hookForward.ts",
       "line": 684,
       "call": "fetch",
       "source": "const response = await fetch(`${authorization.bridgeBase}${SESSION_HOOK_PATH}`, { method: \"POST\", redirect: \"error\", signal: boundedFetchSignal(3_000, signal),",

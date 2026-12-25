@@ -1,7 +1,7 @@
 /**
  * The Bridge's Codex observation route (P2-17): loopback only, authenticated by the Codex installation's hook lease
  * (`hook:observe`), rate-limited like the other hook routes, through the workspace's hook audit latch. AMC's Codex
- * forwarder (src/adapters/codex/codexObserveForwarder.ts) posts each hook payload here; codexObservations.ts records
+ * forwarder (src/adapters/codex/codexForward.ts) posts each hook payload here; codexObservations.ts records
  * PostToolUse, sessionObservations.ts every session hook. Nothing here can block a Codex call: it is observe-only.
  */
 import { CODEX_OBSERVE_ROUTE } from "./leasedHookPaths.js";

@@ -24,9 +24,9 @@ import { claudeHookSchemasFor } from "./hookProviders/claudeCodePayloads.js";
 import { normalizeBridgeBase } from "./hookProviders/installFiles.js";
 import { hookBridgeIssues, requireStudioBridgeBase } from "../studio/studioBridge.js";
 import { verifyClaudeControl, type ClaudeControlVerification } from "./claudeHookProbe.js";
-import { readStdinAll, runHookForward, type HookForwardOptions } from "./hookForwarder.js";
+import { readStdinAll, runHookForward, type HookForwardOptions } from "./hookForward.js";
 // The hidden `connect hooks forward` and tests still reach the forwarder through here.
-export { runHookForward } from "./hookForwarder.js";
+export { runHookForward } from "./hookForward.js";
 import { inspectHookActionLifecycle } from "../watch/hookActionLifecycle.js";
 import { inspectHookHealth } from "../watch/hookHealthDiagnostics.js";
 import { claudeCodeOnPathIssue } from "../watch/hookReleaseCheck.js";

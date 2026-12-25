@@ -82,7 +82,7 @@ export async function ask(question: string, options: AskQuestionOptions = {}): P
     const env = { ...runtimeChildEnv(process.env, options.inheritEnv === true), ...options.env };
     // The marks of another assistant do not go along by themselves, and AMC keeps the key of the folder closed for one.
     if (agentMarker() !== null) env[STARTED_BY_AI] = "1";
-    const run = await runPinnedCli({ command: options.command ?? [process.execPath, fileURLToPath(new URL("../cli.js", import.meta.url))], cwd: resolve(options.workspace ?? "."), env, timeoutMs },
+    const run = await runPinnedCli({ command: options.command ?? [process.execPath, fileURLToPath(new URL("../amc.js", import.meta.url))], cwd: resolve(options.workspace ?? "."), env, timeoutMs },
       ["ask", "--json", ...flags(options, file), "--", "-"], "amc ask", true, question);
     return answerOf(run);
   } finally { if (own !== null) rmSync(own, { recursive: true, force: true }); }

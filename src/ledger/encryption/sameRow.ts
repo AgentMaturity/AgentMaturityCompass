@@ -10,6 +10,17 @@ import type { EvidenceEvent } from "../../types.js";
 const right = new Map<string, boolean>();
 const MAX_ROWS = 200_000;
 
+const parsedRows = new WeakMap<object, { readonly json: string; readonly value: unknown }>();
+
+/** The metadata of a row that was read, parsed once for all the checks of one look. Nobody may change it. Throws like JSON.parse. */
+export function rowMetadata(row: Pick<EvidenceEvent, "meta_json">): unknown {
+  const known = parsedRows.get(row);
+  if (known?.json === row.meta_json) return known.value;
+  const value = Object.freeze(JSON.parse(row.meta_json) as unknown);
+  parsedRows.set(row, { json: row.meta_json, value });
+  return value;
+}
+
 /** SHA-256 over every column with its name, kind and length. Null for a row that such text could not name exactly. */
 export function rowMark(row: EvidenceEvent): string | null {
   let text = "";

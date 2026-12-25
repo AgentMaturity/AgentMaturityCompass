@@ -352,8 +352,8 @@ function parseArgv(cmd: string): string[] {
 }
 
 /* ── Find the amc binary ──────────────────────────── */
-/** The running package's own dist/cli.js (src/studio or dist/studio → <package>/dist/cli.js), never the workspace's (H2). */
-const AMC_CLI_ENTRY = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "cli.js");
+/** The running package's own start file (src/studio or dist/studio → <package>/dist/amc.js), never the workspace's (H2). */
+const AMC_CLI_ENTRY = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "amc.js");
 
 /**
  * Spawns `amc <argv>` with a fixed argv and an environment the caller chose. Only Studio's own fixed commands call this

@@ -18,7 +18,7 @@ import { writeFileAtomic } from "../../utils/fs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import type { HookIntegrationStatus, HookMutationResult, InstallHookIntegrationOptions, RemoveHookIntegrationOptions } from "../hookIntegration.js";
 import { verifyManagedLease } from "../managedHookLease.js";
-import { codexLostObservationsPath } from "../codex/codexObserveForwarder.js";
+import { codexLostObservationsPath } from "../codex/codexForward.js";
 import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
 import { stableNodePath } from "./nodePath.js";
 import { SESSION_EVENTS } from "../../bridge/sessionObservations.js";
@@ -115,7 +115,7 @@ const loadManifest = (workspace: string, paths: ReturnType<typeof codexPaths>): 
 
 const fileSha = (path: string): string | null => (existsSync(path) ? sha256Hex(readFileSync(path)) : null);
 
-/** What the hook noted it could not hand to AMC (codexObserveForwarder.ts): a count, and the latest time and reason. */
+/** What the hook noted it could not hand to AMC (codexForward.ts): a count, and the latest time and reason. */
 export function codexForwardConfig(workspace: string) {
   const paths = codexPaths(workspace);
   assertAllPathsSafe(workspace, [paths.token, paths.manifest, paths.signature, paths.ignore]);

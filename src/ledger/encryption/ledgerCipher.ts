@@ -14,7 +14,7 @@ import type { EvidenceEvent } from "../../types.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalMetadataForHash } from "../eventHash.js";
 import { dataKeySync } from "./dataKeys.js";
-import { knownRight, rememberRight, rowMark } from "./sameRow.js";
+import { knownRight, rememberRight, rowMark, rowMetadata } from "./sameRow.js";
 
 const LEDGER_CIPHER_PREFIX = "amcenc:v1:";
 export const PROTECTED_META_FIELD = "__amcProtectedMetaV1";
@@ -94,8 +94,9 @@ export const inlinePayloadAad = (eventId: string): LedgerAad => ({ table: "evide
 
 const metadataAad = (rowId: string): LedgerAad => ({ table: "evidence_events", rowId, column: "meta_json" });
 
-function metadataObject(json: string): Record<string, unknown> {
-  const value = JSON.parse(json) as unknown;
+function metadataObject(json: string): Record<string, unknown> { return assertObject(JSON.parse(json)); }
+
+function assertObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid evidence metadata");
   return value as Record<string, unknown>;
 }
@@ -153,7 +154,7 @@ export function openedMetadataJson(workspace: string, row: Pick<EvidenceEvent, "
   if (clearRows.get(row) === row.meta_json) return row.meta_json;
   let sealed: boolean;
   try {
-    sealed = hasSealedMetadata(row.meta_json);
+    sealed = Object.hasOwn(assertObject(rowMetadata(row)), PROTECTED_META_FIELD);
   } catch (cause) {
     throw new MalformedStoredMetadata(cause);
   }

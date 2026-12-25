@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { getHookIntegrationStatus, installHookIntegration } from "../src/adapters/hookIntegration.js";
-import { forwardProviderHookControl, forwardProviderHookEvent } from "../src/adapters/hookForwarder.js";
+import { forwardProviderHookControl, forwardProviderHookEvent } from "../src/adapters/hookForward.js";
 import { verifyBridgeLease } from "../src/bridge/bridgeAuth.js";
 import { initGatewayConfig, type GatewayConfig } from "../src/gateway/config.js";
 import { startGateway } from "../src/gateway/server.js";

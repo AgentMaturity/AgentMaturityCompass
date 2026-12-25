@@ -236,7 +236,7 @@ describe("studio cli bridge", () => {
     expect(result.ok).toBe(true);
     expect(result.structured).toEqual({ ok: true, value: 1 });
     const args = mocks.spawn.mock.calls[0]?.[1] as string[];
-    expect(args.some((part) => part.endsWith("dist/cli.js"))).toBe(true);
+    expect(args.some((part) => part.endsWith("dist/amc.js"))).toBe(true);
     expect(args).toContain("score");
     expect(args).toContain("report");
     expect(args).toContain("run-1");
