@@ -438,7 +438,8 @@ const acts = {
     if (!api.state.ai && field().value.trim()) return firstSend(api);
     if (!now(api.state).busy && form?.dataset?.act !== "idea") noticeWish(api, field().value);
     if (api.state.ai?.helperId) return ask(api, field().value, api.state.files);
-    void ask(api, field().value, api.state.files);
+    const { change } = api.state;
+    void ask(api, field().value, api.state.files, change ? change.n - 1 : undefined, false, false, Boolean(change));
     return undefined;
   },
   idea(text, button, api) {

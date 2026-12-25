@@ -188,11 +188,10 @@ export function along({ task, turns }, ai, upTo) {
 /** The only question of this chat failed, and nothing of its work can go along to this AI. */
 export const startsOver = (view, ai) => view.turns.length === 1 && along(view, ai, 0) !== "whole";
 
-/** Whether a person can change this question and go on from there: AMC can copy what stands before it, and nobody writes. */
+/** Whether a person can change this question and go on from there. AMC copies the words that stand before it, and nobody writes. */
 export function canChange({ task, turns, busy, two, readOnly, stale, pending }, index) {
-  const { n, you, steps, pictures } = turns[index];
-  return Boolean(task && you && n && !busy && !two && !readOnly && !stale && !pending && !task.trial && !task.queue && !task.helperId && typeof task.title === "string"
-    && task.tools !== "workspace" && !steps.length && !pictures.length && wordsOnly(turns.slice(0, index)));
+  const { n, you } = turns[index];
+  return Boolean(task && you && n && !busy && !two && !readOnly && !stale && !pending && !task.trial && !task.queue && !task.helperId && typeof task.title === "string" && !task.terminal);
 }
 
 /** The heading in the list of chats under which a time stands. */

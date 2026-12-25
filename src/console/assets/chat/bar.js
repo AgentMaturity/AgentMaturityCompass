@@ -21,6 +21,7 @@ import { pageCard, pageWords } from "./pages.js";
 import { ownPicture } from "./pictures.js";
 import { surfacesPill } from "./surfaces/dock.js";
 import { busyButtons, busyLine, waitingList } from "./waiting.js";
+import { changesLink } from "./workView.js";
 
 const TALLEST = 200; // pixels, as in chat.css
 export const field = () => document.getElementById("c-in");
@@ -109,6 +110,11 @@ function spelling() {
   return how === "on" ? html` spellcheck="true"` : how === "off" && html` spellcheck="false"`;
 }
 
+/** Above the field while the person changes an earlier question (answers.js). In a folder the files stay as they are now. */
+const changing = ({ change, task, folder }) => change && html`<div class="c-waiting" role="group" aria-label="You change an earlier question"><p><strong>You change question ${change.n}</strong>
+  <span>${change.n === 1 ? "It begins a new chat" : "What stands before it goes into a new chat"}. ${folder ? html`This chat stays as it is, and so do the files in the folder. <a class="link" href="${changesLink(task)}">Put changes back</a>` : "This chat stays as it is."}${change.lost && " Add the file again: AMC does not keep files for a second try."}</span></p>
+  <button type="button" class="c-act" data-act="change-leave">Leave it as it was</button></div>`;
+
 /**
  * @param {object} now { typed, ai, busy, stopping, folder, files }
  * @param {boolean} big the main thing on the page: a new chat
@@ -120,7 +126,7 @@ export const bar = (view, big) => {
     ?.input?.[file.type === "image" ? "imageMimeTypes" : "audioMimeTypes"]?.includes(file.mimeType));
   const queues = busy && !ai?.helperId && !view.readOnly;
   return html`<form class="c-bar pane" data-act="send"${
-  big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}
+  big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}${changing(view)}
   <label class="sr" for="c-in">Your message</label>
   <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, !busy && view.way === "plan" && plansOpen(view))}"${spelling()}>${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
