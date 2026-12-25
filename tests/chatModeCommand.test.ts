@@ -1,4 +1,4 @@
-/** `/mode` in the terminal chat: three ways of asking, on top of the signed rules of the folder. */
+/** `/mode` in the terminal chat: four ways of asking, on top of the signed rules of the folder. */
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,14 +28,14 @@ beforeEach(() => { applyStarterProfile(at.project, "coding", { username: "the-ow
 const chat = (lines: string[], more: object = {}) => talk(runNativeInteractiveSession, at, lines, { provider: "anthropic", model: "claude-opus-5", tools: "workspace", ...more });
 const planned = ({ runs }: { readonly runs: readonly (readonly string[])[] }): boolean[] => runs.map(argv => argv.includes("--plan"));
 
-test("the three ways, by name and from the list: planning in the same chat, another way of asking in a copy", async () => {
+test("the four ways, by name and from the list: planning in the same chat, another way of asking in a copy", async () => {
   const talked = await chat(["One", "/mode plan", "Two", "/mode everything", "Three", "/mode", "1", "Four", "/mode usual"]);
   expect(planned(talked)).toEqual([false, true, false, false]);
   expect(flagIn(talked, "--approval-mode")).toEqual(["default", "default", "untrusted", "default"]);
   expect(flagIn(talked, "--session")).toEqual([undefined, "session-1", undefined, undefined]);
   expect(flagIn(talked, "--fork-from")).toEqual([undefined, undefined, "session-1", "session-3"]);
   for (const argv of talked.runs) expect(argv).toContain("--interactive-approvals");
-  expect(talked.said).toContain("1. Ask as usual 2. Plan first, change nothing 3. Ask before everything (now)");
+  expect(talked.said).toContain("1. Ask as usual 2. Small changes without a question 3. Plan first, change nothing 4. Ask before everything (now)");
   expect(talked.said).toContain("The signed rules of this folder stay as they are.");
   expect(talked.said).toContain("Nothing was changed.");
 }, 90_000);
@@ -43,7 +43,7 @@ test("the three ways, by name and from the list: planning in the same chat, anot
 test("a way that never asks is no word that /mode knows", async () => {
   const words = ["accept-edits", "never", "auto", "off", "yolo", "bypass", "default"];
   const talked = await chat([...words.map(word => `/mode ${word}`), "One"]);
-  expect(talked.problems).toEqual(Array(words.length).fill("Type /mode usual, /mode plan, /mode everything, or /mode alone for the list."));
+  expect(talked.problems).toEqual(Array(words.length).fill("Type /mode usual, /mode small, /mode plan, /mode everything, or /mode alone for the list."));
   expect(talked.runs[0]).toEqual(expect.arrayContaining(["--approval-mode", "default"]));
 }, 60_000);
 
