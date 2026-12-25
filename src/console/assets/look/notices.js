@@ -35,6 +35,13 @@ let title = "", waits = 0, unread = false;
 function draw() {
   if (title) document.title = `${waits > 0 ? `(${waits >= 50 ? "50+" : waits}) ` : unread ? "• " : ""}${title}`;
 }
+/** The name of what stands on the page, for the tab and the Window menu of the Mac app. */
+export function nameTab(name) {
+  const words = `${name} · AMC`;
+  if (title) title = words;
+  document.title = words;
+  draw();
+}
 /** How many things wait for this person. null: AMC cannot say it now. */
 export function tabWaits(count) {
   waits = count ?? 0;

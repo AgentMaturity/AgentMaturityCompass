@@ -19,6 +19,8 @@ import { canUnread } from "./news.js";
 import { aloudLines } from "./reading.js";
 import { carried } from "./tune.js";
 import { canAskBoth } from "./two.js";
+import { keyWords } from "../look/keys.js";
+import { chatLocation } from "./taskAddress.js";
 import { isPrivate } from "./private.js";
 import { projectLine } from "./project.js";
 import { saveText } from "./save.js";
@@ -26,7 +28,7 @@ import { canScript, scriptBox } from "./script.js";
 import { reportFile } from "./study.js";
 import { archive, MOVED_ON } from "./send.js";
 import { canShorten } from "./shorten.js";
-import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
+import { act, answerAsk, rawId, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
 import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { usageFacts } from "../nativeTasksView.js";
 import { canChange, over, sentHelpers, sumOf, turnsOf, wordsOnly } from "./turns.js";
@@ -233,7 +235,7 @@ function chatMenu(_, button, api) {
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
   menu(api, button, nameNow(api), html`${soFar(task, api.state.sum, api.state.chat.events)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
     ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}${canShorten(api.state, task) && line("list", "Shorten now", { act: "shorten", text: "The AI writes a short form, and you choose" })}
-    ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${!task.trial && !api.state.can.demo && line("agents", "Make an agent from this chat", { act: "agent-make" })}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("save", "Save it as a file", { act: "save-chat" })}${
+    ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${!task.trial && !api.state.can.demo && line("agents", "Make an agent from this chat", { act: "agent-make" })}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("search", "Find words in this chat", { act: "find-words", text: keyWords("find-words") || undefined })}${!isPrivate({ task }) && line("copy", "Copy a link to this chat", { act: "copy-link", text: "Only you can open it" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
       away}${task.trial || task.terminal || task.helperId ? "" : isPrivate({ task }) && canDelete(api.state) ? out(task.sessionId ? "end" : "archive")
         : withWork(task) || api.state.work ? html`${recordMenu(now(api.state))}${canDelete(api.state) && !task.queue && task.sessionId && out("forget")}`
@@ -329,6 +331,7 @@ export const acts = {
   recap: (_, __, api) => ask(api, RECAP),
   "change-question": changeQuestion, "change-leave": leaveQuestion, copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
+  "copy-link": (_, __, api) => { api.shut(); return api.copy(new URL(`./chat${chatLocation(rawId(api.state.open))}`, location.href).href); },
   "chat-menu": chatMenu, name: nameBox, rename: keepName, script: scriptBox, "save-question": saveQuestion, gone, "gone-yes": goneYes,
   async "end-private"(id, _, api) {
     await openChat(api, id);
