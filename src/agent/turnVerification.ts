@@ -330,4 +330,7 @@ const COULD_NOT_RUN: ReadonlySet<string> = new Set(["check-approval-not-given", 
 export const workspaceCheckFailed = (row: TurnCheckRow | undefined): boolean => row !== undefined
   && (row.verifyOnStop === "on" || row.verifyOnStop === "config-unverified")
   && (row.status === "changed-and-checked-fail" || (row.status === "changed-unchecked" && COULD_NOT_RUN.has(row.reason ?? "")));
+/** Unchecked only because nobody set up a check. The terminal says this in the line under the answer; every other state gets a line of its own. */
+export const onlyUnchecked = (row: TurnCheckRow): boolean => row.status === "changed-unchecked" && row.verifyOnStop === "no-checks"
+  && (row.reason === null || row.reason === "no-check") && (row.verificationChanged ?? 0) === 0 && row.passedBeside !== true;
 export const needsCheckWarning = (row: TurnCheckRow): boolean => row.status === "changed-unchecked" || row.status === "changed-and-checked-fail" || (row.verificationChanged ?? 0) > 0;

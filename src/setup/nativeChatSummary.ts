@@ -3,6 +3,7 @@ import { sessionDetailLines } from "./nativeChatFailure.js";
 import { toolsetConfinementNotice, type ToolsetReadiness } from "../agent/agentToolset.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
+import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
 
 /** The few numbers chat shows under a reply, read defensively from the child's serialized usage projection. */
 export interface ChatUsageTotals {
@@ -68,9 +69,10 @@ function renderContext(reading: ChatContextReading | null): string | null {
 
 /** The dim line under each reply: recorded or not, the turn's ending, session usage so far, and context fill. */
 export function renderTurnFooter(input: { readonly recorded: boolean; readonly turn: number | undefined; readonly ending: string | undefined;
-  readonly usage: unknown; readonly context: ChatContextReading | null; readonly free?: boolean }): string {
+  readonly usage: unknown; readonly context: ChatContextReading | null; readonly free?: boolean;
+  /** It changed something and nobody set up a check. /status has the whole sentence. */ readonly unchecked?: boolean }): string {
   const parts = [input.recorded ? "reply recorded" : "no reply recorded",
-    `turn ${input.turn ?? "?"} ${input.ending === "blocked" ? "ended by AMC before its next step (blocked)" : input.ending ?? "has no recorded ending"}`, usageInWords(input.usage, input.free), renderContext(input.context)];
+    `turn ${input.turn ?? "?"} ${input.ending === "blocked" ? "ended by AMC before its next step (blocked)" : input.ending ?? "has no recorded ending"}`, input.unchecked === true ? "changes not checked" : null, usageInWords(input.usage, input.free), renderContext(input.context)];
   return chalk.dim(`${parts.filter(part => part !== null).join(" · ")}`);
 }
 
@@ -105,7 +107,7 @@ export function renderStatusLines(input: { readonly scope: readonly string[]; re
   const lines = [...input.scope];
   if (input.shell !== null) lines.push(input.shell);
   lines.push(...input.notes);
-  if (input.summary !== null) lines.push(...sessionDetailLines(input.summary));
+  if (input.summary !== null) lines.push(...sessionDetailLines(input.summary), ...(input.summary.turnChecks ?? []).filter(needsCheckWarning).slice(-1).map(describeTurnCheck));
   if (input.resume !== null) lines.push(`Continue in this folder: ${input.resume}`);
   if (input.verify !== null) lines.push(`Check the record: ${input.verify}`);
   return lines;

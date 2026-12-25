@@ -31,6 +31,15 @@ main:has(> .c-made) > * {
   grid-column: 1 / -1;
 }
 
+/* The chat has half the window then, so what stands in the message bar moves closer. */
+main:has(> .c-made) .c-pill {
+  padding: 0 10px;
+}
+
+main:has(> .c-made) .c-pill > .ico:first-child {
+  display: none;
+}
+
 main:has(> .c-made) > .page {
   grid-row: 9;
   grid-column: 1;

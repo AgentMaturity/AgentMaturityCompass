@@ -8,5 +8,7 @@
 
 `/rename` gives a chat a name. `/resume` finds a chat by its name or by a word that was said. `/` alone shows everything. The menu, the lists and the search for an old question work with numbers for a screen reader. Questions and lists break between words in a narrow window.
 
+Before a step that needs your yes, the chat in the terminal shows what would happen and the keys: `y`, `n`, and `?` for who may answer, until when, and the number of the request. The line under an answer says "changes not checked" when no check is set up for the folder.
+
 freeze-exception: SH-UI - `amc menu` Show what you can do in this folder, and choose one.
 freeze-exception: SH-UI - `amc look` Show what AMC knows about your agent: the eight products and A4.

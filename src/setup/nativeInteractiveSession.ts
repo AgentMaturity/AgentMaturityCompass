@@ -19,7 +19,7 @@ import { prepareSkillTurn, workspaceSkillRoots } from "../skills/skillTurn.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
-import { describeTurnCheck, needsCheckWarning } from "../agent/turnVerification.js";
+import { describeTurnCheck, needsCheckWarning, onlyUnchecked } from "../agent/turnVerification.js";
 import { NATIVE_INTERACTIVE_NAMES } from "./nativeInteractiveCommands.js";
 import { chatExtras, type TakenExtras } from "./nativeChatExtras.js";
 import type { ChatServers } from "../mcp/mcpForChat.js";
@@ -663,12 +663,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const ending = freshEndings.at(-1), cancelled = outcome.cancelRequested || ending?.reason === "cancelled", plan = planMode && !cancelled ? planReady(cwd, sessionId, ending) : null;
       // Also when a question for a yes ended the answer: after a stop nothing goes out by itself.
       if (cancelled) stopping = true;
-      // HP-04: an unchecked or failed-check turn's status sits right under the reply, in plain words.
-      for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) {
+      // HP-04: a failed check, or one that could not run, sits right under the reply, in plain words. Without any check set up, the line under the answer says so.
+      for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row) && !onlyUnchecked(row)) {
         say(chalk.yellow(describeTurnCheck(row))); // Each message is a program of its own, and its end stops what ran on in the background.
         if (row.reason === "background-work-running" && outcome.code !== 6) say("What still ran in the background was stopped when this answer was done.");
       }
-      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route) }));
+      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route), unchecked: (summary.turnChecks ?? []).some(row => row.turn === ending?.turn && onlyUnchecked(row)) }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
       const stopped = (limited || ending?.reason === "cancelled") && !outcome.truncated && summary.driverStatus !== "failed";
       // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.

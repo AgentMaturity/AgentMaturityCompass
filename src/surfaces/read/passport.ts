@@ -1,5 +1,6 @@
 /** Passport: the newest one that was made here for this agent, checked again now as anybody would check it. */
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { listPassportExportFiles } from "../../passport/passportStore.js";
 import { verifyPassportArtifactFile } from "../../passport/passportVerifier.js";
 import { workspaceSelfTrust } from "../../trust/trustContext.js";
@@ -11,8 +12,8 @@ const MOST = 5;
 const LABELS = { VERIFIED: "Backed by checked records", INFORMATIONAL: "For information only", UNTRUSTED: "Not to be trusted" } as const;
 
 export function readPassport({ workspace, agentId, now }: Look): Answer {
-  const make = { label: "Make a passport", run: "passport", page: "./passport", command: `passport create --scope agent --id ${agentId} --out ${agentId}.amcpass` } as const, check = { label: "Check one that I got", page: "./passport", command: "passport verify" };
-  const whole = sha256Hex(`AGENT:${agentId}`), files = listPassportExportFiles(workspace).map((file) => ({ file, at: statSync(file).mtimeMs })).sort((a, b) => b.at - a.at).slice(0, MOST);
+  const make = { label: "Make a passport", run: "passport", page: "./passport", command: `passport create --scope agent --id ${agentId} --out ${agentId}.amcpass` } as const, check = { label: "Check one that I got", page: "./passport", command: "passport verify <file>" };
+  const whole = sha256Hex(`AGENT:${agentId}`), files = [...listPassportExportFiles(workspace), ...[join(workspace, `${agentId}.amcpass`)].filter(existsSync)].map((file) => ({ file, at: statSync(file).mtimeMs })).sort((a, b) => b.at - a.at).slice(0, MOST);
   const trust = files.length === 0 ? null : workspaceSelfTrust(workspace);
   for (const { file } of files) {
     // A passport names its agent only by the beginning of a fingerprint.

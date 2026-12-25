@@ -89,6 +89,10 @@ main:has(> .s-pane) .s-dock {
   gap: 7px;
 }
 
+main:has(> .c-made) .s-open span {
+  display: none;
+}
+
 /* Nine lines without scrolling: the question stands beside the name. */
 .s-list {
   width: min(540px, 100vw / var(--z) - 28px);

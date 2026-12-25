@@ -79,7 +79,7 @@ describe("terminal approval at the chat terminal", () => {
     expect(r.logs.split("\n")[0]).toBe("The agent wants to: Write a file");
     expect(r.logs).toContain("New file: notes.txt");
     expect(r.logs).toContain("+hello");
-    expect(r.logs).toContain("Allowed once. Recorded as approved at this terminal by");
+    expect(r.logs).toContain(`Allowed once, recorded for ${cliInitiator()}.`);
     expect(r.question).not.toHaveBeenCalled();
     expect(r.child.kill).not.toHaveBeenCalled();
     expect(r.rows).toHaveLength(1);
@@ -97,8 +97,8 @@ describe("terminal approval at the chat terminal", () => {
     const old = await review(fixture(), WRITE, "y");
     expect(old.logs.match(/AMC only simulates it, also after a yes, because the rules of this workspace do not let a yes run it\./g)).toHaveLength(2);
     const working = await review(fixture("WRITE_LOW", WRITE, "fs.write", withWorkingYes(defaultActionPolicy())), WRITE, "y");
-    expect(working.logs).toContain("Saving or changing a file. It runs when one person says yes. Asks until");
-    expect(working.logs).toContain("it covers only this call. It can run now. The yes counts for 60 more minutes.");
+    expect(working.logs).not.toMatch(/Asks until|simulates|counts for/); // it runs after one yes, so the details wait behind `?`
+    expect(working.logs).toContain(`Allowed once, recorded for ${cliInitiator()}.`);
   });
 
   it("says in plain words what a command does, and no code word", async () => {
