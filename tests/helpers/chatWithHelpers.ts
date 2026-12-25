@@ -13,8 +13,7 @@ import { LlmRuntime } from "../../src/llm/adapter/llmRuntime.js";
 import { ANTHROPIC_CAPABILITIES } from "../../src/llm/adapter/providerCapabilities.js";
 import { bodyFromChunks } from "../../src/llm/adapter/transport.js";
 import type { SessionService } from "../../src/session/sessionService.js";
-import { startingToolsConfig } from "../../src/setup/startingRules.js";
-import { initToolsConfig, loadVerifiedToolsConfigSnapshot } from "../../src/toolhub/toolhubValidators.js";
+import { loadVerifiedToolsConfigSnapshot } from "../../src/toolhub/toolhubValidators.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { clearAgentMarkersForTest } from "./agentMarkers.js";
 import { FixedCredentials, LOOP_MODEL, LOOP_PROVIDER, scriptedAdapter, type textStep } from "./agentLoopHarness.js";
@@ -24,7 +23,7 @@ const dirs: string[] = [];
 /** Call it from `afterEach`. */
 export function cleanUp(): void { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); vi.unstubAllEnvs(); }
 
-export function folder(extra: ReturnType<typeof startingToolsConfig>["tools"]["allowedTools"] = [{ name: "grep", actionClass: "READ_ONLY" }]): string {
+export function folder(): string {
   clearAgentMarkersForTest();
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "reading-helpers-fixture");
   vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
@@ -33,8 +32,6 @@ export function folder(extra: ReturnType<typeof startingToolsConfig>["tools"]["a
   vi.stubEnv("AMC_HOME", home);
   initWorkspace({ workspacePath: dir, agentId: "default", trustBoundaryMode: "isolated", startingRules: true });
   initApprovalPolicy(dir);
-  const config = startingToolsConfig();
-  initToolsConfig(dir, { ...config, tools: { ...config.tools, allowedTools: [...config.tools.allowedTools, ...extra] } });
   writeFileSync(join(dir, "in.txt"), "the words of the file");
   return dir;
 }
@@ -43,8 +40,8 @@ export const helpers = (more: Partial<ReadingHelpers> = {}): ReadingHelpers => (
 export const ask = (goal: string, runAs = "looker", id = runAs) => ({ id, name: "delegate", args: JSON.stringify({ runAs, goal }) });
 
 /** A chat whose AI and helpers answer from `scripts`: the first list is the AI, each next one is the next helper. */
-export async function chat(workspace: string, scripts: readonly (readonly Script[])[], options: { readonly helpers?: ReadingHelpers; readonly toolNames?: readonly string[]; readonly wait?: (who: number) => Promise<void>; readonly sessionId?: string } = {}) {
-  const sent: { readonly who: number; readonly tools: readonly string[]; readonly body: string }[] = [], mode = composeApprovalMode({ approvalMode: "default" });
+export async function chat(workspace: string, scripts: readonly (readonly Script[])[], options: { readonly approvalMode?: "default" | "refuse"; readonly helpers?: ReadingHelpers; readonly toolNames?: readonly string[]; readonly wait?: (who: number) => Promise<void>; readonly sessionId?: string } = {}) {
+  const sent: { readonly who: number; readonly tools: readonly string[]; readonly body: string }[] = [], mode = composeApprovalMode({ approvalMode: options.approvalMode ?? "default" });
   let made = 0;
   const makeLlm = (session: SessionService) => {
     const who = made++, scripted = scriptedAdapter(scripts[who] ?? scripts.at(-1)!), registry = new AdapterRegistry();

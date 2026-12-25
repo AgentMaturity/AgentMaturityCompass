@@ -84,22 +84,24 @@ describe("an owner switches the working rules on, and back", () => {
     expect(everything(join(dir, ".amc")), "looking writes nothing").toEqual(before);
     const off = "It does not run. No tool works here until an owner switches the working rules on.";
     expect(data!.kinds).toEqual([
-      { actionClass: "READ_ONLY", now: off, then: "It runs on its own.", tools: ["fs.read", "ls", "glob", "grep", "skill.load", "delegate"] },
+      { actionClass: "READ_ONLY", now: off, then: "It runs on its own.", tools: ["fs.read", "ls", "glob", "grep", "todo", "plan", "plan_exit", "ask_user", "amc_look", "skill.load", "delegate"] },
       { actionClass: "WRITE_LOW", now: off, then: "It asks first. One person says yes, then it runs.", tools: ["fs.write", "fs.edit"] },
       { actionClass: "WRITE_HIGH", now: off, tools: [], then: "It asks first. Two people say yes, then it runs. A person who started the agent while signed in does not count."
         + " Too few people here may say yes, so it cannot run yet. Invite someone. No tool of this kind is switched on here." },
     ]);
-    expect([data!.added, data!.removed]).toEqual([["skill.load", "delegate"], ["apply_patch", "bash", "git.status", "git.commit", "git.push", "http.fetch", "process.spawn"]]);
+    expect([data!.added, data!.removed]).toEqual([["todo", "plan", "plan_exit", "ask_user", "amc_look", "skill.load", "delegate"], ["apply_patch", "bash", "git.status", "git.commit", "git.push", "http.fetch", "process.spawn"]]);
     expect(data!.openRequestsThatEnd).toBe(0);
     expect(data!.words).toEqual([
-      `Reading (fs.read, ls, glob, grep, skill.load, delegate). Until now: ${off} From now on: It runs on its own.`,
+      `Reading (fs.read, ls, glob, grep, todo, plan, plan_exit, ask_user, amc_look, skill.load, delegate). Until now: ${off} From now on: It runs on its own.`,
       `Saving or changing a file (fs.write, fs.edit). Until now: ${off} From now on: It asks first. One person says yes, then it runs.`,
       `Sending, deleting or running a command. Until now: ${off} From now on: ${data!.kinds[2]!.then}`,
       "Sending, deleting or running a command no longer needs a ticket from an owner.",
       "AMC replaces the list of tools with its newest one, because nobody had changed the old one. Files that usually hold secrets are closed."
-        + " No longer offered: apply_patch, bash, git.status, git.commit, git.push, http.fetch, process.spawn. New: skill.load, delegate.",
+        + " No longer offered: apply_patch, bash, git.status, git.commit, git.push, http.fetch, process.spawn. New: todo, plan, plan_exit, ask_user, amc_look, skill.load, delegate.",
       "An AI may then start a skill by itself, among those that a person accepted.",
       "AMC refuses to write what looks like a key into a file.",
+      "New in the list: the to-do list of the AI, its plan and its questions. They change no file.",
+      "New in the list: an AI may look at what AMC knows about its agent, in numbers. It changes nothing there.",
       "A chat that is open now may have to be started again, because the list of tools changes.",
     ]);
 
@@ -154,24 +156,28 @@ describe("an owner switches the working rules on, and back", () => {
   it.each(readdirSync("tests/fixtures/coding-tool-lists"))("an untouched coding list keeps its shell and its sites and gets the search (%s)", (file) => {
     const written = readFileSync(join("tests/fixtures/coding-tool-lists", file), "utf8"), tools = toolsConfigSchema.parse(YAML.parse(written));
     const after = (text: string) => missingWorkingRules({ policy: codingActionPolicy(), tools, toolsDigest: sha256Hex(text), approvals: defaultApprovalPolicy(), firewall: true });
-    const { tools: next, kinds } = after(written)!, added = ["ls", "glob", "grep"];
+    const { tools: next, kinds } = after(written)!, added = ["ls", "glob", "grep", "skill.load", "job_start", "job_list", "job_output", "job_kill", "todo", "plan", "plan_exit", "ask_user", "amc_look"];
     expect(kinds).toEqual([]);
     const kept = next.tools.allowedTools.filter(({ name }) => !added.includes(name)); // the file tools close more usual names of secret files
-    expect(kept).toEqual(tools.tools.allowedTools.map((tool) => ({ ...tool, ...(tool.name.startsWith("fs.") && { deny: { ...tool.deny, paths: expect.arrayContaining(tool.deny!.paths!) as unknown } }) })));
+    expect(kept).toEqual(tools.tools.allowedTools.map((tool) => ({ ...tool, ...(tool.name === "bash" && { nativeSandbox: { ...tool.nativeSandbox, homeReading: "closed" } }), ...(tool.name.startsWith("fs.") && { deny: { ...tool.deny, paths: expect.arrayContaining(tool.deny!.paths!) as unknown } }) })));
     expect(next.tools.allowedTools.map(({ name }) => name)).toEqual(expect.arrayContaining(["bash", ...added]));
     expect(after(`${written}# mine\n`), "one line more, and somebody wrote it").toBeNull();
   });
 
-  it("a folder with yesterday's starting list is offered the search alone, in words that say what the AI may do", async () => {
+  it("a folder with yesterday's starting list is offered the new tools, in words that say what the AI may do", async () => {
     const dir = earlier();
     initActionPolicy(dir, withWorkingYes(defaultActionPolicy()));
     writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
     writeFileSync(join(dir, ".amc", TOOLS), readFileSync(join(DEFAULT_LISTS, "2026-12-23.yaml")));
     toolsStore.signToolsConfig(dir);
     const { data } = await press(dir, { set: "working" });
-    expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["grep", "delegate"], []]);
-    expect(data!.words).toEqual(["AMC adds to the list of tools: grep, delegate. Nobody had changed the list.",
+    expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["grep", "todo", "plan", "plan_exit", "ask_user", "amc_look", "skill.load", "delegate"], []]);
+    expect(data!.words).toEqual(["AMC adds to the list of tools: grep, todo, plan, plan_exit, ask_user, amc_look, skill.load, delegate. Nobody had changed the list.",
       "The AI may then search the text of your files without a question. Files that usually hold keys stay closed.",
+      "An AI may then start a skill by itself, among those that a person accepted.",
+      "AMC refuses to write what looks like a key into a file.",
+      "New in the list: the to-do list of the AI, its plan and its questions. They change no file.",
+      "New in the list: an AI may look at what AMC knows about its agent, in numbers. It changes nothing there.",
       "A chat that is open now may have to be started again, because the list of tools changes."]);
     await sign(dir, "working");
     writeFileSync(join(dir, "plain.txt"), "a price\n");
@@ -190,9 +196,11 @@ describe("an owner switches the working rules on, and back", () => {
     writeFileSync(join(dir, ".amc", TOOLS), before);
     toolsStore.signToolsConfig(dir);
     const { data } = await press(dir, { set: "working" });
-    expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["ls", "glob", "grep"], []]);
+    expect([data!.kinds, data!.added, data!.removed]).toEqual([[], ["ls", "glob", "grep", "skill.load", "job_start", "job_list", "job_output", "job_kill", "todo", "plan", "plan_exit", "ask_user", "amc_look"], []]);
     await sign(dir, "working");
-    expect(bytes(dir, TOOLS), "what amc init --coding writes today").toBe(starterToolsText({ spillRead: true, search: true }));
+    const current = starterToolsText({ spillRead: true, search: true, record: true, look: true });
+    const header = before.slice(0, before.indexOf("\ntools:"));
+    expect(bytes(dir, TOOLS)).toBe(header + current.slice(current.indexOf("\ntools:")));
     expect(toolsStore.loadVerifiedToolsConfigSnapshot(dir).config?.tools.allowedTools.find(({ name }) => name === "bash")?.nativeSandbox).toMatchObject({ kind: "os-native", writableDirectories: ["."] });
     await sign(dir, "previous");
     expect(bytes(dir, TOOLS)).toBe(before);
