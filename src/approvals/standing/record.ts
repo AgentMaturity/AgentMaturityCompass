@@ -29,7 +29,7 @@ const standingYesSchema = z.strictObject({
   agentId: z.string().min(1),
   /** One step word for word, or every small change of this chat, see smallChanges.ts. */
   covers: z.enum(["step", "small-changes"]),
-  /** The owner's permission for this folder that a yes for small changes stands on. */
+  /** The owner's permission for this folder that a yes for small changes stands on. Null: the one owner of the folder gave it, for this chat alone. */
   permissionId: permissionId.nullable(),
   /** Of the question that the person read. */
   toolName: z.string().min(1),

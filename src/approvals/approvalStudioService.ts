@@ -436,7 +436,7 @@ async function askedForChat(params: DecideInput, request: ApprovalRequestRecord,
   const { chatYesRefusal, smallChangesRefusal, EACH_TIME, UNREAD } = await import("./standing/grant.js"), small = params.input.lasts === "small-changes";
   const step = (await import("../evidence/sessionAudit.js")).askedStep(params.workspace, request);
   const refusal = step === null ? UNREAD : decision !== "APPROVE_EXECUTE" || params.sign !== undefined ? EACH_TIME
-    : small ? smallChangesRefusal(params.workspace, request, step, false, allowsFolder(params)) : chatYesRefusal(params.workspace, request, step, false);
+    : small ? smallChangesRefusal(params.workspace, request, step, { userId: params.actor.userId ?? null, authentication: "authenticated" }, allowsFolder(params)) : chatYesRefusal(params.workspace, request, step, false);
   if (step === null || refusal !== null) throw new ApprovalStudioError(409, refusal ?? UNREAD, undefined, "CHAT_YES_REFUSED");
   return step;
 }

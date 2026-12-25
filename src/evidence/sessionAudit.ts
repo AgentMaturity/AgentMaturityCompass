@@ -614,8 +614,9 @@ export function approvalCallField(workspace: string, request: ApprovalRequestRec
   const step = call.approveHere !== true || viewer.isAdmin || !decides || status !== "PENDING" ? null : askedStep(workspace, request);
   if (step === null) return { call, ...told };
   if (request.toolName === "bash") return { call, ...told, ...(chatYesRefusal(workspace, request, step, false) === null ? { chatYes: true as const, ...(LOOKING.includes(shellStep(step.call)?.command ?? "") ? { looks: true as const } : {}) } : {}) };
-  if (smallChangesRefusal(workspace, request, step, false, roles.includes("OWNER")) !== null) return { call, ...told };
-  return { call, ...told, smallChanges: smallChangesRefusal(workspace, request, step, false) === null ? "yes" : "owner" };
+  const giver = { userId: viewer.userId, authentication: "authenticated" as const };
+  if (smallChangesRefusal(workspace, request, step, giver, roles.includes("OWNER")) !== null) return { call, ...told };
+  return { call, ...told, smallChanges: smallChangesRefusal(workspace, request, step, giver) === null ? "yes" : "owner" };
 }
 
 /**

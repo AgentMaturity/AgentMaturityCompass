@@ -48,6 +48,8 @@ export interface ChatOwn {
   readonly goOnFrom: (note: string) => void;
   /** Opens these words in the editor of the person. What the person saves stands in the box afterwards. */
   readonly write: (words: string) => Promise<void>;
+  /** A yes for small changes in a chat that has no record yet: `give` writes it down once the chat has one. Null takes it back. */
+  readonly small: { readonly waits: boolean; readonly wait: (give: ((sessionId: string) => Promise<void>) | null) => void };
   /** Opens the vault again, for a record that the person signs here. */
   readonly openVault: () => void;
   readonly leave: () => void;

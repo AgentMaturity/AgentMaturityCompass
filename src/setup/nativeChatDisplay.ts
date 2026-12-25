@@ -124,6 +124,8 @@ export function createChatDisplay(options: {
   readonly write: (text: string) => void;
   readonly writeError: (text: string) => void;
   readonly columns: () => number | null;
+  /** The program said which record it writes. */
+  readonly named?: (sessionId: string) => void;
   /** A terminal that can redraw one line (not TERM=dumb). */
   readonly spinner: boolean;
 }): ChatDisplay {
@@ -163,7 +165,7 @@ export function createChatDisplay(options: {
   };
 
   const onStep = (step: StepFrame) => {
-    if (step.kind === "chat") { record = step.sessionId; return; }
+    if (step.kind === "chat") { record = step.sessionId; options.named?.(record); return; }
     if (step.kind === "lost") record = null;
     if (step.kind === "begun") { open.set(step.id, stepNow(step)); started = Date.now(); busy(stepNow(step)); return; }
     const lines = stepLines(step, options.columns());

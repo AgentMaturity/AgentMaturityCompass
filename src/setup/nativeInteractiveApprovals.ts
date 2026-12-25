@@ -200,9 +200,10 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
   const decideHere = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal, more: string | null): Promise<void> => {
     const step = askedStep(workspace, item.request), check = event.harnessCheck !== undefined;
     const forChat = step !== null && chatYesRefusal(workspace, item.request, step, true) === null ? step : null;
-    // Only where an owner has allowed it on the page: nobody is signed in here.
-    const small = step !== null && smallChangesRefusal(workspace, item.request, step, true) === null ? step : null;
-    const account = cliInitiator(), once = small === null && forChat === null;
+    const account = cliInitiator();
+    // Where an owner allowed it for the folder, or where nobody else could: a folder with one owner.
+    const small = step !== null && smallChangesRefusal(workspace, item.request, step, { userId: account, authentication: "terminal" }) === null ? step : null;
+    const once = small === null && forChat === null;
     const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
     // A question from outside the chats of AMC has nobody who hands the words on.
     const tells = item.request.intentId.startsWith("apr_");

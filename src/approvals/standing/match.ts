@@ -12,7 +12,7 @@ import { terminalApproverAllowed } from "../approvalQuorum.js";
 import { answeredInEditor } from "../editorYes.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import type { ActionClass } from "../../types.js";
-import { isSmallChange, smallChangesPermission } from "./smallChanges.js";
+import { isSmallChange, smallChangesStand } from "./smallChanges.js";
 import { loadStandingYes, rulesFingerprint, standingYesEnded, type StandingYes } from "./record.js";
 
 type Rule = Pick<ApprovalRequestRecord, "requiredApprovals" | "requireDistinctUsers" | "rolesAllowed">;
@@ -50,7 +50,7 @@ export function voteBeforeReading(workspace: string, record: StandingYes, reques
   const terminal = record.givenBy.authentication === "terminal";
   if ((request !== null && (!plainQuestion(request) || !isCovered(record, request) || !oneYesIsEnough(request, terminal)))
     || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)
-    || (record.covers === "small-changes" && smallChangesPermission(workspace)?.permissionId !== record.permissionId)) return null;
+    || (record.covers === "small-changes" && !smallChangesStand(workspace, record))) return null;
   const today = approvalRuleForCall(loadApprovalPolicy(workspace), request ?? { toolName: record.toolName, actionClass: record.actionClass as ActionClass }), yes = signedYes(workspace, record);
   if (yes === null || !oneYesIsEnough(today, terminal) || rulesFingerprint(workspace, record.agentId) !== record.rulesSha256) return null;
   // The account of the person is read again each time, with its roles of today.
