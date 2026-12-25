@@ -8,7 +8,8 @@ export const clear: ChatCommand = {
   async run(_, chat) {
     if (process.stdout.isTTY && process.env.TERM !== "dumb") process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
     const earlier = chat.sessionId;
-    chat.change({ chat: null });
+    const programs = chat.change({ chat: null });
     chat.say(`Your next question starts a new chat.${earlier === null ? "" : ` The one before it is kept: /resume ${earlier}`}`);
+    programs.forEach(chat.say);
   }
 };

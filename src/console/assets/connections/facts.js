@@ -145,7 +145,7 @@ export function tools(s) {
   }
   for (const g of s.tools?.integrity?.status === "trusted" ? s.tools.groups : []) if (g.kind === "mcp-server") {
     places.set(g.groupIdentity, { id: `tools:${g.groupIdentity}`, icon: "tool", name: g.label, tools: g.tools,
-      text: `${count(g.tools.length, "tool")} in the terminal.` });
+      text: `${count(g.tools.length, "tool")} for your chats.` });
   }
   const stop = stopped(s);
   return [...places.values()].map(p => ({ ...p, kind: "tools", stop, fig: stop }));

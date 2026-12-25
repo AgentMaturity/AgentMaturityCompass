@@ -34,8 +34,8 @@ async function useValues(person: string, workspace: string, values: Values, { ye
   const now = settingsOf(person), start = startsWith(person);
   const rows = Object.entries(values).flatMap(([id, value]) => {
     if (!isSettingId(id)) return [];
-    const { control, title, careful } = settingAt(id), next = value ?? start[id] ?? control.default, held = now.get(id) as SettingValue | null;
-    return JSON.stringify(held) === JSON.stringify(next) ? [] : [{ id, value, line: `${id}  ${inWords(control, held)} -> ${inWords(control, next)}\n   ${title}.${careful === undefined || value === null ? "" : ` ${careful}`}` }];
+    const { control, title, asks, careful } = settingAt(id), next = value ?? start[id] ?? control.default, held = now.get(id) as SettingValue | null;
+    return JSON.stringify(held) === JSON.stringify(next) ? [] : [{ id, value, line: `${id}  ${inWords(control, held)} -> ${inWords(control, next)}\n   ${title}.${careful === undefined || value === null ? "" : ` ${asks ?? careful}`}` }];
   });
   if (rows.length === 0 && lines.length === 0) return "Nothing would change. You have all of this already.";
   console.log(escapeTerminalControls(["This would change:", ...rows.map(({ line }) => line), ...lines, ""].join("\n")));
@@ -51,9 +51,11 @@ async function useValues(person: string, workspace: string, values: Values, { ye
 }
 
 export function registerSettingsSetsCommands(settings: Command, { answer, row }: SettingsCommandParts): void {
-  settings.command("undo").description("Take back the last change of your own settings").action(() => answer((person, { workspace }) => {
+  settings.command("undo").description("Take back the last change of your own settings").option("--yes", "also when words of chats go by it").action(({ yes = false }: { yes?: boolean }) => answer((person, { workspace }) => {
     const before = lastChange(person);
     if (before === null) throw new SettingsError("NOTHING_TO_UNDO", 409, "There is no change to take back.");
+    const asking = Object.entries(before).map(([id, value]) => ({ value, ...settingAt(id as SettingId) })).find(({ asks, value, control }) => asks !== undefined && value !== null && value !== control.default);
+    if (asking !== undefined && !yes) throw new SettingsError("INPUT_INVALID", 409, `${asking.asks} To take the change back anyway: amc settings undo --yes`);
     changeSettings(person, before, { workspace });
     return ["Taken back. Now:", ...Object.keys(before).map(id => row(person, workspace, id)), ...(lastChange(person) === null ? [] : ["Type it once more to take back the change before that."])].join("\n");
   }));

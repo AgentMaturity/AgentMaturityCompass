@@ -1,4 +1,5 @@
 import { patternWords } from "../aiRules/patternWords.js";
+import { toolOfProgram } from "./serverNames.js";
 
 // Native calls carry a name. A result is output, never a replacement name or an argument list.
 export const toolWords = {
@@ -107,21 +108,35 @@ export function fileOf(step) {
   return /^[/~\\]|^[A-Za-z]:|(?:^|\/)\.\.(?:\/|$)/.test(path) ? "" : path;
 }
 
-export function stepLine(step) {
-  const { text, status } = step;
+/** What a tool program answered: its words without AMC's frame for the AI. Every other output as it is. The terminal has the same in src/mcp/mcpToolWords.ts. */
+export function outputWords(output) {
+  const body = /^\[amc: result of MCP tool (\S+ [0-9a-f]+); [^\n]*\]\n([\s\S]*)\n\[amc: end of result of MCP tool \1[^\n]*\]\s*$/.exec(output)?.[2];
+  if (!body) return output;
+  try {
+    const { content, structuredContent: more } = JSON.parse(body);
+    if (!Array.isArray(content) || content.length === 0 || !content.every(one => one?.type === "text" && typeof one.text === "string")) return output;
+    const words = content.map(one => one.text).join("\n"), twice = [words, JSON.stringify(words)].includes(JSON.stringify(more?.result ?? more));
+    return more === undefined || twice ? words : `${words}\n${JSON.stringify(more, null, 2)}`;
+  } catch { return output; }
+}
+
+export function stepLine(step, task) {
+  const { status } = step, program = toolOfProgram(task, step.text.split(" ")[0]), text = program ?? step.text;
   const [name, target] = /^(\S+)\s+(.+)$/.exec(text)?.slice(1) ?? [text];
-  const words = Object.hasOwn(toolWords, name) ? toolWords[name] : null;
+  const words = !program && Object.hasOwn(toolWords, name) ? toolWords[name] : null;
   const [verb, done, fallback] = words ?? ["use", "Used", text || "a tool"];
   const object = fallback ? " " + (words && target || fallback) : "";
   if (simulated(step)) return "Preview only · " + text;
-  if (status === "completed") return done + object + (name === "bash" ? ". It ended without an error." : "");
+  if (status === "completed") return done + object + (words && name === "bash" ? ". It ended without an error." : "");
   if (status === "pending") return "Wants to " + verb + object;
   const end = { failed: stopped(step) ? "not allowed" : "failed", cancelled: "stopped", canceled: "stopped", in_progress: "in progress" };
   return `${verb[0].toUpperCase() + verb.slice(1)}${object} · ${Object.hasOwn(end, status) ? end[status] : "outcome unknown"}`;
 }
 
 // Use only the reviewed call. A result or an agent's description is never a command.
-export function requestTitle(tool, call) {
+export function requestTitle(tool, call, task) {
+  const program = toolOfProgram(task, tool);
+  if (program) return "Use " + program;
   if (!call?.complete || call.withheld || call.unavailable || !Array.isArray(call.lines)) return tool;
   const first = call.lines[0] ?? "";
   const path = call.lines.find(line => line.startsWith("path: "))?.slice(6);

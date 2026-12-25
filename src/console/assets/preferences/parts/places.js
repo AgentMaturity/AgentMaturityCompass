@@ -9,10 +9,14 @@ const PLACES = [
   ["budgets", "Budgets", "How much an agent may use.", "money cost tokens limit spending"],
   ["leases", "Leases", "Passes for agents, and when they end.", "token session expiry access"],
   ["trust", "Trust", "Whose signatures count.", "public key signer certificate"],
-  ["ops", "Maintenance", "How long records stay, and tidying up.", "retention archive delete old clean"]
+  ["ops", "Maintenance", "If AMC is ready, and clearing its cache.", "retention archive delete old clean"]
 ];
+const TOOLS = [
+  ["integrations?view=servers", "Tool programs", "They give an AI more tools, such as your notes or your calendar. Also called MCP servers.", "mcp server connect add sign in"],
+  ["skills", "Skills", "Instructions for a kind of work that an AI reads when it needs them.", "slash command instructions teach"],
+  ["plugins", "Add-ons", "Packs of skills that others wrote, and add-ons that change AMC itself.", "plugins extensions install"]
+];
+const line = ([path, title, text, find]) => ({ title, text, control: btn("Open", { to: `./${path}` }), find });
 
-export const places = {
-  id: "places", group: "workspace",
-  lines: () => PLACES.map(([path, title, text, find]) => ({ title, text, control: btn("Open", { to: `./${path}` }), find }))
-};
+export const places = { id: "places", group: "workspace", lines: () => PLACES.map(line) };
+export const tools = { id: "tools", group: "tools", lines: () => TOOLS.map(line) };

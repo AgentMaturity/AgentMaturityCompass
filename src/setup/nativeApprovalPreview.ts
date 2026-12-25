@@ -12,6 +12,7 @@ import { backgroundWords } from "../jobs/backgroundCommand.js";
 import { normalizeArguments } from "../actions/normalizeArguments.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import type { ApprovalAskDisplay } from "../approvals/seam/approvalSeamTypes.js";
+import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { planLiteralEdits, type LiteralEdit } from "../tools/builtin/fsEditPlan.js";
 import { readBeforeWrite, shownDiff, utf8, writeTarget } from "../tools/builtin/fsWritePrimitives.js";
@@ -204,17 +205,18 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
  */
 export function describeReportedCall(workspace: string, call: ReportedCall): { readonly title: string; readonly lines: readonly string[]; readonly complete: boolean } {
   const shown: Shown = { complete: true };
-  const name = field(call.toolName, shown);
+  const name = field(call.toolName, shown), program = mcpToolWords(workspace, call.toolName);
+  const called = program === null ? `Call the tool "${name}"` : `Use ${field(program, shown)}`;
   const args = argumentsOf(call);
-  if (args === null) return { title: `Call the tool "${name}"`, complete: false, lines: ["Its arguments are not a readable list of values, so the tool will refuse the call."] };
+  if (args === null) return { title: called, complete: false, lines: ["Its arguments are not a readable list of values, so the tool will refuse the call."] };
   try {
     const special = summary(workspace, call, args, shown);
-    if (special === null) return { title: `Call the tool "${name}"`, lines: otherArguments(args, shown), complete: shown.complete };
+    if (special === null) return { title: called, lines: otherArguments(args, shown), complete: shown.complete };
     const rest = otherArguments(args, shown, special.used);
     return { title: special.title, lines: [...special.lines, ...(rest.length === 0 ? [] : ["Other arguments:", ...rest.map((line) => `  ${line}`)])], complete: shown.complete };
   } catch (error) {
     const all: Shown = { complete: shown.complete };
     const why = field(error instanceof Error ? error.message : "unknown reason", all);
-    return { title: `Call the tool "${name}"`, lines: [`AMC could not work out the change (${why}). The arguments as given:`, ...otherArguments(args, all)], complete: all.complete };
+    return { title: called, lines: [`AMC could not work out the change (${why}). The arguments as given:`, ...otherArguments(args, all)], complete: all.complete };
   }
 }

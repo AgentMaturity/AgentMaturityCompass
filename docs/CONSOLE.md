@@ -262,7 +262,7 @@ Use `GET /audit/binders/{binderId}/verify` to check the seal and the server's tr
 
 Open **Connections**. For Claude Code or Codex, choose **Connect something**, **An agent I already have** and the program. [Review the files first](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#watch-claude-code-or-codex). **A tool for agents** shows [terminal instructions](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PLUGINS.md#connect-a-tool-or-message-channel). To set up Teams, choose [Messages to people](APPROVALS.md#lifecycle-delivery).
 
-A direct local owner session can list saved MCP servers and their granted tool names with `GET /api/v1/mcp/servers`. This check starts no server. `GET /api/v1/watch/hooks` checks all four programs together. Results can be ten seconds old.
+A direct local owner session can list saved MCP servers with `GET /api/v1/mcp/servers`: their granted tool names and kinds of action, whether each one is on in this folder, what AMC starts or calls, and the names of its saved keys. This check starts no server. The page shows them under **Tool programs**, where the owner at this computer adds, tries, switches or removes one ([NATIVE_MCP.md](NATIVE_MCP.md#see-try-switch-and-remove-on-the-page)). `GET /api/v1/watch/hooks` checks all four programs together. Results can be ten seconds old.
 
 `GET /leases` lists unexpired passes with issuance evidence and reports revocations. AMC cannot list every older pass. Check the permissions and expiry separately before relying on a pass.
 

@@ -1,4 +1,5 @@
 /** /api/v1/bring in Studio's API description. src/api/bringRouter.ts answers it and docs/NATIVE_SKILLS.md explains it. */
+import { CODEX_ASKS } from "../importers/bringCodexTools.js";
 import { PASTED_LIMIT, PASTED_MESSAGE, PROGRAM_IDS } from "../importers/bringTypes.js";
 import { flag, full, integer, list, only, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
@@ -35,8 +36,12 @@ const changed = "Something changed after it was shown, was never shown, or is go
 export function bringOperations(): Paths {
   return protectedEndpoints("Bringing things over", [
     { method: "GET", path: "/bring", sessionOnly: true, summary: "Read what Claude Code and Codex left on this computer: names and sizes",
-      description: "Only a workspace owner on this computer can read the list. AMC reads folder entries and the tool list in Claude Code settings. It leaves sign-in settings out of the answer and copies nothing.",
-      data: full({ found: list(full({ id: program, name: text, items: list(full({ id, kind, name: text, size: orNull("integer", "In bytes. Null when AMC did not measure it.") })), stays })) }) },
+      description: "Only a workspace owner on this computer can read the list. AMC reads folder entries, the tool list in Claude Code settings and, once the open folder is trusted, its file .mcp.json. It leaves sign-in settings out of the answer and copies nothing.",
+      data: full({ found: list(full({ id: program, name: text, items: list(full({ id, kind, name: text, size: orNull("integer", "In bytes. Null when AMC did not measure it.") })), stays,
+        asks: orNull("string", "Its tool programs come only after it was asked for them with POST /bring/codex. What a person reads before that. Null when there is nothing to ask."), asked: { ...flag, description: "It was asked since AMC started." } })) }) },
+    { method: "POST", path: "/bring/codex", sessionOnly: true, nativeIntent: true, summary: "Start your own Codex once and ask for its tool programs",
+      description: `${CODEX_ASKS} The names of settings and keys are kept in memory until AMC stops, never a value. Read the list again with GET /bring.`, body: only({}), data: full({ tools: integer }),
+      responses: { ...readOnly, "409": { description: "Codex is not there, or did not give a list that AMC can read." } } },
     { method: "POST", path: "/bring/preview", sessionOnly: true, nativeIntent: true, summary: "Read what a copy would bring, before anything is copied", body: only({ from: program, items }),
       data: full({ from: program, digest: { ...fingerprint, description: "Of every thing in this answer and every byte that a copy would write." }, items: list(shown), stays: never }), responses: { ...refused, "409": { description: "One of the things is not there any more." } } },
     { method: "POST", path: "/bring/apply", sessionOnly: true, nativeIntent: true, summary: "Copy exactly what a preview showed",

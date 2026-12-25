@@ -90,6 +90,13 @@ export function renderCostLines(summary: NativeChatChildSummary | null): string[
     "Estimates use the model price list AMC ships with; the AI company’s bill is what counts."];
 }
 
+/** /status lines about the workspace tools, from this process's own readiness check. */
+export function toolsetNotes(readiness: ToolsetReadiness): string[] {
+  const confinement = toolsetConfinementNotice(readiness);
+  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
+    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
+}
+
 /** /status: everything the exit summary and the per-turn lines leave out. */
 export function renderStatusLines(input: { readonly scope: readonly string[]; readonly notes: readonly string[]; readonly shell: string | null;
   readonly summary: NativeChatChildSummary | null;
@@ -101,11 +108,4 @@ export function renderStatusLines(input: { readonly scope: readonly string[]; re
   if (input.resume !== null) lines.push(`Continue in this folder: ${input.resume}`);
   if (input.verify !== null) lines.push(`Check the record: ${input.verify}`);
   return lines;
-}
-
-/** /status lines about the workspace tools, from this process's own readiness check. */
-export function toolsetNotes(readiness: ToolsetReadiness): string[] {
-  const confinement = toolsetConfinementNotice(readiness);
-  return [`Tool writes are scoped to: ${readiness.writeScope.length > 0 ? readiness.writeScope.join(", ") : "(nothing)"}.`,
-    `Action policy: ${readiness.actionPolicy}.`, ...(confinement === null ? [] : [confinement])];
 }

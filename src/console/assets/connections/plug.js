@@ -230,47 +230,32 @@ const yard = (kind, label) => html`<figure class="u-yard u-is-${kind}"><div clas
 <div class="folder u-thing" aria-hidden="true"><span class="front">${ico(kind === "web" ? "globe" : kind === "mcp" ? "toolbox" : "folder",48)}<strong>${label}</strong></span></div>
     <svg class="u-near" viewBox="0 0 760 520" aria-hidden="true">${glass(0.1, WAY[0])}${glass(WAY[1], 180)}<path class="u-rim" d="${WAY.map((d) => `M${at(d)}L${at(d, "lip")}`).join("")}"/></svg></figure>`;
 
-export function instructions(kind, value, write) {
-  if (!value || value.length > 200) return null;
-  if (kind === "web") {
-    if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(value)) return null;
-    return `http.fetch → allow.hostAllowlist\n- "${value.toLowerCase()}"`;
-  }
-  if (kind === "mcp") return /^[a-z][a-z0-9_-]{0,31}$/.test(value) ?
-    `amc mcp add ${value} --scope project -- node ${value}.js` : null;
-  if (value.split("/").some(part => !/^[\p{L}\p{N}_-][\p{L}\p{N}_. -]*$/u.test(part) || part !== part.trim())) return null;
-  return (write ? ["fs.read","fs.write"] : ["fs.read"]).map(name => `${name} → allow.paths\n- "./${value}/**"`).join("\n");
-}
-
-const warning = "Until an owner signs the changed file, AMC refuses every tool. Sign it at once. Start open chats that use tools again.";
 const placesNote = s => s.status?.placesOpen === false && html`<small class="soft">${s.status.placesReason}</small>`;
 export function tool(s) {
   const folder = s.kind === "folder", mcp = s.kind === "mcp";
-  const label = folder ? "Folder inside this workspace" : mcp ? "Name of your Node program without .js" : "Host name without https://";
+  const label = folder ? "Folder inside this workspace" : "Host name without https://";
   return html`${back}<div class="u-ai u-give"><div class="u-top">${lede("Give agents a tool.","What may they use?")}
     ${seg("kind",s.kind,[["folder","A folder"],["web","A web address"],["mcp","Another program"]],"What kind of tool?")}</div>
     ${yard(s.kind,folder ? "Folder" : mcp ? "Program" : "Web")}
-    <div class="u-more"><form data-act="instructions"><label class="field-in" for="place-${s.kind}">${label}</label>
+    <div class="u-more">${mcp ? html`<p>Such a program brings its own tools, for example your notes or your calendar. You see each tool before you allow it.</p>
+    <div class="actions">${btn("Add a tool program", { to: "./integrations?view=add-server", go: true, icon: "plus" })}${btn("See your tool programs", { to: "./integrations?view=servers" })}</div>` : html`<form data-act="placeGive"><label class="field-in" for="place-${s.kind}">${label}</label>
     <input class="l-input" id="place-${s.kind}" name="place" type="text" maxlength="200" required autocomplete="off">
     ${folder && seg("write",s.write || "read",[["read","Only read"],["save","Read and save"]],"File tools")}
     ${folder && placesNote(s)}
-    <button type="submit" class="btn go">Show the line for Terminal</button></form>
-    <p>${mcp ? "Only start a program you trust. The terminal shows its tools and asks you to review them." : folder ?
+    <button type="submit" class="btn go">Look at the change</button></form>
+    <p>${folder ?
       "The file tools skip closed files. A command you allow may still read them." : "A request can carry text to this address. Each request in Chat asks first."}</p>
-    <p>An owner sets this up in Terminal. AMC cannot refuse actions when it only watches a program.</p></div></div>
-    ${s.preview && html`<section class="block" data-result>${mcp ? command(s.preview) : html`<h2>What changes in .amc/tools.yaml</h2>
-      <p>Add each line under the named list in the first matching tool. Keep the other entries.</p>
-      <pre>${s.preview}</pre><p>${warning}</p>${command("amc tools sign")}`}</section>`}
+    <p>You see the change in the signed list of tools first. Then you sign it with your password. AMC cannot refuse actions when it only watches a program.</p>`}</div></div>
     ${cmd("amc mcp list","Tool programs")}`;
 }
 
 export const toolDetails = (s,c) => ({
   title: c.name, text: c.text, primary: btn("Read the house rules", { to:"./house-rules", go:true }),
-  lines: c.tools.map(t => plug({ name:t.name, text:c.path || "In the terminal", icon:"tool" })),
+  lines: c.tools.map(t => plug({ name:t.name, text:c.path || "For your chats", icon:"tool" })),
   more: html`<section class="block"><h2>What agents may use</h2>
     ${c.icon === "folder" && placesNote(s)}
-    ${s.connect && btn("Connect a tool", { to:"./connect?what=tool" })}${btn("Tools and open requests", { to:"./toolhub" })}
-    ${c.path && html`<p>To remove this place, take the line out of .amc/tools.yaml. ${warning}</p>${command("amc tools sign")}`}
+    <div class="actions">${s.connect && btn("Connect a tool", { to:"./connect?what=tool" })}${btn("Tools and open requests", { to:"./toolhub" })}${c.icon === "tool" && btn("See your tool programs", { to:"./integrations?view=servers" })}
+    ${c.path && s.connect && btn("Take this place away", { act:"placeTake", val:`${c.icon === "folder" ? "folder" : "web"} ${c.path}` })}</div>
     <div class="pro">${info(c.tools.map(t => [t.name,[t.actionClass,...t.deniedPaths ?? []].join(" · ")]))}
       <p>${s.tools?.integrity.status}</p>${s.can?.scope?.tools?.filter(t => t.nativeSandbox).map(t =>
         html`<pre>${JSON.stringify(t.nativeSandbox,null,2)}</pre>`)}</div></section>`

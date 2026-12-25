@@ -84,6 +84,7 @@ export function startWithSetup(workspace: string, actor: NativeTaskActor, input:
   if (input.provider !== setup.provider || (input.model ?? null) !== setup.model) throw refuse("SETUP_OTHER_AI", `The set-up "${name}" works with another AI. Choose the set-up again, ${without}`);
   if (input.tools !== tools) throw refuse("SETUP_LOOSER", `The set-up "${name}" ${tools === "workspace" ? "works with the folder" : "has no folder and no web"}. Choose the set-up again, ${without}`);
   if (toolNames !== null && setup.toolsDigest !== input.toolsDigest) throw refuse("SETUP_TOOLS_CHANGED", `The tools of this folder changed since "${name}" was signed. An owner opens it on the page Agents and signs it again.`);
+  if (toolNames !== null && input.mcp) throw refuse("SETUP_LOOSER", `The set-up "${name}" has its own tools, so tool programs stay out. Switch them off for this chat, ${without}`);
   const extra = toolNames === null ? undefined : input.toolNames?.find(tool => !toolNames.includes(tool));
   if (extra !== undefined) throw refuse("SETUP_LOOSER", `The set-up "${name}" does not have the tool ${extra}. Take it out, ${without}`);
   const most = (asked: number | undefined, signed: number | null, what: string): number | undefined => {

@@ -13,6 +13,7 @@ import { agentMarker } from "../vault/operatorContext.js";
 import { isDirectPerson } from "./directPerson.js";
 import { NativeTaskDescriptors, taskBodyHash, visible, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { authenticatedHistory } from "./nativeTaskProjection.js";
+import { withoutFiles } from "./nativeTaskNames.js";
 import type { NativeTaskActor } from "./nativeTaskTypes.js";
 
 export function directChatPerson(req: IncomingMessage, native?: NativeTaskApiContext): boolean {
@@ -108,15 +109,7 @@ export function chatDraft(workspace: string, chat: NativeTaskDescriptor): ChatDr
   const lastAnswer = blocks.join("\n\n");
   if (unsigned || !first.text || !lastAnswer.trim() || redactSdkText(first.text) !== first.text || redactSdkText(lastAnswer) !== lastAnswer) return null;
   const question = first.command ? originalCommand(chat, first.command, first.text) : first.text;
-  // Match Chat's attachment boundary only when it is followed by an actual attachment list.
-  let firstQuestion = question;
-  const marker = "\n\nAttached UTF-8 text (reference data included in this prompt, not separate uploaded objects):\n";
-  const at = question?.lastIndexOf(marker) ?? -1;
-  if (question && at >= 0) {
-    try {
-      if (Array.isArray(JSON.parse(question.slice(at + marker.length)))) firstQuestion = question.slice(0, at);
-    } catch { /* The person typed this line. */ }
-  }
+  const firstQuestion = question && withoutFiles(question);
   if (!firstQuestion?.trim()) return null;
   let folder: ChatDraft["folder"] = null;
   if (chat.tools === "workspace" && chat.toolsDigest) {

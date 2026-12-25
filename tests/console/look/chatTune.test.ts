@@ -38,7 +38,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the settings of one c
 
   test("the box shows what the chosen AI takes, and says why something is missing", () => withChat(browser, async ({ page, trouble }) => {
     await openBox(page);
-    expect(await box(page).getByRole("heading").allInnerTexts()).toEqual(["How Claude works here", EFFORT, "Steps for one answer", HELPERS]);
+    expect(await box(page).getByRole("heading").allInnerTexts()).toEqual(["How Claude works here", EFFORT, "Steps for one answer", HELPERS, "Tool programs"]);
     expect(await box(page).getByRole("group", { name: EFFORT }).getByRole("button").allInnerTexts()).toEqual(["The AI decides", "No thinking"]);
     expect([await pressed(page), await box(page).getByText("A change counts for this chat.").count()]).toEqual(["The AI decides", 1]);
     expect(await box(page).getByRole("link", { name: "All settings" }).getAttribute("href")).toBe("./settings#chat");

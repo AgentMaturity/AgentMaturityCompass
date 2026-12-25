@@ -1001,6 +1001,16 @@
       "reason": "Backup creation/restore takes the owner-selected workspace and sources. This copy, SQLite snapshot, archive publication or restore step writes workspace data to local staging, the selected output, or restore destination. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
+      "siteId": "src/ops/backup/copyDesk.ts:renameSync:2387a04c249c4212:1",
+      "path": "src/ops/backup/copyDesk.ts",
+      "line": 106,
+      "call": "renameSync",
+      "source": "renameSync(place, `${place}.broken`); // Off the list, so nobody and no plan counts on it.",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "A copy that AMC could not read back gets another name in the same folder of this computer, so nobody counts on it. The words in it do not change and no other place gets them. Like the other steps that write a copy, it is not yet bound to signed storage admission."
+    },
+    {
       "siteId": "src/ops/backup/sealRestore.ts:writeFileAtomic:0af1b27a785d6407:1",
       "path": "src/ops/backup/sealRestore.ts",
       "line": 44,

@@ -84,7 +84,9 @@ function found(s, { groups, rows }) {
   const empty = !rows.length && !s.pending && !s.errors?.length;
   return html`${!s.paste && html`${s.errors?.map(e => html`<p role="alert">${e}</p>`)}
       ${!empty && html`<div class="n-looked"><p>${s.found.map(p => p.name + " · " + count(p.items.length, "thing")).join(", ")}</p>
-        ${s.pending ? html`<p role="status">Reading the next group…</p>` : btn("Look again", { act: "n-refresh" })}</div>`}`}
+        ${s.pending ? html`<p role="status">Reading the next group…</p>` : btn("Look again", { act: "n-refresh" })}</div>`}
+      ${!s.readOnly && s.found.filter(p => p.asks).map(p => html`<div class="n-looked"><p>${p.asks}</p>
+        ${btn(p.asked ? "Ask Codex again" : "Ask Codex for its tool programs", { act: "n-codex", off: !!s.pending })}</div>`)}`}
     ${whole(s, groups)}
     ${s.paste && btn("Change the answer", { act: "n-reset" })}
     ${rows.length > 40 && html`<div class="actions">${btn("Previous", { act: "n-page", val: at - 40, off: at === 0 })}
@@ -139,7 +141,7 @@ export function bringView(s) {
     ${notice(s)}${s.results?.map(line => html`<p>${line}</p>`)}
     ${s.receipts.length > 0 && html`<div class="actions">${!s.readOnly && btn("Take it all back", { act: "n-back" })}
       ${btn("See the lines about you", { to: "./about-you" })}${btn("Read the skills", { to: "./skills" })}
-      ${btn("Open Connections", { to: "./integrations" })}</div>`}
+      ${s.tools ? btn("Look at the tool programs", { to: "./integrations?view=servers" }) : btn("Open Connections", { to: "./integrations" })}</div>`}
     <div class="n-room" data-lamp="1"><div class="n-path" aria-hidden="true"><svg viewBox="0 0 440 170"><path d="M6 168C60 10 330 -20 396 166"/></svg></div>
       <div class="n-other">${doors(s)}<section class="n-body" aria-label="From your other assistant">
         ${s.paste && !s.pasted ? steps(s) : found(s, data)}</section>

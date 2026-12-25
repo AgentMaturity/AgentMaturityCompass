@@ -57,18 +57,21 @@ function money({ usage, by = "company", now }) {
     ${first && cmd(`amc usage --since ${first} --by ${by === "company" ? "provider" : by}`, "This month")}</div></section>`;
 }
 
+const REVIEW = { changed: "Changed since review", reviewed: "Reviewed", "not-here": "Not allowed in this folder yet",
+  "not-trusted": "This computer does not trust the folder yet" };
+const reviewOf = row => REVIEW[row.state] ?? "Waiting for review";
 function inventory({mcp,passes,now,pro}, prepared) {
   const attention = mcp && (mcp.problems.length > 0 || mcp.servers.some(row=>row.state !== "reviewed"));
   if (!pro) return html`${attention && html`<section class="block"><h2>Check your tool programs</h2>
-    ${mcp.servers.filter(row=>row.state !== "reviewed").map(row=>html`<p>${row.id} · ${row.state === "changed" ? "Changed since review" : "Waiting for review"}</p>`)}
+    ${mcp.servers.filter(row=>row.state !== "reviewed").map(row=>html`<p>${row.id} · ${reviewOf(row)}</p>`)}
     ${mcp.problems.map(row=>html`<p>AMC could not read ${row.id || "a program"} in ${row.scope}.</p>`)}
-    ${btn("Open tools",{to:"./toolhub"})}</section>`}
+    ${btn("See your tool programs",{to:"./integrations?view=servers"})}</section>`}
     ${passes?.warning && html`<p role="status">${passes.warning}</p>`}`;
   return html`${prepared.length > 0 && html`<section class="block"><h2>Folders AMC prepared</h2>
     ${prepared.map(place=>plug(place))}</section>`}
     ${mcp && html`<section class="block"><h2>Saved tool programs</h2>
     ${mcp.servers.length ? table(["Program","Where","Review","Tools"],mcp.servers.map(row=>
-      [row.id,row.scope,row.state === "changed" ? "Changed since review" : row.state === "reviewed" ? "Reviewed" : "Waiting for review",row.tools.join(", ") || "None"]))
+      [row.id,row.scope,reviewOf(row),row.tools.join(", ") || "None"]))
       : html`<p>No saved program found.</p>`}
     ${mcp.problems.map(row=>html`<p>AMC could not read ${row.id || "a program"} in ${row.scope}.</p>`)}</section>`}
     ${passes === null ? html`<p>AMC could not check the passes.</p>` : passes && html`<section class="block"><h2>Passes for agents</h2>
@@ -144,7 +147,8 @@ export function board(s, { ai, watched, places, channels, missing, known }) {
     <p class="l-under">${s.me.thisComputer ? "For your chats" : s.usage === undefined ? "Checking cost…" : amount(s.usage?.total)}</p></div>
     <div class="l-bank">${[1,2,3].map(i => group(i, groupsNow[i], known[i], s))}</div>${ai.length > 0 && strip(ai)}</div>
     <div class="actions">${chat && btn(ai.length ? "Ask it something" : "Ask a question", { to: "./chat?chat=new" })}${chat && !s.me.thisComputer && btn("Give an agent a job", { to: "./a4?new=1" })}
-    ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}</div>
+    ${!s.me.thisComputer && btn("Messages to people", { to: "./integrations?view=messages" })}
+    ${s.me.roles.includes("OWNER") && s.connect && btn("Tool programs", { to: "./integrations?view=servers" })}</div>
     ${keepMyWork(s.me)}
     ${!s.me.thisComputer && html`${s.status?.signature?.reason === "integrations config missing" && html`<p class="pro">To set up messages, run <code>amc integrations init</code> in this workspace.</p>`}
       ${s.me.roles.includes("OWNER") && boxes(s)}${money(s)}${programs(watched, s.now, s.pro, s.connect)}${inventory(s,prepared)}${ways(s)}`}`;
