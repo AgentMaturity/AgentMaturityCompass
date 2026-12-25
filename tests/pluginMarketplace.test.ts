@@ -490,21 +490,12 @@ describe("plugin marketplace", () => {
 
     const pendingPath = pendingActionPath(ws, requested.approvalRequestId);
     const pending = JSON.parse(readUtf8(pendingPath)) as Record<string, unknown>;
-    pending.publisherFingerprint = "a".repeat(64);
-    pending.riskCategory = "LOW";
-    writeFileSync(pendingPath, JSON.stringify(pending, null, 2));
-
-    expect(() =>
-      executePluginRequest({
-        workspace: ws,
-        approvalRequestId: requested.approvalRequestId
-      })
-    ).toThrow(/publisher fingerprint mismatch|risk category mismatch/i);
-
-    // P0-09: dropping the recorded publisher does not skip the check; with no pinned publisher nothing is admitted.
-    writeFileSync(pendingPath, JSON.stringify({ ...pending, publisherFingerprint: null, riskCategory: "HIGH" }, null, 2));
-    expect(() => executePluginRequest({ workspace: ws, approvalRequestId: requested.approvalRequestId }))
-      .toThrow(/publisher not admitted: manifest\.sig \(artifact-seal\): not-pinned/);
+    for (const change of [{ publisherFingerprint: "a".repeat(64) }, { riskCategory: "LOW" },
+      { publisherFingerprint: "a".repeat(64), riskCategory: "LOW" }, { publisherFingerprint: null }]) {
+      writeFileSync(pendingPath, JSON.stringify({ ...pending, ...change }, null, 2));
+      expect(() => executePluginRequest({ workspace: ws, approvalRequestId: requested.approvalRequestId }))
+        .toThrow("plugin action approval not executable: approval intent hash mismatch");
+    }
   });
 
   test("DXA-19: the approval is consumed before the install effect, so a failed effect cannot be replayed", async () => {

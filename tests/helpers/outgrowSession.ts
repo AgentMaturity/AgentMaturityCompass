@@ -32,5 +32,5 @@ export function outgrowSession(workspace: string, sessionId: string, fill: (writ
 }
 
 /** Enough rows of `bytes` each, once base64-encoded into replay updates, to exceed the ACP aggregate replay bound. */
-export const OUTGROW_ROWS = 150;
+export const OUTGROW_ROWS = 560;
 export const OUTGROW_BYTES = 45_000;

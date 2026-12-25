@@ -318,7 +318,7 @@ print(json.dumps({"stream":attempt(lambda:socket.socketpair(u,socket.SOCK_STREAM
         reason: "blocked.invalid is not in the egress allowlist"
       }]);
       // The person sees the host and the exact file and command that allow it, never "switch the sandbox off".
-      expect(call.receipt.stderr).toContain(`amc: blocked a network connection to blocked.invalid port ${origin.port}: blocked.invalid is not in the egress allowlist. To allow it, add "blocked.invalid:${origin.port}" under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign.`);
+      expect(call.receipt.stderr).toContain(`amc: blocked a network connection to blocked.invalid port ${origin.port}: blocked.invalid is not in the egress allowlist. To allow it, an owner opens What an AI may do, or types in a terminal of their own: amc sandbox sites add blocked.invalid:${origin.port}.`);
       expect(origin.requests).toHaveLength(before); expect(origin.errors).toEqual([]); passed = true;
     } finally { await f.finish(passed); }
   });

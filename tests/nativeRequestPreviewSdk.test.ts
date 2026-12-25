@@ -62,7 +62,7 @@ describe("PI-035 local SDK request preview", () => {
   });
   test("rejects malformed image lists, filenames, types and aggregate size locally", () => {
     const image = { filename: "original.png", mediaType: "image/png" as const, bytes: Buffer.from(png, "base64") };
-    for (const images of [null, {}, new Array(1), Array(9).fill(image), [{ ...image, filename: "../original.png" }],
+    for (const images of [null, {}, new Array(1), Array(21).fill(image), [{ ...image, filename: "../original.png" }],
       [{ ...image, filename: "wrong.jpg" }], [{ ...image, filename: "x".repeat(256) }]]) {
       expect(() => previewNativePrompt({ ...input(), images: images as never })).toThrow(AMCNativeInputError);
     }
