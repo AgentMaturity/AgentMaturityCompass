@@ -1962,6 +1962,7 @@ function studioSchemas(): Record<string, unknown> {
         executionReady: { type: "boolean" },
         earlierNo: { type: "object", properties: { by: { type: "string" }, at: { type: "integer" } }, required: ["by", "at"], description: "Present when somebody said no to this same step earlier in this chat." },
         chatYes: { type: "boolean", const: true, description: "Present when one yes may cover this step for the whole chat." },
+        looks: { type: "boolean", const: true, description: "Present beside chatYes when the command only looks at the folder, so one signed rule may cover all commands of this kind." },
         smallChanges: { type: "string", enum: ["yes", "owner"], description: "Present when one yes may cover every small change of this chat. owner: once you, an owner, allow it for this folder." }, ...approvalOutcomeProperties
       },
       required: ["request", "decisions", "quorum", "status", "requestIntegrity", "chainIntegrity", "contextIntegrity", "executionReady"],

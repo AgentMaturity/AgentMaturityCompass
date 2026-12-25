@@ -1,7 +1,7 @@
 /**
  * Whether a chat that began under one signed list of tools can go on under a newer one. It can when nothing but the rules
- * about the question before a command changed: which exact commands run without one, and more commands that always ask or
- * never run. Tools, folders, web sites, the fence and everything else have to be the same, or the chat stays bound to its
+ * about the question before a command changed: which exact commands run without one, more commands that always ask or never
+ * run, and more names of files that no command can open. Tools, folders, web sites, the fence and everything else have to be the same, or the chat stays bound to its
  * own list. Those rules are read from the signed list before each call in any case.
  */
 import { readFileSync, statSync } from "node:fs";
@@ -20,16 +20,17 @@ const commandLine = (list: ToolsConfig): ToolDefinition | undefined => list.tool
 /** The list without its rules about questions. An example only tests a rule, and the version says which AMC can read the file. */
 const rest = (list: ToolsConfig): string => canonicalize({ ...list, tools: { ...list.tools, version: 0, allowedTools: list.tools.allowedTools.map((tool) => {
   if (!isBash(tool)) return tool;
-  const { questions: _questions, ruleExamples: _examples, deny, ...others } = tool, { argvRegexDenylist: _never, ...closed } = deny ?? {};
-  return { ...others, ...(Object.keys(closed).length > 0 ? { deny: closed } : {}) };
+  const { questions: _questions, ruleExamples: _examples, deny, nativeSandbox, ...others } = tool, { argvRegexDenylist: _never, ...closed } = deny ?? {}, { hiddenNames: _hidden, ...fence } = nativeSandbox ?? {};
+  return { ...others, ...(nativeSandbox === undefined ? {} : { nativeSandbox: fence }), ...(Object.keys(closed).length > 0 ? { deny: closed } : {}) };
 }) } });
 const keeps = (before: readonly string[] = [], after: readonly string[] = []): boolean => before.every((one) => after.includes(one));
 
-/** Whether only those rules differ, and nothing that always asked or never ran is free now. */
+/** Whether only those rules differ, and nothing that always asked, never ran or was closed is free now. */
 export function onlyQuestionsDiffer(before: ToolsConfig, after: ToolsConfig): boolean {
   const was = commandLine(before), is = commandLine(after);
   return was !== undefined && is !== undefined && rest(before) === rest(after)
-    && keeps(was.questions?.always, is.questions?.always) && keeps(was.deny?.argvRegexDenylist, is.deny?.argvRegexDenylist);
+    && keeps(was.questions?.always, is.questions?.always) && keeps(was.deny?.argvRegexDenylist, is.deny?.argvRegexDenylist)
+    && keeps(was.nativeSandbox?.hiddenNames, is.nativeSandbox?.hiddenNames);
 }
 
 /** Both names are fingerprints, so an answer stays right. Only a yes is kept, because a copy may still come. */

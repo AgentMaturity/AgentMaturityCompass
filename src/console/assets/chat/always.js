@@ -17,7 +17,7 @@ const commandOf = ({ call }) => {
 /** Whether this person may turn the answer into a rule of the folder. */
 const mayRule = ({ record, me }) => owner(me) && Boolean(commandOf(record));
 /** Beside the other ways to say yes. The caller offers it only where one yes may cover this command for the whole chat, because then a rule can take the question away too. */
-export const alwaysButton = (screen) => mayRule(screen) && html`<button type="button" class="btn" data-act="rule-always" data-val="${screen.record.request.approvalRequestId}">Always, in this folder</button>`;
+export const alwaysButton = (screen) => mayRule(screen) && html`<button type="button" class="btn" data-act="rule-always" data-val="${screen.record.request.approvalRequestId}">${screen.record.looks ? "Let it look around without asking" : "Always, in this folder"}</button>`;
 export const neverLine = (screen) => mayRule(screen) && html`<details class="c-every"><summary>Never run this command here</summary><p>This makes a rule for this command. AMC shows it to you before you sign.</p>
     <div class="actions"><button type="button" class="btn quiet" data-act="rule-never" data-val="${screen.record.request.approvalRequestId}">Never, in this folder</button></div></details>`;
 
@@ -36,7 +36,8 @@ async function look(change, api, lastWeek = false) {
 }
 
 const open = (list) => (id, _button, api) => {
-  const command = commandOf(api.state.decisions?.[id]?.screen?.record ?? {});
+  const record = api.state.decisions?.[id]?.screen?.record ?? {}, command = commandOf(record);
+  if (command && list === "always" && record.looks) return look({ looking: true }, api);
   return command && look({ rule: { list: CHANGE[list], text: command, on: true } }, api);
 };
 
