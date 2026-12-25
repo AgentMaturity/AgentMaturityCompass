@@ -1,6 +1,6 @@
 /**
  * The eight product surfaces and A4 as small cards for the chat (docs/CHAT_WITH_AN_AI.md). Reading only: whoever may open the
- * console sees them. What a card can do goes through the routes that did it before, with their own checks.
+ * console sees them; only an owner or an auditor reads more than numbers. What a card can do goes through the routes that did it before, with their own checks.
  */
 import { listAgents } from "../fleet/registry.js";
 import { isSurface } from "../surfaces/card.js";
@@ -19,9 +19,9 @@ export const handleSurfacesRoute: ApiRouteHandler = async (pathname, method, req
     apiError(res, 400, "AMC did not understand this request. Open the page again.");
     return true;
   }
-  const { workspace } = context;
+  const { workspace, roles = new Set<string>() } = context, sees = roles.has("OWNER") || roles.has("AUDITOR") ? "all" : "counts";
   if (agentId !== "default" && !listAgents(workspace).some(({ id }) => id === agentId)) { apiError(res, 404, "This workspace has no agent with this name."); return true; }
-  const answer = surface === null ? { cards: await surfaceCards({ workspace, agentId }) } : { card: await surfaceCard(surface, { workspace, agentId }) };
+  const answer = surface === null ? { cards: await surfaceCards({ workspace, agentId, sees }) } : { card: await surfaceCard(surface, { workspace, agentId, sees }) };
   if (context.revalidateAuthority?.() === false) return true;
   apiSuccess(res, answer);
   return true;

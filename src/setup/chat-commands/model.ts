@@ -22,11 +22,14 @@ async function fromList(chat: ChatCommandView, only?: string): Promise<AiChoice 
   return pick("Which AI?", rows.map(({ provider: from, model: id, called }) => ({ name: `${called === undefined ? "" : `${called} · `}${id} · ${companyName(from)}`, value: { provider: from, model: id } })));
 }
 
-const isCompany = (word: string): boolean => word !== "" && (nativeRouteDefaults(word) !== null || STUDIO_LOCAL_PROVIDERS.some(id => id === word));
-/** "ollama/llama3.2" names company and AI, as after --ai. OpenRouter's own names begin with a company too, so there a slash is a part of the name. */
+const isLocal = (word: string): boolean => STUDIO_LOCAL_PROVIDERS.some(id => id === word);
+const isCompany = (word: string): boolean => word !== "" && (nativeRouteDefaults(word) !== null || isLocal(word));
+/** These offer AIs that others made, under names such as "openai/gpt-oss-120b". */
+const offersOthers = (word: string): boolean => isLocal(word) || ["openrouter", "groq", "together", "fireworks"].includes(word);
+/** "mistral/mistral-large-latest" names company and AI, as after --ai. Where names have a slash of their own it stays a name, unless a program of this computer stands in front. */
 function named(words: string, now: string): readonly string[] {
   const typed = words.split(/\s+/), { provider, model: name } = splitAi(words);
-  return typed.length === 1 && name && now !== "openrouter" && isCompany(provider) ? [provider, name] : typed;
+  return typed.length === 1 && name && isCompany(provider) && (isLocal(provider) || !offersOthers(now)) ? [provider, name] : typed;
 }
 
 export const model: ChatCommand = {
