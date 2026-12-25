@@ -123,7 +123,7 @@ test("a key its company accepts is kept, encrypted, and counts for chats at once
 
 test("behind a proxy that AMC cannot use, no company is asked and no key is kept", async () => {
   const f = a4Workspace();
-  for (const [address, words] of [["socks5://ann:secret-word@proxy.example.org:1080", "AMC cannot use this kind of proxy."], ["http://ann:secret-word@proxy.example.org:8080", "AMC runs without the proxy proxy.example.org:8080"]]) {
+  for (const [address, words] of [["socks5://ann:secret-word@proxy.example.org:1080", "AMC cannot use this kind of proxy (SOCKS). Name an HTTP proxy."], ["http://ann:secret-word@proxy.example.org:8080", "AMC runs without the proxy proxy.example.org:8080"]]) {
     for (const name of ["https_proxy", "no_proxy", "NO_PROXY", "NODE_USE_ENV_PROXY"]) vi.stubEnv(name, undefined);
     vi.stubEnv("HTTPS_PROXY", address);
     for (const body of [{ action: "save", provider: "anthropic", key: madeUp("sk-ant-") }, { action: "test", provider: "anthropic" }, { action: "models", provider: "anthropic" }, { action: "begin", provider: "openrouter" }]) {
@@ -450,7 +450,8 @@ test("the owner asks what is left: the key goes to its company only, and nothing
   expect((await save(f, "openrouter", key)).status).toBe(200);
   companies.asked.length = 0;
   const { status, body } = await ask(f, left);
-  expect([status, body.data]).toEqual([200, expect.objectContaining({ known: true, words: expect.stringContaining("leaves $7.50 of $10.00 each month") })]);
+  expect([status, body.data]).toEqual([200, expect.objectContaining({ known: true, askedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    words: expect.stringContaining("leaves $7.50 of $10.00. It starts again each month. It used $2.50 this month.") })]);
   expect(companies.asked.map(({ origin, path, headers }) => [origin + path, headers.authorization])).toEqual([["https://openrouter.ai/api/v1/key", `Bearer ${key}`]]);
   expect(JSON.stringify(body)).not.toContain(key);
   vi.stubEnv("HTTPS_PROXY", "http://proxy.example.org:8080");
