@@ -225,7 +225,7 @@ export async function handleScimRequest(params: {
   request: ScimRequest;
   options: ScimAdapterOptions;
 }): Promise<ScimResponse> {
-  const path = params.request.path.replace(/\/+$/g, "") || "/";
+  const path = params.request.path.replace(/(?<!\/)\/+$/g, "") || "/";
   if (path !== "/scim/v2/Users") {
     return scimJson(404, scimError(404, "Unknown SCIM endpoint"));
   }

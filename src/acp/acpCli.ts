@@ -1,3 +1,4 @@
+import { USUAL_STEPS } from "../agent/answerSteps.js";
 import type { Command } from "commander";
 import { beginSignatureChecks } from "../ledger/signaturesAhead.js";
 import { COMMAND_MINUTES, COMMAND_OUTPUT_KB, commandLimitsOf } from "../agent/commandLimits.js";
@@ -69,7 +70,7 @@ export function registerAcpCommands(program: Command): void {
     .option("--max-retries <n>", "Model-request retries after the first attempt (default 5; 0 gives up on the first failure)")
     .option("--retry-max-delay <ms>", "Local backoff ceiling in milliseconds (500 to 2147483647, default 10000)")
     .option("--retry-max-provider-delay <ms>", "Ceiling on a provider-requested wait; defaults to --retry-max-delay (10000) because a client's prompt deadline is invisible here; never below it")
-    .option("--max-steps <n>", "Positive model-step bound per turn (default 64, stub 2)")
+    .option("--max-steps <n>", `Positive model-step bound per turn (default ${USUAL_STEPS}, stub 2)`)
     .option("--stop <condition>", "Limit over the whole session, repeatable: max-cost-usd:D, max-tokens:N, max-turns:N, repeated-calls:N, denials:N, malformed-responses:N or timeout-ms:N. With uncounted:about a stopped or failed request counts by an estimate. AMC stops after the step that passes it, and signs the stop", (condition: string, previous: string[] = []) => [...previous, condition])
     .option("--input-bytes <n>", "Longest line the client may send (262144 to 12582912, default 262144); a picture grows by a third on its way as text")
     .option("--context-window <tokens>", "Override the reviewed model context window for automatic compaction")

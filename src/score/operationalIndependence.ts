@@ -131,9 +131,9 @@ function sanitizeToken(raw: string): string {
     .toLowerCase()
     .replace(/^https?:\/\//, "")
     .replace(/^www\./, "")
-    .replace(/\/.*$/, "")
+    .replace(/\/.*/g, (path, at: number, text: string) => at + path.length === text.length ? "" : path)
     .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+|(?<!-)-+$/g, "");
 }
 
 function firstString(meta: Record<string, unknown>, keys: string[]): string | null {

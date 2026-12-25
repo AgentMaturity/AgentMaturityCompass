@@ -11,7 +11,7 @@ import { writing } from "./live.js";
 import { asksLine } from "./handed.js";
 import { changed, inBrowser, KEY, keep, marksAgain, shown } from "./marks.js";
 import { waitingLine } from "./requests.js";
-import { chats, keepMarks } from "./server.js";
+import { chats, checkVisit, keepMarks } from "./server.js";
 
 const LOOK_AGAIN = 5000, AWAY = 60_000; // milliseconds
 const seenIn = ({ sorted }, { taskId }) => sorted?.marks[taskId]?.seen;
@@ -51,20 +51,32 @@ export function watchOthers(api, signal) {
     const others = (state) => state.chats.filter((task) => task.taskId !== state.open && !task.terminal && !task.helperId);
     if (reading || document.hidden) return;
     const away = Date.now() - last > AWAY;
-    const left = known;
+    const left = known, { me } = api;
     last = Date.now();
     known = api.state.chats;
     if (api.state.archived || !away && !others(api.state).some(writing)) return;
     reading = true;
     try {
-      if (away) await marksAgain(api);
+      const current = () => !signal.aborted && !api.state.signedOut && api.me === me && !api.state.archived;
+      if (away) {
+        await checkVisit();
+        if (!current()) return;
+        await marksAgain(api);
+        if (!current()) return;
+      }
       const now = new Map((await chats()).map((task) => [task.taskId, task]));
-      if (signal.aborted || api.state.signedOut || api.state.archived) return;
+      if (!current()) return;
+      // The open chat or another window may already have brought a later answer.
+      for (const task of api.state.chats) {
+        const reply = now.get(task.taskId);
+        if (reply && (reply.revision < task.revision || reply.updatedAt < task.updatedAt)) now.delete(task.taskId);
+      }
       const before = others(away ? { ...api.state, chats: left } : api.state), moved = before.filter((task) => { const next = now.get(task.taskId); return next && (next.state !== task.state || next.revision > task.revision); });
       const fresh = away ? [...now.values()].filter(({ taskId }) => !left.some((task) => task.taskId === taskId)) : [];
       if (moved.length === 0 && fresh.length === 0) return;
       const ids = new Set(moved.map(({ taskId }) => taskId));
       api.draw({ chats: [...api.state.chats.map((task) => (ids.has(task.taskId) ? now.get(task.taskId) : task)), ...fresh.filter(({ taskId }) => !api.state.chats.some((task) => task.taskId === taskId))].sort((one, two) => two.updatedAt - one.updatedAt), fresh: false });
+      known = api.state.chats;
       const ready = moved.filter(({ taskId }) => isNew(now.get(taskId), api.state));
       const asking = [...moved.filter((task) => !waits(task)).map(({ taskId }) => now.get(taskId)), ...fresh].filter(waits);
       if (away && ready.length + asking.length > 0) api.toast(missed(ready, asking), { stay: true });

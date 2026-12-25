@@ -71,7 +71,9 @@ export const REQUEST_FILE_REFUSED = "A request opens and writes files of this wo
 export function refusedNameWords(error: unknown): string | null {
   const message = error instanceof Error ? error.message : String(error);
   if (error instanceof URIError || /^path escapes the [a-z ]+ folder(?:$|: )/.test(message)) return STORE_ID_REFUSED;
-  return message === REQUEST_FILE_REFUSED || /^".+" and ".+" differ only in upper and lower case\. /s.test(message) ? message : null;
+  if (message === REQUEST_FILE_REFUSED) return message;
+  const between = message.indexOf('" and "', 2);
+  return message.startsWith('"') && between >= 0 && message.includes('" differ only in upper and lower case. ', between + 8) ? message : null;
 }
 
 /**

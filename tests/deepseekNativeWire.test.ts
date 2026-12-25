@@ -3,7 +3,7 @@
  * no module test substitutes for integrated or installed qualification.
  */
 import { describe, expect, it } from "vitest";
-import { deepseekChatEncoder } from "../src/llm/request/deepseekChatEncoder.js";
+import { deepseekChatEncoder, deepseekChatEncoderV3 } from "../src/llm/request/deepseekChatEncoder.js";
 import { RequestEncodingError, type EncodablePart, type EncodableRequest, type ToolSchema } from "../src/llm/request/requestSpec.js";
 import { RequestEncoderRegistry } from "../src/llm/request/requestEncoder.js";
 import { BUILT_IN_REQUEST_ENCODERS } from "../src/llm/request/builtInEncoders.js";
@@ -420,7 +420,9 @@ describe("DeepSeek integration boundary (unexecuted)", () => {
     expect(new RequestEncoderRegistry(BUILT_IN_REQUEST_ENCODERS).get("deepseek-chat", 1)).toBe(deepseekChatEncoder);
     expect(usesProviderToolNames("deepseek-chat", 1)).toBe(true);
     expect(usesProviderToolNames("deepseek-chat", 2)).toBe(true);
-    for (const version of [0, 3, 100]) {
+    expect(usesProviderToolNames("deepseek-chat", 3)).toBe(true);
+    expect(new RequestEncoderRegistry(BUILT_IN_REQUEST_ENCODERS).get("deepseek-chat", 3)).toBe(deepseekChatEncoderV3);
+    for (const version of [0, 4, 100]) {
       expect(usesProviderToolNames("deepseek-chat", version)).toBe(false);
       expect(new RequestEncoderRegistry(BUILT_IN_REQUEST_ENCODERS).get("deepseek-chat", version)).toBeNull();
     }
@@ -430,7 +432,7 @@ describe("DeepSeek integration boundary (unexecuted)", () => {
     const replay = request({ tools: functions, messages: [{ role: "assistant", parts: [{ kind: "thinking", text: "Recorded", producer: "deepseek" }, { kind: "text", text: "Answer" }] }] });
     expect(() => assertRequestCapabilities(route.capabilities, replay)).not.toThrow();
     for (const tools of [null, []]) expect(() => assertRequestCapabilities(route.capabilities, { ...replay, tools })).toThrow(/thinking-replay-requires-offered-tools/);
-    expect(() => assertRequiredCapabilities(route.capabilities, ["image-input"])).toThrow();
+    expect(() => assertRequiredCapabilities(route.capabilities, ["image-input"])).not.toThrow();
     expect(() => assertRequiredCapabilities(route.capabilities, ["cache-write-usage"])).toThrow();
     expect(() => snapshotCapabilities({ ...DEEPSEEK_CAPABILITIES, thinking: "output-text-only-no-replay" })).toThrow(/consistent-thinking-replay/);
     expect(() => snapshotCapabilities({ ...DEEPSEEK_CAPABILITIES, features: { ...DEEPSEEK_CAPABILITIES.features, "tool-calls": "unsupported" } })).toThrow(/consistent-thinking-replay/);

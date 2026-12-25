@@ -15,6 +15,9 @@ import { openLedger } from "../src/ledger/ledger.js";
 import * as questions from "../src/rules/commandQuestions.js";
 import { actionPolicyGuard, simulationNotice } from "../src/tools/guards/actionPolicyGuard.js";
 
+// These render checks run without the page observer.
+vi.mock("../src/console/assets/look/cover.js", () => ({ coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
+
 async function ruled(...rules: readonly (readonly ["never" | "always" | "skip", string])[]): Promise<string> {
   const dir = folder();
   initUsersConfig({ workspace: dir, username: STARTED_IT.userId, password: "a long password for a test" });

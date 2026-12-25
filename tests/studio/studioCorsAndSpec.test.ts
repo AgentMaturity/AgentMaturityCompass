@@ -53,3 +53,9 @@ test("the CLI writes JSON or the same YAML that Studio serves and can return the
     expect(readFileSync(file, "utf8")).toBe(served);
   }
 });
+
+test("credentialed requests require the same scheme or an explicit origin", () => {
+  expect(check("http://studio.invalid", "/", "GET", "studio.invalid", true).status).toBe(403);
+  expect(check("https://studio.invalid", "/", "GET", "studio.invalid", true).proceed).toBe(true);
+  expect(check("https://reader.invalid", "/", "GET", "studio.invalid").proceed).toBe(true);
+});

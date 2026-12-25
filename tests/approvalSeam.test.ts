@@ -499,6 +499,23 @@ describe("P3.3 — a genuine quorum grant survives the seam", () => {
     fixture.finish();
   });
 
+  test.each(["default", "terminal", "page"])("a change to House rules alone ends a waiting question from %s", async source => {
+    const fixture = newFixture(), { workspace, session } = fixture;
+    const seam = new ApprovalSeam({
+      session, workspace, agentId: "default",
+      ...(source === "default" ? {} : { initiator: source === "page" ? "session:LOCAL_USER:ada" : source }),
+      runtime: decidingRuntime(workspace, () => {
+        const policy = loadActionPolicy(workspace);
+        initActionPolicy(workspace, { ...policy, actions: policy.actions.map(rule =>
+          rule.actionClass === "READ_ONLY" ? { ...rule, sensitive: !rule.sensitive } : rule) });
+      })
+    });
+    const answer = await seam.request(ASK);
+    expect(answer).toMatchObject({ proceed: false, answer: "unavailable", listChanged: true });
+    expect(listApprovalRequests({ workspace, agentId: "default" })).toMatchObject([{ status: "CANCELLED", approvalRequestId: answer.approvalRequestId }]);
+    fixture.finish();
+  });
+
   test("a replacement list withdraws the waiting request and asks the gate to start again", async () => {
     const fixture = newFixture(), { workspace, session } = fixture;
     const seam = new ApprovalSeam({ session, workspace, agentId: "default",
@@ -659,18 +676,6 @@ describe("P3.3 — an unverifiable approval policy refuses through the seam", ()
     expect(answer?.answer).toBe("unavailable");
     expect(answer?.reason).toMatch(/refused to raise the question/);
   });
-});
-
-test.each(["terminal", "page"])("a signed House rule ends the waiting question from %s", async source => {
-  const { workspace, session, finish } = newFixture();
-  const policy = loadActionPolicy(workspace);
-  const seam = new ApprovalSeam({ workspace, session, agentId: "default", initiator: source === "page" ? "session:LOCAL_USER:ada" : source,
-    runtime: decidingRuntime(workspace, () => initActionPolicy(workspace, { ...policy, actions: policy.actions.map(rule =>
-      rule.actionClass === "READ_ONLY" ? { ...rule, sensitive: !rule.sensitive } : rule) })) });
-  const decision = await seam.request(ASK);
-  expect(decision).toMatchObject({ answer: "unavailable", proceed: false, listChanged: true });
-  expect(listApprovalRequests({ workspace, agentId: "default" }).filter(r => r.status === "PENDING")).toHaveLength(0);
-  finish();
 });
 
 test.each(["program", "background job"])("a signed House rule asks again before a step in a %s", async source => {

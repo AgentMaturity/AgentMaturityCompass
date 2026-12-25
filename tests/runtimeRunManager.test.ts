@@ -168,7 +168,7 @@ describe("runtime run manager", () => {
       stage: "tool.call",
       severity: "low",
       message: "Trace chunk received.",
-      payload: { text: "token sk-live-secret-token-1234567890 for sid@example.com" },
+      payload: { text: "token sk-live-secret-token-1234567890 for sid@example.com" + " " + "%".repeat(35_000) },
       links: { traceId: "trace-1" }
     });
     verifySaved(trace);

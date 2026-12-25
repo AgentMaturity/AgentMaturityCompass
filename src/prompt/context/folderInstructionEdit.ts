@@ -145,14 +145,18 @@ export function planLine(workspace: string, words: string): PlannedInstruction {
 
 export interface PlannedSwitch { readonly name: string; readonly counts: boolean; /** Of the text that was decided about, for a file above this folder. */ readonly sha256?: string; /** False: it is so already. */ readonly changes: boolean; readonly run: () => void }
 
-/** Leaves one file of the list out, or takes it back in. Checked before anything is written. `read`: the checksum of the text that the person saw, for a file above this folder. */
-export function planSwitch(workspace: string, name: string, counts: boolean, read?: string): PlannedSwitch {
+/** Leaves one file of the list out, or takes it back in. Checked before anything is written. `read`: the checksum of the text that the person saw. Null means the page supplied none. Only the terminal chooses by name. */
+export function planSwitch(workspace: string, name: string, counts: boolean, read?: string | null): PlannedSwitch {
   const above = aboveFiles(workspace).find(one => one.name === name);
   if (above !== undefined) {
     const { sha256, state } = above;
     if (sha256 === null) throw unreadable();
     if (counts && read !== undefined && read !== sha256) throw new StepRefusal(409, "FILE_CHANGED", "This file changed after you opened it. Open the list again and read it once more.");
-    return { name, counts, sha256, changes: counts ? state !== "counts" : state !== "off", run: () => switchInstructionFile(workspace, name, counts, sha256) };
+    return { name, counts, sha256, changes: counts ? state !== "counts" : state !== "off", run: () => {
+      // The signed audit entry is written between planning and applying the choice.
+      if (counts && aboveFiles(workspace).find(one => one.name === name)?.sha256 !== sha256) throw changedMeanwhile("FILE_CHANGED");
+      switchInstructionFile(workspace, name, counts, sha256);
+    } };
   }
   const file = folderInstructions(workspace).files.find(one => one.name === name);
   if (file === undefined) throw unknown();

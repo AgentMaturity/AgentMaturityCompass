@@ -61,7 +61,7 @@ const plainLine = (longest: number) => z.string().max(longest).regex(/^(?=.*\S)[
 /** The longest text of the organisation for every AI. It goes out with every chat, so each word of it costs something each time. */
 const ORGANISATION_TEXT_LONGEST = 8_000;
 /** Several lines, with the same care for marks that nobody sees: a person has to be able to read what the AI reads. */
-const plainText = (longest: number) => z.string().max(longest).regex(/^(?=[^]*\S)(?:[^\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]|[\n\t])+$/u,
+const plainText = (longest: number) => z.string().max(longest).regex(/^(?=[^]*\S)[^\x00-\x08\x0b-\x1f\x7f-\x9f\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]+$/u,
   "must be plain words in one or more lines, without control characters and without marks that hide something or turn the direction of writing");
 
 /** One tool server (MCP) of the organisation: by its address, or by the whole command that starts it. Never by the name that a workspace gives it. */

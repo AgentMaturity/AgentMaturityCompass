@@ -109,7 +109,7 @@ export interface ParsedRule {
  * Format: WHEN <conditions> THEN <action> WITH "<message>"
  */
 export function parseDSLRule(rule: string): ParsedRule | { error: string } {
-  const whenMatch = rule.match(/^WHEN\s+(.+?)\s+THEN\s+(\w+)\s+WITH\s+"([^"]+)"$/i);
+  const whenMatch = rule.match(/^WHEN\s+(\S.*?)(?<!\s)\s+THEN\s+(\w+)\s+WITH\s+"([^"]+)"$/i);
   if (!whenMatch) {
     return { error: 'Invalid rule syntax. Expected: WHEN <conditions> THEN <action> WITH "<message>"' };
   }
@@ -125,13 +125,13 @@ export function parseDSLRule(rule: string): ParsedRule | { error: string } {
   }
 
   // Parse conditions (split by AND)
-  const condParts = conditionStr.split(/\s+AND\s+/i);
+  const condParts = conditionStr.split(/(?<!\s)\s+AND\s+/i);
   const conditions: Condition[] = [];
 
   for (const part of condParts) {
     const trimmed = part.trim();
     // Match: field operator value
-    const condMatch = trimmed.match(/^([\w.]+)\s*(==|!=|>=|<=|>|<|contains|matches|in)\s*(.+)$/);
+    const condMatch = trimmed.match(/^([\w.]+)\s*(==|!=|>=|<=|>|<|contains|matches|in)\s*(\S.*)$/);
     if (!condMatch) {
       return { error: `Invalid condition: ${trimmed}` };
     }

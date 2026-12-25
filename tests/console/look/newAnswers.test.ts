@@ -92,7 +92,12 @@ describe("coming back to the chat list", () => {
     const { watchOthers } = await import("../../../src/console/assets/chat/news.js");
     const controller = new AbortController(), before = { taskId: "other", state: "running", revision: 1 };
     const state = { open: "here", chats: [before], sorted: { marks: { other: { seen: 0 } } }, names: {}, signedOut: false };
-    const api = { state, toast: vi.fn(), say: vi.fn(), draw: vi.fn((patch: object) => Object.assign(state, patch)) };
+    const http = await import("../../../src/console/assets/api.js");
+    const me = { userId: "ana", nativeCsrfToken: "local" };
+    const session: { getCurrentUser(): typeof me | null } = http;
+    vi.spyOn(session, "getCurrentUser").mockReturnValue(me);
+    const visit = vi.spyOn(http, "apiGet").mockResolvedValue(me);
+    const api = { me, state, toast: vi.fn(), say: vi.fn(), draw: vi.fn((patch: object) => Object.assign(state, patch)) };
     const marks = vi.spyOn(server, "chatMarks").mockResolvedValue(read ? { marks: {} } : state.sorted);
     const list = vi.spyOn(server, "chats").mockImplementation(async () => {
       if (signOut) state.signedOut = true;
@@ -103,12 +108,13 @@ describe("coming back to the chat list", () => {
       vi.setSystemTime(Date.now() + gap - 5000);
       await vi.advanceTimersByTimeAsync(5000);
     };
-    return { ...api, marks, list, tick, stop: () => controller.abort() };
+    return { ...api, visit, marks, list, tick, stop: () => controller.abort() };
   }
 
   test("a pause under a minute uses the ordinary new answer notice", async () => {
     const page = await watch();
     await page.tick(59_999);
+    expect(page.visit).not.toHaveBeenCalled();
     expect(page.marks).not.toHaveBeenCalled();
     expect(page.say).toHaveBeenCalledOnce();
     expect(page.toast).not.toHaveBeenCalled();
@@ -124,6 +130,9 @@ describe("coming back to the chat list", () => {
     const page = await watch(change);
     await page.tick(60_001);
     await page.tick(5000);
+    expect(page.visit).toHaveBeenCalledExactlyOnceWith("/auth/me");
+    expect(page.visit).toHaveBeenCalledBefore(page.marks);
+    expect(page.marks).toHaveBeenCalledBefore(page.list);
     expect(page.toast).toHaveBeenCalledExactlyOnceWith("While you were away: " + message, { stay: true });
     page.stop();
   });

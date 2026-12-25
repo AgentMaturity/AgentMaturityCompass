@@ -102,7 +102,7 @@ test("the steps for one answer are 128, what the person usually wants, what a ch
     chat.releaseWithoutClosing();
     return chat.sessionId;
   };
-  expect([8, 64].map(maxStepsPerTurn => steps({ session: began(JSON.stringify({ maxStepsPerTurn })) }))).toEqual(["8", "64"]);
+  expect([8, 64, 128].map(maxStepsPerTurn => steps({ session: began(JSON.stringify({ maxStepsPerTurn })) }))).toEqual(["8", "64", "128"]);
   expect(steps({ session: began("another fingerprint") })).toBe("8");
 }, 60_000);
 

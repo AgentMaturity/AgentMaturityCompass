@@ -56,7 +56,8 @@ function row(one, s) {
 function above(s) {
   const { list } = s;
   if (list.above.length === 0) return "";
-  const can = (one) => s.owner && !s.readOnly && ["counts", "off", "new", "changed"].includes(one.state);
+  const can = (one) => s.owner && !s.readOnly && (one.state === "counts" ||
+    (["off", "new", "changed"].includes(one.state) && s.file?.name === one.name && s.file.sha256 === one.sha256));
   return html`<section class="f-above"><h2>From above this folder</h2>
     <p class="soft">This folder is a part of a larger repository. These files lie above it. Read one, then switch it on when it should count here too. The files of this folder win over it.</p>
     <ol class="f-list">${list.above.map(one => { const on = one.state === "counts"; return html`<li class="${!on && "is-out"}"><button type="button" class="f-row" data-act="f-open" data-val="${one.name}"
@@ -109,7 +110,7 @@ function render(s) {
       : "An AI that works here reads such a file before your question, for example how to test and what to leave alone.")}
     ${!list.trusted && [...list.files, ...list.above].length > 0 && html`<section class="pane f-trust"><h2>Decide about this folder</h2>
       <p>${list.why} Read the files first. An owner who agrees with them trusts the folder on the page Folders.</p>${s.owner && !s.readOnly && btn("Open Folders", { to: toFolders(), go: true })}</section>`}
-    ${list.switchesBroken && html`<p class="f-broken" role="alert">${ico("alert", 20)}<span>Files were left out here, but the signature of that list is not good. So every file counts.</span></p>`}
+    ${list.switchesBroken && html`<p class="f-broken" role="alert">${ico("alert", 20)}<span>AMC could not verify the list. Local files count again. Files above this folder stay off.</span></p>`}
     ${ofOrganisation(s)}
     <div class="f-desk"><div>${list.files.length > 0 && html`<h2 class="sr">The files</h2><ol class="f-list">${list.files.map(one => row(one, s))}</ol>`}${above(s)}${first(s)}</div>
       ${paper(s)}</div>${forPro(s)}`;
@@ -121,13 +122,15 @@ const plain = (text) => text.replace(/\r\n?/g, "\n");
 const typed = (part) => document.querySelector(`.f-paper textarea[name="${part}"]`);
 const unsaved = ({ file }) => Boolean(file) && ["before", "after"].some(part => typed(part) && typed(part).value !== plain(file[part]));
 
+let selection = 0;
 async function open(api, name) {
   if (unsaved(api.state)) {
     api.toast(`Save ${api.state.file.name} first, or close it without saving.`, { stay: true });
     return;
   }
+  const request = ++selection, { me } = api;
   const file = await read(name);
-  if (!api.me) return;
+  if (!me || api.me !== me || request !== selection || api.state.busy || unsaved(api.state)) return;
   api.draw({ file, result: "" });
   document.getElementById("f-name")?.focus();
 }
@@ -143,7 +146,7 @@ function letAiWrite(_, button, api) {
 
 const acts = {
   "f-ai": letAiWrite,
-  "f-close": (_, button, api) => api.draw({ file: null, result: "" }),
+  "f-close": (_, button, api) => { selection++; api.draw({ file: null, result: "" }); },
   ...writes({
     "f-save": async (_, form, api) => {
       const { file } = api.state, { before, after } = form.elements;
@@ -157,6 +160,7 @@ const acts = {
     },
     "f-switch": async (name, button, api) => {
       const counts = button.getAttribute("aria-checked") !== "true", { sum } = button.dataset;
+      if (counts && name.startsWith("../") && (!sum || api.state.file?.name !== name || api.state.file.sha256 !== sum)) return;
       const list = await change(api, "instructions/counts", { name, counts, ...(sum && { sha256: sum }) }, "PUT");
       if (!api.me) return;
       api.draw({ list, result: "" });

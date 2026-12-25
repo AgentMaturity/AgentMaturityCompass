@@ -34,11 +34,11 @@ export interface McpUses {
 }
 
 /** One entry for each call of a tool whose name fits, with how it ended. */
-function callsOf(events: SessionEventHistory["events"], own: RegExp): { readonly tool: string; readonly ts: number; end: keyof Counts }[] {
+function callsOf(events: SessionEventHistory["events"], prefix: string): { readonly tool: string; readonly ts: number; end: keyof Counts }[] {
   const calls = new Map<string, { readonly tool: string; readonly ts: number; end: keyof Counts }>(), asked = new Map<string, string>(), tried = new Set<string>();
   for (const row of events) {
     const m = metaOf(row), keyOf = (from: Record<string, unknown>, id: unknown) => JSON.stringify([row.session_id, from.turn, from.step, id]), key = keyOf(m, m.toolCallId), call = calls.get(key);
-    if (row.event_type === "tool/call" && typeof m.toolName === "string" && own.test(m.toolName)) calls.set(key, { tool: m.toolName, ts: row.ts, end: "brokenOff" });
+    if (row.event_type === "tool/call" && typeof m.toolName === "string" && m.toolName.startsWith(prefix) && /^[a-f0-9]{16}$/.test(m.toolName.slice(prefix.length))) calls.set(key, { tool: m.toolName, ts: row.ts, end: "brokenOff" });
     else if (row.event_type === "audit" && m.auditType === "TOOL_CALL_ALLOWED" && m.effectiveMode === "SIMULATE") tried.add(keyOf((m.ownerStep ?? m) as Record<string, unknown>, m.callId));
     else if (row.event_type === "approval/request") asked.set(`${row.session_id} ${String(m.approvalId)}`, key);
     else if (row.event_type === "approval/answer" && m.answer !== "allow") {
@@ -59,7 +59,7 @@ export function mcpUses(workspace: string, name: string, credentialsHome?: strin
   let read: ReturnType<typeof loadListableSessionHistory>;
   try { read = loadListableSessionHistory(workspace); }
   catch { throw new McpScopeError("AMC could not check the record, so it shows no numbers.", "mcp-record-unchecked"); }
-  const calls = id === undefined ? [] : callsOf(read.history.events, new RegExp(`^mcp_${id}_[a-f0-9]{16}$`));
+  const calls = id === undefined ? [] : callsOf(read.history.events, `mcp_${id}_`);
   const about = read.history.events.map(row => ({ row, m: metaOf(row) })).filter(({ m }) => m.auditType === "NATIVE_MCP_PIN" && m.serverId === id);
   // A program that is removed keeps its place in the record, and somebody who checks may ask for it.
   if (id === undefined || (saved.length === 0 && calls.length === 0 && about.length === 0) || (scope !== undefined && saved.length > 0 && !saved.some(entry => entry.scope === scope))) {

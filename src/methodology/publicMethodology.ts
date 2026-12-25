@@ -5237,7 +5237,7 @@ export function getPublicMethodologyReproducibilityPacket(params: { generatedAt?
 }
 
 function escapeMarkdown(value: string): string {
-  return value.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return value.replaceAll("|", "\\|").replace(/\n/g, " ");
 }
 
 export function renderPublicMethodologyReproducibilityMarkdown(packet = getPublicMethodologyReproducibilityPacket()): string {

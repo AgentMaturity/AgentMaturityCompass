@@ -13,6 +13,7 @@ import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { loadNativeMcpConfiguration, requireReviewedNativeMcpGrants, resolveNativeMcpServer } from "../src/setup/nativeMcpConfig.js";
 import { loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { isGovernancePath } from "../src/vault/operatorContext.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { initWorkspace } from "../src/workspace.js";
 
 /** A tool program that is saved "only for me" works in every folder of this person, with one yes in each. */
@@ -68,6 +69,7 @@ const chat = (workspace: string) => resolveScopedMcpSelection(workspace, ["notes
 const addInA = (f: ReturnType<typeof twoFolders>, ...more: string[]) => amc(f.a, "add", "notes", "--scope", "user", "--yes", ...more, "--", "node", "server.cjs");
 
 it("asks once in each folder, and a yes in the second one leaves the first one's alone", async () => {
+  clearAgentMarkersForTest();
   const f = twoFolders();
   const added = await addInA(f);
   expect(added.code, added.err).toBe(0);

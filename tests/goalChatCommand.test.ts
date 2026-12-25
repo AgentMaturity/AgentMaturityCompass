@@ -58,22 +58,13 @@ async function type(words: string, answers: (string | null)[] = [], view: Partia
   return { said: said.join("\n"), asked, runs };
 }
 
-test.each([
-  ["", "5", []], ["50", "50", []], ["many, 2.5", "5", ["many", "2.5"]], ["notes.md, 3", "3", ["notes.md"]]
-] as const)("the one answer %s supplies rounds and protected files", async (answer, rounds, files) => {
-  const run = vi.fn(async () => ({ stdout: JSON.stringify({ sessionId: "s", goalRounds: { rounds: 1, stoppedBy: "check-unavailable",
-    reason: "check tests could not run (execution-denied) after round 1", lastText: "", answerHashes: [], completionVerified: false } }) }));
-  const { asked } = await type("it works", [answer], { run });
-  expect(asked).toHaveLength(1);
-  expect(run).toHaveBeenCalledExactlyOnceWith(["--delegate", "--goal-rounds", rounds, ...files.flatMap(file => ["--goal-hands-off", file])], "it works");
-});
-
 test("rounds go on until the signed check passes, and /goal shows it from the record", async () => {
   sign("test -f ready.txt");
   const { said, asked, runs } = await type("all tests in src/a pass", [" README.md, notes/a.txt "], {}, () => { writeFileSync(join(workspace, "ready.txt"), "now"); });
   expect(asked).toEqual(["Enter starts it. Or type another number of rounds, files that must stay as they are, or no: "]);
   expect(runs).toEqual([{ prompt: "all tests in src/a pass", flags: ["--delegate", "--goal-rounds", "5", "--goal-hands-off", "README.md", "--goal-hands-off", "notes/a.txt"] }]);
-  expect(said).toContain("up to 5 rounds and runs the checks of this folder after each: All tests.");
+  expect(said).toContain("AMC works on this in up to 5 rounds and runs the checks of this folder after each: All tests.");
+  expect(said).toContain("5 rounds at most. These files must stay as they are: README.md, notes/a.txt.");
   expect(said).toContain("Round 2 of 5");
   expect(said).toContain("The goal is reached after 2 rounds. The checks passed.");
   const last = lastGoal(workspace, "default")!;
@@ -111,9 +102,17 @@ test("a file that must stay ends the goal when it changes", async () => {
   expect(said).toContain('The goal is not reached after 2 rounds: README.md changed in round 2, and it had to stay as it was.');
 }, 120_000);
 
-test("a check that nobody allowed is said in words", async () => {
+test.each([
+  { reply: "", rounds: "5", flags: [] },
+  { reply: "50", rounds: "50", flags: [] },
+  { reply: "2.5, many", rounds: "5", flags: ["--goal-hands-off", "2.5", "--goal-hands-off", "many"] },
+  { reply: "notes.md, 3", rounds: "3", flags: ["--goal-hands-off", "notes.md"] }
+])("the chat explains a denied check after the reply '$reply'", async ({ reply, rounds, flags }) => {
   const stdout = JSON.stringify({ sessionId: "s", goalRounds: { rounds: 1, stoppedBy: "check-unavailable", reason: "check tests could not run (execution-denied) after round 1", lastText: "", answerHashes: [], completionVerified: false } });
-  const { said } = await type("it works", [""], { run: () => Promise.resolve({ stdout }) });
+  const run = vi.fn(() => Promise.resolve({ stdout }));
+  const { said, asked } = await type("it works", [reply], { run });
+  expect(asked).toHaveLength(1);
+  expect(run).toHaveBeenCalledExactlyOnceWith(["--delegate", "--goal-rounds", rounds, ...flags], "it works");
   expect(said).toContain("The goal is not reached after 1 round: check tests could not run because a rule or a person did not allow it after round 1.");
 });
 
@@ -126,7 +125,7 @@ test("nothing starts without a check, a signed list, the tools or good answers",
   await refused("it works", "This chat only plans now. /mode usual lets the AI work, then give the goal again.", [], { own: planning(true) });
   await refused("it works", "Start the chat with --tools workspace.", [], { tools: "none" });
   await refused("again", "There is no goal to start again.");
-  for (const many of ["0", "51", "-1", "2, 3"]) await refused("it works", "Type one number from 1 to 50.", [many]);
+  for (const many of ["0", "51", "-1", "2, 5"]) await refused("it works", "Type one number from 1 to 50. Nothing was started.", [many]);
   await refused("it works", "is not a plain relative path inside the workspace", ["../outside.txt"]);
   sign("true", false);
   await refused("it works", "Helpers are not in the signed tool list of this folder.");

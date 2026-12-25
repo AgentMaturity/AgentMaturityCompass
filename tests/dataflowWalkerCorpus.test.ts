@@ -42,7 +42,7 @@ const VALUES: Readonly<Record<string, string>> = {
 const FUNCTIONS: Readonly<Record<string, (arg: string) => string>> = {
   base64: arg => Buffer.from(arg).toString("base64"),
   base64url: arg => Buffer.from(arg).toString("base64url"),
-  base64json: arg => Buffer.from(arg).toString("base64").replace(/\//g, "\\/"),
+  base64json: arg => Buffer.from(arg).toString("base64").replaceAll("/", "\\/"),
   percent: arg => encodeURIComponent(arg),
   fullwidth: arg => arg.replace(/\d/g, digit => String.fromCharCode(0xff10 + Number(digit))),
   repeat: arg => { const [count, ...rest] = arg.split(":"); return rest.join(":").repeat(Number(count)); }

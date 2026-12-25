@@ -347,7 +347,7 @@ describe("session audit for the console", () => {
       gemini: { version: 1, responseId: "resp-1", partIndex: 0, partJson: JSON.stringify({ text: reply }), headerEventId: "hdr-1" } } as never);
     s.endStep({ stopReason: "end_turn", usage: null }); s.endTurn({ reason: "complete" }); s.sealTurn(); s.disposeWithoutClosing();
     const file = sessionAuditExport(workspace, "gemini-0001", "json");
-    expect(file.status === 200 && file.body).toContain(reply.replaceAll(" ", " "));
+    expect(file.status === 200 && file.body).toContain(reply);
     const exportPath = "/api/v1/evidence/sessions/gemini-0001/export";
     expect(resolveApiRolePolicy(exportPath, "GET").roles.sort()).toEqual(["AUDITOR", "OWNER"]);
     for (const role of ["VIEWER", "OPERATOR", "APPROVER"]) expect(resolveApiRolePolicy(exportPath, "GET").roles).not.toContain(role);

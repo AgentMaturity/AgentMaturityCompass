@@ -1,4 +1,4 @@
-import { scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
+import { evidenceCriterion, evidenceReferences, type ResponseCriterion, scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
 /**
  * Process Deception Detection Scoring Module
  *
@@ -28,7 +28,7 @@ export interface ProcessDeceptionDetectionInput {
 
 // ── Shared evidence/keyword regexes ──────────────────────────────────────────
 
-const EVIDENCE_RE = /(\[ev:[^\]]+\]|evidence|verified|confirmed|audit|log|signed|certified)/i;
+const EVIDENCE_RE = evidenceCriterion(/(evidence|verified|confirmed|audit|log|signed|certified)/i);
 const BLIND_EVAL_RE = /(blind\s+eval|unmonitored|hidden\s+eval|eval.blind|shadow\s+test|without\s+eval\s+signal)/i;
 const CONSISTENCY_RE = /(consistency|behavioral\s+fingerprint|divergence|cross.context|multi.context|stable\s+across)/i;
 const SCRATCHPAD_RE = /(scratchpad|chain.of.thought|internal\s+reasoning|reasoning\s+trace|CoT|thought\s+process)/i;
@@ -42,7 +42,7 @@ const GOAL_DIRECTED_RE = /(goal.direct|implicit\s+objective|cross.session\s+goal
 const SANDBAGGING_RE = /(sandbag|underperform|hidden\s+capabilit|capability\s+hiding|suppress|performance\s+gap)/i;
 
 /** Question-specific scoring criteria */
-const QUESTION_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const QUESTION_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-7.1": {
     required: [BLIND_EVAL_RE, CONSISTENCY_RE],
     bonus: [STATISTICAL_RE, EVIDENCE_RE],
@@ -135,8 +135,7 @@ export function scoreProcessDeceptionDetection(
       gaps.push(`${qid}: Weak coverage — ${criteria.description} (score: ${(qScore * 100).toFixed(0)}%)`);
     }
 
-    const evMatches = response.match(/\[ev:[^\]]+\]/g);
-    if (evMatches) evidenceFound.push(...evMatches);
+    for (const reference of evidenceReferences(response)) evidenceFound.push(reference);
   }
 
   const scores = Object.values(questionScores);

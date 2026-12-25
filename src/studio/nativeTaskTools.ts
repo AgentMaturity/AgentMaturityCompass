@@ -8,6 +8,7 @@ import type { ChatAi } from "../settings/chatSettings.js";
 import { listFits } from "../toolhub/listFits.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { searchState } from "../tools/webSearchService.js";
+import { chatTimes } from "./chatTimes.js";
 import { withSetupWords } from "./chatSetup.js";
 import { namesForNewChat, pinnable } from "./chatToolNames.js";
 import { helpersRefusal } from "./helpersOfChat.js";
@@ -22,11 +23,10 @@ interface TaskTools {
   readonly workspace: string;
   readonly amcHome: string | undefined;
   readonly unconfinedShell: boolean;
-  readonly turnTimeoutMs: number;
   readonly validationConfig: Parameters<typeof assertNativeTaskValidationPin>[0];
 }
 
-export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validationConfig, turnTimeoutMs }: TaskTools) {
+export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validationConfig }: TaskTools) {
   const shellOptIn = unconfinedShell ? "cli-flag" as const : undefined;
   function offeredTools(snapshot: ReturnType<typeof loadVerifiedToolsConfigSnapshot>, shell = nativeShellReadiness(workspace, shellOptIn)) {
     return eligibleStudioTools(selectSupportedNativeTools(snapshot), shell.decision, searchState(workspace).problem === "");
@@ -35,7 +35,7 @@ export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validatio
    *  A search service that came later does not turn an older chat into one with a fixed list of tools. */
   const chatAi = (ai: ChatAi, chat: ChatOfAi): ChatAi => ({ ...ai, workspace,
     ...(ai.agentId === undefined ? {} : { ownInstruction: keepsOwnInstruction(workspace, { ...chat, agentId: ai.agentId }) }),
-    ...(ai.tools !== "workspace" ? {} : { answerMinutes: Math.floor(turnTimeoutMs / 60_000),
+    ...(ai.tools !== "workspace" ? {} : { answerMinutes: Math.floor(chatTimes(workspace).turnTimeoutMs / 60_000),
       noHelpers: helpersRefusal(workspace, chat, offeredTools(loadVerifiedToolsConfigSnapshot(workspace)).map(tool => tool.name)
         .filter(name => name !== "web_search" || !chat.toolNames || chat.toolNames.includes(name))) }) });
   function toolsNow(actor: NativeTaskActor): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> {

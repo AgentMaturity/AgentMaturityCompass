@@ -23,7 +23,6 @@ import { projectNativeRunUsage } from "../src/agent/nativeRunUsage.js";
 import type { NativeTaskActor, NativeTaskInputPart, NativeTaskService, NativeTaskStartRequest } from "../src/studio/nativeTaskTypes.js";
 import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { wavBytes } from "./fixtures/nativeSignedAudio.js";
-
 // Control-flow unit tests: only the child client and history projection are doubles.
 // Actual descriptor signing/deduplication is retained. These are NOT native runtime,
 // writer-resume or evidence acceptance; real signed media projection is covered separately.
@@ -88,9 +87,7 @@ afterEach(async () => {
   try { await finish(); for (const value of services.splice(0).reverse()) await value.close(); }
   finally { vi.restoreAllMocks(); lockVault(root); rmSync(root, { recursive: true, force: true }); vi.unstubAllEnvs(); }
 });
-
 describe("P10 native task media lifecycle", () => {
-
   test("C20 steers only the current turn owned by this Studio user and agent", async () => {
     const s = service(), started = await s.start(actor, input());
     const request = { expectedRevision: started.revision, text: "Update the ongoing task." };
@@ -112,7 +109,6 @@ describe("P10 native task media lifecycle", () => {
     await expect(s.steer(actor, started.taskId, request)).resolves.toMatchObject({ status: "not-consumed", turn: null });
     expect(pending[0]!.steer).toHaveBeenCalledTimes(1);
   });
-
   test("a session start refused for evidence integrity shows its code and next step on the task, never its findings", async () => {
     vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
       const value = client(); clients.push(value);
@@ -125,7 +121,6 @@ describe("P10 native task media lifecycle", () => {
     expect(started.error).toBe(`AMC_EVIDENCE_INTEGRITY: ${nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY").summary} Next: ${nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY").nextAction}`);
     expect(started.error).not.toMatch(/[\\/]/);
   });
-
   test("a session start refused by an unusable AMC home trust list shows its code and the renewal step on the task, never a path", async () => {
     vi.mocked(AMCNativeClient.start).mockImplementationOnce(async () => {
       const value = client(); clients.push(value);
@@ -137,7 +132,6 @@ describe("P10 native task media lifecycle", () => {
     expect(started.state).toBe("failed");
     expect(started.error).toBe(`TRUST_LIST_EXPIRED: The AMC home trust list on this machine cannot be used, so the session did not start. Next: ${TRUST_LIST_NEXT_STEP}`);
   });
-
   test("C20 cancel still targets the exact turn while a steering receipt is pending", async () => {
     const s = service(), started = await s.start(actor, input());
     type Receipt = Awaited<ReturnType<AMCNativeTurn["steer"]>>;
@@ -150,7 +144,6 @@ describe("P10 native task media lifecycle", () => {
     resolveReceipt({ status: "not-consumed", turn: 1, reason: "cancelled" });
     await expect(result).resolves.toEqual({ status: "not-consumed", turn: 1, reason: "cancelled" });
   });
-
   test("a steer the turn has not read within the answer window answers pending, and its late failure is not the request's", async () => {
     const s = service(), started = await s.start(actor, input());
     type Receipt = Awaited<ReturnType<AMCNativeTurn["steer"]>>;
@@ -167,10 +160,8 @@ describe("P10 native task media lifecycle", () => {
     } finally { vi.useRealTimers(); }
     expect(pending[0]!.steer).toHaveBeenCalledExactlyOnceWith("Use the staging database.");
   });
-
   const stranded = (id = "apprreq_stranded", expiresTs = Date.now() + 3_600_000) => ({ approvalRequestId: id, requestDigestSha256: "b".repeat(64), toolName: "fs.write",
     actionClass: "WRITE_LOW" as const, riskTier: "high" as const, status: "PENDING" as const, required: 1, received: 0, expiresTs, rolesAllowed: ["APPROVER" as const] });
-
   test("a runtime the client stopped as unresponsive keeps that reason, and what was withdrawn, after its process exits and across a restart", async () => {
     const withdraw = vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(() => ({}) as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>);
     const s = service(), started = await s.start(actor, input());
@@ -185,7 +176,6 @@ describe("P10 native task media lifecycle", () => {
     expect(s.poll(actor, started.taskId).task).toMatchObject({ state: "failed", error: words, runtimeStopsAt: null });
     expect(service().poll(actor, started.taskId).task.error).toBe(words);
   });
-
   test("M1-4: a crash, a refusal and an unreadable store each say exactly what was withdrawn", async () => {
     const withdraw = vi.spyOn(approvalEngine, "cancelApprovalRequestForIntent").mockImplementation(() => ({}) as ReturnType<typeof approvalEngine.cancelApprovalRequestForIntent>);
     // MUTATION: withdraw only for an unresponsive runtime (the old rule) and the crash withdraws nothing.
@@ -204,7 +194,6 @@ describe("P10 native task media lifecycle", () => {
     await finish(new AMCNativeUnresponsiveError("work", 120_000));
     await vi.waitFor(() => expect(unread.poll(actor, third.taskId).task.error).toContain("The session's approval requests could not be read, so none was withdrawn; check the signed approval inbox."));
   });
-
   test("M1-1: Studio's client pauses only for a pending request of this task's own session, with the expiry the notice claims", async () => {
     // MUTATION: make sessionWaitJustified return true and the invented approval is admitted.
     const s = service();

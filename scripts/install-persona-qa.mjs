@@ -453,7 +453,7 @@ export function runPersona(persona, tarball, tmp, { baseEnv = process.env, execu
 }
 
 function markdownCell(value) {
-  return String(value ?? "n/a").replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+  return String(value ?? "n/a").replaceAll("|", "\\|").replace(/\s+/g, " ").trim();
 }
 
 export function renderMarkdownReport(receipt) {

@@ -290,6 +290,7 @@ it.skipIf(process.platform === "win32")("checks the executable before the Window
 // Round 3: a native binary whose name or arguments launch other code is never "binary pinned".
 describe.skipIf(process.platform === "win32")("native launchers and launching arguments", () => {
   it.each([
+    ["lua5.4", ["s.lua"]], ["tclsh-v8.6", ["s.tcl"]],
     ["gawk", ["-f", "prog.awk"]], ["mawk", ["-f", "prog.awk"]], ["lua", ["s.lua"]], ["luajit", ["s.lua"]],
     ["julia", ["s.jl"]], ["wasmtime", ["s.wasm"]], ["qemu-x86_64", ["srv"]], ["dart", ["run", "s.dart"]],
     ["swift", ["s.swift"]], ["mono", ["s.exe"]], ["tclsh", ["s.tcl"]], ["expect", ["s.exp"]],

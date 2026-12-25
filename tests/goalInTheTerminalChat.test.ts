@@ -39,7 +39,8 @@ test("the run asks the person as the chat does, and cannot be steered", async ()
   for (const flag of ["--interactive-steer", "--stream", "--session", "--keep-open"]) expect(goal).not.toContain(flag);
   expect(message).not.toContain("--goal-rounds");
   expect(message).not.toContain("--session");
-  expect(said).toContain("up to 5 rounds and runs the checks of this folder after each: All tests.");
+  expect(said).toContain("AMC works on this in up to 5 rounds and runs the checks of this folder after each: All tests.");
+  expect(said).toContain("AMC works on it now, 3 rounds at most. Ctrl+C stops it.");
 }, 60_000);
 
 test("Enter starts five rounds and leaves the next line for the chat", async () => {

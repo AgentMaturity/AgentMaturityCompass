@@ -71,3 +71,13 @@ describe("release readiness scripts", () => {
     expect(script).toContain("--skip-install-build");
   });
 });
+
+test("prepack snapshots expose only option presence and argument count", () => {
+  const script = readFileSync(join(root, "scripts", "prepack-release-check.mjs"), "utf8");
+  const snapshot = script.slice(script.indexOf("function debugSnapshot"), script.indexOf("function run("));
+  expect(snapshot).toContain("argumentCount: process.argv.length");
+  for (const field of ["NODE_OPTIONS", "npm_execpath", "npm_node_execpath"]) {
+    expect(snapshot.split("env." + field)).toHaveLength(2);
+    expect(snapshot).toContain("Boolean(env." + field + ")");
+  }
+});

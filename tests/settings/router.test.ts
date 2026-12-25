@@ -121,10 +121,11 @@ describe("the route by itself", () => {
     const paths = settingsOperations() as Record<string, Record<string, { responses: Record<string, { content?: Record<string, { schema: { properties: { data: { required: string[]; properties: { settings: { items: { properties: object } } } } } } }> }> }>>;
     const operations = Object.entries(paths).flatMap(([path, methods]) => Object.keys(methods).map(method => `${method.toUpperCase()} ${path.replace("/api/v1", "")}`));
     expect(operations.sort()).toEqual(["DELETE /settings", "DELETE /settings/sets", "GET /settings", "GET /settings/chat",
-      "GET /settings/file", "GET /settings/month", "PATCH /settings", "POST /settings/commit-name", "POST /settings/file", "POST /settings/sets"]);
+      "GET /settings/commit-name", "GET /settings/file", "GET /settings/month", "PATCH /settings", "POST /settings/commit-name", "POST /settings/file", "POST /settings/sets"]);
     const described = (path: string) => Object.values(Object.entries(paths).find(([name]) => name.endsWith(path))![1].get!.responses["200"]!.content!)[0]!.schema.properties.data;
     const view = (await send("GET")).data!, chat = (await send("GET", "/chat?provider=ollama&model=a-model&tools=none")).data!;
     expect(described("/settings").required.sort()).toEqual(Object.keys(view).sort());
+    expect(described("/settings/commit-name").required).toEqual(["name"]);
     for (const [path, rows] of [["/settings", view.settings], ["/settings/chat", chat.settings]] as const) {
       const names = Object.keys(described(path).properties.settings.items.properties);
       for (const row of rows) for (const word of Object.keys(row)) expect(names, `${path} ${row.id}`).toContain(word);
@@ -159,6 +160,16 @@ describe("the route through Studio's entrance", () => {
     const answer = await response.json() as { data?: Answer; code?: string };
     return { status: response.status, code: answer.code, data: answer.data };
   };
+  test("reading the Git name shows it without saving it", async () => {
+    who = someone(PERSON, "OWNER");
+    const lookup = vi.spyOn(git, "nameFromGit").mockResolvedValue({ name: "Ana", address: "ana@example.org" });
+    try {
+      expect(await send("GET", "/commit-name")).toMatchObject({ status: 200, data: { name: "Ana <ana@example.org>" } });
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(valueIn((await send("GET")).data, "code.chat-name")[0]).toBe("");
+    } finally { lookup.mockRestore(); }
+  });
+
   test.each(["changed", "missing", "remote", "confirmed"])("the name for a commit is %s", async state => {
     who = someone(PERSON, "OWNER");
     const shown = "Ana <ana@example.org>";

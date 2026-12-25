@@ -507,7 +507,7 @@ const AMC_I18N = (() => {
         el.setAttribute('aria-label', val);
         if (el.textContent.trim()) el.textContent = val;
       } else {
-        el.innerHTML = val;
+        el.replaceChildren(...String(val).split('<br>').flatMap((line, i) => i ? [document.createElement('br'), line] : [line]));
       }
     });
     // Update active state in switcher

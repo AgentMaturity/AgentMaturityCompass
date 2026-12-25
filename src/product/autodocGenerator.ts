@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 /**
  * autodocGenerator.ts — Auto Documentation Generator.
  *
@@ -178,7 +179,7 @@ export class AutoDocGenerator {
         const inputs = step.inputs.length ? step.inputs.join(', ') : '—';
         const outputs = step.outputs.length ? step.outputs.join(', ') : '—';
         const tools = step.tools.length ? step.tools.join(', ') : '—';
-        const d = step.description.replace(/\|/g, '\\|');
+        const d = markdownTableText(step.description);
         lines.push(`| **${step.name}** | ${d} | ${inputs} | ${outputs} | ${tools} |`);
       }
     } else {

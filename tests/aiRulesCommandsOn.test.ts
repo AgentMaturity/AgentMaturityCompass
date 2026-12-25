@@ -57,7 +57,8 @@ test("without the tick, two people have to say yes", async () => {
   const dir = folder();
   owner(dir);
   const signed = await sign(dir, { commands: true, ownYes: false });
-  expect(signed.words).toEqual([expect.stringMatching(/^Switched on: Run a command\. Yes, after a yes from two people\./), expect.stringMatching(/^Switched on: Run a command in the background, such as a server\. Yes, after a yes from two people\./)]);
+  expect(signed.words).toEqual([expect.stringMatching(/^Switched on: Run a command\. Yes, after a yes from two people\./),
+    expect.stringMatching(/^Switched on: Run a command in the background, such as a server\. Yes, after a yes from two people\./)]);
   expect(ownYesFor(dir)).toBeUndefined();
 }, 60_000);
 

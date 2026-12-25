@@ -16,5 +16,5 @@ test.each([["1", 0], [undefined, 1]])("a stop is said by the program only outsid
   try { (process.listeners("SIGINT").find(one => !before.includes(one)) as () => void)(); } finally { disarm(); }
   expect(cancel).toHaveBeenCalledWith({ kind: "user" });
   expect(said).toHaveLength(times);
-  expect(said.join("")).toBe(times === 0 ? "" : "\u001b[33m\ncancelling the turn (cause: user)…\u001b[39m".replace("\n", "\u001b[39m\n\u001b[33m"));
+  expect(said.join("")).toBe(times === 0 ? "" : "\u001b[33m\u001b[39m\n\u001b[33mcancelling the turn (cause: user)…\u001b[39m");
 });

@@ -45,7 +45,7 @@ export function staysOffHere(workspace: string, need: Need): string | null {
 /** Commands inside the fence of this folder, or the pages of one site, each with a question, as the page signs it (./commandsOn.ts, ./pagesOn.ts). True: it is open now. */
 export async function signNeed(workspace: string, { page }: { readonly page?: string }, say: Say, confirm: Confirm): Promise<boolean> {
   const input = { workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")) };
-  return await shownAndSigned((more) => page === undefined ? letCommandsRun({ ...input, ...more }, []) : letPagesOpen({ ...input, ...more }, new URL(page).hostname, false), say, confirm, () => true);
+  return await shownAndSigned((more) => page === undefined ? letCommandsRun({ ...input, ...more, terminal: true }, []) : letPagesOpen({ ...input, ...more }, new URL(page).hostname, false), say, confirm, () => true);
 }
 
 const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); };

@@ -1,3 +1,4 @@
+import { markdownTableText } from "../utils/markdownTableText.js";
 import { envelopeForUnverifiedResult } from "../claims/eligibility/adapters/results.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend } from "../claims/eligibility/render.js";
 import type { ClaimEnvelope } from "../claims/eligibility/types.js";
@@ -97,7 +98,7 @@ function renderEuAIActClassification(classification: EuAIActClassification): str
   ];
   for (const pack of classification.packs) {
     lines.push(
-      `| ${pack.packId} | ${pack.classification.replace(/\|/g, "\\|")} | ${pack.annexIIIPoints.join(", ") || "-"} | ${pack.generalPurpose ? "yes" : "no"} |`
+      `| ${pack.packId} | ${markdownTableText(pack.classification)} | ${pack.annexIIIPoints.join(", ") || "-"} | ${pack.generalPurpose ? "yes" : "no"} |`
     );
   }
   const prohibited = classification.packs.filter((pack) => pack.prohibitedFlag).map((pack) => pack.packId);
@@ -117,7 +118,7 @@ function renderModuleActivationTable(rows: ModuleActivationRow[]): string {
 
   for (const row of rows) {
     lines.push(
-      `| ${row.moduleId} | ${row.moduleName} | ${row.relevance} | ${row.status} | ${row.activationReason.replace(/\|/g, "\\|")} |`
+      `| ${row.moduleId} | ${row.moduleName} | ${row.relevance} | ${row.status} | ${markdownTableText(row.activationReason)} |`
     );
   }
 
@@ -138,7 +139,7 @@ function renderComplianceGaps(groups: ComplianceGapGroup[]): string {
     lines.push("| Question | Dimension | Current | Required | Remediation |", "|---|---|---|---|---|");
     for (const gap of group.gaps) {
       lines.push(
-        `| ${gap.questionId} | ${gap.dimension} | L${gap.currentLevel} | L${gap.requiredLevel} | ${gap.remediation.replace(/\|/g, "\\|")} |`
+        `| ${gap.questionId} | ${gap.dimension} | L${gap.currentLevel} | L${gap.requiredLevel} | ${markdownTableText(gap.remediation)} |`
       );
     }
     lines.push("");
@@ -156,7 +157,7 @@ function renderRoadmap(roadmap: DomainRoadmapItem[]): string {
 
   for (const item of roadmap) {
     lines.push(
-      `| ${item.priority} | ${item.timeframe} | ${item.action.replace(/\|/g, "\\|")} | ${item.moduleId ?? "-"} | ${item.regulatoryImpact.replace(/\|/g, "\\|")} |`
+      `| ${item.priority} | ${item.timeframe} | ${markdownTableText(item.action)} | ${item.moduleId ?? "-"} | ${markdownTableText(item.regulatoryImpact)} |`
     );
   }
 

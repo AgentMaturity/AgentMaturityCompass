@@ -55,7 +55,7 @@ function makeWorkspace(kind: (typeof KINDS)[number]): string {
   roots.push(root);
   initWorkspace({ workspacePath: root, agentId: "default" });
   if (kind === "coding" || kind === "regulated") applyStarterProfile(root, kind, OWNER);
-  // The corpus was recorded with the coding list as it was before it offered ls, glob and grep.
+  // Use the recorded coding and regulated lists. Only coding offered spill reads.
   const recordedList = (webHosts: readonly string[]): void => {
     writeFileSync(join(root, ".amc", "tools.yaml"), starterToolsText({ webHosts, spillRead: kind !== "regulated", before: true }));
     signToolsConfig(root);

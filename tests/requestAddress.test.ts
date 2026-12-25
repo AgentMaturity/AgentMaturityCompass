@@ -237,7 +237,7 @@ test.each([["The host router", router, "/host/healthz"], ["The notary", notary, 
 test("an address is read the same way for every server", async () => {
   const server = createServer((req, res) => {
     const url = requestUrl(req, res);
-    if (url) res.end(JSON.stringify([url.pathname, url.search]));
+    if (url) res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify([url.pathname, url.search]));
   });
   closers.push(() => new Promise((done) => { server.close(done); server.closeAllConnections(); }));
   const port = await new Promise<number>((done) => server.listen(0, "127.0.0.1", () => done((server.address() as { port: number }).port)));

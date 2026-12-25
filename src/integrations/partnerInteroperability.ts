@@ -122,7 +122,7 @@ export interface PartnerInteroperabilityWriteResult {
 }
 
 function safeIdPart(value: string): string {
-  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "partner";
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|(?<!-)-+$/g, "").slice(0, 80) || "partner";
 }
 
 function normalizeFieldReview(fieldReview: PartnerFieldReviewDecision[]): PartnerFieldReviewDecision[] {

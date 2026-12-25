@@ -17,8 +17,9 @@ const noCopy = (api, why) => api.ask("AMC did not copy this chat", why, html`${b
 
 /** Copies the open chat and opens the copy. `replaces`: the copy takes the place of the chat in the list. True: the copy is open. */
 export async function copyWhole(api, send, { replaces = false, next: words }) {
-  const { chat, changing } = api.state, id = chat.task.taskId;
+  const { chat, changing } = api.state, id = chat.task.taskId, me = api.me;
   if (changing) return;
+  const current = () => !api.state.signedOut && api.me === me && api.state.chat === chat;
   if (!tries.has(id)) tries.set(id, newNumber());
   api.shut();
   api.draw({ changing: true });
@@ -28,22 +29,26 @@ export async function copyWhole(api, send, { replaces = false, next: words }) {
     copy = await send(tries.get(id));
   } catch (error) {
     api.draw({ changing: false });
-    if (!error?.code?.startsWith("NATIVE_")) throw error;
-    tries.delete(id);
+    const refused = error?.code?.startsWith("NATIVE_");
+    if (refused) tries.delete(id);
+    if (!current()) return;
+    if (!refused) throw error;
     noCopy(api, error.message);
     return;
   }
   tries.delete(id);
   api.draw({ changing: false });
-  if (api.state.signedOut || api.state.chat !== chat) return;
+  if (!current()) return;
   if (copy.state === "failed") { noCopy(api, copy.error); return; }
   if (replaces) {
     keepDraft(copy.taskId, field()?.value ?? ""); // what was typed before the press
     keepDraft(id, "");
     await pinAlong(api, id, copy.taskId);
+    if (!current()) return;
   }
   api.set({ chats: put(api.state.chats, copy, replaces && id) });
   await openChat(api, copy.taskId, replaces ? "replaceState" : "pushState");
+  if (api.state.signedOut || api.me !== me || api.state.open !== copy.taskId || api.state.chat?.task.taskId !== copy.taskId || over(api.state.chat.task)) return;
   api.draw({ next: words });
   api.toast(words);
   return true;
@@ -61,7 +66,9 @@ const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly 
   && canMove(task) && Boolean(task.sessionId) && !over(task) && !can.demo && can.scope.ready && task.toolsDigest !== can.scope.digest;
 
 /** What the AI needed at the end of its last answer while it was closed in the folder (src/agent/handOver.ts): a command, or a web page. Null: nothing. */
-export const wanted = ({ handed } = {}) => {
+export const wanted = (task = {}) => {
+  const { handed } = task;
+  if (over(task) || handed?.unconfirmed) return null;
   const { command, page, question: reason } = (handed?.kind === "question" && !handed.answered && handed.questions?.[0]) || {};
   return command ? { kind: "command", text: command, reason } : page ? { kind: "page", text: page, reason } : null;
 };

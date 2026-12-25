@@ -76,7 +76,7 @@ async function outcome(args: string[], shadow = probing(shadowRunFor(prepared())
 function argsFor(option: Option): string[] {
   const flag = option.long!;
   if (!option.required && !option.optional) return [flag];
-  return [flag, ({ "--agent": "default", "--output-format": "text" } as Record<string, string>)[flag] ?? option.argChoices?.[0] ?? "1"];
+  return [flag, ({ "--agent": "default", "--output-format": "text", "--command-output-kb": "16" } as Record<string, string>)[flag] ?? option.argChoices?.[0] ?? "1"];
 }
 
 const SAFE_FLAGS = ["--agent", "--stream", "--provider", "--model", "--base-url", "--credential", "--credentials-home", "--credentials-file",

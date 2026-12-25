@@ -532,8 +532,7 @@ async function loadDoc(docName, section = '') {
 function renderDoc(md, docName, section = '') {
   const content = document.getElementById('doc-content');
   const html = marked.parse(md, {
-    gfm: true,
-    breaks: false,
+    gfm: true, breaks: false,
     headerIds: true,
   });
   content.innerHTML = `
@@ -542,9 +541,10 @@ function renderDoc(md, docName, section = '') {
       <span>Evidence over claims.</span>
       <span class="doc-brandline-status">A guide from the AMC source</span>
     </div>
-    <article class="doc-article" data-doc="${escHtml(docName)}">${html}</article>
+    <article class="doc-article">${html}</article>
   `;
   const article = content.querySelector('.doc-article');
+  article.dataset.doc = docName;
   ensureRenderedHeadingIds(article);
   rewriteRenderedGuideLinks(article, docName);
   addCopyButtons();

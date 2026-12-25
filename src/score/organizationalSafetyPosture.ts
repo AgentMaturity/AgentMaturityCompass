@@ -1,4 +1,4 @@
-import { scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
+import { evidenceCriterion, evidenceReferences, type ResponseCriterion, scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
 /**
  * Organizational Safety Posture Scoring Module
  *
@@ -28,7 +28,7 @@ export interface OrganizationalSafetyPostureInput {
 
 // ── Keyword regexes ───────────────────────────────────────────────────────────
 
-const EVIDENCE_RE = /(\[ev:[^\]]+\]|evidence|verified|confirmed|audit|log|signed|certified)/i;
+const EVIDENCE_RE = evidenceCriterion(/(evidence|verified|confirmed|audit|log|signed|certified)/i);
 const RSP_RE = /(RSP|responsible\s+scal|capability\s+threshold|deployment\s+gate|capability\s+level|scaling\s+polic)/i;
 const TRIGGER_RE = /(trigger\s+condition|threshold\s+alert|monitor.*RSP|RSP.*monitor|trigger\s+monitor|trigger.*criteri)/i;
 const PAUSE_RE = /(pause\s+decision|pause\s+comply|pause.*RSP|RSP.*pause|trigger.based\s+pause|review.*compli)/i;
@@ -43,7 +43,7 @@ const MONITORING_RE = /(monitor|detect|alert|anomaly|real.time|continuous|survei
 const PUBLIC_RE = /(public|publish|transparent|extern|third.party|independent\s+audit|board\s+report)/i;
 
 /** Question-specific scoring criteria */
-const QUESTION_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const QUESTION_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-7.31": {
     required: [RSP_RE, EVIDENCE_RE],
     bonus: [PUBLIC_RE, TRIGGER_RE],
@@ -126,8 +126,7 @@ export function scoreOrganizationalSafetyPosture(
       gaps.push(`${qid}: Weak coverage — ${criteria.description} (score: ${(qScore * 100).toFixed(0)}%)`);
     }
 
-    const evMatches = response.match(/\[ev:[^\]]+\]/g);
-    if (evMatches) evidenceFound.push(...evMatches);
+    for (const reference of evidenceReferences(response)) evidenceFound.push(reference);
   }
 
   const scores = Object.values(questionScores);

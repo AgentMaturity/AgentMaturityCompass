@@ -1063,6 +1063,15 @@ A helper that may do more asks you wherever the chat asks. One helper at a time 
 - Without your choice: read (Only read)
 - Counts: in new chats
 
+### How hard helpers think
+
+Less is quicker and costs less. More can help when a helper checks something.
+
+- Name: `chat.helpers.effort`
+- Can be: `chat` (Like the chat), `off` (No thinking), `low` (A little), `medium` (Medium), `high` (Hard), `xhigh` (Very hard), `max` (As hard as it can)
+- Without your choice: chat (Like the chat)
+- Counts: in new chats
+
 ### Helpers at the same time
 
 How many helpers of one chat may work at once.

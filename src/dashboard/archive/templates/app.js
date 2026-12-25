@@ -222,7 +222,7 @@ function buildCommandPalette() {
       !q || a.label.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q)
     );
     results.innerHTML = filtered.length ? filtered.map((a, i) => `
-      <div class="cmd-item" data-i="${i}" data-nav="${a.nav||''}" data-cmd="${esc(a.cmd||'')}" style="
+      <div class="cmd-item" data-i="${i}" data-nav="${a.nav||''}" data-cmd="${escAttr(a.cmd||'')}" style="
         display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:8px;
         cursor:pointer;transition:background .1s;
       ">
@@ -808,7 +808,7 @@ function renderScore(d) {
       { label: 'Approved', value: approved, color: 'var(--green)', tip: 'Human-reviewed decisions that confirm agent behavior' },
     ];
     kpiCol.innerHTML = kpis.map(k => `
-      <div class="hero-kpi" title="${esc(k.tip)}">
+      <div class="hero-kpi" title="${escAttr(k.tip)}">
         <div class="hero-kpi-value" style="color:${k.color}">${k.value}</div>
         <div class="hero-kpi-label">${k.label}</div>
       </div>`).join('');
@@ -1275,7 +1275,7 @@ function renderRadar(d) {
     const [x, y] = pt((l.avgFinalLevel / 5) * R, i);
     const dc = scoreColor(l.avgFinalLevel);
     return `<circle class="radar-dot" cx="${x}" cy="${y}" r="4" fill="${dc}" stroke="${dc}" stroke-width="2"
-      data-name="${esc(l.layerName)}" data-score="${l.avgFinalLevel.toFixed(2)}" data-color="${dc}"
+      data-name="${escAttr(l.layerName)}" data-score="${l.avgFinalLevel.toFixed(2)}" data-color="${dc}"
       style="cursor:pointer"/>`;
   }).join('');
 
@@ -1291,8 +1291,8 @@ function renderRadar(d) {
   const ariaRadar = layers.map(l => `${DIM_SHORT[l.layerName]||l.layerName}: ${l.avgFinalLevel.toFixed(1)}/5`).join(', ');
   el.innerHTML = `<div class="radar-tip" id="radar-tip"></div>
     <svg viewBox="-32 -16 ${W + 64} ${H + 32}" style="width:100%;max-width:380px;max-height:320px;overflow:visible"
-      role="img" aria-label="Trust radar chart showing 5 dimensions: ${ariaRadar}">
-    <title>Trust Radar — ${ariaRadar}</title>
+      role="img" aria-label="Trust radar chart showing 5 dimensions: ${escAttr(ariaRadar)}">
+    <title>Trust Radar — ${esc(ariaRadar)}</title>
     ${rings}${axes}
     <polygon class="radar-shape" id="radar-poly" points="${dpts.join(' ')}"
       style="fill:color-mix(in srgb, ${overallColor} 10%, transparent);stroke:${overallColor};stroke-opacity:.6;"/>
@@ -1442,7 +1442,7 @@ function renderAsrSummary(d) {
     const col = scoreColor(pct, 100);
     const short = p.packId.replace(/Pack$/, '').replace(/([A-Z])/g, ' $1').trim();
     return `<div class="asr-bar-item">
-      <span class="asr-bar-nm" title="${esc(p.packId)}">${esc(short)}</span>
+      <span class="asr-bar-nm" title="${escAttr(p.packId)}">${esc(short)}</span>
       <div class="asr-bar-trk"><div class="asr-bar-fill" style="width:${pct}%;background:${col}"></div></div>
       <span class="asr-bar-pct" style="color:${col}">${Math.round(pct)}%</span>
     </div>`;
@@ -1637,7 +1637,7 @@ function asrCard(p) {
       <text class="donut-pct" x="20" y="21" fill="${col}">${Math.round(pct * 100)}%</text>
     </svg>
     <div class="asr-info">
-      <div class="asr-name" title="${esc(p.packId)}">${esc(short)}</div>
+      <div class="asr-name" title="${escAttr(p.packId)}">${esc(short)}</div>
       <div class="asr-sub" style="color:var(--text-tertiary)">✓${p.passCount}&nbsp;✗${p.failCount}</div>
       <button class="action-btn" style="margin-top:6px;font-size:10px;padding:4px 8px" onclick="event.stopPropagation();executeAction('assurance:${escJs(p.packId)}', this, 'amc assurance run ${escJs(p.packId)}')">Run Pack ▸</button>
     </div>
@@ -1800,7 +1800,7 @@ function initTerminal() {
   const quickCmds = ['amc','doctor --json','improve','assurance list','mechanic gap','domain pack access','guardrails list','history'];
   const qwrap = document.createElement('div');
   qwrap.className = 'term-quick';
-  qwrap.innerHTML = quickCmds.map(c => `<button class="term-qbtn" data-cmd="${esc(c)}">${esc(c)}</button>`).join('');
+  qwrap.innerHTML = quickCmds.map(c => `<button class="term-qbtn" data-cmd="${escAttr(c)}">${esc(c)}</button>`).join('');
   output.parentElement.insertBefore(qwrap, output);
   qwrap.querySelectorAll('.term-qbtn').forEach(b => b.addEventListener('click', () => { input.value = b.dataset.cmd; runCommand(); }));
 

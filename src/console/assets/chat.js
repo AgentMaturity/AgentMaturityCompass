@@ -30,7 +30,7 @@ import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { acts as kindActs, kinds } from "./chat/kinds.js";
 import { newsActs, noteNews, watchOthers } from "./chat/news.js";
-import { notPrivate, privateActs, promise, stillOpen } from "./chat/private.js";
+import { isPrivate, notPrivate, privateActs, promise, stillOpen } from "./chat/private.js";
 import { projectActs } from "./chat/project.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
@@ -251,7 +251,8 @@ function mount(main, api) {
   noteNews(api);
   reading(api);
   findAgain();
-  nameTab(!isCovered() && (state.chat || state.sent) ? titleOf(now(state)) : "Chat");
+  const titleView = (state.chat || state.sent) && !isCovered() ? now(state) : null;
+  nameTab(titleView ? titleOf(titleView) : "Chat", titleView && isPrivate(titleView));
   bringQuestion(state);
   followMade(api);
   followCard(api);
@@ -283,6 +284,7 @@ function mount(main, api) {
   dropFiles(main, { ready: () => Boolean(field()) && !api.state.readOnly && !document.getElementById("pop").open,
     take: (files) => { void takeFiles(api, files); }, refuse: (why) => api.toast(why, { stay: true }) }, signal);
   addEventListener("amc-session-ended", () => {
+    nameTab("Chat");
     visit.abort();
     leave();
     stopSecond();

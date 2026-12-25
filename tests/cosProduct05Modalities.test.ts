@@ -103,7 +103,11 @@ describe("P05 native modalities and version boundaries (unexecuted)", () => {
     if (mutation === "mime") part = { ...part, mediaType: "image/jpeg" };
     if (mutation === "no-bytes") { const { bytes: _bytes, ...reference } = part; part = reference; }
     if (mutation === "gif") { const bytes = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64"); part = { kind: "image", bytes, mediaType: "image/gif", sha256: sha256Hex(bytes) }; }
-    const input = request(mutation === "too-many" ? Array.from({ length: 21 }, () => part) : [part]);
+    if (mutation === "too-many") {
+      const atLimit = request(Array.from({ length: 100 }, () => part));
+      expect(() => ollamaChatEncoder.encode(atLimit)).not.toThrow();
+    }
+    const input = request(mutation === "too-many" ? Array.from({ length: 101 }, () => part) : [part]);
     expect(() => ollamaChatEncoder.encode(mutation === "assistant" ? { ...input, messages: [{ role: "assistant", parts: [part] }] } : input)).toThrow();
   });
   test("Gemini audio v2 retains original WAV samples and neighboring ordered images/text; all other routes refuse", () => {

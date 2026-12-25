@@ -27,18 +27,12 @@ export function allowStudioCors(req: IncomingMessage, res: ServerResponse, optio
   if (origin === undefined) {
     return true;
   }
-  const allowed = new Set([`http://${options.host}:${options.port}`, ...(options.corsAllowedOrigins ?? [])]);
-  let hostMatches = false;
-  try {
-    const originUrl = new URL(origin);
-    hostMatches = originUrl.host === (req.headers.host ?? "");
-  } catch {
-    hostMatches = false;
-  }
+  const scheme = requestUsesHttps(req, trustForwarded) ? "https://" : "http://";
+  const allowed = new Set([scheme + options.host + ":" + options.port, ...(options.corsAllowedOrigins ?? [])]);
   const path = new URL(req.url ?? "/", "http://studio.invalid").pathname;
   const connectionRead = req.method === "GET" && (path === "/leases" || path === "/api/v1/watch/hooks");
-  const expected = (requestUsesHttps(req, trustForwarded) ? "https://" : "http://") + req.headers.host;
-  if (connectionRead ? origin !== expected : !hostMatches && !allowed.has(origin)) {
+  const sameOrigin = req.headers.host !== undefined && origin === scheme + req.headers.host;
+  if (!sameOrigin && (connectionRead || !allowed.has(origin))) {
     const page = options.workspace === undefined ? null : programPage(req, options.workspace, origin, path);
     if (page !== null) {
       res.setHeader("Vary", "Origin");
