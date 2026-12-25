@@ -10,7 +10,7 @@ Open the menu of a chat (the three dots) and choose **Put it away**. A chat with
 
 **Close for good** ends a chat. Nobody can write in it again. You can still read it: it stands under **Put away**, below **Closed for good**. A finished chat that holds only words has the button **Go on in a new chat**. AMC then copies the words into a new chat, and the old one stays as it is.
 
-AMC takes 256 chats that are not closed. A chat that you put away counts among them. To make room, close chats for good.
+AMC takes 2,000 chats that are not closed, and 1,000 messages in one chat. A chat that you put away counts among the 2,000. To make room, close chats for good.
 
 AMC can do it by itself. In **Settings**, under **Privacy and history**, **Put old chats away** moves a chat out of the list on the page when it had no new message for 30 days, 90 days or a year. At first it never does. A pinned chat, a chat that waits for you and the open one stay. Nothing is deleted or closed. **Bring it back** keeps such a chat in the list until its next message, and then the days count anew. In the terminal: `amc settings set list.put-away-after 90`.
 
@@ -46,7 +46,7 @@ The small arrow beside **New chat** hides the list, so the chat has the window f
 Press **Tidy** above the list. Every chat gets a box to tick. **Tick what is older than 30 days** ticks the chats that nobody used for that long, without the pinned ones. A line below the list says how many you ticked, and what you can do with them:
 
 - **Put away** takes them out of the list. The next message brings each one back.
-- **Close for good** ends them, after a question. This makes room when you have 256 chats. The message that says so has the button **Choose chats to close**: it ticks the oldest chats that you put away.
+- **Close for good** ends them, after a question. This makes room when you have 2,000 chats. The message that says so has the button **Choose chats to close**: it ticks the oldest chats that you put away.
 - **Delete the words** deletes them as [below](#delete-a-chat), after a question with the number.
 
 AMC takes one chat after the other and says how far it is. You can stop in between, also by closing the box: what is done stays done, the rest stays as it was. A chat that AMC has to keep does not stop the others. At the end AMC names it, with the reason. After deleting it also names the chats of your list that can still hold the same words, because one was copied from the other, or says that there is one that you cannot tick.

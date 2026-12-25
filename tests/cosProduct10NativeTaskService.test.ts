@@ -479,15 +479,14 @@ describe("P10 native task media lifecycle", () => {
     }
   });
 
-  test("a chat takes 100 messages, and the next one says to start a new chat", async () => {
+  test("a chat goes on after 100 messages, and its record keeps the first and the newest ones", async () => {
     const s = service(), { taskId } = await s.start(actor, input());
     const say = (expectedRevision: number) => s.turn(actor, taskId, { clientRequestId: randomUUID(), expectedRevision, prompt: "Go on." });
     const answered = async () => { await finish(); await vi.waitFor(() => { expect(s.poll(actor, taskId).task.state).toBe("idle"); }); };
     await answered();
-    for (let message = 2; message <= 100; message += 1) { expect((await say(message - 1)).revision).toBe(message); await answered(); }
-    await expect(say(100)).rejects.toMatchObject({ code: "NATIVE_TURN_LIMIT",
-      message: "This chat has 100 messages, and it cannot take more. Start a new chat to go on." });
-    expect(s.poll(actor, taskId).task).toMatchObject({ state: "idle", revision: 100 });
+    for (let message = 2; message <= 103; message += 1) { expect((await say(message - 1)).revision).toBe(message); await answered(); }
+    expect(s.poll(actor, taskId).task).toMatchObject({ state: "idle", revision: 103 });
+    expect(new NativeTaskDescriptors(root).read(taskId)!.submissions.map(one => one.revision)).toEqual([1, ...Array.from({ length: 49 }, (_, index) => 55 + index)]);
   }, 60_000);
 
   test("a reviewed example keeps its one step, 1,024 tokens and two minutes", async () => {

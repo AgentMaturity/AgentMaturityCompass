@@ -44,7 +44,7 @@ import { chatStart } from "./chatStart.js";
 import { folderChatMode } from "./folderChatApproval.js";
 import { asksHere, namesForNewChat, shownInChat } from "./chatToolNames.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
-import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, withSubmission, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { assertSmallChanges, letSmallChangesRun, smallChangesHere } from "./chatSmallChanges.js";
 import { assertWay, wayNow, waysHere, withWay } from "./chatWay.js";
 import { handedKind, handedView } from "./handedOver.js";
@@ -527,7 +527,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (trial?.binding.approvedPlan && tasks.some(task => task.pendingTurn && !task.closed &&
           task.trial?.approvedPlan && task.trial.projectId === trial.binding.projectId))
           throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
-        if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
+        descriptors.assertRoom(1, tasks.length);
         const slow = input.fast ? whyNotFast(input.provider, input.model ?? "", workspace, actor.agentId) : null;
         if (slow !== null) throw new NativeTaskServiceError("FAST_UNAVAILABLE", 409, slow);
         const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true, agentId: actor.agentId };
@@ -660,7 +660,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertNativeTaskInputCapability(entry.client.capabilities, preparedInput!);
         if (input.byItself) recordWentByItself(workspace, d, message, input.clientRequestId);
         entry.descriptor = { ...withWay(withByItself(d, message, input.byItself === true), input.way, input.wayBefore), revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
-          submissions: [...d.submissions, { clientRequestId: input.clientRequestId, bodyHash, revision: d.revision + 1 }] };
+          submissions: withSubmission(d.submissions, { clientRequestId: input.clientRequestId, bodyHash, revision: d.revision + 1 }) };
         descriptors.write(entry.descriptor); admitted = true;
       });
       if (admitted) await dispatch(entry, preparedInput!);

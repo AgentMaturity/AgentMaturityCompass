@@ -238,7 +238,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         return existing;
       }
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
-      if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
+      descriptors.assertRoom();
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
       // A later copy still tells of it, as long as it holds that message.
       const tookOver = takeOver && upTo !== undefined ? { provider: parent.provider, message: upTo + 1 }
@@ -287,7 +287,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     const d = descriptors.lock(() => {
       hooks.assertUniqueSubmission(actor, taskId, clientRequestId);
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
-      if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
+      descriptors.assertRoom();
       const now = Date.now(), chosen = settingsForChat(actor.principalId, hooks.chatAi({ ...ai, agentId: actor.agentId }, { ...today }), undefined);
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
         sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }), ...(askedBeforeAll(rows) && waysHere(workspace, actor.agentId).includes("ask-all") ? { way: "ask-all" as const } : {}) } : {}),
