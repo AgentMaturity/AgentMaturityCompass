@@ -1,0 +1,233 @@
+/* The eight products and A4 in the chat (chat/surfaces/): the quiet row under the box of a new chat, the list behind the
+   button "AMC", and the card beside the chat. The place of the card itself stands in made.css. */
+.s-dock {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.s-row {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 2px;
+  width: 100%;
+  padding: 6px;
+}
+
+.s-tile {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 72px;
+  padding: 8px 2px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+
+.s-tile:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.s-state {
+  position: absolute;
+  top: 11px;
+  left: calc(50% + 13px);
+}
+
+.s-mark {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mark-2);
+}
+
+.s-mark.is-look {
+  border-radius: 2px;
+  background: var(--wait-mark);
+  transform: rotate(45deg);
+}
+
+.s-mark.is-empty {
+  border: 1.5px solid var(--edge);
+  background: none;
+}
+
+.s-line {
+  min-height: 1.5em;
+  color: var(--ink-3);
+  font-size: 15px;
+  text-align: center;
+}
+
+/* The card has the same nine beside it. */
+main:has(> .s-pane) .s-dock {
+  display: none;
+}
+
+.s-open {
+  gap: 7px;
+}
+
+/* Nine lines without scrolling: the question stands beside the name. */
+.s-list {
+  width: min(540px, 100vw / var(--z) - 28px);
+}
+
+.menu.s-list .pop-in > button {
+  min-height: 46px;
+}
+
+.menu.s-list button > span:not(.face) {
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: baseline;
+}
+
+.menu .s-brief {
+  flex: none;
+  max-width: 40%;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-style: normal;
+  text-align: right;
+}
+
+/* ---- the card ---- */
+
+[data-page=chat] main:has(> .s-pane) {
+  height: var(--c-h);
+}
+
+.s-sign {
+  display: grid;
+  flex: none;
+  color: var(--ink-2);
+}
+
+.s-pane .c-made-top h2 small {
+  margin-left: 10px;
+  color: var(--ink-3);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.s-tabs {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 2px 0;
+  padding: 4px;
+  border-radius: var(--r-pill);
+  background: var(--hover);
+}
+
+.s-tabs .icon-btn {
+  color: var(--ink-3);
+}
+
+.s-tabs .icon-btn[aria-pressed=true] {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.s-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  padding: 26px 12px 16px;
+  overflow: auto;
+}
+
+.s-asks {
+  color: var(--ink-2);
+  font-size: 16px;
+}
+
+.s-says {
+  margin-top: -10px;
+  font-size: 25px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -.01em;
+  text-wrap: pretty;
+}
+
+.s-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+
+.s-facts > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.s-facts dt {
+  color: var(--ink-2);
+}
+
+.s-facts dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.s-card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.s-note,
+.s-doing {
+  color: var(--ink-2);
+}
+
+.s-doing {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.s-turns {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--line-2);
+  border-top-color: var(--mark-2);
+  border-radius: 50%;
+  animation: s-turn 1s linear infinite;
+}
+
+@keyframes s-turn {
+  to { transform: rotate(1turn); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s-turns {
+    animation: none;
+  }
+}
+
+[data-calm] .s-turns {
+  animation: none;
+}
+
+@media (max-width: 720px) {
+  .s-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
