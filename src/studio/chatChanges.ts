@@ -91,12 +91,12 @@ function saidYes(workspace: string, agentId: string, rows: readonly EvidenceEven
 
 const noAnswer = (message: number): ChangesRefused => new ChangesRefused("ANSWER_UNKNOWN", `This chat has no answer ${message}. Open the chat again.`);
 
-/** The files of one answer, or of the whole chat, with the turn before it: what "Put back" goes back to. */
-export function filesToPutBack(workspace: string, chat: NativeTaskDescriptor, message?: number): { readonly toTurn: number; readonly files: readonly { readonly path: string; readonly later: readonly number[] }[] } {
+/** The files of one answer, or of the whole chat, with the turn before it: what "Put back" goes back to. `onward`: every file since then. */
+export function filesToPutBack(workspace: string, chat: NativeTaskDescriptor, message?: number, onward = false): { readonly toTurn: number; readonly files: readonly { readonly path: string; readonly later: readonly number[] }[] } {
   if (chat.sessionId === null) return { toTurn: 0, files: [] };
   const rows = chatHistory(workspace, chat.sessionId), messages = messagesOf(workspace, rows), turn = message === undefined ? null : messages.get(message);
   if (turn === undefined) throw noAnswer(message!);
-  const files = turn === 0 ? [] : filesOfAnswer(workspace, rows, turn);
+  const files = turn === 0 ? [] : filesOfAnswer(workspace, rows, turn, onward);
   return { toTurn: turn ? turn - 1 : 0, files: files.map(({ path, later }) => ({ path, later: [...messages].filter(([, of]) => later.includes(of)).map(([number]) => number) })) };
 }
 

@@ -23,6 +23,7 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readEventPayload } from "./eventPayload.js";
 import { prepareForkConversation, selectForkPrefix } from "./forkConversation.js";
+import { prepareForkWords } from "./forkWords.js";
 import { loadCompleteSessionEventHistory } from "./sessionEventHistory.js";
 import { assertSessionOwnerAvailable, readSessionWriter } from "./sessionOwnership.js";
 import { extractEnvelope } from "./sessionTypes.js";
@@ -171,8 +172,9 @@ function surfaceFlags(path: string, mode: number | null, hooks: ReadonlySet<stri
   ];
 }
 
-/** Work out what a rewind to `toTurn` would do. Reads only; writes nothing. `only`: these files and no other. */
-export function planSessionRewind(workspace: string, sessionId: string, toTurn: number, unfinishedIntendedEventId: string | null = null, only?: readonly string[]): RewindPlan {
+/** Work out what a rewind to `toTurn` would do. Reads only; writes nothing. `only`: these files and no other.
+ *  `written`: the person goes on with the words of the chat, and its steps stay behind. */
+export function planSessionRewind(workspace: string, sessionId: string, toTurn: number, unfinishedIntendedEventId: string | null = null, only?: readonly string[], written = false): RewindPlan {
   const events = loadCompleteSessionEventHistory({ workspace }).events;
   const rows = events.filter((row) => row.session_id === sessionId && extractEnvelope(row.meta_json) !== null);
   if (rows.length === 0) throw new SessionRewindRefused("NOT_FOUND", `No native session ${sessionId} in this workspace.`);
@@ -184,7 +186,7 @@ export function planSessionRewind(workspace: string, sessionId: string, toTurn: 
   const changes = changesIn(workspace, after).filter((change) => FILE_TOOLS.has(change.tool) && only?.includes(change.path) !== false);
   const checkpoints = after.filter((row) => row.event_type === "audit" && metaOf(row).auditType === FILE_CHECKPOINT_AUDIT)
     .map((row) => ({ row, meta: metaOf(row), payload: payloadOf(workspace, row) }));
-  try { if (only === undefined) prepareForkConversation(workspace, prefix); }
+  try { if (only === undefined) { if (written) prepareForkWords(workspace, prefix, { stepsStay: true }); else prepareForkConversation(workspace, prefix); } }
   catch (error) { throw new SessionRewindRefused("FORK", `The conversation cannot continue from turn ${toTurn}, so nothing was rewound: ${error instanceof Error ? error.message : String(error)}`); }
   assertNoLiveWriter(events);
   const hookRows = after.filter((row) => row.event_type === "audit").map((row) => ({ meta: metaOf(row), payload: () => payloadOf(workspace, row) }));

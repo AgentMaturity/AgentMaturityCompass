@@ -26,6 +26,8 @@ export interface ChatChange {
   readonly chat?: NativeInteractiveSessionSummary | null;
   /** Go on in a copy of this chat, or not after all. */
   readonly copy?: boolean;
+  /** The person knows that the steps may stay in the old chat, when only its own AI can read them. */
+  readonly written?: true;
   /** The tool programs of the chat. A recorded chat goes on in a copy. */
   readonly servers?: ChatServers;
 }

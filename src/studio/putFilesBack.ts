@@ -50,22 +50,22 @@ export interface PutBackList {
 }
 const WHAT = { restore: "back", recreate: "again", remove: "gone", already: "already" } as const;
 
-function planFor(workspace: string, chat: NativeTaskDescriptor, message: number | undefined, chosen?: readonly string[]): { plan: RewindPlan; later: ReadonlyMap<string, readonly number[]> } {
+function planFor(workspace: string, chat: NativeTaskDescriptor, message: number | undefined, onward = false, chosen?: readonly string[]): { plan: RewindPlan; later: ReadonlyMap<string, readonly number[]> } {
   if (getMode(workspace) === "agent") throw new StepRefusal(403, "CHANGES_AGENT_MODE", `This folder is in agent mode, so nobody puts files back here. ${NOTHING}`);
   if (stillWorking(chat)) throw new StepRefusal(409, "CHANGES_WORKING", "The AI is still working. Stop it first.");
-  const { toTurn, files } = filesToPutBack(workspace, chat, message), later = new Map(files.map((file) => [file.path, file.later]));
+  const { toTurn, files } = filesToPutBack(workspace, chat, message, onward), later = new Map(files.map((file) => [file.path, file.later]));
   if (files.length === 0) throw new StepRefusal(409, "CHANGES_NONE", "This answer changed no file with the file tools of AMC.");
   if (chosen?.some((path) => !later.has(path))) throw changedMeanwhile("CHANGES_MOVED");
   try { return { plan: planSessionRewind(workspace, chat.sessionId!, toTurn, null, chosen ?? [...later.keys()]), later }; } catch (error) { throw refused(error, chat); }
 }
 
-export function putBackList(workspace: string, chat: NativeTaskDescriptor, message?: number): PutBackList {
-  const { plan, later } = planFor(workspace, chat, message);
+export function putBackList(workspace: string, chat: NativeTaskDescriptor, message?: number, onward?: boolean): PutBackList {
+  const { plan, later } = planFor(workspace, chat, message, onward);
   return { files: plan.files.map(({ path, action }) => ({ path, what: WHAT[action], later: later.get(path)! })),
     stays: plan.conflicts.map(({ path, reason }) => ({ path, why: STAYS[reason] })), otherSteps: plan.uncoveredCalls, head: plan.parentHeadEventHash };
 }
 
-export interface PutBackChoice { readonly answer?: number | undefined; readonly files: readonly string[]; readonly head: string; readonly password: string }
+export interface PutBackChoice { readonly answer?: number | undefined; /** Also the files that only later answers changed: the folder as it was before that question. */ readonly onward?: boolean | undefined; readonly files: readonly string[]; readonly head: string; readonly password: string }
 export interface PutBackDone { readonly files: readonly { readonly path: string; readonly done: boolean }[]; readonly record: string }
 
 /** One at a time in a folder: two of them would each find the other's files changed. A commit from the page waits too. */
@@ -77,7 +77,7 @@ export async function putFilesBack(workspace: string, chat: () => NativeTaskDesc
   busy.add(workspace);
   try {
     const plan = (): RewindPlan => {
-      const { plan: now } = planFor(workspace, chat(), choice.answer, choice.files);
+      const { plan: now } = planFor(workspace, chat(), choice.answer, choice.onward, choice.files);
       if (now.parentHeadEventHash !== choice.head || now.conflicts.length > 0) throw changedMeanwhile("CHANGES_MOVED");
       return now;
     };

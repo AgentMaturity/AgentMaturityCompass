@@ -484,7 +484,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     /** What counts from the next question on. What a recorded chat was begun with changes only in a copy of it. */
     const change = (next: ChatChange): readonly string[] => {
       // A refused copy and refused choices leave everything as it was.
-      const was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy === true) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools }) : null;
+      const was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy === true) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools, ...(next.written && { written: true }) }) : null;
       const goOnInCopy = () => { if (sessionId !== null && copy !== null && forkFrom === null) copyOf(sessionId, was, copy); };
       if (next.servers !== undefined) {
         choose({ ...typed, mcp: typed.mcp === false ? undefined : typed.mcp }, route.guide, route.tools, next.servers);

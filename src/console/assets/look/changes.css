@@ -38,7 +38,9 @@ button.h-entry:hover { background: var(--hover); }
 .h-pick label:has(:disabled) { cursor: default; }
 .h-pick input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ink); }
 .h-pick strong { display: block; font: 500 15px/1.45 var(--mono); overflow-wrap: anywhere; }
+.h-pick strong.is-words { font-family: inherit; font-size: inherit; }
 .h-pick label span span { color: var(--ink-2); }
+.h-pick ~ div > label { margin-top: 16px; }
 .h-pick ~ label:is([for="h-commit-word"], [for="h-checks-word"]) { margin-top: 16px; }
 .h-end { display: block; margin-top: 4px; font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
