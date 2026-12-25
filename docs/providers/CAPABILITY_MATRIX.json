@@ -382,7 +382,7 @@
       "route": "deepseek",
       "protocol": "deepseek-chat-completions",
       "adapter": "deepseek-chat@2",
-      "encoder": "deepseek-chat@2",
+      "encoder": "deepseek-chat@3",
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
@@ -407,7 +407,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unsupported",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -903,7 +903,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1027,7 +1027,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1151,7 +1151,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1275,7 +1275,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1399,7 +1399,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1523,7 +1523,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1647,7 +1647,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1771,7 +1771,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -1895,7 +1895,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {
@@ -2019,7 +2019,7 @@
         },
         "image-input": {
           "support": "unknown",
-          "declared": "unknown",
+          "declared": "supported",
           "tests": []
         },
         "image-output": {

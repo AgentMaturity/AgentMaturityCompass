@@ -61,8 +61,9 @@ const FAILS = {
   programsChanged: ({ why }) => ["The tool programs of this chat changed.", `${KEPT} ${why ?? ""}`, NEW],
   slow: ({ ai, why }) => [why || `${nameOf(ai)} could not answer the faster way.`, `${KEPT} ${why ? "" : "The AI company may have no room there right now. "}You can ask at the usual speed and price.`,
     ["Ask at the usual speed", { act: "ask-slow" }]],
-  cannot: (at) => at.programs ? [`${nameOf(at.ai)} does not take this question.`, `${KEPT} Not every AI can use tool programs. Ask without them, or choose another AI.`, WITHOUT] : [`${nameOf(at.ai)} does not take this question.`,
-    `${KEPT} ${at.pdf ? "The PDF may be the reason. Take out its password, or send a part of it. " : at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
+  cannot: (at) => at.programs && !at.pdf && !at.pictures ? [`${nameOf(at.ai)} does not take this question.`, `${KEPT} Not every AI can use tool programs. Ask without them, or choose another AI.`, WITHOUT] : [`${nameOf(at.ai)} does not take this question.`,
+    `${KEPT} ${at.pdf ? "The PDF may be the reason. Take out its password, or send a part of it. " : at.pictures ? "The picture may be the reason. " : ""}${
+      at.programs ? "Not every AI can use tool programs either. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
   stop: ({ stop }) => [stop?.holds ? stopWords(stop) : "This chat reached the limit that you chose for it.", `${KEPT} They go out when you go on.`, stop?.holds && !stop.fixed ? wayPast(stop) : NEW],

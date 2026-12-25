@@ -2,6 +2,7 @@
  * Wire images contain data + mimeType, not filenames, local paths or digests.
  * Optional uri is a source annotation, NEVER a fetch instruction.
  */
+import { DEEPSEEK_CHAT_ID } from "../llm/providers/deepseekContract.js";
 import { OLLAMA_CHAT_ID } from "../llm/providers/ollamaContract.js";
 import { materializeNativeImages, PDF_MEDIA_TYPE, snapshotNativeImages, NativeImageInputError,
   type NativeImageInput, type NativeImageMediaType, type QueuedNativeImage } from "../attachments/nativeImageInput.js";
@@ -38,6 +39,7 @@ export function acpSupportsImageInput(route?: AcpPromptRoute): boolean {
       && route.capabilities.protocol === "openai-chat-completions")
     || (route.encoderId === GEMINI_CONTENT_ID && (route.encoderVersion === 1 || route.encoderVersion === 2)
       && route.capabilities.protocol === "gemini-generate-content")
+    || (route.encoderId === DEEPSEEK_CHAT_ID && route.encoderVersion === 3 && route.capabilities.protocol === "deepseek-chat-completions")
     || (route.encoderId === OLLAMA_CHAT_ID && route.encoderVersion === 1 && route.capabilities.protocol === "ollama-chat");
 }
 

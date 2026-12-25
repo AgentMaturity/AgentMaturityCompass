@@ -153,9 +153,10 @@ export function prepareRequest(session: SessionService, spec: PrepareRequestSpec
     throw new RequestPreparationError(`refusing to build a request over inconsistent evidence: ${resolution.notes.join("; ")}`);
   }
 
-  assertOwnHistory(resolution.request, spec.providerId, encoder.id);
-  spec.assertRequest?.(resolution.request);
-  const leftOutMessages = encoder.leftOut?.(resolution.request);
+  const request = encoder.fit ? { ...resolution.request, params: encoder.fit(resolution.request) } : resolution.request;
+  assertOwnHistory(request, spec.providerId, encoder.id);
+  spec.assertRequest?.(request);
+  const leftOutMessages = encoder.leftOut?.(request);
   return session.recordRequestHeader({
     ...(leftOutMessages ? { leftOutMessages } : {}),
     ...(spec.modelMetadata === undefined ? {} : { modelMetadata: spec.modelMetadata }),
@@ -163,7 +164,7 @@ export function prepareRequest(session: SessionService, spec: PrepareRequestSpec
     ...(spec.routingDecision === undefined ? {} : { routingDecision: spec.routingDecision }),
     model: spec.model,
     providerId: spec.providerId,
-    params: spec.params,
+    params: request.params,
     encoderId: encoder.id,
     encoderVersion: encoder.version,
     systemPromptEventId: spec.systemPromptEventId,
@@ -172,6 +173,6 @@ export function prepareRequest(session: SessionService, spec: PrepareRequestSpec
     projectionDigest: resolution.projectionDigest,
     sourceEventIds: resolution.sourceEventIds,
     historyRule,
-    requestBytes: encoder.encode(resolution.request)
+    requestBytes: encoder.encode(request)
   });
 }

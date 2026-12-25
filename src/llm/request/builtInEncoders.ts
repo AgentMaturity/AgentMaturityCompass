@@ -22,7 +22,7 @@ import { openaiResponsesEncoder } from "./openaiResponsesEncoder.js";
 import { openaiResponsesEncoderV2 } from "./openaiResponsesEncoderV2.js";
 import { openaiResponsesEncoderV5 } from "./openaiResponsesEncoderV5.js";
 import { openaiResponsesEncoderV3 } from "./openaiResponsesEncoderV3.js";
-import { deepseekChatEncoder, deepseekChatEncoderV2 } from "./deepseekChatEncoder.js";
+import { deepseekChatEncoder, deepseekChatEncoderV2, deepseekChatEncoderV3 } from "./deepseekChatEncoder.js";
 import { geminiContentEncoder } from "./geminiContentEncoder.js";
 import { geminiContentEncoderV2 } from "./geminiContentEncoderV2.js";
 import { ollamaChatEncoder } from "./ollamaChatEncoder.js";
@@ -63,6 +63,7 @@ export const BUILT_IN_REQUEST_ENCODERS: readonly RequestEncoder[] = [
   openaiWebRulesEncoder,
   deepseekChatEncoder,
   deepseekChatEncoderV2,
+  deepseekChatEncoderV3,
   geminiContentEncoder,
   geminiContentEncoderV2,
   ollamaChatEncoder
