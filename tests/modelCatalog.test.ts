@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MODEL_PRICING, MODEL_PRICING_AS_OF, lookupModelPrice } from "../src/product/modelPricing.js";
 import { catalogProtocolForEncoder, createModelMetadataSnapshot, listModelMetadata, parseModelMetadataSnapshot } from "../src/llm/modelCatalog.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -93,6 +93,8 @@ describe("provider-aware model metadata catalog", () => {
   });
 
   it("lists only matching provider/protocol catalog entries for discovery", () => {
+    expect(listModelMetadata("openai-responses", "openai-responses").map(snapshot => snapshot.model)).toEqual(["gpt-4o", "gpt-4o-mini", "gpt-5.4-mini"]);
+    vi.setSystemTime(new Date("2026-12-25T12:00:00Z"));
     const snapshots = listModelMetadata("openai-responses", "openai-responses");
     expect(snapshots.map((snapshot) => snapshot.model)).toEqual(["gpt-4o", "gpt-4o-mini", "gpt-5.4-mini", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]);
     expect(snapshots.every((snapshot) => snapshot.providerId === "openai-responses"
