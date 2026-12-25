@@ -27,7 +27,7 @@ const RUNS = {
 const may = (me, run) => me?.isAdmin === true || RUNS[run].who.some((role) => me?.roles?.includes(role));
 const whoMay = (run) => RUNS[run].who.length > 1 ? "An owner or an operator can do this" : "An owner can do this";
 
-let shown = null; // { surface, aside, back }: the card that stands beside the chat, and the button that opened it
+let shown = null; // { surface, aside, of, back, text }: the card beside the chat, its agent, the button that opened it, what is drawn
 let running = null; // { surface, of }: the one step that AMC does now. It goes on when the card is shut
 let told = {}; // what a card says about its last step, or why there is no card
 /** made.js can take the place for something that the AI made. Then no card stands there. */
@@ -54,11 +54,10 @@ function steps(api, { surface, steps: all }) {
     ${running && html`<p class="s-doing" role="status"><i class="s-turns"></i>${running.surface === surface && running.of === agent() ? `${RUNS[running.run].doing} You can go on with the chat.` : `AMC still works on ${surfaceOf(running.surface).name}. Then you can start the next step.`}</p>`}`;
 }
 
+/** Only what changed is drawn: the page is drawn again with every part of an answer, and the card keeps its place meanwhile. */
 function draw(api) {
   const { surface, aside } = shown, { name, icon, asks } = surfaceOf(surface), card = cardOf(surface), note = told[surface];
-  const held = aside.contains(document.activeElement) ? document.activeElement : null, again = bookmark(held);
-  aside.setAttribute("aria-label", `Beside the chat: ${name}`);
-  fill(aside, html`<div class="c-made-top"><button type="button" class="btn quiet c-made-back" data-act="surface-shut">${ico("back", 20)}<span>Back to the chat</span></button>
+  const content = html`<div class="c-made-top"><button type="button" class="btn quiet c-made-back" data-act="surface-shut">${ico("back", 20)}<span>Back to the chat</span></button>
       <span class="s-sign">${ico(icon, 24)}</span><h2 id="s-name" tabindex="-1">${name}<small>${agentName(agent(), api.state.agents) || "Your agent"}</small></h2>
       <button type="button" class="icon-btn c-made-x" data-act="surface-shut" aria-label="Close">${ico("close", 20)}</button></div>
     <div class="s-tabs" role="group" aria-label="AMC’s own tools">${SURFACES.map((one) => html`<button type="button" class="icon-btn" data-act="surface" data-val="${one.id}" aria-pressed="${String(one.id === surface)}" aria-label="${one.name}" title="${one.name}">${ico(one.icon, 22)}</button>`)}</div>
@@ -69,7 +68,12 @@ function draw(api) {
         ${steps(api, card)}${note && html`<p class="s-note" role="status">${note}</p>`}
         ${card.at && html`<p class="tiny">Measured on ${day(card.at)}, ${clock(card.at)}.</p>`}`
     : note ? html`<p class="s-note" role="status">${note}</p><div class="actions">${btn("Try again", { act: "surface", val: surface, icon: "retry" })}</div>` : html`<p class="s-note">One moment.</p>`}</div>
-    ${card && html`<div class="c-made-foot"><div class="actions">${field() && btn("Ask the AI about this", { act: "surface-ask", icon: "chat" })}${!api.me?.thisComputer && link("Open the whole page", card.page, { quiet: true, icon: "open" })}</div></div>`}`);
+    ${card && html`<div class="c-made-foot"><div class="actions">${field() && btn("Ask the AI about this", { act: "surface-ask", icon: "chat" })}${!api.me?.thisComputer && link("Open the whole page", card.page, { quiet: true, icon: "open" })}</div></div>`}`;
+  if (shown.text === String(content)) return;
+  shown.text = String(content);
+  const held = aside.contains(document.activeElement) ? document.activeElement : null, again = bookmark(held);
+  aside.setAttribute("aria-label", `Beside the chat: ${name}`);
+  fill(aside, content);
   if (held && !held.isConnected) (again() ?? document.getElementById("s-name")).focus({ preventScroll: true });
 }
 
