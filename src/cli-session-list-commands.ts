@@ -55,7 +55,7 @@ function rowLine(row: ChatRow, number: string): string {
 async function chooseChat(workspace: string, list: ChatList, ask: AskPerson): Promise<ChatRow | null> {
   const rows = list.rows.filter(row => !row.away), short = shortNumbers(list.rows);
   if (rows.length === 0) throw new Error("There is no chat here yet. Start one: amc chat");
-  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Name the chat, by its number or its name: amc session open <chat>. To see them all: amc sessions list");
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Name the chat, by the letters in front of it or by its name: amc session open <chat>. To see them all: amc sessions list");
   const { rowPicker } = await import("./setup/starterAi.js");
   return rowPicker({ plain: plainLines(workspace), log: say, ask })("Go on with which chat?", rows.map(row => ({ name: rowLine(row, short.get(row.number)!), value: row })));
 }
@@ -82,7 +82,7 @@ export const chatData = (list: ChatList, options: { readonly words?: string; rea
 /** The words and names of chats are locked with the keys of the folder. AMC asks for the passphrase only when a person sees the question. */
 export async function openVaultForChats(workspace: string, ask = process.stdout.isTTY === true): Promise<void> {
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
-  const deps = defaultChatVaultDeps(), passphrase = await chatVaultPassphrase(workspace, ask ? deps : { ...deps, ask: async () => null });
+  const deps = defaultChatVaultDeps("it opens the words of your chats"), passphrase = await chatVaultPassphrase(workspace, ask ? deps : { ...deps, ask: async () => null });
   if (passphrase !== null) unlockVault(workspace, passphrase);
 }
 
@@ -187,7 +187,7 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
     return shortNumbers(list.rows).get(row.number)!;
   };
 
-  session.command("open [chat] [question...]").description("Go on with one of your chats. Name it by its number or its name, or choose it from the list.")
+  session.command("open [chat] [question...]").description("Go on with one of your chats. Name it by the letters in front of it in amc sessions list or by its name, or choose it from the list.")
     .option("--agent <id>", "Choose which agent's chats to use.")
     .action((chat: string | undefined, question: string[], _options: unknown, command: Command) => withList(command, async (list, workspace) => {
       const row = chat === undefined ? await chooseChat(workspace, list, ask) : chatBy(list.rows, chat);
@@ -198,7 +198,7 @@ export function registerSessionListCommands(session: Command, start: StartAmc = 
       if (next.note !== undefined) say(next.note);
       process.exitCode = await start(["chat", "--agent", list.agentId, ...next.args, ...question]);
     }));
-  person(session.command("rename <chat> <name>").description("Give one of your chats another name. An empty name (\"\") brings back its first words."), (list, row, workspace, name) => {
+  person(session.command("rename <chat> <name>").description("Give one of your chats another name. Name the chat by the letters in front of it in amc sessions list, or by its name. An empty name (\"\") brings back its first words."), (list, row, workspace, name) => {
     say(`The chat is now called: “${renameChat(workspace, list, row, name)}”`);
   });
   session.command("away [chat]").description("Put a chat away. It leaves the list and does not end.")

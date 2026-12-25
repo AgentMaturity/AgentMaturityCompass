@@ -191,8 +191,8 @@ export function chatBy(rows: readonly ChatRow[], text: string): ChatRow {
   if (begin.length === 1) return begin[0]!;
   if (begin.length > 1) refuse("CHAT_AMBIGUOUS", `${begin.length === 2 ? "Two" : String(begin.length)} chats begin with ${typed}. Type more letters.`);
   const named = typed ? chatsNamed(rows, typed) : [];
-  if (named.length > 1) refuse("CHAT_AMBIGUOUS", `${named.length === 2 ? "Two" : String(named.length)} chats have this name or these words. Type the number of one: ${named.slice(0, 5).map(row => shortNumbers(rows).get(row.number)).join(", ")}`);
-  return named[0] ?? refuse("CHAT_NOT_FOUND", "No chat has this number or this name. To see your chats, type: amc sessions list");
+  if (named.length > 1) refuse("CHAT_AMBIGUOUS", `${named.length === 2 ? "Two" : String(named.length)} chats have this name or these words. Type the letters of one: ${named.slice(0, 5).map(row => shortNumbers(rows).get(row.number)).join(", ")}`);
+  return named[0] ?? refuse("CHAT_NOT_FOUND", "No chat begins with these letters or has this name. To see your chats, type: amc sessions list");
 }
 
 /**

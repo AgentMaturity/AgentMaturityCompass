@@ -16,11 +16,16 @@ const SAME: ReadonlyMap<string, readonly string[]> = new Map([
 /** These words alone printed only their help. `score` alone asks its questions, so it is not here. */
 const CARDS: ReadonlySet<string> = new Set(SURFACES.filter(name => name !== "score"));
 
+/** `session` and `sessions` take the same words, so nobody has to know which one it is. */
+const OF_ONE_CHAT: ReadonlySet<string> = new Set(["open", "rename", "away", "back", "project", "delete", "plan", "find", "show", "check", "changes", "rewind", "commit", "export", "latest"]);
+
 /** The words of a command line, without the program itself, as AMC calls them. */
 export function asAmcCalls(words: readonly string[]): string[] {
   const [first = "", second = "", ...rest] = words, own = SAME.get(first);
   if (/\S\s+\S/.test(first)) return ["chat", ...words]; // `amc "What is in this folder?"`: no command has a space in it
   if (words.length === 1 && CARDS.has(first)) return ["look", first];
+  if (first === "sessions" && OF_ONE_CHAT.has(second)) return ["session", ...words.slice(1)];
+  if (first === "session" && ["list", "bring", "brought"].includes(second)) return ["sessions", ...words.slice(1)];
   if (own === CONTINUE && SAME.get(second) === ASK) return ["ask", "--continue", ...rest];
   if (own === OPEN && second === "--last") return [...CONTINUE, ...rest];
   if (first === "config" && ["get", "list", "set"].includes(second)) return ["settings", second, ...rest];

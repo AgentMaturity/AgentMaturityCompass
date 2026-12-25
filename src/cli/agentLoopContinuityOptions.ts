@@ -90,8 +90,8 @@ export function continuedSession(io: AgentLoopCliIo, context: { readonly workspa
   if (latest.newerInBrowser !== undefined) io.error(escapeTerminalControls(newerInBrowserText(latest.newerInBrowser)));
   if (latest.ok) return latest.session.sessionId;
   // Session and agent ids come from the ledger (imported sessions included): escaped like the chat picker's rows.
-  io.error(chalk.red(escapeTerminalControls(`${latest.code}: ${latest.reason}`)));
-  for (const row of latest.skipped) io.error(chalk.dim(escapeTerminalControls(`  skipped ${row.sessionId}: ${row.reason}`)));
+  io.error(chalk.red(escapeTerminalControls(latest.reason)));
+  for (const row of latest.skipped) io.error(chalk.dim(escapeTerminalControls(`  ${row.sessionId}: ${row.reason}`)));
   io.fail();
   return null;
 }

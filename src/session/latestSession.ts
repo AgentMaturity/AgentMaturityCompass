@@ -17,6 +17,8 @@
  * and should be an explicit `--session <id>` decision, not the side effect of a
  * convenience flag.
  */
+import { join } from "node:path";
+import { pathExists } from "../utils/fs.js";
 import { loadScopedSessionEventHistory, loadSessionEventHistory, type SessionEventHistory } from "./sessionEventHistory.js";
 import { readSessionWriter } from "./sessionOwnership.js";
 import { assertSessionContinuationControls, SessionContinuationControlRefused } from "./sessionContinuationControls.js";
@@ -85,9 +87,9 @@ export type LatestSessionResult =
 
 /** Why a session the picker would show is still not a continuation candidate. */
 function continuationBlocker(history: SessionEventHistory, row: NativeSessionSummary, agentId: string): string | null {
-  if (row.source !== "native") return "imported history is browse-only";
+  if (row.source !== "native") return "another program made it";
   if (row.agentId !== agentId) return `recorded for agent ${row.agentId ?? "unknown"}`;
-  if (row.state !== "released") return `writer state is ${row.state}${row.state === "interrupted" ? " (continue it explicitly with --session <id> to run recovery)" : ""}`;
+  if (row.state !== "released") return row.state === "interrupted" ? "its last answer broke off" : row.state === "active" ? "open in another window" : "closed for good";
   try { assertSessionContinuationControls(history, row.sessionId); }
   catch (error) { return error instanceof SessionContinuationControlRefused ? error.code : "continuation controls could not be read"; }
   return null;
@@ -101,6 +103,8 @@ function browserSessions(workspace: string): ReadonlySet<string | null> {
   try { return new Set([...new NativeTaskDescriptors(workspace).scan()].map(chat => chat.sessionId)); } catch { return new Set(); }
 }
 
+const NO_CHAT = "There is no chat in this folder yet. To begin one, type: amc chat";
+
 /** What to say when the newest chat of all is one from the browser. */
 export const newerInBrowserText = (sessionId: string): string =>
   `Your newest chat was begun in the browser. To go on with a copy of it here, type: amc session open ${sessionId}`;
@@ -110,6 +114,7 @@ export const newerInBrowserText = (sessionId: string): string =>
  * is a chat of the browser that is newer than the chosen one.
  */
 export function resolveLatestSession(params: { readonly workspace: string; readonly agentId: string }): LatestSessionResult {
+  if (!pathExists(join(params.workspace, ".amc"))) return { ok: false, code: "NO_SESSION_TO_CONTINUE", reason: NO_CHAT, skipped: [] }; // AMC never worked here, so nothing is missing
   const { history, findings } = loadScopedSessionEventHistory({ workspace: params.workspace }, "continuation");
   const orphanCount = findings.length;
   const skipped: { sessionId: string; reason: string }[] = [], ofBrowser = browserSessions(params.workspace);
@@ -122,6 +127,6 @@ export function resolveLatestSession(params: { readonly workspace: string; reado
     if (skipped.length < 10) skipped.push({ sessionId: row.sessionId, reason: blocker });
   }
   return { ok: false, code: "NO_SESSION_TO_CONTINUE", ...newer,
-    reason: `no released native session recorded for agent ${params.agentId} in this workspace; start one with amc agent-loop run --keep-open, or name a session with --session <id>`,
+    reason: skipped.length === 0 ? NO_CHAT : "No chat here can go on as it is. To choose one, or a copy of it, type: amc session open",
     skipped };
 }

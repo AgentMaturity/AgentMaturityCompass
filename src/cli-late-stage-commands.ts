@@ -1305,7 +1305,8 @@ export function registerLateStageCliCommands({
       }
     });
 
-  const sessionsViewCmd = program.command("sessions").description("Find chats and see how to continue one.");
+  const sessionsViewCmd = program.command("sessions").description("Find chats and see how to continue one.")
+    .addHelpText("after", "\nMore for one chat:\n  amc session open, rename, find, away, back or delete. The word sessions works too.");
   registerOldChatsCommands(sessionsViewCmd);
 
   sessionsViewCmd
