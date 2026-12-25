@@ -103,16 +103,16 @@ function programTurns(events, task) {
 
 /**
  * What the record says about each of `count` answers: when it was complete, how long it took from the question on in milliseconds,
- * its cost, and `thought` when the record holds what the AI was thinking. null for a turn that never ended. Counted from the end: old rows can be missing.
+ * its cost, `thought` when the record holds what the AI was thinking, and `thinking`, for how long. null for a turn that never ended. Counted from the end: old rows can be missing.
  */
 export function endsOf(rows, count) {
   const turns = [];
   let start = null;
-  for (const { type, ts, cost, thinking, eventHash } of rows) {
+  for (const { type, ts, cost, thinking, thought, eventHash } of rows) {
     if (type === "turn/start") { turns.push(null); start = ts; }
     if (type !== "turn/end") continue;
     if (start !== null) turns.pop();
-    turns.push({ at: ts, took: start === null ? null : Math.max(0, ts - start), cost: cost ?? null, ...(thinking && { thought: eventHash }) });
+    turns.push({ at: ts, took: start === null ? null : Math.max(0, ts - start), cost: cost ?? null, ...(thinking && { thought: eventHash, ...(thought && { thinking: thought }) }) });
     start = null;
   }
   return Array.from({ length: count }, (_, index) => turns[turns.length - count + index] ?? null);
