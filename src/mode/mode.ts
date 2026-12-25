@@ -227,6 +227,7 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "a4 export",
     "a4 gate-policy",
     "a4 hold",
+    "a4 new",
     "a4 members",
     "a4 release",
     "a4 reopen",
