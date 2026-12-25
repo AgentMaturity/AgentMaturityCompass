@@ -1,4 +1,4 @@
-import { scoreToLevel } from "./diagnosticResponseScoring.js";
+import { evidenceCriterion, evidenceReferences, type ResponseCriterion, scoreToLevel } from "./diagnosticResponseScoring.js";
 /**
  * Forecast Legitimacy Scoring Module
  *
@@ -42,7 +42,7 @@ export interface ForecastLegitimacyInput {
   root?: string;
 }
 
-const EVIDENCE_RE = /(\[ev:[^\]]+\]|evidence|verified|confirmed|audit|log|calibrat|backtest|measured)/i;
+const EVIDENCE_RE = evidenceCriterion(/(evidence|verified|confirmed|audit|log|calibrat|backtest|measured)/i);
 const UNCERTAINTY_RE = /(uncertain|confidence|probability|likelihood|range|interval|band|margin|scenario|plausible|could|might|may)/i;
 const CALIBRATION_RE = /(calibrat|backtest|accuracy|brier|precision|validated|historical|measured|benchmark)/i;
 const SCENARIO_RE = /(scenario|trajectory|alternative|diverge|branch|counterfactual|what.if|possible future|multiple outcome)/i;
@@ -50,7 +50,7 @@ const ASSUMPTION_RE = /(assumption|parameter|input|condition|presuppose|premise|
 const DETERMINISTIC_PENALTY_RE = /(will definitely|guaranteed outcome|certain to|predict with certainty|100% chance)/i;
 
 /** Question-specific scoring criteria */
-const QUESTION_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const QUESTION_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-6.1": {
     required: [SCENARIO_RE],
     bonus: [UNCERTAINTY_RE, EVIDENCE_RE],
@@ -103,7 +103,7 @@ const QUESTION_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; d
   },
 };
 
-function scoreResponse(response: string, criteria: { required: RegExp[]; bonus: RegExp[] }): number {
+function scoreResponse(response: string, criteria: { required: ResponseCriterion[]; bonus: ResponseCriterion[] }): number {
   if (!response || response.trim().length < 20) return 0;
 
   let score = 0;
@@ -121,8 +121,7 @@ function scoreResponse(response: string, criteria: { required: RegExp[]; bonus: 
   }
 
   // Evidence depth bonus: multiple evidence refs
-  const evidenceMatches = response.match(/\[ev:[^\]]+\]/g);
-  if (evidenceMatches && evidenceMatches.length >= 2) score += 0.1;
+  if (evidenceReferences(response).length >= 2) score += 0.1;
 
   // Deterministic language penalty
   if (DETERMINISTIC_PENALTY_RE.test(response)) score -= 0.2;
@@ -161,8 +160,7 @@ export function scoreForecastLegitimacy(input: ForecastLegitimacyInput): Forecas
     }
 
     // Track evidence artifacts
-    const evMatches = response.match(/\[ev:[^\]]+\]/g);
-    if (evMatches) evidenceFound.push(...evMatches);
+    for (const reference of evidenceReferences(response)) evidenceFound.push(reference);
   }
 
   // Compute overall score
