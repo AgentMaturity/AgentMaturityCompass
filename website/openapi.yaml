@@ -2724,8 +2724,8 @@ components:
           type: integer
           minimum: 1
           maximum: 256
-          description: The most steps for one answer. Without it a chat of the page has the ones its person keeps, or
-            64, and every other task has 8.
+          description: The most steps for one answer. Without a chosen limit, a chat on the page gets 128 steps and
+            other tasks get 8.
         maxTokens:
           type: integer
           minimum: 1
