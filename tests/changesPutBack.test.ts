@@ -77,8 +77,8 @@ const putBack = (body: object, options: Parameters<PublicTaskFixture["request"]>
 const session = () => new NativeTaskDescriptors(f.workspace).read(chat)!.sessionId!;
 
 test("a quiet chat that stands open stops the step, and letting go of it frees it", async () => {
-  expect(() => planSessionRewind(f.workspace, session(), 1)).toThrow("is still being written");
-  expect(await list(2)).toMatchObject({ status: 409, body: { code: "CHANGES_LIVE_WRITER", error: "Another chat of this folder is open. Close it there, then try again. No file was changed." } });
+  expect(() => planSessionRewind(f.workspace, session(), 1)).toThrow(`A chat of this folder is still open (${session()}). Close it, or wait 15 minutes until AMC lets go of it, then try again. Nothing was changed.`);
+  expect(await list(2)).toMatchObject({ status: 409, body: { code: "CHANGES_LIVE_WRITER", error: "This chat is still open, perhaps in a terminal or in another window. Close it there, then try again. No file was changed." } });
   expect((await letGo(chat)).status).toBe(200);
   const { status, body } = await list(2);
   expect(status, JSON.stringify(body)).toBe(200);
