@@ -1,4 +1,4 @@
-// What the person's own chats cost this month, below "My limit for a month".
+// What the person's own chats and pictures cost this month, below "My limit for a month".
 import { readApi } from "../../hpKit.js";
 import { chosen } from "../../choices.js";
 import { day } from "../../look/dates.js";
@@ -13,6 +13,6 @@ function words(data) {
 
 export const month = {
   id: "month", group: "ai", load: () => readApi("/api/v1/settings/month"),
-  lines: (data) => [{ title: "Your chats this month", text: words(data), control: false, find: "cost money price dollars month usage spend" }],
+  lines: (data) => [{ title: "Your chats and pictures this month", text: words(data), control: false, find: "cost money price dollars month usage spend picture" }],
   acts: {}
 };

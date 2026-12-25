@@ -679,6 +679,7 @@ async function dispatch(route: A4Route): Promise<void> {
   if ((rest === "/connections/watch" || rest === "/connections/channels") && route.method === "POST")
     return (await import("./connectionsRouter.js")).handleConnection(route, rest === "/connections/watch" ? "watch" : "channels");
   if (rest === "/connections/keys" && route.method === "POST") return (await import("./keyRouter.js")).handleKeys(route);
+  if (rest === "/connections/picture" && route.method === "POST") return (await import("./pictureRouter.js")).handlePicture(route);
   if (rest === "/connections/chatgpt" && route.method === "POST") {
     const { handleChatGPT } = await import("./chatgptRouter.js");
     return handleChatGPT(route);

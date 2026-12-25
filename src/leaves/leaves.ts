@@ -132,6 +132,13 @@ function database({ workspace }: Asked): Answer {
     : open("Your own database gets the records of the workspace. This way stays open when AMC reaches only the AIs.", [host]);
 }
 
+/** src/llm/companyPictures.ts: the only words that go to OpenAI beside a chat, and only with its key. */
+function pictures({ ais: connected }: Asked): Answer {
+  if (connected === null) return { state: "unknown", text: "AMC cannot read now which AIs have a key." };
+  return connected.includes("openai") ? { state: "asked", text: "The words for a picture go to OpenAI when you press Make the picture.", places: [companyOf("openai")] }
+    : closed("AMC makes pictures with a key of OpenAI, and there is none.");
+}
+
 /** A way that only a person opens, each time anew. */
 const asked = (text: string, places: readonly string[] = []) => ({ workspace }: Asked): Answer => {
   const refused = shut(workspace);
@@ -140,6 +147,7 @@ const asked = (text: string, places: readonly string[] = []) => ({ workspace }: 
 
 const WAYS: readonly (Pick<WayOut, "id" | "title" | "page"> & { readonly read: (asked: Asked) => Answer })[] = [
   { id: "ais", title: "The AIs you use", page: "integrations?view=ais", read: ais },
+  { id: "pictures", title: "Pictures from OpenAI", page: "chat", read: pictures },
   { id: "sites", title: "Sites that agents may reach", page: "ai-rules", read: sites },
   { id: "servers", title: "Tool servers", page: "integrations", read: servers },
   { id: "programs", title: "Other AI programs", page: "settings#helpers", read: programs },

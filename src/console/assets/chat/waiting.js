@@ -60,6 +60,8 @@ export function moveList(from, to) {
   keep(from, { items: [], after: null });
   keep(to, { items: [...there, ...list.items], after: there.length ? null : list.after });
 }
+/** How many messages wait in this chat. */
+export const waitsIn = (open) => listOf(open).items.length;
 /** ask.js says which question went out. The rest of the list waits for its answer. */
 export function wentOut(open, id) {
   const list = listOf(open);

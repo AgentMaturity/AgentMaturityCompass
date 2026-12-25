@@ -44,6 +44,8 @@ function placeOf(workspace: string, row: EvidenceEvent): (Pick<WentTo, "kind" | 
     const found = siteOfRow(workspace, row);
     return found === null ? null : { kind: "site", place: found.site, refused: !found.through };
   }
+  // Written before the words for a picture go to OpenAI (src/llm/companyPictures.ts).
+  if (meta.auditType === "PICTURE_INTENDED") return { kind: "ai", place: aiName("openai"), refused: false };
   if (meta.auditType === "INTEGRATION_DISPATCHED") {
     const channel = word(meta.channelId);
     return channel === null ? null : { kind: "message", place: channel, refused: false };

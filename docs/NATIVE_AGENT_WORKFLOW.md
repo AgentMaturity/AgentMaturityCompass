@@ -93,6 +93,7 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/steer MESSAGE` | Says something while the AI works, the same as Enter. |
 | `/edit` | Opens your own editor (`VISUAL`, `EDITOR`, or `nano`). What you save stands in the box, and Enter sends it. Ctrl+G does the same with the words that stand in the box. |
 | `/keys [words]` | Shows your keys and gives an action other ones, or switches vim keys on and off. |
+| `/research QUESTION` | A longer search in the files of this folder. The AI writes a plan, you change it line by line, and Enter starts. AMC asks one part after the other and then for a report with numbered sources. `/research` alone goes on after a stop. The page Chat shows the same search. |
 | `/btw QUESTION`, `/side` | Asks something beside the chat, for example what a word means. The AI answers in a copy of the chat, without tools, and the chat goes on as it was: its AI never sees the question or the answer. |
 | `/queue` | Shows the messages that wait until the answer is there. |
 | `/show` | Opens the last step of the last answer that had steps, `/show 3` step 3, `/show all` every step, read again from the checked record. |
