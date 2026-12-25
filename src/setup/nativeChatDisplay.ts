@@ -25,8 +25,8 @@ export interface ChatDisplay {
   clear(): void;
   /** AMC says something in the middle: what the AI wrote before comes first, and the spinner goes on below. While a question of AMC is open, the text of the AI stays back. */
   aside(write: () => void): void;
-  /** Keep new text back while the person types, or answers a question of AMC, or let it out again. */
-  hold(on: boolean, why?: "question"): void;
+  /** Keep new text back while the person types, or answers a question of AMC, or let it out again. `answer`: until AMC has a letter, also between two questions for it. */
+  hold(on: boolean, why?: "question" | "answer"): void;
   /** Whether text is kept back. */
   held(): boolean;
   /** Show what is kept back so far, and go on keeping new text back. */
@@ -135,7 +135,7 @@ export function createChatDisplay(options: {
   let mid = false; // the last line has words and no end yet
   let kept: string | null = null;
   let keptLabel: string | null = null;
-  const holding = new Set<"typing" | "question">();
+  const holding = new Set<"typing" | "question" | "answer">();
   // Steps that began and did not end yet, each with its words, and the ones that ended.
   const open = new Map<string, string>();
   let failing = false; // the line behind it says what to do, and belongs to it
@@ -230,7 +230,7 @@ export function createChatDisplay(options: {
   };
 
   const child = (text: string) => { if (kept !== null) kept += text; else if (region === null) outside(text); else inside(text); };
-  const hold = (on: boolean, why: "typing" | "question" = "typing") => {
+  const hold = (on: boolean, why: "typing" | "question" | "answer" = "typing") => {
     if (on) holding.add(why); else holding.delete(why);
     keep(holding.size > 0);
   };
@@ -251,7 +251,7 @@ export function createChatDisplay(options: {
     child, hold, flush,
     held: () => kept !== null && kept !== "",
     aside: write => {
-      if (!holding.has("question")) flush();
+      if (!holding.has("question") && !holding.has("answer")) flush();
       const turning = timer !== null, since = started;
       endLine();
       write();

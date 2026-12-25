@@ -334,8 +334,8 @@ cannot show the call and does not offer the terminal answer.
 
 Where the request's own rule and the class's rule in the signed approval policy both allow one local approver (at most
 one approval, no distinct-user rule, OWNER among the roles, as in a workspace made by `amc init --coding`), the person
-at the terminal types `y` and presses Enter to allow this one call, or `n` and Enter to refuse it; anything else, or
-Esc, stops the turn. This answer is offered only when every argument of the call is shown in full; when any part is cut
+at the terminal types `y` and presses Enter to allow this one call, or `n` and Enter to refuse it. After anything else, or
+an answer that came before the question could be read, AMC asks again, three times at most. Esc stops the turn. This answer is offered only when every argument of the call is shown in full; when any part is cut
 short, escaped or cannot be shown, the call goes to the signed-in path below. The answer counts only when `y` or `n`
 was the one key typed after the prompt appeared, followed by a separate Enter: text typed before the prompt is
 cleared, and a key in the prompt's first 0.3 seconds, any second key (a typo taken back included), pasted text and a

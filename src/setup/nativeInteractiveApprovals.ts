@@ -180,7 +180,7 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       return `${small ? "Small changes are allowed" : "Allowed"} for this chat until ${clock(Date.parse(until))}. Recorded at this terminal by ${account} (no sign-in). /allowed shows it and ends it.`;
     } catch { return "Allowed once. AMC could not keep the yes for the whole chat, so it asks again next time."; }
   };
-  /** y then Enter at this terminal allows this one call, a or s also later steps of this chat, n refuses it, anything else stops the turn. Signed in this process. */
+  /** y then Enter at this terminal allows this one call, a or s also later steps of this chat, n refuses it. After any other word the question comes again; Esc and Ctrl+C stop the turn. Signed in this process. */
   const decideHere = async (event: Raised, item: ApprovalInboxItem, signal: AbortSignal): Promise<void> => {
     const step = event.harnessCheck === undefined ? askedStep(workspace, item.request) : null;
     const forChat = step !== null && chatYesRefusal(workspace, item.request, step, true) === null ? step : null;
@@ -188,8 +188,9 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const small = step !== null && smallChangesRefusal(workspace, item.request, step, true) === null ? step : null;
     if (forChat !== null) say(`With a, ${CHAT_YES_MEANS}`);
     if (small !== null) say(`With s, ${SMALL_MEANS}`);
-    const prompt = small !== null ? "Allow this? y (yes, once), s (yes, and all small changes in this chat) or n (no), then Enter. Anything else stops the AI: " : forChat === null ? "Allow this once? y (yes) or n (no), then Enter. Anything else stops the AI: "
-      : "Allow this? y (yes, once), a (yes, for this chat) or n (no), then Enter. Anything else stops the AI: ";
+    const stops = options.answer === undefined ? "Anything else" : "Esc";
+    const prompt = small !== null ? `Allow this? y (yes, once), s (yes, and all small changes in this chat) or n (no), then Enter. ${stops} stops the AI: ` : forChat === null ? `Allow this once? y (yes) or n (no), then Enter. ${stops} stops the AI: `
+      : `Allow this? y (yes, once), a (yes, for this chat) or n (no), then Enter. ${stops} stops the AI: `;
     const answer = options.answer === undefined ? await ask(prompt, signal) : closed || cancelled || signal.aborted ? null
       : await options.answer(prompt, signal, small !== null ? ["y", "s", "n"] : forChat === null ? ["y", "n"] : ["y", "a", "n"]).catch(() => null);
     if (closed || cancelled || channelLost) return;

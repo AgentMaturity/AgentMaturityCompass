@@ -239,10 +239,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // An approval's letter, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
   const answer = (prompt: string, signal: AbortSignal, letters: readonly string[]): Promise<string | null> => {
     if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    chatDisplay.hold(true, "question");
+    chatDisplay.hold(true, "answer");
     const restore = box.stash();
     return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal, letters)
-      .finally(() => { box.listen(); chatDisplay.hold(false, "question"); if (!closed) restore(); }); // the answer switched the codes for pasting off
+      .finally(() => { box.listen(); chatDisplay.hold(false, "answer"); if (!closed) restore(); }); // the answer switched the codes for pasting off
   };
   const cancel = () => {
     if (cancelActiveCommand !== null) cancelActiveCommand();
