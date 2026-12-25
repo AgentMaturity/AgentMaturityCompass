@@ -34,7 +34,7 @@ Looking for one thing?
 - **Install AMC** → [Install](INSTALL.md)
 - **Find a command** → [Commands by job](COMMANDS_BY_JOB.md) and the [CLI Command Inventory](CLI_COMMAND_INVENTORY.md)
 - **Repair something** → [Troubleshooting](TROUBLESHOOTING.md) and [Doctor](DOCTOR.md)
-- **Compare AMC with Claude, Codex, pi and DeepSeek Harness** → [36 questions in one table](HOW_AMC_COMPARES.md)
+- **Compare AMC with Claude, Codex, pi and DeepSeek Harness** → [38 questions in one table](HOW_AMC_COMPARES.md)
 - **Understand a score** → [After the first score](AFTER_FIRST_SCORE.md)
 - **Interpret `VALID`, readiness, and claim eligibility** → [Evidence Trust](EVIDENCE_TRUST.md)
 - **Find a reference** → [Commands, APIs, libraries, controls and deployment](#reference)

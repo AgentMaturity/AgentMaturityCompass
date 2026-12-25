@@ -85,7 +85,7 @@ To see one first, open **More** on Home and choose **Try a guided example**. As 
 | Go on from your phone | No | Yes | Yes | Partly | On a server of yours |
 
 “Not said” means that the pages read on 24 December 2026 do not mention it.
-[The full table](docs/HOW_AMC_COMPARES.md) has 36 questions, the official page behind each cell, and a list of what AMC lacks.
+[The full table](docs/HOW_AMC_COMPARES.md) has 38 questions, the official page behind each cell, and a list of what AMC lacks.
 
 ## What AMC cannot do
 

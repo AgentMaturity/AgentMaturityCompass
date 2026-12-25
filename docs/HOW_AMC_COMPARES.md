@@ -1,6 +1,6 @@
 # AMC beside Claude, Codex, pi and DeepSeek Harness
 
-Five programs let an AI chat with you and work in your files. This page puts 36 questions that people ask beside each other, so you can see what fits you. It also says what AMC lacks.
+Five programs let an AI chat with you and work in your files. This page puts 38 questions that people ask beside each other, so you can see what fits you. It also says what AMC lacks.
 
 ## How to read it
 
@@ -19,6 +19,7 @@ Five programs let an AI chat with you and work in your files. This page puts 36 
 | Can I start without an account of the maker? | Yes. Try it with made-up answers, take an AI on your computer, or use a key. [How](FIRST_FIVE_MINUTES.md) | No. It wants a Claude account, or a key of Anthropic or of a cloud company. [Sign-in][c-auth] | No for the AIs of OpenAI. It wants a ChatGPT account or a key. [Sign-in][x-auth] | Yes, with a key of an AI company or an AI on your computer. [AI companies][p-providers] | Yes, with a key. [AI companies][d-providers] |
 | Where does it run? | In your browser and in the terminal, on a Mac and on Linux. A Mac app can be built. The starters for Windows and Linux are built and were not tried on such a computer yet. [How](DESKTOP_PACKAGES.md) | Terminal, and an app for Mac and Windows. [App][c-desktop] | Terminal, and an app. The [Windows app][x-windows] and the early [Linux app][x-linux] have pages of their own. | Terminal. [Pi Roam][p-roam] is an app and a page in the browser, also for Windows 11. | Browser, and an app for Mac, Windows and Linux. [App][d-desktop]. Its terminal program [has no chat][d-cli]. |
 | Can I use it in my language? | Its buttons and pages are in English. The AI can answer in your language. | Yes, eleven languages on the web. [Languages][c-lang] | Not said. [Settings][x-settings] | Pi Roam: eight languages. [Pi Roam][p-roamrepo] | Yes, eight languages. [Languages][d-lang] |
+| How does it get a new version? | When you ask, with `amc update` or on the page. It names the command and installs nothing by itself. [How](INSTALL.md) | By itself, in the background. You can switch that off. [Updates][c-setup], read 25 December | It looks when it starts. `codex update` installs the new version. [Settings file][x-reference], [commands][x-commands], read 25 December | It looks when it starts. `pi update` installs the new version. [Command line][p-cli], [names][p-env], read 25 December | Not said. [Project][d-repo], [all settings][d-catalog], read 25 December |
 
 ## Choose an AI
 
@@ -79,6 +80,7 @@ Five programs let an AI chat with you and work in your files. This page puts 36 
 | Can a company set rules that nobody loosens? | Yes, with one signed file, on a Mac and on Linux. [How](MANAGED_POLICY.md) | Yes. [Company rules][c-managed] | Yes. [Company rules][x-managed] | Partly, for Pi Roam. [Pi Roam][p-roamrepo] | Not said. [All settings][d-catalog] |
 | Can it stop at a price? | Yes, for one chat and for a month, in dollars. It stops after the step that passes the limit. [How](BUDGETS.md) | Yes, in work without a screen. [Commands][c-cli] | A number of tokens for a goal. [Settings file][x-reference] | Not said. [Settings][p-settings] | Not said. [All settings][d-catalog] |
 | Is there a signed record that somebody else can check? | Yes. It holds each step and who said yes. `amc session verify-export` checks a saved chat without a connection. [How](CHATS.md#save-a-chat) | Not said. Events can go to a log server. [Watching][c-monitoring] | Not said. Events can go to a log server. [Settings file][x-advanced] | Not said. It can print events as JSON. [JSON][p-json] | Not said. It keeps a log of approvals. [Approvals][d-approval] |
+| Can I see what leaves my computer? | Yes, on one page and with `amc leaves`: each way out, and what went out in the last 30 days. AMC sends nothing to its maker. [How](WHAT_LEAVES.md) | A guide lists it. With a Claude account, numbers about use go to Anthropic until you switch them off. [Data][c-data], read 25 December | The settings file has a switch for numbers about use. [Settings file][x-reference], read 25 December | Numbers about use are shared only when you switch that on. [Settings][p-settings], read 25 December | The settings name numbers about use. A chat goes along only with feedback that you send. [All settings][d-catalog], read 25 December |
 | Can I stop every agent at once? | Yes, with a reason. Only an owner opens the work again. A program that AMC only watches goes on. [How](CONSOLE.md) | It has a command for work in the background. [Agents][c-agentview] | It has a command for work in the background. [Commands][x-commands] | Not said. [Use][p-usage] | Not said. [All settings][d-catalog] |
 | Can I share a chat with a link? | No, AMC has no server for it. You save a file, and the file shows if somebody changed it. [How](CHATS.md#save-a-chat) | Yes. [Sharing][c-share] | Not said for Codex. [Commands][x-commands] | Yes, `/share`. [Commands][p-slash] | An experiment. [Sharing][d-share], read 25 December |
 
@@ -117,6 +119,8 @@ A valid signature shows who signed a record and that nobody changed it since. It
 You can also use two of them. AMC can [watch Claude Code or Codex](CONNECT.md) while you work there as usual.
 
 [c-docs]: https://code.claude.com/docs/en/overview
+[c-setup]: https://code.claude.com/docs/en/setup
+[c-data]: https://code.claude.com/docs/en/data-usage
 [c-auth]: https://code.claude.com/docs/en/authentication
 [c-desktop]: https://code.claude.com/docs/en/desktop
 [c-lang]: https://support.claude.com/en/articles/10769299
@@ -183,6 +187,8 @@ You can also use two of them. AMC can [watch Claude Code or Codex](CONNECT.md) w
 [x-sdk]: https://learn.chatgpt.com/docs/codex-sdk
 [x-managed]: https://learn.chatgpt.com/docs/enterprise/managed-configuration
 [p-docs]: https://docs.earendil.com/pi/latest
+[p-cli]: https://docs.earendil.com/pi/latest/cli
+[p-env]: https://docs.earendil.com/pi/latest/environment-variables
 [p-repo]: https://github.com/earendil-works/pi
 [p-providers]: https://docs.earendil.com/pi/latest/providers
 [p-roam]: https://docs.earendil.com/pi/latest/roam

@@ -38,16 +38,17 @@ In a terminal, in the same folder:
 ```sh
 amc trust pin-monitor     # once: say yes to the key that signs the records here
 amc session check         # check your newest chat
+amc verify                # check the whole folder
 ```
 
 **Checked** means that nobody changed the record since AMC signed it. It does not mean that the answer is right.
-To check the whole folder, see [check your records](CHECK_RECORDS.md).
+[Check your records](CHECK_RECORDS.md) explains every answer.
 
 ## Work in a folder with files
 
 In a folder that holds files, `amc` shows a menu instead of the browser. Move with the arrow keys and press Enter. What it offers depends on your folder and on what is installed.
 
-- **Chat here in the terminal** or **Chat with an AI in my browser** asks an AI.
+- **Chat here in the terminal** or **Chat with an AI in my browser** asks an AI. The first line names the AI that AMC found.
 - **Set up file edits and commands** lets an AI ask you for changes in this folder. [Let an AI work in a folder](WORK_IN_A_FOLDER.md) goes on from there.
 - **Try made-up answers** shows how recording works, without an AI.
 - **Give an agent a job** opens the five questions for a plan. Nothing starts. [Build an agent](BUILD_AN_AGENT.md) has the steps.

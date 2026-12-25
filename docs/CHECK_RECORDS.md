@@ -10,27 +10,25 @@ amc verify                # check the whole folder
 
 Type them in the folder whose records you want to check. `amc session check` says **Checked**, **Half checked** or that the record does not check out, and what to do next. For another chat, take its number from `amc sessions list`. For one chat that somebody sent you as a file, use `amc session verify-export` ([Save a chat](CHATS.md#save-a-chat)). To check without AMC, use the [standalone verifier](STANDALONE_VERIFIER.md).
 
-On the page, an owner opens the menu under the initials, chooses **Folders** and presses **Confirm the key**. It does the same as the first command. Keep a copy of the fingerprint outside the folder.
+On the page, an owner opens the menu under the initials, chooses **Folders** and presses **Confirm the key**. The same button stands on **Schedules**. It does the same as the first command. Keep a copy of the fingerprint outside the folder.
 
-## When it could not confirm all the records
-
-`amc verify` can say **AMC could not confirm all the records** in a folder where nothing is wrong. The lines below that sentence name the reason.
+## What the answers mean
 
 | It says | It means | Do this |
 | --- | --- | --- |
-| `NOT EVALUATED`, payloads not evaluated | The words inside the records are locked with the passphrase of the folder. AMC checked the signatures and not these words. | Give the passphrase, as below. |
-| `NOT ANCHORED` | AMC found the key inside the folder. Somebody who can change the records could change that key too. | Type `amc trust pin-monitor`, or name the fingerprint that you wrote down. |
+| **Half checked** | The records fit together. AMC cannot say yet who signed them, because nobody confirmed the key of this folder. Every new folder begins like this. | Type `amc trust pin-monitor` once, then check again. |
+| **The records passed the check** (exit code 0) | Nobody changed the records since AMC signed them, and the key is the one that you confirmed. | Nothing. |
+| **AMC could not read all of the records** | A program typed the command, not a person at a terminal. The words are locked with the passphrase of the folder. | Give the passphrase, as below. |
+| Another sentence | AMC found something that does not fit. | Do not rely on the records yet. Type `amc verify --repair`: it explains the fault and changes nothing. |
 
-When AMC made the passphrase itself, it is in a file of the folder. After you confirmed the key, this command gives a full answer:
+A script needs the passphrase from you. When AMC made the passphrase itself, it is in a file of the folder:
 
 ```sh
 AMC_VAULT_PASSPHRASE_FILE=.amc/local-vault-passphrase amc verify
 ```
 
 On another computer, add `--expect-monitor <fingerprint>` with the number that you wrote down.
-While AMC runs, it says that a session is open. Type `amc down` first.
-
-It ends with **The records passed the check** and exit code 0.
+When the check says that a session is open, type `amc down` first.
 
 This works only in a folder that AMC made on this computer. For records that somebody sent you, use `amc session verify-export` or the [standalone verifier](STANDALONE_VERIFIER.md), and get the fingerprint from that person in another way than the file.
 
