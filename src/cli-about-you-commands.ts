@@ -7,7 +7,7 @@ import { aiCompanies, aiName, mainAi, type AiCompany } from "./you/aboutYouCompa
 import { addLines, changeLine, forgetLine, keptText } from "./you/aboutYouLines.js";
 import { assertAboutYouAllowed, terminalPerson } from "./you/aboutYouPerson.js";
 import { workLine } from "./you/aboutYouSignals.js";
-import { ABOUT_YOU_KINDS, changeAboutYou, DAMAGED, removeAboutYou, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type WorkKind } from "./you/aboutYouStore.js";
+import { ABOUT_YOU_KINDS, aboutYouEverywhere, changeAboutYou, DAMAGED, removeAboutYou, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type WorkKind } from "./you/aboutYouStore.js";
 import { aboutYouView, type LineView } from "./you/aboutYouView.js";
 import { changeWay } from "./you/ownWay.js";
 import { rememberedSentence, rememberWords } from "./you/remember.js";
@@ -47,7 +47,7 @@ function show(workspace: string, person: string): string {
   const chosen = Object.entries(view.work).map(([kind, { provider }]) => workLine(kind as WorkKind, provider)).filter(text => !lines.some(line => line.text === text));
   return [
     person === THIS_COMPUTER ? "About you, for you at this computer: here, on the page About you, and in every folder where you have no account. An account has its own lines."
-      : "About you, for your account in this folder.",
+      : aboutYouEverywhere(person) ? "About you. It counts in every folder on this computer, here and on the page." : "About you, for your account in this folder.",
     ...lines.flatMap(line => [`${line.number}. ${line.text}${line.on ? "" : " (off)"}`, `   ${cameFrom(line)}`]),
     ...(view.always === null ? [] : [`Your text for every AI${view.always.on ? "" : " (off)"}:`, ...view.always.text.split("\n").map(line => `  ${line}`)]),
     ...(view.way === null ? [] : [`Your own way of answering, for chats that chose it: ${view.way.name}`, ...view.way.text.split("\n").map(line => `  ${line}`)]),

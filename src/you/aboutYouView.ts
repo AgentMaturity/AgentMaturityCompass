@@ -5,7 +5,7 @@ import { aiCompanies, aiName, isKnownAi, type AiCompany } from "./aboutYouCompan
 import { aboutYouAllowed, NOBODY } from "./aboutYouPerson.js";
 import { becauseOf, noticedNow, type NoticedView } from "./aboutYouSignals.js";
 import { wordsForAi } from "./alwaysText.js";
-import { ABOUT_YOU_LIMITS, charactersForAi, NOTHING_KEPT, readAboutYou, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type AboutYouOptions } from "./aboutYouStore.js";
+import { ABOUT_YOU_LIMITS, aboutYouEverywhere, charactersForAi, NOTHING_KEPT, readAboutYou, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type AboutYouOptions } from "./aboutYouStore.js";
 
 export interface LineView {
   readonly id: string;
@@ -27,6 +27,8 @@ export interface LineView {
 export interface AboutYouView {
   /** False while the person paused everything. */
   readonly on: boolean;
+  /** Whether it counts in every folder of this computer, and not for one account only. */
+  readonly everywhere: boolean;
   /** Whether this project lets an AI get the lines. */
   readonly allowed: boolean;
   /**
@@ -69,7 +71,7 @@ export function aboutYouView(workspace: string, person: string | null, options: 
   const { allowed, reason } = person === null ? { allowed: false, reason: NOBODY } : aboutYouAllowed(workspace);
   const going = allowed ? wordsForAi(value) : [], lines = value.lines.filter(line => going.some(one => one.id === line.id));
   return {
-    on: value.on, allowed, reason: reason ?? problem ?? (value.hiddenFrom.every(isKnownAi) ? null : UNKNOWN_COMPANY), damaged: problem !== null,
+    on: value.on, everywhere: person !== null && aboutYouEverywhere(person, options), allowed, reason: reason ?? problem ?? (value.hiddenFrom.every(isKnownAi) ? null : UNKNOWN_COMPANY), damaged: problem !== null,
     lines: value.lines.map(line => ({ ...line, because: becauseOf(line.because), assistant: line.assistant === undefined ? null : assistantName(line.assistant), checked: line.checked ?? null })),
     always: value.always === undefined ? null : { text: value.always.text, on: value.always.on, at: value.always.at },
     way: value.way === undefined ? null : { name: value.way.name, text: value.way.text, at: value.way.at },

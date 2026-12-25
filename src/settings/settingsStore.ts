@@ -42,6 +42,9 @@ const file = new PersonalFile<StoredSettings>({ folder: "settings", maxBytes: 12
 /** Where the file with these settings is. It can be missing, when the person changed nothing yet. */
 export const settingsPath = (person: string): string => join(resolveAmcHome(), file.path(person));
 
+/** Whether these settings count in every folder of this computer, and not for one account only. */
+export const settingsEverywhere = (person: string): boolean => file.everywhere(person);
+
 /** Where a value comes from. `organisation` cannot be changed here. */
 export type SettingSource = "default" | "you" | "organisation";
 

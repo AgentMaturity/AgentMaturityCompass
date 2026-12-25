@@ -3,9 +3,9 @@
  * without them changes files to another style than the project has.
  *
  * An AI can write these settings, and Prettier would load every addition that they name. So this program reads them once,
- * takes only plain values that it knows, and hands them to Prettier through its input: no file stands between the check and
- * the use. Settings of any other kind end with a sentence, and the file stays as it is. `.editorconfig` holds only values,
- * so Prettier reads it itself.
+ * takes only the plain values that it knows, and hands them to Prettier through its input: no file stands between the check
+ * and the use. Additions stay out. Where the settings are a program, or count for one folder only, the file stays as it is,
+ * and a sentence says so. `.editorconfig` holds only values, so Prettier reads it itself.
  */
 export const PRETTIER_PROGRAM = String.raw`
 const { readFileSync, statSync } = require("node:fs"), { dirname, join } = require("node:path"), { spawnSync } = require("node:child_process");
@@ -18,8 +18,8 @@ const PROGRAMS = ["js", "ts", "mjs", "mts", "cjs", "cts"];
 const NAMES = ["package.json", "package.yaml", ".prettierrc", ...["json", "yaml", "yml", "json5", ...PROGRAMS].map(end => ".prettierrc." + end),
   ...PROGRAMS.map(end => "prettier.config." + end), ".prettierrc.toml"];
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
-const plain = options => isObject(options) && Object.entries(options).every(([key, value]) => KNOWN.has(key) && ["string", "number", "boolean"].includes(typeof value));
-const endingsOnly = names => names === undefined || [names].flat().every(name => typeof name === "string" && !name.includes("/"));
+const plain = options => Object.fromEntries(Object.entries(isObject(options) ? options : {}).filter(([key, value]) => KNOWN.has(key) && ["string", "number", "boolean"].includes(typeof value)));
+const byName = names => names === undefined || [names].flat().every(name => typeof name === "string" && !name.includes("/"));
 
 /** One value on each line, as most of these files are written. */
 function lines(text) {
@@ -45,11 +45,11 @@ function settingsFor(file) {
       try {
         const found = read(name, readFileSync(path, "utf8"));
         if (found === undefined) continue;
-        const { $schema, overrides = [], ...options } = isObject(found) ? found : { plugins: [] };
-        if (plain(options) && Array.isArray(overrides) && overrides.every(one => isObject(one) && plain(one.options ?? {}) && endingsOnly(one.files) && endingsOnly(one.excludeFiles)))
-          return { settings: { ...options, overrides } };
+        const overrides = isObject(found) ? found.overrides ?? [] : null;
+        if (Array.isArray(overrides) && overrides.every(one => isObject(one) && byName(one.files) && byName(one.excludeFiles)))
+          return { settings: { ...plain(found), overrides: overrides.map(({ files, excludeFiles, options }) => ({ files, excludeFiles, options: plain(options) })) } };
       } catch { /* said below, without a word of the file */ }
-      return { refused: path + " holds more than plain values, so AMC does not hand it to Prettier. Files stay as they are." };
+      return { refused: "The hook cannot use " + path + ": it is a program, has a form that AMC does not read, or counts for one folder only. The file stays as it is." };
     }
     if (dirname(folder) === folder) return { settings: {} };
   }

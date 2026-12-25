@@ -1,4 +1,4 @@
-import { assertAccountMade, keepAboutYou, newOwner, recordNaming } from "./firstPerson.js";
+import { assertAccountMade, keepWhatWasSaid, newOwner, recordNaming } from "./firstPerson.js";
 import { checkNames, InvalidName, NameConflict } from "./printedName.js";
 import { matchesSignedEnrollment, withNewRoles } from "./ownerFactor.js";
 import { randomUUID } from "node:crypto";
@@ -158,8 +158,8 @@ export function initUsersConfig(params: {
   if (created.owner.namedTs !== undefined) {
     endThisComputerSessions(params.workspace);
     recordNaming(params.workspace, created.owner);
-    keepAboutYou(created.owner);
   }
+  keepWhatWasSaid(created.owner);
   return created;
 }
 
@@ -400,7 +400,7 @@ export async function initUsersConfigAsync(input: Parameters<typeof initUsersCon
   }, opts, true);
   if (created.owner.namedTs !== undefined) endThisComputerSessions(params.workspace);
   await recorded(params.workspace, created.owner.namedTs ? "named" : "init", opts, created.owner);
-  if (created.owner.namedTs !== undefined) keepAboutYou(created.owner);
+  keepWhatWasSaid(created.owner);
   return created;
 }
 

@@ -28,7 +28,7 @@ const FORMATTERS: Readonly<Record<string, Formatter>> = {
   "clang-format": { endings: ["c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "m", "mm"], words: ["-i"] },
   prettier: { endings: ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "json", "css", "scss", "less", "html", "vue", "md", "yaml", "yml"],
     words: [], needs: "node", program: PRETTIER_PROGRAM,
-    note: "Prettier uses the settings of your project when they are plain values. When they are a program or name an addition, which an AI could write, AMC leaves the files as they are and says so." }
+    note: "Prettier uses the plain settings of your project. It never loads an addition (plugin) that they name, because an AI could have written it. When the settings are a program, the files stay as they are, and the hook says so." }
 };
 export interface FoundFormatter { readonly name: string; readonly path: string; readonly endings: readonly string[]; readonly note: string | null }
 

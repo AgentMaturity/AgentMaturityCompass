@@ -1,9 +1,11 @@
 import { randomBytes } from "node:crypto";
+import { userInfo } from "node:os";
 import { assertNoUsers, listUsers, publishFirstPerson } from "./authApi.js";
 import { cliActor } from "./userAudit.js";
 import { writeStudioAuditEvent } from "../studio/studioAudit.js";
 import { hashPassword } from "./passwordHash.js";
 import { keepForAccount } from "../you/aboutYouStore.js";
+import { countsHere } from "../you/personalFile.js";
 import { createUserRecord, type UserRecord } from "./userSchema.js";
 
 export function firstPerson(users: readonly UserRecord[]): UserRecord | undefined {
@@ -39,10 +41,20 @@ export function recordNaming(workspace: string, {username, userId, roles}: UserR
   catch { process.stderr.write("AMC could not record the account change in the audit log.\n"); }
 }
 
-/** What the person told AMC about themselves goes along to the account. The account counts without it too. */
-export function keepAboutYou({ userId }: UserRecord): void {
+/**
+ * What the person told AMC goes along to the first account of a folder. With the name of the computer account it uses the
+ * same files as every other folder. Another name gets a copy of the lines from the time before it had one. The account
+ * counts without them too.
+ */
+export function keepWhatWasSaid({ userId, username, namedTs }: UserRecord): void {
+  if (isComputerAccount(username)) { countsHere(userId); return; }
+  if (namedTs === undefined) return;
   try { keepForAccount(userId); }
   catch { process.stderr.write("AMC could not take your lines from About you along to your account. They stay in the file for this computer. Open About you and look at what is there.\n"); }
+}
+
+function isComputerAccount(username: string): boolean {
+  try { return userInfo().username === username; } catch { return false; } // an account without an entry names nobody
 }
 
 export async function ensureFirstPerson(workspace: string): Promise<void> {

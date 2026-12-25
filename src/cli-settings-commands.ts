@@ -6,7 +6,7 @@ import { settingsAt, type SettingsThen } from "./evidence/settingsAt.js";
 import { changeKept, keptSetting, keptView, looserSettings, type KeptSettingView } from "./settings/keptSettings.js";
 import { nearestSettings } from "./settings/nearestSetting.js";
 import { isSettingId, settingAt } from "./settings/register.js";
-import { changeSettings, resetSettings, SettingsError, startsWith } from "./settings/settingsStore.js";
+import { changeSettings, resetSettings, SettingsError, settingsEverywhere, startsWith } from "./settings/settingsStore.js";
 import { ORGANISATION_BEGAN } from "./settings/startValues.js";
 import { settingsView, type SettingView } from "./settings/settingsView.js";
 import { inWords, SETTING_GROUPS, type Setting, type SettingValue } from "./settings/settingTypes.js";
@@ -135,7 +135,8 @@ export function registerSettingsCommands(program: Command): void {
     .action(({ json }: { json?: boolean }) => answer((person, { workspace }) => {
       const view = settingsView(person), all = rows(person, workspace), chosen = all.filter(row => row.from !== "default" || began(row));
       if (json) return JSON.stringify({ ...view, settings: all }, null, 2);
-      return [person === THIS_COMPUTER ? "Your settings, for the terminal of this computer. An account in the browser has its own." : "Your settings, for your account in this folder.",
+      return [person === THIS_COMPUTER ? "Your settings, for the terminal of this computer. An account in the browser has its own."
+        : settingsEverywhere(person) ? "Your settings. They count in every folder on this computer, here and on the page." : "Your settings, for your account in this folder.",
         ...(view.problem === null ? [] : [view.problem]), ...chosen.map(short), ...(chosen.every(began) ? ["You changed nothing yet."] : []),
         `AMC has ${all.length} settings. See them all: amc settings list`, "Look for one: amc settings list thinking"].join("\n");
     }));

@@ -112,6 +112,9 @@ const file = new PersonalFile<AboutYou>({ folder: "about-you", maxBytes: 256 * 1
 /** The person's file, {@link NOTHING_KEPT} itself when there is none, or "damaged": then nothing in it is used. */
 export const readAboutYou = (person: string, options: AboutYouOptions = {}): AboutYou | "damaged" => file.read(person, options);
 
+/** Whether these lines count in every folder of this computer, and not for one account only. */
+export const aboutYouEverywhere = (person: string, options: AboutYouOptions = {}): boolean => file.everywhere(person, options);
+
 /** What stands in the way when {@link readAboutYou} says "damaged", and what helps. */
 export function whyDamaged(person: string, options: AboutYouOptions = {}): string {
   return { closed: `AMC cannot open the file with your lines, so no AI gets them. ${LOOK}`, damaged: DAMAGED, newer: NEWER }[file.trouble(person, options)];
@@ -133,7 +136,7 @@ export function keepForAccount(account: string, options: AboutYouOptions = {}): 
  * chats keep the words they were given.
  */
 export function removeAboutYou(person: string, options: AboutYouOptions = {}): AboutYou {
-  const path = file.path(person);
+  const path = file.path(person, options);
   return file.locked(options, home => {
     const closed = file.part(person, z.object({ hiddenFrom: fileSchema.shape.hiddenFrom }), options);
     if (closed === null) { file.onDisk(() => removeContained(home, path)); return NOTHING_KEPT; }

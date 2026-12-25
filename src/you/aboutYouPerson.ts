@@ -9,7 +9,7 @@ import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { pathExists } from "../utils/fs.js";
 import { AboutYouError } from "./aboutYouStore.js";
-import { THIS_COMPUTER } from "./personalFile.js";
+import { countsHere, THIS_COMPUTER } from "./personalFile.js";
 
 const BROWSER_PERSON = /^(?:session:)?(?:LOCAL_USER|WORKSPACE_ROUTER):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 
@@ -44,8 +44,10 @@ export function markedAs(workspace: string, person: string): readonly string[] {
 export function terminalPerson(workspace: string): string | null {
   if (!pathExists(usersConfigPath(workspace))) return THIS_COMPUTER;
   try {
-    const { username } = userInfo();
-    return listVerifiedUsers(workspace).users.find(user => user.username === username && user.status === "ACTIVE")?.userId ?? THIS_COMPUTER;
+    const { username } = userInfo(), { users } = listVerifiedUsers(workspace), mine = users.find(user => user.username === username && user.status === "ACTIVE")?.userId;
+    if (mine === undefined) return THIS_COMPUTER;
+    if (users.length === 1) countsHere(mine);
+    return mine;
   } catch { return null; }
 }
 

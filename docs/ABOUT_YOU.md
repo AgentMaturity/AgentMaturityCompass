@@ -10,10 +10,11 @@ One file for each person, in the AMC home folder (`AMC_HOME`, or `~/.config/amc`
 | --- | --- |
 | signed in with your account | `state/about-you/<account number>.json` |
 | at this computer without an account of your own: at a terminal, or in the browser that `amc` or the Mac app opened | `state/about-you/this-computer.json` |
+| signed in with the only account of a folder, and it has the name of your computer account, as after `amc init --coding` | `state/about-you/this-computer.json` |
 
-So the page About you, the terminal and every folder where you made no account show the same lines. A new folder does not begin with an empty page. The page opens this file only in a browser on the computer where AMC runs.
+So the page About you, the terminal, every folder where you made no account and every folder that you set up for yourself show the same lines. A new folder does not begin with an empty page. The page opens this file only in a browser on the computer where AMC runs.
 
-When you give yourself an account in a folder, AMC copies the file once to your account, with the companies that you switched off. It never writes over a file that the account has. From then on the account has its own lines, and the other file stays for the terminal and for other folders. Chats from the time before go on with your account. When AMC could not copy the file, it says so where it runs.
+When you give yourself an account with another name in a folder, AMC copies the file once to your account, with the companies that you switched off. It never writes over a file that the account has. From then on the account has its own lines, and the other file stays for the terminal and for other folders. An account that already has a file keeps using it. AMC remembers which accounts are you in `state/this-person/this-computer.json`, as numbers without a name. Chats from the time before go on with your account. When AMC could not copy the file, it says so where it runs.
 
 It holds:
 
@@ -31,7 +32,7 @@ Only the computer account that runs AMC, and an administrator of that computer, 
 
 "What every AI should know" is the place for a longer text, as Claude Code, Codex and ChatGPT have it. Write it at the top of the page About you, or open Settings, "What every AI is told", and press "Write". In the terminal, type `amc me always "Use metric units."` or `amc me always --file notes.md`. The page "Bring your things" can take a `CLAUDE.md` or an `AGENTS.md` over as one text.
 
-It counts for your account in this folder, and everything on this page about lines holds for it too: who gets it, the pause, a company that you switch off, a regulated project, a chat that stops, and a copy of a chat. When a line of it looks like a key, a password or an address, AMC keeps nothing and names the number of that line.
+It counts wherever your lines count (see the table above), and everything on this page about lines holds for it too: who gets it, the pause, a company that you switch off, a regulated project, a chat that stops, and a copy of a chat. When a line of it looks like a key, a password or an address, AMC keeps nothing and names the number of that line.
 
 The whole text goes along with the first message of a chat, and again after you change it, after you ask another AI, or after a long chat was shortened. The messages between only name it by a random number. An AI on this computer gets the whole text with each message, because it can lose the beginning of a long chat. When you switch the text off or delete it, your next message no longer names it, and AMC has told the AI that it then no longer holds.
 

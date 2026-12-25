@@ -2,10 +2,15 @@
  * One small JSON file per person: `<AMC home>/state/<folder>/<account number>.json`, or `this-computer.json` for the
  * terminal without an account. 0600, written atomically under a lock, never in a workspace.
  *
+ * A folder that somebody set up for themselves has an account with the name of their computer account, and each folder
+ * gives it another number. Such an account uses `this-computer.json` too ({@link countsHere}), so what a person told AMC
+ * once counts in every folder. An account that already has a file keeps it.
+ *
  * Only a person writes it: a process with an agent marker, or a workspace in agent mode, is refused, as a skill review
  * is (src/skills/skillTrustStore.ts). A file that is damaged is never used and never written over.
  */
-import { mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { acquireControlFileLock, ControlFileLockError } from "../lifecycle/controlFileLock.js";
@@ -16,7 +21,7 @@ import { agentMarker } from "../vault/operatorContext.js";
 
 /** The terminal of this computer, when the person has no account in the workspace. */
 export const THIS_COMPUTER = "this-computer";
-const PERSON = /^(?:this-computer|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+const ACCOUNT = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** `workspace` is given by the terminal, where a workspace in agent mode marks an AI's work. */
 export interface PersonalFileOptions { readonly amcHome?: string; readonly workspace?: string }
@@ -40,17 +45,25 @@ export class PersonalFile<T extends object> {
 
   private home(options: PersonalFileOptions): string { return options.amcHome ?? resolveAmcHome(); }
   /** The file inside the AMC home. */
-  path(person: string): string {
-    if (!PERSON.test(person)) throw new Error("not an account number");
-    return `${this.directory}/${person}.json`;
+  path(person: string, options: PersonalFileOptions = {}): string {
+    return this.everywhere(person, options) ? `${this.directory}/${THIS_COMPUTER}.json` : `${this.directory}/${person}.json`;
+  }
+  /** Whether what this person keeps here counts in every folder, and not for one account only. */
+  everywhere(person: string, options: PersonalFileOptions = {}): boolean {
+    if (person === THIS_COMPUTER) return true;
+    if (!ACCOUNT.test(person)) throw new Error("not an account number");
+    try { if (lstatSync(join(this.home(options), this.directory, `${person}.json`), { throwIfNoEntry: false }) !== undefined) return false; }
+    catch { return false; } // reading it says what is wrong
+    const { accounts } = usable(own.read(THIS_COMPUTER, options));
+    return accounts.includes(person);
   }
   private bytes(person: string, options: PersonalFileOptions): Buffer | null {
-    return readContainedOrNull(this.home(options), this.path(person), this.kind.maxBytes);
+    return readContainedOrNull(this.home(options), this.path(person, options), this.kind.maxBytes);
   }
 
   /** The person's file, `nothing` itself when there is none, or "damaged": then nothing in it is used. */
   read(person: string, options: PersonalFileOptions = {}): T | "damaged" {
-    this.path(person);
+    this.path(person, options);
     try {
       const bytes = this.bytes(person, options);
       return bytes === null ? this.kind.nothing : this.kind.schema.parse(parseCanonicalJson(bytes));
@@ -87,12 +100,12 @@ export class PersonalFile<T extends object> {
   }
 
   write(home: string, person: string, value: T): void {
-    this.onDisk(() => writeContained(home, this.path(person), canonicalize(value), 0o600));
+    this.onDisk(() => writeContained(home, this.path(person, { amcHome: home }), canonicalize(value), 0o600));
   }
 
   /** Change the person's file and return what it holds now. A change that returns its own argument writes nothing. */
   change(person: string, change: (value: T) => T, options: PersonalFileOptions = {}): T {
-    this.path(person);
+    this.path(person, options);
     return this.locked(options, home => {
       const current = this.read(person, options);
       if (current === "damaged") throw this.kind.refused("DAMAGED", person, options);
@@ -105,6 +118,23 @@ export class PersonalFile<T extends object> {
       return next;
     });
   }
+}
+
+/** The accounts of the person at this computer. */
+interface OwnAccounts { readonly type: "amc.this-person"; readonly version: 1; readonly accounts: readonly string[] }
+const NO_ACCOUNTS: OwnAccounts = Object.freeze({ type: "amc.this-person", version: 1, accounts: [] });
+const own = new PersonalFile<OwnAccounts>({ folder: "this-person", maxBytes: 256 * 1024, nothing: NO_ACCOUNTS, refused: why => new Error(why),
+  schema: z.strictObject({ type: z.literal("amc.this-person"), version: z.literal(1), accounts: z.array(z.string().regex(ACCOUNT)).max(4_000) }) });
+const usable = (value: OwnAccounts | "damaged"): OwnAccounts => value === "damaged" ? NO_ACCOUNTS : value;
+
+/**
+ * This account is the person at this computer: the only account of a folder, with the name of the computer account. Writes
+ * once for each account. Nothing depends on it: when AMC may not write now, the account keeps things of its own.
+ */
+export function countsHere(account: string, options: PersonalFileOptions = {}): void {
+  try {
+    if (!usable(own.read(THIS_COMPUTER, options)).accounts.includes(account)) own.change(THIS_COMPUTER, value => ({ ...value, accounts: [...value.accounts, account] }), options);
+  } catch { /* an AI runs AMC now, or another window writes: the next command of the person says it again */ }
 }
 
 function partOf<P>(read: () => Buffer | null, part: z.ZodType<P>): P | null {

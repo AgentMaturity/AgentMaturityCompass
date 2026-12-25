@@ -20,7 +20,7 @@ const newLine = only({ kind, text: sentence });
 const newList = (item: object) => only({ was: list(item, 40), is: list(item, 40) });
 
 const view = {
-  on: flag, allowed: flag, reason: { ...orNull, description: "Why no AI gets the lines here, or only an AI on this computer does." }, damaged: flag,
+  on: flag, everywhere: { ...flag, description: "Whether these lines count in every folder of this computer, and not for one account only." }, allowed: flag, reason: { ...orNull, description: "Why no AI gets the lines here, or only an AI on this computer does." }, damaged: flag,
   lines: list(full({ id, number: { ...integer, description: "The number in amc me. It stays with the line, so the list can have gaps." }, kind, text, on: flag, from: { ...text, enum: ["you", "asked", "brought"] }, because: orNull,
     assistant: { ...orNull, description: "The name of the assistant a line was brought from." }, at: { ...text, format: "date-time" }, checked: { ...orNull, description: "The last day on which the person said that the line is still true." } })),
   always: { anyOf: [full({ text, on: flag, at: { ...text, format: "date-time" } }), { type: "null" }], description: "The person's own text for every AI, null when there is none." },

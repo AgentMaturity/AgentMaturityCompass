@@ -68,6 +68,7 @@ AMC keeps only what you changed, in one file for each person. The file is in the
 | --- | --- |
 | signed in with your account | `state/settings/<account number>.json` |
 | at a terminal, in a folder without an account of your name | `state/settings/this-computer.json` |
+| at a terminal or signed in, with the only account of a folder, and it has the name of your computer account, as after `amc init --coding` | `state/settings/this-computer.json`: what you choose counts in every folder |
 | in a browser without an account | none: the browser keeps your settings until you have an account |
 
 This file is not signed, and nothing in it gives a right. It holds no key and no password. Rules for agents, approvals and limits stay in the signed files of the workspace. A setting of yours can make AMC stricter than these rules, never looser.
