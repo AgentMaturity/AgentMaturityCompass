@@ -80,13 +80,13 @@ describe("amc settings", () => {
     await amcSettings("set", "look.theme", "dark");
     const whole = JSON.parse((await amcSettings("--json")).said) as { settings: { id: string }[]; keeps: boolean };
     expect([whole.keeps, whole.settings.map(({ id }) => id)]).toEqual([true, SETTING_IDS]);
-    for (const words of [["list", "dark", "light", "--json"], ["--json", "list", "dark", "light"]]) expect(JSON.parse((await amcSettings(...words)).said)).toMatchObject([{ id: "look.theme", value: "dark", from: "you" }]);
+    for (const words of [["list", "dark", "light", "--json"], ["--json", "list", "dark", "light"]]) expect(JSON.parse((await amcSettings(...words)).said)).toMatchObject([{ id: "look.theme", value: "dark", from: "you" }, { id: "look.contrast", value: "auto", from: "default" }]);
     expect(JSON.parse((await amcSettings("get", "look.theme", "--json")).said)).toMatchObject({ id: "look.theme", value: "dark", from: "you" });
     expect(JSON.parse((await amcSettings("list", "wallpaper", "--json")).said)).toEqual([]);
   });
 
   test("a wrong name, a wrong value and half a command change nothing and say what is wrong", async () => {
-    for (const words of [["get", "look.colour"], ["set", "look.colour", "red"], ["reset", "look.colour"]]) expect(await refused(...words)).toBe("AMC has no setting look.colour.");
+    for (const words of [["get", "look.colour"], ["set", "look.colour", "red"], ["reset", "look.colour"]]) expect(await refused(...words)).toBe("AMC has no setting look.colour. Did you mean look.clock?");
     expect(await refused("set", "look.theme", "pink")).toBe('AMC cannot use this value for "Dark or light". It can be dark, light, auto.');
     expect(await refused("set", "look.glass", "maybe")).toBe('AMC cannot use this value for "See-through panels". It can be on or off.');
     const which = "Say which setting to put back: amc settings reset look.theme. To put everything back: amc settings reset --all";
@@ -117,8 +117,8 @@ test("the person at the terminal is the account with the name of the computer ac
   initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
   const { userId } = initUsersConfig({ workspace: at.project, username: userInfo().username, password: "correct-horse-battery-staple" }).owner;
   const mine = await amcSettings("set", "look.theme", "light");
-  expect([mine.failed, stored(userId), stored(THIS_COMPUTER)]).toEqual([false, { "look.theme": "light" }, { "look.theme": "dark" }]);
-  expect((await amcSettings()).said).toMatch(/^Your settings, for your account in this folder\.\n/);
+  expect([mine.failed, existsSync(file(userId)), stored(THIS_COMPUTER)]).toEqual([false, false, { "look.theme": "light" }]);
+  expect((await amcSettings()).said).toMatch(/^Your settings\. They count in every folder on this computer, here and on the page\.\n/);
   writeFileSync(usersConfigPath(at.project), "v: 1\nupdatedTs: 1\nusers: []\n");
   const unknown = "AMC cannot check the accounts of this folder, so it does not know which settings are yours. Look at them with: amc user verify";
   for (const words of [[], ["list"], ["get", "look.theme"], ["set", "look.theme", "dark"], ["reset", "--all"]]) expect(await refused(...words)).toBe(unknown);
