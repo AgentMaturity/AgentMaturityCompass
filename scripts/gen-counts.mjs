@@ -162,6 +162,7 @@ if (mode === "json") {
 // remain historical evidence and are deliberately outside this allowlist.
 const CLI_COUNT_SURFACES = new Set([
   "README.md",
+  "docs/COMMANDS_BY_JOB.md",
   "docs/API_REFERENCE.md",
   "docs/PRICING.md",
   "docs/PRICING_FAQ.md",
@@ -178,7 +179,7 @@ const CLI_COUNT_SURFACES = new Set([
   "src/console/assets/toolbox/facts.js"
 ]);
 const ADAPTER_COUNT_SURFACES = new Set([
-  "docs/COMMANDS_BY_JOB.md", "website/index.html", "docs/PRICING.md", "docs/PRICING_FAQ.md", "docs/BENCHMARK_GALLERY.md",
+  "README.md", "docs/COMMANDS_BY_JOB.md", "website/index.html", "docs/PRICING.md", "docs/PRICING_FAQ.md", "docs/BENCHMARK_GALLERY.md",
   "website/llms.txt", "website/vs-promptfoo.html", "website/blog.html", "website/blog/the-84-point-gap.html",
   "website/docs/adapters.html", "website/docs/docs.js"
 ]);
