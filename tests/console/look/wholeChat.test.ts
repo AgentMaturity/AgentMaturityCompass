@@ -1,3 +1,4 @@
+import { neededPaper } from "../../../src/console/assets/chat/needed.js";
 import type { Browser, Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { ChatStandIn } from "./chatStandIn.js";
@@ -75,4 +76,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("a chat with a folder 
       expect(new URL(page.url()).searchParams.get("chat") ?? id).toBe(id);
     }, { chats });
   });
+});
+
+test.each([{ command: "make check" }, { page: "https://example.org/help" }])("only the owner gets the switch for %j", need => {
+  const task = { handed: { kind: "question", questions: [{ ...need, question: "Check this" }] } };
+  const render = (role: string, readOnly = false) => String(neededPaper({ task, me: { userId: "a", roles: [role] }, readOnly }));
+  expect(render("OWNER")).toContain('data-act="needed-open"');
+  expect(render("OPERATOR")).not.toContain("needed-open");
+  expect(render("VIEWER", true)).not.toContain("<button");
+  expect(render("VIEWER", true)).toContain("Check this");
+  expect(neededPaper({ task: { handed: { kind: "question", questions: [{ question: "Which?" }] } } })).toBe("");
 });

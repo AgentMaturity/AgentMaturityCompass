@@ -19,7 +19,7 @@ import { initWorkspace } from "../../src/workspace.js";
 import { callRoute } from "./routeCall.js";
 
 const ROUTE = "/api/v1/policy/ai-rules", dirs: string[] = [];
-export const removeFolders = (): void => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); };
+export const removeFolders = (): void => { tokens.clear(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); };
 
 /** A new folder under the working rules, with this list of tools. */
 export function folder(list: ToolsConfig = startingToolsConfig()): string {
@@ -35,12 +35,16 @@ export function folder(list: ToolsConfig = startingToolsConfig()): string {
 export interface Answer<T> { readonly status: number; readonly code?: string; readonly error?: string; readonly data?: T }
 /** Every owner of these folders has this one. */
 export const PASSWORD = "a long password for a test";
+const tokens = new Map<string, string>();
 const throttle = createSigningThrottle();
 /** The first owner with an account, signed in on this computer, as Studio hands the request on. */
 function signedIn(dir: string, req: IncomingMessage): SigningRequest | undefined {
   const user = existsSync(usersConfigPath(dir)) ? listVerifiedUsers(dir).users.find(({ status, roles }) => status === "ACTIVE" && roles.includes("OWNER")) : undefined;
   if (user === undefined) return undefined;
-  Object.assign(req, { headers: { cookie: `amc_session=${createSession({ workspace: dir, user }).token}` }, socket: { localAddress: "127.0.0.1" } });
+  const key = join(dir, user.userId);
+  const token = tokens.get(key) ?? createSession({ workspace: dir, user }).token;
+  tokens.set(key, token);
+  Object.assign(req, { headers: { cookie: `amc_session=${token}` }, socket: { localAddress: "127.0.0.1" } });
   return { req, workspace: dir, clientIp: "127.0.0.1", trustForwarded: false, signingThrottle: throttle, auth: { isAdmin: false, agentId: null, userId: user.userId, sessionAuthSource: "LOCAL_USER" } };
 }
 export const route = async <T>(dir: string, method: string, body?: unknown, ownerId?: string, stillOwner = () => true): Promise<Answer<T>> => {
