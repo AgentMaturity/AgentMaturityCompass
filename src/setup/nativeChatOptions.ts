@@ -41,3 +41,10 @@ export interface NativeChatOptions extends NativeChatProfileOptions, AnswerFlags
   /** HP-08: start in plan mode; /plan turns it on or off for the next task. */
   readonly plan?: boolean;
 }
+
+/** Where a chat of the terminal writes its lines, and how it says that it ended badly. */
+export interface NativeChatIo {
+  readonly log: (line: string) => void;
+  readonly error: (line: string) => void;
+  readonly fail: () => void;
+}

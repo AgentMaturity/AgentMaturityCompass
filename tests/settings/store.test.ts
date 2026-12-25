@@ -193,8 +193,8 @@ describe("what a control takes", () => {
     ["one line of words", { kind: "text", longest: 10, default: "" }, ["", "Meera", "0123456789", "é ☀️"], ["01234567890", "a\nb", "a\tb", "a\u0000", "a\u2028b", 5]],
     ["words with lines", { kind: "text", longest: 10, lines: true, default: "" }, ["a\nb", "\n"], ["a\rb", "a\tb", "a\u001bb", "01234567890"]],
     ["a list", { kind: "list", most: 2, longest: 3, default: [] }, [[], ["a"], ["a", "b"]], [["a", "a"], ["a", "b", "c"], [""], ["abcd"], ["a\n"], "a"]],
-    ["words by name", { kind: "map", most: 2, longest: 6, default: {} }, [{}, { "new-chat": "ctrl+k" }, { a: "", b: "x" }],
-      [{ a: "1", b: "2", c: "3" }, { A: "x" }, { "": "x" }, { a: "ctrl+shift" }, { a: "x\n" }, { a: 1 }, ["a"]]]
+    ["words by name", { kind: "map", most: 2, longest: 6, default: {} }, [{}, { "new-chat": "ctrl+k" }, { a: "", b: "x" }, { A: "x", "My/AI:1": "y" }],
+      [{ a: "1", b: "2", c: "3" }, { "!A": "x" }, { ["A".repeat(65)]: "x" }, { "": "x" }, { a: "ctrl+shift" }, { a: "x\n" }, { a: 1 }, ["a"]]]
   ])("%s", (_name, control, good, bad) => {
     for (const value of good) expect(takes(control, value), JSON.stringify(value)).toBe(true);
     for (const value of bad) expect(takes(control, value), String(JSON.stringify(value) ?? value)).toBe(false);

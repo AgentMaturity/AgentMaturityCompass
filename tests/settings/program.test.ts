@@ -14,7 +14,7 @@ const launch = (more: Partial<NativeTaskDescriptor> = {}, setup: Partial<ChatPro
 
 test("from the record alone, with the name of the key and never the key", () => {
   expect(launch()).toEqual({ workspace: "/work", command: ["amc"], env: { HOME: "/home", [NATIVE_TASK_INITIATOR_ENV]: `LOCAL_USER:${PERSON}` }, ...CLAUDE, agentId: "default", tools: "none",
-    credential: "ANTHROPIC_API_KEY", credentialsMode: "operator-only", maxSteps: 4, maxTokens: 900 });
+    credential: "ANTHROPIC_API_KEY", credentialsMode: "operator-only", maxSteps: 4, maxTokens: 900, inputBytes: 12_582_912, maxRetries: 5, retryMaxProviderDelayMs: 60_000 });
   for (const name of ["model", "credential"]) expect(launch(SAMPLE)).not.toHaveProperty(name);
   expect(launch({ principalId: "bootstrap-admin" }).env).toMatchObject({ [NATIVE_TASK_INITIATOR_ENV]: "bootstrap-admin" });
 });
@@ -39,5 +39,5 @@ test("with the tools, the checks, the instructions and the lease of the chat", (
 test("asks an AI only once where a second try could cost or repeat something", () => {
   const tries = (more: Partial<NativeTaskDescriptor>, unconfinedShell = true) => { const { maxRetries, allowUnconfinedShell } = launch(more, { unconfinedShell }); return [maxRetries, allowUnconfinedShell]; };
   for (const once of [{ tools: "web" }, { detached: true }, { provider: "chatgpt" }] as const) expect(tries(once), JSON.stringify(once)).toEqual([0, undefined]);
-  expect([tries({}), tries({}, false)]).toEqual([[undefined, true], [undefined, undefined]]);
+  expect([tries({}), tries({}, false)]).toEqual([[5, true], [5, undefined]]);
 });

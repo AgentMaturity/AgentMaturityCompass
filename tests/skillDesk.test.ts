@@ -170,7 +170,7 @@ describe("the list", () => {
     expect(card("old")).toMatchObject({ state: "refused", why: "A person stopped it. Its files are where they were; accept it to use it.", digest });
     const { notes } = listSkills(workspace);
     expect(notes).toEqual([
-      "Nobody has trusted this project's folder on this computer, so the skills in it are not read. To trust it, run in the terminal: amc trust workspace",
+      "Nobody has trusted this project's folder on this computer, so the skills in it are not read. In a terminal: amc trust workspace",
       `AMC could not read ${join(claude, "skills")}: a link leads there, and AMC does not follow links.`
     ]);
   });

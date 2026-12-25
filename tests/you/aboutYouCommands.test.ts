@@ -222,6 +222,7 @@ describe("whose lines", () => {
     await amcMe("add", "Short answers first.");
     expect(kept(person).lines).toHaveLength(1);
     expect(kept(person)).toEqual(kept());
+    expect(existsSync(file())).toBe(true);
     expect(existsSync(file(person))).toBe(false);
     expect((await amcMe()).said).toMatch(/^About you\. It counts in every folder on this computer, here and on the page\./);
   });

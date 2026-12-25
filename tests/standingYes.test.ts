@@ -193,11 +193,9 @@ describe("a yes for the whole chat", () => {
     const typing = (letter: string) => async (request: ApprovalRequestRecord) => {
       const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: vi.fn(() => true) }) as unknown as ChildProcess;
       const log = (line: string) => { logs.push(line); };
-      let details = letter === "a";
+      const replies = letter === "a" ? ["?", letter] : [letter];
       const helper = createNativeInteractiveApprovals({ child, workspace, entry: "unused.js", question: async () => "", log, error: log,
-        answer: async (prompt, _signal, letters) => { prompts.push(prompt);
-          if (details && letters.includes("?")) { details = false; return "?"; }
-          return letters.includes(letter) ? letter : null; } });
+        answer: async (prompt, _signal, letters) => { prompts.push(prompt); const reply = replies.shift(); return reply && letters.includes(reply) ? reply : null; } });
       child.emit("message", { type: "amc/native-approval-raised", v: 1, agentId: "default", approvalId: request.intentId,
         approvalRequestId: request.approvalRequestId, call: askedStep(workspace, request)!.call });
       await vi.waitFor(() => expect(logs.join("\n")).toMatch(/Allowed for this chat|Refused\. Recorded/), { timeout: 20_000 });
@@ -205,9 +203,8 @@ describe("a yes for the whole chat", () => {
     };
     try {
       const { chat } = await step(TEST, { person: typing("a") });
-      expect(prompts).toHaveLength(2);
-      for (const prompt of prompts) expect(prompt).toContain("a (yes, in this chat), f (always, in this folder)");
-      expect(logs.join(" ").replace(/\s+/g, " ")).toContain("this same command in this folder runs without a question until this chat ends, 8 hours at most.");
+      expect(prompts).toEqual([expect.stringContaining("a (yes, in this chat), f (always, in this folder)"), prompts[0]]);
+      expect(logs.join("\n")).toContain("this same command in this folder runs without a question until this chat ends, 8 hours at most.");
       expect((await step(TEST, { chat })).asked).toBe(0);
       logs.length = 0;
       await step({ command: "git push" }, { chat, person: typing("n") });

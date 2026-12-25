@@ -8,6 +8,7 @@ import { chatBy, chatsNamed, listChats, renameChat, shortNumbers, type ChatRow }
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { resumeSession } from "../src/session/sessionResume.js";
 import { SessionService } from "../src/session/sessionService.js";
+import { THIS_COMPUTER } from "../src/you/personalFile.js";
 import { chatMarks, markChats } from "../src/studio/nativeTaskLocalData.js";
 import { account, at, browserChat, COMPUTER_ACCOUNT, identity, ownFolder, terminalChat } from "./helpers/keptChats.js";
 
@@ -44,7 +45,7 @@ it("gives a name to a chat of either kind, hides a secret in it, and brings the 
   expect(names().sort()).toEqual(["Money", "The garden"]);
   expect(chatMarks(me).marks).toEqual({ [terminal]: { name: "Money" } });
   expect(call("Money", `Key ${secret}`)).not.toContain(secret.slice(0, 12));
-  expect(readFileSync(join(at.home, "state", "chats", "this-computer.json"), "utf8")).not.toContain(secret.slice(0, 12));
+  expect(readFileSync(join(at.home, "state", "chats", `${THIS_COMPUTER}.json`), "utf8")).not.toContain(secret.slice(0, 12));
   expect(call(terminal, "")).toBe("Write the March invoice");
   expect(call("The garden", "")).toBe("How do I water tomatoes?");
   expect(chatMarks(me).marks).toEqual({});

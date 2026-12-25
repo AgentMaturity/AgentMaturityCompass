@@ -33,17 +33,30 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       const draft = { id: "local-draft", description: "First draft" };
       expect((await page.request.post(base + "/api/v1/agents/proposals", { data: draft })).status()).toBe(403);
       await page.locator("#agentTools > summary").click();
-      await page.getByLabel("New preset ID").fill(draft.id, { timeout: 6000 });
-      await page.getByLabel("Preset description").fill(draft.description);
-      await page.getByRole("button", { name: "Preview preset" }).click();
-      const approve = page.getByRole("button", { name: "Approve preset" });
+      await page.evaluate(() => {
+        localStorage.setItem("amc-depth", "pro");
+        localStorage.setItem("amc-chat-ais", JSON.stringify([{ provider: "stub", model: null }]));
+      });
+      await page.locator('#agentTools a[href="./fleet"]').click();
+      await page.getByRole("button", { name: "New set-up" }).click();
+      await page.locator("#preset-name").fill(draft.id);
+      await page.locator("#preset-about").fill(draft.description);
+      await page.locator('input[name="folder"]').uncheck();
+      const preview = page.getByRole("button", { name: "Look at it" });
+      const approve = page.getByRole("button", { name: "Sign and save" });
+      const fingerprint = page.locator('form[data-act="presets-sign"] details p');
+      await preview.click();
       await approve.waitFor();
+      const before = await fingerprint.textContent();
+      expect(before).toMatch(/Fingerprint of the list [a-f0-9]{64}/);
       expect(resolvePreset(workspace, draft.id).ok).toBe(false);
-      await page.getByLabel("Preset description").fill("Revised draft");
+      await page.getByRole("button", { name: "Back to the form" }).click();
+      await page.locator("#preset-about").fill("Revised draft");
       expect(await approve.isVisible()).toBe(false);
-      await page.getByRole("button", { name: "Preview preset" }).click();
+      await preview.click();
+      expect(await fingerprint.textContent()).not.toBe(before);
       await approve.click();
-      await page.getByText(/Signed local-draft/).waitFor();
+      await page.getByText(/Saved local-draft/).waitFor();
       expect(resolvePreset(workspace, draft.id)).toMatchObject({ ok: true, preset: { description: "Revised draft", tools: "none" } });
     });
   }, 90000);
@@ -356,14 +369,17 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       expect(await rows.first().innerText()).toContain("person150");
     });
   }, 90000);
-  test("trace investigation keeps the console rail, links, theme, skip link and mobile menu", async () => {
+  test("trace investigation keeps the console navigation, links, theme, skip link and mobile menu", async () => {
     await withStudio(async (page, base) => {
       await page.goto(base + "/trace-investigation");
-      await page.locator(".shell > nav .theme-switch").waitFor();
-      expect(await page.locator(".shell > nav a").first().getAttribute("href")).toBe("./console/home");
-      expect(await page.locator(".skip-link").count()).toBe(1);
+      await page.locator(".top nav.nav").waitFor();
+      expect(await page.locator(".top nav a").first().getAttribute("href")).toBe("console/home");
+      expect(await page.locator(".top nav a[aria-current=page]").getAttribute("href")).toBe("console/evidence");
+      expect(await page.locator("html").getAttribute("data-theme")).toMatch(/^(light|dark)$/);
+      expect(await page.locator("a.skip").getAttribute("href")).toBe("#main");
+      expect(await page.locator("main#main").count()).toBe(1);
       await page.setViewportSize({ width: 375, height: 812 });
-      expect(await page.locator(".mobile-nav-toggle").isVisible()).toBe(true);
+      expect(await page.locator('nav.tabs a[href="console/toolbox"]').isVisible()).toBe(true);
       expect(await page.locator("main h1").innerText()).toContain("Project trace investigation");
     });
   }, 60000);
@@ -422,7 +438,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe(process.env.AMC_SOURCE
       await actors[0]!();
       await page.goto(base + "/console/home");
       await page.getByRole("button", { name: "Find", exact: true }).click({ timeout: 10000 });
-      await page.getByRole("combobox", { name: "Find a page" }).fill("Audit");
+      await page.getByRole("combobox", { name: "Find", exact: true }).fill("Audit");
       await page.locator('#found a[href="./audit"]').click({ timeout: 7000 });
       await page.locator("#auditRefreshCache").waitFor({ timeout: 10000, state: "attached" });
       await shot("request-overview");

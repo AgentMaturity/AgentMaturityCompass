@@ -108,8 +108,7 @@ export async function agentCall(input: {
   process.chdir(workspace);
   const sending = Object.entries(SENDING_TOOLS);
   const toolset = agentToolset({ workspace, agentId, sessionId, additionalCapabilities: sending.map(([name, actionClass]) => ({ name, actionClass })),
-    recorder: { recordProjectedEvidence: (row) => writer!.recordProjectedEvidence(row),
-      ...(input.signedRules ? { readEvents: () => writer!.readEvents() } : {}) } });
+    recorder: { readEvents: () => writer!.readEvents(), recordProjectedEvidence: (row) => writer!.recordProjectedEvidence(row) } });
   for (const [name, actionClass] of sending) toolset.registry.define(sendingTool(name, actionClass));
   try {
     await input.onceOpen?.();

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -84,6 +84,9 @@ test("a quiet chat that stands open stops the step, and letting go of it frees i
   expect(status, JSON.stringify(body)).toBe(200);
   // The list says that a later answer goes too, before anybody types a password.
   expect(body.data).toEqual({ files: [{ path: NOTE, what: "back", later: [4] }], stays: [], otherSteps: 0, head: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  const onward = await f.request(`${PATH}?chat=${chat}&answer=2&onward=1`);
+  expect(onward.body.data.files).toEqual([{ path: NOTE, what: "back", later: [4] }, { path: NEW, what: "gone", later: [3] }]);
+  expect((await f.request(`${PATH}?chat=${chat}&answer=2&onward=1&onward=1`)).status).toBe(400);
   expect((await list(3)).body.data.files).toEqual([{ path: NEW, what: "gone", later: [] }]);
   expect((await list(null)).body.data.files.map(({ path }: { path: string }) => path)).toEqual([NOTE, NEW]);
   expect(await list(1)).toMatchObject({ status: 409, body: { code: "CHANGES_NONE" } });
@@ -103,7 +106,7 @@ test("nobody but an owner of the chat with the right password changes a file", a
   expect((await putBack({ answer: 2, files, head }, { headers: { "x-amc-native-csrf": undefined } })).status).toBe(403);
   process.env.CLAUDECODE = "1"; // the mark of a program that an AI started
   try { expect((await putBack({ answer: 2, files, head })).status).toBe(403); } finally { delete process.env.CLAUDECODE; }
-  for (const odd of [{ answer: 2, files: [], head }, { answer: 0, files, head }, { answer: 2, files, head: "x" }, { answer: 2, files, head, more: 1 }]) expect((await putBack(odd)).status).toBe(400);
+  for (const odd of [{ answer: 2, files: Array(301).fill(NOTE), head }, { answer: 2, files: [], head }, { answer: 0, files, head }, { answer: 2, files, head: "x" }, { answer: 2, files, head, more: 1 }]) expect((await putBack(odd)).status).toBe(400);
   expect(await putBack({ answer: 2, files: [NEW], head }), "a file of another answer").toMatchObject({ status: 409, body: { code: "CHANGES_MOVED" } });
   expect([text("note.txt"), text("new.txt")]).toEqual(["fourth\n", "made in three\n"]);
 }, 120_000);
@@ -116,6 +119,20 @@ test("a file that somebody changed since then stays, and the list says why", asy
   expect(text("note.txt")).toBe("by hand\n");
   writeFileSync(out("note.txt"), "fourth\n");
   expect((await putBack({ answer: 2, files: [NOTE], head: "0".repeat(64) })).status, "another state of the chat").toBe(409);
+}, 120_000);
+
+test("a link in place of a listed file leaves its target alone", async () => {
+  const { head } = (await list(2)).body.data;
+  const note = out("note.txt"), saved = out("saved.txt");
+  renameSync(note, saved);
+  try {
+    symlinkSync(saved, note);
+    try {
+      expect(await putBack({ answer: 2, files: [NOTE], head })).toMatchObject({ status: 409, body: { code: "CHANGES_MOVED" } });
+      expect((await list(2)).body.data).toMatchObject({ files: [], stays: [{ path: NOTE }] });
+      expect(text("saved.txt")).toBe("fourth\n");
+    } finally { unlinkSync(note); }
+  } finally { renameSync(saved, note); }
 }, 120_000);
 
 test("the owner puts one file back, the others stay, and the signed record says who chose it", async () => {

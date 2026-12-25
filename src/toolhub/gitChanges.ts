@@ -95,18 +95,19 @@ export async function openGitChanges(folder: string, wanted: { readonly path?: s
   readonly first?: ReadonlySet<string>; readonly backend?: SandboxBackend } = {}): Promise<GitChanges> {
   const workspace = realpathSync(folder), lines = wanted.lines ?? 400, first = wanted.first ?? new Set<string>();
   const git = await gitIn(workspace, wanted.backend === undefined ? {} : { backend: wanted.backend });
-  const head = await git("rev-parse", "--is-inside-work-tree");
+  const [head, newest] = await Promise.all([git("rev-parse", "--is-inside-work-tree"), git("rev-parse", "--verify", "-q", "HEAD")]);
   if (head.code !== 0 || head.text.trim() !== "true") throw new GitRefused(NO_GIT);
-  const base = (await git("rev-parse", "--verify", "-q", "HEAD")).code === 0 ? "HEAD" : NO_FILES;
+  const base = newest.code === 0 ? "HEAD" : NO_FILES;
   const only = wanted.path === undefined ? [] : ["--", wanted.path];
   const namesOf = async (which: readonly string[]) => {
-    const list = await git(...DIFF, "--raw", "--numstat", "-z", base, ...which), added = await git("ls-files", "-z", "--others", "--exclude-standard", ...which);
+    const [list, added] = await Promise.all([git(...DIFF, "--raw", "--numstat", "-z", base, ...which), git("ls-files", "-z", "--others", "--exclude-standard", ...which)]);
     if (list.code !== 0 || added.code !== 0) throw new GitRefused("Git could not list the changes of this folder. Type git status there to see why.");
     return { known: listed(list.text), fresh: added.text.split("\0").slice(0, -1), cut: list.cut || added.cut };
   };
   const all = await namesOf(only), mine = all.cut && first.size > 0 ? await namesOf(["--", ...first]) : { known: [], fresh: [] };
   // AMC's own folder is closed to Git inside the fence, so what Git says about it is not so.
-  const ours = (path: string): boolean => path !== "" && path !== ".amc" && !path.startsWith(".amc/");
+  // AMC's own folder, and the sealed words and the key of an A4 project, are no work of a person or an AI.
+  const ours = (path: string): boolean => path !== "" && !/^(?:\.amc(?:\/|$)|a4-projects\/[^/]+\/private\/)/.test(path);
   const tracked = new Map([...mine.known, ...all.known].filter(({ path }) => ours(path)).map((file) => [file.path, file]));
   const fresh = [...new Set([...mine.fresh, ...all.fresh])].filter((path) => ours(path) && !tracked.has(path));
   const names = [...tracked.keys(), ...fresh], order = [...names.filter((path) => first.has(path)), ...names.filter((path) => !first.has(path))];

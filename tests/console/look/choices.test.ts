@@ -11,17 +11,19 @@ const page = async () => { vi.resetModules(); return import("../../../src/consol
 const marks = () => ({ ...Object.fromEntries(root.attributes), ...root.dataset });
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("addEventListener", vi.fn());
   kept = new Map();
   theme = vi.fn();
   const doc = new FakeDocument();
   root = doc.createElement("html");
   Object.assign(doc.body.dataset, { look: "new", page: "settings" });
   vi.stubGlobal("document", Object.assign(doc, { documentElement: root }));
-  vi.stubGlobal("window", { addEventListener: () => undefined, location: { pathname: "/console/settings", search: "" } });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn(), addEventListener: () => undefined, location: { pathname: "/console/settings", search: "" } });
   vi.stubGlobal("localStorage", storage(kept));
   vi.stubGlobal("amcUseTheme", theme);
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 test("a choice counts on this page at once, stays for the next page, and null goes back to what AMC came with", async () => {
   const one = await page();
@@ -103,12 +105,17 @@ test("without an account this browser keeps the choices, and AMC is not asked", 
 
 test("an account without a change leaves the choices of the browser alone and takes them along with the first one", async () => {
   kept.set("amc-depth", "pro").set("amc-settings", '{"chat.effort":"low"}');
-  const { chosenHere, getCurrentUser, keepChoices, sent } = await signedIn({ settings: null }, keeps);
+  let account: Values = {};
+  const { chosenHere, getCurrentUser, keepChoices, sent } = await signedIn({ settings: null }, values => {
+    account = { ...account, ...values };
+    return keeps(account);
+  });
   expect(chosenHere()).toEqual({ "look.depth": "pro", "chat.effort": "low" });
   await keepChoices({ "chat.effort": "high" });
   expect(getCurrentUser()).toHaveProperty("settings", { "look.depth": "pro" }); // from now on the account says what counts
   await keepChoices({ "look.glass": false });
-  expect(sent).toEqual([{ "look.depth": "pro", "chat.effort": "high" }, { "look.glass": false }]);
+  expect(sent).toEqual([{ "look.depth": "pro", "chat.effort": "low" }, { "chat.effort": "high" }, { "look.glass": false }]);
+  expect(getCurrentUser()).toHaveProperty("settings", { "look.depth": "pro", "look.glass": false });
 });
 
 test("the choices of an account count in every browser, also over what this one had", async () => {
@@ -126,4 +133,41 @@ test("a change that AMC refuses goes back on the page and in the browser", async
   expect([chosenHere(), marks()]).toEqual([{ "look.depth": "pro" }, { depth: "pro" }]);
   expect(Object.fromEntries(kept)).toEqual({ "amc-depth": "pro" });
   expect(getCurrentUser()).toHaveProperty("settings", null);
+});
+
+test("the type, colours, dates and spacing reach the page and a reset clears every mark", async () => {
+  const { useChoices } = await page();
+  const choices = { "look.text-size": "125", "look.accent": "blue", "look.letters": "serif", "look.own-letters": "Georgia",
+    "look.date-order": "day", "look.clock": "24h", "look.line-width": "wide", "look.density": "tight" };
+  const resize = vi.fn(), font = vi.fn();
+  vi.stubGlobal("amcUseSize", resize);
+  vi.stubGlobal("amcUseLetters", font);
+  useChoices(choices);
+  useChoices({ "look.contrast": "always" });
+  expect(marks()).toEqual({ "data-look-contrast": "always", "data-look-text-size": "125", "data-look-accent": "blue", "data-look-letters": "serif", "data-look-own-letters": "Georgia",
+    "data-look-date-order": "day", "data-look-clock": "24h", "data-look-line-width": "wide", "data-look-density": "tight" });
+  useChoices({ "look.contrast": null });
+  useChoices(Object.fromEntries(Object.keys(choices).map(key => [key, null])));
+  expect(marks()).toEqual({});
+  expect(resize).toHaveBeenCalledTimes(4);
+  expect(font).toHaveBeenCalledTimes(2);
+});
+
+test("the account controls the name and initials without leaving them in this browser", async () => {
+  const { useChoices, chosenHere } = await page();
+  const { shownAs } = await import("../../../src/console/assets/look/kit.js");
+  const settings = { "account.shown-name": "Sam Fox", "account.letters": "S", "account.colour": "blue" };
+  useChoices(settings);
+  expect(shownAs({ settings })).toEqual({ name: "Sam Fox", letters: "S", colour: "blue" });
+  expect(chosenHere()).toEqual({});
+  expect(kept.size).toBe(0);
+});
+
+test("the date order and clock on the page change the same local moment", async () => {
+  const { stamp } = await import("../../../src/console/assets/look/dates.js");
+  const at = new Date(2026, 11, 5, 18, 7);
+  Object.assign(root.dataset, { lookDateOrder: "year", lookClock: "24h" });
+  expect(stamp(at)).toBe("2026-12-05, 18:07");
+  Object.assign(root.dataset, { lookDateOrder: "month", lookClock: "12h" });
+  expect(stamp(at)).toBe("Dec 5, 2026, 6:07\u00a0PM");
 });

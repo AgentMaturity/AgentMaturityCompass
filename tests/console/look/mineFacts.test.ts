@@ -14,7 +14,7 @@ test("the reason for silence and the exact preview have priority over line count
   expect(noteHeading(note, false, "").slice(0, 2)).toEqual(["One line about you.", "Your chosen AIs can read this."]);
   expect(noteHeading({ ...note, lines: [] }, false, "")[0]).toBe("Nothing about you yet.");
   expect(noteHeading({ ...note, lines: [{ on: false }] }, false, "")[0]).toBe("All lines are off.");
-  expect(noteHeading({ ...note, lines: [{}, {}], goesAlong: null }, false, "").slice(0, 2)).toEqual(["Two lines about you.", "No lines go along."]);
+  expect(noteHeading({ ...note, lines: [{}, {}], goesAlong: null }, false, "").slice(0, 2)).toEqual(["Two lines about you.", "Nothing goes along."]);
   expect(noteHeading({ ...note, on: false }, false, "")[0]).toBe("Paused.");
   expect(noteHeading({ ...note, allowed: false }, false, "")[0]).toBe("Switched off here.");
   expect(noteHeading({ ...note, damaged: true }, true, "")[0]).toBe("AMC cannot read your note.");

@@ -1,18 +1,21 @@
 /** A private chat: signed as one from its start, refused where its words could not go, and copied only as a private one. */
 import { randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { NATIVE_PRIVATE_CHAT_ENV } from "../src/acp/acpRuntimeContracts.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
 import * as regulated from "../src/leases/regulatedProfile.js";
-import { signOpsPolicy } from "../src/ops/policy.js";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
 import * as regimes from "../src/ops/retention/regimeRetention.js";
-import { NATIVE_ORDERED_INPUT_FORMAT } from "../src/attachments/nativeOrderedInput.js";
+import { NATIVE_ORDERED_INPUT_FORMAT, type NativeInputPart } from "../src/attachments/nativeOrderedInput.js";
 import { registerTenant } from "../src/compliance/dataResidency.js";
 import { initLegalHoldRegistry, issueScopedLegalHold } from "../src/residency/legalHoldRegistry.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
+import { sessionPayloadCap } from "../src/session/sessionPayloadCap.js";
+import { resolveSpillPath } from "../src/session/spill/spillStore.js";
+import { extractSpillRef } from "../src/session/spill/spillTypes.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { changeSettings, settingsOf } from "../src/settings/settingsStore.js";
 import { chatView, settingsView } from "../src/settings/settingsView.js";
@@ -39,14 +42,20 @@ beforeEach(() => {
     const session = (id?: string) => {
       const writer = id === undefined ? new SessionService(at.project) : sessions.get(id)!;
       if (id === undefined) { writer.open({ agentId: "default", harnessVersion: "test", compositionDigest: "chat", policyDigest: "chat" }); sessions.set(writer.sessionId, writer); }
-      return { sessionId: writer.sessionId, release: async () => {}, prompt(text: string) {
-        writer.startTurn({ trigger: "user" }); writer.startStep(); writer.recordUserMessage(text);
+      const promptParts = (parts: readonly NativeInputPart[]) => {
+        writer.startTurn({ trigger: "user" }); writer.startStep();
+        for (const part of parts) {
+          if (part.type === "text") writer.recordUserMessage(part.text);
+          else writer.recordUserAttachment({ kind: "image", filename: part.image.filename, content: part.image.bytes, mimeType: part.image.mediaType });
+        }
         writer.recordAssistantBlock({ blockIndex: 0, blockKind: "text", content: "OK", stopReason: "end_turn" });
         writer.endStep({ stopReason: "end_turn", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn();
         return { result: Promise.resolve(), cancel() {} };
-      } };
+      };
+      return { sessionId: writer.sessionId, release: async () => {}, promptParts, prompt: (text: string) => promptParts([{ type: "text", text }]) };
     };
-    return { capabilities: {}, newSession: async () => session(), resumeSession: async (id: string) => session(id), forkSession: async () => session(), close: async () => {} } as unknown as AMCNativeClient;
+    const capabilities = { promptCapabilities: { image: true }, _meta: { "dev.agentmaturity.amc": { orderedImageInput: NATIVE_ORDERED_INPUT_FORMAT } } };
+    return { capabilities, newSession: async () => session(), resumeSession: async (id: string) => session(id), forkSession: async () => session(), close: async () => {} } as unknown as AMCNativeClient;
   });
   initWorkspace({ workspacePath: at.project, agentId: "default", trustBoundaryMode: "isolated" });
   initUsersConfig({ workspace: at.project, username: "the-person", password: "Private-chats-fixture-1" });
@@ -118,11 +127,41 @@ test("AMC refuses before the first message where it could not delete the words",
   const plan = vi.spyOn(regulated, "regulatedLeaseProfile").mockReturnValue({ regulated: true, maxLeaseTtlMs: null, verified: true });
   await refused("PRIVATE_KEPT", "The rules of this folder keep every chat");
   plan.mockRestore();
-const picture = paddedPng(Buffer.from(IMAGE_PNG_BASE64, "base64"), 70_000).toString("base64");
+  const policy = loadOpsPolicy(at.project);
+  policy.opsPolicy.retention.maxBlobBytes = 65_536;
+  writeFileSync(opsPolicyPath(at.project), JSON.stringify(policy));
+  signOpsPolicy(at.project);
+  const picture = paddedPng(Buffer.from(IMAGE_PNG_BASE64, "base64"), 70_000).toString("base64");
   const { prompt: _, ...rest } = request();
   await expect(service.start(me, { ...rest, input: { format: NATIVE_ORDERED_INPUT_FORMAT, parts: [{ type: "text", text: "What is this?" }, { type: "image", mimeType: "image/png", data: picture }] } }))
-    .rejects.toMatchObject({ code: "NATIVE_PRIVATE_TOO_LARGE", message: expect.stringContaining("too large for a private chat") });
+    .rejects.toMatchObject({ code: "NATIVE_INPUT_TOO_LARGE", message: expect.stringContaining("retention.maxBlobBytes") });
   expect(all()).toEqual([]);
+});
+
+test("a private chat with a large picture loses its words and picture when it ends", async () => {
+  const picture = paddedPng(Buffer.from(IMAGE_PNG_BASE64, "base64"), sessionPayloadCap(at.project) + 1).toString("base64");
+  const { prompt: _, ...rest } = request();
+  const { taskId } = await service.start(me, { ...rest, input: { format: NATIVE_ORDERED_INPUT_FORMAT, parts: [
+    { type: "text", text: "What is this?" }, { type: "image", mimeType: "image/png", data: picture }
+  ] } });
+  await vi.waitFor(() => expect(service.poll(me, taskId).task).toMatchObject({ state: "idle", error: null }), { timeout: 10_000 });
+  const sessionId = record(taskId).sessionId!;
+  expect(record(taskId).settings).toEqual(PRIVATE);
+  sessions.get(sessionId)!.close({ reason: "finished" });
+  const payloads = () => {
+    const ledger = openLedger(at.project, { readonly: true });
+    try { return ledger.getAllEvents().filter(row => row.session_id === sessionId && row.payload_path !== null); }
+    finally { ledger.close(); }
+  };
+  const image = payloads().find(row => row.event_type === "user/attachment")!;
+  const path = resolveSpillPath(at.project, extractSpillRef(image.meta_json)!.locator!)!;
+  expect(existsSync(path)).toBe(true);
+  const descriptors = new NativeTaskDescriptors(at.project);
+  expect(await deleteChatWords(at.project, { number: taskId, agentId: "default", sessionId, earlier: [] }, { account: PERSON, descriptors })).toEqual({ messages: 1 });
+  expect(payloads()).toEqual([]);
+  expect(existsSync(path)).toBe(false);
+  expect(record(taskId).wordsDeletedAt).toEqual(expect.any(Number));
+  expect(await verifyLedgerIntegrity(at.project)).toMatchObject({ ok: true });
 });
 
 test("a folder, files without a lock, and a person without an account have no private chats", async () => {

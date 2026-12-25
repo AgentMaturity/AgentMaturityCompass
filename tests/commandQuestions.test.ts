@@ -97,13 +97,15 @@ test("without the fence, with open names, with two people or with a stricter hou
   initActionPolicy(dir, policy);
   expect(answer(dir, "npm test")).toBe("free");
   await sign(dir, { closed: { commands: false } });
-  expect(answer(dir, "npm test")).toBe("asks");
-  expect((await view(dir)).commands!.rules!.asks).toBe("First close the secret files for commands, under Read files.");
+  expect(await state()).toEqual(["asks", "First close the secret files for commands, under Read files.", undefined]);
+  expect(answer(dir, "ls")).toBe("asks");
   const before = listText(dir);
   expect(await press(dir, rule("skip", "ls"))).toMatchObject({ status: 200, data: { signed: false,
     words: expect.arrayContaining([expect.stringContaining("Commands may not read or change these files:"), "Runs without a question from now on: ls."]) } });
   expect(listText(dir)).toBe(before);
   await sign(dir, rule("skip", "ls"));
+  expect(line(dir)!.nativeSandbox!.hiddenNames).toEqual(expect.arrayContaining(listOf(dir).tools.allowedTools.find(tool => tool.name === "fs.read")!.deny!.paths!.filter(path => path.includes(".env"))));
+  expect(answer(dir, "ls")).toBe("free");
   expect(answer(dir, "npm test")).toBe("free");
   await sign(dir, { ownYes: "two" });
   expect(await state()).toEqual(asks("Two people have to say yes to a command here, so a rule cannot take the question away."));

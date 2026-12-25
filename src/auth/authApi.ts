@@ -1,4 +1,4 @@
-import { assertAccountMade, keepWhatWasSaid, newOwner, recordNaming } from "./firstPerson.js";
+import { assertAccountMade, keepApart, keepWhatWasSaid, newOwner, recordNaming } from "./firstPerson.js";
 import { checkNames, InvalidName, NameConflict } from "./printedName.js";
 import { matchesSignedEnrollment, withNewRoles } from "./ownerFactor.js";
 import { randomUUID } from "node:crypto";
@@ -159,7 +159,7 @@ export function initUsersConfig(params: {
     endThisComputerSessions(params.workspace);
     recordNaming(params.workspace, created.owner);
   }
-  keepWhatWasSaid(created.owner);
+  keepWhatWasSaid(params.workspace, created.owner);
   return created;
 }
 
@@ -197,6 +197,7 @@ export function addUser(params: NewUser): UserRecord {
   return withUsersConfigLock(params.workspace, () => {
   const config = loadUsersConfig(params.workspace);
   const record = nextUser(config.users, params);
+  keepApart(params.workspace, config.users);
   const next: UsersFile = {
     ...config,
     updatedTs: Date.now(),
@@ -400,7 +401,7 @@ export async function initUsersConfigAsync(input: Parameters<typeof initUsersCon
   }, opts, true);
   if (created.owner.namedTs !== undefined) endThisComputerSessions(params.workspace);
   await recorded(params.workspace, created.owner.namedTs ? "named" : "init", opts, created.owner);
-  keepWhatWasSaid(created.owner);
+  keepWhatWasSaid(params.workspace, created.owner);
   return created;
 }
 
@@ -409,6 +410,7 @@ export async function addUserAsync(input: Parameters<typeof addUser>[0], opts: U
   const added = await mutateUsersConfigAsync(params.workspace, current => {
     const config = current!;
     const record = nextUser(config.users, params);
+    keepApart(params.workspace, config.users);
     return { config: { ...config, updatedTs: Date.now(), users: [...config.users, record] }, result: record };
   }, opts);
   endThisComputerSessions(params.workspace);

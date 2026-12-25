@@ -49,7 +49,7 @@ describe("the rules of one agent beside those of the workspace", () => {
     const dir = workspace(), answer = await read(dir);
     expect(answer).toMatchObject({ status: 200, data: { agentId: "letter-writer", state: "none", digest: null, actions: {}, dailyLimits: {}, folder: null, savedBy: null, sentence: NONE } });
     expect(answer.data!.kinds.map(({ house, agent }) => [house, agent].map((one) => JSON.stringify(one))).every(([house, agent]) => house === agent)).toBe(true);
-    expect(row(answer, "WRITE_LOW").house).toEqual({ outcome: "asks a person", aDay: 50, sentence: "It asks first. One person says yes, then it runs." });
+    expect(row(answer, "WRITE_LOW").house).toEqual({ outcome: "asks a person", aDay: 1_000, sentence: "It asks first. One person says yes, then it runs." });
     expect(row(answer, "READ_ONLY").house).toMatchObject({ outcome: "runs", aDay: 500 });
     expect((await call(dir, "GET", ROUTE)).data?.agentId, "without a name").toBe("default");
     expect(readAgentRules(dir, "letter-writer")).toEqual({ state: "none", digest: null });
@@ -60,7 +60,7 @@ describe("the rules of one agent beside those of the workspace", () => {
     const saved = await save(dir, { agentId: "Letter Writer", actions: { WRITE_HIGH: "NEVER", READ_ONLY: "ASK_FIRST" }, dailyLimits: { WRITE_LOW: 3 }, folder: "./letters/" });
     expect(saved).toMatchObject({ status: 201, data: { agentId: "letter-writer", state: "signed", digest: expect.stringMatching(/^[a-f0-9]{64}$/), savedBy: "owner-1",
       actions: { WRITE_HIGH: "NEVER", READ_ONLY: "ASK_FIRST" }, dailyLimits: { WRITE_LOW: 3 }, folder: "letters", sentence: "This agent has stricter rules of its own." } });
-    expect(row(saved, "WRITE_LOW")).toEqual({ actionClass: "WRITE_LOW", house: { outcome: "asks a person", aDay: 50, sentence: "It asks first. One person says yes, then it runs." },
+    expect(row(saved, "WRITE_LOW")).toEqual({ actionClass: "WRITE_LOW", house: { outcome: "asks a person", aDay: 1_000, sentence: "It asks first. One person says yes, then it runs." },
       agent: { outcome: "asks a person", aDay: 3, sentence: "It asks first. One person says yes, then it runs. Only files in the folder letters." } });
     expect(row(saved, "READ_ONLY")).toMatchObject({ house: { outcome: "runs" }, agent: { outcome: "asks a person", aDay: 500 } });
     expect(row(saved, "WRITE_HIGH")).toMatchObject({ house: { outcome: "asks a person" }, agent: { outcome: "blocked", sentence: "It does not run. The rules of this agent say never. No tool of this kind is switched on here." } });
@@ -105,7 +105,7 @@ describe("the rules of one agent beside those of the workspace", () => {
 
   it("refuses what is looser, what is no rule, and what somebody else changed in between", async () => {
     const dir = workspace(), before = await read(dir);
-    expect(refused(await save(dir, { dailyLimits: { WRITE_LOW: 51 } }))).toEqual([400, "LOOSER_THAN_HOUSE", "The house allows 50 a day. An agent can only have fewer."]);
+    expect(refused(await save(dir, { dailyLimits: { WRITE_LOW: 1_001 } }))).toEqual([400, "LOOSER_THAN_HOUSE", "The house allows 1000 a day. An agent can only have fewer."]);
     expect(refused(await save(dir, { dailyLimits: { FINANCIAL: 1 } }))).toEqual([400, "LOOSER_THAN_HOUSE", "The house allows none of these a day, so there is nothing to lower."]);
     for (const folder of ["../elsewhere", "/", ".", ".amc", "no-such-folder", "~"]) expect(refused(await save(dir, { folder })), folder).toEqual([400, "FOLDER_OUTSIDE", "Choose a folder inside this workspace."]);
     for (const agentId of ["nobody", " ", "//"]) expect(refused(await save(dir, { agentId })), agentId).toEqual([404, "AGENT_NOT_FOUND", "There is no agent with this name here."]);

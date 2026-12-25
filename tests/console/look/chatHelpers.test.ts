@@ -71,7 +71,7 @@ test("each route code and recorded failure has a sentence", () => {
 
 test("the chooser explains account and role limits, escapes long rows and never starts disabled helpers", async () => {
   const programs = await discover({ thisComputer: true, account: false });
-  expect(String(helperGroup({ programs }))).toMatch(/amc account.*Keep my work/);
+  expect(String(helperGroup({ programs }))).toMatch(/A helper needs an account on this computer\..*data-act="amc-account".*Make an account/);
   expect(String(helperGroup({ programs: await discover({ roles: ["VIEWER"] }) }))).toContain("owner");
   const words = { group: "Helpers that work by themselves", payer: "Cost", history: "History", scope: "Scope", warning: "Warning" };
   const row = { id: "codex", name: "Codex", enabled: true, digest: id, company: "<b>", path: "/Mac" };

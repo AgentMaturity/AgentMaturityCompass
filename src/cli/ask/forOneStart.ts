@@ -2,6 +2,7 @@
  * `--set name=value` of `amc ask` and `amc chat`: a chat setting for this one start. The names and the values are those of
  * the settings page (docs/SETTINGS_LIST.md). What the organisation decided stays, and the person's own settings do not change.
  */
+import { isDeepStrictEqual } from "node:util";
 import { typed } from "../../cli-settings-commands.js";
 import { findClosest } from "../../repl/replParser.js";
 import { chatChoices, type ChatAi, type Choices } from "../../settings/chatSettings.js";
@@ -46,7 +47,9 @@ export function assertForOneStart(set: readonly string[] | undefined, start: { r
   if (start.thinking && asked["chat.effort"] !== undefined) throw new AskRefusal("Say once how hard the AI thinks: with --set chat.effort, or with the other switch.");
   // An AI that works in one way only answers with that way, and says why.
   for (const { id, value, note } of chatChoices(ai, settingsFrom({}), asked)) {
-    if (asked[id] !== undefined && value !== asked[id]) throw new AskRefusal(`This AI cannot take ${id} from you here.${note === undefined ? "" : ` ${note}`}`);
+    if (asked[id] === undefined) continue;
+    if (settingAt(id).group === "helpers" || id.startsWith("web.")) throw new AskRefusal(`AMC takes ${id} only on the page Chat.`);
+    if (!isDeepStrictEqual(value, asked[id])) throw new AskRefusal(`This AI cannot take ${id} from you here.${note === undefined ? "" : ` ${note}`}`);
   }
 }
 

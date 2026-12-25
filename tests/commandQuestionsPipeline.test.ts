@@ -10,11 +10,6 @@ import { startAcpStdio } from "../src/acp/acpStdioMain.js";
 import { handleRecordRead } from "../src/api/evidenceRecordsRouter.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { byRule } from "../src/console/assets/chat/workFacts.js";
-// Render the signed step in Node without loading the browser shell or sending a request.
-vi.mock("../src/console/assets/api.js", () => ({ getCurrentUser: () => null }));
-vi.mock("../src/console/assets/chat/ask.js", () => ({ ask: () => { throw new Error("Unexpected retry"); } }));
-vi.mock("../src/console/assets/chat/save.js", () => ({ saveText: () => { throw new Error("Unexpected download"); } }));
-import { steps } from "../src/console/assets/chat/workView.js";
 import { saveAgentRules } from "../src/governor/agentRulesSave.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import * as questions from "../src/rules/commandQuestions.js";
@@ -31,13 +26,16 @@ const chat = (workspace: string, command: string, more: Partial<Parameters<typeo
   agentCall({ workspace, tool: "bash", args: { command }, signedRules: true, ...more });
 
 beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "questions-pipeline"); Object.assign(fence, { there: true, commands: [], end: {} }); });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); removeFolders(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.unstubAllEnvs(); removeFolders(); });
 
 test("npm test runs without a question, the step says why, and the signed row holds the rule and the list", async () => {
   const dir = await ruled(["skip", "npm test"]), call = await chat(dir, "npm test");
   expect(call).toMatchObject({ outcome: "OK", asked: [], content: "[amc] Ran without a question. Rule: npm test.\nit ran" });
   expect(fence.commands).toHaveLength(1);
   expect(byRule({ output: call.content })).toBe("npm test");
+  vi.stubGlobal("document", Object.assign(new EventTarget(), { readyState: "loading", documentElement: { dataset: {} }, getElementById: () => null, querySelectorAll: () => [] }));
+  vi.stubGlobal("MutationObserver", class { observe = vi.fn(); });
+  const { steps } = await import("../src/console/assets/chat/workView.js");
   expect(String(steps([{ text: "bash", output: call.content }]))).toContain("Ran without a question. Rule: <bdi>npm test</bdi>.");
   const ledger = openLedger(dir, { readonly: true });
   const rows = ledger.getAllEvents(), row = rows.find((one) => one.event_type === "audit" && one.meta_json.includes("signedRule"))!;
@@ -79,7 +77,10 @@ test("every other command asks, also when it holds the covered one", async () =>
     expect(await chat(dir, command), command).toMatchObject({ asked: ["bash"] });
     expect(fence.commands, command).toEqual([]);
   }
-  expect((await chat(dir, "npm start", { voters: [STARTED_IT] })).content).toBe('[amc] With the yes, the person wrote: "test answer" Take it into account.\nit ran');
+  const approved = await chat(dir, "npm start", { voters: [STARTED_IT] });
+  expect(approved).toMatchObject({ outcome: "OK", asked: ["bash"],
+    content: '[amc] With the yes, the person wrote: "test answer" Take it into account.\nit ran' });
+  expect(fence.commands).toHaveLength(1);
 }, 60_000);
 
 test("a chat that asks before everything, a program without a chat and a folder without the fence ask as before", async () => {

@@ -524,6 +524,18 @@ type CapturedRun = { inputs: AgentRunInputs; rewind: ReturnType<typeof readRewin
 /** Another session of the folder is open or broke off. This says nothing about the session that is checked. */
 export const otherSessionOpen = (id: string): string => `Session ${id} is not finalized; a complete-ledger verdict needs every other session closed and sealed`;
 
+/** The other sessions of the folder that keep its check waiting, as the lines that the report names them with. */
+export const waitingSessions = (run: Pick<AgentRunVerification, "unfinalizedSessions" | "sessionChainErrors">): readonly string[] =>
+  (run.unfinalizedSessions ?? []).map(otherSessionOpen).filter(line => run.sessionChainErrors.includes(line));
+
+/** Whether every check of this session passed, and nothing but other open sessions keeps the check of the folder waiting. */
+export function soundBesideOpenSessions(run: Pick<AgentRunVerification, "integrityOk" | "ledgerOk" | "unfinalizedSessions" | "sessionChainErrors"
+  | "unsignedRowIds" | "requests" | "erasureInspectionError">): boolean {
+  const waits = waitingSessions(run).length;
+  return run.integrityOk || (waits > 0 && waits === run.sessionChainErrors.length && run.ledgerOk && run.unsignedRowIds.length === 0
+    && run.erasureInspectionError === undefined && run.requests.every(({ status }) => status === "reconstructed" || status === "payload-erased"));
+}
+
 function sessionVerificationFindings(workspace: string, sessionId: string, result: RunLedgerProof, live: boolean, batch?: CapturedRun) {
   // Another native session that is open or interrupted is unfinalized too: a cut session/close leaves that shape. A live
   // legacy session (a running Studio's gateway, sessionLiveness.ts) is named in both scopes and is never a chain error.
@@ -572,8 +584,9 @@ async function verifyAgentRunSession(workspace: string, sessionId: string, resul
     sessionRows.some(event => detail.startsWith(`Event ${event.id} payload not evaluated:`)));
   const { anchored, monitorFingerprint } = result.trustRoot;
   // The sealed history reader checks the target for either backend. `result.sessions.closed` lists SQLite records only.
+  // Another open session says nothing about this one, so words that were erased here are looked up beside it too.
   const erasure = reportErasures && !live && monitorFingerprint !== null && result.chain.ok
-    && unsignedRowIds.length === 0 && sessionChainErrors.length === 0 && !result.payloadsNotEvaluated?.length
+    && unsignedRowIds.length === 0 && sessionChainErrors.length === waitingSessions({ unfinalizedSessions, sessionChainErrors }).length && !result.payloadsNotEvaluated?.length
     ? { rows: sessionRows, monitorFingerprint, anchored, quarantined } : undefined;
   const { requests, ...findings }: RunRequestProof = unread
     ? { requests: sessionRows.filter(row => row.event_type === "request/header").map(row =>

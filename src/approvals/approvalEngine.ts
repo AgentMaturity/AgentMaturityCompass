@@ -2,13 +2,13 @@ import { currentToolVotes, requesterExcluded, studioRule } from "./approvalEligi
 import { FULL_REPORT_EXPORT } from "../audit/disclosureTools.js";
 import { NATIVE_UPDATE_APPROVAL_SCHEMA, planReviewRoute, needsPlanReview, PROJECT_PLAN_REVIEW_REQUIRED } from "./approvalSchemas.js";
 import { approvalAssuranceError } from "./approvalAssurance.js";
-import { readFileSync } from "node:fs";
+import { readContained, readContainedOrNull } from "../utils/containedFs.js";
+import { denialWordsRefusal, REASON_LOOKS_SECRET } from "./seam/denialWords.js";
 import { agentApprovalRule } from "../governor/agentRules.js";
 import { managedApprovalRule } from "../managed/managedFloorMerge.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { captureApprovalBoundInputs, captureApprovalRequestPublication, ApprovalRequestContinuationError } from "./approvalRequestPublication.js";
-import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
-import { join } from "node:path";
+import { MAX_PUBLICATION_SNAPSHOT_BYTES, captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent } from "../org/preparedOrgPairs.js";
 import type { ActionClass, ExecutionMode } from "../types.js";
 import { verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
 import { verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
@@ -81,19 +81,7 @@ export interface ApprovalRequestInput {
 export { cliInitiator } from "./approvalEligibility.js";
 
 function fileDigestOrFallback(workspace: string, rel: string, fallback = ""): string {
-  const path = join(workspace, rel);
-  if (!readFileSafe(path)) {
-    return sha256Hex(fallback);
-  }
-  return sha256Hex(readFileSync(path));
-}
-
-function readFileSafe(path: string): Buffer | null {
-  try {
-    return readFileSync(path);
-  } catch {
-    return null;
-  }
+  return sha256Hex(readContainedOrNull(workspace, rel, MAX_PUBLICATION_SNAPSHOT_BYTES) ?? fallback);
 }
 
 function requestBoundHashes(input: ApprovalRequestInput): {
@@ -181,9 +169,9 @@ export function approvalSettingsError(workspace: string, hashes: Pick<ApprovalRe
     try { reviewedExport(workspace, request); }
     catch { return "The report scope or destination cannot be verified. Open a new request."; }
   }
-  const hashActionPolicy = sha256Hex(readFileSync(join(workspace, ".amc", "action-policy.yaml")));
-  const hashTools = sha256Hex(readFileSync(join(workspace, ".amc", "tools.yaml")));
-  const hashBudgets = sha256Hex(readFileSync(join(workspace, ".amc", "budgets.yaml")));
+  const hashActionPolicy = sha256Hex(readContained(workspace, ".amc/action-policy.yaml", MAX_PUBLICATION_SNAPSHOT_BYTES));
+  const hashTools = sha256Hex(readContained(workspace, ".amc/tools.yaml", MAX_PUBLICATION_SNAPSHOT_BYTES));
+  const hashBudgets = sha256Hex(readContained(workspace, ".amc/budgets.yaml", MAX_PUBLICATION_SNAPSHOT_BYTES));
   if (hashes.policyHash !== hashActionPolicy) {
     return "approval policy hash mismatch";
   }
@@ -459,6 +447,8 @@ export function decideApprovalForIntent(params: {
   const request = loadApprovalRequestRecord({
     workspace: params.workspace, agentId: params.agentId, approvalRequestId: params.approvalId, requireValidSignature: true
   });
+  if (request.intentId.startsWith("apr_") && params.decision === "APPROVED" && denialWordsRefusal(params.reason) === REASON_LOOKS_SECRET)
+    throw new Error(REASON_LOOKS_SECRET);
   if (needsPlanReview(request) && (!params.reviewedProjectPlan || !params.expectedRequestDigestSha256 ||
     params.reviewerAuthentication !== "authenticated")) throw new Error(PROJECT_PLAN_REVIEW_REQUIRED);
   const row = { standing: params.standing, editor: params.editor, userId: params.userId ?? "", authentication: params.reviewerAuthentication, requestDigestSha256: params.expectedRequestDigestSha256,

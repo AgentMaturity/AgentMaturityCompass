@@ -16,20 +16,21 @@ describe("--effort", () => {
     expect(Object.fromEntries(EFFORT_LEVELS.filter(level => level !== "max").map(level => [level, at("gemini", level)]))).toEqual({
       off: { generationConfig: { thinkingConfig: { includeThoughts: false, thinkingBudget: 0 } } },
       low: { generationConfig: { thinkingConfig: { thinkingLevel: "LOW" } } }, medium: { generationConfig: { thinkingConfig: { thinkingLevel: "MEDIUM" } } },
-      high: { generationConfig: { thinkingConfig: { thinkingLevel: "HIGH" } } }, xhigh: { generationConfig: { thinkingConfig: { thinkingLevel: "XHIGH" } } } });
+      high: { generationConfig: { thinkingConfig: { thinkingLevel: "HIGH" } } },
+      xhigh: { generationConfig: { thinkingConfig: { thinkingLevel: "XHIGH" } } } });
     expect(Object.fromEntries(EFFORT_LEVELS.filter(level => level !== "xhigh").map(level => [level, at("ollama", level)]))).toEqual({
       off: { think: false }, low: { think: "low" }, medium: { think: "medium" }, high: { think: "high" }, max: { think: "max" } });
   });
 
   it("refuses a level the provider lacks instead of moving it to a neighbour, and names the levels it has", () => {
     expect(() => at("deepseek", "medium")).toThrow("--effort medium has no matching setting on deepseek, and AMC does not move it to a nearby level. Choose one of off, low, high, max.");
+    for (const id of ["ollama", "deepseek"]) expect(() => at(id, "xhigh")).toThrow("--effort xhigh has no matching setting");
     expect(() => at("gemini", "max")).toThrow(/Choose one of off, low, medium, high, xhigh\.$/);
   });
 
   it("is refused where AMC does not decode reasoning output, and never mixed with the per-provider flags", () => {
     expect(at("openai", "low")).toEqual({ reasoning_effort: "low" });
     expect(at("openai-responses", "low")).toEqual({ reasoning: { effort: "low" } });
-    for (const providerId of ["deepseek", "ollama"]) expect(() => at(providerId, "xhigh")).toThrow(/has no matching setting/);
     for (const providerId of ["lmstudio", "azure-openai", "stub", "pi-ai:groq"]) {
       expect(() => at(providerId, "low"), providerId).toThrow(/--effort is not admitted for provider/);
     }

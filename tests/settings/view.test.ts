@@ -18,7 +18,7 @@ describe("the settings of a person", () => {
     const view = settingsView(PERSON);
     expect(view).toMatchObject({ keeps: true, problem: null });
     expect(view.settings.map(({ id }) => id)).toEqual(SETTING_IDS.filter(id => id !== "chat.private")); // a person takes that one anew for each chat
-    expect(view.groups.slice(0, 2)).toEqual([{ id: "look", title: "Look and reading", about: "How AMC looks to you." }, { id: "chat", title: "Chat", about: "How your chats work." }]);
+    expect(view.groups.slice(0, 3)).toEqual([{ id: "look", title: "Look and reading", about: "How AMC looks to you." }, { id: "account", title: "Your account", about: "How long you stay signed in, and when AMC locks." }, { id: "chat", title: "Chat", about: "How your chats work." }]);
     expect(view.groups.map(({ id }) => id)).toEqual(Object.keys(SETTING_GROUPS));
     expect(row("look.glass")).toMatchObject({ group: "look", title: "See-through panels", value: true, from: "default", takesEffect: "At once", page: true, control: { kind: "switch", default: true } });
     expect(row("chat.effort")).toMatchObject({ value: "auto", from: "default", takesEffect: "In new chats", chat: true });
@@ -69,14 +69,22 @@ test("a new chat shows each chat setting with what this AI takes of it", () => {
   changeSettings(PERSON, { "chat.effort": "high" });
   const effort = (provider: string, model: string | null, tools = "none", person: string | null = PERSON) => chatView(person, { provider, model, tools }, at.project).settings.find(({ id }) => id === "chat.effort");
   expect(chatView(PERSON, { provider: "stub", model: null, tools: "none" }, at.project).settings.every(({ chat }) => chat)).toBe(true);
-  expect(effort("anthropic", "claude-opus-5")).toMatchObject({ title: "How hard the AI thinks", value: "high", from: "you", offered: ["off", "low", "medium", "high", "max"], takesEffect: "In new chats" });
+  expect(effort("anthropic", "claude-opus-5")).toMatchObject({ title: "How hard the AI thinks", value: "high", from: "you", offered: ["off", "low", "medium", "high", "xhigh", "max"], takesEffect: "In new chats" });
   expect(effort("anthropic", "claude-opus-5", "none", null)).toMatchObject({ value: "auto", from: "default" });
-  expect(effort("deepseek", "deepseek-chat")).toMatchObject({ value: "off", from: "ai", note: "DeepSeek can think only in a chat that uses a folder." });
+  expect(effort("deepseek", "deepseek-chat")).toMatchObject({ value: "high", from: "you", offered: ["off", "low", "high", "max"] });
 });
 
 test("the switch for helpers is there for a person with an AI that can have a folder, and nowhere else", () => {
   const helpers = (provider: string, tools: string, person: string | null = PERSON) => chatView(person, { provider, model: null, tools }, at.project).settings.filter(({ group }) => group === "helpers").map(({ id }) => id);
   const all = ["chat.helpers", "chat.helpers.may", "chat.helpers.at-once", "chat.helpers.minutes"];
-  expect([helpers("anthropic", "none"), helpers("anthropic", "workspace")]).toEqual([all, all]);
+  expect([helpers("anthropic", "none"), helpers("anthropic", "workspace")]).toEqual([["chat.helpers"], all]);
   expect([helpers("anthropic", "web"), helpers("codex", "none"), helpers("chatgpt", "none"), helpers("ondevice", "none"), helpers("anthropic", "workspace", null)]).toEqual([[], [], [], [], []]);
+});
+
+test("only the person can choose to send news outside AMC", () => {
+  expect(row("messages.outside", null)).toMatchObject({ offered: [], note: "This needs an account. Without one, AMC sends no news about your chats." });
+  changeSettings(PERSON, { "messages.outside": ["answers"] });
+  expect(row("messages.outside")).toMatchObject({ value: ["answers"], from: "you" });
+  installLayer({ person: { settings: { "messages.outside": ["questions"] } } });
+  expect(row("messages.outside")).toMatchObject({ from: "organisation", note: "AMC sends only news that you chose yourself. Your organisation fixed this setting, so AMC sends none." });
 });

@@ -6,6 +6,7 @@ import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { saveAgentRules } from "../src/governor/agentRulesSave.js";
+import { startingToolsConfig } from "../src/setup/startingRules.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { getPrivateKeyPem, signHexDigest } from "../src/crypto/keys.js";
@@ -491,6 +492,16 @@ describe("P3.3 — a genuine quorum grant survives the seam", () => {
     const decision = await seam.request(ASK);
     expect(decision.answer).toBe("deny");
     expect(decision.proceed).toBe(false);
+    fixture.finish();
+  });
+
+  test("a replacement list withdraws the waiting request and asks the gate to start again", async () => {
+    const fixture = newFixture(), { workspace, session } = fixture;
+    const seam = new ApprovalSeam({ session, workspace, agentId: "default",
+      runtime: decidingRuntime(workspace, () => { initToolsConfig(workspace, startingToolsConfig()); }) });
+    const answer = await seam.request(ASK);
+    expect(answer).toMatchObject({ proceed: false, answer: "unavailable", listChanged: true });
+    expect(listApprovalRequests({ workspace, agentId: "default" })).toMatchObject([{ status: "CANCELLED", approvalRequestId: answer.approvalRequestId }]);
     fixture.finish();
   });
 

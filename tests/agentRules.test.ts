@@ -275,9 +275,9 @@ describe("the file with the rules of one agent", () => {
 describe("what an owner cannot save", () => {
   it("a higher daily limit than the workspace has, for each kind it limits", async () => {
     const dir = workspace();
-    expect(await conflict(save(dir, { dailyLimits: { WRITE_LOW: 51 } }, null))).toEqual(["LOOSER_THAN_HOUSE", "The house allows 50 a day. An agent can only have fewer."]);
+    expect(await conflict(save(dir, { dailyLimits: { WRITE_LOW: 1_001 } }, null))).toEqual(["LOOSER_THAN_HOUSE", "The house allows 1000 a day. An agent can only have fewer."]);
     expect(await conflict(save(dir, { dailyLimits: { FINANCIAL: 1 } }, null))).toEqual(["LOOSER_THAN_HOUSE", "The house allows none of these a day, so there is nothing to lower."]);
-    expect(await conflict(save(dir, { dailyLimits: { WRITE_LOW: 50, WRITE_HIGH: 5 } }, null))).toBe("saved");
+    expect(await conflict(save(dir, { dailyLimits: { WRITE_LOW: 1_000, WRITE_HIGH: 300 } }, null))).toBe("saved");
   });
 
   it("a folder that is no folder inside this workspace", async () => {

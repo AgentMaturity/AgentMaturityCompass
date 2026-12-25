@@ -14,7 +14,7 @@ import { NOTHING, RISKS, answersFromPlan, isStrict, riskName } from "./answers.j
 import { originOf } from "./chatBrief.js";
 import { backTo, briefAddress, lead } from "./briefView.js";
 import { listed, named } from "./needs.js";
-import { QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan } from "./planWords.js";
+import { QUARTERS, approvalRules, answerOf, answerWords, askedByMe, boxText, checksOpen, codesOf, day, fieldOf, headline, iWrote, landAnswers, lastClosed, marks, mayAlone, missing, nameOf, openGate, savedAs, placeName, pressOf, riskAnswers, runWords, secondAsk, tryAgain, whoCan } from "./planWords.js";
 import { pic } from "./pics.js";
 import { partAddress, partOf, ruleRow } from "./partQuestions.js";
 import { dressRelease } from "./release.js";
@@ -56,10 +56,10 @@ const rows = (ctx) => html`<dl class="m-rows">${list(ctx.answers).map(answer => 
 })}</dl>`;
 
 const WRITES = {
-  assemble: ({ stageRevision }) => {
+  assemble: ({ stageRevision, answers }) => {
     if (!stageRevision) return "";
     const run = stageRevision.spec?.session;
-    if (!run) return "The agent is built outside AMC. The steps for that stand under Everything else.";
+    if (!run) return ["", undefined, "native"].includes(answerOf({ answers }, "path")) ? "" : "The agent is built outside AMC. The steps for that stand under Everything else.";
     return `It uses ${named(run.provider)}${run.model ? `, model ${run.model}` : ""}. ${run.tools === "none" ? "It only gives advice and uses no tool." : `It may use these tools: ${list(run.toolNames).join(", ") || "not named"}. It asks before each use.`}`;
   },
   adapt: ({ readiness }) => {
@@ -119,7 +119,7 @@ function check(ctx, state) {
   if (at === 0) return state.change ? question("How much could go wrong?", "Think of the worst mistake it could make.", pills("m-risk", RISKS, [risk]), btn("Go back", { act: "m-look", val: 0, quiet: true }))
     : question(`Is the risk ${riskName(risk)}?`, isStrict(risk) ? "With this risk, nobody approves their own plan." : "With this risk, approvals are simple.", "", right(0));
   if (at === 1) return isStrict(risk) ? question("Must someone else approve?", "Yes. With this risk nobody says yes to their own plan. That counts for every part.", "", right(1))
-    : question("Who approves?", ctx.readiness?.selfApprovalAllowed === true ? "You are the only person here, so you may approve this plan yourself. The record shows that. The later parts need other people."
+    : question("Who approves?", mayAlone(ctx) ? "You are the only person here, so you may approve this plan yourself. The record shows that. The later parts need other people."
       : "Somebody else in this workspace reads each part and decides.", "", right(1));
   if (places.length && !state.change) return question(`Does it work in ${places.map(placeName).join(" and ")}?`, "The place decides which laws count.", "", right(2));
   const known = list(ctx.options?.catalogTerms?.jurisdictions);
@@ -143,6 +143,7 @@ const chainButton = ({ label, chain }) => html`<button type="button" class="btn 
 const message = ({ project, stage }) => `This is the plan for ${project.name ?? "an agent"}. Read it, then say yes or no: ${location.origin}${location.pathname}?project=${encodeURIComponent(project.projectId)}&stage=${stage}`;
 
 const TITLES = { PENDING: "Other people decide", QUORUM_MET: "Everybody has said yes" };
+const titleOf = (ctx, gate) => (gate?.status === "QUORUM_MET" && mayAlone(ctx) ? "You said yes" : TITLES[gate?.status]);
 const SECOND = { ask: "Ask them once more", vote: "Say yes once more", done: "You have answered", wait: "They decide once more" };
 /** An owner has to stand for something that AMC cannot see, before the request goes out. */
 const oneMore = (ctx, { also }) => (also !== "#a4Missing" ? null : codesOf(ctx.readiness, "sod.self_provisioned").includes("SOD_DEGRADED_SELF_PROVISIONED") && !codesOf(ctx.readiness, "sod.self_provisioned").includes("OWNER_ACKNOWLEDGED")
@@ -185,7 +186,7 @@ function step(ctx, { move, plain }) {
   const votes = here && (second === "vote" || Boolean(move.act?.focus?.startsWith(".a4-approvals")));
   const reason = closed && list(closed.decisions).at(-1), asks = second === "wait" || gate?.status === "PENDING" && !votes && askedByMe(ctx, gate);
   const paused = ctx.project.hold && ctx.project.stage !== "retired";
-  const title = paused ? "Paused" : here && (run?.title ?? SECOND[second] ?? (move.people ? "Who says yes?" : own?.[0] ?? (votes ? "Say yes or no" : TITLES[gate?.status]) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
+  const title = paused ? "Paused" : here && (run?.title ?? SECOND[second] ?? (move.people ? "Who says yes?" : own?.[0] ?? (votes ? "Say yes or no" : titleOf(ctx, gate)) ?? (reason?.reason ? "What was said" : gaps.brief ? "These answers are still missing"
     : ctx.project.step !== "asked" ? "" : move.act?.press === "understand" && !ctx.stageRevision ? "Start this part" : move.act ? "" : "Somebody else is next")));
   const again = closed && ctx.stage === "aspire" && move.act?.focus?.startsWith("form[data-a4-answers]");
   const text = paused ? "Nothing can change until an owner starts it again, with a reason." : own?.[1] ?? (again ? "A new answer makes a new plan. Then you ask for approval again." : (here && boxText(ctx, move)) || move.now);
@@ -232,11 +233,18 @@ const quarters = ({ project, stage }) => {
 };
 function planTop(ctx, pieces) {
   const state = checksOf(ctx), asking = checksOpen(ctx), now = asking ? openCheck(state) : null;
-  const top = asking && now === null ? ["AMC understood you.", ctx.readiness?.selfApprovalAllowed === true ? "You may approve it yourself." : "Now somebody else reads it."] : headline(ctx, pieces.move);
+  const top = asking && now === null ? ["AMC understood you.", mayAlone(ctx) ? "You may approve it yourself." : "Now somebody else reads it."] : headline(ctx, pieces.move);
   return html`<div class="a4-start m-top" role="region" aria-labelledby="a4StartTitle">${backTo("./fleet", "Your agents")}${lead(top[0], top[1])}${originOf(ctx)}<div class="m-bar">${quarters(ctx)}${slot("notices")}</div>
     <div class="m-plan" data-lamp>${sheet(ctx, { live: asking, ok: asking ? state.ok : [true, true, Boolean(list(answerOf(ctx, "markets")).length)], now })}<i class="m-wire" aria-hidden="true" hidden></i>
-      <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}</section></div>
+      <section class="pane m-q a4-step-panel" data-state="${pieces.state}" aria-label="What to do now">${asking ? now === null ? checked(ctx, state, pieces.move) : check(ctx, state) : step(ctx, pieces)}${talkNow(ctx)}</section></div>
     ${historyOf(ctx)}${proPart(ctx)}<div class="m-tools">${slot("tools")}${slot("example")}</div></div>`;
+}
+/** The agent is written with the first part of its plan, so a person can try it long before it goes live. */
+const WRITTEN = ["built", "reviewed", "completion_approved"];
+function talkNow({ project, stage }) {
+  if (project.hold || stage !== project.stage || !(["assemble", "adapt"].includes(stage) || stage === "aspire" && WRITTEN.includes(project.step))) return "";
+  return html`<p class="tiny">You can talk to it already, in a chat of its own. It is not live yet.</p>
+    <div class="actions">${btn("Talk to it", { to: `./chat?agent=${encodeURIComponent(project.agentId)}&chat=new`, icon: "chat" })}</div>`;
 }
 const planNumber = row => Number.isSafeInteger(row?.planNo) && row.planNo > 0 ? `Plan ${row.planNo}` : "";
 

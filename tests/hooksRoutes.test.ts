@@ -128,7 +128,7 @@ it("asks the person in the terminal too", async () => {
   };
   await type("off", "PreToolUse:1"); await type("off", "PreToolUse:7"); await type("on");
   expect(asked).toEqual(["switch PreToolUse:1 off (amc native-extension hooks off)"]);
-  expect(said).toEqual(["PreToolUse:1 is off now. This counts in the next chat.", expect.stringContaining("There is no such hook."), expect.stringContaining("This is on already.")]);
+  expect(said).toEqual(["PreToolUse:1 is off now. A changed hook counts in the next chat. An open chat takes it after a rest of 15 minutes, one in the terminal with the next question. A hook that reads your questions counts at once.", expect.stringContaining("There is no such hook."), expect.stringContaining("This is on already.")]);
   expect(rows().at(-1)).toMatchObject({ auditType: "HOOKS_SWITCHED", source: "ops" });
 });
 

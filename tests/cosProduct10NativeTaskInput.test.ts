@@ -96,8 +96,9 @@ describe("P10 exact original input admission", () => {
       { input: { format: "amc-audio-input@1", parts: [image()] } },
       { input: { format: "amc-image-input@2", parts: [image(), original] } },
       mixed([original, { type: "text", text: "\ud800" }]), mixed([original, { type: "text", text: "\u0000" }]),
-      mixed(Array.from({ length: 9 }, audio)), ordered(Array.from({ length: 9 }, image))
+      mixed(Array.from({ length: 9 }, audio)), ordered(Array.from({ length: 21 }, image))
     ];
+    expect(() => prepareNativeTaskInput(ordered(Array.from({ length: 20 }, image)), "gemini-audio")).not.toThrow();
     for (const value of invalid) expect(() => prepareNativeTaskInput(value as NativeTaskPrompt, "gemini-audio")).toThrow();
     expect(nativeTaskTurnSchema.safeParse({ clientRequestId: requestId, expectedRevision: 1, ...mixed(), command: "not-authority" }).success).toBe(false);
     expect(() => prepareNativeTaskInput(ordered([{ type: "image", mimeType: "image/gif", data: "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" }]), "gemini")).toThrow(/MIME/);

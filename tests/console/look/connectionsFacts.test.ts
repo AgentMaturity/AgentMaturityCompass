@@ -138,7 +138,7 @@ test("each refusal names a next step without repeating request text", () => {
 
 test("only records after applying count and every test result has its own meaning", () => {
   const now = new Date(2026,11,30,14,3).getTime();
-  expect(ends(now)).toBe("Watching ends on Wednesday, 30 December.");
+  expect(ends(now)).toBe("Watching ends on Wednesday 30 December.");
   const h = {status:"observed",evidence:{lastEvent:{eventId:"a",observedAt:new Date(now).toISOString()}}};
   expect(watchRecord(h,{previous:"a",started:now-100},now)).toBe("");
   expect(watchRecord(h,{started:now+100},now)).toBe("");

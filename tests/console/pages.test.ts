@@ -56,9 +56,16 @@ describe("the scoring commands page", () => {
 // LIVE-UX-12: one wrong precache path makes cache.addAll reject and the service worker never installs.
 describe("service worker precache", () => {
   const worker = readFileSync("src/console/assets/sw.js", "utf8");
-  const entries: string[] = vm.runInNewContext(`${worker}\nstaticAssets()`, {
+  const workerContext = vm.createContext({
     URL, self: { registration: { scope: "http://127.0.0.1/console/" }, addEventListener() {} }
   });
+
+  const entries: string[] = vm.runInContext(`${worker}\nstaticAssets()`, Object.assign(workerContext, {
+    importScripts(path: string) {
+      expect(path).toBe("./look/noticeWorker.js");
+      vm.runInContext(readFileSync("src/console/assets/look/noticeWorker.js", "utf8"), workerContext);
+    }
+  }));
 
   test("every precached asset exists", () => {
     const assets = entries.filter((entry) => entry.startsWith("/console/assets/"));

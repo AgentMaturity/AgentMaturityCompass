@@ -65,8 +65,13 @@ function aside(_, __, api) {
     view.busy ? ", and the work goes on" : ""}.${task.tools === "workspace" && " It may read in the folder, and changes nothing."}${!onThisComputer(ai) && " It costs as much as a question in the chat."}</p>
     <div id="c-aside-room">${field()}</div><button type="button" class="icon-btn pop-x" data-act="amc-shut" aria-label="Close">${ico("close")}</button>`, { label: "Ask something aside", look: "ask c-asidebox" });
   enterAsks(api);
-  // However the box closes, the copy ends with it.
-  place("c-aside-room").closest("dialog").addEventListener("close", () => end(), { once: true });
+  // However the box closes, the copy ends with it. The list that this box came from says so late that it has closed.
+  const box = place("c-aside-room").closest("dialog"), gone = () => {
+    if (place("c-aside-room")) return;
+    box.removeEventListener("close", gone);
+    end();
+  };
+  box.addEventListener("close", gone);
   return undefined;
 }
 
@@ -76,7 +81,7 @@ async function askAside(_, __, api) {
   const view = now(api.state), { task, turns } = view, ai = known(task), { body, no } = pack(api.state, text, [], ai);
   if (no) return wrong(no);
   if (!canAside(view)) return wrong("AMC cannot copy this chat now. Ask it in the chat.");
-  const upTo = toldTo(view), id = newNumber(), ours = () => open?.id === id, folder = task.tools === "workspace";
+  const upTo = toldTo(view), id = newNumber(), ours = () => open?.id === id && Boolean(place("c-aside-room")), folder = task.tools === "workspace";
   open = { id, task: null, secret: isPrivate(view) };
   fill(place("c-aside-room"), html`<p class="c-asked">${text}</p><p class="c-who" id="c-aside-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>is getting ready</span></p>
     <div class="words c-text" id="c-aside-words"></div><div class="actions" id="c-aside-do"></div>`);
@@ -100,7 +105,7 @@ async function askAside(_, __, api) {
     };
     if (!writing(copy)) return read1(await read(copy.taskId));
     const following = follow(copy.taskId, {
-      words: (words) => { poured.to(words); fill(place("c-aside-who"), html`<strong>${nameOf(ai)}</strong><span>is writing</span>`); }, held: () => undefined, lost: () => undefined,
+      words: (words) => { if (!ours()) return; poured.to(words); fill(place("c-aside-who"), html`<strong>${nameOf(ai)}</strong><span>is writing</span>`); }, held: () => undefined, lost: () => undefined,
       seen: (chat) => { if (ours() && !writing(chat.task)) { following.stop(); read1(chat); } }
     }, copy.revision);
     open.stop = following.stop;

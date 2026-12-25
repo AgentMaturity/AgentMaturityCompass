@@ -71,6 +71,7 @@ describe("pages that are checked by drawing them again keep their bytes", () => 
   test("the session page: every drawing AMC has saved is still drawn the same way and still accepted", () => {
     const drawn = sessionExportRenderings(SESSION);
     expect(drawn.map(html => sha256Hex(html))).toEqual([
+      "95c4ddf9353629db7e50d7370dcbf122298e41ac6f5e097ec7865ae812c9c9f4",
       "7a49caaeee2a3373e8a87e113e67576f06018d282a3613a984daa38b9d1aef99",
       "f4f8f21b27116102faa777ca53ad09550a85c15af382e4f45315ab14fa1fec8a"
     ]);

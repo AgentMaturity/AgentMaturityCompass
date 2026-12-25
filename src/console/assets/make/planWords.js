@@ -8,6 +8,7 @@ import { answerSummary } from "../a4Choices.js";
 import { answerText } from "../a4View.js";
 import { FIELDS, fieldName, isStrict } from "./answers.js";
 import { listed, named } from "./needs.js";
+import { onThisComputer } from "../chat/ais.js";
 
 export { QUARTERS };
 const AFTER = { aspire: "assemble", assemble: "adapt", adapt: "activate" };
@@ -64,6 +65,10 @@ export function answerWords(row, ctx = {}) {
   return Array.isArray(row.value) && row.value.every((value) => typeof value !== "object") ? row.value.join(", ") || "none" : answerText([row], row.questionId);
 }
 export const answerOf = (ctx, id) => list(ctx.answers).find((row) => row.questionId === id)?.value;
+/** May the only person here say yes to their own plan? The server counts a job as strict until its plan is written, because it does not
+ *  know the risk before. Until then the answers of the person say it. */
+export const mayAlone = (ctx) => ctx.readiness?.selfApprovalAllowed === true || ["asked", "understood", "explained"].includes(ctx.project.step) && !ctx.stageRevision?.spec?.brief
+  && ["low", "medium"].includes(answerOf(ctx, "riskTier")) && list(ctx.project.members).length < 2 && ctx.options?.workspace?.start?.practiceAvailable === true;
 
 const ASK_YES = ["confirm", "explain", "propose", "request-direction"];
 /** Presses that belong together: one press of a person, one signed record after the other. */
@@ -135,16 +140,16 @@ function atStep(ctx, move) {
   const { project, stage } = ctx, gate = openGate(ctx), last = lastClosed(ctx);
   switch (project.step) {
     case "asked": return !ctx.stageRevision && move.act?.press === "understand" ? [`${QUARTERS[stage]} comes next.`, "Start with what AMC knows."] : checksOpen(ctx) ? ["This is how AMC understood you.", "Is it right?"]
-      : move.act?.press === "understand" ? ["You have answered everything.", "Now see what AMC understood."] : gapsOf(ctx).length ? [`${QUARTERS[stage]} starts with questions.`, "Some answers are still missing."] : ["The questions are answered.", "Now somebody checks the answers."];
-    case "understood": case "explained": return ["AMC understood you.", "Now somebody else reads it."];
+      : move.act?.press === "understand" ? ["You have answered everything.", "Now see what AMC understood."] : gapsOf(ctx).length ? [`${QUARTERS[stage]} starts with questions.`, "Some answers are still missing."] : ["The questions are answered.", mayAlone(ctx) ? "Read them once more." : "Now somebody checks the answers."];
+    case "understood": case "explained": return ["AMC understood you.", mayAlone(ctx) ? "You may approve it yourself." : "Now somebody else reads it."];
     case "proposed": case "reviewed":
       if (gate?.status === "PENDING") return PENDING(ctx, gate);
-      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? ["They said yes to the plan.", "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
+      if (gate?.status === "QUORUM_MET") return project.step === "proposed" ? [`${mayAlone(ctx) ? "You" : "They"} said yes to the plan.`, "Now carry it out."] : move.effect || stage === "assemble" && move.act?.press !== "complete"
         ? ["The work is signed off.", "It needs one more yes."] : ["The work is signed off.", `Now finish ${QUARTERS[stage]}.`];
       if (last) return CLOSED[last.status];
       if (move.open) return ["The plan is nearly ready.", move.open === 1 ? "AMC asks one more thing." : `AMC asks ${move.open} more things.`];
       if (move.also) return ["The plan is ready.", "AMC needs one more word from you."];
-      return project.step === "proposed" ? ["The plan is ready.", "Now somebody else reads it."] : ["The work is checked.", "Now other people sign it off."];
+      return project.step === "proposed" ? ["The plan is ready.", mayAlone(ctx) ? "You may approve it yourself." : "Now somebody else reads it."] : ["The work is checked.", mayAlone(ctx) && ctx.readiness?.nextGate?.required === 1 ? "You may sign it off yourself." : "Now other people sign it off."];
     case "direction_approved": return ["The plan is agreed.", "Now carry it out."];
     case "built": return runWords(move)?.lead ?? (move.act?.press === "review" || move.act?.press === "probe" ? ["AMC has written it.", "Look at it once more."] : ["The AI run stopped.", "Look at it before you go on."]);
     default: return [`${QUARTERS[stage]} is done.`, stage === "activate" ? "The live key is made." : `${QUARTERS[AFTER[stage]]} comes next.`];
@@ -181,17 +186,18 @@ export function boxText(ctx, move) {
   if (press === "review" || press === "request-completion") return `${stage === "activate" ? "AMC checks the pack and what is written down about the test place." : "AMC checks once more what it wrote."} ${readiness?.nextGate?.required ? yes(readiness.nextGate.required) : ""} ${whoCan(ctx)}`.trim();
   if (press === "understand" && !ctx.stageRevision) return "AMC brings over what you answered before. Then it asks what is new in this part.";
   if (project.step === "asked" && !gapsOf(ctx).length && ctx.allowed?.understand?.allowed === false) return "Nothing is needed from you now. An owner or a builder of this agent checks what AMC understood, and then asks for approval.";
-  if (press === "complete" && project.step === "proposed" || press === "build") return CARRY[stage] + (stage === "assemble" ? withTools(ctx) : "");
+  if (press === "complete" && project.step === "proposed" || press === "build") return CARRY[stage] + (stage === "assemble" ? costs(ctx) + withTools(ctx) : "");
   if (move.act?.label === "Answer the first question") return missingText(missing(ctx).ids.length);
   if (move.waits && !press && move.now.endsWith("nothing is needed from you now.")) return "Nothing is needed from you now. An owner or a builder of this agent goes on.";
   if (press === "probe") return "AMC sends one short message to a stand-in and looks whether the text of these rules arrives. It costs nothing, and it says nothing about a real AI.";
   if (press === "complete" && stage === "adapt" && codesOf(readiness, "plan_activated").includes("ACTIVATED_AT_COMPLETION")) return "This press switches the rules on. They then count for every agent in this workspace.";
   return "";
 }
+const costs = ({ stageRevision }) => (onThisComputer({ provider: stageRevision?.spec?.session?.provider }) ? "." : ", and an AI company can charge for it.");
 const withTools = ({ stageRevision }) => (stageRevision?.spec?.session?.tools === "none" ? " It only gives advice and uses no tool." : " It asks before it uses a tool, and other people answer in Approvals.");
 const CARRY = {
   aspire: "AMC writes the job down as the plan says. Nothing runs, and nothing goes live.",
-  assemble: "This starts the AI that the plan names, and an AI company can charge for it.",
+  assemble: "This starts the AI that the plan names",
   adapt: "AMC writes these rules down for this agent. Nothing goes live. The rules in force stay until other people have signed off."
 };
 /** A count of eligible people can be larger or smaller than the number of votes still needed. */
@@ -211,8 +217,7 @@ export function whoCan(ctx, gate = null) {
   return count === 1 ? "One person can decide." : `${count} people can decide.`;
 }
 function askText(ctx, next) {
-  const alone = ctx.readiness?.selfApprovalAllowed === true;
-  return [alone ? "You may approve your own work here. The record shows that." : "Somebody else must read it.",
+  return [mayAlone(ctx) ? "You may approve your own work here. The record shows that." : "Somebody else must read it.",
     next?.required && yes(next.required), whoCan(ctx)].filter(Boolean).join(" ");
 }
 

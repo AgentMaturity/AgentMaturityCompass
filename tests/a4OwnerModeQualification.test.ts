@@ -74,7 +74,7 @@ describe("P0-54 actual owner-mode helper contracts", () => {
     expect(new Set(originalA4Paths).size).toBe(16);
     const source = readFileSync("src/mode/mode.ts", "utf8");
     const current = [...source.matchAll(/^\s*"(a4 [^"]+)"/gm)].map(match => match[1]);
-    expect(current.sort()).toEqual([...originalA4Paths, acknowledgePath, ...studioWritePaths].sort());
+    expect(current.sort()).toEqual([...originalA4Paths, "a4 new", acknowledgePath, ...studioWritePaths].sort());
   });
 
   test.each(studioWritePaths)("agent mode refuses the Studio A4 write %s", path => {

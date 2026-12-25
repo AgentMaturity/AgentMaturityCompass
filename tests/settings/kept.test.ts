@@ -10,6 +10,7 @@ vi.mock("node:fs", async importOriginal => {
 });
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 
+import { writeRuntimeFirewallPolicy } from "../../src/runtime/firewall.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { setMode } from "../../src/mode/mode.js";
 import * as audit from "../../src/ops/audit.js";
@@ -20,6 +21,7 @@ import { SettingsError } from "../../src/settings/settingsStore.js";
 import { settingIdShape, SETTING_GROUPS, type SettingValue } from "../../src/settings/settingTypes.js";
 import { lockVault } from "../../src/vault/vault.js";
 import { installLayer } from "../helpers/managedLayer.js";
+import { trustFolderForTest } from "../helpers/trustFolder.js";
 import { at } from "./home.js";
 import { ownWorkspace } from "./workspace.js";
 
@@ -28,8 +30,10 @@ beforeEach(() => { disk.failsAt = ""; });
 
 const KEPT = KEEPERS.flatMap(({ file, settings }) => Object.entries(settings).map(([id, setting]) => ({ id, setting, file })));
 const OPS = ".amc/ops-policy.yaml";
+const FILTER = ".amc/firewall/policy.json";
+const noFilter = "There is no .amc/firewall/policy.json here yet, so AMC works with what it came with. An owner makes it with: amc firewall enable";
 const seenOf = (file = OPS): string | null => keptView(at.project).files.find(one => one.file === file)!.seen;
-const valueOf = (id: string): unknown => { const { value, from } = keptView(at.project).settings.find(one => one.id === id)!; return [value, from]; };
+const valueOf = (id: string): readonly [unknown, string] => { const { value, from } = keptView(at.project).settings.find(one => one.id === id)!; return [value, from]; };
 const change = (values: KeptChange["values"], more: Partial<KeptChange> = {}): Promise<void> =>
   changeKept({ workspace: at.project, ownerId: "owner-1", checkOwner: () => undefined, values, seen: seenOf(), ...more });
 /** What AMC answers instead of changing something. */
@@ -49,7 +53,29 @@ function notes(): Record<string, unknown>[] {
 }
 
 /** For each setting: a value that is stricter, and one that is less strict. */
-const DIRECTION: Readonly<Record<string, { readonly strict: SettingValue; readonly loose: SettingValue }>> = {
+const DIRECTION: Readonly<Record<string, { readonly strict: SettingValue; readonly loose: SettingValue; readonly confirm?: "both" | "neither" }>> = {
+  "privacy.only-ais": { strict: true, loose: false },
+  "ai.highest-thinking": { strict: "low", loose: "high" },
+  "ai.fast-way": { strict: false, loose: true },
+  "start.for-everybody": { strict: {}, loose: { "look.theme": "dark" }, confirm: "neither" },
+  "records.words-days": { strict: 90, loose: 7 },
+  "records.archive-days": { strict: 30, loose: 3, confirm: "both" },
+  "records.checks-days": { strict: 90, loose: 3 },
+  "filter.warn-from": { strict: 10, loose: 25 },
+  "filter.refuse-from": { strict: 40, loose: 80 },
+  "filter.injection": { strict: true, loose: false },
+  "filter.keys": { strict: true, loose: false },
+  "filter.destroy": { strict: true, loose: false },
+  "filter.personal": { strict: true, loose: false },
+  "filter.long": { strict: true, loose: false },
+  "ai.addresses": { strict: {}, loose: { anthropic: "https://ai.example.org FIRM_AI_API_KEY" }, confirm: "both" },
+  "ai.agent-keys": { strict: {}, loose: { "shop/anthropic": "AGENT_SHOP_ANTHROPIC_API_KEY https://api.anthropic.com" }, confirm: "both" },
+  "web.open-pages": { strict: false, loose: true },
+  "web.most-searches": { strict: 2, loose: 4 },
+  "web.search": { strict: "", loose: "https://search.example.org" },
+  "web.results": { strict: 2, loose: 8, confirm: "neither" },
+  "web.wait": { strict: 5, loose: 30, confirm: "neither" },
+  "web.closed-sites": { strict: ["example.org"], loose: [] },
   "records.copy-warning": { strict: 3, loose: 30 },
   "records.copy-locked": { strict: true, loose: false },
   "records.log-days": { strict: 90, loose: 2 },
@@ -70,7 +96,7 @@ describe("every setting of a signed file", () => {
 
   test("AMC shows what the file of a new workspace holds, and without the file the same values", () => {
     const fresh = keptView(at.project);
-    expect(fresh.files.map(({ seen, problem }) => [typeof seen, problem])).toEqual(KEEPERS.map(() => ["string", null]));
+    expect(fresh.files.map(({ seen, problem }) => [typeof seen, problem])).toEqual(KEEPERS.map(({ file }) => file === FILTER ? ["object", noFilter] : ["string", null]));
     for (const { id, setting } of KEPT) expect(valueOf(id), id).toEqual([setting.control.default, "default"]);
     for (const path of [opsPolicyPath(at.project), opsPolicySigPath(at.project)]) rmSync(path);
     const without = keptView(at.project);
@@ -79,30 +105,49 @@ describe("every setting of a signed file", () => {
       problem: "There is no .amc/ops-policy.yaml here yet, so AMC works with what it came with. An owner makes it with: amc ops init" });
   });
 
-  test("the file takes every value that the setting offers", async () => {
-    for (const { id, setting: { control } } of KEPT) {
-      const ends = control.kind === "number" ? [control.min, control.max] : control.kind === "choice" ? Object.keys(control.values) : [true, false];
-      for (const value of ends) {
-        await change({ [id]: value }, { confirmed: true });
-        expect(keptView(at.project).settings.find(one => one.id === id)!.value, `${id} ${String(value)}`).toEqual(value);
-      }
-    }
-    expect(verifyOpsPolicySignature(at.project).valid).toBe(true);
-  }, 60_000);
+  for (const { file } of KEEPERS) describe(file, () => {
+    const rows = KEPT.filter(one => one.file === file);
+    const write = (id: string, value: SettingValue, confirmed = false) => change({ [id]: value }, { seen: seenOf(file), confirmed });
+    beforeEach(() => {
+      if (file === FILTER) writeRuntimeFirewallPolicy({ workspace: at.project, mode: "warn" });
+      if (file === ".amc/ais.yaml") trustFolderForTest(at.project);
+    });
 
-  test("a less strict value needs a second yes, and a stricter one does not", async () => {
-    expect(Object.keys(DIRECTION).sort()).toEqual(KEPT.map(({ id }) => id).sort());
-    for (const [id, { strict, loose }] of Object.entries(DIRECTION)) {
-      await change({ [id]: strict }, { confirmed: true });
-      const before = bytes(), [code, status, words] = await refused(change({ [id]: loose }));
-      expect([code, status], id).toEqual(["WEAKER_NEEDS_YES", 409]);
-      expect(words, id).toContain(`This makes AMC less strict. ${keptSetting(id)!.title}: from `);
-      expect(bytes(), id).toBe(before);
-      await change({ [id]: loose }, { confirmed: true });
-      await change({ [id]: strict });
-      expect(keptView(at.project).settings.find(one => one.id === id)!.value, id).toEqual(strict);
-    }
-  }, 60_000);
+    test("the file takes every choice and the ends of each range", async () => {
+      for (const { id, setting: { control } } of rows) {
+        const ends = control.kind === "number" ? [control.min, control.max] : control.kind === "choice" ? Object.keys(control.values)
+          : control.kind === "switch" ? [false, true] : [DIRECTION[id]!.loose, DIRECTION[id]!.strict];
+        // The first risk level may not exceed the second.
+        if (id === "filter.warn-from") await write("filter.refuse-from", 100, true);
+        for (const value of ends) {
+          await write(id, value, true);
+          expect(valueOf(id)[0], id).toEqual(value);
+          expect(seenOf(file), id).toBeTypeOf("string");
+        }
+        if (id === "filter.warn-from") await write(id, 1, true);
+      }
+      if (file === OPS) expect(verifyOpsPolicySignature(at.project).valid).toBe(true);
+    }, 60_000);
+
+    test("the owner confirms each change that makes a rule less strict or moves a question or a bill", async () => {
+      expect(Object.keys(DIRECTION).sort()).toEqual(KEPT.map(({ id }) => id).sort());
+      for (const { id } of rows) {
+        const { strict, loose, confirm } = DIRECTION[id]!;
+        await write(id, strict, true);
+        for (const [value, needsYes] of [[loose, confirm !== "neither"], [strict, confirm === "both"]] as const) {
+          if (needsYes) {
+            const before = file === OPS ? bytes() : seenOf(file);
+            const [code, status, words] = await refused(write(id, value));
+            expect([code, status], id).toEqual(["WEAKER_NEEDS_YES", 409]);
+            expect(words, id).toContain(`This makes AMC less strict. ${keptSetting(id)!.title}: from `);
+            expect(file === OPS ? bytes() : seenOf(file), id).toBe(before);
+          }
+          await write(id, value, needsYes);
+          expect(valueOf(id)[0], id).toEqual(value);
+        }
+      }
+    }, 60_000);
+  });
 });
 
 describe("a change", () => {
@@ -164,10 +209,11 @@ describe("nothing changes, and AMC says why", () => {
   });
 
   test("the file was changed after somebody signed it", async () => {
+    const files = keptView(at.project).files;
     const path = opsPolicyPath(at.project), seen = seenOf();
     writeFileSync(path, readFileSync(path, "utf8").replace("maxBackupAgeDaysWarning: 7", "maxBackupAgeDaysWarning: 300"));
     const before = bytes(), words = "AMC cannot check the signature of .amc/ops-policy.yaml, so it changes nothing there. Run amc verify all to see what is wrong.";
-    expect(keptView(at.project).files).toEqual([{ file: OPS, seen: null, problem: words }]);
+    expect(keptView(at.project).files).toEqual(files.map(row => row.file === OPS ? { file: OPS, seen: null, problem: words } : row));
     expect(valueOf("records.copy-warning")).toEqual([7, "default"]);
     expect(await refused(change({ "records.copy-warning": 3 }, { seen }))).toEqual(["NOT_CHECKED", 409, words]);
     expect([bytes(), notes()]).toEqual([before, []]);

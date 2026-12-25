@@ -47,8 +47,8 @@ test("a plain chat starts with them, keeps them, and goes on with exactly these"
   expect(first.said).toContain("Go on in this folder:");
   expect(first.said).not.toMatch(/Go on in this folder:[^\n]*--mcp-config/);
 
-  await f.amc(folder, "off", "db");
   seedChat(folder, session, "two", "OK", { provider: "ollama", model: "a-model" });
+  await f.amc(folder, "off", "db");
   const on = await chat(["on", "/plan", "plan", "/clear", "new"], { session });
   expect([on.runs.map(servers), flagIn(on, "--session")]).toEqual([[[file("db"), file("notes")], [file("db"), file("notes")], [file("notes")]], [session, session, undefined]]);
   // A new chat takes today's list, or none, or first of all the ones that are named for it.

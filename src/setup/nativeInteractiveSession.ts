@@ -10,7 +10,7 @@ import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChat
 import { askAboutPlan, planReady } from "./nativeChatPlanReady.js";
 import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED } from "./nativeChatPlanMode.js";
 import { inspectNativeFirstUse, renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint, type NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
-import type { NativeChatOptions } from "./nativeChatOptions.js";
+import type { NativeChatIo, NativeChatOptions } from "./nativeChatOptions.js";
 import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent } from "./nativeChatProfile.js";
 import { createNativeInteractiveApprovals } from "./nativeInteractiveApprovals.js";
 import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
@@ -25,7 +25,6 @@ import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 import { describeTurnCheck, needsCheckWarning, onlyUnchecked } from "../agent/turnVerification.js";
 import { NATIVE_INTERACTIVE_NAMES } from "./nativeInteractiveCommands.js";
 import { callHelpers, chatExtras, type TakenExtras } from "./nativeChatExtras.js";
-import type { ChatServers } from "../mcp/mcpForChat.js";
 import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
 import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
@@ -76,16 +75,11 @@ import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
-
 export type { NativeChatOptions };
-export interface NativeChatIo {
-  readonly log: (line: string) => void;
-  readonly error: (line: string) => void;
-  readonly fail: () => void;
-}
 
 /** What a line of the person brings along beside its words. */
 type Sent = Pick<WaitingMessage, "whole" | "pictures" | "back">;
+
 /** A second Ctrl+C within this time leaves the chat. */
 const LEAVE_MS = 2000;
 
@@ -93,7 +87,8 @@ const LEAVE_MS = 2000;
 export async function runNativeInteractiveSession(options: NativeChatOptions, io: NativeChatIo): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     io.error('Interactive chat requires a terminal. For one answer in a script, type: amc ask "your question"');
-    io.fail(); return;
+    io.fail();
+    return;
   }
   if (options.session !== undefined && options.forkFrom !== undefined) {
     io.error("Choose --session or --fork-from, not both."); io.fail(); return;
@@ -247,7 +242,6 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     cancelActiveCommand?.();
   });
   process.on("SIGINT", cancel);
-
   /** This message goes out when the answer is there. */
   const wait = (message: WaitingMessage, why?: string): void => {
     waiting.add(message);
@@ -416,13 +410,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let before: Place | null = null;
     const copyOf = (id: string, was: Place, copy: typeof forkCopy): void => { if (before === null || forkFrom === null) before = was; forkFrom = id; forkCopy = copy; };
     const back = (): void => {
+      smallAhead = null;
       if (before === null) forkFrom = null;
       else ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told } = before);
       before = null;
     };
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
     /** A new chat passes undefined to read the folder's current tool programs. A change of AI keeps the chat's list. */
-    const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string | undefined, servers: ChatServers | null | undefined): void => {
+    const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string, servers: ChatRoute["servers"] | null | undefined): void => {
       route = readChatRoute({ workspace: cwd, options: choices, guide: ai, savedTools, explicitApproval, validation, fixedTools, servers }); typed = choices;
     };
     /** The address and the key that the person began with. They count only for that company. */

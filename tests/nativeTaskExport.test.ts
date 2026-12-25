@@ -84,8 +84,10 @@ it("says in the terminal when the words of a chat could not be read, and does no
     await program.parseAsync(["export", session, "--out", join(at.folder, name), "--include-content", "--decrypt-content"], { from: "user" });
     return said.splice(0).join("\n");
   };
-  expect(await save("included.html")).toContain("content included,");
+  expect(await save("open.html")).toContain("content included,");
+  const original = readFileSync(join(at.folder, "open.html"), "utf8");
   lockVault(at.folder); vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
   expect(await save("chat.html")).toContain("content not readable");
+  expect(readFileSync(join(at.folder, "open.html"), "utf8")).toEqual(original);
   expect(readFileSync(join(at.folder, "chat.html"), "utf8")).not.toContain("secret garden");
 });

@@ -3,6 +3,7 @@
 import { apiNativeRequest } from "../api.js";
 import { draft, keepDraft } from "../chat/bar.js";
 import { newNumber } from "../chat/ask.js";
+import { writing } from "../chat/live.js";
 import { act, canMove, chats, read as readChat } from "../chat/server.js";
 import { turnsOf } from "../chat/turns.js";
 import { html } from "../look/html.js";
@@ -86,6 +87,14 @@ export function putBackActs({ chat, agent, reload }) {
   const which = (answer) => ({ chat, ...(agent !== "default" && { agentId: agent }), ...(answer && { answer }) });
   let asked = null; // what the open box shows
   const list = (answer, onward) => apiNativeRequest(`${PATH}?${new URLSearchParams({ ...which(answer), ...(onward && { onward: "1" }) })}`, { signal: AbortSignal.timeout(MOMENT) });
+  async function includingLater(answer) {
+    try { return await list(answer, true); }
+    catch (error) {
+      // A later answer can undo every edit. The chat can still go back.
+      if (error.code !== "CHANGES_NONE") throw error;
+      return { files: [], stays: [], otherSteps: 0 };
+    }
+  }
   const page = () => location.pathname.replace(/\/changes(?:\.html)?$/, "/chat");
   /** The question that the chat would go back to, or null when the chat cannot. */
   async function questionOf(answer) {
@@ -99,9 +108,12 @@ export function putBackActs({ chat, agent, reload }) {
     keepDraft(taskId, words, page());
     location.assign(`./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat: taskId })}`);
   }
-  const refused = (error, api) => {
+  const refused = async (error, api) => {
     if (error.status === 401 || error.code === "ACCOUNT_NEEDED") throw error;
-    api.toast(wordsOf(error), { stay: true });
+    const other = error.code === "CHANGES_LIVE_WRITER" && (await chats().catch(() => [])).find((task) => task.taskId !== chat && writing(task));
+    if (!other) return api.toast(wordsOf(error), { stay: true });
+    api.toast(`“${other.title}” still works in this folder, or waits for your yes. Answer it or stop it first. No file was changed.`, { stay: true,
+      button: btn("Open that chat", { to: `./chat?${new URLSearchParams({ ...(agent !== "default" && { agent }), chat: other.taskId })}` }) });
   };
   return {
     "h-back": async (path, _, api) => {
@@ -111,7 +123,7 @@ export function putBackActs({ chat, agent, reload }) {
         await letGo();
         const plan = await list(answer), mine = (file) => !path || file.path === path;
         const words = !path && answer > 1 ? await questionOf(answer) : null;
-        asked = { answer, chat: words, plans: { files: { ...plan, files: plan.files.filter(mine), stays: plan.stays.filter(mine), otherSteps: path ? 0 : plan.otherSteps }, both: words && await list(answer, true) } };
+        asked = { answer, chat: words, plans: { files: { ...plan, files: plan.files.filter(mine), stays: plan.stays.filter(mine), otherSteps: path ? 0 : plan.otherSteps }, both: words && await includingLater(answer) } };
       } catch (error) {
         return refused(error, api);
       }

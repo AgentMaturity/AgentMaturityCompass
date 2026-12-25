@@ -43,6 +43,9 @@ function usage(t) {
     <p>Reported subtotals may overlap. Do not add them for billing.</p>`;
 }
 
+/** Endings of an answer that say something about the person's checks. That a step did not run stands in the list of steps. */
+const CHECKS = ["checks-failed", "checks-modified", "editable-check", "day-limit"];
+
 /** `quiet`: what stands above it while something needs a look. In a calm chat it waits in here. */
 function detail(t, quiet) {
   return html`<details class="c-work pro" id="c-record"><summary>Record details</summary>${quiet}
@@ -105,7 +108,7 @@ export function record(view) {
     t.approvals?.some(p => view.decisions?.[p.approvalRequestId]?.error);
   const attention = unread || t.error || t.failure || t.state === "failed" || t.turnEndReason && t.turnEndReason !== "complete"
     || ["failed", "anchored-prefix"].includes(t.verification) || ["pending", "failed", "unavailable"].includes(t.validation?.status)
-    || t.completion && !["checks-passed", "not-checkable"].includes(t.completion.status);
+    || CHECKS.includes(t.completion?.reason);
   const quiet = !attention && !busy && !t.queue && !t.trial;
   const state = html`<strong id="nativeTaskState">${stale ? "Status unconfirmed" : taskStateLabel(t)}</strong>`;
   const outcome = html`<p id="nativeTaskOutcome">${t.turnEndReason === "complete" && `${completionWords(t)}.`}

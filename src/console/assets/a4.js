@@ -647,7 +647,8 @@ function mountProject(projectId, options, session, make = null) {
           throw new Error("The project changed. Review the updated choice before finishing. Nothing was sent.");
         const waiting = view.effectHold(met, state.readiness, state);
         if (waiting) throw new Error(waiting.note);
-        return post(view.completeLabel(met, stage, state.readiness), stagePath("complete"), { gateId: reviewedFor(met).gateId, ...headBinding() });
+        // Rules that could not be switched on are tried again on their own part, so nobody is led away from there.
+        return { ...post(view.completeLabel(met, stage, state.readiness), stagePath("complete"), { gateId: reviewedFor(met).gateId, ...headBinding() }), leads: Boolean(make) && stage !== "adapt" };
       }
       case "apply-change": {
         const change = reviewedChange(button);
@@ -733,10 +734,11 @@ function mountProject(projectId, options, session, make = null) {
       for (const key of action.clears ?? []) drafts.delete(key);
       action.got?.(data);
       await load();
+      if (action.leads && state.project.stage !== stage) location.assign(`./a4Project?project=${encodeURIComponent(projectId)}`); // the next part begins
     };
     let data;
     // Build and Review run AMC's producers before Studio answers; the page says it is waiting, then reloads (action.after).
-    tell(`${action.label}: waiting for Studio…`);
+    tell("One moment. AMC is working on it.");
     try {
       data = await send(action);
     } catch (error) {
@@ -750,7 +752,7 @@ function mountProject(projectId, options, session, make = null) {
       }
       throw error;
     }
-    const refreshing = `${action.label}: recorded; refreshing…`;
+    const refreshing = "It is recorded. One moment.";
     tell(refreshing);
     await action.after(data);
     if (notice?.textContent === refreshing) tell(""); // a `got` that told the user something keeps its message
@@ -824,7 +826,7 @@ function mountProject(projectId, options, session, make = null) {
     const target = choiceTarget(root.querySelector(go.dataset.a4Go));
     if (!target) return tell("That control is not on this page yet. Reload the page.");
     // Let the detailed control handle the request, keeping the next step in view.
-    if (go.hasAttribute("data-a4-press") && !target.disabled && answerSteps.has(target.dataset.a4Action)) {
+    if (go.hasAttribute("data-a4-press") && !target.disabled && (answerSteps.has(target.dataset.a4Action) || make && target.matches("button[data-a4-action]"))) {
       go.focus({ preventScroll: true });
       return target.click();
     }

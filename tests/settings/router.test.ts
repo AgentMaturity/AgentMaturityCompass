@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpers/managedLayerPaths.js")).mockedManagedPaths());
 
+import { initUsersConfig } from "../../src/auth/authApi.js";
 import type { NativeTaskApiContext } from "../../src/api/nativeTasksRouter.js";
 import { setApiLogSink } from "../../src/api/requestContext.js";
 import { handleSettingsRoute } from "../../src/api/settingsRouter.js";
@@ -15,9 +16,11 @@ import type { NativeTaskService } from "../../src/studio/nativeTaskTypes.js";
 import { settingsOperations } from "../../src/studio/settingsOpenapi.js";
 import { installLayer } from "../helpers/managedLayer.js";
 import { callRoute } from "../helpers/routeCall.js";
-import { at, file, leave, ownHome, PERSON, SOMEBODY, stored } from "./home.js";
+import { at, file, leave, PERSON, SOMEBODY, stored } from "./home.js";
 
-ownHome();
+import { ownWorkspace } from "./workspace.js";
+
+ownWorkspace(workspace => { initUsersConfig({ workspace, username: "asha", password: "correct-horse-battery-staple" }); });
 beforeEach(() => { setApiLogSink(() => {}); }); // a refusal is a line in the server's log
 afterEach(() => { setApiLogSink(null); });
 
@@ -32,7 +35,7 @@ describe("the route by itself", () => {
   /** One request as Studio hands it over, after sign-in and the browser checks. */
   const send = async (method: string, path = "", body?: unknown, principalId: string | null = ME, thisComputer?: true) => {
     const { handled, status, headers, json } = await callRoute((pathname, verb, req, res) => handleSettingsRoute(pathname, verb, req, res,
-      { workspace: at.project, ...(principalId === null ? {} : { nativeTasks: { principalId, admissionActor: { thisComputer } } as NativeTaskApiContext }), revalidateAuthority: () => signedIn }), at.project, method, `/api/v1/settings${path}`, body);
+      { workspace: at.project, ...(principalId === null ? {} : { nativeTasks: { principalId, executionAllowed: () => false, admissionActor: { thisComputer } } as NativeTaskApiContext }), revalidateAuthority: () => signedIn }), at.project, method, `/api/v1/settings${path}`, body);
     return { handled, status, headers, data: json?.data as Answer | undefined, code: (json as { code?: string } | undefined)?.code, error: json?.error };
   };
   const refused = async (...request: Parameters<typeof send>) => { const { status, code, error } = await send(...request); return [status, code, error]; };
@@ -100,7 +103,7 @@ describe("the route by itself", () => {
     await send("PATCH", "", { values: { "chat.effort": "high" } });
     const chat = (words: string) => send("GET", `/chat${words}`);
     expect(valueIn((await chat("?provider=anthropic&model=claude-opus-5&tools=none")).data, "chat.effort")).toEqual(["high", "you"]);
-    expect(valueIn((await chat("?provider=deepseek&model=deepseek-chat&tools=none")).data, "chat.effort")).toEqual(["off", "ai"]);
+    expect(valueIn((await chat("?provider=deepseek&model=deepseek-chat&tools=none")).data, "chat.effort")).toEqual(["high", "you"]);
     expect(valueIn((await chat("?provider=stub&tools=none")).data, "chat.effort")).toEqual(["auto", "default"]);
     for (const wrong of ["", "?provider=anthropic", "?provider=Anthropic&tools=none", "?provider=anthropic&tools=all", "?provider=anthropic&model=&tools=none", `?provider=anthropic&model=${"x".repeat(201)}&tools=none`, "?provider=stub&tools=none&person=me", "?provider=stub&tools=none&tools=none"])
       expect(await refused("GET", `/chat${wrong}`), wrong).toEqual(NOT_UNDERSTOOD);
@@ -116,7 +119,8 @@ describe("the route by itself", () => {
   test("the API description names these requests and every word of the answer", async () => {
     const paths = settingsOperations() as Record<string, Record<string, { responses: Record<string, { content?: Record<string, { schema: { properties: { data: { required: string[]; properties: { settings: { items: { properties: object } } } } } } }> }> }>>;
     const operations = Object.entries(paths).flatMap(([path, methods]) => Object.keys(methods).map(method => `${method.toUpperCase()} ${path.replace("/api/v1", "")}`));
-    expect(operations.sort()).toEqual(["DELETE /settings", "GET /settings", "GET /settings/chat", "PATCH /settings"]);
+    expect(operations.sort()).toEqual(["DELETE /settings", "DELETE /settings/sets", "GET /settings", "GET /settings/chat",
+      "GET /settings/file", "GET /settings/month", "PATCH /settings", "POST /settings/commit-name", "POST /settings/file", "POST /settings/sets"]);
     const described = (path: string) => Object.values(Object.entries(paths).find(([name]) => name.endsWith(path))![1].get!.responses["200"]!.content!)[0]!.schema.properties.data;
     const view = (await send("GET")).data!, chat = (await send("GET", "/chat?provider=ollama&model=a-model&tools=none")).data!;
     expect(described("/settings").required.sort()).toEqual(Object.keys(view).sort());
@@ -196,4 +200,35 @@ describe("the route through Studio's entrance", () => {
     }
     expect(existsSync(file())).toBe(false);
   });
+});
+
+test("the account sets a shorter sign-in and a lock for an idle browser", async () => {
+  const { ownSignInMs, assertHoursAllowed } = await import("../../src/auth/signInTime.js");
+  const { lockedNow } = await import("../../src/auth/sessionRecords.js");
+  const { changeSettings } = await import("../../src/settings/settingsStore.js");
+  const session = { sessionId: "one", userId: PERSON, username: "asha", roles: [], issuedTs: Date.now() - 360000, expiresTs: Date.now() + 360000,
+    revoked: false, authSource: "LOCAL_USER" as const, seenAs: { browser: "Firefox", system: "Linux" } };
+  expect(lockedNow(session)).toBe(false);
+  changeSettings(PERSON, { "account.sign-in-hours": "1", "privacy.lock-after": "5" });
+  expect(ownSignInMs(at.project, PERSON)).toBe(3600000);
+  expect(() => assertHoursAllowed(at.project, { "account.sign-in-hours": "24" })).toThrow("8 hours at most");
+  expect(lockedNow(session)).toBe(true);
+  expect(lockedNow({ ...session, hereTs: Date.now() })).toBe(false);
+  expect(lockedNow({ ...session, thisComputer: true })).toBe(false);
+});
+
+test("the person may close questions from tools and choose when a cost warning arrives", async () => {
+  const { changeSettings } = await import("../../src/settings/settingsStore.js");
+  const { asksHere } = await import("../../src/studio/chatToolNames.js");
+  const { nearLimit } = await import("../../src/studio/nativeTaskNear.js");
+  const { assertMonthHas } = await import("../../src/studio/personMonth.js");
+  const chat = { principalId: `session:LOCAL_USER:${PERSON}`, agentId: "default", demo: false, settings: { "chat.stop-usd": 10 } };
+  const asks = () => asksHere(at.project, chat, [{ name: "ask_user" }]);
+  expect(asks()).toBe(true);
+  expect(nearLimit(at.project, chat, 6)).toBeUndefined();
+  changeSettings(PERSON, { "chat.questions": false, "limit.notice": "50", "limit.month-usd": 5 });
+  expect(asks()).toBe(false);
+  expect(nearLimit(at.project, chat, 6)).toEqual({ what: "chat", percent: 60 });
+  expect(() => assertMonthHas(at.project, PERSON, "anthropic", 6)).toThrow("limit for this month");
+  expect(() => assertMonthHas(at.project, PERSON, "anthropic", 4)).not.toThrow();
 });

@@ -7,8 +7,10 @@ import { now } from "./flow.js";
 import { agent } from "./taskAddress.js";
 
 const LOOK_AGAIN = 3000; // milliseconds
-const nothing = (of) => ({ of, list: [], open: false, shown: new Set(), drawn: "" });
-let last = nothing(""), timer = 0, asking = false;
+const nothing = (of) => ({ of, list: [], open: false, shown: new Set(), drawn: "", asking: false });
+let last = nothing(""), timer = 0;
+
+export function forgetBackground() { clearTimeout(timer); last = nothing(""); }
 
 const OPEN = new Set(["idle", "running"]); // otherwise nothing of the chat runs
 /** Only a chat whose AI started such a command asks for the list. */
@@ -22,7 +24,7 @@ const minutes = ({ startedAt, endedAt }) => {
 };
 const ENDED = { done: "Finished", failed: "Ended with an error", stopped: "Stopped" };
 const stateOf = ({ state, ended }) => state === "asks" ? "Waits for your yes" : state === "runs" ? "Runs now" : ENDED[ended];
-export function headline(list) {
+function headline(list) {
   const running = list.filter(({ state }) => state === "runs").length, asking = list.filter(({ state }) => state === "asks").length;
   if (running) return `${running} ${running === 1 ? "command runs" : "commands run"} in the background`;
   if (asking) return `${asking} ${asking === 1 ? "command waits" : "commands wait"} for your yes`;
@@ -42,7 +44,7 @@ const content = (canStop) => last.list.length > 0 && html`<details class="c-work
 const watch = (place) => place.querySelector("details")?.addEventListener("toggle", ({ target }) => { last.open = target.open; });
 /** Draws only this part, and only when something changed. An output that stands at its end stays there. */
 function show(api) {
-  const place = document.getElementById("c-background"), next = content(!api.state.readOnly) || "";
+  const place = document.getElementById("c-background"), next = content(!api.state.readOnly) || html``;
   if (!place || last.drawn === String(next)) return;
   const held = place.contains(document.activeElement) && bookmark(document.activeElement);
   const places = [...place.querySelectorAll("pre")].map((pre) => pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4 ? null : pre.scrollTop);
@@ -56,29 +58,29 @@ function show(api) {
 const address = (task, stop = "") => `/api/v1/native-tasks/${task.taskId}/background${stop}?agentId=${encodeURIComponent(agent())}`;
 async function look(api) {
   clearTimeout(timer);
-  const { task } = now(api.state), of = task.taskId;
-  const again = () => { timer = setTimeout(() => { if (last.of === of && document.getElementById("c-background")) void look(api); }, LOOK_AGAIN); };
-  if (asking || document.hidden) return again();
-  asking = true;
+  const { task } = now(api.state), mine = last, before = mine.list;
+  const again = () => { timer = setTimeout(() => { if (last === mine && document.getElementById("c-background")) void look(api); }, LOOK_AGAIN); };
+  if (mine.asking || document.hidden) return again();
+  mine.asking = true;
   let busy = true;
   try {
     const { commands } = await apiNativeRequest(address(task), { signal: AbortSignal.timeout(15_000) });
-    if (last.of === of) {
+    if (last === mine && mine.list === before) {
       last.list = commands;
       show(api);
     }
     busy = now(api.state).busy || commands.some(({ state }) => state !== "ended");
   } catch { /* The chat opens or closes just now. The next look has it. */ }
-  finally { asking = false; }
-  if (busy) again();
+  finally { mine.asking = false; }
+  if (last === mine && busy) again();
 }
 
 /** Called after every drawing. */
 export function followBackground(api) {
   const { task } = now(api.state), place = document.getElementById("c-background");
-  if (!place || api.me?.thisComputer) return;
+  if (!place || !task || api.me?.thisComputer || api.state.signedOut) return forgetBackground();
   if (last.of !== task.taskId) last = nothing(task.taskId);
-  last.drawn = "";
+  last.drawn = null;
   watch(place);
   void look(api);
 }
@@ -89,7 +91,10 @@ export const backgroundActs = {
     show(api);
   },
   async "background-stop"(id, _, api) {
-    const { commands } = await apiNativeRequest(address(api.state.chat.task, "/stop"), { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, signal: AbortSignal.timeout(15_000), body: { command: id } });
+    const mine = last, task = api.state.chat?.task;
+    if (!task || mine.of !== task.taskId || api.state.signedOut) return;
+    const { commands } = await apiNativeRequest(address(task, "/stop"), { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, signal: AbortSignal.timeout(15_000), body: { command: id } });
+    if (last !== mine || api.state.chat?.task.taskId !== mine.of || api.state.signedOut) return;
     last.list = commands;
     show(api);
     api.toast("The command is stopped. The chat goes on.");

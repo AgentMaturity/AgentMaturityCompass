@@ -160,7 +160,7 @@ describe("an owner switches the working rules on, and back", () => {
     expect(kinds).toEqual([]);
     const kept = next.tools.allowedTools.filter(({ name }) => !added.includes(name)); // the file tools close more usual names of secret files
     expect(kept).toEqual(tools.tools.allowedTools.map((tool) => ({ ...tool, ...(tool.name === "bash" && { nativeSandbox: { ...tool.nativeSandbox, homeReading: "closed" } }), ...(tool.name.startsWith("fs.") && { deny: { ...tool.deny, paths: expect.arrayContaining(tool.deny!.paths!) as unknown } }) })));
-    expect(next.tools.allowedTools.map(({ name }) => name)).toEqual(expect.arrayContaining(["bash", ...added]));
+    expect(next.tools.allowedTools.map(({ name }) => name).sort()).toEqual([...tools.tools.allowedTools.map(({ name }) => name), ...added].sort());
     expect(after(`${written}# mine\n`), "one line more, and somebody wrote it").toBeNull();
   });
 

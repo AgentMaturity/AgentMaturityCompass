@@ -17,7 +17,7 @@ const scriptOf = (markup: string) => /<script type="module" src="\.\/(assets\/[\
 /** Every file under a folder of src/console, as the page asks for it. */
 function filesOf(folder: string): string[] {
   return readdirSync(`src/console/${folder}`, { withFileTypes: true }).flatMap((entry) =>
-    entry.isDirectory() ? filesOf(`${folder}/${entry.name}`) : [`${folder}/${entry.name}`]);
+    entry.isDirectory() ? filesOf(`${folder}/${entry.name}`) : entry.name.endsWith(".d.ts") ? [] : [`${folder}/${entry.name}`]);
 }
 
 /** What a new page has for itself: its address, its script, and the parts in the folder with the name of the script. */

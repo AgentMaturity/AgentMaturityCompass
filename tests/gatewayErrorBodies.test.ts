@@ -30,6 +30,7 @@ const { initWorkspace } = await import("../src/workspace.js");
 const roots: string[] = [];
 const servers: Server[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   while (servers.length > 0) await new Promise<void>((done) => servers.pop()!.close(() => done()));
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
 });
@@ -62,6 +63,7 @@ async function setup() {
     ]
   }));
   const lines: string[] = [];
+  vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
   const gateway = await startGateway({ workspace, logger: { log: () => undefined, error: (line: string) => { lines.push(String(line)); } } });
   const lease = issueLeaseForCli({ workspace, agentId: "default", ttl: "60m", scopes: "gateway:llm", routes: "/keyed,/unresolved,/plain,/broken",
     models: "*", rpm: 1000, tpm: 1_000_000, maxCostUsdPerDay: null }).token;

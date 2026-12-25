@@ -103,10 +103,11 @@ function markOf(workspace: string, { path, kind, text, added, removed, why }: Ch
 
 /** What a commit could hold now, who it would name, and what stands in its way. It changes nothing. */
 export async function commitList(folder: string, { backend, first }: CommitOptions = {}): Promise<CommitList> {
-  const workspace = realpathSync(folder), { files, more, filtered } = await openGitChanges(workspace, { lines: 5_000, ...(first && { first }), ...(backend && { backend }) });
-  const git = await gitIn(workspace, backend === undefined ? {} : { backend });
-  const place = await git("rev-parse", "--git-dir", "--show-prefix"), here = place.text.split("\n")[0] === ".git";
-  const mine = valuesOf((await git("config", "--local", "--includes", "-z", "--get-regexp", KEYS)).text), own = await ownGitSettings(workspace);
+  const workspace = realpathSync(folder), git = gitIn(workspace, backend === undefined ? {} : { backend });
+  const ask = async (...args: readonly string[]): Promise<string> => (await (await git)(...args)).text;
+  const [{ files, more, filtered }, place, local, own] = await Promise.all([openGitChanges(workspace, { lines: 5_000, ...(first && { first }), ...(backend && { backend }) }),
+    ask("rev-parse", "--git-dir", "--show-prefix"), ask("config", "--local", "--includes", "-z", "--get-regexp", KEYS), ownGitSettings(workspace)]);
+  const here = place.split("\n")[0] === ".git", mine = valuesOf(local);
   const name = oneLine(mine.get("user.name")) || oneLine(own.get("user.name")), address = oneLine(mine.get("user.email")) || oneLine(own.get("user.email"));
   const inside = (what: string): boolean => existsSync(join(workspace, ".git", what));
   const problem: Problem | null = !here ? "ABOVE" : ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].some(inside) ? "BUSY"

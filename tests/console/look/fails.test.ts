@@ -20,12 +20,16 @@ describe("what a person reads when no answer came", () => {
     expect(card).toContain("vault passphrase or an owner sign-in");
   });
 
-  test("every reason that AMC can give has words of its own, one press that helps, and no code", () => {
+  test("every reason that AMC can give has words of its own, a way forward and no error code", () => {
     const cards = aiCodes.map((code) => read({ kind: endedBadly(view({ failure: { code } })) }));
     expect(new Set(cards).size).toBe(aiCodes.length);
     for (const [index, code] of aiCodes.entries()) {
-      expect(cards[index], code).not.toMatch(/[A-Z]+_[A-Z]+|undefined|please|!/i);
-      expect(presses({ kind: endedBadly(view({ failure: { code } })) }), code).toBe(1);
+      const text = cards[index]!;
+      if (code === "PROXY_SIGN_IN") expect(text).toContain("Put them into HTTPS_PROXY in your own shell");
+      expect(code === "PROXY_SIGN_IN" ? text.replace("HTTPS_PROXY", "") : text, code).not.toMatch(/[A-Z]+_[A-Z]+|undefined|please|!/i);
+      const kind = endedBadly(view({ failure: { code } }));
+      expect(presses({ kind }), code).toBe(code === "AIS_UNTRUSTED" ? 2 : 1);
+      if (code === "AIS_UNTRUSTED") expect(text).toContain("Look at it and decide… Try again");
     }
   });
 
@@ -53,7 +57,8 @@ describe("what a person reads when no answer came", () => {
     expect([noKey, closed, other, noTrust, signIn, "Native startup did not finish."].map(why))
       .toEqual(["missing", "locked", "locked", "untrusted", "signin", "unstarted"]);
     expect(read({ kind: "locked", why: closed })).toContain("start it again with: amc up");
-    expect(read({ kind: "untrusted" })).toContain("amc trust workspace");
+    expect(read({ kind: "untrusted" })).toContain("Look at it and decide…");
+    expect(String(failCard({ kind: "untrusted", ai: CLAUDE } as never))).toContain('data-act="fo-trust"');
     expect(read({ kind: "unstarted" })).toBe("AMC could not start this chat. Your words are kept. Try again");
   });
 

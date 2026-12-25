@@ -9,7 +9,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { registryEntryPath } from "../registry/staticRegistry.js";
 import { verifyPluginPackage } from "./pluginPackage.js";
-import { makerWords } from "./pluginIdentifiers.js";
+import { makerWords } from "./makerWords.js";
 import { admitKey, loadTrustContext, untrustedReasons, withPins, type TrustContext } from "../trust/index.js";
 import {
   pluginRegistryIndexSchema,

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 vi.mock("node:readline", async original => (await import("./helpers/terminalChat.js")).typedLines(await original()));
 vi.mock("node:child_process", async original => (await import("./helpers/terminalChat.js")).silentAi(await original()));
 
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
 import { runNativeInteractiveSession } from "../src/setup/nativeInteractiveSession.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -52,4 +53,14 @@ test("what asks first by a flag of the start stays, and planning still works; wi
   expect(talked.problems).toEqual(["This chat was started with --approve-tools, so what asks first stays as it is. Start a new chat to change it."]);
   expect(talked.runs[0]).toEqual(expect.arrayContaining(["--approve-tools", "READ_ONLY", "--plan"]));
   expect((await chat(["/mode"], { tools: "none" })).problems[0]).toContain("This chat has no tools for the folder");
+}, 60_000);
+
+test("cancelling a copy drops the small changes waiting for that copy", async () => {
+  for (const marker of AGENT_ENV_MARKERS) vi.stubEnv(marker, "");
+  const talked = await chat(["One", "/fork", "/mode small", "/fork cancel", "/mode", "1"]);
+  expect(talked.problems).toEqual([]);
+  expect(talked.said).toContain("From your next question on");
+  expect(talked.said).toContain("There is no copy any more.");
+  expect(talked.said).toContain("Ask as usual (now)");
+  expect(talked.said).not.toContain("Small changes without a question (now)");
 }, 60_000);
