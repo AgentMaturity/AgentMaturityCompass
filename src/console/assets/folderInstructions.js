@@ -5,7 +5,7 @@ import { start } from "./look/frame.js";
 import { html } from "./look/html.js";
 import { ico } from "./look/icons.js";
 import { btn, cmd } from "./look/kit.js";
-import { facts, lede, points } from "./look/parts/facts.js";
+import { facts, lede, points, toFolders } from "./look/parts/facts.js";
 import { change, get, loadMine, notice, unavailable, writes } from "./mine/common.js";
 
 const PAGE = "folder-instructions", TITLE = "What this folder tells the AI";
@@ -86,7 +86,7 @@ function render(s) {
   return html`${notice({ readOnly: s.readOnly })}${lede(...headline(s), list.files.length > 0 ? "An AI that works here reads these files before your question. When two of them disagree, the lower one wins."
       : "An AI that works here reads such a file before your question, for example how to test and what to leave alone.")}
     ${!list.trusted && list.files.length > 0 && html`<section class="pane f-trust"><h2>Decide about this folder</h2>
-      <p>${list.why} Read the files first. An owner who agrees with them trusts the folder on the page Folders, or in the terminal of this folder.</p>${s.owner && !s.readOnly && btn("Open Folders", { to: "./folders", go: true })}${cmd("amc trust workspace", null)}</section>`}
+      <p>${list.why} Read the files first. An owner who agrees with them trusts the folder on the page Folders.</p>${s.owner && !s.readOnly && btn("Open Folders", { to: toFolders(), go: true })}</section>`}
     ${list.switchesBroken && html`<p class="f-broken" role="alert">${ico("alert", 20)}<span>Files were left out here, but the signature of that list is not good. So every file counts.</span></p>`}
     <div class="f-desk"><div>${list.files.length > 0 && html`<h2 class="sr">The files</h2><ol class="f-list">${list.files.map(one => row(one, s))}</ol>`}${first(s)}</div>
       ${paper(s)}</div>${forPro(s)}`;

@@ -1,7 +1,7 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn, cmd, seg } from "../look/kit.js";
-import { back, facts, lede } from "../look/parts/facts.js";
+import { back, facts, lede, trustFirst } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
 import { accepted, addresses, among, editLink, findings, NOTHING_FOUND, heading, labels, ordered, restrictions, skillLink, titleOf, tone, topRows } from "./facts.js";
 
@@ -100,7 +100,7 @@ export function listView(s) {
       ${action !== "Open a chat" && !list[0]?.digest ? btn("See why", { go: true, act: "q-group", val: 0 }) :
         btn(action, { go: true, to: action === "Open a chat" ? "./chat" : skillLink(list[0]) })}
       ${!s.readOnly && btn("Write one", { to: write })}</div>
-      ${s.notes.map(note => html`<p class="soft q-note">${note}</p>`)}</div>${box(list, s.readOnly)}</div>
+      ${s.notes.map(note => html`<p class="soft q-note">${trustFirst(note)}</p>`)}</div>${box(list, s.readOnly)}</div>
     ${whoStarts(s)}
     ${list.length > 0 && rows(list, s)}${counted(s, "q-again")}
     <section class="q-more"><div><h2>More skills</h2><ul class="q-rows">

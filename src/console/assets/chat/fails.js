@@ -4,6 +4,7 @@ import { rulesNotice } from "../look/parts/aiRules.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
+import { toFolders } from "../look/parts/facts.js";
 import { companyOf, madeUp, nameOf, onThisComputer } from "./ais.js";
 import { MOVED_ON } from "./send.js";
 import { stopWords, wayPast } from "./stopAt.js";
@@ -98,8 +99,8 @@ const FAILS = {
     `${KEPT} Another AI can answer them.`, other(at)],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
   untrusted: () => ["This computer does not trust this folder yet.",
-    html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
-    AGAIN],
+    `${KEPT} Its settings may come from somebody else. An owner looks at them and trusts the folder on the page Folders.`,
+    ["Open Folders", { to: toFolders() }]],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],

@@ -1,6 +1,7 @@
 // The page says what the server says. It decides nothing itself, and words from files and servers are shown as text.
 import { html } from "../look/html.js";
 import { btn, cmd } from "../look/kit.js";
+import { trustFirst } from "../look/parts/facts.js";
 import { table } from "../look/parts/table.js";
 import { account, owner, rolesOf, time } from "../self/facts.js";
 import { close, lead, waiting } from "../self/parts.js";
@@ -159,7 +160,7 @@ export const commandsForm = ({ about, ownYes: { refusal } }, web) => html`<form 
 const where = ({ file, line }) => html`<small><bdi>${file}</bdi>, line ${line}</small>`;
 /** Sentences from the folder are text and nothing else. None is ticked. */
 export const sentencesForm = ({ refusal, ready, later, without, more }) => html`<form class="y-invite i-said" data-act="askSentences"><h2 tabindex="-1">Rules in your own sentences</h2>
-  ${refusal !== null ? html`<p>${refusal}</p>` : ready.length === 0 ? html`<p>No sentence here gives a new rule.</p>` : html`<p>Tick what you want as a rule.</p>`}
+  ${refusal !== null ? html`<p>${trustFirst(refusal)}</p>` : ready.length === 0 ? html`<p>No sentence here gives a new rule.</p>` : html`<p>Tick what you want as a rule.</p>`}
   ${ready.length > 0 && html`<fieldset>${ready.map((one, i) => html`<label class="y-pick"><input type="checkbox" id="said-${i}" name="said" value="${i}"><span><span dir="auto">${one.text}</span>${where(one)}
     <strong>${LISTS[one.list]}:</strong>${one.commands.map(text => html`<code dir="auto">${text}</code>`)}</span></label>`)}</fieldset>`}
   ${later > 0 && html`<p>${later === 1 ? "1 more sentence gives a rule." : `${later} more sentences give a rule.`} Sign these first, then look again.</p>`}
@@ -194,7 +195,7 @@ const comparable = change => !(typeof change.ownYes === "string" || change.close
  * @param {{ words: readonly string[], weaker: readonly string[], also: readonly string[], password?: boolean, lastWeek?: any }} seen @param {any} change */
 export const review = ({ words, weaker, also, password, lastWeek }, change) => html`<form class="y-invite i-said" data-act="sign"><h2 tabindex="-1">${question(change)}</h2>
   ${words.map(text => html`<p dir="auto">${text}</p>`)}
-  ${also.length > 0 && html`<h3>What else happens</h3><ul>${also.map(text => html`<li>${text}</li>`)}</ul>`}
+  ${also.length > 0 && html`<h3>What else happens</h3><ul>${also.map(text => html`<li>${trustFirst(text)}</li>`)}</ul>`}
   ${lastWeek ? week(lastWeek) : comparable(change) && html`<button type="button" class="btn quiet" data-act="week">Compare with last week</button>`}
   ${weaker.map((text, i) => html`<label class="y-warning"><bdi>${text}</bdi>
     <span><input required type="checkbox" id="weaker-${i}" name="weaker" value="${i}"> Yes, allow this</span></label>`)}

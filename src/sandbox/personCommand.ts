@@ -51,7 +51,7 @@ export function assertPersonAtTerminal(workspace: string): void {
 
 /** The signed line for commands and its fingerprint. Read before each start, so a change of the list counts at once. */
 export function signedCommands(workspace: string): { readonly tool: ToolDefinition; readonly policySha256: string } {
-  if (workspaceTrustVerdict(workspace).state !== "trusted") throw new PersonCommandRefused("This computer does not trust this folder yet, or its rules changed since. Look at them, then type amc trust workspace.");
+  if (workspaceTrustVerdict(workspace).state !== "trusted") throw new PersonCommandRefused("This computer does not trust this folder yet, or its rules changed since. Look at them, then trust the folder. In a terminal: amc trust workspace");
   const { signatureValid, config, digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);
   if (!signatureValid || !config || !digestSha256) throw new PersonCommandRefused(RULES_UNCHECKED);
   const tool = findToolDefinition(config, "bash");

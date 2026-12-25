@@ -6,10 +6,19 @@ import { sign } from "./signs.js";
 /** Two short sentences: what you know is quiet, what is new is bright. */
 export const lede = (known, fresh = "", more = "") => html`<header class="lede"><h1 tabindex="-1">${
   known && html`<span class="${fresh ? "dim" : ""}">${known}</span> `}${fresh && html`<span>${fresh}</span>`}</h1>${
-  more && html`<p class="sub">${more}</p>`}</header>`;
+  more && html`<p class="sub">${trustFirst(more)}</p>`}</header>`;
 
 export const back = (to, words) => html`<a class="back" href="${address(to)}">${sign("back", 18)}<span>${words}</span></a>`;
 export const link = (to, words) => html`<a class="link" href="${address(to)}">${words}</a>`;
+
+/** The page Folders, where an owner trusts a folder. It leads back to where the person is now. */
+export const toFolders = () => {
+  const { pathname = "", search = "" } = globalThis.location ?? {}, here = `./${pathname.split("/").at(-1)}${search}`;
+  return `./folders?back=${encodeURIComponent(here)}`;
+};
+/** AMC's sentences about a folder that nobody trusts yet end with the command for a terminal. On a page a link stands there. */
+const COMMAND = /\s*In a terminal: amc trust workspace\.?$/;
+export const trustFirst = (text) => COMMAND.test(text) ? html`${text.replace(COMMAND, "")} ${link(toFolders(), "Open Folders")}` : text;
 
 /** [[name, value]]. A value is a text or a result of `html`. */
 export const facts = (list) => html`<dl class="facts">${list.filter(Boolean).map(([name, value]) =>

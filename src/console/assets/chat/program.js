@@ -1,6 +1,7 @@
 // One explicit decision per question. A review is spent even by the sign-in check.
 // Every review in this sheet uses the executable fingerprint the person saw.
 import { btn } from "../look/kit.js";
+import { trustFirst } from "../look/parts/facts.js";
 import { known } from "./ais.js";
 import { ask, newNumber } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
@@ -47,7 +48,7 @@ export async function askProgram(api, prompt, fromField) {
 
 function unavailable(api) {
   const { programs } = api.state;
-  api.ask("Codex is not available", programs?.notice || codex(programs)?.reason || programProblem({ code: "HELPER_DISABLED" }),
+  api.ask("Codex is not available", trustFirst(programs?.notice || codex(programs)?.reason || programProblem({ code: "HELPER_DISABLED" })),
     btn("Check again", { act: "check-helper" }));
 }
 
