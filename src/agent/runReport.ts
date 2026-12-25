@@ -392,7 +392,8 @@ const ERASURE_HISTORY_LIMITS = {
   sqlite: { rows: 65_536, sessions: 8_192, fileBytes: 64 * 1024 * 1024 },
   jsonl: { rows: 65_536, sessions: 8_192, fileBytes: 32 * 1024 * 1024 }
 };
-const UNANCHORED_ERASURE = "A signed erasure record exists for this input. It cannot be relied on without the monitor pin.";
+/** The detail of a request whose words a deletion note explains, when no confirmed key signed that note. */
+export const UNANCHORED_ERASURE = "A signed erasure record exists for this input. It cannot be relied on without the monitor pin.";
 const ERASURE_INSPECTION_INCOMPLETE = "AMC could not finish checking the signed erasure records for this session.";
 
 function storedErasureSnapshot(workspace: string, sessionId: string, captured: ErasureInputs) {

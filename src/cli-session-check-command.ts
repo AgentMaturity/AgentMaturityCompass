@@ -5,12 +5,13 @@
 import { join } from "node:path";
 import type { Command } from "commander";
 import chalk from "chalk";
-import { verifyAgentRun, type AgentRunVerification } from "./agent/runReport.js";
+import { UNANCHORED_ERASURE, verifyAgentRun, type AgentRunVerification } from "./agent/runReport.js";
 import { openVaultForChats } from "./cli-session-list-commands.js";
 import { agentRunExitCode, trustFromFlags } from "./cli-trust-flags.js";
 import { resolveAgentId } from "./fleet/paths.js";
 import { assertChatPerson, chatBy, listChats } from "./session/chatRows.js";
-import { captureSessionSealStatus } from "./session/sessionSealVerification.js";
+import { VERIFIED_WITH_QUARANTINE } from "./session/sessionOrphanDisposition.js";
+import { captureSessionSealStatus, type SessionSealDowngradeStatus } from "./session/sessionSealVerification.js";
 import { monitorPinStatus } from "./trust/monitorPin.js";
 import { pathExists } from "./utils/fs.js";
 import { oneLineText } from "./utils/terminalEscape.js";
@@ -20,24 +21,49 @@ import { vaultExists, vaultStatus } from "./vault/vault.js";
 const NO_CHAT = "There is no chat in this folder yet. Begin one with amc chat.";
 const NOT_SHOWN = "Such a check does not show whether an answer is right.";
 
-/** What the check found. `code` is the verdict of the technical check; only 0 is a good one. */
-export function checkWords(name: string, id: string, report: Pick<AgentRunVerification, "integrityOk" | "trustRoot" | "payloadsNotEvaluated" | "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords" | "quarantinedSessions" | "ledgerErrors" | "sessionChainErrors" | "requests">,
-  code: number, locked: boolean, admission: ReturnType<typeof monitorPinStatus>["admission"]): string[] {
-  const more = `Every detail: amc agent-loop verify ${id}`, chat = `the chat “${oneLineText(name, 80)}”`;
-  if (code === 0) return [`Checked: the record of ${chat} is whole, and it is signed with the key that you confirmed for this folder.`, NOT_SHOWN];
-  if (locked || report.payloadsNotEvaluated?.length) return ["Not checked to the end: the words of the chats here are locked. Type the command in a terminal, where AMC asks for the passphrase, or type amc vault unlock first.", more];
-  if (report.erasedReferences?.length || report.restoredAfterErasure?.length || report.unanchoredErasureRecords?.length) return [`Not checked to the end: words of ${chat} were deleted, so AMC cannot check all of it.`, more];
-  if (report.quarantinedSessions?.length) return ["Not checked to the end: this folder has chats whose record broke off, and somebody set them aside.", more];
-  if (report.integrityOk && !report.trustRoot.anchored) {
-    if (admission !== "not-pinned") return [`Not checked to the end: the parts of the record of ${chat} fit together, but this computer does not accept the key that signed it. Look before you confirm anything: amc trust pin-monitor --status`, more];
-    return [`Half checked: the parts of the record of ${chat} fit together. AMC cannot say yet who signed it, because nobody confirmed the key of this folder.`,
-      "Somebody who can write in this folder could have put another record with another key here. To rule that out from now on, confirm the key once: amc trust pin-monitor", NOT_SHOWN];
-  }
-  // Whole and signed, and yet something about the rest of the folder stays open: that is no fault of this record.
-  if (report.integrityOk) return [`Not checked to the end: AMC found no fault in the record of ${chat}, and it could not finish the check of this folder.`, more];
-  const broken = [...report.ledgerErrors, ...report.sessionChainErrors, ...report.requests.flatMap(({ status, detail }) => status === "reconstructed" || detail === null ? [] : [detail])];
-  return [`This record does not check out. Do not rely on ${chat} until you know why.`, ...broken.slice(0, 3).map(line => `  ${oneLineText(line, 300)}`), more];
+type Report = Pick<AgentRunVerification, "integrityOk" | "trustRoot" | "status" | "payloadsNotEvaluated" | "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords" | "quarantinedSessions"
+  | "ledgerErrors" | "sessionChainErrors" | "unsignedRowIds" | "requests" | "headAnchor">;
+type Seals = Pick<SessionSealDowngradeStatus, "sealDowngradeChecked" | "legacySeals">;
+type Admission = ReturnType<typeof monitorPinStatus>["admission"];
+
+/** `good` only for code 0. `fault`: something in the record is wrong. `open`: the check did not come to its end, or found something to look at. */
+export interface CheckWords { readonly found: "good" | "open" | "fault"; readonly lines: readonly string[] }
+
+/** What is wrong with the record, from the parts of the report. Words that are locked, or were deleted with a note, are no fault. */
+function faults(report: Report): string[] {
+  const unsigned = report.unsignedRowIds.length;
+  return [...report.ledgerErrors, ...report.sessionChainErrors, ...(unsigned === 0 ? [] : [`${unsigned} ${unsigned === 1 ? "entry has" : "entries have"} no signature.`]),
+    ...report.requests.flatMap(({ status, detail }) => ["reconstructed", "payload-erased", "payload-pruned"].includes(status) || detail === UNANCHORED_ERASURE ? [] : [detail ?? "A question to the AI cannot be read back from the record."])];
 }
+
+/** What the check found. `code` is the verdict of the technical check. A fault comes before everything else, also when something is locked, deleted or set aside. */
+export function checkWords(name: string, id: string, report: Report, seals: Seals, code: number, locked: boolean, admission: Admission): CheckWords {
+  const more = `Every detail: amc agent-loop verify ${id}`, chat = `the chat “${oneLineText(name, 80)}”`;
+  // The newest entries can only be missed by a computer that kept where the record ended.
+  const end = report.headAnchor?.checked === true && (seals.legacySeals === 0 || seals.sealDowngradeChecked) ? [] : ["AMC cannot tell whether somebody took away the newest entries."];
+  const open = (...lines: readonly string[]): CheckWords => ({ found: "open", lines: [...lines, ...end, more] });
+  const wrong = faults(report);
+  if (wrong.length > 0) return { found: "fault", lines: [`This record does not check out. Do not rely on ${chat} until you know why.`, ...wrong.slice(0, 3).map(line => `  ${oneLineText(line, 300)}`),
+    ...(locked ? ["The words of the chats here are locked, so AMC could not look at all of it. Check again in a terminal, where AMC asks for the passphrase."] : []), more] };
+  if (code === 0) return { found: "good", lines: [end.length === 0 ? `Checked: the record of ${chat} is whole, and it is signed with the key that you confirmed for this folder.`
+    : `Checked: AMC found no fault in the record of ${chat}, and it is signed with the key that you confirmed for this folder.`, ...end, NOT_SHOWN] };
+  if (report.unanchoredErasureRecords?.length) return open(`Not checked to the end: a note says that words of ${chat} were deleted, and no confirmed key signed that note. AMC does not know who deleted them.`);
+  if (report.restoredAfterErasure?.length) return open(`Look at this first: words of ${chat} are there again, although a signed note says that they were deleted.`);
+  if (locked || report.payloadsNotEvaluated?.length) return open("Not checked to the end: the words of the chats here are locked. Type the command in a terminal, where AMC asks for the passphrase, or type amc vault unlock first.");
+  if (report.erasedReferences?.length || report.requests.some(({ status }) => status === "payload-pruned")) return open(`Not checked to the end: words of ${chat} were deleted, so AMC cannot check all of it.`);
+  if (report.integrityOk && !report.trustRoot.anchored) {
+    if (admission !== "not-pinned") return open(`Not checked to the end: the parts of the record of ${chat} fit together, but this computer does not accept the key that signed it. Look before you confirm anything: amc trust pin-monitor --status`);
+    return { found: "open", lines: [`Half checked: the parts of the record of ${chat} fit together. AMC cannot say yet who signed it, because nobody confirmed the key of this folder.`,
+      "Somebody who can write in this folder could have put another record with another key here. To rule that out from now on, confirm the key once: amc trust pin-monitor",
+      ...(report.quarantinedSessions?.length ? ["This folder also has chats whose record broke off, and somebody set them aside."] : []), ...end, NOT_SHOWN] };
+  }
+  if (report.integrityOk && report.status === VERIFIED_WITH_QUARANTINE) return open("Not checked to the end: this folder has chats whose record broke off, and somebody set them aside. AMC found nothing else.");
+  // Sound and signed, and yet something about the rest of the folder stays open: that is no fault of this record.
+  if (report.integrityOk) return open(`Not checked to the end: AMC found no fault in the record of ${chat}, and it could not finish the check of this folder.`);
+  return { found: "fault", lines: [`This record does not check out. Do not rely on ${chat} until you know why.`, more] };
+}
+
+const COLOURS = { good: chalk.green, open: chalk.yellow, fault: chalk.red } as const;
 
 export function registerSessionCheckCommand(session: Command): void {
   session.command("check [chat]").description("Check the signed record of one of your chats, the newest one when you name none.")
@@ -54,11 +80,11 @@ export function registerSessionCheckCommand(session: Command): void {
         if (id === null) throw new Error("Nothing was said in this chat yet, so there is nothing to check.");
         const trust = trustFromFlags({}, ["ledger-row"]);
         const { result: report, sealStatus } = await captureSessionSealStatus(workspace, id, () => verifyAgentRun(workspace, id, trust, { allowQuarantinedSessions: true, reportSubjectErasures: true }));
-        const code = agentRunExitCode({ ...report, ...sealStatus ?? { legacySeals: 0, sealDowngradeChecked: false } }, trust);
+        const seals = sealStatus ?? { legacySeals: 0, sealDowngradeChecked: false }, code = agentRunExitCode({ ...report, ...seals }, trust);
         let admission: ReturnType<typeof monitorPinStatus>["admission"] = null;
         try { ({ admission } = monitorPinStatus(workspace)); } catch { /* then the key is not one that a person can confirm here */ }
-        const [verdict = "", ...rest] = checkWords(row.name, id, report, code, vaultExists(workspace) && !vaultStatus(workspace).unlocked, admission);
-        console.log((code === 0 ? chalk.green : chalk.yellow)(ownSentence(verdict)));
+        const { found, lines: [verdict = "", ...rest] } = checkWords(row.name, id, report, seals, code, vaultExists(workspace) && !vaultStatus(workspace).unlocked, admission);
+        console.log(COLOURS[found](ownSentence(verdict)));
         for (const line of rest) console.log(ownSentence(line));
         process.exitCode = code;
       } catch (error) {
