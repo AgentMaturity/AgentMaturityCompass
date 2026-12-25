@@ -40,16 +40,17 @@ export const helpers = (more: Partial<ReadingHelpers> = {}): ReadingHelpers => (
 export const ask = (goal: string, runAs = "looker", id = runAs) => ({ id, name: "delegate", args: JSON.stringify({ runAs, goal }) });
 
 /** A chat whose AI and helpers answer from `scripts`: the first list is the AI, each next one is the next helper. */
-export async function chat(workspace: string, scripts: readonly (readonly Script[])[], options: { readonly approvalMode?: "default" | "refuse"; readonly helpers?: ReadingHelpers; readonly toolNames?: readonly string[]; readonly wait?: (who: number) => Promise<void>; readonly sessionId?: string } = {}) {
+export async function chat(workspace: string, scripts: readonly (readonly Script[])[], options: { readonly approvalMode?: "default" | "refuse"; readonly helpers?: ReadingHelpers; readonly toolNames?: readonly string[]; readonly wait?: (who: number) => Promise<void>; readonly sessionId?: string; readonly mcp?: Parameters<typeof prepareAcpNativeSession>[0]["mcp"]; readonly pictures?: boolean; readonly refuseImage?: boolean } = {}) {
   const sent: { readonly who: number; readonly tools: readonly string[]; readonly body: string }[] = [], mode = composeApprovalMode({ approvalMode: options.approvalMode ?? "default" });
   let made = 0;
   const makeLlm = (session: SessionService) => {
     const who = made++, scripted = scriptedAdapter(scripts[who] ?? scripts.at(-1)!), registry = new AdapterRegistry();
     registry.register({ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL],
-      adapter: { ...scripted, capabilities: ANTHROPIC_CAPABILITIES, envelope: input => ({ ...scripted.envelope(input), signal: input.signal }) } });
+      adapter: { ...scripted, ...(options.pictures ? { encoderVersion: 6 } : {}), capabilities: ANTHROPIC_CAPABILITIES, envelope: input => ({ ...scripted.envelope(input), signal: input.signal }) } });
     return new LlmRuntime({ session, registry, credentials: new FixedCredentials(), transport: async envelope => {
       const body = Buffer.from(envelope.body as Uint8Array).toString("utf8");
       sent.push({ who, tools: ((JSON.parse(body) as { tools?: { name: string }[] }).tools ?? []).map(tool => tool.name), body });
+      if (options.refuseImage && sent.length === 2) return { status: 400, headers: { "content-type": "application/json" }, body: bodyFromChunks(['{"error":{"message":"Unsupported image"}}']) };
       if (who > 0) await options.wait?.(who);
       envelope.signal?.throwIfAborted();
       return { status: 200, headers: { "content-type": "text/event-stream" }, body: bodyFromChunks([]) };
@@ -58,8 +59,8 @@ export async function chat(workspace: string, scripts: readonly (readonly Script
   const session = await prepareAcpNativeSession({
     session: { workspace, sessionId: options.sessionId ?? "the-chat", agentId: "default", makeLlm, route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } },
       systemPrompt: "Words of the persona.", harnessVersion: "test", compositionDigest: "test", policyDigest: "test", tools: "workspace", maxSteps: 4,
-      expectedToolsDigest: loadVerifiedToolsConfigSnapshot(workspace).digestSha256!, toolNames: options.toolNames ?? ALL, composedApproval: mode },
-    ...(mode.gate ? { approval: mode.gate } : {}), ...(options.helpers ? { helpers: options.helpers } : {}),
+      expectedToolsDigest: loadVerifiedToolsConfigSnapshot(workspace).digestSha256!, ...(options.mcp ? {} : { toolNames: options.toolNames ?? ALL }), composedApproval: mode },
+    ...(options.mcp ? { mcp: options.mcp } : {}), ...(mode.gate ? { approval: mode.gate } : {}), ...(options.helpers ? { helpers: options.helpers } : {}),
     signal: new AbortController().signal, initiator: "LOCAL_USER:a-person", onApprovalRaised: () => undefined });
   return { session, sent };
 }
