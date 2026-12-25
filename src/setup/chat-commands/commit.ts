@@ -1,4 +1,4 @@
-import { commitChange, commitPlan, type CommitPlace } from "../../toolhub/commitChange.js";
+import { commitChange, commitPlan, suggestedWords, type CommitPlace } from "../../toolhub/commitChange.js";
 import { commitCommand, commitWords, FILTERED, HOOKS_WAIT, NO_COMMIT, STAYS_OUT } from "../../toolhub/personCommit.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
@@ -32,15 +32,15 @@ export async function commitInTerminal(words: string, { workspace, sessionId, sa
   if (chosen === null || chosen.length === 0) { say(`${chosen === null ? "That is no number of the list." : "No file was chosen."} ${NO_COMMIT}`); return; }
   let message = words;
   if (message === "") {
-    const typed = await question(`What did you change?${plan.first === "" ? "" : ` Enter for: ${plan.first}`}\n> `);
+    const ready = suggestedWords(plan.first, chosen), typed = await question(`What did you change? Enter for: ${ready.split("\n")[0]!}\n> `);
     if (typed === null) return;
-    message = typed.trim() || plan.first;
+    message = typed.trim() || ready;
   }
   const command = commitCommand({ files: chosen, words: [...commitWords(message), plan.end].filter(Boolean) });
   const filtered = chosen.find((file) => file.filtered);
   if (problem !== null || filtered !== undefined) { say(problem?.words ?? `${filtered!.path}: ${FILTERED}`); log(`  ${command}`); return; }
   say(`This commit holds ${chosen.length === 1 ? "1 file" : `${chosen.length} files`}, in the name of ${plan.who!.name} <${plan.who!.address}>:`);
-  for (const line of [message, ...plan.end.split("\n").filter(Boolean)]) say(`  ${line}`);
+  for (const line of [...message.split("\n"), ...plan.end.split("\n").filter(Boolean)]) say(`  ${line}`);
   if (plan.hooks) { say(HOOKS_WAIT); log(`  ${command}`); }
   const done = await commitChange(place, { files: chosen.map(({ path, mark }) => ({ path, mark })), message }, undefined,
     async () => (await question("Type commit to make it, anything else changes nothing: "))?.trim().toLowerCase() === "commit");

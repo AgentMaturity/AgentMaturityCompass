@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { directChatPerson } from "../studio/chatDraft.js";
 import { confirmFolderKey, folderKey, KEY_NOTHING } from "../studio/folderKey.js";
+import { NOT_STARTED, startFolder } from "../studio/folderStart.js";
 import { endFolderTrust, folderCard, folderList, NOTHING, trustThisFolder } from "../studio/folderTrust.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { apiSuccess } from "./apiHelpers.js";
@@ -42,6 +43,17 @@ export async function handleFoldersRoute(pathname: string, method: string, req: 
       const owner = ownerOf(context), input = await ownerInput(req, context, end, NOTHING);
       try {
         const list = await endFolderTrust(workspace, input, owner, current);
+        if (list !== null) apiSuccess(res, list);
+      } finally { input.password = ""; }
+      return true;
+    }
+    // At this computer only: it starts a program here, in a folder that the person of this computer trusts.
+    if (pathname === "/api/v1/folders/start" && method === "POST") {
+      const owner = ownerOf(context);
+      if (!directChatPerson(req, context.nativeTasks)) throw new StepRefusal(403, "FOLDER_PRIVATE", `Open AMC on the computer where it runs. ${NOT_STARTED}`);
+      const input = await ownerInput(req, context, end, NOT_STARTED);
+      try {
+        const list = await startFolder(workspace, input, owner, current);
         if (list !== null) apiSuccess(res, list);
       } finally { input.password = ""; }
       return true;

@@ -6,6 +6,7 @@ import { isPrivate } from "./private.js";
 import { requests, waitingLine } from "./requests.js";
 import { isReport, reportText, studyPlan, studyQuestion } from "./study.js";
 import { GO_ON } from "./studyWords.js";
+import { backgroundPlace } from "./background.js";
 import { helpers } from "./helpers.js";
 import { thinking, work } from "./workSeen.js";
 import { checks, whatChanged } from "./workView.js";
@@ -156,7 +157,7 @@ function writingNow(turn, index, view) {
   const other = task && (ai.helperId || task.queue || turn.steps.length > 0) ? "is writing" : "is getting ready", state = fixed || waitWords(task) || other;
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
   return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span${
-    !fixed && html` id="c-wait" data-other="${other}"`}>${state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index), false, task)}${helpers(view, turn)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
+    !fixed && html` id="c-wait" data-other="${other}"`}>${state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index), false, task)}${helpers(view, turn)}${backgroundPlace(view)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
     ${note("chat", "AMC shows the answer when it is complete.", "c-complete")}
     ${note("lock", "AMC shows the rest when the answer is complete. This part may hold a password.", "c-held")}
     ${note("retry", "AMC does not answer right now. This page asks again by itself.", "c-lost")}
@@ -172,7 +173,7 @@ function answer(turn, index, now, last) {
   // What is read aloud when it is new: the answer, and not the buttons below it. aloud.js knows what the person chose.
   const told = last && fresh ? lastWords(`${task.taskId}/${task.revision}`, turn.say, { name: nameOf(ai), plain: Boolean(task.helperId), end: why, failed: Boolean(fail) }) : null;
   return html`<div class="c-say"><div${last && fresh && html` data-result`}${told !== null && html` data-say="${told}"`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${thinking(turn, ai)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${last && helpers(now, turn)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn, ai)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${last && helpers(now, turn)}${last && backgroundPlace(now)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: end[1] === "Go on" ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, began, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${

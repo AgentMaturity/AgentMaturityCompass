@@ -17,6 +17,7 @@ body[data-page=hooks] [data-result] { margin-bottom: 14px; }
 .k-file { border-top: 1px solid var(--line); scroll-margin-top: 110px; }
 .k-file summary { display: grid; grid-template-columns: 24px minmax(0, 1fr) 20px; align-items: center; gap: 18px; min-height: 68px; padding: 10px 0; cursor: pointer; list-style: none; }
 .k-file summary::-webkit-details-marker { display: none; }
+.k-file summary::before { content: none; }
 .k-file summary strong { display: block; font: 600 16px var(--mono); }
 .k-file summary small { font-size: 15px; color: var(--ink-2); }
 .k-file[open] summary > .ico:last-child { transform: rotate(180deg); }

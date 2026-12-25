@@ -21,6 +21,7 @@ import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { goOnActs, goOnLine, goOnOffer, goOnWithList } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
+import { backgroundActs, followBackground } from "./chat/background.js";
 import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
 import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
@@ -240,6 +241,7 @@ function mount(main, api) {
   moveSeconds(api);
   void showLevel(api);
   followHelpers(api);
+  followBackground(api);
   void readFolderNote(api);
   noteNews(api);
   reading(api);
@@ -408,6 +410,7 @@ const acts = {
   ...menuActs,
   ...tuneActs,
   ...helperActs,
+  ...backgroundActs,
   ...earlierActs,
   ...memoryActs,
   ...shortenActs,

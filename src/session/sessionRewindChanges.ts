@@ -210,10 +210,11 @@ export function filesTouched(workspace: string, rows: readonly EvidenceEvent[], 
 /** Made and removed again, or put back to what it was. */
 const asBefore = (mine: readonly Change[]): boolean => mine[0]!.beforeSha256 === mine.at(-1)!.afterSha256;
 
-/** The files that one answer or the whole chat changed, each with the later answers that changed it too: what "Put back" is about. */
-export function filesOfAnswer(workspace: string, rows: readonly EvidenceEvent[], answer: number | null): readonly { readonly path: string; readonly later: readonly number[] }[] {
+/** The files that one answer or the whole chat changed, each with the later answers that changed it too: what "Put back" is about. `onward`: also those that only later answers changed. */
+export function filesOfAnswer(workspace: string, rows: readonly EvidenceEvent[], answer: number | null, onward = false): readonly { readonly path: string; readonly later: readonly number[] }[] {
   const all = filesTouched(workspace, rows);
-  return [...answer === null ? all : filesTouched(workspace, rows, answer)].filter(([, mine]) => !asBefore(mine)).map(([path]) => ({ path,
+  const mine = answer === null ? all : onward ? filesTouched(workspace, rows.filter((row) => turnOf(row) >= answer)) : filesTouched(workspace, rows, answer);
+  return [...mine].filter(([, mine]) => !asBefore(mine)).map(([path]) => ({ path,
     later: answer === null ? [] : [...new Set(all.get(path)!.map((change) => turnOf(change.row)))].filter((of) => of > answer) }));
 }
 

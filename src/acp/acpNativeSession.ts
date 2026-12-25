@@ -132,6 +132,10 @@ export async function prepareAcpNativeSession(options: {
     return finishing;
   };
   return { ...session, personWait: () => waits.current(), ...(helped && { stopHelper: helped.stop }),
+    backgroundCommands: () => binding.value?.toolset?.background.list() ?? [],
+    // First the record. If it cannot be written, nothing is stopped and the person hears it.
+    stopBackgroundCommand: (id, by) => binding.value?.toolset?.background.stop(id, () => { binding.value!.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: {
+      kind: "background-command/stopped-by-person", version: 1, jobId: id, surface: by.surface, principalRef: by.principalRef } }); }) ?? false,
     noteServersLeftOut: names => { binding.value?.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { auditType: EDITOR_SERVERS_LEFT_OUT, servers: names } }); },
     // Tool invocations receive the native turn signal. Cancelling one prompt
     // must not permanently abort the reviewed mount needed by the next prompt.

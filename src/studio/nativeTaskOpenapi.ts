@@ -125,6 +125,8 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/helpers`]: { get: operation("List the helpers of the last answer of a chat, with what each one does now", "ChatHelpersResponse", false, undefined, "200", [taskParameter, agentParameter]) },
     [`${prefix}/{taskId}/helpers/{helperId}`]: { get: operation("Read the steps of one helper of this chat", "ChatHelperStepsResponse", false, undefined, "200", [taskParameter, helperParameter, agentParameter]) },
     [`${prefix}/{taskId}/helpers/{helperId}/stop`]: { post: operation("Stop one helper of the running answer. The answer goes on. HELPER_FINISHED if it is not at work any more", "ChatHelperStopResponse", true, "NativeTaskControl", "200", [taskParameter, helperParameter, agentParameter]) },
+    [`${prefix}/{taskId}/background`]: { get: operation("List the commands of a chat that run on in the background, with the end of what each one printed. Empty while the chat is not open", "ChatBackgroundResponse", false, undefined, "200", [taskParameter, agentParameter]) },
+    [`${prefix}/{taskId}/background/stop`]: { post: operation("Stop one command in the background. The chat and its answer go on. COMMAND_FINISHED if it does not run any more", "ChatBackgroundResponse", true, "ChatBackgroundStop", "200", [taskParameter, agentParameter]) },
     [`${prefix}/options`]: { get: operation("Inspect native task setup without executing a model or tool", "NativeTaskOptionsResponse", false, undefined, "200", [agentParameter]) },
     [prefix]: {
       get: operation("List native tasks owned by the caller and selected agent", "NativeTaskListResponse", false, undefined, "200", [agentParameter,
@@ -422,6 +424,9 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     ChatHelper: { ...object({ id: string, name: string, task: string, state: { type: "string", enum: ["working", "done", "stopped", "failed"] }, note: string, startedAt: integer,
       endedAt: { type: ["integer", "null"], minimum: 0 }, lastStep: { oneOf: [object({ text: string, status: string }), { type: "null" }] }, tokens: { type: ["integer", "null"], minimum: 0 }, unchecked: string },
       ["id", "name", "task", "state", "startedAt", "endedAt", "lastStep", "tokens"]), description: "Name and task are words of an AI. unchecked: AMC could not check the record of this helper, so nothing from it is shown." },
+    ChatBackgroundStop: object({ command: { type: "string", maxLength: 256, description: "The id from the list." } }),
+    ChatBackgroundResponse: envelope(object({ commands: { type: "array", items: object({ id: string, command: string, state: { type: "string", enum: ["asks", "runs", "ended"] }, startedAt: integer,
+      endedAt: { type: ["integer", "null"], minimum: 0 }, ended: { type: ["string", "null"], enum: ["done", "failed", "stopped", null] }, output: { ...string, description: "The end of what it printed, with keys hidden." }, cut: bool }) } })),
     ChatHelpersResponse: envelope(object({ helpers: { type: "array", items: ref("ChatHelper") } })),
     ChatHelperStepsResponse: envelope(object({ helper: ref("ChatHelper"), events: { type: "array", maxItems: 512, items: ref("NativeTaskEvent") } })),
     ChatHelperStopResponse: envelope(object({ status: { type: "string", const: "stopped" } })),

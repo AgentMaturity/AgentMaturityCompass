@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
@@ -33,8 +34,9 @@ const asked = z.strictObject({
   answer: z.string().regex(/^[1-9][0-9]{0,5}$/).transform(Number).optional(),
   agentId: z.string().max(128).regex(/^[a-z0-9][a-z0-9_-]*$/).optional()
 });
+const backTo = asked.extend({ onward: z.literal("1").optional() });
 const putBack = z.strictObject({
-  chat: asked.shape.chat, agentId: asked.shape.agentId, answer: z.number().int().min(1).max(999_999).optional(),
+  chat: asked.shape.chat, agentId: asked.shape.agentId, answer: z.number().int().min(1).max(999_999).optional(), onward: z.literal(true).optional(),
   files: z.array(z.string().min(1).max(4_096)).min(1).max(300), head: z.string().regex(/^[a-f0-9]{64}$/), password: z.string().min(1).max(1_024)
 });
 const commit = z.strictObject({
@@ -83,7 +85,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
   try {
     if (pathname === "/api/v1/changes" && method === "GET") {
       const { answer, ...which } = question(req, asked), chat = chatOf(req, context, which, true);
-      apiSuccess(res, { ...chatChanges(context.workspace, chat, answer), copyOf: chat.forkedFrom?.taskId ?? null });
+      apiSuccess(res, { ...chatChanges(context.workspace, chat, answer), git: existsSync(join(context.workspace, ".git")), copyOf: chat.forkedFrom?.taskId ?? null });
       return true;
     }
     if (pathname === "/api/v1/changes/git" && method === "GET") {
@@ -119,8 +121,8 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
     }
     if (pathname === "/api/v1/changes/put-back" && method === "GET") {
       ownerOf(context);
-      const { answer, ...which } = question(req, asked);
-      apiSuccess(res, putBackList(context.workspace, chatOf(req, context, which), answer));
+      const { answer, onward, ...which } = question(req, backTo);
+      apiSuccess(res, putBackList(context.workspace, chatOf(req, context, which), answer, onward === "1"));
       return true;
     }
     if (pathname === "/api/v1/changes/put-back" && method === "POST") {

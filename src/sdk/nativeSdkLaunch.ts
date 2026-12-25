@@ -1,4 +1,5 @@
 import type { ChildProcess, StdioOptions } from "node:child_process";
+import { z } from "zod";
 import { ACP_FORK_WORDS, ACP_RUNTIME_META_KEY, NATIVE_SDK_LAUNCH_ENV, NATIVE_TASK_LEASE_FD, NATIVE_TASK_LEASE_FD_ENV,
   NATIVE_TASK_STEERING_FD, NATIVE_TASK_STEERING_FD_ENV } from "../acp/acpRuntimeContracts.js";
 import { parseRunLimits } from "../agent/runLimits.js";
@@ -79,6 +80,16 @@ export async function stopChatHelper(client: AMCNativeClient, sessionId: string,
   const { status } = await studioRequests.get(client)!("_amc/session/stop-helper", { sessionId, helperId });
   if (status !== "stopped" && status !== "finished") throw new AMCNativeProtocolError("native agent gave no answer about a helper");
   return status;
+}
+
+const backgroundCommand = z.object({ id: z.string(), command: z.string(), state: z.enum(["asks", "runs", "ended"]), startedAt: z.number(), endedAt: z.number().nullable(),
+  ended: z.enum(["done", "failed", "stopped"]).nullable(), output: z.string(), cut: z.boolean() });
+const backgroundAnswer = z.object({ commands: z.array(backgroundCommand), stopped: z.boolean() });
+/** The commands that run on in the background of this chat. `stop` ends one of them. */
+export async function chatBackground(client: AMCNativeClient, sessionId: string, stop?: string): Promise<z.infer<typeof backgroundAnswer>> {
+  const parsed = backgroundAnswer.safeParse(await studioRequests.get(client)!("_amc/session/background", { sessionId, ...(stop !== undefined && { stop }) }));
+  if (!parsed.success) throw new AMCNativeProtocolError("native agent gave no answer about its background commands");
+  return parsed.data;
 }
 
 /** Internal Studio launcher binding. Public SDK option properties cannot populate it. */

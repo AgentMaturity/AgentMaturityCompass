@@ -43,15 +43,15 @@ export function folderCard(workspace: string): FolderCard {
 }
 
 interface KnownFolder { readonly id: string; readonly path: string; /** Null for a folder that counts as trusted because AMC was set up in it. */ readonly since: string | null; readonly here: boolean }
-export interface FolderList { readonly here: FolderCard & { readonly path: string }; readonly folders: readonly (KnownFolder & FolderState)[] }
+export interface FolderList { readonly here: FolderCard & { readonly path: string }; readonly folders: readonly (KnownFolder & FolderState)[]; /** The page may start AMC in a folder of the list. The Mac app starts its folders itself, with its own checks. */ readonly starts: boolean }
 
 /** The list with the AMC that runs in each folder. */
 export async function folderList(workspace: string): Promise<FolderList> {
   const { here, folders } = knownFolders(workspace);
-  return { here, folders: await Promise.all(folders.map(async (one) => ({ ...one, ...(one.here ? { state: "running" as const, address: null, command: null } : await folderState(one.path)) }))) };
+  return { here, starts: process.env.AMC_STUDIO_DESKTOP !== "1", folders: await Promise.all(folders.map(async (one) => ({ ...one, ...(one.here ? { state: "running" as const, address: null, command: null } : await folderState(one.path)) }))) };
 }
 
-function knownFolders(workspace: string): { readonly here: FolderList["here"]; readonly folders: readonly KnownFolder[] } {
+export function knownFolders(workspace: string): { readonly here: FolderList["here"]; readonly folders: readonly KnownFolder[] } {
   const here = workspaceScope(workspace), card = folderCard(workspace), listed = trustedFolders() ?? [];
   const known = listed.map(({ scope, folder, since }) => ({ id: scope, path: folder, since, here: scope === here }));
   return { here: { ...card, path: workspace }, folders: [...known.filter((one) => one.here),
@@ -59,7 +59,7 @@ function knownFolders(workspace: string): { readonly here: FolderList["here"]; r
 }
 
 /** An AI never decides about trust, and no list is written that AMC could not read. */
-function mayDecide(workspace: string): void {
+export function mayDecide(workspace: string): void {
   if (agentMarker() !== null || getMode(workspace) === "agent") throw new StepRefusal(403, "FOLDER_AGENT", `An AI's program runs AMC here, so nobody can decide about folders. ${NOTHING}`);
   if (trustedFolders() === null) throw new StepRefusal(409, "FOLDER_LIST_DAMAGED", `${DAMAGED}`);
 }

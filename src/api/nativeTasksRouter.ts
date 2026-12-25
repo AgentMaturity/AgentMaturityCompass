@@ -182,6 +182,17 @@ export async function handleNativeTasksRoute(
     if (helpers && method === "GET") return await helpersAt(helpers[1]!);
     const helper = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})\/helpers\/([a-zA-Z0-9_-]{1,128})$/);
     if (helper && method === "GET") return await helpersAt(helper[1]!, helper[2]);
+    const background = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})\/background(\/stop)?$/);
+    if (background) {
+      assertQuery(params, ["agentId"]);
+      if (method !== (background[2] ? "POST" : "GET")) { apiError(res, 405, "The background commands of a chat can be read here, and one can be stopped."); return true; }
+      const stop = background[2] ? (await bodyJsonSchema(req, z.object({ command: z.string().min(1).max(256) }).strict())).command : undefined;
+      if (context.revalidateAuthority?.() === false) return true;
+      const found = await native.service.background(actorFor(context.workspace, native, params.get("agentId")), background[1]!, stop);
+      if (stop !== undefined && !found?.stopped) throw new NativeTaskServiceError("COMMAND_FINISHED", 409, "This command does not run any more.");
+      apiSuccess(res, { commands: found?.commands ?? [] });
+      return true;
+    }
     const helperStop = pathname.slice(prefix.length).match(/^\/([a-zA-Z0-9_-]{8,128})\/helpers\/([a-zA-Z0-9_-]{1,128})\/stop$/);
     if (helperStop && method === "POST") return await helpersAt(helperStop[1]!, helperStop[2], true);
     if (helpers || helper || helperStop) { apiError(res, 405, helperStop ? "Stopping a helper needs its button." : "The helpers of a chat can only be read here."); return true; }
