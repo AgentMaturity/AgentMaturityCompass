@@ -96,7 +96,7 @@ describe("ACP signed images: public wire and lifecycle (not executed)", () => {
     try {
       input.emit("data", Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } }) + "\n"));
       await vi.waitFor(() => expect(frames).toHaveLength(1));
-      expect(frames[0]!.result).toMatchObject({ agentCapabilities: { promptCapabilities: { image: providerId === "anthropic" || providerId === "openai-responses" || providerId === "openai", audio: false, embeddedContext: false } } });
+      expect(frames[0]!.result).toMatchObject({ agentCapabilities: { promptCapabilities: { image: providerId === "anthropic" || providerId === "openai-responses" || providerId === "openai" || providerId === "deepseek", audio: false, embeddedContext: false } } });
       expect(await checkAcpDefinition("InitializeResponse", frames[0]!.result)).toEqual({ ok: true });
     } finally { await handle.close(); }
   });
@@ -186,9 +186,9 @@ describe("ACP signed images: public wire and lifecycle (not executed)", () => {
   });
   test("over-count images and unsupported selected provider refuse before inbox commitment", async () => {
     const a = await opened();
-    expect((await a.h.call("session/prompt", prompt(a.sessionId, Array.from({ length: 9 }, image)))).error?.code).toBe(-32602);
+    expect((await a.h.call("session/prompt", prompt(a.sessionId, Array.from({ length: 21 }, image)))).error?.code).toBe(-32602);
     expect(a.h.sent).toEqual([]);
-    const b = await opened(workspace(), { provider: "deepseek" });
+    const b = await opened(workspace(), { provider: "stub" });
     const before = b.h.sessions.get(b.sessionId)!.readEvents();
     expect((await b.h.call("session/prompt", prompt(b.sessionId))).error?.message).toMatch(/unsupported.*protocol/);
     expect(b.h.sessions.get(b.sessionId)!.readEvents()).toEqual(before); expect(b.h.sent).toEqual([]);
