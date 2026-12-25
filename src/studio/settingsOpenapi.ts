@@ -7,6 +7,8 @@ const list = (items: object) => ({ type: "array", items });
 const value = { description: "A yes or no, a number, words, a list of words, or words by name. The control says which." };
 const words = {
   id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, find: text, value, takesEffect: text,
+  reads: { type: "object", additionalProperties: text, description: "The words that a choice sends to an AI, by the name of the choice." },
+  own: { ...full({ written: flag, note: { type: ["string", "null"], description: "Why the words stay out of the chats." } }), description: "Only for a setting with a choice that the person writes: whether it is written." },
   pro: { const: true }, page: { const: true }, chat: { const: true, description: "One chat can have its own value." },
   control: object({ kind: { ...text, enum: ["switch", "choice", "number", "text", "list", "map"] }, default: value }, ["kind", "default"])
 };
@@ -23,7 +25,7 @@ const chatSetting = object({ ...words,
   known: { ...list(value), description: "The ones among them that the person's usual choice may use. Another one counts only when it is chosen for the chat." },
   highest: { ...value, description: "The highest value that the owner or the organisation allows, when that is less than the AI can do. A chat that holds more goes on with this one." },
   usual: { ...value, description: "The value the AI takes by itself when nobody chooses one, where its company names it." },
-  own: { const: true, description: "The person keeps this value for this one AI (ai.effort)." },
+  forAi: { const: true, description: "The person keeps this value for this one AI (ai.effort)." },
   note: { ...text, description: "Why a value is missing, or why the usual choice does not count here." }
 }, always);
 const view = full({ groups: list(full({ id: text, title: text, about: text })), settings: list(setting),

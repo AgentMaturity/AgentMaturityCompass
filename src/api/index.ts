@@ -63,6 +63,8 @@ import { handleDomainProofRoute } from './domainProofRouter.js';
 import { chatMessageBytes, handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
 import { handleAccountRoute } from './accountRouter.js';
+import { handleInstructionsRoute } from './instructionsRouter.js';
+import { handleToldRoute } from './toldRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
 import { handleFenceRoute } from './fenceRouter.js';
 import { handleChatsRoute } from './chatsRouter.js';
@@ -188,21 +190,13 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleChatsRoute
   },
   {
-    id: 'native-tasks',
-    description: 'Authenticated standalone native task sessions in Studio',
-    prefixes: ['/api/v1/native-tasks'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'native-tasks', description: 'Authenticated standalone native task sessions in Studio',
+    prefixes: ['/api/v1/native-tasks'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleNativeTasksRoute
   },
   {
-    id: 'skills',
-    description: "The owner's skills: which work, which wait and why, one of them to read, and the decision about it (docs/NATIVE_SKILLS.md)",
-    prefixes: ['/api/v1/skills'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'skills', description: "The owner's skills: which work, which wait and why, one of them to read, and the decision about it (docs/NATIVE_SKILLS.md)",
+    prefixes: ['/api/v1/skills'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleSkillsRoute
   },
   {
@@ -262,25 +256,27 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   },
   {
     id: 'about-you', description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
-    prefixes: ['/api/v1/about-you'], methods: ['GET', 'POST', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
+    prefixes: ['/api/v1/about-you'], methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleAboutYouRoute
   },
   {
-    id: 'settings',
-    description: "The signed-in person's own settings of AMC (docs/SETTINGS.md)",
-    prefixes: ['/api/v1/settings'],
-    methods: ['GET', 'PATCH', 'DELETE'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'instructions', description: 'What the folder of this AMC tells the AIs that work in it: which instruction files count, one to read, and a change by an owner (docs/FOLDER_INSTRUCTIONS.md)',
+    prefixes: ['/api/v1/instructions'], methods: ['GET', 'POST', 'PUT'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleInstructionsRoute
+  },
+  {
+    id: 'told', description: 'What the AI was told for one answer in a chat of the signed-in person, read from its signed record (docs/WHAT_AN_AI_WAS_TOLD.md)',
+    prefixes: ['/api/v1/told'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleToldRoute
+  },
+  {
+    id: 'settings', description: "The signed-in person's own settings of AMC (docs/SETTINGS.md)",
+    prefixes: ['/api/v1/settings'], methods: ['GET', 'POST', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleSettingsRoute
   },
   {
-    id: 'fence',
-    description: 'A try of the fence around commands, with three fixed commands, and the downloads of commands (docs/SANDBOX.md)',
-    prefixes: ['/api/v1/fence'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'fence', description: 'A try of the fence around commands, with three fixed commands, and the downloads of commands (docs/SANDBOX.md)',
+    prefixes: ['/api/v1/fence'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleFenceRoute
   },
   {
@@ -289,21 +285,13 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleExampleRoute
   },
   {
-    id: 'a4',
-    description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
-    prefixes: ['/api/v1/a4'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'a4', description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
+    prefixes: ['/api/v1/a4'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleA4Route
   },
   {
-    id: 'operator',
-    description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
-    prefixes: ['/api/v1/operator'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'operator', description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
+    prefixes: ['/api/v1/operator'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleOperatorRoute
   },
   {

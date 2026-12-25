@@ -22,6 +22,8 @@ export interface ChatAi {
   readonly noHelpers?: string | null;
   /** The minutes that one answer may take. */
   readonly answerMinutes?: number;
+  /** The agent of the chat works with its own instruction alone (src/prompt/ownInstruction.ts). */
+  readonly ownInstruction?: boolean;
 }
 export type Choices = Readonly<Record<string, SettingValue>>;
 

@@ -17,14 +17,14 @@ import { chatView, NOBODY, settingsView, type SettingsView } from "../settings/s
 import { personMonth } from "../studio/personMonth.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
-import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
+import { agentIdSchema, type NativeTaskApiContext } from "./nativeTasksRouter.js";
 
 const PREFIX = "/api/v1/settings";
 const changes = z.strictObject({ values: z.record(settingIdShape, storedValue.nullable()).refine(values => Object.keys(values).length > 0) });
 const named = z.strictObject({ name: z.string().max(200) });
 const words = z.strictObject({ text: z.string().max(MOST_FILE_CHARACTERS) });
 const yes = z.strictObject({ confirmed: z.literal(true) });
-const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]), agentId: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/).optional(), effort: z.enum(["auto", ...EFFORT_LEVELS]).optional(), private: z.literal("true").optional() });
+const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]), agentId: agentIdSchema.optional(), effort: z.enum(["auto", ...EFFORT_LEVELS]).optional(), private: z.literal("true").optional() });
 const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 400, "AMC did not understand this request. Nothing changed. Open the page again.");
 
 export async function handleSettingsRoute(
@@ -64,7 +64,7 @@ export async function handleSettingsRoute(
       // Only a person who may chat makes AMC ask a program on this computer, and only at its fixed address.
       if (context.nativeTasks.executionAllowed()) await learnLocalModel(context.workspace, provider, model);
       if (context.revalidateAuthority?.() === false) return true;
-      apiSuccess(res, chatView(person, chatAi({ provider, model, tools, workspace: context.workspace, agentId, effort, private: secret !== undefined })));
+      apiSuccess(res, chatView(person, chatAi({ provider, model, tools, workspace: context.workspace, agentId, effort, private: secret !== undefined }), context.workspace));
     }
     else if (pathname === `${PREFIX}/month` && method === "GET") {
       nothingAsked();

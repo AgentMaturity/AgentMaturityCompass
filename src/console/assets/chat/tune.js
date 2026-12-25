@@ -45,7 +45,7 @@ async function rowsFor(ai, tools, secret, effort = withoutAccount() ? ownLevel(a
   }
   return !withoutAccount() ? last.rows : last.rows.map((one) => {
     const own = one.id === "chat.effort" ? ownLevel(ai) : undefined, value = own ?? chosenHere()[one.id], takes = own ? one.offered : one.known;
-    return value === undefined || one.from !== "default" || (takes && value !== one.control.default && !takes.includes(value)) ? one : { ...one, value, from: "you", ...(own && { own: true }) };
+    return value === undefined || one.from !== "default" || (takes && value !== one.control.default && !takes.includes(value)) ? one : { ...one, value, from: "you", ...(own && { forAi: true }) };
   });
 }
 
@@ -76,6 +76,8 @@ export async function fitTo(api, ai) {
   api.toast(lost[0].control.kind === "switch" ? lost[0].note : `${nameOf(ai)} does not have “${valueWords({ ...lost[0], value: tune[lost[0].id] })}” for “${lost[0].title}”.`);
 }
 
+/** Nothing from "About you" goes to a private chat, whatever is chosen, so the box has no switch for it there. */
+const ABOUT = "chat.about-me", NO_ABOUT = html`<p class="c-why">A private chat gets nothing from About you, and not your own way of answering.</p>`;
 /** How freely the AI chooses its words (src/settings/register/fine.ts). */
 const isFine = ({ id }) => ["chat.temperature", "chat.top-p", "chat.top-k", "chat.seed"].includes(id);
 /** Some AIs take them only without thinking, so with another level they go. */
@@ -89,7 +91,7 @@ export async function carried(task, ai) {
   const chosen = Object.entries(task.settings ?? {});
   if (same(ai, task) || (!chosen.length && !(chosenHere()[EACH] ?? []).length)) return Object.fromEntries(chosen);
   const secret = isPrivate({ task }), before = await rowsFor(task, task.tools, secret), after = await rowsFor(ai, task.tools, secret), at = (rows, id) => rows.find((one) => one.id === id);
-  const owns = after.filter(({ own }) => own).map(({ id, value }) => [id, value]); // a level that the person keeps for this AI
+  const owns = after.filter(({ forAi }) => forAi).map(({ id, value }) => [id, value]); // a level that the person keeps for this AI
   return Object.fromEntries([...chosen.filter(([id, value]) => {
     if (id === "chat.private") return true; // the copy of a private chat is private too
     const to = at(after, id);
@@ -113,11 +115,11 @@ export function fixed(view) {
 }
 
 function content(view, rows) {
-  const why = fixed(view), all = shown(view, rows), tuned = Object.keys(withoutPrivate(view.tune)).some((id) => id !== FAST);
-  if (why) return html`<p class="c-why">${why}</p><ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
+  const why = fixed(view), all = shown(view, rows), about = isPrivate(view) && NO_ABOUT, tuned = Object.keys(withoutPrivate(view.tune)).some((id) => id !== FAST);
+  if (why) return html`<p class="c-why">${why}</p>${about}<ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
   const fine = all.filter(isFine), used = document.querySelector("#c-tune details")?.open || fine.some(({ id, value }) => value !== null || id in (view.tune ?? {}));
-  return html`<ul class="s-rows">${all.filter((one) => !isFine(one)).map((one) => row(one, "tune"))}</ul>
+  return html`${about}<ul class="s-rows">${all.filter((one) => !isFine(one)).map((one) => row(one, "tune"))}</ul>
     ${fine.length > 0 && html`<details class="c-work pro"${used && html` open`}><summary>Fine values</summary><ul class="s-rows">${fine.map((one) => row(one, "tune"))}</ul></details>`}
     <div class="c-tuned"><p>${view.setup && `This chat starts with the set-up “${view.setup.name}”. `}${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}${view.tune?.["chat.effort"] && view.ai?.model && btn(`Always with ${nameOf(view.ai)}`, { act: "tune-always" })}<a href="./settings#chat">All settings</a></div>`;
@@ -126,11 +128,12 @@ function content(view, rows) {
 /** The rows for the chat that stands there: with what it holds, or with what a new one starts with. */
 async function rowsHere(state) {
   const { ai, task, settings, ...view } = now(state), has = task && await carried(task, ai), signed = task ? {} : state.setup?.settings ?? {};
-  // Work in the background goes on without the person, and helpers are not part of it.
+  // Work in the background goes on without the person: helpers are not part of it, and its words are fixed.
   const rows = (await rowsFor(ai, toolsOf(view), isPrivate({ task, tune: view.tune }), view.tune?.["chat.effort"] ?? (has ? has["chat.effort"] ?? "auto" : signed["chat.effort"])))
-    .filter(({ group }) => !settings?.detached || group !== "helpers");
+    .filter(({ group, id }) => (!settings?.detached || group !== "helpers" && id !== "chat.style") && (id !== ABOUT || !isPrivate({ task, tune: view.tune })));
+  const ofSetup = (one) => one.id === "chat.style" ? { ...one, value: signed[one.id], from: "ai", note: "This set-up answers as its own words say." } : { ...one, value: signed[one.id], from: "default", note: "" };
   // The record of every chat names its steps, also when nobody chose them.
-  return has ? rows.map((one) => one.id === FAST ? fastNow(one, task) : recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows.map((one) => one.id in signed && !isFixed(one) ? { ...one, value: signed[one.id], from: "default", note: "" } : one);
+  return has ? rows.map((one) => one.id === FAST ? fastNow(one, task) : recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows.map((one) => one.id in signed && !isFixed(one) ? ofSetup(one) : one);
 }
 
 /**

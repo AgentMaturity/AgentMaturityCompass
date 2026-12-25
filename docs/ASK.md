@@ -63,6 +63,9 @@ once, because nobody is there to give it.
 in its part "Chat". Your own settings stay as they are, and what your organisation set stays too. `amc chat --set …` does the same for a new chat.
 Two of them are only for the page Chat: `chat.private` and `chat.summary`.
 
+`amc ask` sends nothing that AMC knows about you, and it does not use the way of answering from your settings. Choose one for this question with
+`--set chat.style=short`. Your own way of answering and `--set chat.about-me=on` work in a chat only.
+
 Store a key once with `amc credentials set ANTHROPIC_API_KEY`. Never put a key into the command.
 
 ## Files

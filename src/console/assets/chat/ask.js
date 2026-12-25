@@ -7,6 +7,7 @@ import { forNew, madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, 
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
+import { wholeSent, withWhole } from "./forThisChat.js";
 import { firstWords } from "./list.js";
 import { writing } from "./live.js";
 import { pinAlong } from "./marks.js";
@@ -93,7 +94,7 @@ export const lastQuestion = () => last;
 export async function ask(api, words, files = [], upTo, wish = false) {
   // Sending is the press that lets a resting chat go on. When AMC refuses, the state says why, and nothing goes out.
   if (clean(words) && !api.state.ai?.helperId && setupProblem(api.state) === RESTS) await confirmControl("resume", null, api);
-  const { state } = api, text = clean(words), { ai, open } = state;
+  const { state } = api, asked = clean(words), { ai, open } = state, text = ai?.helperId ? asked : withWhole(asked, clean);
   if (state.pending || state.steering || state.readOnly) return false;
   const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state).replace(RESTS, "AMC could not let this chat go on. Use More to check the record."));
   if (why) return refuse(api, why);
@@ -104,8 +105,9 @@ export async function ask(api, words, files = [], upTo, wish = false) {
   const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, setup: state.chat ? null : state.setup,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
-  const typed = field()?.value ?? "", sending = clean(typed) === text;
+  const typed = field()?.value ?? "", sending = clean(typed) === asked;
   if (sending) write("");
+  if (text !== asked) wholeSent();
   keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
   wentOut(open, sent.id);
   api.draw({ sent, wishId: wish ? sent.id : null, notice: "", typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,

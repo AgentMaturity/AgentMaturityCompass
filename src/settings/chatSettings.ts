@@ -12,6 +12,7 @@ import { COMMANDS } from "./chat/commands.js";
 import { HELPERS } from "./chat/helpers.js";
 import type { ChatAi, ChatOptions, Choices, ProgramOptions } from "./chat/option.js";
 import { LONG_CHATS } from "./chat/limits.js";
+import { STYLE } from "./chat/style.js";
 import { THINKING } from "./chat/thinking.js";
 import { isSettingId, settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { assertValue, knownSetting, settingsFrom, SettingsError, type Settings, type SettingSource } from "./settingsStore.js";
@@ -20,7 +21,7 @@ import { inWords, type SettingValue } from "./settingTypes.js";
 export type { ChatAi, Choices } from "./chat/option.js";
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...COMMANDS, ...HELPERS, ...FINE, ...LONG_CHATS };
+const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...COMMANDS, ...HELPERS, ...FINE, ...LONG_CHATS, ...STYLE };
 
 /** One setting of one chat. */
 export interface ChatChoice {
@@ -37,7 +38,7 @@ export interface ChatChoice {
   /** The highest value allowed here. A chat that holds more goes on with this one. */
   readonly highest?: SettingValue;
   /** The person keeps this value for this one AI. */
-  readonly own?: true;
+  readonly forAi?: true;
   /** This AI never has this setting. */
   readonly never?: true;
   /** Why a value is missing, or why the usual choice does not count here. */
@@ -70,7 +71,7 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
   if (!has(mine, tried || own !== undefined ? takes?.values : takes?.known)) {
     return { id, value: control.default, from: "default", ...limits, note: `${from === "default" || from === "organisation" ? "Your organisation's" : "Your usual"} choice "${inWords(control, mine)}" does not count here. ${takes!.why}` };
   }
-  return { id, value: mine, from, ...limits, ...(own === undefined ? {} : { own: true }), ...(takes !== undefined && (control.kind !== "choice" || takes.known.length < Object.keys(control.values).length - 1) ? { note: takes.why } : {}) };
+  return { id, value: mine, from, ...limits, ...(own === undefined ? {} : { forAi: true }), ...(takes !== undefined && (control.kind !== "choice" || takes.known.length < Object.keys(control.values).length - 1) ? { note: takes.why } : {}) };
 }
 
 /**

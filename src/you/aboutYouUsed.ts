@@ -3,7 +3,7 @@
  * today's file. The signed list of parts gives the number and the kind of each line, the signed message to the AI gives
  * the words. Deleting a line does not change what is read here.
  */
-import { givenTexts, linesNamedIn } from "../prompt/context/aboutYouContext.js";
+import { givenText, givenTexts, isText, linesNamedIn } from "../prompt/context/aboutYouContext.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
 import { authenticatedHistory } from "../studio/nativeTaskProjection.js";
@@ -57,10 +57,18 @@ export function usedAboutYou(workspace: string, principalId: string, chat: strin
   try { rows = authenticatedHistory(workspace, sessionId, agentId).events; } catch { throw unreadable(); }
   const metas = rows.map(row => JSON.parse(row.meta_json) as PartsMeta);
   const parts = new Map(metas.filter(meta => meta.kind === "native-composition-provenance" && meta.step === 1).map(meta => [`${meta.phase} ${meta.turn}`, meta]));
+  /** The words of each text for every AI. It stands in full where it first went along, and later messages only name it. */
+  const texts = new Map<string, string>();
   return rows.flatMap((row, index) => row.event_type === "turn/start" ? [metas[index]!.turn!] : []).map(turn => {
     const named = linesNamedIn(parts.get(`context ${turn}`) ?? {});
-    const words = named.length === 0 ? null : wordsOf(workspace, rows.find(row => row.id === parts.get(`context-delivery ${turn}`)?.contextEventId), named.length);
-    return { turn, lines: named.map((line, index) => ({ ...line, text: words?.[index] ?? null })) };
+    const message = named.length === 0 ? null : messageOf(workspace, rows.find(row => row.id === parts.get(`context-delivery ${turn}`)?.contextEventId));
+    const lines = named.filter(line => !isText(line.kind)), words = message === null || lines.length === 0 ? null : givenTexts(message, lines.length);
+    return { turn, lines: named.map(line => {
+      if (!isText(line.kind)) return { ...line, text: words?.[lines.indexOf(line)] ?? null };
+      const whole = message === null ? null : givenText(message, line.id);
+      if (whole !== null) texts.set(line.id, whole);
+      return { ...line, text: message === null ? null : texts.get(line.id) ?? null };
+    }) };
   });
 }
 
@@ -83,8 +91,9 @@ export function recentUses(workspace: string, principalId: string): { chat: stri
   return result;
 }
 
-function wordsOf(workspace: string, message: EvidenceEvent | undefined, count: number): readonly string[] | null {
+/** The message to the AI as it was signed, or null when it cannot be read. */
+function messageOf(workspace: string, message: EvidenceEvent | undefined): string | null {
   if (message?.event_type !== "user/message") return null;
   const payload = readEventPayload(workspace, message);
-  return payload.status === "ok" && sha256Hex(payload.bytes) === message.payload_sha256 ? givenTexts(payload.bytes.toString("utf8"), count) : null;
+  return payload.status === "ok" && sha256Hex(payload.bytes) === message.payload_sha256 ? payload.bytes.toString("utf8") : null;
 }

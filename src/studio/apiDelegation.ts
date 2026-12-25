@@ -244,11 +244,13 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
             params.nativeExecutionAllowed) : undefined;
         const signing = params.signing && !params.catalogRecoveryOnly
           ? { ...params.signing, auth: apiAuth, req: params.req, workspace: params.workspace, clientIp: params.clientIp } : null;
-        if (isOwnerPath(params.pathname) && !ipAllowedByCidrs(params.clientIp, LOOPBACK_CIDRS)) {
+        const atThisComputer = ipAllowedByCidrs(params.clientIp, LOOPBACK_CIDRS), ownerPath = isOwnerPath(params.pathname);
+        if (ownerPath && !atThisComputer) {
           apiError(params.res, 403, "Open AMC on the computer where it runs and sign in as an owner.", "ACCOUNT_NEEDED");
           return true;
         }
-        const owner = signing && isOwnerPath(params.pathname) ? localOwner(signing) : null;
+        // Everybody reads what an AI was told in their own chat. Some of its words come only for an owner (src/api/toldRouter.ts).
+        const owner = signing && atThisComputer && (ownerPath || params.pathname === "/api/v1/told") ? localOwner(signing) : null;
         nativeTasks = { currentAuth: () => params.authenticate(params.req, params.workspace, params.token), ...(plan ? { plan } : {}), get service() {
           if (!service) throw new Error("Native execution is unavailable while reviewing a catalog change.");
           return service;

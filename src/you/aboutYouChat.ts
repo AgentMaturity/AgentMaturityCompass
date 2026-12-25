@@ -15,7 +15,8 @@ import { readNativeSessionEvents } from "../session/readNativeSessionEvents.js";
 import type { EvidenceEvent } from "../types.js";
 import { mayGetLines } from "./aboutYouCompanies.js";
 import { aboutYouAllowed, browserPerson, terminalPerson } from "./aboutYouPerson.js";
-import { linesForAi } from "./aboutYouLines.js";
+import { wordsForAi } from "./alwaysText.js";
+import { wayForAi } from "./ownWay.js";
 import { NOTHING_KEPT, readAboutYou, type AboutYou } from "./aboutYouStore.js";
 
 interface Chat {
@@ -40,8 +41,8 @@ export interface AboutYouInChat {
  * not go on with a chat that has some.
  */
 export function browserAboutYou(chat: Chat & { readonly principal: string | undefined }): AboutYouInChat {
-  const person = browserPerson(chat.principal);
-  return { ...(person === null ? {} : { part: partFor(person, chat) }), stops: rows => mustStop(person, chat, rows) };
+  const person = browserPerson(chat.principal), part = person === null ? undefined : partFor(person, chat);
+  return { ...(part === undefined ? {} : { part }), stops: rows => mustStop(person, chat, rows) };
 }
 
 /**
@@ -52,10 +53,22 @@ export function browserAboutYou(chat: Chat & { readonly principal: string | unde
 export function terminalAboutYou(chat: Chat & { readonly goesOn: boolean }): readonly ContextPlugin[] | null {
   const person = terminalPerson(chat.workspace);
   if (chat.goesOn && mustStop(person, chat, readNativeSessionEvents(chat.workspace, chat.sessionId))) return null;
-  return person === null || process.env[LIVE_FRAME_ENV] !== "1" ? [] : [partFor(person, chat)];
+  const part = person === null || process.env[LIVE_FRAME_ENV] !== "1" ? undefined : partFor(person, chat);
+  return part === undefined ? [] : [part];
 }
 
-const partFor = (person: string, chat: Chat): ContextPlugin => aboutYouContextPlugin({ person, sessionId: chat.sessionId, lines: () => linesFor(person, chat) });
+/**
+ * Set for the program of a chat. `none`: the person wants to be nobody there. `own-way`: the chat chose the way of
+ * answering that the person wrote (./ownWay.ts). Any other value counts as `none`.
+ */
+export const CHAT_ABOUT_YOU_ENV = "AMC_CHAT_ABOUT_YOU";
+/** What a chat sets there. A chat without the person has no way of theirs either. */
+export const chatAboutYouEnv = (aboutMe: boolean, ownWay: boolean): { readonly [CHAT_ABOUT_YOU_ENV]?: string } =>
+  !aboutMe ? { [CHAT_ABOUT_YOU_ENV]: "none" } : ownWay ? { [CHAT_ABOUT_YOU_ENV]: "own-way" } : {};
+
+/** Nothing when the person switched it off for this chat. Then no mark of the person stands in the record of the parts either. */
+const partFor = (person: string, chat: Chat): ContextPlugin | undefined => ![undefined, "own-way"].includes(process.env[CHAT_ABOUT_YOU_ENV]) ? undefined
+  : aboutYouContextPlugin({ person, sessionId: chat.sessionId, lines: () => linesFor(person, chat) });
 const kept = (person: string, { amcHome }: Chat): AboutYou | "damaged" => readAboutYou(person, amcHome === undefined ? {} : { amcHome });
 
 /** Whether the person and the project let every AI of this chat read the lines now. */
@@ -82,7 +95,7 @@ function linesFor(person: string, chat: Chat): readonly GivenLine[] {
   try {
     const value = kept(person, chat);
     if (value === "damaged") return [];
-    const lines = linesForAi(value);
+    const lines = [...wordsForAi(value), ...(process.env[CHAT_ABOUT_YOU_ENV] === "own-way" ? wayForAi(value) : [])];
     return lines.length > 0 && mayRead(value, chat) && !worksForOthers(chat) ? lines : [];
   } catch {
     // A wish is never worth a failed message: when anything here cannot be read, the AI gets no lines.

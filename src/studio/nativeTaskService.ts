@@ -522,8 +522,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
         const slow = input.fast ? whyNotFast(input.provider, input.model ?? "", workspace, actor.agentId) : null;
         if (slow !== null) throw new NativeTaskServiceError("FAST_UNAVAILABLE", 409, slow);
-        const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true, workspace, agentId: actor.agentId };
-        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, chatAi(ai, { toolNames: input.toolNames, detached: input.detached }), input.settings)) : {};
+        const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true, agentId: actor.agentId };
+        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, chatAi(ai, { trial, toolNames: input.toolNames, detached: input.detached }), input.settings)) : {};
         assertPrivateInput(workspace, chosen, inputBytes(preparedInput));
         const now = Date.now();
         const mode = !trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {};
