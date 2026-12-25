@@ -84,6 +84,14 @@ export const wayMenuActs = {
         : each ? html`<p>The set-up of this chat asks before every step.</p>` : !ways.includes("ask-all") && html`<p>The rules of this folder ask before every step.</p>`}
       <p>This counts from your next message. The rules of this folder stay as they are.</p>`, "c-ways");
   },
+  /** With a key, while the person writes. It goes only through the ways that ask as usual or allow less: "Small changes" needs the menu. */
+  async "next-way"(_, button, api) {
+    const view = now(api.state), counts = wayOf(view).way, all = ["usual", "plan", "read", ...(document.documentElement.dataset.depth === "pro" && asking(view) !== "untrusted" ? ["ask-all"] : [])].filter((way) => canWork(view, way));
+    if (all.length < 2) return api.toast(noWays(view) || notReady(api.state));
+    const next = all[(all.indexOf(counts) + 1) % all.length];
+    await wayMenuActs["use-way"](next, button, api);
+    return api.say(`Way of working: ${wayOf(now(api.state)).name}.`);
+  },
   async "use-way"(way, button, api) {
     const { task } = api.state.chat ?? {}, runs = smallRuns(now(api.state));
     api.shut();
