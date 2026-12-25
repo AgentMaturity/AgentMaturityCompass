@@ -1,7 +1,9 @@
 import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { readApprovalAnswer } from "./nativeApprovalAnswer.js";
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { readWorkspaceAgentDefinitions } from "../agent/agentDefinitions.js";
 import { admitWorkspaceTrust } from "../cli-agent-options.js";
 import { sessionDetailLines, whyNoAnswer } from "./nativeChatFailure.js";
 import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChatResult.js";
@@ -22,7 +24,7 @@ import { openSkillSessionGuard } from "../skills/skillSessionGuard.js";
 import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 import { describeTurnCheck, needsCheckWarning, onlyUnchecked } from "../agent/turnVerification.js";
 import { NATIVE_INTERACTIVE_NAMES } from "./nativeInteractiveCommands.js";
-import { chatExtras, type TakenExtras } from "./nativeChatExtras.js";
+import { callHelpers, chatExtras, type TakenExtras } from "./nativeChatExtras.js";
 import type { ChatServers } from "../mcp/mcpForChat.js";
 import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
 import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
@@ -150,7 +152,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     io.error(error instanceof Error ? error.message : "Native extensions could not be loaded."); io.fail(); return;
   }
   let mcpNow = (): ChatRoute["mcp"] | null => null;
-  const extras = chatExtras({ workspace: cwd, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
+  // A file of the same name goes first.
+  const helpers = (): string[] => { try { return options.delegate === true ? [...readWorkspaceAgentDefinitions(cwd, options.credentialsHome).definitions.keys()].filter(name => !existsSync(join(cwd, name))) : []; } catch { return []; } };
+  const extras = chatExtras({ workspace: cwd, helpers, home: options.credentialsHome, servers: () => mcpNow()?.kept.map(({ name }) => name) ?? [], say: line => { io.log(line); }, error: line => { io.error(line); },
     question: prompt => question(prompt), names: () => { try { return [...skillNames(), ...extensions.prepareTurn().commands.map(command => command.name)]; } catch { return []; } } });
   const terminal = createInterface({ input: process.stdin, output: process.stdout, terminal: true, historySize: 500, escapeCodeTimeout: 100, completer: extras.complete });
   let asksMessage = false, stopping = false;
@@ -549,11 +553,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
      * puts pasted text in place of its marks, after the files that the person named are attached.
      */
     const ask = async (words: string, named: boolean, extra: readonly string[] = [], sent: Sent = plainMessage(words), taken?: TakenExtras): Promise<void> => {
-      let prompt = sent.whole(words), pictures = sent.pictures ?? [], notes: readonly string[] = [];
+      const called = named ? [] : helpers();
+      let prompt = sent.whole(callHelpers(words, called)), pictures = sent.pictures ?? [], notes: readonly string[] = [];
       if (!named) {
         // The program that answers would take these words for the /name of a skill.
-        if (prompt !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
-        const attached = attachMentionedFiles(cwd, words, [], taken?.pages);
+        if (sent.whole(words) !== words && /^\s*\//.test(prompt)) prompt = `Pasted text:\n${prompt}`;
+        const attached = attachMentionedFiles(cwd, words, [], new Set([...taken?.pages ?? [], ...called]));
         prompt = [prompt + attached.prompt.slice(words.length), ...(taken?.texts ?? [])].join("\n\n");
         pictures = [...pictures, ...attached.pictures]; ({ notes } = attached);
       }
