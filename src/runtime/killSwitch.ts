@@ -127,8 +127,8 @@ function alertUnverifiable(workspace: string, files: string[]): void {
   });
 }
 
-/** Every kill record in the workspace and the mirror, verified; any file that fails counts as active. */
-export function killSwitchStatus(workspace: string, endedLimit?: number): KillSwitchStatus {
+/** Every kill record in the workspace and the mirror, verified; any file that fails counts as active. `alert`: false for a look that may write nothing (src/surfaces). */
+export function killSwitchStatus(workspace: string, endedLimit?: number, alert = true): KillSwitchStatus {
   const files = [workspaceDir(workspace), mirrorDir(workspace)].flatMap((dir) => {
     if (dir === null) return [];
     try {
@@ -196,7 +196,7 @@ export function killSwitchStatus(workspace: string, endedLimit?: number): KillSw
     return false;
   });
   if (endedLimit !== undefined) ended.sort((a, b) => b.releasedTs - a.releasedTs).splice(endedLimit);
-  if (unverifiable.length > 0) alertUnverifiable(workspace, unverifiable);
+  if (alert && unverifiable.length > 0) alertUnverifiable(workspace, unverifiable);
   return { active: active.length > 0 || unverifiable.length > 0, kills: active, unverifiable, ...history };
 }
 

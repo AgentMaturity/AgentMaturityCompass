@@ -197,7 +197,7 @@ function scoreIntegrity(packResults: AssurancePackResult[]): number {
   return clamp(evidenceCoverage - failRatio * 0.5 - severePenalty, 0, 1);
 }
 
-function assuranceReportsDir(workspace: string, agentId: string): string {
+export function assuranceReportsDir(workspace: string, agentId: string): string {
   return join(getAgentPaths(workspace, agentId).reportsDir, "assurance");
 }
 

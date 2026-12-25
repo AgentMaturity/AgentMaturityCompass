@@ -5,6 +5,7 @@
 import { listAgents } from "../fleet/registry.js";
 import { isSurface } from "../surfaces/card.js";
 import { surfaceCard, surfaceCards } from "../surfaces/surfaceCards.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess } from "./apiHelpers.js";
 import type { ApiRouteHandler } from "./index.js";
 
@@ -21,7 +22,8 @@ export const handleSurfacesRoute: ApiRouteHandler = async (pathname, method, req
   }
   const { workspace, roles = new Set<string>() } = context, sees = roles.has("OWNER") || roles.has("AUDITOR") ? "all" : "counts";
   if (agentId !== "default" && !listAgents(workspace).some(({ id }) => id === agentId)) { apiError(res, 404, "This workspace has no agent with this name."); return true; }
-  const answer = surface === null ? { cards: await surfaceCards({ workspace, agentId, sees }) } : { card: await surfaceCard(surface, { workspace, agentId, sees }) };
+  const question = { workspace, agentId, sees, person: browserPerson(context.principalId) } as const;
+  const answer = surface === null ? { cards: await surfaceCards(question) } : { card: await surfaceCard(surface, question) };
   if (context.revalidateAuthority?.() === false) return true;
   apiSuccess(res, answer);
   return true;
