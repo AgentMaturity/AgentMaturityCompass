@@ -1,8 +1,9 @@
 /**
  * Whether a chat that began under one signed list of tools can go on under a newer one. It can when nothing but the rules
- * about the question before a command changed: which exact commands run without one, more commands that always ask or never
- * run, and more names of files that no command can open. Tools, folders, web sites, the fence and everything else have to be the same, or the chat stays bound to its
- * own list. Those rules are read from the signed list before each call in any case.
+ * for commands changed: which exact commands run without a question, more commands that always ask or never run, more names of
+ * files that no command can open, and more web sites that commands may reach. Tools, folders, the rest of the fence and
+ * everything else have to be the same, or the chat stays bound to its own list. These rules are read from the signed list
+ * before each call in any case.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -17,20 +18,21 @@ export const rulesCopyPath = (workspace: string, digest: string): string => join
 
 const isBash = ({ name, context }: ToolDefinition): boolean => name === "bash" && context?.kind !== "mcp";
 const commandLine = (list: ToolsConfig): ToolDefinition | undefined => list.tools.allowedTools.find(isBash);
-/** The list without its rules about questions. An example only tests a rule, and the version says which AMC can read the file. */
+/** The list without those rules. An example only tests a rule, and the version says which AMC can read the file. */
 const rest = (list: ToolsConfig): string => canonicalize({ ...list, tools: { ...list.tools, version: 0, allowedTools: list.tools.allowedTools.map((tool) => {
   if (!isBash(tool)) return tool;
-  const { questions: _questions, ruleExamples: _examples, deny, nativeSandbox, ...others } = tool, { argvRegexDenylist: _never, ...closed } = deny ?? {}, { hiddenNames: _hidden, ...fence } = nativeSandbox ?? {};
+  const { questions: _questions, ruleExamples: _examples, deny, nativeSandbox, ...others } = tool, { argvRegexDenylist: _never, ...closed } = deny ?? {}, { hiddenNames: _hidden, egress: _sites, ...fence } = nativeSandbox ?? {};
   return { ...others, ...(nativeSandbox === undefined ? {} : { nativeSandbox: fence }), ...(Object.keys(closed).length > 0 ? { deny: closed } : {}) };
 }) } });
 const keeps = (before: readonly string[] = [], after: readonly string[] = []): boolean => before.every((one) => after.includes(one));
 
-/** Whether only those rules differ, and nothing that always asked, never ran or was closed is free now. */
+/** Whether only those rules differ, and nothing that always asked, never ran or was closed is free now, and no web site was taken away. */
 export function onlyQuestionsDiffer(before: ToolsConfig, after: ToolsConfig): boolean {
   const was = commandLine(before), is = commandLine(after);
   return was !== undefined && is !== undefined && rest(before) === rest(after)
     && keeps(was.questions?.always, is.questions?.always) && keeps(was.deny?.argvRegexDenylist, is.deny?.argvRegexDenylist)
-    && keeps(was.nativeSandbox?.hiddenNames, is.nativeSandbox?.hiddenNames);
+    && keeps(was.nativeSandbox?.hiddenNames, is.nativeSandbox?.hiddenNames)
+    && keeps(was.nativeSandbox?.egress?.allowHosts, is.nativeSandbox?.egress?.allowHosts);
 }
 
 /** Both names are fingerprints, so an answer stays right. Only a yes is kept, because a copy may still come. */

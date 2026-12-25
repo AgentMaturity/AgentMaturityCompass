@@ -7,6 +7,7 @@ import { loadManagedState } from "../managed/managedPolicy.js";
 import { networkToolRefused } from "../residency/checkEgress.js";
 import { decideTarget, egressEntry } from "../sandbox/egress/shellEgressProxy.js";
 import { reachedList, type ReachedSite } from "../sandbox/egress/reachedList.js";
+import { readShellCommand } from "../enforce/shellCommandJudge.js";
 import { setFits, setOf, SITE_SETS, type SiteSet } from "../sandbox/egress/siteSets.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -58,6 +59,28 @@ export const editCommandSites = (workspace: string, { sets = [], names = [], on 
   // The list of the file cannot be empty. Without it a command reaches nothing.
   return { egress: next.length === 0 ? undefined : { allowHosts: next } };
 }, on ? "Commands may reach this already." : "This is not on the list for commands.");
+
+/** What each package program does when it loads from its sites. A bare `yarn` installs. */
+const LOADS: readonly (readonly [SetId, RegExp])[] = [
+  ["npm", /^(?:(?:npm|pnpm|bun) (?:install|i|ci|add|update|up|upgrade|dlx|exec|x|create)(?: |$)|yarn(?:$| (?:install|add|up|upgrade|dlx|create)(?: |$))|(?:npx|bunx) )/],
+  ["python", /^(?:(?:python3? -m )?pip3? (?:install|download)(?: |$)|uv (?:add|sync|lock|pip install|tool install)(?: |$)|uvx )/],
+  ["rust", /^cargo (?:add|fetch|install|update|build|check|test|run)(?: |$)/],
+  ["github", /^git (?:fetch|pull|clone|ls-remote)(?: |$)/]
+];
+/** The group of sites that this command needs and that is closed, for a question about it. Null when there is none, or when nobody could open it here. */
+export function closedSetFor(workspace: string, command: string): { readonly id: SetId; readonly title: string } | null {
+  try {
+    const lines = readShellCommand(command).commands.map(({ words }) => words.join(" ")), found = LOADS.find(([, loads]) => lines.some((line) => loads.test(line)));
+    if (found === undefined || (found[0] === "github" && !lines.some((line) => line.includes("https://github.com/")) && !setFits(workspace, SITE_SETS.find(({ id }) => id === "github")!))) return null;
+    const { config, signatureValid } = loadVerifiedToolsConfigSnapshot(workspace);
+    if (!signatureValid || config === null) return null;
+    fenceOf(config); // throws where commands are off or run elsewhere
+    const set = commandSitesView(workspace, config).sets.find(({ id }) => id === found[0])!;
+    if (set.on) return null;
+    assertAllowed(workspace, set.sites);
+    return { id: set.id, title: set.title };
+  } catch { return null; }
+}
 
 /** The words of a person in a terminal: `npm` is the group, `example.org` a site. */
 export function pickedSites(words: readonly string[]): Pick<CommandSiteEdit, "sets" | "names"> {

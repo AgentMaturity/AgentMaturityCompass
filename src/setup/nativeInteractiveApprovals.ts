@@ -11,7 +11,8 @@ import { approvalRuleForCall } from "../rules/callRule.js";
 import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
 import { denialWordsRefusal, terminalReason } from "../approvals/seam/denialWords.js";
-import { canAlways, signAlways } from "../rules/alwaysHere.js";
+import { closedSetFor } from "../rules/commandSites.js";
+import { canAlways, canOpenSites, signAlways, signSites } from "../rules/alwaysHere.js";
 import { chatYesRefusal, giveYesForChat, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { AFTER_YES } from "../enforce/ownChatInput.js";
 import { askedStep, earlierNo } from "../evidence/sessionAudit.js";
@@ -205,9 +206,11 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
     const small = step !== null && smallChangesRefusal(workspace, item.request, step, { userId: account, authentication: "terminal" }) === null ? step : null;
     const once = small === null && forChat === null;
     const command = forChat === null || check || event.helper !== undefined ? null : shellStep(forChat.call), always = command !== null && canAlways(workspace, command) ? command.command : null;
+    const asked = step === null || event.helper !== undefined ? null : shellStep(step.call), shut = asked === null || !canOpenSites(workspace) ? null : closedSetFor(workspace, asked.command);
+    if (shut !== null) say(`This command needs the web sites for ${shut.title}. They are closed, so it would fail. Type w to open them.`);
     // A question from outside the chats of AMC has nobody who hands the words on.
     const tells = item.request.intentId.startsWith("apr_");
-    const letters = ["y", ...(small !== null ? ["s"] : forChat !== null ? ["a"] : []), ...(always !== null ? ["f"] : []), ...(tells ? ["t"] : []), "n", "?"];
+    const letters = ["y", ...(small !== null ? ["s"] : forChat !== null ? ["a"] : []), ...(always !== null ? ["f"] : []), ...(shut !== null ? ["w"] : []), ...(tells ? ["t"] : []), "n", "?"];
     const readLetter = async (words: string, allowed: readonly string[]): Promise<string> => (options.answer === undefined ? await ask(words, signal)
       : closed || cancelled || signal.aborted ? null : await options.answer(words, signal, allowed).catch(() => null) ?? "")?.trim().toLowerCase() ?? "";
     const yes = small !== null ? "y (yes, once), s (yes, and all small changes in this chat)" : forChat === null ? "y (yes)"
@@ -225,12 +228,13 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
       }
       word = await readLetter(prompt, letters);
       if (closed || cancelled || channelLost) return;
-      if (word === "f" && always !== null) {
+      if ((word === "f" && always !== null) || (word === "w" && shut !== null)) {
         options.unlockVault?.();
+        const confirm = async (question: string): Promise<boolean> => ["y", "yes"].includes(await readLetter(`${question} y (sign) or n (go back), then Enter: `, ["y", "n"]));
         // The chat sees the new list, takes its question back and looks at the step again. Nobody has to answer it.
-        if (await signAlways(workspace, always, say, async (question) => ["y", "yes"].includes(await readLetter(`${question} y (sign) or n (go back), then Enter: `, ["y", "n"])))) {
+        if (word === "f" ? await signAlways(workspace, always!, say, confirm) : await signSites(workspace, shut!.id, say, confirm)) {
           queuedRequests.delete(event.approvalRequestId);
-          say(`Signed for ${account}. The agent goes on, and from now on this command runs here without a question.`);
+          say(word === "f" ? `Signed for ${account}. The agent goes on, and from now on this command runs here without a question.` : `Signed for ${account}. AMC asks about the step again, because it can reach more than before.`);
           return;
         }
         if (closed || cancelled || channelLost || signal.aborted) return;
