@@ -78,7 +78,7 @@ test("what stands in the way comes first, with a command to copy", async () => {
   writeFileSync(join(home, ".gitconfig"), "");
   expect(await talk([])).toEqual([expect.stringContaining("Git does not know your name yet."), expect.stringContaining("user.name"), expect.stringContaining("user.email")]);
   writeFileSync(join(home, ".gitconfig"), "[user]\n\tname = M\n\temail = m@example.test\n[commit]\n\tgpgsign = true\n");
-  expect((await talk([""], "Plan the week")).slice(-2)).toEqual([expect.stringContaining("AMC does not touch that key."), `  git add --intent-to-add -- ${inOut("list.md")} ${inOut("menu.md")} && git commit -m 'Plan the week' -- ${inOut("list.md")} ${inOut("menu.md")}`]);
+  expect((await talk([""], "Plan the week")).slice(-2)).toEqual([expect.stringContaining("AMC does not touch that key."), `  git --literal-pathspecs add --intent-to-add -- ${inOut("list.md")} ${inOut("menu.md")} && git --literal-pathspecs commit -m 'Plan the week' -- ${inOut("list.md")} ${inOut("menu.md")}`]);
   writeFileSync(join(home, ".gitconfig"), "[user]\n\tname = M\n\temail = m@example.test\n");
   changeSettings(THIS_COMPUTER, { "code.commit-line": "Reviewed by Sam" }, { workspace: f.workspace });
   expect((await talk([])).join()).toContain("It may not say that a person checked the change. Change it in Settings");
