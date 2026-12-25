@@ -24,7 +24,7 @@ export function ownWordsPattern(workspace: string): string | null {
     if (settings.problem !== null || (person === null && !nobodysChat())) return ALL;
     words = settings.get("code.hidden-words");
   } catch { return ALL; }
-  const forms = new Set(words.flatMap(word => { const one = word.trim(); return [one, one.normalize("NFC"), one.normalize("NFD")]; }));
+  const forms = new Set(words.flatMap(word => { const one = word.trim(); return one === "" ? [] : [one, one.normalize("NFC"), one.normalize("NFD")]; }));
   return forms.size === 0 ? null
     : [...forms].sort((a, b) => b.length - a.length).map(one => one.replace(LETTER_OF_PATTERN, "\\$&").replace(/\s+/gu, "\\s+")).join("|");
 }
