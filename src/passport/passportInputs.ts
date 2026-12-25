@@ -7,10 +7,12 @@ import { canonPath } from "../canon/canonLoader.js";
 import { cgxLatestGraphPath, cgxLatestPackPath } from "../cgx/cgxStore.js";
 import { diagnosticBankPath } from "../diagnostic/bank/bankLoader.js";
 import { agentRunFiles } from "../diagnostic/runReportResolution.js";
+import { storeKey } from "../evidence/sessionAudit.js";
 import { getAgentPaths } from "../fleet/paths.js";
 import { forecastScopeLatestPath } from "../forecast/forecastStore.js";
 import { assertKeysetComplete, keysetFileRel, keysetPaths } from "../keys/keyset.js";
 import { leaseRevocationPaths } from "../leases/leaseStore.js";
+import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
 import { assertOrgPairsCurrent, captureOrgFiles, MAX_PUBLICATION_SNAPSHOT_BYTES } from "../org/preparedOrgPairs.js";
 import { installedPluginsLockSchema } from "../plugins/pluginRegistrySchema.js";
@@ -53,11 +55,25 @@ function usedPaths(workspace: string, scopeType: "WORKSPACE" | "NODE" | "AGENT",
   } catch { /* The collector's existing verifier determines the invalid/missing lock summary. Its raw lock is still pinned. */ }
   return [...new Set(paths)].sort();
 }
+/**
+ * Whether the whole record passes its check, for one passport. In a long record that takes seconds, and a passport asks before each file it writes.
+ * So an answer counts until a file of the record changes. `again` asks for a new one: the maker does so at the end.
+ */
+function recordCheck(workspace: string): { passes: () => boolean; again: () => void } {
+  let kept: { readonly key: string; readonly passes: boolean } | null = null;
+  return { passes() {
+    const key = storeKey(workspace);
+    if (kept?.key === key) return kept.passes;
+    const passes = verifyLedgerForIssuance(workspace).ok;
+    kept = storeKey(workspace) === key ? { key, passes } : null; // somebody wrote meanwhile, so the next question checks again
+    return passes;
+  }, again() { kept = null; } };
+}
 export function capturePassportCollection(params: { workspace: string; scopeType: "WORKSPACE" | "NODE" | "AGENT"; scopeId: string; policy: PassportPolicy }, generatedTs: number) {
   const input = structuredClone(params), selected = usedPaths(input.workspace, input.scopeType, input.scopeId, input.policy), raw = captureOrgFiles(selected, input.workspace);
   const diagnosticAgent = input.scopeType === "AGENT" ? input.scopeId : "default", agentPaths = getAgentPaths(input.workspace, diagnosticAgent);
   const selectedAgentPaths = canonicalize(agentPaths), proofState = captureTransparencyState(input.workspace, true);
-  const local = collectPassportDataForPublication(input, generatedTs), original = canonicalize(local);
+  const record = recordCheck(input.workspace), local = collectPassportDataForPublication(input, generatedTs, record.passes), original = canonicalize(local);
   const knownInputPaths = [...selected, promptPolicyPath(input.workspace), `${promptPolicyPath(input.workspace)}.sig`, ...proofState.keys()];
   // Actual caller authority remains in its negative callback. Protect these source paths against outputs without a raw authority/session inventory CAS.
   const authorityPaths = callerAuthorityPaths(input.workspace);
@@ -71,7 +87,7 @@ export function capturePassportCollection(params: { workspace: string; scopeType
     if (JSON.stringify(usedPaths(input.workspace, input.scopeType, input.scopeId, input.policy)) !== JSON.stringify(selected)) throw new Error("passport selected input paths changed while signing");
     if (canonicalize(getAgentPaths(input.workspace, diagnosticAgent)) !== selectedAgentPaths) throw new Error("passport diagnostic agent selection changed while signing");
     assertOrgPairsCurrent(raw);
-    const now = collectPassportDataForPublication(input, generatedTs), { governanceSummary } = now.passport;
+    const now = collectPassportDataForPublication(input, generatedTs, record.passes), { governanceSummary } = now.passport;
     // `raw` holds the approval policy itself. Its signing event stands in the log that this passport writes its own entry into, and
     // nobody can check that event while the entry is half written. So the verdict from the beginning counts until the end.
     const sameApprovals = { ...now, passport: { ...now.passport, governanceSummary: { ...governanceSummary, approvals: local.passport.governanceSummary.approvals } } };
@@ -79,7 +95,7 @@ export function capturePassportCollection(params: { workspace: string; scopeType
     assertOrgPairsCurrent(raw);
   };
   assertCurrent(); assertTransparencyStateCurrent(proofState);
-  return { local, proofState, assertCurrent, assertProofCurrent() { assertTransparencyStateCurrent(proofState); }, assertNoOutputAliases(outputs: readonly string[]) {
+  return { local, proofState, assertCurrent, checkRecordAgain: record.again, assertProofCurrent() { assertTransparencyStateCurrent(proofState); }, assertNoOutputAliases(outputs: readonly string[]) {
     assertPhysicalInputs();
     if (new Set(outputs.map(path => resolve(path))).size !== outputs.length) throw new Error("passport destinations alias one another");
     if (physicalOutputs === null) physicalOutputs = new Map(outputs.map(path => [path, physicalPathWithMissingSuffix(path)]));
