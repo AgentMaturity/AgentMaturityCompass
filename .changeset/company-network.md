@@ -22,3 +22,5 @@ freeze-exception: SH-UI - `amc user lend` lets somebody answer until a day while
 On a shared server the page for signing in has a button for each company, "Sign in with …", and shows no fields for a name and a password where the administrator switched them off. When a company refuses somebody, the page says so and whom to ask.
 
 "Change how you are shown" on the profile sets the name AMC greets you with, one or two letters and a colour. Only you see them. An owner can correct a mistake in somebody's name for signatures in People under "More", with the six numbers from their phone. Signatures that are there already keep the old name.
+
+A sign-in at a tool service, for example Notion or Linear, also works where only the proxy can look up its address.

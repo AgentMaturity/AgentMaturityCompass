@@ -32,3 +32,5 @@ freeze-exception: SH-UI - `amc ask` Ask one question and get only the answer.
 freeze-exception: SH-UI - `amc editor` Show the text that puts AMC into Zed or JetBrains.
 freeze-exception: SH-UI - `amc pass` Give a program of yours a pass that can only read.
 freeze-exception: SH-UI - `amc review` Let an AI look for mistakes in the changes of this folder.
+
+The line below an answer of `amc ask` and `amc review` names a short check: `amc session check` with the first letters of the record.

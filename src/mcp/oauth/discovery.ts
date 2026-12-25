@@ -6,8 +6,8 @@
  * `mcp-http` channel for the operator's workspace right before it is sent; its
  * typed refusal propagates, never becoming a NativeMcpOAuthRefused.
  */
-import { lookup } from "node:dns/promises";
 import { isNonPublicAddress } from "../../enforce/egressAllowlist.js";
+import { checkWayOut, recordUnchecked } from "../../net/outgoing.js";
 import { checkScopedEgress } from "../../residency/checkEgress.js";
 import { MCP_STATELESS_PROTOCOL_VERSION, statelessRequestMeta } from "../protocol/version.js";
 
@@ -34,15 +34,18 @@ export interface NativeMcpOAuthNetwork {
   readonly workspace?: string;
 }
 
-/** True when a target must be refused: any non-public address, no address, or a failed lookup (fail closed). */
-async function resolvesNonPublic(hostname: string): Promise<boolean> {
-  const host = hostname.replace(/^\[|\]$/g, "");
-  try {
-    const addresses = await lookup(host, { all: true, verbatim: true });
-    return addresses.length === 0 || addresses.some(({ address }) => isNonPublicAddress(address));
-  } catch {
-    return true;
-  }
+/**
+ * True when a target must be refused: any non-public address, also one written as a number, or no address. A name that only the
+ * proxy of the company can look up passes, as for the other requests of AMC, and the record says that nobody checked its address.
+ */
+async function refusedPlace(url: URL, workspace: string | undefined): Promise<boolean> {
+  const host = url.hostname.replace(/^\[|\]$/g, ""), port = url.port || (url.protocol === "https:" ? 443 : 80);
+  const check = await checkWayOut(host, port, { allowHosts: [host] }).catch(() => null);
+  if (check?.decision.allowed !== true || check.addresses.some(isNonPublicAddress)) return true;
+  // `fetch` goes through the proxy only where AMC was started for it (src/net/companyNetwork.ts).
+  if (check.throughProxy === true && process.env.NODE_USE_ENV_PROXY !== "1") return true;
+  recordUnchecked(check, host, port, workspace);
+  return false;
 }
 
 export function nativeMcpOAuthNetwork(endpoint: URL, options: { readonly allowPrivateNetwork?: boolean; readonly workspace?: string } = {}): NativeMcpOAuthNetwork {
@@ -113,7 +116,7 @@ export function parseNativeMcpBearerChallenge(header: string | null): NativeMcpO
 
 export async function nativeMcpOAuthFetch(url: URL, init: RequestInit, timeoutMs: number, network: NativeMcpOAuthNetwork): Promise<{ status: number; body?: unknown; headers: Headers }> {
   // ponytail: checked before fetch, which resolves again; pin the connection (as the shell egress proxy does) if DNS rebinding matters here.
-  if (!network.allowNonPublic && await resolvesNonPublic(url.hostname)) {
+  if (!network.allowNonPublic && await refusedPlace(url, network.workspace)) {
     return refuse("MCP OAuth metadata named a host on a private or non-public address (or one that does not resolve); it was refused. Set auth.allowPrivateNetwork for an internal deployment.");
   }
   checkScopedEgress(network.workspace, "mcp-http", url.href, { dataClasses: null, purpose: "mcp-oauth" });

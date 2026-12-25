@@ -15,7 +15,7 @@ export const style: ChatCommand = {
   run: async (words, chat) => {
     if (chat.style === null) { chat.say("This agent keeps its own instruction, so you cannot choose how it answers."); return; }
     const person = terminalPerson(chat.workspace), mine = ownWay(person, { workspace: chat.workspace });
-    const offered = Object.entries(WAYS).filter(([value]) => value !== OWN_WAY || mine !== null).map(([value, title]) => ({ value, name: `${value} · ${title}${value === OWN_WAY ? `: ${mine!.name}` : ""}${value === chat.style ? " (now)" : ""}` }));
+    const offered = Object.entries(WAYS).filter(([value]) => value !== OWN_WAY || mine !== null).map(([value, title]) => ({ value, name: `${title}${value === OWN_WAY ? `: ${mine!.name}` : ""}${value === chat.style ? " (now)" : ""} · /style ${value}` }));
     const wanted = words === "" ? await chat.pick("How should the AI answer?", offered) : words.toLowerCase();
     if (wanted === null || wanted === chat.style) { chat.say("Nothing was changed."); return; }
     if (!Object.hasOwn(WAYS, wanted)) throw new Error(`AMC does not know this way of answering. Choose one of these: ${offered.map(one => one.value).join(", ")}.`);

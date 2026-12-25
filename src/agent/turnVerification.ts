@@ -305,15 +305,15 @@ const REASONS: Readonly<Record<string, string>> = {
   "check-errored": "recording this turn's checks failed",
   "unknown-reason": "the record names a reason this version does not know"
 };
-/** One plain line for a person, e.g. "Turn 3 ran 2 actions that can change files; no check ran afterwards." Escaped for a terminal. */
+/** One plain line for a person, e.g. "Turn 3 ran 2 actions that can change something; no check ran afterwards." Escaped for a terminal. */
 export function describeTurnCheck(row: TurnCheckRow): string {
   const watched = (row.verificationChanged ?? 0) > 0 ? " It also changed files that you asked AMC to watch, for example tests." : "";
   return escapeTerminalControls(turnCheckWords(row) + watched);
 }
 function turnCheckWords(row: TurnCheckRow): string {
-  const actions = `Turn ${row.turn} ran ${row.changes} action${row.changes === 1 ? "" : "s"} that can change files`;
+  const actions = `Turn ${row.turn} ran ${row.changes} action${row.changes === 1 ? "" : "s"} that can change something`;
   const off = row.verifyOnStop === "off" ? " Checks after edits were turned off for this run." : "";
-  if (row.status === "no-changes") return `Turn ${row.turn} ran no action that can change files.`;
+  if (row.status === "no-changes") return `Turn ${row.turn} ran no action that can change something.`;
   if (row.status === "changed-and-checked-pass") return `${actions}; the configured check ran afterwards and passed.`;
   if (row.status === "changed-and-checked-fail") return `${actions}; the configured check ran afterwards and FAILED. Do not read the reply above as "done".`;
   if (row.passedBeside === true) return `${actions}. Your checks passed while a background command was running, so they do not count as passed.`;
