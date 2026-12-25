@@ -182,7 +182,7 @@ The terminal uses the account of the folder that has the name of your computer a
 
 ## For programs that use the API
 
-Every route works on the file of the signed-in person. No role opens the file of somebody else. While a folder has no account with a name, the browser that a start link opened works on the file of this computer, and only from the same computer (403 `NOT_HERE` otherwise). When the folder has an account with a name, a start link opens no About you (403 `ACCOUNT_NEEDED`).
+Every route works on the file of the signed-in person. No role opens the file of somebody else. While a folder has no account with a name, the browser that a start link opened works on the file of this computer, and only from the same computer (403 otherwise). When the folder has an account with a name, a start link opens no About you (403 `ACCOUNT_NEEDED`).
 
 | Route | Does |
 | --- | --- |
