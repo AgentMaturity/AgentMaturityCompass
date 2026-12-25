@@ -6,6 +6,8 @@
 import { placeStamp } from "./nativeTaskConnections.js";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
+import { hasNeverClosedPart } from "../ledger/neverClosedPart.js";
+import { NEVER_CLOSED_FINDING, NEVER_CLOSED_NEXT_STEP } from "../session/startRefusal.js";
 import { DEFAULT_STALE_AFTER_MS, recoverSession } from "../session/sessionRecovery.js";
 import { authenticateJsonlContinuation, JsonlContinuationRefused } from "../session/jsonlContinuation.js";
 import { AMCNativeRefusedError } from "../sdk/nativeAgentErrors.js";
@@ -98,9 +100,10 @@ const WHY: Readonly<Record<string, string>> = {
   NATIVE_CREDENTIAL_MISSING: "AMC has no key for the AI company of this chat. Add the key, then try again.",
   NATIVE_SCOPE_CHANGED: "The tools that this agent may use have changed since the chat began. Start a new chat to go on."
 };
-export function whyNot(error: unknown): string {
+export function whyNot(error: unknown, workspace: string): string {
   const reason = error instanceof AMCNativeRefusedError ? (error.data as { reason?: unknown } | null | undefined)?.reason
     : error instanceof NativeTaskServiceError ? error.code : undefined;
+  if (reason === "TAMPERED" && hasNeverClosedPart(workspace)) return `${NEVER_CLOSED_FINDING} ${NEVER_CLOSED_NEXT_STEP}`;
   if (typeof reason === "string" && Object.hasOwn(WHY, reason)) return WHY[reason]!;
   return error instanceof NativeTaskServiceError ? error.message : "AMC could not start the program behind it. Try again, or start a new chat.";
 }
@@ -200,7 +203,7 @@ export function nativeTaskWake(hooks: WakeHooks): {
       if (signal.aborted) await entry.finishing;
       else {
         if (!preparing) { entry.state = before; throw error; }
-        entry.error = `This chat could not start again. ${whyNot(error)}`;
+        entry.error = `This chat could not start again. ${whyNot(error, hooks.workspace)}`;
         await hooks.stop(entry);
         entry.state = "failed";
       }

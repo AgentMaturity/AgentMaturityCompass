@@ -13,7 +13,7 @@ import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { AgentLoopCliIo, RunOptions } from "../cli-agent-options.js";
 import { liveNativeFailureGuidance, renderNativeFailureGuidance } from "../agent/nativeFailureGuidance.js";
 import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
-import { startRefusalFinding, startRefusalNextAction } from "../session/startRefusal.js";
+import { NEVER_CLOSED_FINDING, startRefusalFinding, startRefusalNextAction } from "../session/startRefusal.js";
 import { DEFAULT_HANDOFF_NOTE_LIMIT, handoffFlags } from "../session/handoffNote.js";
 
 /**
@@ -176,7 +176,7 @@ export function reportEvidenceIntegrityRefusal(io: AgentLoopCliIo, error: unknow
   const finding = startRefusalFinding(error);
   const live = liveNativeFailureGuidance(error);
   if (finding === undefined || live.code !== "AMC_EVIDENCE_INTEGRITY") return false;
-  const next = startRefusalNextAction(finding), closed = finding === KEYS_CLOSED_FINDING;
+  const next = startRefusalNextAction(finding), closed = finding === KEYS_CLOSED_FINDING || finding === NEVER_CLOSED_FINDING;
   const guidance = next === undefined ? live : { ...live, nextAction: next, ...(closed && { summary: finding }) };
   if (json) io.log(JSON.stringify({ ok: false, refused: { code: guidance.code, summary: guidance.summary, nextAction: guidance.nextAction, firstFailure: finding } }));
   // In words on stderr too: native chat runs this command with --json and shows the child's stderr to the person.
