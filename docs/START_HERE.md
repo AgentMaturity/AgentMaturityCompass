@@ -40,7 +40,7 @@ To start an agent from your chat, name it, review the first question and choose 
 
 ### Use a terminal
 
-In an empty folder, `amc up` starts Chat in the browser. For a conversation in the terminal, type `amc` and choose an AI from the list. **Look around first, with made-up answers** tests recording without an AI. Type `/exit`, then `amc session check` in the folder AMC printed. The first time, it asks you to confirm the key that signs the records with `amc trust pin-monitor`. In a folder that somebody else made, [compare the fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) with the owner first.
+In an empty folder, `amc up` prints a link to Chat in your browser. For a conversation in the terminal, type `amc` and choose an AI from the list. **Look around first, with made-up answers** tests recording without an AI. Type `/exit`, then `amc session check` in the folder AMC printed. The first time, it asks you to confirm the key that signs the records with `amc trust pin-monitor`. In a folder that somebody else made, [compare the fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) with the owner first.
 
 Run a local demonstration, then check its signed record. This uses made-up answers and an echo tool. No AI account or paid request is needed. It checks recording and replay. It does not establish model quality or a maturity level.
 

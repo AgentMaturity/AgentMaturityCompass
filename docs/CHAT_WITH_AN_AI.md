@@ -4,7 +4,7 @@ Ask a question in your browser or in a terminal. AMC writes down what you asked,
 
 ## Ask your first question
 
-1. Open a terminal in an empty folder and type `amc up`. Your browser opens a chat. You need no account for this.
+1. Open a terminal in an empty folder and type `amc up`. Open the link that it prints: it leads to a chat in your browser. You need no account for this.
 2. Write what you need and press **Enter**. **Shift+Enter** begins a new line.
 3. AMC asks **Which AI should answer?** Choose an AI on this computer, your ChatGPT plan or a key. To look around first, choose **Look first, with made-up answers**. That costs nothing.
 4. Read the line below the box. It says where your words go and whether an answer costs money.

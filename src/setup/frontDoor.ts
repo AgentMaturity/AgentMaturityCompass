@@ -336,7 +336,7 @@ async function selectInLines(message: string, options: readonly MenuOption[]): P
   const lines = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const taken = await rowPicker({ plain: true, log: line => { console.log(line); }, ask: question => lines.question(question) })(message, options);
-    if (taken === null) throw new Error("Nothing was chosen.");
+    if (taken === null) { console.log("Nothing was started."); process.exit(0); }
     return taken;
   } finally { lines.close(); }
 }
