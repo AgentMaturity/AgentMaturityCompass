@@ -15,17 +15,17 @@ It works for one person at a desk and for a firm with rules.
   <tr>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="website/img/console-home-dark.webp">
-        <img src="website/img/console-home.webp" alt="The Home page asks what you need. Below are an example, a job for an agent and your things from other assistants.">
+        <source media="(prefers-color-scheme: dark)" srcset="website/img/chat-dark.webp">
+        <img src="website/img/chat.webp" alt="A chat. Somebody asks what a clinic notice leaves out. The answer has a table with three missing things.">
       </picture>
-      <p><b>Start.</b> Ask a question, look at an example or bring your things from another assistant.</p>
+      <p><b>Ask.</b> Chat with an AI on this computer or with one of an AI company.</p>
     </td>
     <td width="50%">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="website/img/a4-approval-dark.webp">
-        <img src="website/img/a4-approval.webp" alt="An example agent wants to save a file named summary.md. The buttons say Yes, once and No.">
+        <source media="(prefers-color-scheme: dark)" srcset="website/img/chat-asks-dark.webp">
+        <img src="website/img/chat-asks.webp" alt="A chat with a folder. The AI wants to write the file letters/anna-berg.txt and shows all of it. The buttons say Yes, once, Yes, and all small changes in this chat, No, and No, because.">
       </picture>
-      <p><b>Decide.</b> The agent shows the file before it saves it. This example is made up. No AI ran.</p>
+      <p><b>Decide.</b> The AI shows a file before it saves it, and waits for you.</p>
     </td>
   </tr>
   <tr>
@@ -44,7 +44,25 @@ It works for one person at a desk and for a firm with rules.
       <p><b>Set limits.</b> See what an agent may do on its own and where it asks first.</p>
     </td>
   </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="website/img/evidence-dark.webp">
+        <img src="website/img/evidence.webp" alt="The page Evidence lists what AMC wrote down: an agent asked for approval, and Meera said yes. Beside it stands how strong each kind of record is.">
+      </picture>
+      <p><b>Look back.</b> See what AMC wrote down, who said yes and how strong each record is.</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="website/img/leaves-dark.webp">
+        <img src="website/img/leaves.webp" alt="The page What leaves. It says that AMC sends nothing to its maker and lists each way out of the computer.">
+      </picture>
+      <p><b>Know what goes out.</b> One page lists each way out of your computer.</p>
+    </td>
+  </tr>
 </table>
+
+The people and the answers in these pictures are made up. A stand-in for an AI wrote the answers.
 
 ## Install
 
