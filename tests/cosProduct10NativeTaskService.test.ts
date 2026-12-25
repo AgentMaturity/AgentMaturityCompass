@@ -366,7 +366,7 @@ describe("P10 native task media lifecycle", () => {
     expect(new NativeTaskDescriptors(root).read(first.taskId)).toEqual(retained);
     const resumed = await observer.resume(actor, first.taskId, 2);
     expect(resumed.sessionId).toBe(first.sessionId); expect(clients).toHaveLength(2);
-    expect(clients[1]!.resumeSession).toHaveBeenCalledWith(first.sessionId);
+    expect(clients[1]!.resumeSession).toHaveBeenCalledWith(first.sessionId, { withoutHistory: true });
     expect(clients[1]!.newSession).not.toHaveBeenCalled(); expect(clients[1]!.session.promptAudioParts).not.toHaveBeenCalled();
   });
 
@@ -434,7 +434,7 @@ describe("P10 native task media lifecycle", () => {
     expect(options.providers.find(provider => provider.id === "gemini")?.input?.audioMimeTypes).toEqual([]);
     // The providers the CLI/ACP already route are offered here with honest credential and model semantics; none is probed.
     expect(options.providers.find(provider => provider.id === "deepseek")).toMatchObject({ local: false, model: "required",
-      credential: { ref: "DEEPSEEK_API_KEY" }, input: expect.objectContaining({ formats: ["text"] }) });
+      credential: { ref: "DEEPSEEK_API_KEY" }, input: expect.objectContaining({ formats: ["text", "amc-image-input@2"] }) });
     expect(options.providers.find(provider => provider.id === "ollama")).toMatchObject({ local: true, model: "required", credential: null,
       input: expect.objectContaining({ formats: ["text", "amc-image-input@2"], audioMimeTypes: [] }) });
     expect(options.providers.find(provider => provider.id === "stub")).toMatchObject({ local: true, model: "fixed", credential: null });
@@ -460,13 +460,13 @@ describe("P10 native task media lifecycle", () => {
   });
 
   // One answer stopped at 1,024 tokens and after two minutes, whatever model the person had chosen.
-  test("a chat may ask for 16,384 tokens and works for an hour, and without a number it gets what the terminal gives the same model", async () => {
+  test("a chat may ask for 64,000 tokens and works for an hour, and without a number it gets what the terminal gives the same model", async () => {
     const s = service();
     const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string; maxTokens?: number } = {}): NativeTaskStartRequest =>
       ({ clientRequestId: randomUUID(), agentId: "default", provider, tools: "none", prompt: "hello", ...extra });
-    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 64, maxTokens: 16_384, turnTimeoutMs: 3_600_000, lifetimeMs: 10_800_000 });
-    await expect(s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 16_385 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
-    expect((await s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 16_384 }))).maxTokens).toBe(16_384);
+    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 128, maxTokens: 64_000, turnTimeoutMs: 3_600_000, lifetimeMs: 10_800_000 });
+    await expect(s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 64_001 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+    expect((await s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 64_000 }))).maxTokens).toBe(64_000);
     for (const [provider, model] of [["openai", "gpt-4o-mini"], ["openai", "a-model-the-catalog-does-not-know"], ["stub", undefined]] as const) {
       const task = await s.start(actor, ask(provider, model === undefined ? {} : { model }));
       expect(task).toMatchObject({ state: "running", maxTokens: Number(chatDefaults(root, provider, model ?? null).maxTokens) });
@@ -585,7 +585,7 @@ describe("a chat goes on without a button", () => {
     const message = { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Go on." };
     expect(await s.turn(actor, id, message)).toMatchObject({ state: "running", revision: 2, error: null });
     expect(clients).toHaveLength(2);
-    expect(clients[1]!.resumeSession).toHaveBeenCalledExactlyOnceWith("p10-synthetic-session");
+    expect(clients[1]!.resumeSession).toHaveBeenCalledExactlyOnceWith("p10-synthetic-session", { withoutHistory: true });
     expect(clients[1]!.session.prompt).toHaveBeenCalledExactlyOnceWith("Go on.");
 
     await finish(new Error("the native runtime process exited"));
@@ -779,7 +779,7 @@ describe("a chat goes on without a button", () => {
 
   test("refusals keep every idle chat and the oldest of my own gives way first", async () => {
     const s = service(), other = { ...actor, principalId: "other" };
-    expect((await s.configuration(actor)).limits.maxMessages).toBe(100);
+    expect((await s.configuration(actor)).limits.maxMessages).toBe(1_000);
     const foreign = await s.start(other, text());
     await finish();
     await vi.waitFor(() => expect(s.poll(other, foreign.taskId).task.state).toBe("idle"));
