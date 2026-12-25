@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import inquirer from "inquirer";
 import { getAgentPaths } from "../fleet/paths.js";
+import { quietly } from "../net/companyNetwork.js";
 import { readyAi, type ReadyAi } from "./starterAi.js";
 import { menuWanted, seesAll } from "./terminalChoices.js";
 import { runningStudioBridgeBase } from "../studio/studioBridge.js";
@@ -72,8 +73,9 @@ function agentOption(report: SignInReport): MenuOption | null {
 
 /** `chat` in a folder that is ready for work: the same command with the tools of the folder, so one line is enough for both. */
 function chatOption({ coding, providerKeys: [key], answers }: FrontDoorState): MenuOption {
-  const who = key !== undefined ? ` (${key.apiKeyEnv} found)` : answers ? `, with ${escapeTerminalControls(answers.name)}` : " (choose an AI)";
-  return coding === "ready" ? { value: "coding-chat", name: `Work here with an AI${who}. It asks before edits and commands` } : { value: "chat", name: `Chat here in the terminal${who}` };
+  const found = key !== undefined ? ` (${key.apiKeyEnv} found)` : " (choose an AI)", ai = key === undefined && answers ? escapeTerminalControls(answers.name) : null;
+  return coding === "ready" ? { value: "coding-chat", name: `Work here with ${ai ?? `an AI${found}`}. It asks before edits and commands` }
+    : { value: "chat", name: `Chat here in the terminal${ai === null ? found : `, with ${ai}`}` };
 }
 
 /** Only options that can work now, in this order: chat here, in the browser, the last chat, the agents, the demo, a job, the score. */
@@ -347,7 +349,7 @@ export function terminalFrontDoorIo(params: { workspace: string; agentId: string
       choices: options.map((option) => ({ name: option.name, value: option.value })), default: selected }])).choice,
     confirm: async (message) => (await inquirer.prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", message, default: true }])).yes,
     runAmc: (args, chat, extraEnv) => {
-      const code = attached(process.execPath, [entry, ...args], workspace, { ...(chat === true ? process.env : operatorEnv), ...extraEnv });
+      const code = attached(process.execPath, [...quietly(), entry, ...args], workspace, { ...(chat === true ? process.env : operatorEnv), ...extraEnv });
       // A child can change the vault passphrase (the coding setup does): one that no longer opens the vault is not passed on.
       const held = process.env.AMC_VAULT_PASSPHRASE;
       if (held && vaultExists(workspace) && !vaultOpensWith(workspace, held)) delete process.env.AMC_VAULT_PASSPHRASE;

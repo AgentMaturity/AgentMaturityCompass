@@ -6,7 +6,7 @@ import { aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { notAllowed } from "../llm/companyKeys.js";
 import { assertMayAsk } from "../llm/companyRequest.js";
 import { hostOf, placeOf, type AiPlace } from "../llm/workspaceAis.js";
-import { goesDirect, networkNames, QUIET, readCompanyNetwork, shownProxy } from "./companyNetwork.js";
+import { goesDirect, networkNames, quietly, readCompanyNetwork, shownProxy } from "./companyNetwork.js";
 
 const answered = z.strictObject({ reached: z.boolean(), opened: z.string().max(80).nullish(), words: z.string().max(1_000).nullish() });
 const LIMIT_MS = 40_000;
@@ -17,7 +17,7 @@ const failed = (words: string): Tried => ({ works: false, words, opened: null })
 function run(origin: string, env: Record<string, string>, certificates: string): Promise<string> {
   return new Promise((resolve) => {
     // Its own words go nowhere else, and it gets nothing of the environment but the way out.
-    const child = spawn(process.execPath, [...(env.NODE_USE_ENV_PROXY === "1" ? [QUIET] : []), fileURLToPath(new URL("./tryNetwork.js", import.meta.url)), origin],
+    const child = spawn(process.execPath, [...quietly(env), fileURLToPath(new URL("./tryNetwork.js", import.meta.url)), origin],
       { env, stdio: ["pipe", "pipe", "ignore"], timeout: LIMIT_MS, killSignal: "SIGKILL" });
     let said = "";
     child.stdout.on("data", (part: Buffer) => { if (said.length < 4_096) said += part.toString("utf8"); });

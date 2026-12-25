@@ -126,6 +126,9 @@ export const proxyHasPassword = (env: NodeJS.ProcessEnv): boolean =>
 /** Node writes that its reader of these names is new. A person cannot use that sentence. Only for AMC's own programs: an older Node does not start with an option that it does not know. */
 export const QUIET = "--disable-warning=UNDICI-EHPA";
 
+/** Node's own options for a program of AMC that starts with this environment. */
+export const quietly = (env: NodeJS.ProcessEnv = process.env): readonly string[] => env.NODE_USE_ENV_PROXY === "1" ? [QUIET] : [];
+
 /** The same command once more, with another environment. Never comes back. */
 export function startAgain(env: NodeJS.ProcessEnv): never {
   const args = [QUIET, ...process.execArgv, ...process.argv.slice(1)];

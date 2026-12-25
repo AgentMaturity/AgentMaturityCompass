@@ -3,7 +3,7 @@ import { openStore } from "../../cli-credentials-commands.js";
 import { myAis, type MyAis } from "../../llm/myAis.js";
 import { chatStartOf } from "../../studio/chatStart.js";
 import { forNewChat } from "../../studio/chatNext.js";
-import { proxyHere } from "../../studio/firmProxy.js";
+import { goesAroundProxy } from "../../studio/firmProxy.js";
 import { terminalPerson } from "../../you/aboutYouPerson.js";
 import { listChats } from "../nativeInteractiveNavigation.js";
 import type { ChatCommandView } from "./command.js";
@@ -14,8 +14,7 @@ export interface AiChoice { readonly provider: string; readonly model: string; r
 export const sameAi = (one: AiChoice, other: AiChoice | null): boolean => one.provider === other?.provider && one.model === other.model;
 
 async function everyAi({ workspace, amc, own: { credentialsHome: home, credentialsFile: file } }: ChatCommandView): Promise<readonly MyAis[]> {
-  // Node takes the proxy of a firm only when it starts, so another program of AMC asks then.
-  if (proxyHere(workspace, process.env).through !== null) {
+  if (goesAroundProxy(workspace, process.env)) { // another program of AMC asks then
     const { code, stdout } = await amc(["models", "list", "--json", ...(home === undefined ? [] : ["--credentials-home", home]), ...(file === undefined ? [] : ["--credentials-file", file])]);
     return code === 0 ? JSON.parse(stdout) as readonly MyAis[] : []; // it said itself why there is no list
   }

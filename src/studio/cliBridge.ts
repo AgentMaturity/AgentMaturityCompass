@@ -19,6 +19,7 @@
 import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { quietly } from "../net/companyNetwork.js";
 import { bridgedCliChildEnv } from "../utils/providerKeys.js";
 
 /**
@@ -373,7 +374,7 @@ export function runAmcCommand(workspace: string, input: {
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
 
-    const child = spawn(process.execPath, [AMC_CLI_ENTRY, ...input.argv], {
+    const child = spawn(process.execPath, [...quietly(input.env), AMC_CLI_ENTRY, ...input.argv], {
       cwd: workspace,
       env: { ...input.env, AMC_NON_INTERACTIVE: "1", NO_COLOR: "1", FORCE_COLOR: "0" },
       stdio: ["ignore", "pipe", "pipe"],

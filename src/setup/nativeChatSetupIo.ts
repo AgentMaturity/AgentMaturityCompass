@@ -8,7 +8,7 @@ import { resolveAgentId } from "../fleet/paths.js";
 import { nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
 import { STUDIO_TRIAL_PROVIDERS } from "../llm/studioProviders.js";
 import { chatStartOf } from "../studio/chatStart.js";
-import { proxyHere } from "../studio/firmProxy.js";
+import { goesAroundProxy } from "../studio/firmProxy.js";
 import { aiName } from "../you/aboutYouCompanies.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { inspectNativeFirstUse } from "./nativeFirstUseGuide.js";
@@ -63,8 +63,7 @@ export function chatSetupDeps(io: { log: (line: string) => void }): ChatSetupDep
       if (options.credential !== undefined && options.credential !== nativeRouteDefaults(options.provider ?? "")?.defaultCredentialRef) return "type";
       let store: LocalCredentialsService | null = null;
       try {
-        // Node takes the proxy of a firm only when it starts, so this process cannot read the lists. The names can be typed.
-        if (proxyHere(workspace, process.env).through !== null) return "type";
+        if (goesAroundProxy(workspace, process.env)) return "type"; // the names can be typed
         store = find();
         return await chooseAi({
           workspace, agentId: resolveAgentId(workspace, options.agentId), log: io.log, pick: rowPicker({ plain: plainLines(workspace), log: io.log, ask }), refused: (ids) => refusedHere(workspace, ids),

@@ -6,7 +6,7 @@
 import { loadGatewayConfig } from "../gateway/config.js";
 import { STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
-import { isThisComputer, networkEnvironment, QUIET, readCompanyNetwork, shownProxy } from "../net/companyNetwork.js";
+import { isThisComputer, networkEnvironment, readCompanyNetwork, shownProxy } from "../net/companyNetwork.js";
 import { readStudioState } from "./studioState.js";
 
 interface FirmProxy {
@@ -44,8 +44,6 @@ function ownPorts(workspace: string, environment: NodeJS.ProcessEnv): number[] {
 
 export const proxyHere = (workspace: string, environment: NodeJS.ProcessEnv): FirmProxy => firmProxy(environment, ownPorts(workspace, environment));
 
-export const NO_PROXY_WARNING = QUIET;
-
 /** For a program of AMC that asks AI companies itself. No name from the shell makes it accept a certificate that does not check out. */
 export function withFirmProxy(workspace: string, environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return { ...environment, NODE_USE_ENV_PROXY: undefined, NODE_TLS_REJECT_UNAUTHORIZED: undefined, ...proxyHere(workspace, environment).env };
@@ -62,10 +60,14 @@ export const chatProxyEnv = (workspace: string, environment: NodeJS.ProcessEnv, 
 export const proxyProblem = (workspace: string, environment: NodeJS.ProcessEnv, provider: string): string | null =>
   here(provider) ? null : proxyHere(workspace, environment).problem;
 
-/** The same for a question that Studio asks itself. Node takes the proxy only when it starts, so a Studio that began without it would go around it. */
+/** Node takes the proxy only when it starts, so a program that began without it would go around it. */
+export const goesAroundProxy = (workspace: string, environment: NodeJS.ProcessEnv): boolean =>
+  environment.NODE_USE_ENV_PROXY !== "1" && proxyHere(workspace, environment).through !== null;
+
+/** The same as `proxyProblem` for a question that Studio asks itself. */
 export function studioProxyProblem(workspace: string, environment: NodeJS.ProcessEnv, provider: string): string | null {
   if (here(provider)) return null;
   const { problem, through } = proxyHere(workspace, environment);
-  return problem ?? (through !== null && environment.NODE_USE_ENV_PROXY !== "1"
+  return problem ?? (goesAroundProxy(workspace, environment)
     ? `AMC runs without the proxy ${through} that this computer names. Start it with the command amc. Nothing was sent.` : null);
 }
