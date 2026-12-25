@@ -335,13 +335,13 @@ describe("AMC-1482 fail-closed MCP server and tool context", () => {
     const cli = readFileSync(resolve(process.cwd(), "src/cli-tools-commands.ts"), "utf8");
     const studio = readFileSync(resolve(process.cwd(), "src/console/assets/app.js"), "utf8");
     const toolhub = readFileSync(resolve(process.cwd(), "docs/TOOLHUB.md"), "utf8");
-    const readme = readFileSync(resolve(process.cwd(), "README.md"), "utf8");
+    const commands = readFileSync(resolve(process.cwd(), "docs/COMMANDS_BY_JOB.md"), "utf8");
     expect(cli).toContain("emit the complete tool context projection as JSON");
     expect(studio).toContain("renderToolContext(toolContext)");
     expect(studio).not.toContain('JSON.stringify(tools, null, 2)');
     expect(toolhub).toContain("context.kind: mcp");
     expect(toolhub).toContain("proofEligible: false");
-    expect(readme).toContain("amc tools list --json");
+    expect(commands).toContain("amc tools list --json");
 
     for (const file of [
       "src/toolhub/toolContext.ts",

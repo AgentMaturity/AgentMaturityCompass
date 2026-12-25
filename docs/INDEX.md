@@ -28,7 +28,8 @@ Start with a question, give an agent a job or check a signed record. Historical 
 - **Interpret `VALID`, readiness, and claim eligibility** → [Evidence Trust](EVIDENCE_TRUST.md)
 - **Check a fresh install or initialized workspace** → [Doctor](DOCTOR.md)
 - **Find a reference** → [Commands, APIs, libraries, controls and deployment](#reference)
-- **Find a command** → [CLI Command Inventory](CLI_COMMAND_INVENTORY.md)
+- **Find a command** → [Commands by job](COMMANDS_BY_JOB.md) and the [CLI Command Inventory](CLI_COMMAND_INVENTORY.md)
+- **Check a record, or show it to somebody** → [Check your records](CHECK_RECORDS.md)
 - **Navigate the source by structure, not grep** → [Code Graph](CODE_GRAPH.md)
 - **Troubleshoot a blocked workflow** → [Troubleshooting](TROUBLESHOOTING.md)
 
@@ -134,6 +135,34 @@ Start with a question, give an agent a job or check a signed record. Historical 
 - [Eval Suites Against The Native Agent](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVAL_SUITES.md)
 - [The Evaluator: Criteria, Timing, Ranking And Calibrated Judges](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVALUATOR.md)
 - [Agent Evolution: Persona Changes Measured On Held-Out Cases](AGENT_EVOLUTION.md)
+
+## More guides
+
+- [Agent Guide](AGENT_GUIDE.md)
+- [Community Demo Kit](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/COMMUNITY_DEMO_KIT.md)
+- [Why AMC One-Pager](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WHY_AMC_ONE_PAGER.md)
+- [Architecture](ARCHITECTURE_MAP.md)
+- [Install Packages](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/INSTALL_PACKAGES.md)
+- [Support Policy](SUPPORT_POLICY.md)
+- [Release Cadence](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/RELEASE_CADENCE.md)
+- [Community](COMMUNITY.md)
+- [Domain Packs](SECTOR_PACKS.md)
+- [EU AI Act Compliance](EU_AI_ACT_COMPLIANCE.md)
+- [Multi-Agent Trust](MULTI_AGENT_TRUST.md)
+- [Desktop Packages](DESKTOP_PACKAGES.md)
+- [Board L3 Risk Memo](BOARD_RISK_L3_MEMO.md)
+- [The case for AMC](WHY_AMC.md)
+- [Use case gallery](USE_CASES.md)
+- [Role-based guides](PERSONAS.md)
+- [Extended recipes](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/RECIPES.md)
+- [Product editions](PRODUCT_EDITIONS.md)
+- [Services and support](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SERVICES_AND_SUPPORT.md)
+- [Community showcase](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/COMMUNITY_SHOWCASE.md)
+- [Release highlights](RELEASE_HIGHLIGHTS.md)
+- [Benchmark gallery](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/BENCHMARK_GALLERY.md)
+- [Sponsorship](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SPONSORING.md)
+- [Community and support](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/COMMUNITY_SUPPORT.md)
+- [White paper](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md) · [Example projects](https://github.com/AgentMaturity/AgentMaturityCompass/tree/main/examples) · [Playground](https://agentmaturity.co/playground.html)
 
 ## Understand The Proof
 

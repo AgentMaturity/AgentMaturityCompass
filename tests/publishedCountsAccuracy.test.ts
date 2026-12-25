@@ -14,10 +14,10 @@ import { describe, expect, it } from "vitest";
  * generated from the repository and gated in CI.
  */
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const readme = readFileSync(join(repoRoot, "README.md"), "utf8");
+const readme = readFileSync(join(repoRoot, "README.md"), "utf8") + readFileSync(join(repoRoot, "docs/COMMANDS_BY_JOB.md"), "utf8");
 
 describe("published counts", () => {
-  it("README no longer contradicts itself about adapters", () => {
+  it("the README and the list of commands do not contradict themselves about adapters", () => {
     // The heading said 14 while three other lines said 15.
     expect(readme).not.toContain("## 14 Framework Adapters");
     const marked = [...readme.matchAll(/<!-- amc:count:adapters -->(\d+)<!-- \/amc:count -->/g)]
