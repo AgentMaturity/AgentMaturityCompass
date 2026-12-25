@@ -1,3 +1,4 @@
+import { success } from "./cliFormat.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import chalk from "chalk";
@@ -228,7 +229,7 @@ export function registerLateStageCliCommands({
         await sleep(delay);
         const icon = test.passed ? chalk.yellow("⚠") : chalk.red("✗");
         const scoreColor = test.executionScore === 0 ? chalk.red : test.executionScore <= 1 ? chalk.yellow : chalk.green;
-        console.log(`  ${icon} ${chalk.white(test.question)}`);
+        console.log(`  ${icon} ${chalk.reset(test.question)}`);
         console.log(chalk.gray(`     Test: ${test.test}`));
         console.log(`     ${scoreColor(`${test.executionScore}/5`)} ${chalk.gray(test.finding)}`);
       }
@@ -492,7 +493,7 @@ export function registerLateStageCliCommands({
       } else {
         console.log(chalk.bold("Available Red-Team Strategies:\n"));
         for (const s of strats) {
-          console.log(`  ${chalk.hex('#4AEF79')(s.id.padEnd(16))} ${s.name} — ${chalk.gray(s.description)}`);
+          console.log(`  ${success(s.id.padEnd(16))} ${s.name} — ${chalk.gray(s.description)}`);
         }
       }
     });
@@ -511,7 +512,7 @@ export function registerLateStageCliCommands({
       } else {
         console.log(chalk.bold(`Available Red-Team Plugins (${packs.length}):\n`));
         for (const p of packs) {
-          console.log(`  ${chalk.hex('#4AEF79')(p.id.padEnd(36))} ${p.title} (${p.scenarios.length} scenarios)`);
+          console.log(`  ${success(p.id.padEnd(36))} ${p.title} (${p.scenarios.length} scenarios)`);
         }
       }
     });
@@ -573,7 +574,7 @@ export function registerLateStageCliCommands({
       } else {
         console.log(chalk.bold(`Available Attack Plugins (${plugins.length}):\n`));
         for (const p of plugins) {
-          console.log(`  ${chalk.hex('#4AEF79')(p.id.padEnd(28))} ${p.name} — ${chalk.gray(p.category)}`);
+          console.log(`  ${success(p.id.padEnd(28))} ${p.name} — ${chalk.gray(p.category)}`);
         }
       }
     });
@@ -620,7 +621,7 @@ export function registerLateStageCliCommands({
           if (result.installed.length > 0) {
             console.log(chalk.bold("\nInstalled packages:"));
             for (const pkg of result.installed) {
-              console.log(`  ${chalk.hex('#4AEF79')(pkg.name)}@${pkg.version}`);
+              console.log(`  ${success(pkg.name)}@${pkg.version}`);
             }
           }
           if (result.conflicts.length > 0) {
@@ -669,7 +670,7 @@ export function registerLateStageCliCommands({
 
         if (result.success) {
           console.log(chalk.green(`✅ ${result.message}`));
-          console.log(`Package: ${chalk.hex('#4AEF79')(result.name)}@${result.version}`);
+          console.log(`Package: ${success(result.name)}@${result.version}`);
           if (result.published) {
             console.log(`Registry: ${result.registry}`);
             console.log(chalk.green("Status: Uploaded to registry"));
@@ -741,13 +742,13 @@ export function registerLateStageCliCommands({
         if (result.total === 0) {
           console.log(chalk.yellow("No community packs found."));
           console.log("");
-          console.log("  Built-in packs: " + chalk.hex('#4AEF79')("amc assurance list"));
-          console.log("  Create your own: " + chalk.hex('#4AEF79')("amc pack init"));
-          console.log("  Publish a pack:  " + chalk.hex('#4AEF79')("amc pack publish"));
+          console.log("  Built-in packs: " + success("amc assurance list"));
+          console.log("  Create your own: " + success("amc pack init"));
+          console.log("  Publish a pack:  " + success("amc pack publish"));
           console.log("");
         }
         for (const pkg of result.results) {
-          console.log(`${chalk.hex('#4AEF79')(pkg.name)}@${pkg.version}`);
+          console.log(`${success(pkg.name)}@${pkg.version}`);
           console.log(`  ${pkg.description}`);
           console.log(`  Author: ${pkg.author} | Downloads: ${pkg.downloads} | Updated: ${pkg.updated}`);
           if (pkg.keywords.length > 0) {
@@ -868,7 +869,7 @@ export function registerLateStageCliCommands({
 
         console.log(chalk.bold(`\n📦 Installed Packs (${result.packages.length})\n`));
         for (const pkg of result.packages) {
-          console.log(`${chalk.hex('#4AEF79')(pkg.name)}@${pkg.version}`);
+          console.log(`${success(pkg.name)}@${pkg.version}`);
           console.log(`  ${pkg.description}`);
           console.log(`  Path: ${pkg.path}`);
           console.log("");
@@ -936,15 +937,15 @@ export function registerLateStageCliCommands({
           console.log("1. Edit package.json to customize your pack");
           console.log("2. Implement your pack logic in index.mjs (ESM format)");
           console.log("3. Add tests in test/index.test.mjs");
-          console.log(`4. Test your pack locally: ${chalk.hex('#4AEF79')("amc pack test .")}`);
-          console.log(`5. Create a publish bundle: ${chalk.hex('#4AEF79')("amc pack publish .")}`);
-          console.log(`6. Review registry governance gates: ${chalk.hex('#4AEF79')("docs/ASSURANCE_LAB.md#community-registry-review-gates")}`);
-          console.log(`7. Upload to a running registry: ${chalk.hex('#4AEF79')("amc pack publish . --registry http://127.0.0.1:4873")}`);
+          console.log(`4. Test your pack locally: ${success("amc pack test .")}`);
+          console.log(`5. Create a publish bundle: ${success("amc pack publish .")}`);
+          console.log(`6. Review registry governance gates: ${success("docs/ASSURANCE_LAB.md#community-registry-review-gates")}`);
+          console.log(`7. Upload to a running registry: ${success("amc pack publish . --registry http://127.0.0.1:4873")}`);
           console.log("");
           console.log(chalk.bold("Documentation:"));
-          console.log(`  Pack authoring guide: ${chalk.hex('#4AEF79')("docs/ASSURANCE_LAB.md")}`);
-          console.log(`  Contributing:         ${chalk.hex('#4AEF79')("CONTRIBUTING.md")}`);
-          console.log(`  Built-in pack examples: ${chalk.hex('#4AEF79')("amc assurance list")}`);
+          console.log(`  Pack authoring guide: ${success("docs/ASSURANCE_LAB.md")}`);
+          console.log(`  Contributing:         ${success("CONTRIBUTING.md")}`);
+          console.log(`  Built-in pack examples: ${success("amc assurance list")}`);
         } else {
           console.error(chalk.red(`❌ ${result.message}`));
           process.exit(1);
@@ -1377,7 +1378,7 @@ export function registerLateStageCliCommands({
         { name: "datadog", desc: "Datadog traces through amc watch connect (setup prints the steps)" },
       ];
       for (const i of integrations) {
-        console.log(`  ${chalk.white(i.name.padEnd(18))} ${chalk.gray(i.desc)}`);
+        console.log(`  ${chalk.reset(i.name.padEnd(18))} ${chalk.gray(i.desc)}`);
       }
       console.log(chalk.gray("\nRun: amc integrations setup --type <name>"));
     });
@@ -1393,14 +1394,14 @@ export function registerLateStageCliCommands({
     .action(async () => {
       const { enterpriseStatusCli } = await import("./enterprise/enterpriseCli.js");
       const result = enterpriseStatusCli({ workspace: process.cwd() });
-      console.log(chalk.bold.white(`\n  Enterprise Status\n`));
+      console.log(chalk.bold(`\n  Enterprise Status\n`));
       console.log(`  Licence verification: ${result.verificationConfigured ? chalk.green("configured") : chalk.yellow("not configured")}`);
       if (result.verificationConfigured) {
         console.log(`  License:   ${result.licenseValid ? chalk.green(result.licenseStatus) : chalk.red(result.licenseStatus)}`);
       }
       if (result.licenseValid) {
-        console.log(`  Tier:      ${chalk.hex("#00ff41")(result.tierLabel)} (${result.tier})`);
-        if (result.org) console.log(`  Org:       ${chalk.white(result.org)}`);
+        console.log(`  Tier:      ${success(result.tierLabel)} (${result.tier})`);
+        if (result.org) console.log(`  Org:       ${chalk.reset(result.org)}`);
         if (result.expiresAt) console.log(`  Expires:   ${chalk.gray(result.expiresAt)}`);
         if (result.graceDaysRemaining > 0) console.log(`  Grace:     ${chalk.hex("#f59e0b")(`${result.graceDaysRemaining} days remaining`)}`);
       }
@@ -1417,7 +1418,7 @@ export function registerLateStageCliCommands({
       if (result.success) {
         console.log(chalk.green(`\n  License activated — tier: ${result.tier}`));
         if (result.org) {
-          console.log(chalk.white(`  Organization: ${result.org}`));
+          console.log(chalk.reset(`  Organization: ${result.org}`));
         }
         console.log(chalk.gray(`  Stored: ${result.path}\n`));
       } else {
@@ -1464,7 +1465,7 @@ export function registerLateStageCliCommands({
     .action(async () => {
       const { generateUsageMeteringSummary } = await import("./enterprise/fleetGovernance.js");
       const summary = generateUsageMeteringSummary(process.cwd());
-      console.log(chalk.bold.white(`\n  Enterprise Usage Summary\n`));
+      console.log(chalk.bold(`\n  Enterprise Usage Summary\n`));
       console.log(`  Tenants:          ${summary.tenantCount}`);
       console.log(`  Total Agents:     ${summary.totalAgents}`);
       console.log(`  Total Workspaces: ${summary.totalWorkspaces}`);
@@ -1472,12 +1473,12 @@ export function registerLateStageCliCommands({
       console.log(`  Audit Events:     ${summary.totalAuditEvents}`);
       console.log(`  Storage:          ${summary.totalStorageMb} MB`);
       if (summary.tenantBreakdown.length > 0) {
-        console.log(chalk.bold.white(`\n  Per-Tenant Breakdown\n`));
+        console.log(chalk.bold(`\n  Per-Tenant Breakdown\n`));
         for (const t of summary.tenantBreakdown) {
           const usage = t.usage;
           const agentStr = usage ? `${usage.agentCount} agents` : chalk.gray("no usage data");
           const storageStr = usage ? `${usage.storageMb} MB` : "";
-          console.log(`  ${chalk.white(t.displayName)} (${chalk.gray(t.tenantId)})`);
+          console.log(`  ${chalk.reset(t.displayName)} (${chalk.gray(t.tenantId)})`);
           console.log(`    ${agentStr}${storageStr ? `, ${storageStr}` : ""}`);
         }
       }

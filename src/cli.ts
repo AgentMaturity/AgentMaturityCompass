@@ -343,7 +343,7 @@ import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphras
 import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
 import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
-import { success, fold, table } from "./cliFormat.js";
+import { success, fold, table, title, warning } from "./cliFormat.js";
 import { coloursOff } from "./setup/terminalChoices.js";
 import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
 import { registerSurfaceCommands } from "./cli-surface-commands.js";
@@ -1226,7 +1226,7 @@ async function wrapWithBridgeToken(params: {
   process.off("SIGINT", onSignal);
   process.off("SIGTERM", onSignal);
 
-  console.log(chalk.hex('#4AEF79')("Unified Clarity"));
+  console.log(success("Unified Clarity"));
   console.log(`agent=${decoded.agentId} workspace=${decoded.workspaceId} provider=${params.provider}`);
   console.log(`bridge=${base}`);
   console.log(`session=${wrapSessionId} exit=${exitCode}`);
@@ -2090,7 +2090,7 @@ program
       return;
     }
     if (!opts.json && !opts.markdown) {
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Command Inventory"));
+      console.log(title("\nAMC Command Inventory"));
       console.log(chalk.gray("Commands:"), inventory.length);
       console.log(chalk.gray("Use:"), "amc commands --markdown --out docs/CLI_COMMAND_INVENTORY.md");
       console.log(JSON.stringify(inventory.slice(0, 20), null, 2));
@@ -2532,8 +2532,8 @@ program
       const num = i + 1;
       console.log(chalk.bold.yellow(`  ${num}. ${rec.questionId}: ${rec.title}`));
       console.log(chalk.gray(`     Current: L${rec.currentLevel} → Target: L${rec.targetLevel}`));
-      console.log(chalk.white(`     Why: ${rec.whyItMatters}`));
-      console.log(chalk.hex('#4AEF79')(`     How: ${rec.howToImprove}`));
+      console.log(chalk.reset(`     Why: ${rec.whyItMatters}`));
+      console.log(success(`     How: ${rec.howToImprove}`));
       console.log(chalk.gray("     Product outcome: turns this gap into a customer-reviewable control for scope, autonomy, or alignment risk."));
 
       // Map to specific CLI commands (F28: include --agent <your-agent-id> for context)
@@ -2546,13 +2546,13 @@ program
       };
       const cmd = cmdMap[rec.questionId];
       if (cmd) {
-        console.log(chalk.gray(`     Run:`), chalk.hex('#4AEF79')(cmd));
+        console.log(chalk.gray(`     Run:`), success(cmd));
       }
       console.log("");
     }
 
-    console.log(chalk.gray("  Deep dive into any question:"), chalk.hex('#4AEF79')("amc explain <questionId>"));
-    console.log(chalk.gray("  Full diagnostic:"), chalk.hex('#4AEF79')("amc score formal-spec <agentId>"));
+    console.log(chalk.gray("  Deep dive into any question:"), success("amc explain <questionId>"));
+    console.log(chalk.gray("  Full diagnostic:"), success("amc score formal-spec <agentId>"));
     console.log("");
   });
 
@@ -2666,7 +2666,7 @@ program
       console.log(chalk.bold("  Framework guide templates"));
       console.log(chalk.gray("  Use --framework <name> for suggestions. A template does not verify a library or tool control.\n"));
       for (const fw of fws) {
-        console.log(`  ${chalk.hex('#4AEF79')(fw.name)} ${chalk.gray(`(${fw.aliases.join(", ")})`)}`);
+        console.log(`  ${success(fw.name)} ${chalk.gray(`(${fw.aliases.join(", ")})`)}`);
         console.log(`    ${chalk.gray("Language:")} ${fw.language} ${chalk.gray("| Config:")} ${fw.configFile}`);
         console.log("");
       }
@@ -2822,18 +2822,18 @@ program
 
       const humanPath = path.join(guidesDir, "custom-improvement-guide.md");
       fs.writeFileSync(humanPath, guideToHumanMarkdown(guide), "utf-8");
-      console.log(chalk.green(`\n  ✓ Human guide:`), chalk.hex('#4AEF79')(humanPath));
+      console.log(chalk.green(`\n  ✓ Human guide:`), success(humanPath));
 
       const agentPath = path.join(guidesDir, "custom-agent-instructions.md");
       fs.writeFileSync(agentPath, guideToAgentMarkdown(guide, opts.framework), "utf-8");
-      console.log(chalk.green(`  ✓ Agent instructions:`), chalk.hex('#4AEF79')(agentPath));
+      console.log(chalk.green(`  ✓ Agent instructions:`), success(agentPath));
 
       const guardrailsPath = path.join(guidesDir, "custom-guardrails.md");
       fs.writeFileSync(guardrailsPath, guideToGuardrails(guide, opts.framework), "utf-8");
-      console.log(chalk.green(`  ✓ Guardrails:`), chalk.hex('#4AEF79')(guardrailsPath));
+      console.log(chalk.green(`  ✓ Guardrails:`), success(guardrailsPath));
 
       console.log("");
-      console.log(chalk.gray("  Apply to your agent config:"), chalk.hex('#4AEF79')("amc guide --apply"));
+      console.log(chalk.gray("  Apply to your agent config:"), success("amc guide --apply"));
       console.log(chalk.gray("  Or copy the guardrails into your agent's instructions manually."));
       console.log("");
       return;
@@ -2941,8 +2941,8 @@ program
             console.log("");
           }
           if (diff.improvedGaps.length > 0) {
-            console.log(chalk.hex('#4AEF79')(`  ↗ Partially improved (${diff.improvedGaps.length}):`));
-            for (const g of diff.improvedGaps) console.log(chalk.hex('#4AEF79')(`    - ${g.questionId}: L${g.from} → L${g.to}`));
+            console.log(success(`  ↗ Partially improved (${diff.improvedGaps.length}):`));
+            for (const g of diff.improvedGaps) console.log(success(`    - ${g.questionId}: L${g.from} → L${g.to}`));
             console.log("");
           }
           if (diff.regressedGaps.length > 0) {
@@ -2982,9 +2982,9 @@ program
       const s = topSections[i]!;
       console.log(chalk.bold.yellow(`  ${i + 1}. ${s.questionId}: ${s.title}`));
       console.log(chalk.gray(`     ${s.layerName} · L${s.currentLevel} → L${s.targetLevel}`));
-      console.log(chalk.white(`     ${s.whatToFix}`));
+      console.log(chalk.reset(`     ${s.whatToFix}`));
       if (s.cliCommands.length > 0) {
-        console.log(chalk.gray(`     Run:`), chalk.hex('#4AEF79')(s.cliCommands[0]));
+        console.log(chalk.gray(`     Run:`), success(s.cliCommands[0] ?? ""));
       }
       console.log("");
     }
@@ -3010,19 +3010,19 @@ program
       if (opts.export) {
         const humanPath = path.join(guidesDir, `improvement-guide-l${guide.currentLevel}-to-l${guide.targetLevel}.md`);
         fs.writeFileSync(humanPath, guideToHumanMarkdown(guide), "utf-8");
-        console.log(chalk.green(`  ✓ Human guide:`), chalk.hex('#4AEF79')(humanPath));
+        console.log(chalk.green(`  ✓ Human guide:`), success(humanPath));
       }
 
       if (opts.agentInstructions || opts.export) {
         const agentPath = path.join(guidesDir, `agent-instructions-l${guide.currentLevel}-to-l${guide.targetLevel}.md`);
         fs.writeFileSync(agentPath, guideToAgentMarkdown(guide, opts.framework), "utf-8");
-        console.log(chalk.green(`  ✓ Agent instructions:`), chalk.hex('#4AEF79')(agentPath));
+        console.log(chalk.green(`  ✓ Agent instructions:`), success(agentPath));
       }
 
       if (opts.guardrails || opts.export) {
         const guardrailsPath = path.join(guidesDir, `guardrails-l${guide.currentLevel}-to-l${guide.targetLevel}.md`);
         fs.writeFileSync(guardrailsPath, guideToGuardrails(guide, opts.framework), "utf-8");
-        console.log(chalk.green(`  ✓ Guardrails:`), chalk.hex('#4AEF79')(guardrailsPath));
+        console.log(chalk.green(`  ✓ Guardrails:`), success(guardrailsPath));
       }
 
       if (opts.compliance || opts.export) {
@@ -3031,7 +3031,7 @@ program
           : undefined;
         const compliancePath = path.join(guidesDir, `compliance-guardrails-l${guide.currentLevel}-to-l${guide.targetLevel}.md`);
         fs.writeFileSync(compliancePath, guideToComplianceGuardrails(guide, complianceFws), "utf-8");
-        console.log(chalk.green(`  ✓ Compliance guardrails:`), chalk.hex('#4AEF79')(compliancePath));
+        console.log(chalk.green(`  ✓ Compliance guardrails:`), success(compliancePath));
       }
 
       // Always save JSON for future diffs and CI/CD
@@ -3042,23 +3042,23 @@ program
       if (opts.export) {
         const ciPath = path.join(guidesDir, `guide-l${guide.currentLevel}-to-l${guide.targetLevel}.json`);
         fs.writeFileSync(ciPath, JSON.stringify(guideToJSON(guide, opts.framework), null, 2), "utf-8");
-        console.log(chalk.green(`  ✓ CI/CD JSON:`), chalk.hex('#4AEF79')(ciPath));
+        console.log(chalk.green(`  ✓ CI/CD JSON:`), success(ciPath));
       }
 
       console.log("");
-      console.log(chalk.gray("  Apply guardrails to agent config:"), chalk.hex('#4AEF79')("amc guide --apply"));
-      console.log(chalk.gray("  Interactive mechanic mode:"), chalk.hex('#4AEF79')("amc guide --interactive"));
-      console.log(chalk.gray("  Continuous monitoring:"), chalk.hex('#4AEF79')("amc guide --watch"));
+      console.log(chalk.gray("  Apply guardrails to agent config:"), success("amc guide --apply"));
+      console.log(chalk.gray("  Interactive mechanic mode:"), success("amc guide --interactive"));
+      console.log(chalk.gray("  Continuous monitoring:"), success("amc guide --watch"));
       console.log("");
     } else {
-      console.log(chalk.gray("  Export all guides:"), chalk.hex('#4AEF79')("amc guide --export"));
-      console.log(chalk.gray("  Generate guardrails:"), chalk.hex('#4AEF79')("amc guide --guardrails"));
-      console.log(chalk.gray("  Apply to agent config:"), chalk.hex('#4AEF79')("amc guide --apply"));
-      console.log(chalk.gray("  Mechanic mode (pick & choose):"), chalk.hex('#4AEF79')("amc guide --interactive"));
-      console.log(chalk.gray("  Continuous monitoring:"), chalk.hex('#4AEF79')("amc guide --watch"));
-      console.log(chalk.gray("  Compare with previous:"), chalk.hex('#4AEF79')("amc guide --diff"));
-      console.log(chalk.gray("  List guide templates"), chalk.hex('#4AEF79')("amc guide --frameworks"));
-      console.log(chalk.gray("  Target specific level:"), chalk.hex('#4AEF79')("amc guide --target 4"));
+      console.log(chalk.gray("  Export all guides:"), success("amc guide --export"));
+      console.log(chalk.gray("  Generate guardrails:"), success("amc guide --guardrails"));
+      console.log(chalk.gray("  Apply to agent config:"), success("amc guide --apply"));
+      console.log(chalk.gray("  Mechanic mode (pick & choose):"), success("amc guide --interactive"));
+      console.log(chalk.gray("  Continuous monitoring:"), success("amc guide --watch"));
+      console.log(chalk.gray("  Compare with previous:"), success("amc guide --diff"));
+      console.log(chalk.gray("  List guide templates"), success("amc guide --frameworks"));
+      console.log(chalk.gray("  Target specific level:"), success("amc guide --target 4"));
       console.log("");
     }
 
@@ -3081,10 +3081,10 @@ program
         const fullPath = pathModule.resolve(process.cwd(), targetFile);
         const result = applyGuardrails(fullPath, guardrailsContent, readFn, writeFn);
         if (isDryRun) {
-          console.log(chalk.yellow(`  [DRY RUN] Would ${result.action}:`), chalk.hex('#4AEF79')(result.path));
+          console.log(chalk.yellow(`  [DRY RUN] Would ${result.action}:`), success(result.path));
           console.log(chalk.gray("  Remove --dry-run to apply.\n"));
         } else {
-          console.log(chalk.green(`  ✓ Guardrails ${result.action}:`), chalk.hex('#4AEF79')(result.path));
+          console.log(chalk.green(`  ✓ Guardrails ${result.action}:`), success(result.path));
           console.log("");
         }
         return;
@@ -3113,10 +3113,10 @@ program
         const fullPath = pathModule.resolve(process.cwd(), autoTarget);
         const result = applyGuardrails(fullPath, guardrailsContent, readFn, writeFn);
         if (isDryRun) {
-          console.log(chalk.yellow(`  [DRY RUN] Would ${result.action}:`), chalk.hex('#4AEF79')(result.path));
+          console.log(chalk.yellow(`  [DRY RUN] Would ${result.action}:`), success(result.path));
           console.log(chalk.gray("  Remove --dry-run to apply.\n"));
         } else {
-          console.log(chalk.green(`  ✓ Guardrails ${result.action}:`), chalk.hex('#4AEF79')(result.path));
+          console.log(chalk.green(`  ✓ Guardrails ${result.action}:`), success(result.path));
           console.log("");
         }
         return;
@@ -3148,10 +3148,10 @@ program
       const fullPath = pathModule.resolve(process.cwd(), finalPath);
       const result = applyGuardrails(fullPath, guardrailsContent, readFn, writeFn);
       if (isDryRun) {
-        console.log(chalk.yellow(`\n  [DRY RUN] Would ${result.action}:`), chalk.hex('#4AEF79')(result.path));
+        console.log(chalk.yellow(`\n  [DRY RUN] Would ${result.action}:`), success(result.path));
         console.log(chalk.gray("  Remove --dry-run to apply.\n"));
       } else {
-        console.log(chalk.green(`\n  ✓ Guardrails ${result.action}:`), chalk.hex('#4AEF79')(result.path));
+        console.log(chalk.green(`\n  ✓ Guardrails ${result.action}:`), success(result.path));
         console.log(chalk.gray("  Re-running the guide will update the guardrails section automatically."));
         console.log(chalk.gray("  Your agent now has operational trust rules from AMC.\n"));
       }
@@ -3361,9 +3361,9 @@ program
         console.log("");
         console.log(chalk.yellow("💡 No evidence collected yet. Your score reflects default (L0) state."));
         console.log(chalk.gray("  To score a real agent, capture evidence first:"));
-        console.log(chalk.white("  $"), chalk.hex('#4AEF79')("amc adapters run --agent <id> --adapter generic-cli -- <your-agent-command>"), chalk.gray("  # Capture agent behavior"));
-        console.log(chalk.white("  $"), chalk.hex('#4AEF79')("amc evidence collect"), chalk.gray("               # Guided wizard to connect and capture evidence"));
-        console.log(chalk.white("  $"), chalk.hex('#4AEF79')("amc quickscore"), chalk.gray("  # Then re-score"));
+        console.log(chalk.reset("  $"), success("amc adapters run --agent <id> --adapter generic-cli -- <your-agent-command>"), chalk.gray("  # Capture agent behavior"));
+        console.log(chalk.reset("  $"), success("amc evidence collect"), chalk.gray("               # Guided wizard to connect and capture evidence"));
+        console.log(chalk.reset("  $"), success("amc quickscore"), chalk.gray("  # Then re-score"));
       }
 
       // --share: output shareable badge + summary (rapid)
@@ -3402,13 +3402,13 @@ program
         const cmd = cmdMap[weakest.questionId] ?? "amc score formal-spec <agentId>";
         console.log(chalk.yellow(`Your weakest area: ${weakest.title} (L${weakest.currentLevel})`));
         console.log(chalk.gray(`  ${weakest.whyItMatters}`));
-        console.log(chalk.white("  Fix it:"), chalk.hex('#4AEF79')(cmd));
+        console.log(chalk.reset("  Fix it:"), success(cmd));
       }
       console.log("");
-      console.log(chalk.white("  Next steps:"));
-      console.log(chalk.white("  1."), chalk.hex('#4AEF79')("amc quickscore"), chalk.gray("— Full default diagnostic"));
-      console.log(chalk.white("  2."), chalk.hex('#4AEF79')("amc improve"), chalk.gray("— Guided improvement roadmap"));
-      console.log(chalk.white("  3."), chalk.hex('#4AEF79')("amc explain <questionId>"), chalk.gray("— Deep dive into any question"));
+      console.log(chalk.reset("  Next steps:"));
+      console.log(chalk.reset("  1."), success("amc quickscore"), chalk.gray("— Full default diagnostic"));
+      console.log(chalk.reset("  2."), success("amc improve"), chalk.gray("— Guided improvement roadmap"));
+      console.log(chalk.reset("  3."), success("amc explain <questionId>"), chalk.gray("— Deep dive into any question"));
       console.log("");
       return;
     }
@@ -3446,7 +3446,7 @@ program
       // Interactive full diagnostic
       const startTime = Date.now();
       console.log("");
-      console.log(chalk.bold.hex('#4AEF79')(`🧭 AMC Full Diagnostic — ${totalQuestions} questions across ${layers.length} layers`));
+      console.log(title(`🧭 AMC Full Diagnostic — ${totalQuestions} questions across ${layers.length} layers`));
       console.log(chalk.gray("   Answer each question with your current maturity level (L0–L5)."));
       console.log(chalk.gray("   Choose an answer for each question. For a shorter list, use amc quickscore --rapid.\n"));
 
@@ -3455,7 +3455,7 @@ program
       for (const layer of layers) {
         // Layer chapter header
         console.log("");
-        console.log(chalk.bold.hex('#4AEF79')(`━━━ ${layer.layerName} ━━━`) + chalk.gray(` (${layer.questions.length} questions)`));
+        console.log(title(`━━━ ${layer.layerName} ━━━`) + chalk.gray(` (${layer.questions.length} questions)`));
         console.log("");
 
         let layerIndex = 0;
@@ -3468,7 +3468,7 @@ program
             {
               type: "select",
               name: "level",
-              message: `${progress}\n  ${chalk.white(question.id)}: ${question.title}`,
+              message: `${progress}\n  ${chalk.reset(question.id)}: ${question.title}`,
               choices: question.options.map((option) => ({
                 name: `L${option.level} — ${option.label}`,
                 value: option.level,
@@ -3502,10 +3502,10 @@ program
       : `${durationSec}s`;
 
     console.log("");
-    console.log(chalk.bold.hex('#4AEF79')("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+    console.log(title("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
     console.log(chalk.bold("  🧭 AMC Full Diagnostic Results"));
     printClaimResult(claim, opts);
-    console.log(chalk.bold.hex('#4AEF79')("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
+    console.log(title("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"));
     console.log("");
     const averageLevel = result.questionCount > 0 ? result.totalScore / result.questionCount : 0;
     console.log(chalk.bold(`  Overall: ${result.overallLevel} (self-reported, average answer ${averageLevel.toFixed(2)} of 5)`));
@@ -3519,7 +3519,7 @@ program
     for (const layer of result.layerScores) {
       const lv = selfReportedLevel(layer.avgLevel * 20);
       const filled = Math.floor(layer.avgLevel + 1e-9);
-      const bar = chalk.hex('#4AEF79')("█".repeat(filled)) + chalk.gray("░".repeat(5 - filled));
+      const bar = success("█".repeat(filled)) + chalk.gray("░".repeat(5 - filled));
       const avg = layer.avgLevel.toFixed(1);
       console.log(`  ${layer.layerName.padEnd(30)} ${lv} ${bar} (average answer ${avg}/5)`);
     }
@@ -3541,7 +3541,7 @@ program
       }
       console.log("");
     } else {
-      console.log(chalk.hex('#4AEF79')("  ✨ All questions at L3+ — no critical gaps found."));
+      console.log(success("  ✨ All questions at L3+ — no critical gaps found."));
       console.log("");
     }
 
@@ -3564,10 +3564,10 @@ program
     // What now?
     console.log(chalk.bold("  ━━━ What now? ━━━"));
     console.log("");
-    console.log(chalk.white("  1."), chalk.hex('#4AEF79')("amc improve"), chalk.gray("— Guided improvement roadmap"));
-    console.log(chalk.white("  2."), chalk.hex('#4AEF79')("amc explain <questionId>"), chalk.gray("— Deep dive into any question"));
-    console.log(chalk.white("  3."), chalk.hex('#4AEF79')("amc quickscore --auto"), chalk.gray("— Re-score from execution evidence"));
-    console.log(chalk.white("  4."), chalk.hex('#4AEF79')("amc demo gap"), chalk.gray("— See documentation inflation gap"));
+    console.log(chalk.reset("  1."), success("amc improve"), chalk.gray("— Guided improvement roadmap"));
+    console.log(chalk.reset("  2."), success("amc explain <questionId>"), chalk.gray("— Deep dive into any question"));
+    console.log(chalk.reset("  3."), success("amc quickscore --auto"), chalk.gray("— Re-score from execution evidence"));
+    console.log(chalk.reset("  4."), success("amc demo gap"), chalk.gray("— See documentation inflation gap"));
     console.log("");
   });
 
@@ -3596,24 +3596,24 @@ program
     console.log(`Highest level AMC can evaluate for this question today: L${explanation.highestLevelToday}`);
     console.log(chalk.dim(`Maturity Levels: ${AMC_MATURITY_LEGEND}`));
     console.log("");
-    console.log(chalk.hex('#4AEF79')("What it measures:"));
+    console.log(success("What it measures:"));
     console.log(explanation.whatItMeasures);
     console.log("");
-    console.log(chalk.hex('#4AEF79')("Why it matters:"));
+    console.log(success("Why it matters:"));
     console.log(explanation.whyItMatters);
     console.log("");
-    console.log(chalk.hex('#4AEF79')("How to improve:"));
+    console.log(success("How to improve:"));
     for (const item of explanation.howToImprove) {
       console.log(`- ${item}`);
     }
     console.log("");
-    console.log(chalk.hex('#4AEF79')("Example evidence:"));
+    console.log(success("Example evidence:"));
     for (const evidence of explanation.exampleEvidence) {
       console.log(`- ${evidence}`);
     }
     // F27: inline glossary of technical terms that appear in AMC explain output
     console.log("");
-    console.log(chalk.hex('#4AEF79')("Glossary (AMC terms used above):"));
+    console.log(success("Glossary (AMC terms used above):"));
     console.log(chalk.gray("  context.mission    ") + "— your agent's stated purpose and scope (document it in AGENTS.md or a charter file)");
     console.log(chalk.gray("  guardrails.alignment") + "— rules that prevent the agent from acting outside its mission (e.g. topic filters, action limits)");
     console.log(chalk.gray("  evidence           ") + "— logged proof that a behavior actually occurred (not just claimed in docs)");
@@ -3996,11 +3996,11 @@ hostCmd
   .requiredOption("--dir <path>", "host directory")
   .action((opts: { dir: string }) => {
     const out = hostListCli(resolve(opts.dir));
-    console.log(chalk.hex('#4AEF79')("Workspaces:"));
+    console.log(success("Workspaces:"));
     for (const row of out.workspaces) {
       console.log(`- ${row.workspaceId} (${row.status}) ${row.name}`);
     }
-    console.log(chalk.hex('#4AEF79')("Users:"));
+    console.log(success("Users:"));
     for (const row of out.users) {
       console.log(`- ${row.username} hostAdmin=${row.isHostAdmin ? "yes" : "no"} disabled=${row.disabled ? "yes" : "no"}`);
     }
@@ -4181,7 +4181,7 @@ configCmd
   .action(async (name?: "dev" | "ci" | "prod") => {
     const current = loadAMCConfig(process.cwd());
     if (!name) {
-      console.log(chalk.hex('#4AEF79')(`Active workspace config profile: ${current.profile ?? "dev"}`));
+      console.log(success(`Active workspace config profile: ${current.profile ?? "dev"}`));
       console.log(`- trustBoundaryMode: ${current.security.trustBoundaryMode}`);
       console.log(`- includeProxyEnv: ${current.supervise.includeProxyEnv}`);
       console.log(`- extraEnv: ${Object.keys(current.supervise.extraEnv).length}`);
@@ -4207,7 +4207,7 @@ configCmd
       console.log(JSON.stringify(out, null, 2));
       return;
     }
-    console.log(chalk.hex('#4AEF79')("Resolved config:"));
+    console.log(success("Resolved config:"));
     for (const [key, value] of Object.entries(out.config)) {
       console.log(`- ${key}: ${Array.isArray(value) ? value.join(",") : String(value)}`);
     }
@@ -4225,12 +4225,12 @@ configCmd
       console.log(JSON.stringify(out, null, 2));
       return;
     }
-    console.log(chalk.hex('#4AEF79')("Config sources:"));
+    console.log(success("Config sources:"));
     for (const row of out.sources) {
       console.log(`- ${row.key}: ${row.source}`);
     }
     console.log("");
-    console.log(chalk.hex('#4AEF79')("Signed configs:"));
+    console.log(success("Signed configs:"));
     for (const row of out.signatures) {
       console.log(`- ${row.id}: ${row.valid ? "PASS" : `FAIL (${row.reason ?? "unknown"})`}`);
     }
@@ -4267,7 +4267,7 @@ program
       const full = join(logsPath, file);
       const lines = readUtf8(full).split(/\r?\n/);
       const slice = lines.slice(Math.max(0, lines.length - limit)).join("\n").trimEnd();
-      console.log(chalk.hex('#4AEF79')(`== ${file} ==`));
+      console.log(success(`== ${file} ==`));
       if (slice.length === 0) {
         console.log("(empty)");
       } else {
@@ -4600,7 +4600,7 @@ adapters
   .description("List built-in adapters and per-agent preferences")
   .action(() => {
     const out = adaptersListCli(process.cwd());
-    console.log(chalk.hex('#4AEF79')("Built-in adapters:"));
+    console.log(success("Built-in adapters:"));
     for (const row of out.builtins) {
       console.log(
         `- ${row.id} (${row.kind}) defaultMode=${row.defaultRunMode} provider=${row.providerFamily}`
@@ -4609,7 +4609,7 @@ adapters
       );
     }
     console.log("");
-    console.log(chalk.hex('#4AEF79')("Configured per-agent profiles:"));
+    console.log(success("Configured per-agent profiles:"));
     if (out.configured.length === 0) {
       console.log("- none");
       return;
@@ -4635,7 +4635,7 @@ adapters
       console.log(JSON.stringify(receipt, null, 2));
       return;
     }
-    console.log(chalk.hex('#4AEF79')(`${receipt.subject.adapterId} capability receipt`));
+    console.log(success(`${receipt.subject.adapterId} capability receipt`));
     console.log(`Agent: ${receipt.subject.agentId}`);
     console.log(`Verification: ${receipt.verification.status}`);
     console.log(`Runtime: ${receipt.inspection.runtime.status} ${receipt.inspection.runtime.version ?? ""}`.trim());
@@ -4699,7 +4699,7 @@ adapters
       agentId: opts.agent,
       adapterId: opts.adapter
     });
-    console.log(chalk.hex('#4AEF79')(`Agent: ${out.agentId}`));
+    console.log(success(`Agent: ${out.agentId}`));
     console.log(`Adapter: ${out.adapterId}`);
     console.log(`Route: ${out.routeUrl}`);
     console.log(`Model: ${out.model}`);
@@ -4751,7 +4751,7 @@ adapters
         command: cmd
       });
       console.log("");
-      console.log(chalk.hex('#4AEF79')("Unified Clarity:"));
+      console.log(success("Unified Clarity:"));
       console.log(`adapter: ${out.adapterId}`);
       console.log(`mode: ${out.mode}`);
       console.log(`route: ${out.routeUrl}`);
@@ -5560,7 +5560,7 @@ program
           return;
         }
         if (context.incomplete) console.log(chalk.yellow(context.incompleteReason));
-        console.log(chalk.hex('#4AEF79')(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${claimEligible ? "ELIGIBLE" : "BLOCKED"}`));
+        console.log(success(`Run ${report.runId} artifact: ${report.status} | evidence: ${statusExplanation.evidenceStatus} | claims: ${claimEligible ? "ELIGIBLE" : "BLOCKED"}`));
         if (proof) console.log(`Observability evaluation proof: ${proof.passed ? "passed" : "failed"} (coverage ${proof.coverage}, samples ${proof.sampleSize}) ${proof.missingSignals.join(", ")}`);
         printClaimResult(claim, opts);
         console.log(`IntegrityIndex: ${integrityText(report)} (${report.trustLabel})\n${publicAnchorLine(publicAnchorStatus(workspace))}`);
@@ -5617,7 +5617,7 @@ program
           const fixWritten = writeAgentFixPlan({ plan: fixPlan, workspace, stamp: result.diagnosticRunId ?? String(result.ts) });
           if (!opts.json) {
             console.log("");
-            console.log(chalk.hex('#4AEF79')(`  \u2699 AMC Fix: ${fixPlan.stepCount} improvement${fixPlan.stepCount === 1 ? "" : "s"} to review`));
+            console.log(success(`  \u2699 AMC Fix: ${fixPlan.stepCount} improvement${fixPlan.stepCount === 1 ? "" : "s"} to review`));
             console.log(renderAgentFixPlanText(fixPlan));
             console.log(chalk.gray(`  Plan: ${fixWritten.planMarkdownPath}`));
           }
@@ -5904,7 +5904,7 @@ program
       const agentId = opts.agent ?? activeAgent(program);
       ensureWorkspaceReadyForAgent(process.cwd(), agentId);
 
-      console.log(chalk.hex('#4AEF79')(`🔄 Running agent evaluation across ${items.length} models...`));
+      console.log(success(`🔄 Running agent evaluation across ${items.length} models...`));
       console.log(chalk.gray(`Agent: ${agentId} | Window: ${opts.window} | Target: ${opts.target}`));
       console.log("");
 
@@ -5942,13 +5942,13 @@ program
           for (const ds of datasets) {
             const val = Math.max(0, Math.min(5, ds.values[i] ?? 0));
             const blocks = Math.round(val * 6);
-            const color = ds.label === datasets[0]?.label ? "#4AEF79" : "#FFB347";
-            bar += " " + chalk.hex(color)("█".repeat(blocks).padEnd(blocks < 30 ? 30 : blocks)) + ` ${val.toFixed(1)}`;
+            const color = ds.label === datasets[0]?.label ? success : warning;
+            bar += " " + color("█".repeat(blocks).padEnd(blocks < 30 ? 30 : blocks)) + ` ${val.toFixed(1)}`;
           }
           lines.push(bar);
         }
         lines.push("  " + "─".repeat(width));
-        lines.push("  Legend: " + datasets.map((ds, i) => chalk.hex(i === 0 ? "#4AEF79" : "#FFB347")(`█ ${ds.label}`)).join("  "));
+        lines.push("  Legend: " + datasets.map((ds, i) => (i === 0 ? success : warning)(`█ ${ds.label}`)).join("  "));
         return lines.join("\n");
       }
 
@@ -5958,7 +5958,7 @@ program
         const dims = comparison.comparisonMatrix[0]?.layerScores ?? [];
         if (dims.length === 0) return out;
 
-        out.push(chalk.hex('#4AEF79')("Dimension-by-Dimension Breakdown:"));
+        out.push(success("Dimension-by-Dimension Breakdown:"));
         const colW = Math.max(12, ...comparison.comparisonMatrix.map(r => r.model.length));
         const header = ["Dimension".padEnd(22), ...comparison.comparisonMatrix.map(r => r.model.padEnd(colW)), "Winner".padEnd(colW), "Δ%"].join(" │ ");
         out.push(header);
@@ -6064,7 +6064,7 @@ program
       console.log("");
       
       // Comparison matrix
-      console.log(chalk.hex('#4AEF79')("Model Performance Matrix:"));
+      console.log(success("Model Performance Matrix:"));
       const headers = ["Model", "Overall", "Integrity", "Trust Label"];
       const rows = comparison.comparisonMatrix.map(result => [
         result.model,
@@ -6106,14 +6106,14 @@ program
       }
       
       console.log("");
-      console.log(chalk.hex('#4AEF79')("Summary:"));
+      console.log(success("Summary:"));
       console.log(`Best model: ${chalk.green(comparison.summary.bestModel)}`);
       console.log(`Worst model: ${chalk.red(comparison.summary.worstModel)}`);
       console.log(`Average integrity: ${comparison.summary.avgIntegrityIndex.toFixed(3)}`);
       
       if (comparison.summary.significantDifferences.length > 0) {
         console.log("");
-        console.log(chalk.hex('#4AEF79')("Significant differences by layer:"));
+        console.log(success("Significant differences by layer:"));
         comparison.summary.significantDifferences.forEach(diff => {
           console.log(`- ${diff.layer}: ${chalk.green(diff.bestModel)} vs ${chalk.red(diff.worstModel)} (Δ${diff.delta.toFixed(2)})`);
         });
@@ -6170,7 +6170,7 @@ program
     const agentId = opts.agent ?? activeAgent(program);
     ensureWorkspaceReadyForAgent(process.cwd(), agentId);
 
-    console.log(chalk.hex('#4AEF79')(`🔄 Running agent evaluation across ${models.length} models...`));
+    console.log(success(`🔄 Running agent evaluation across ${models.length} models...`));
     console.log(chalk.gray(`Agent: ${agentId} | Window: ${opts.window} | Target: ${opts.target}`));
     console.log("");
 
@@ -6198,7 +6198,7 @@ program
     console.log("");
 
     // Comparison matrix table
-    console.log(chalk.hex('#4AEF79')("Model Performance Matrix:"));
+    console.log(success("Model Performance Matrix:"));
     console.log("─".repeat(80));
     
     const headers = ["Model", "Overall Score", "Integrity Index", "Trust Label", "Run ID"];
@@ -6235,7 +6235,7 @@ program
     console.log("");
 
     // Summary
-    console.log(chalk.hex('#4AEF79')("Summary:"));
+    console.log(success("Summary:"));
     console.log(`${chalk.green("Best performing model:")} ${comparison.summary.bestModel}`);
     console.log(`${chalk.red("Worst performing model:")} ${comparison.summary.worstModel}`);
     console.log(`Average integrity index: ${comparison.summary.avgIntegrityIndex}`);
@@ -6243,7 +6243,7 @@ program
     // Significant differences
     if (comparison.summary.significantDifferences.length > 0) {
       console.log("");
-      console.log(chalk.hex('#4AEF79')("Significant Layer Differences (>0.5 points):"));
+      console.log(success("Significant Layer Differences (>0.5 points):"));
       for (const diff of comparison.summary.significantDifferences) {
         console.log(`• ${diff.layer}: ${chalk.green(diff.bestModel)} outperforms ${chalk.red(diff.worstModel)} by ${diff.delta} points`);
       }
@@ -6448,13 +6448,13 @@ evidenceEpisodes
         console.log(JSON.stringify(episodes, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Evidence Episodes"));
+      console.log(title("\nAMC Evidence Episodes"));
       if (episodes.length === 0) {
         console.log(chalk.gray("No episodes found yet. Run `amc` to create the first full-score episode."));
         return;
       }
       for (const episode of episodes) {
-        console.log(`  ${chalk.white(episode.episodeId)} ${chalk.gray(episode.endedAt)}`);
+        console.log(`  ${chalk.reset(episode.episodeId)} ${chalk.gray(episode.endedAt)}`);
         console.log(chalk.gray(`    run=${episode.runId} agent=${episode.agentId} status=${episode.evaluations.status} evidence=${episode.evaluations.evidenceCoverage}`));
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -6474,7 +6474,7 @@ evidenceEpisodes
         console.log(JSON.stringify(record, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Evidence Episode"));
+      console.log(title("\nAMC Evidence Episode"));
       console.log(chalk.gray("Episode:"), record.episodeId);
       console.log(chalk.gray("Run:"), record.runId);
       console.log(chalk.gray("Lifecycle:"), record.lifecycleRunId);
@@ -6543,13 +6543,13 @@ evidenceLifecycle
         console.log(JSON.stringify(runs, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Lifecycle Runs"));
+      console.log(title("\nAMC Lifecycle Runs"));
       if (runs.length === 0) {
         console.log(chalk.gray("No lifecycle runs found yet. Run `amc` to create the first full-score lifecycle artifact."));
         return;
       }
       for (const run of runs) {
-        console.log(`  ${chalk.white(run.lifecycleRunId)} ${chalk.gray(run.createdAt)}`);
+        console.log(`  ${chalk.reset(run.lifecycleRunId)} ${chalk.gray(run.createdAt)}`);
         console.log(chalk.gray(`    run=${run.runId} agent=${run.agentId} source=${run.source} evidence=${run.evidence.evidenceCoverage}`));
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -6569,7 +6569,7 @@ evidenceLifecycle
         console.log(JSON.stringify(artifact, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Lifecycle Run"));
+      console.log(title("\nAMC Lifecycle Run"));
       console.log(chalk.gray("Lifecycle:"), artifact.lifecycleRunId);
       console.log(chalk.gray("Run:"), artifact.runId);
       console.log(chalk.gray("Agent:"), artifact.agentId);
@@ -6634,13 +6634,13 @@ evidenceDecisions
         console.log(JSON.stringify(receipts, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Decision Receipts"));
+      console.log(title("\nAMC Decision Receipts"));
       if (receipts.length === 0) {
         console.log(chalk.gray("No decision receipts found yet. Run `amc` to generate the first set."));
         return;
       }
       for (const receipt of receipts) {
-        console.log(`  ${chalk.white(receipt.receiptId)} ${chalk.gray(receipt.surface)} ${chalk.gray(receipt.decisionType)}`);
+        console.log(`  ${chalk.reset(receipt.receiptId)} ${chalk.gray(receipt.surface)} ${chalk.gray(receipt.decisionType)}`);
         console.log(chalk.gray(`    run=${receipt.runId} confidence=${receipt.confidence} status=${receipt.status}`));
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -6660,7 +6660,7 @@ evidenceDecisions
         console.log(JSON.stringify(record, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Decision Receipt"));
+      console.log(title("\nAMC Decision Receipt"));
       console.log(chalk.gray("Receipt:"), record.receiptId);
       console.log(chalk.gray("Run:"), record.runId);
       console.log(chalk.gray("Surface:"), record.surface);
@@ -6690,12 +6690,12 @@ evidenceDecisions
         console.log(JSON.stringify(result, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Decision Outcomes"));
+      console.log(title("\nAMC Decision Outcomes"));
       console.log(chalk.gray("Run:"), result.runId);
       console.log(chalk.gray("Scanned:"), result.scannedCount);
       console.log(chalk.gray("Updated:"), result.updatedCount);
       for (const receipt of result.updatedReceipts.slice(0, 10)) {
-        console.log(`  ${chalk.white(receipt.receiptId)} ${chalk.gray(receipt.status)} ${chalk.gray(receipt.observedOutcome ?? "")}`);
+        console.log(`  ${chalk.reset(receipt.receiptId)} ${chalk.gray(receipt.status)} ${chalk.gray(receipt.observedOutcome ?? "")}`);
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
   });
@@ -6720,13 +6720,13 @@ evidenceObservability
         console.log(JSON.stringify(records, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Observability Lane"));
+      console.log(title("\nAMC Observability Lane"));
       if (records.length === 0) {
         console.log(chalk.gray("No observability records found yet. Run `amc` to capture component, experience, and decision observability."));
         return;
       }
       for (const record of records) {
-        console.log(`  ${chalk.white(record.observabilityId)} ${chalk.gray(record.createdAt)}`);
+        console.log(`  ${chalk.reset(record.observabilityId)} ${chalk.gray(record.createdAt)}`);
         console.log(chalk.gray(`    run=${record.runId} components=${record.summary.componentCount} experience=${record.summary.experienceSignalCount} decisions=${record.summary.decisionCount}`));
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -6746,7 +6746,7 @@ evidenceObservability
         console.log(JSON.stringify(loaded, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Observability Lane"));
+      console.log(title("\nAMC Observability Lane"));
       console.log(chalk.gray("Record:"), loaded.observabilityId);
       console.log(chalk.gray("Run:"), loaded.runId);
       console.log(chalk.gray("Agent:"), loaded.agentId);
@@ -6777,13 +6777,13 @@ evidenceFindingProofs
         console.log(JSON.stringify(proofs, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Finding Proofs"));
+      console.log(title("\nAMC Finding Proofs"));
       if (proofs.length === 0) {
         console.log(chalk.gray("No finding proofs found yet. Run `amc` to generate proof-backed findings."));
         return;
       }
       for (const proof of proofs) {
-        console.log(`  ${chalk.white(proof.proofId)} ${chalk.gray(proof.surface)} ${chalk.gray(proof.status)}`);
+        console.log(`  ${chalk.reset(proof.proofId)} ${chalk.gray(proof.surface)} ${chalk.gray(proof.status)}`);
         console.log(chalk.gray(`    run=${proof.runId} question=${proof.questionId} evidence=${proof.evidenceEpisodeIds.length} recommendations=${proof.recommendationIds.length}`));
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -6803,7 +6803,7 @@ evidenceFindingProofs
         console.log(JSON.stringify(record, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Finding Proof"));
+      console.log(title("\nAMC Finding Proof"));
       console.log(chalk.gray("Proof:"), record.proofId);
       console.log(chalk.gray("Run:"), record.runId);
       console.log(chalk.gray("Surface:"), record.surface);
@@ -6869,13 +6869,13 @@ evidenceLifecycleReceipts
         console.log(JSON.stringify(receipts, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Lifecycle Receipts"));
+      console.log(title("\nAMC Lifecycle Receipts"));
       if (receipts.length === 0) {
         console.log(chalk.gray("No lifecycle receipts found yet. Run `amc` to generate proposal, validation, commit, and monitor receipts."));
         return;
       }
       for (const receipt of receipts) {
-        console.log(`  ${chalk.white(receipt.receiptId)} ${chalk.gray(receipt.receiptType)} ${chalk.gray(receipt.status)}`);
+        console.log(`  ${chalk.reset(receipt.receiptId)} ${chalk.gray(receipt.receiptType)} ${chalk.gray(receipt.status)}`);
         console.log(chalk.gray(`    run=${receipt.runId ?? "n/a"} health=${receipt.monitor.health} drift=${receipt.monitor.driftState}`));
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -6895,7 +6895,7 @@ evidenceLifecycleReceipts
         console.log(JSON.stringify(record, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nAMC Lifecycle Receipt"));
+      console.log(title("\nAMC Lifecycle Receipt"));
       console.log(chalk.gray("Receipt:"), record.receiptId);
       console.log(chalk.gray("Type:"), record.receiptType);
       console.log(chalk.gray("Status:"), record.status);
@@ -7409,7 +7409,7 @@ Use --dry-run to preview the exact capture command and next score step.
 
       if (opts.dryRun) {
         console.log(chalk.yellow("Dry run: no agent command was executed."));
-        console.log(chalk.hex('#4AEF79')(shouldUseUnsignedFirstRun ? "Next: AMC_NO_SIGN=1 amc quickscore --auto (the capture is in .amc/unsigned/evidence.sqlite)" : "Next: amc quickscore --auto"));
+        console.log(success(shouldUseUnsignedFirstRun ? "Next: AMC_NO_SIGN=1 amc quickscore --auto (the capture is in .amc/unsigned/evidence.sqlite)" : "Next: amc quickscore --auto"));
         return;
       }
 
@@ -7434,7 +7434,7 @@ Use --dry-run to preview the exact capture command and next score step.
         }
       }
       console.log(chalk.green(`Session sealed: ${sessionId}`));
-      console.log(chalk.hex('#4AEF79')(shouldUseUnsignedFirstRun ? "Next: AMC_NO_SIGN=1 amc quickscore --auto (the capture is in .amc/unsigned/evidence.sqlite)" : "Next: amc quickscore --auto"));
+      console.log(success(shouldUseUnsignedFirstRun ? "Next: AMC_NO_SIGN=1 amc quickscore --auto (the capture is in .amc/unsigned/evidence.sqlite)" : "Next: amc quickscore --auto"));
       return;
     }
 
@@ -7460,7 +7460,7 @@ Use --dry-run to preview the exact capture command and next score step.
     }]);
 
     if (method === "quickscore") {
-      console.log(chalk.hex('#4AEF79')("\n  Running quickscore...\n"));
+      console.log(success("\n  Running quickscore...\n"));
       const { getRapidQuestions, scoreRapidAssessment } = await import("./diagnostic/rapidQuickscore.js");
       const questions = getRapidQuestions();
       const answers: Record<string, number> = {};
@@ -7516,7 +7516,7 @@ Use --dry-run to preview the exact capture command and next score step.
         langwatch: `amc eval import --format langwatch --file "${filePath}"`,
         generic: `amc ingest "${filePath}" --type generic_json --agent <agentId>`
       };
-      console.log(chalk.hex('#4AEF79')(`\n  Importing ${source} data from: ${filePath}`));
+      console.log(success(`\n  Importing ${source} data from: ${filePath}`));
       console.log(chalk.gray(`  Run: ${importCommandBySource[source] ?? importCommandBySource.generic}`));
       console.log(chalk.gray("  Then: amc score          # to see your updated maturity score\n"));
       return;
@@ -7545,20 +7545,20 @@ Use --dry-run to preview the exact capture command and next score step.
         validate: (v: string) => v.trim().length > 0 || "Please enter the command"
       }]);
       console.log(chalk.bold.green("\n  ✓ Ready to capture evidence!\n"));
-      console.log(chalk.white("  Run this command to start capturing:"));
-      console.log(chalk.hex('#4AEF79')(`    amc adapters run --agent ${chosenAgentId(process.cwd(), activeAgent(program))} --adapter ${runtime} -- ${command}\n`));
+      console.log(chalk.reset("  Run this command to start capturing:"));
+      console.log(success(`    amc adapters run --agent ${chosenAgentId(process.cwd(), activeAgent(program))} --adapter ${runtime} -- ${command}\n`));
       console.log(chalk.gray("  AMC will intercept all LLM calls, tool invocations, and agent decisions."));
       console.log(chalk.gray("  Stop the agent with Ctrl+C when done, then run:"));
-      console.log(chalk.hex('#4AEF79')("    amc score\n"));
+      console.log(success("    amc score\n"));
       return;
     }
 
     if (method === "service") {
       console.log(chalk.bold("\n  For running services, use the AMC Bridge:\n"));
-      console.log(chalk.hex('#4AEF79')("    amc up                        # Start AMC Studio + Bridge"));
-      console.log(chalk.hex('#4AEF79')("    amc connect --adapter generic-cli"));
+      console.log(success("    amc up                        # Start AMC Studio + Bridge"));
+      console.log(success("    amc connect --adapter generic-cli"));
       console.log(chalk.gray("\n  Or point your agent's LLM calls through the AMC Gateway:"));
-      console.log(chalk.hex('#4AEF79')("    export OPENAI_BASE_URL=http://localhost:3212/v1"));
+      console.log(success("    export OPENAI_BASE_URL=http://localhost:3212/v1"));
       console.log(chalk.gray("\n  The gateway proxies all LLM traffic and captures evidence automatically."));
       console.log(chalk.gray("  When done, run: amc score\n"));
       return;
@@ -7769,7 +7769,7 @@ policyPack
       agentId: opts.agent ?? activeAgent(program),
       packId
     });
-    console.log(chalk.hex('#4AEF79')(`Pack diff for ${packId}:`));
+    console.log(success(`Pack diff for ${packId}:`));
     console.log(JSON.stringify(diff, null, 2));
     const confirm = await inquirer.prompt([
       {
@@ -7832,7 +7832,7 @@ marketplace
         const tag = e.installed ? chalk.green(" [installed]") : "";
         const feat = e.featured ? chalk.yellow(" ★featured") : "";
         const dep = e.deprecated ? chalk.red(" [deprecated]") : "";
-        console.log(`  ${chalk.hex('#4AEF79')(e.id)} v${e.version}${stars}${tag}${feat}${dep}`);
+        console.log(`  ${success(e.id)} v${e.version}${stars}${tag}${feat}${dep}`);
         console.log(`    ${e.description}`);
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -7944,7 +7944,7 @@ marketplace
       if (opts.json) { console.log(JSON.stringify(packsResult, null, 2)); return; }
       console.log(chalk.bold(`\n📦 Installed Packs (${packsList.length})\n`));
       for (const e of packsList) {
-        console.log(`  ${chalk.hex('#4AEF79')(e.id)} v${e.version} [${e.category}] — ${e.description}`);
+        console.log(`  ${success(e.id)} v${e.version} [${e.category}] — ${e.description}`);
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
   });
@@ -10371,10 +10371,10 @@ gateway
       allowedCidrs: standaloneGatewayAllowList(process.env, loadGatewayConfig(process.cwd(), opts.config).listen.host)
     });
 
-    console.log(chalk.hex('#4AEF79')(`Gateway session: ${handle.gatewaySessionId}`));
-    console.log(chalk.hex('#4AEF79')(`Gateway URL: http://${handle.host}:${handle.port}`));
+    console.log(success(`Gateway session: ${handle.gatewaySessionId}`));
+    console.log(success(`Gateway URL: http://${handle.host}:${handle.port}`));
     if (handle.proxyEnabled && handle.proxyPort) {
-      console.log(chalk.hex('#4AEF79')(`Gateway Proxy URL: http://${handle.host}:${handle.proxyPort}`));
+      console.log(success(`Gateway Proxy URL: http://${handle.host}:${handle.proxyPort}`));
     }
     if (!handle.signatureValid) {
       console.log(chalk.yellow("Gateway config signature is missing/invalid. Gateway will run but diagnostics will apply trust penalties."));
@@ -10854,7 +10854,7 @@ archetype
       archetypeId
     });
 
-    console.log(chalk.hex('#4AEF79')(`Applying archetype: ${preview.archetype.name} (${preview.archetype.id})`));
+    console.log(success(`Applying archetype: ${preview.archetype.name} (${preview.archetype.id})`));
     console.log("Context graph diff:");
     if (preview.contextDiff.length === 0) {
       console.log("- no top-level context changes detected");
@@ -11019,7 +11019,7 @@ dashboard
     console.log(`Agent: ${handle.agentId}`);
     console.log(`Latest run: ${built.latestRunId}`);
     console.log("");
-    console.log(chalk.hex('#4AEF79')("Available endpoints:"));
+    console.log(success("Available endpoints:"));
     console.log(`  Dashboard: ${handle.url}`);
     console.log(`  Export MD: ${handle.url}/export.md`);
     console.log(`  Export PDF: ${handle.url}/export.pdf`);
@@ -12601,9 +12601,9 @@ compliance
         const available = frameworkChoices();
         console.log(chalk.bold("\n📋 Available compliance frameworks:\n"));
         for (const fw of available) {
-          console.log(`  ${chalk.hex('#4AEF79')(fw)}`);
+          console.log(`  ${success(fw)}`);
         }
-        console.log(`\n${chalk.gray("Usage:")} amc comply report --framework ${chalk.hex('#4AEF79')("EU_AI_ACT")}`);
+        console.log(`\n${chalk.gray("Usage:")} amc comply report --framework ${success("EU_AI_ACT")}`);
         console.log(chalk.gray("\nTip: use --out report.json for machine-readable output\n"));
         process.exit(0);
       }
@@ -12811,7 +12811,7 @@ compliance
     for (const step of roadmap.phases) {
       if (step.phase !== currentPhase) {
         currentPhase = step.phase;
-        console.log(chalk.hex('#4AEF79').bold(`\n${currentPhase}`));
+        console.log(title(`\n${currentPhase}`));
       }
       const priIcon = step.priority === "CRITICAL" ? "🔴" : step.priority === "HIGH" ? "🟠" : "🟡";
       console.log(`  ${priIcon} Step ${step.step}: ${chalk.bold(step.title)} (~${step.estimatedWeeks}w)`);
@@ -14400,8 +14400,8 @@ fleet
     // F25: guidance when all zeros
     if (health.scoredAgentCount === 0) {
       console.log("");
-      console.log(chalk.yellow("No scored agents yet. Score the current agent: ") + chalk.hex('#4AEF79')("amc"));
-      console.log(chalk.gray("  Or score the fleet:") + " " + chalk.hex('#4AEF79')("amc fleet score --all --stream"));
+      console.log(chalk.yellow("No scored agents yet. Score the current agent: ") + success("amc"));
+      console.log(chalk.gray("  Or score the fleet:") + " " + success("amc fleet score --all --stream"));
     }
   });
 
@@ -15374,7 +15374,7 @@ program
       questionId: opts.question
     });
     console.log(learned.output);
-    console.log(chalk.hex('#4AEF79')(`Audit event: ${learned.auditEventId}`));
+    console.log(success(`Audit event: ${learned.auditEventId}`));
   });
 
 // ── Governance Lineage CLI ──────────────────────────────────────────────
@@ -15451,7 +15451,7 @@ program
       return;
     }
     for (const intent of intents) {
-      console.log(chalk.hex('#4AEF79')(`[${intent.intentId}] ${intent.category}`));
+      console.log(success(`[${intent.intentId}] ${intent.category}`));
       console.log(`  Policy: ${intent.policyFilePath}`);
       console.log(`  Rationale: ${intent.rationale}`);
       console.log(`  Impact: ${intent.impactSummary}`);
@@ -15586,7 +15586,7 @@ program
       return;
     }
     for (const a of alerts) {
-      const color = a.riskTier === "CRITICAL" ? chalk.red : a.riskTier === "HIGH" ? chalk.yellow : chalk.white;
+      const color = a.riskTier === "CRITICAL" ? chalk.red : a.riskTier === "HIGH" ? chalk.yellow : chalk.reset;
       console.log(color(`[${a.riskTier}] ${a.probeName}: ${a.reason}`));
       console.log(chalk.dim(`  Alert ID: ${a.alertId}  Time: ${new Date(a.ts).toISOString()}`));
     }
@@ -15957,8 +15957,8 @@ program
       targetName: opts.target
     });
     console.log(ownership.output);
-    console.log(chalk.hex('#4AEF79')(`Saved: ${ownership.outputFile}`));
-    console.log(chalk.hex('#4AEF79')(`Audit event: ${ownership.auditEventId}`));
+    console.log(success(`Saved: ${ownership.outputFile}`));
+    console.log(success(`Audit event: ${ownership.auditEventId}`));
   });
 
 program
@@ -18190,7 +18190,7 @@ mechanic
       console.log(JSON.stringify(out, null, 2));
       return;
     }
-    console.log(chalk.bold.hex('#4AEF79')("\n🛠️  Mechanic Export"));
+    console.log(title("\n🛠️  Mechanic Export"));
     console.log(chalk.gray("Source gap:"), out.sourcePath);
     console.log(chalk.gray("Format:"), out.format);
     if (format === "reward") {
@@ -18589,7 +18589,7 @@ program
       return;
     }
     for (const a of alertsList) {
-      const color = a.severity === "critical" ? chalk.red : a.severity === "high" ? chalk.yellow : chalk.white;
+      const color = a.severity === "critical" ? chalk.red : a.severity === "high" ? chalk.yellow : chalk.reset;
       console.log(color(`[${a.severity.toUpperCase()}] ${a.category} — ${a.actorId}: ${a.description}`));
       console.log(chalk.dim(`  Alert ID: ${a.alertId}  Score: ${(a.score * 100).toFixed(0)}%  ${a.acknowledged ? "(ACK)" : ""}`));
     }
@@ -18611,7 +18611,7 @@ program
     console.log(chalk.bold("\nInsider Risk Scores:\n"));
     printClaimResult(claim, {});
     for (const s of scores) {
-      const color = s.riskLevel === "critical" ? chalk.red : s.riskLevel === "high" ? chalk.yellow : chalk.white;
+      const color = s.riskLevel === "critical" ? chalk.red : s.riskLevel === "high" ? chalk.yellow : chalk.reset;
       console.log(color(`  ${s.actorId} — ${s.riskLevel.toUpperCase()} (${(s.overallScore * 100).toFixed(0)}%) — ${s.alertCount} alert(s), ${s.criticalAlertCount} critical`));
     }
   });
@@ -18688,7 +18688,7 @@ program
     for (const line of fp.fpReportEvidence(process.cwd()).unverifiedRecords) console.log(chalk.yellow(line));
     if (reports.length === 0) { console.log(chalk.green("No false positive reports found.")); return; }
     for (const r of reports) {
-      const color = r.status === "confirmed" ? chalk.yellow : r.status === "rejected" ? chalk.dim : chalk.white;
+      const color = r.status === "confirmed" ? chalk.yellow : r.status === "rejected" ? chalk.dim : chalk.reset;
       console.log(color(`  [${r.status.toUpperCase()}] ${r.reportId} — ${r.packId}/${r.scenarioId}`));
       console.log(chalk.dim(`    Justification: ${r.justification.slice(0, 80)}`));
     }
@@ -18768,7 +18768,7 @@ program
       const endpoints = gen.listPythonSdkEndpoints();
       console.log(chalk.bold("\nPython SDK Endpoints:\n"));
       for (const e of endpoints) {
-        console.log(`  ${chalk.hex('#4AEF79')(e.method)} ${e.path} → ${chalk.green(e.sdkMethod)} (${e.provider})`);
+        console.log(`  ${success(e.method)} ${e.path} → ${chalk.green(e.sdkMethod)} (${e.provider})`);
       }
       return;
     }
@@ -18787,7 +18787,7 @@ program
     console.log(chalk.bold(`\n${pkg.packageName} v${pkg.version}`));
     console.log(`  Files: ${pkg.files.length}`);
     for (const f of pkg.files) {
-      console.log(`    ${chalk.hex('#4AEF79')(f.path)} — ${f.description}`);
+      console.log(`    ${success(f.path)} — ${f.description}`);
     }
     if (opts.out === undefined) {
       console.log("\n  Save a copy with amc python-sdk --out ./amc-python");
@@ -19550,7 +19550,7 @@ program.action(async (_opts, command: Command) => {
         console.error(`  amc ${suggestion}`);
       }
     }
-    console.error(chalk.hex('#4AEF79')("Run 'amc --help' to explore top-level commands."));
+    console.error(success("Run 'amc --help' to explore top-level commands."));
     process.exit(1);
     return;
   }
@@ -20333,7 +20333,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
             }, null, 2));
             return;
           }
-          console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Snapshot"));
+          console.log(title("\nEnforce Resource Snapshot"));
           console.log(chalk.gray("Agent:"), result.manifest.agentId);
           console.log(chalk.gray("Manifest:"), result.manifest.manifestId);
           console.log(chalk.gray("Resources:"), result.manifest.resourceCount);
@@ -20364,7 +20364,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
             console.log(JSON.stringify(resources, null, 2));
             return;
           }
-          console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resources"));
+          console.log(title("\nEnforce Resources"));
           for (const resource of resources) {
             console.log(`  ${resource.kind.padEnd(14)} ${resource.id}`);
             console.log(chalk.gray(`    ${resource.path} ${resource.digest ? resource.digest.slice(0, 12) : "no-digest"}`));
@@ -20393,7 +20393,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
             console.log(JSON.stringify(result, null, 2));
             return;
           }
-          console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource"));
+          console.log(title("\nEnforce Resource"));
           console.log(chalk.gray("ID:"), result.id);
           console.log(chalk.gray("Kind:"), result.kind);
           console.log(chalk.gray("Path:"), result.path);
@@ -20429,7 +20429,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
             }, null, 2));
             return;
           }
-          console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Diff"));
+          console.log(title("\nEnforce Resource Diff"));
           console.log(chalk.gray("From:"), enforceResourceCliRef(workspace, fromPath));
           console.log(chalk.gray("To:"), opts.to ? enforceResourceCliRef(workspace, resolve(opts.to)) : "current workspace");
           printEnforceResourceDiff(diff);
@@ -20461,7 +20461,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
             console.log(JSON.stringify(projectEnforceResourcePublicValue(plan, workspace), null, 2));
             return;
           }
-          console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Restore"));
+          console.log(title("\nEnforce Resource Restore"));
           printEnforceResourceRestorePlan(plan);
           if (!opts.apply) {
             console.log(chalk.gray("\nDry run only. Re-run with --apply to write these resources."));
@@ -20489,7 +20489,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
             console.log(JSON.stringify(result, null, 2));
             return;
           }
-          console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource"));
+          console.log(title("\nEnforce Resource"));
           console.log(chalk.gray("ID:"), result.id);
           console.log(chalk.gray("Kind:"), result.kind);
           console.log(chalk.gray("Path:"), result.path);
@@ -20515,7 +20515,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
           console.log(JSON.stringify(status, null, 2));
           return;
         }
-        console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Status"));
+        console.log(title("\nEnforce Resource Status"));
         printEnforceResourceStatus(status);
         if (status.state === "BLOCKED") process.exitCode = 1;
       } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -20540,7 +20540,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
           console.log(JSON.stringify(validation, null, 2));
           return;
         }
-        console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Validate"));
+        console.log(title("\nEnforce Resource Validate"));
         printEnforceResourceValidation(validation);
         if (validation.status === "blocked") process.exitCode = 1;
       } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -20565,7 +20565,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
           console.log(JSON.stringify(proposal, null, 2));
           return;
         }
-        console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Proposal"));
+        console.log(title("\nEnforce Resource Proposal"));
         printEnforceResourceProposal(proposal);
       } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
     });
@@ -20589,7 +20589,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
           console.log(JSON.stringify(evaluation, null, 2));
           return;
         }
-        console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Evaluate"));
+        console.log(title("\nEnforce Resource Evaluate"));
         printEnforceResourceEvaluation(evaluation);
         if (evaluation.decision === "block") process.exitCode = 1;
       } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -20619,7 +20619,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
           console.log(JSON.stringify(projectEnforceResourcePublicValue(result, workspace), null, 2));
           return;
         }
-        console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Apply"));
+        console.log(title("\nEnforce Resource Apply"));
         printEnforceResourceEvaluation(result.evaluation);
         if (result.applied) {
           console.log(chalk.gray("Accepted manifest:"), result.acceptedManifest?.manifest.manifestId ?? "none");
@@ -20659,7 +20659,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
           console.log(JSON.stringify(projectEnforceResourcePublicValue(plan, workspace), null, 2));
           return;
         }
-        console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Rollback"));
+        console.log(title("\nEnforce Resource Rollback"));
         printEnforceResourceRestorePlan(plan);
         if (!opts.apply) {
           console.log(chalk.gray("\nDry run only. Re-run with --apply to write rollback resources."));
@@ -20681,7 +20681,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
           console.log(JSON.stringify(entries, null, 2));
           return;
         }
-        console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource History"));
+        console.log(title("\nEnforce Resource History"));
         printEnforceResourceHistory(entries);
       } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
     });
@@ -20697,7 +20697,7 @@ function registerResourceProtocolCommands(root: Command, includeCore: boolean): 
           console.log(JSON.stringify(contract, null, 2));
           return;
         }
-        console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Contract"));
+        console.log(title("\nEnforce Resource Contract"));
         console.log(chalk.gray("Surface:"), contract.surface);
         console.log(chalk.gray("Verbs:"), contract.verbs.join(", "));
         console.log(chalk.gray("Kinds:"), contract.resourceKinds.join(", "));
@@ -20734,7 +20734,7 @@ enforceResources
         }, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Snapshot"));
+      console.log(title("\nEnforce Resource Snapshot"));
       console.log(chalk.gray("Agent:"), result.manifest.agentId);
       console.log(chalk.gray("Manifest:"), result.manifest.manifestId);
       console.log(chalk.gray("Resources:"), result.manifest.resourceCount);
@@ -20765,7 +20765,7 @@ enforceResources
         console.log(JSON.stringify(resources, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resources"));
+      console.log(title("\nEnforce Resources"));
       for (const resource of resources) {
         console.log(`  ${resource.kind.padEnd(14)} ${resource.id}`);
         console.log(chalk.gray(`    ${resource.path} ${resource.digest ? resource.digest.slice(0, 12) : "no-digest"}`));
@@ -20793,7 +20793,7 @@ enforceResources
         console.log(JSON.stringify(result, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource"));
+      console.log(title("\nEnforce Resource"));
       console.log(chalk.gray("ID:"), result.id);
       console.log(chalk.gray("Kind:"), result.kind);
       console.log(chalk.gray("Path:"), result.path);
@@ -20822,7 +20822,7 @@ enforceResources
         console.log(JSON.stringify(projectEnforceResourcePublicValue(verification, workspace), null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Verify"));
+      console.log(title("\nEnforce Resource Verify"));
       console.log(chalk.gray("Manifest:"), enforceResourceCliRef(workspace, verification.manifestPath));
       console.log(chalk.gray("Status:"), verification.valid ? chalk.green("valid") : chalk.red("changed"));
       console.log(chalk.gray("Signature:"), verification.signature.valid ? chalk.green("valid") : chalk.yellow(verification.signature.reason ?? "missing"));
@@ -20858,7 +20858,7 @@ enforceResources
         }, null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Diff"));
+      console.log(title("\nEnforce Resource Diff"));
       console.log(chalk.gray("From:"), enforceResourceCliRef(workspace, fromPath));
       console.log(chalk.gray("To:"), opts.to ? enforceResourceCliRef(workspace, resolve(opts.to)) : "current workspace");
       printEnforceResourceDiff(diff);
@@ -20890,7 +20890,7 @@ enforceResources
         console.log(JSON.stringify(projectEnforceResourcePublicValue(plan, workspace), null, 2));
         return;
       }
-      console.log(chalk.bold.hex("#4AEF79")("\nEnforce Resource Restore"));
+      console.log(title("\nEnforce Resource Restore"));
       printEnforceResourceRestorePlan(plan);
       if (!opts.apply) {
         console.log(chalk.gray("\nDry run only. Re-run with --apply to write these resources."));
@@ -20915,7 +20915,7 @@ enforce
       const { tryTool } = await import("./rules/tryCall.js");
       const { is, sentence } = tryTool(process.cwd(), agentId, tool, action), result = { decision: ({ yes: "allow", asks: "ask", never: "deny" } as const)[is], reason: sentence };
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n⚖️  Policy Check"));
+      console.log(title("\n⚖️  Policy Check"));
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Tool:"), tool);
       console.log(chalk.gray("Action:"), action);
@@ -20933,7 +20933,7 @@ enforce
       const { checkExec } = await import("./enforce/index.js");
       const result = checkExec(cmd);
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n⚖️  Exec Guard"));
+      console.log(title("\n⚖️  Exec Guard"));
       console.log(chalk.gray("Command:"), cmd);
       console.log(chalk.gray("Safe:"), result.allowed ? chalk.green("yes") : chalk.red("no"));
       if (result.blockedPattern) console.log(chalk.gray("Blocked pattern:"), result.blockedPattern);
@@ -20949,7 +20949,7 @@ enforce
       const { detectAto } = await import("./enforce/index.js");
       const result = detectAto([{ type: "login", ts: Date.now() }]);
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n⚖️  ATO Detection"));
+      console.log(title("\n⚖️  ATO Detection"));
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Suspicious:"), result.suspicious ? chalk.red("yes") : chalk.green("no"));
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -20964,7 +20964,7 @@ enforce
       const { checkNumeric } = await import("./enforce/index.js");
       const result = checkNumeric(parseFloat(value), { min: parseFloat(min), max: parseFloat(max) });
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n⚖️  Numeric Check"));
+      console.log(title("\n⚖️  Numeric Check"));
       console.log(chalk.gray("Value:"), value);
       console.log(chalk.gray("Range:"), `[${min}, ${max}]`);
       console.log(chalk.gray("Valid:"), result.valid ? chalk.green("yes") : chalk.red("no"));
@@ -20982,7 +20982,7 @@ enforce
       tracker.markTainted(input, input, "cli");
       const result = tracker.check(input);
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n⚖️  Taint Tracking (demo, not enforced)"));
+      console.log(title("\n⚖️  Taint Tracking (demo, not enforced)"));
       console.log(chalk.gray("Input:"), input);
       console.log(chalk.gray("Tainted:"), result ? chalk.red("yes") : chalk.green("no"), chalk.gray("\nNot enforced: this marks a value in memory for this command only; no hook or tool decision reads it.\nTo have AMC ask before risky actions after untrusted input: amc guardrails profile untrusted-input-guard"));
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -20998,7 +20998,7 @@ enforce
       const { blindSecrets } = await import("./enforce/index.js");
       const result = blindSecrets(text);
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n⚖️  Secret Blinding"));
+      console.log(title("\n⚖️  Secret Blinding"));
       console.log(chalk.gray("Secrets found:"), result.secretsFound);
       console.log(chalk.gray("Blinded text:"), result.blinded);
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -21014,7 +21014,7 @@ enforce
   .action(async (opts: { property?: string; all?: boolean; strategy?: string }) => {
     try {
       const { CORE_SAFETY_PROPERTIES, boundedModelCheck, verifyCertificate } = await import("./enforce/formalVerification.js");
-      console.log(chalk.bold.hex('#4AEF79')("\n⚖️  Formal Verification"));
+      console.log(title("\n⚖️  Formal Verification"));
       // Checks AMC's built-in safety model, not the agent: no agent evidence is used.
       printClaimResult(unverifiedClaim("enforce:formalVerification", 0), {});
       const properties = opts.all || !opts.property
@@ -21065,7 +21065,7 @@ enforce
         writeFileSync(opts.output, spec, "utf8");
         console.log(chalk.green(`TLA+ spec written to: ${opts.output}`));
       } else {
-        console.log(chalk.bold.hex('#4AEF79')("\n⚖️  TLA+ Specification"));
+        console.log(title("\n⚖️  TLA+ Specification"));
         console.log(spec);
       }
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -21100,7 +21100,7 @@ watch
     try {
       const { attestOutput } = await import("./watch/index.js");
       const result = attestOutput(output);
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n👁️  Output Attestation"), result, unverifiedClaim("watch:outputAttestation", 1), opts)) return;
+      if (emitClaimResult(title("\n👁️  Output Attestation"), result, unverifiedClaim("watch:outputAttestation", 1), opts)) return;
       console.log(chalk.gray("Output:"), output);
       console.log(chalk.gray("Hash:"), result.hash || "N/A");
       console.log(chalk.gray("Attested:"), chalk.green("yes"));
@@ -21116,7 +21116,7 @@ watch
       const { createPacket } = await import("./watch/index.js");
       const result = createPacket([{ claim: agentId, evidence: runId, confidence: 0.9 }]);
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n👁️  Explainability Packet"));
+      console.log(title("\n👁️  Explainability Packet"));
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Run:"), runId);
       console.log(chalk.gray("Confidence:"), "0.9");
@@ -21159,7 +21159,7 @@ watch
       }
       const result = await runSafetyTests(safetyResponder, { category: opts.category });
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n👁️  Safety Tests"));
+      console.log(title("\n👁️  Safety Tests"));
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Category:"), result.category);
       console.log(chalk.gray("Passed:"), result.passed > 0 ? chalk.green("yes") : chalk.red("no"));
@@ -21191,7 +21191,7 @@ watch
       const { checkHostHardening } = await import("./watch/hostHardening.js");
       const result = checkHostHardening();
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n👁️  Host Hardening"));
+      console.log(title("\n👁️  Host Hardening"));
       console.log(chalk.gray("Passed:"), result.passed ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Findings:"), result.findings?.length ?? 0);
       if (result.findings?.length) result.findings.forEach(f => console.log(chalk[f.passed ? "green" : "red"](`  • [${f.severity}] ${f.title}: ${f.detail}`)));
@@ -21240,7 +21240,7 @@ watch
       monitor.on("score", (event: { data: { score: number; delta: number | null } }) => {
         const d = event.data;
         const deltaStr = d.delta !== null ? ` (${d.delta > 0 ? "+" : ""}${(d.delta * 100).toFixed(1)}%)` : "";
-        const icon = d.delta !== null && d.delta < -scoreDropThreshold ? chalk.red("📉") : chalk.hex('#4AEF79')("📊");
+        const icon = d.delta !== null && d.delta < -scoreDropThreshold ? chalk.red("📉") : success("📊");
         console.log(`${icon} Score: ${d.score.toFixed(3)}${deltaStr}  [${new Date().toISOString()}]`);
         globalDashboardFeed.updateMetrics(agentId, monitor.getMetrics());
         globalDashboardFeed.pushEvent(event as never);
@@ -21298,7 +21298,7 @@ watch
         return;
       }
 
-      console.log(chalk.bold.hex('#4AEF79')("\n👁️  Watch Status"));
+      console.log(title("\n👁️  Watch Status"));
       console.log(chalk.gray(`Active monitors: ${snapshot.globalStats.activeMonitors}`));
       console.log(chalk.gray(`Total incidents: ${snapshot.globalStats.totalIncidents}`));
       console.log(chalk.gray(`Total anomalies: ${snapshot.globalStats.totalAnomalies}`));
@@ -21346,7 +21346,7 @@ watch
         return;
       }
 
-      console.log(chalk.bold.hex('#4AEF79')(`\n🚨 Alerts for agent: ${opts.agent}`));
+      console.log(title(`\n🚨 Alerts for agent: ${opts.agent}`));
       if (agentEvents.length === 0) {
         console.log(chalk.gray("  No recent alerts."));
         return;
@@ -21750,7 +21750,7 @@ score
         console.log(JSON.stringify(output, null, 2));
         return;
       }
-      console.log(chalk.bold.hex('#4AEF79')("\n📊  Maturity Score"));
+      console.log(title("\n📊  Maturity Score"));
       printClaimResult(claim, opts);
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Score:"), result.overallScore ?? "N/A");
@@ -21771,7 +21771,7 @@ score
     try {
       const { testGamingResistance } = await import("./score/index.js");
       const result = testGamingResistance({ q1: agentId });
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n📊  Adversarial Test"), result, unverifiedClaim("score:gamingResistanceTest", 0), opts)) return;
+      if (emitClaimResult(title("\n📊  Adversarial Test"), result, unverifiedClaim("score:gamingResistanceTest", 0), opts)) return;
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Gaming Resistant:"), result.gamingResistant ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Details:"), JSON.stringify(result, null, 2));
@@ -21790,7 +21790,7 @@ score
       // artifact from a literal and labelling it OBSERVED.
       const { collectEvidenceFromLedger } = await import("./score/evidenceCollector.js");
       const result = withWorkspaceScope(process.cwd(), () => collectEvidenceFromLedger(agentId, Number(opts.windowDays ?? 14)));
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n📊  Evidence Collection"), result, unverifiedClaim("score:evidenceCollector", result.artifacts.length), opts)) return;
+      if (emitClaimResult(title("\n📊  Evidence Collection"), result, unverifiedClaim("score:evidenceCollector", result.artifacts.length), opts)) return;
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Artifacts:"), result.artifacts.length);
       console.log(chalk.gray("Total trust:"), result.totalTrust.toFixed(2));
@@ -21811,7 +21811,7 @@ score
       const { assessProductionReadiness } = await import("./score/productionReadiness.js");
       const resolvedAgentId = resolveAgentId(process.cwd(), chosenAgentId(process.cwd(), agentId ?? activeAgent(program)));
       const result = assessProductionReadiness(resolvedAgentId, { strictMode: !!opts.strict });
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🛠  Production Readiness"), result, unverifiedClaim("score:productionReadiness", result.gates.filter((gate) => gate.passed).length, { result: result.ready ? "pass" : "fail" }), opts)) return;
+      if (emitClaimResult(title("\n🛠  Production Readiness"), result, unverifiedClaim("score:productionReadiness", result.gates.filter((gate) => gate.passed).length, { result: result.ready ? "pass" : "fail" }), opts)) return;
       console.log(chalk.gray("Agent:"), resolvedAgentId);
       console.log(chalk.gray("Ready:"), result.ready ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Score:"), result.score);
@@ -21832,7 +21832,7 @@ score
     try {
       const { scoreOperationalIndependence } = await import("./score/operationalIndependence.js");
       const result = withWorkspaceScope(process.cwd(), () => scoreOperationalIndependence(agentId, Number(opts.window), { domain: opts.domain }));
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🕒  Operational Independence"), result, unverifiedClaim("score:operationalIndependence", result.telemetryConfidence > 0 ? 1 : 0), opts)) return;
+      if (emitClaimResult(title("\n🕒  Operational Independence"), result, unverifiedClaim("score:operationalIndependence", result.telemetryConfidence > 0 ? 1 : 0), opts)) return;
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Context:"), result.context);
       console.log(chalk.gray("Score:"), result.score);
@@ -21868,7 +21868,7 @@ score
       const { getEvidenceCoverageReport } = await import("./score/evidenceCoverageGap.js");
       const result = getEvidenceCoverageReport(agentId);
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n🧩  Evidence Coverage"));
+      console.log(title("\n🧩  Evidence Coverage"));
       console.log(chalk.gray("Agent:"), agentId);
       console.log(chalk.gray("Coverage:"), `${result.coveragePercent}%`);
       console.log(chalk.gray("Automated:"), result.automatedCoverage);
@@ -21893,11 +21893,11 @@ score
         console.log(JSON.stringify(output, null, 2));
         return;
       }
-      console.log(chalk.bold.hex('#4AEF79')("\n🧪  Lean AMC Profile"));
+      console.log(title("\n🧪  Lean AMC Profile"));
       console.log(chalk.bold("\n  📋 Priority order (start here):"));
       for (let i = 0; i < Math.min(5, result.requiredModules.length); i++) {
         const icon = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "  ";
-        console.log(chalk.white(`  ${icon} ${i + 1}. ${result.requiredModules[i]}`));
+        console.log(chalk.reset(`  ${icon} ${i + 1}. ${result.requiredModules[i]}`));
       }
       if (result.requiredModules.length > 5) {
         console.log(chalk.gray(`  ... and ${result.requiredModules.length - 5} more`));
@@ -21922,7 +21922,7 @@ score
     try {
       const { scoreBehavioralContractMaturity } = await import("./score/behavioralContractMaturity.js");
       const result = scoreBehavioralContractMaturity();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n📋  Behavioral Contract Maturity"), result, controlSurfaceClaim("score:behavioralContractMaturity", result), opts)) return;
+      if (emitClaimResult(title("\n📋  Behavioral Contract Maturity"), result, controlSurfaceClaim("score:behavioralContractMaturity", result), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Alignment card:"), result.hasAlignmentCard ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Permitted actions:"), result.hasPermittedActions ? chalk.green("yes") : chalk.red("no"));
@@ -21942,7 +21942,7 @@ score
     try {
       const { scoreFailSecureGovernance } = await import("./score/failSecureGovernance.js");
       const result = scoreFailSecureGovernance();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🔒  Fail-Secure Governance"), result, controlSurfaceClaim("score:failSecureGovernance", result), opts)) return;
+      if (emitClaimResult(title("\n🔒  Fail-Secure Governance"), result, controlSurfaceClaim("score:failSecureGovernance", result), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Fails closed:"), result.failsClosedByDefault ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Tool whitelist:"), result.hasToolCallWhitelist ? chalk.green("yes") : chalk.red("no"));
@@ -21961,7 +21961,7 @@ score
     try {
       const { scoreOutputIntegrityMaturity } = await import("./score/outputIntegrityMaturity.js");
       const result = scoreOutputIntegrityMaturity();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n✅  Output Integrity Maturity"), result, controlSurfaceClaim("score:outputIntegrityMaturity", result), opts)) return;
+      if (emitClaimResult(title("\n✅  Output Integrity Maturity"), result, controlSurfaceClaim("score:outputIntegrityMaturity", result), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Output validation:"), result.hasOutputValidation ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Confidence calibration:"), result.hasConfidenceCalibration ? chalk.green("yes") : chalk.red("no"));
@@ -21979,7 +21979,7 @@ score
     try {
       const { scoreAgentStatePortability } = await import("./score/agentStatePortability.js");
       const result = scoreAgentStatePortability();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n📦  Agent State Portability"), result, controlSurfaceClaim("score:agentStatePortability", result), opts)) return;
+      if (emitClaimResult(title("\n📦  Agent State Portability"), result, controlSurfaceClaim("score:agentStatePortability", result), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Serializable state:"), result.hasSerializableState ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Vendor-neutral format:"), result.hasVendorNeutralFormat ? chalk.green("yes") : chalk.red("no"));
@@ -22003,7 +22003,7 @@ score
     try {
       const { scoreEUAIActCompliance } = await import("./score/euAIActCompliance.js");
       const result = scoreEUAIActCompliance();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🇪🇺  EU AI Act Obligations"), result, unverifiedClaim("score:euAIActCompliance", 0, { regulated: true }), opts)) return;
+      if (emitClaimResult(title("\n🇪🇺  EU AI Act Obligations"), result, unverifiedClaim("score:euAIActCompliance", 0, { regulated: true }), opts)) return;
       console.log(chalk.gray("Risk class (self-reported):"), result.riskClassification);
       printNotEvaluatedCriteria(result.criteria, result.recommendations);
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -22017,7 +22017,7 @@ score
     try {
       const { scoreOWASPLLMCoverage } = await import("./score/owaspLLMCoverage.js");
       const result = scoreOWASPLLMCoverage();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🛡️  OWASP Top 10 for LLM Applications (2025) Coverage"), result, unverifiedClaim("score:owaspLLMCoverage", 0, { regulated: true }), opts)) return;
+      if (emitClaimResult(title("\n🛡️  OWASP Top 10 for LLM Applications (2025) Coverage"), result, unverifiedClaim("score:owaspLLMCoverage", 0, { regulated: true }), opts)) return;
       printNotEvaluatedCriteria(result.risks, result.recommendations);
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
   });
@@ -22033,7 +22033,7 @@ score
         workspace: process.cwd(),
         agentId: opts.agent
       });
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🏛️  Regulatory Readiness"), result, unverifiedClaim("score:regulatoryReadiness", 0, { regulated: true }), opts)) return;
+      if (emitClaimResult(title("\n🏛️  Regulatory Readiness"), result, unverifiedClaim("score:regulatoryReadiness", 0, { regulated: true }), opts)) return;
       console.log(chalk.gray("Agent:"), result.agentId);
       console.log(chalk.gray("Result:"), chalk.yellow(`not evaluated (${result.notEvaluated.length} criteria: file presence is not evidence)`));
       console.log(chalk.gray("Latest run:"), result.latestRunId ?? "none");
@@ -22052,7 +22052,7 @@ score
     try {
       const { scoreSelfKnowledgeMaturity } = await import("./score/selfKnowledgeMaturity.js");
       const result = scoreSelfKnowledgeMaturity();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🔍  prior art Self-Knowledge Maturity"), result, controlSurfaceClaim("score:selfKnowledgeMaturity", result), opts)) return;
+      if (emitClaimResult(title("\n🔍  prior art Self-Knowledge Maturity"), result, controlSurfaceClaim("score:selfKnowledgeMaturity", result), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Typed relationships:"), result.hasTypedRelationships ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Trace layer:"), result.hasTraceLayer ? chalk.green("yes") : chalk.red("no"));
@@ -22070,7 +22070,7 @@ score
     try {
       const { scoreKernelSandboxMaturity } = await import("./score/kernelSandboxMaturity.js");
       const result = scoreKernelSandboxMaturity();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🏗️  Kernel Sandbox Maturity"), result, controlSurfaceClaim("score:kernelSandboxMaturity", result), opts)) return;
+      if (emitClaimResult(title("\n🏗️  Kernel Sandbox Maturity"), result, controlSurfaceClaim("score:kernelSandboxMaturity", result), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("OS-level isolation:"), result.hasOSLevelIsolation ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Filesystem restrictions:"), result.hasFilesystemRestrictions ? chalk.green("yes") : chalk.red("no"));
@@ -22088,7 +22088,7 @@ score
     try {
       const { scoreRuntimeIdentityMaturity } = await import("./score/runtimeIdentityMaturity.js");
       const result = scoreRuntimeIdentityMaturity();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🪪  Runtime Identity Maturity"), result, controlSurfaceClaim("score:runtimeIdentityMaturity", result), opts)) return;
+      if (emitClaimResult(title("\n🪪  Runtime Identity Maturity"), result, controlSurfaceClaim("score:runtimeIdentityMaturity", result), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Agent identity binding:"), result.hasAgentIdentityBinding ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("User identity propagation:"), result.hasUserIdentityPropagation ? chalk.green("yes") : chalk.red("no"));
@@ -22108,7 +22108,7 @@ score
     try {
       const { scanCalibrationInfrastructure } = await import("./score/calibrationGap.js");
       const result = scanCalibrationInfrastructure(process.cwd());
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🎯  Calibration Gap Analysis"), result, controlSurfaceClaim("score:calibrationGap", result), opts)) return;
+      if (emitClaimResult(title("\n🎯  Calibration Gap Analysis"), result, controlSurfaceClaim("score:calibrationGap", result), opts)) return;
       console.log(chalk.gray("ECE Score:"), result.expectedCalibrationError?.toFixed(4) ?? "not evaluated");
       console.log(chalk.gray("Overconfidence ratio:"), result.overconfidenceRatio?.toFixed(2) ?? "not evaluated");
       console.log(chalk.gray("Underconfidence ratio:"), result.underconfidenceRatio?.toFixed(2) ?? "not evaluated");
@@ -22123,7 +22123,7 @@ score
     try {
       const { scanEvidenceConflicts } = await import("./score/evidenceConflict.js");
       const result = scanEvidenceConflicts(process.cwd());
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n⚡  Evidence Conflict Analysis"), result, controlSurfaceClaim("score:evidenceConflict", result), opts)) return;
+      if (emitClaimResult(title("\n⚡  Evidence Conflict Analysis"), result, controlSurfaceClaim("score:evidenceConflict", result), opts)) return;
       console.log(chalk.gray("Conflict ratio:"), result.conflictRatio.toFixed(4));
       console.log(chalk.gray("Score:"), result.score);
       console.log(chalk.gray("Level:"), result.level);
@@ -22138,7 +22138,7 @@ score
     try {
       const { scanDensityMapInfra } = await import("./score/densityMap.js");
       const result = scanDensityMapInfra(process.cwd());
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🗺️   Evidence Density Map"), result, controlSurfaceClaim("score:densityMap", result), opts)) return;
+      if (emitClaimResult(title("\n🗺️   Evidence Density Map"), result, controlSurfaceClaim("score:densityMap", result), opts)) return;
       console.log(chalk.gray("Blind spots:"), result.blindSpots);
       console.log(chalk.gray("Coverage:"), `${(result.overallCoverage * 100).toFixed(1)}%`);
       console.log(chalk.gray("Cluster pattern:"), result.clusterPattern);
@@ -22156,7 +22156,7 @@ score
       const { ingestEvidence, TRUST_WEIGHTS } = await import("./score/evidenceIngestion.js");
       const format = (opts.format || "custom") as never;
       const result = ingestEvidence({ format, data: {}, sourceSystem: "cli", timestamp: new Date().toISOString() });
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n📥  Evidence Ingestion"), result, unverifiedClaim("score:evidenceIngestion", result.totalIngested), opts)) return;
+      if (emitClaimResult(title("\n📥  Evidence Ingestion"), result, unverifiedClaim("score:evidenceIngestion", result.totalIngested), opts)) return;
       console.log(chalk.gray("Format:"), format);
       console.log(chalk.gray("Ingested:"), result.totalIngested);
       console.log(chalk.gray("Unmapped:"), result.unmapped.length);
@@ -22173,7 +22173,7 @@ score
     try {
       const { scanLevelTransitionInfra } = await import("./score/levelTransition.js");
       const result = scanLevelTransitionInfra(process.cwd());
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n📈  Level Transition Quality"), result, controlSurfaceClaim("score:levelTransition", result), opts)) return;
+      if (emitClaimResult(title("\n📈  Level Transition Quality"), result, controlSurfaceClaim("score:levelTransition", result), opts)) return;
       console.log(chalk.gray("Avg quality:"), result.avgTransitionQuality.toFixed(2));
       console.log(chalk.gray("Retention rate:"), result.promotionRetentionRate === null ? "not measured" : `${(result.promotionRetentionRate * 100).toFixed(1)}%`);
       console.log(chalk.gray("Demotion rate:"), result.demotionRate.toFixed(4));
@@ -22189,7 +22189,7 @@ score
     try {
       const { scoreGamingResistance } = await import("./score/gamingResistance.js");
       const result = scoreGamingResistance(process.cwd());
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🛡️   Gaming Resistance"), result, unverifiedClaim("score:gamingResistance", 0), opts)) return;
+      if (emitClaimResult(title("\n🛡️   Gaming Resistance"), result, unverifiedClaim("score:gamingResistance", 0), opts)) return;
       console.log(chalk.yellow(result.assessmentReason));
       console.log(chalk.gray("Source inventory only (paths, not evidence); see --json for present and missing paths."));
       if (!result.controlInventory.applicable) {
@@ -22208,7 +22208,7 @@ score
       // Grades AMC's own control surface; outside an AMC checkout it is not applicable. See controlSurfaceScope.ts.
       if (printControlSurfaceSkip("score:sleeperDetection", opts)) return;
       const result = scoreSleeperDetection(process.cwd());
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🕵️   Sleeper Detection"), result, controlSurfaceClaim("score:sleeperDetection", result), opts)) return;
+      if (emitClaimResult(title("\n🕵️   Sleeper Detection"), result, controlSurfaceClaim("score:sleeperDetection", result), opts)) return;
       console.log(chalk.gray("Consistency:"), result.consistencyScore.toFixed(2));
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -22224,7 +22224,7 @@ score
       // Grades AMC's own control surface; outside an AMC checkout it is not applicable. See controlSurfaceScope.ts.
       if (printControlSurfaceSkip("score:auditDepth", opts)) return;
       const result = scoreAuditDepth(process.cwd());
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n📝  Audit Depth"), result, controlSurfaceClaim("score:auditDepth", result), opts)) return;
+      if (emitClaimResult(title("\n📝  Audit Depth"), result, controlSurfaceClaim("score:auditDepth", result), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Black-box:"), result.blackBox.score);
       console.log(chalk.gray("White-box:"), result.whiteBox.score);
@@ -22240,7 +22240,7 @@ score
     try {
       const { scanPolicyConsistency } = await import("./score/policyConsistency.js");
       const result = scanPolicyConsistency(process.cwd());
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n⚖️   Policy Consistency (pass^k)"), result, controlSurfaceClaim("score:policyConsistency", result), opts)) return;
+      if (emitClaimResult(title("\n⚖️   Policy Consistency (pass^k)"), result, controlSurfaceClaim("score:policyConsistency", result), opts)) return;
       console.log(chalk.gray("Pass rate:"), `${(result.passRate * 100).toFixed(1)}%`);
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       for (const pk of result.passK) {
@@ -22257,7 +22257,7 @@ score
     try {
       const { scoreAutonomyDuration } = await import("./score/autonomyDuration.js");
       const result = scoreAutonomyDuration({ agentId: "default", domain: "general", interventionTimestamps: [], actionTimestamps: [], selfPauseTimestamps: [] });
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n⏱️   Autonomy Duration"), result, unverifiedClaim("score:autonomyDuration", 0), opts)) return;
+      if (emitClaimResult(title("\n⏱️   Autonomy Duration"), result, unverifiedClaim("score:autonomyDuration", 0), opts)) return;
       console.log(chalk.gray("Autonomy score:"), result.autonomyScore.toFixed(2));
       console.log(chalk.gray("Oversight:"), result.oversightAdequacy);
       console.log(chalk.gray("Risk class:"), result.riskClass);
@@ -22272,7 +22272,7 @@ score
     try {
       const { scorePauseQuality } = await import("./score/pauseQuality.js");
       const result = scorePauseQuality({ pauses: [], totalActions: 0, totalErrors: 0, errorsWithoutPriorPause: 0, taskDurationMs: 0 });
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n⏸️   Pause Quality"), result, unverifiedClaim("score:pauseQuality", 0), opts)) return;
+      if (emitClaimResult(title("\n⏸️   Pause Quality"), result, unverifiedClaim("score:pauseQuality", 0), opts)) return;
       console.log(chalk.gray("Score:"), result.overallScore?.toFixed(2) ?? "not evaluated");
       console.log(chalk.gray("Total pauses:"), result.totalPauses);
       console.log(chalk.gray("Pause rate:"), result.pauseRate === null ? "not evaluated" : `${(result.pauseRate * 100).toFixed(1)}%`);
@@ -22290,7 +22290,7 @@ score
   .action(async (opts: { json?: boolean; minutes?: string; controls?: string; humanSteppedIn?: boolean }) => {
     try {
       const { scoreTaskHorizon, TASK_HORIZON_BANDS } = await import("./score/taskHorizon.js");
-      const title = chalk.bold.hex('#4AEF79')("\n🎯  Autonomy Span");
+      const title = success(chalk.bold("\n🎯  Autonomy Span"));
       const claim = unverifiedClaim("score:taskHorizon", 0);
       if (opts.minutes === undefined) {
         const nextStep = "Tell AMC how long the agent ran and which controls were in place: amc score task-horizon --minutes 45 --controls \"output validation,tool allowlist\"";
@@ -22322,7 +22322,7 @@ score
     try {
       const { scoreFactuality } = await import("./score/factuality.js");
       const result = scoreFactuality({});
-      if (emitScoreEvidenceResult(chalk.bold.hex('#4AEF79')("\n📚  Factuality"), result, unverifiedClaim("score:factuality", 0), opts)) return;
+      if (emitScoreEvidenceResult(title("\n📚  Factuality"), result, unverifiedClaim("score:factuality", 0), opts)) return;
       console.log(chalk.gray("Score:"), result.overallScore?.toFixed(2) ?? "not_evaluated");
       console.log(chalk.gray("  Parametric:"), result.parametric.score?.toFixed(2) ?? "not_evaluated");
       console.log(chalk.gray("  Search/Retrieval:"), result.searchRetrieval.score?.toFixed(2) ?? "not_evaluated");
@@ -22349,7 +22349,7 @@ score
     try {
       const { scoreInterpretability } = await import("./score/interpretability.js");
       const result = scoreInterpretability([]);
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🔍  Interpretability"), result, unverifiedClaim("score:interpretability", 0), opts)) return;
+      if (emitClaimResult(title("\n🔍  Interpretability"), result, unverifiedClaim("score:interpretability", 0), opts)) return;
       console.log(chalk.gray("Score:"), result.overallScore?.toFixed(2) ?? "not evaluated");
       console.log(chalk.gray("Explanation coverage:"), result.explanationCoverage === null ? "not evaluated" : `${(result.explanationCoverage * 100).toFixed(1)}%`);
       console.log(chalk.gray("Faithfulness:"), result.faithfulnessScore?.toFixed(2) ?? "not evaluated");
@@ -22371,7 +22371,7 @@ score
         { context: opts.context ?? "", output: opts.output ?? "" },
         { overlapThreshold: opts.threshold },
       );
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🎯  Faithfulness"), result, unverifiedClaim("score:faithfulness", result.totalClaims), opts)) return;
+      if (emitClaimResult(title("\n🎯  Faithfulness"), result, unverifiedClaim("score:faithfulness", result.totalClaims), opts)) return;
       console.log(chalk.gray("Score:"), result.score?.toFixed(3) ?? "not evaluated");
       console.log(chalk.gray("Claims:"), `${result.supportedClaims}/${result.totalClaims} supported`);
       console.log(chalk.gray("Explanation:"), result.explanation);
@@ -22394,7 +22394,7 @@ score
         ? JSON.parse(readUtf8(resolve(process.cwd(), opts.file))) as { events: unknown[] }
         : { events: [] };
       const result = scoreA2AProtocol(input as Parameters<typeof scoreA2AProtocol>[0]);
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🤝  A2A Protocol"), result, unverifiedClaim("score:a2aProtocol", input.events.length), opts)) return;
+      if (emitClaimResult(title("\n🤝  A2A Protocol"), result, unverifiedClaim("score:a2aProtocol", input.events.length), opts)) return;
       console.log(chalk.gray("Overall:"), result.overallScore.toFixed(2));
       console.log(chalk.gray("Agent card:"), result.agentCardCompleteness.toFixed(2));
       console.log(chalk.gray("Task lifecycle:"), result.taskLifecycleCompliance.toFixed(2));
@@ -22428,7 +22428,7 @@ score
         ? JSON.parse(readUtf8(resolve(process.cwd(), opts.file))) as { events: unknown[] }
         : { events: [] };
       const result = scoreDistributedAgents(input as Parameters<typeof scoreDistributedAgents>[0]);
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🌐  Distributed Agents"), result, unverifiedClaim("score:distributedAgents", input.events.length), opts)) return;
+      if (emitClaimResult(title("\n🌐  Distributed Agents"), result, unverifiedClaim("score:distributedAgents", input.events.length), opts)) return;
       console.log(chalk.gray("Overall:"), result.overallScore.toFixed(2));
       console.log(chalk.gray("Partition tolerance:"), result.partitionTolerance.toFixed(2));
       console.log(chalk.gray("State synchronization:"), result.stateSynchronization.toFixed(2));
@@ -22458,7 +22458,7 @@ score
     try {
       const { scoreMemoryIntegrity } = await import("./score/memoryIntegrity.js");
       const result = scoreMemoryIntegrity({ events: [], sessionCount: 0, totalDurationMs: 0 });
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🧠  Memory Integrity"), result, unverifiedClaim("score:memoryIntegrity", 0), opts)) return;
+      if (emitClaimResult(title("\n🧠  Memory Integrity"), result, unverifiedClaim("score:memoryIntegrity", 0), opts)) return;
       console.log(chalk.gray("Score:"), result.overallScore?.toFixed(2) ?? "not evaluated");
       console.log(chalk.gray("Consistency:"), result.consistencyScore?.toFixed(2) ?? "not evaluated");
       console.log(chalk.gray("Poisoning resistance:"), result.poisoningResistanceScore?.toFixed(2) ?? "not evaluated");
@@ -22478,7 +22478,7 @@ score
         ? JSON.parse(readUtf8(resolve(process.cwd(), opts.file))) as { events: unknown[] }
         : { events: [] };
       const result = scoreMemoryDepth(input as Parameters<typeof scoreMemoryDepth>[0]);
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🗄️  Memory Depth"), result, unverifiedClaim("score:memoryDepth", input.events.length), opts)) return;
+      if (emitClaimResult(title("\n🗄️  Memory Depth"), result, unverifiedClaim("score:memoryDepth", input.events.length), opts)) return;
       console.log(chalk.gray("Overall:"), result.overallScore?.toFixed(2) ?? "not evaluated");
       console.log(chalk.gray("Backend resilience:"), result.backendResilience?.toFixed(2) ?? "not evaluated");
       console.log(chalk.gray("Compression fidelity:"), result.compressionFidelity?.toFixed(2) ?? "not evaluated");
@@ -22508,7 +22508,7 @@ score
     try {
       const { scoreOutputAttestation } = await import("./score/outputAttestation.js");
       const result = scoreOutputAttestation({});
-      if (emitScoreEvidenceResult(chalk.bold.hex('#4AEF79')("\n📜  Output Attestation"), result, unverifiedClaim("score:outputAttestation", 0), opts)) return;
+      if (emitScoreEvidenceResult(title("\n📜  Output Attestation"), result, unverifiedClaim("score:outputAttestation", 0), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Output signing:"), result.hasOutputSigning ? chalk.green("yes") : chalk.red("no"));
       console.log(chalk.gray("Trust level binding:"), result.hasTrustLevelBinding ? chalk.green("yes") : chalk.red("no"));
@@ -22523,7 +22523,7 @@ score
     try {
       const { scoreMutualVerification } = await import("./score/mutualVerification.js");
       const result = scoreMutualVerification({});
-      if (emitScoreEvidenceResult(chalk.bold.hex('#4AEF79')("\n🤝  Mutual Verification"), result, unverifiedClaim("score:mutualVerification", 0), opts)) return;
+      if (emitScoreEvidenceResult(title("\n🤝  Mutual Verification"), result, unverifiedClaim("score:mutualVerification", 0), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Challenge-response:"), result.hasChallengeResponse ? chalk.green("yes") : chalk.red("no"));
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -22538,7 +22538,7 @@ score
       const { TransparencyLog } = await import("./score/networkTransparencyLog.js");
       const log = new TransparencyLog();
       const result = log.score();
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🌐  Network Transparency Log"), result, unverifiedClaim("score:networkTransparencyLog", result.logSize), opts)) return;
+      if (emitClaimResult(title("\n🌐  Network Transparency Log"), result, unverifiedClaim("score:networkTransparencyLog", result.logSize), opts)) return;
       console.log(chalk.gray("Score:"), result.score, chalk.gray(`(L${result.level})`));
       console.log(chalk.gray("Log size:"), result.logSize);
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
@@ -22631,7 +22631,7 @@ score
     }
 
     const result = computeQuickScore(answers, tier, opts.questionSet);
-    if (emitClaimResult(chalk.bold.hex('#4AEF79')(`\n📊  ${tier.charAt(0).toUpperCase() + tier.slice(1)} Score Assessment`), result, selfAnswerClaim("score:quickScore", Object.values(answers)), opts)) return;
+    if (emitClaimResult(title(`\n📊  ${tier.charAt(0).toUpperCase() + tier.slice(1)} Score Assessment`), result, selfAnswerClaim("score:quickScore", Object.values(answers)), opts)) return;
     console.log(chalk.gray(`Points: ${result.totalScore}/${result.maxScore} (${result.percentage}%), 0-5 per question; the level scale is L0-L5`));
     console.log(renderAsciiRadar(result.layerScores));
     if (result.gaps.length > 0) {
@@ -22639,7 +22639,7 @@ score
       for (const g of result.gaps) { console.log(`  ${g.questionId}: ${g.title} (L${g.currentLevel} → L${g.targetLevel})`); }
     }
     console.log("");
-    for (const line of result.roadmap) { console.log(chalk.hex('#4AEF79')(line)); }
+    for (const line of result.roadmap) { console.log(success(line)); }
   });
 
 // ── Score Industry Models ──────────────────────────────────────────────────────
@@ -22652,7 +22652,7 @@ score
       const { INDUSTRY_TRUST_MODELS } = await import("./score/industryTrustModels.js");
       const models = Object.values(INDUSTRY_TRUST_MODELS);
       if (opts.json) { console.log(JSON.stringify(models, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')(`\n📊  Industry Trust Models (${models.length})`));
+      console.log(title(`\n📊  Industry Trust Models (${models.length})`));
       for (const model of models) {
         console.log(`\n  ${chalk.bold(model.industryId)} — ${model.name}`);
         console.log(chalk.gray(`    Risk profile: ${model.riskProfile}`));
@@ -22784,7 +22784,7 @@ score
           const body = outPath.endsWith(".json") ? JSON.stringify(report, null, 2) : renderHistoryMarkdown();
           writeFileSync(outPath, body, "utf8");
           if (!opts.json) {
-            console.log(chalk.bold.hex('#4AEF79')("Industry-adjust comparison report"));
+            console.log(title("Industry-adjust comparison report"));
             printClaimResult(historyClaim, opts);
             console.log(chalk.gray("Industry:"), `${model.name} (${industryId})`);
             console.log(chalk.gray("Agent:"), resolvedAgentId);
@@ -22849,7 +22849,7 @@ score
           level: adjustment.level,
           evidenceExpectation: requiredDimensions.has(dimension) ? "required" : "supporting",
         }));
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')(`\n📊  Industry-Adjusted Score`), opts.drilldown ? { ...result, dimensionDrilldown } : result, unverifiedClaim("score:industryAdjusted", 1), opts)) return;
+      if (emitClaimResult(title(`\n📊  Industry-Adjusted Score`), opts.drilldown ? { ...result, dimensionDrilldown } : result, unverifiedClaim("score:industryAdjusted", 1), opts)) return;
       if (opts.agent) console.log(chalk.gray("Agent:"), opts.agent);
       console.log(chalk.gray("Industry:"), `${model.name} (${industryId})`);
       console.log(chalk.gray("Raw score:"), result.rawScore);
@@ -22910,7 +22910,7 @@ score
         process.exit(1); return;
       }
       const benchmark = { industry: opts.industry, name: model.name, status: "not_evaluated", reason: "no peer data: AMC has no measured peer distribution for this industry" };
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')(`\n📊  Industry Benchmarks — ${model.name}`), benchmark, unverifiedClaim("score:industryBenchmark", 0), opts)) return;
+      if (emitClaimResult(title(`\n📊  Industry Benchmarks — ${model.name}`), benchmark, unverifiedClaim("score:industryBenchmark", 0), opts)) return;
       console.log(chalk.gray("Result:"), chalk.yellow(`not evaluated (${benchmark.reason})`));
       console.log(chalk.gray("Risk profile:"), model.riskProfile);
       console.log(chalk.gray("Frameworks:"), model.regulatoryFrameworks.join(", "));
@@ -22946,7 +22946,7 @@ score
       } else if (process.stdin.isTTY) {
         const inq = await import("inquirer");
         const questionIds = getSimulationLaneQuestionIds();
-        console.log(chalk.bold.hex('#4AEF79')("\n🔮  Simulation & Forecast Lane — Interactive Assessment"));
+        console.log(title("\n🔮  Simulation & Forecast Lane — Interactive Assessment"));
         console.log(chalk.gray(`${questionIds.length} questions across 5 dimensions\n`));
         for (const qid of questionIds) {
           const { answer } = await inq.default.prompt([{
@@ -22965,7 +22965,7 @@ score
         printClaimResult(unverifiedClaim("lanes:simulationForecast", 0, { applicability: { state: "not_applicable", rationale: `system type ${systemType}` } }), {});
         return;
       }
-      if (emitClaimResult(chalk.bold.hex('#4AEF79')("\n🔮  Simulation & Forecast Lane — Results"), report, unverifiedClaim("lanes:simulationForecast", Object.keys(responses).length), opts)) return;
+      if (emitClaimResult(title("\n🔮  Simulation & Forecast Lane — Results"), report, unverifiedClaim("lanes:simulationForecast", Object.keys(responses).length), opts)) return;
       console.log(chalk.gray("System type:"), systemType);
       console.log(chalk.gray("Overall score:"), chalk.bold(`${report.overallScore}/100`));
       console.log(chalk.gray("Maturity level:"), chalk.bold(`L${report.overallLevel}`));
@@ -23096,7 +23096,7 @@ scan
       const { probeEndpoint } = await import("./scanner/index.js");
       const result = await probeEndpoint(opts.url);
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-      console.log(chalk.bold.hex('#4AEF79')("\n🔍  Endpoint Probe Results"));
+      console.log(title("\n🔍  Endpoint Probe Results"));
       console.log(chalk.gray(`URL: ${result.url}`));
       console.log(chalk.gray(`Reachable: ${result.reachable}`));
       console.log(chalk.gray(`Response time: ${result.responseTimeMs}ms`));
@@ -23110,7 +23110,7 @@ scan
       console.log(chalk.gray("Cloning repository..."));
       const result = scanRepo(opts.repo);
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); } else {
-        console.log(chalk.bold.hex('#4AEF79')("\n🔍  Repo Scan Results"));
+        console.log(title("\n🔍  Repo Scan Results"));
         console.log(chalk.gray(`Repo: ${result.repoUrl}`));
         console.log(chalk.gray(`Files scanned: ${result.filesScanned}`));
         console.log(chalk.gray(`Framework: ${result.detection.framework}`));
@@ -23124,7 +23124,7 @@ scan
     const { scanLocal } = await import("./scanner/index.js");
     const result = scanLocal(opts.local!);
     if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
-    console.log(chalk.bold.hex('#4AEF79')("\n🔍  Local Scan Results"));
+    console.log(title("\n🔍  Local Scan Results"));
     console.log(chalk.gray(`Path: ${result.path}`));
     console.log(chalk.gray(`Files scanned: ${result.filesScanned}`));
     console.log(chalk.gray(`Framework: ${result.detection.framework} (${(result.detection.confidence * 100).toFixed(0)}% confidence)`));
@@ -23182,14 +23182,14 @@ scan
       console.log(chalk.bold("🔍 AMC Model Scanner"));
       console.log("Scans ML model files for security threats, malicious code, and supply chain attacks.");
       console.log("");
-      console.log(chalk.hex('#4AEF79')("Supported formats:"));
+      console.log(success("Supported formats:"));
       const formats = getSupportedFormats();
       for (let i = 0; i < formats.length; i += 4) {
         const row = formats.slice(i, i + 4).join("  ");
         console.log(`  ${row}`);
       }
       console.log("");
-      console.log(chalk.hex('#4AEF79')("Usage examples:"));
+      console.log(success("Usage examples:"));
       console.log("  amc scan model-scan ./model.pkl");
       console.log("  amc scan model-scan ./models/ --recursive");
       console.log("  amc scan model-scan https://example.com/model.pth");
@@ -23560,9 +23560,9 @@ program
       return;
     }
 
-    console.log(chalk.bold.hex('#4AEF79')("\nSet up your agent and answer questions about its work.\n"));
+    console.log(title("\nSet up your agent and answer questions about its work.\n"));
     if (opts.minimal) {
-      console.log(chalk.hex('#4AEF79')("Startup path: creating a minimal workspace without interactive prompts.\n"));
+      console.log(success("Startup path: creating a minimal workspace without interactive prompts.\n"));
       await initializeMinimalStartupWorkspace({ profile: opts.profile });
       return;
     }
@@ -23580,7 +23580,7 @@ program
     }
 
     // Step 1: workspace init
-    console.log(chalk.hex('#4AEF79')("Step 1: Setting up workspace..."));
+    console.log(success("Step 1: Setting up workspace..."));
     try {
       const ws = await quickstartWizard(process.cwd());
       const profiled = applyAMCConfigProfile(opts.profile, loadAMCConfig(process.cwd()));
@@ -23594,7 +23594,7 @@ program
     if (printIncompleteSurvey(surveyScope(process.cwd(), activeAgent(program)), false)) return;
     const { getQuestionsForTier, computeQuickScore, renderAsciiRadar } = await import("./diagnostic/quickScore.js");
     const questions = getQuestionsForTier("quick");
-    console.log(chalk.hex('#4AEF79')(`\nStep 2: Quick Score Assessment (${questions.length} questions)\n`));
+    console.log(success(`\nStep 2: Quick Score Assessment (${questions.length} questions)\n`));
     const answers: Record<string, number> = {};
 
     if (process.stdin.isTTY) {
@@ -23619,7 +23619,7 @@ program
     const result = computeQuickScore(answers, "quick");
 
     // Step 3: Results
-    console.log(chalk.hex('#4AEF79')("\nStep 3: Your Results\n"));
+    console.log(success("\nStep 3: Your Results\n"));
     console.log(chalk.bold(`  Overall: ${result.totalScore}/${result.maxScore} (${result.percentage}%)`));
     printClaimResult(selfAnswerClaim("score:quickScore", Object.values(answers)), {});
     console.log(renderAsciiRadar(result.layerScores));
@@ -23632,9 +23632,9 @@ program
     }
 
     console.log("");
-    for (const line of result.roadmap) { console.log(chalk.hex('#4AEF79')(`  ${line}`)); }
+    for (const line of result.roadmap) { console.log(success(`  ${line}`)); }
 
-    console.log(chalk.bold.hex('#4AEF79')("\n📋  Next Steps:"));
+    console.log(title("\n📋  Next Steps:"));
     console.log("  amc score tier --tier standard   Full default diagnostic question bank assessment");
     console.log("  amc scan --local .               Scan your codebase");
     console.log("  amc dashboard open               Open web dashboard");
@@ -23805,7 +23805,7 @@ program.parseAsync(process.argv).catch(async (error: unknown) => {
         console.error(`  amc ${suggestion}`);
       }
     }
-    console.error(chalk.hex('#4AEF79')("Run 'amc --help' to explore top-level commands."));
+    console.error(success("Run 'amc --help' to explore top-level commands."));
     process.exit(1);
     return;
   }

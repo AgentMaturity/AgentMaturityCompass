@@ -16,6 +16,7 @@ function tone(style: (text: string) => string): (text: string) => string {
 
 const dark = process.env.COLORFGBG?.split(";").at(-1) === "0";
 export const success = tone(dark ? chalk.hex(AMC_VISUAL_IDENTITY.colors.accent) : chalk.green);
+export const title = tone(dark ? chalk.bold.hex(AMC_VISUAL_IDENTITY.colors.accent) : chalk.bold.green);
 export const warning = tone(dark ? chalk.hex(AMC_VISUAL_IDENTITY.colors.warning) : chalk.yellow);
 export const error = tone(dark ? chalk.hex(AMC_VISUAL_IDENTITY.colors.danger) : chalk.red);
 export const bold = tone(chalk.bold);

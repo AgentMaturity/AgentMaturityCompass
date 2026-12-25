@@ -126,7 +126,7 @@ async function askNewVaultPassphrase(workspace: string, remember: boolean): Prom
     } else {
       const [lead, value] = shownOncePassphraseLines(created);
       console.log(chalk.yellow(`\n  ⚠ ${lead}`));
-      console.log(chalk.bold.white(`${value}\n`));
+      console.log(chalk.bold(`${value}\n`));
     }
     return true;
   } else {
