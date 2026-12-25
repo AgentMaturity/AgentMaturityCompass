@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { activeUserRecord } from "../../auth/authApi.js";
+import { activeUserRecord, listUsers, usersConfigPath } from "../../auth/authApi.js";
 import { isoTimeSchema } from "../../contracts/v1/common.js";
 import { readAndVerifyArtifactFileSignature } from "../../lifecycle/artifactSignature.js";
 import { loadInstructionFiles } from "../../prompt/context/instructionFiles.js";
@@ -17,7 +17,7 @@ import { isClosedPath } from "../../toolhub/closedPaths.js";
 import { foldName } from "../../toolhub/protectedPaths.js";
 import { pathExists } from "../../utils/fs.js";
 import type { ApprovalRequestRecord } from "../approvalSchemas.js";
-import { endStandingYes, permissionId, standingDir, standingYesEnded } from "./record.js";
+import { endStandingYes, listStandingYes, permissionId, standingDir, standingYesEnded, type StandingYes } from "./record.js";
 
 /** AMC's own tools for files. A tool of a server asks each time, whatever kind of action it names. */
 const FILE_TOOLS = new Set(["fs.write", "fs.edit", "apply_patch"]);
@@ -104,9 +104,25 @@ export async function allowSmallChanges(workspace: string, userId: string): Prom
   return permission;
 }
 
+/** Who would say yes, as far as it counts here. */
+export type SmallChangesGiver = { readonly userId: string | null; readonly authentication: StandingYes["givenBy"]["authentication"] };
+
+/** The folder has one owner, and this is the person: nobody else has to agree, so a yes for one chat needs no permission for the folder. Nothing changes for anybody else. */
+export function ownsAlone(workspace: string, { userId, authentication }: SmallChangesGiver): boolean {
+  try {
+    const owners = pathExists(usersConfigPath(workspace)) ? listUsers(workspace).filter(({ status, roles }) => status === "ACTIVE" && roles.includes("OWNER")) : [];
+    return authentication === "terminal" ? owners.length <= 1 : owners.length === 1 && owners[0]!.userId === userId;
+  } catch { return false; }
+}
+
+/** What a yes for the small changes of a chat stands on: the permission of an owner for the folder, or the one owner alone. */
+export const smallChangesStand = (workspace: string, { permissionId: id, givenBy }: Pick<StandingYes, "permissionId" | "givenBy">): boolean =>
+  id === null ? ownsAlone(workspace, givenBy) : smallChangesPermission(workspace)?.permissionId === id;
+
 /** Ends it at once, and with it every yes for small changes. False when AMC could not sign or record the end. */
 export async function endSmallChanges(workspace: string, permission: SmallChangesPermission, endedBy: string): Promise<boolean> {
   const signed = await endStandingYes(workspace, permission.permissionId, endedBy);
+  for (const { covers, permissionId: id, standingId } of listStandingYes(workspace)) if (covers === "small-changes" && id === null) await endStandingYes(workspace, standingId, endedBy);
   try { await audit(workspace, "SMALL_CHANGES_ENDED", permission, endedBy); } catch { return false; }
   return signed;
 }

@@ -95,8 +95,8 @@ export function actionPolicyMode(workspace: string): (call: ActionPolicyCall) =>
 }
 
 const BY_RULE = "[amc] Ran without a question. Rule: ";
-/** What AMC itself writes on top of an answer: a rule let the call run, or a stage refused it. */
-const OWN_WORDS = /^\[amc\] (?:Ran without a question\. Rule: |(?:visibility|approval|guard|authorization) denied: )/;
+/** What AMC itself writes on top of an answer: a rule let the call run, a person allowed it with words, or a stage refused it. */
+const OWN_WORDS = /^\[amc\] (?:Ran without a question\. Rule: |With the yes, |(?:visibility|approval|guard|authorization) denied: )/;
 /**
  * Why a call that asked for EXECUTE ran as SIMULATE (H-3), as one line appended to its output, so the model, print mode,
  * chat and stream-json all say nothing was executed and why. `otherNarrowing` names a narrowing the policy did not make

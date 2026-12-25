@@ -19,7 +19,7 @@ import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { approvalRequestBindingDigest, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "../approvalSchemas.js";
 import { oneYesIsEnough, plainQuestion, voteBeforeReading, voteOfStandingYes } from "./match.js";
-import { instructsAnAi, isSmallChange, smallChangesPermission } from "./smallChanges.js";
+import { instructsAnAi, isSmallChange, ownsAlone, smallChangesPermission, type SmallChangesGiver } from "./smallChanges.js";
 import { endStandingYes, listStandingYes, parseStandingYes, rulesFingerprint, standingDir, STANDING_YES_MS, type StandingYes } from "./record.js";
 
 /** A step as the chat asked about it. */
@@ -40,7 +40,7 @@ export const RULE = "This chat or a rule asks a person each time.";
 export const NOT_SMALL = "AMC asks each time before a change like this one.";
 export const MORE_PEOPLE = "The rules of this folder ask more people about each change.";
 export const STRICT = "The rules of this folder ask before every step.";
-export const ASK_OWNER = "An owner can allow this in House rules.";
+export const ASK_OWNER = "An owner can allow this on the page House rules, under Small changes without a question.";
 const NOT_YOURS = "Your account may not say yes to changes in this folder.";
 /** Why nobody can allow it now, in words for the person. */
 export class StandingRefusal extends Error {}
@@ -79,12 +79,13 @@ export function chatYesRefusal(workspace: string, request: ApprovalRequestRecord
   return nativeShellReadiness(workspace).decision === "confined" ? null : NO_FENCE;
 }
 
-/** The same for all small changes of the chat. `allows`: an owner allows them for this folder together with this yes. */
-export function smallChangesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, terminal: boolean, allows = false): string | null {
+/** The same for all small changes of the chat. `giver`: the person who would say yes. `allows`: an owner allows them for this folder together with this yes. */
+export function smallChangesRefusal(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, giver: SmallChangesGiver, allows = false): string | null {
+  const terminal = giver.authentication === "terminal";
   if (!plainQuestion(request) || !isSmallChange(request) || instructsAnAi(workspace, request.files)) return NOT_SMALL;
   if (!oneYesIsEnough(request, terminal) || !oneYesIsEnough(approvalRuleForCall(loadApprovalPolicy(workspace), request), terminal)) return MORE_PEOPLE;
   if (!asked.mayStand) return STRICT;
-  return allows || smallChangesPermission(workspace) !== null ? null : ASK_OWNER;
+  return allows || smallChangesPermission(workspace) !== null || ownsAlone(workspace, giver) ? null : ASK_OWNER;
 }
 const chatFingerprint = ({ sessionId }: Pick<AskedStep, "sessionId">, agentId: string): string => sha256Hex(canonicalize({ v: 1, sessionId, agentId, covers: "small-changes" }));
 
@@ -93,12 +94,12 @@ const newId = (): string => `syes_${randomUUID().replace(/-/g, "").slice(0, 24)}
 /** Writes the record behind a yes that the person has just given to this question. `yes` is that signed answer. */
 export async function giveYesForChat(workspace: string, request: ApprovalRequestRecord, asked: AskedStep, yes: ApprovalDecisionRecord, covers: Covers = "step"): Promise<StandingYes> {
   const terminal = yes.authentication === "terminal", small = covers === "small-changes";
-  const refusal = (small ? smallChangesRefusal : chatYesRefusal)(workspace, request, asked, terminal);
+  const refusal = small ? smallChangesRefusal(workspace, request, asked, { userId: yes.userId, authentication: terminal ? "terminal" : "authenticated" }) : chatYesRefusal(workspace, request, asked, terminal);
   const stepSha256 = refusal !== null ? null : small ? chatFingerprint(asked, request.agentId) : stepFingerprint(workspace, request, asked);
   if (stepSha256 === null || yes.decision !== "APPROVE_EXECUTE" || yes.approvalRequestId !== request.approvalRequestId) throw new Error(refusal ?? UNREAD);
   const now = Date.now();
   const record = parseStandingYes({ schema: "amc.standing-yes/v1", standingId: newId(),
-    sessionId: asked.sessionId, agentId: request.agentId, covers, permissionId: small ? smallChangesPermission(workspace)!.permissionId : null,
+    sessionId: asked.sessionId, agentId: request.agentId, covers, permissionId: small ? smallChangesPermission(workspace)?.permissionId ?? null : null,
     toolName: request.toolName, actionClass: request.actionClass, stepSha256, rulesSha256: rulesFingerprint(workspace, request.agentId), approvalRequestId: request.approvalRequestId, approvalDecisionId: yes.approvalDecisionId,
     givenBy: { userId: yes.userId, username: yes.username, roles: yes.roles, authentication: yes.authentication },
     from: new Date(now).toISOString(), until: new Date(now + STANDING_YES_MS).toISOString() });
@@ -116,11 +117,11 @@ type Giver = StandingYes["givenBy"];
 /** Files are AMC's own tools, so this is the question that a yes before any question stands for. */
 const ANY_SMALL_CHANGE = { toolName: "fs.write", actionClass: "WRITE_LOW" } as const;
 /** Why this person cannot allow the small changes of a chat before the AI asks for one, or null when they can. */
-export function smallChangesAheadRefusal(workspace: string, { roles, authentication }: Pick<Giver, "roles" | "authentication">): string | null {
+export function smallChangesAheadRefusal(workspace: string, { userId, roles, authentication }: Pick<Giver, "userId" | "roles" | "authentication">): string | null {
   const rule = approvalRuleForCall(loadApprovalPolicy(workspace), ANY_SMALL_CHANGE);
   if (!oneYesIsEnough(rule, authentication === "terminal")) return MORE_PEOPLE;
   if (!roles.some((role) => rule.rolesAllowed.includes(role))) return NOT_YOURS;
-  return smallChangesPermission(workspace) === null ? ASK_OWNER : null;
+  return smallChangesPermission(workspace) === null && !ownsAlone(workspace, { userId, authentication }) ? ASK_OWNER : null;
 }
 
 /** The yes for the small changes of one chat before the AI asks for one. The caller has checked that it is this person's chat, and that it does not ask before everything. */
@@ -129,7 +130,7 @@ export async function giveSmallChangesAhead(workspace: string, { sessionId, agen
   if (held !== undefined) return held.record;
   const refusal = smallChangesAheadRefusal(workspace, givenBy), now = Date.now();
   if (refusal !== null) throw new StandingRefusal(refusal);
-  return publish(workspace, parseStandingYes({ schema: "amc.standing-yes/v1", standingId: newId(), sessionId, agentId, covers: "small-changes", permissionId: smallChangesPermission(workspace)!.permissionId,
+  return publish(workspace, parseStandingYes({ schema: "amc.standing-yes/v1", standingId: newId(), sessionId, agentId, covers: "small-changes", permissionId: smallChangesPermission(workspace)?.permissionId ?? null,
     ...ANY_SMALL_CHANGE, stepSha256: chatFingerprint({ sessionId }, agentId), rulesSha256: rulesFingerprint(workspace, agentId), approvalRequestId: null, approvalDecisionId: null, givenBy,
     from: new Date(now).toISOString(), until: new Date(now + STANDING_YES_MS).toISOString() }), null);
 }
@@ -192,7 +193,7 @@ export function readingEndedYes(workspace: string, request: ApprovalRequestRecor
 export function answerOnStandingYes(workspace: string, request: ApprovalRequestRecord, asked: AskedStep): boolean {
   try {
     const record = yesFor(workspace, request, asked, voteOfStandingYes);
-    if (record === null || (record.covers === "step" ? chatYesRefusal : smallChangesRefusal)(workspace, request, asked, record.givenBy.authentication === "terminal") !== null) return false;
+    if (record === null || (record.covers === "step" ? chatYesRefusal(workspace, request, asked, record.givenBy.authentication === "terminal") : smallChangesRefusal(workspace, request, asked, record.givenBy)) !== null) return false;
     const { userId, username } = record.givenBy, vote = voteOfStandingYes(workspace, record, request);
     if (vote === null) return false;
     const { approval } = decideApprovalForIntent({ workspace, agentId: request.agentId, approvalId: request.approvalRequestId, decision: "APPROVED", mode: "EXECUTE",

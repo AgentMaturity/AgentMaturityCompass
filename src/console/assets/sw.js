@@ -188,6 +188,7 @@ function staticAssets() {
     assetPath("assets/look/parts/account.js"),
     assetPath("assets/look/parts/company.js"),
     assetPath("assets/look/parts/seal.js"),
+    assetPath("assets/look/parts/rulePaper.css"),
     assetPath("assets/look/parts/seal.css"),
     assetPath("assets/loginView.js"),
     assetPath("assets/welcomeGuide.js"),

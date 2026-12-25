@@ -2,7 +2,8 @@
 import { commandRuleWords } from "../enforce/shellCommandJudge.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { askRefusal, keepsQuestion, nobodyAsked } from "./commandQuestions.js";
-import { LOOKING } from "./keptNames.js";
+import { closedNames, editClosedNames } from "./closedNames.js";
+import { commandsKeepNames, isName, LOOKING, openForCommands } from "./keptNames.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
 import { proposedDenyPattern } from "./ruleProposal.js";
 import { byName, patternWords } from "./ruleWords.js";
@@ -82,6 +83,10 @@ export const editCommandRule = (workspace: string, { list, text, on }: { readonl
   const changed = { ...line, [side]: { ...others, ...(next.length > 0 ? { [key]: next } : {}) }, ...(examples?.length ? { ruleExamples: examples } : {}) } as ToolDefinition;
   return { tools: { ...now.tools, version, allowedTools: now.tools.allowedTools.map((one, index) => index === at ? changed : one) } };
 };
+
+/** The same change for a folder where a command can still open secret files: it closes them first, because only then may a command run without a question. */
+export const closingFirst = (workspace: string, edit: ListEdit): ListEdit => (document, now) => edit(document,
+  openForCommands(now)?.every(isName) !== false && !commandsKeepNames(now) && closedNames(now)?.commands === "open" ? editClosedNames(workspace, { commands: true })(document, now) as ToolsConfig : now);
 
 /** "Let agents look around without a question": a short fixed list, and the owner signs all of it at once. */
 export const letLookAround = (workspace: string): ListEdit => (document, now) =>

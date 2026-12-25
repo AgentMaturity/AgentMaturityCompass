@@ -81,6 +81,7 @@ import type { AgentToolSeam } from "./toolSeam.js";
 import { managedSkippedWorkspaceHooks, workspaceNativeHooks, type NativeHookRuntime } from "../extensions/nativeHookRuntime.js";
 import { hookedSubagentCapability, permissionHookDenial } from "./commandHookEvents.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, toolsClosedWith, type NativeToolCapability } from "./nativeToolCapabilities.js";
+import { listFits } from "../toolhub/listFits.js";
 import { matchesToolSelection, toolNamesSchema } from "./nativeToolSelection.js";
 import { checkToolsetReadiness, type ToolsetReadiness } from "./toolsetReadiness.js";
 export { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "./toolsetReadiness.js";
@@ -259,7 +260,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // is the escape; tests/subagentSpawn.test.ts turns red if it happens.
   const { workspace, agentId } = options;
   const toolNames = options.toolNames === undefined ? undefined : toolNamesSchema.parse(options.toolNames);
-  if (toolNames && !matchesToolSelection(loadVerifiedToolsConfigSnapshot(workspace), options.expectedToolsDigest, toolNames))
+  if (toolNames && !matchesToolSelection(workspace, loadVerifiedToolsConfigSnapshot(workspace), options.expectedToolsDigest, toolNames))
     throw new Error("Choose tools from the reviewed signed workspace policy before starting this task.");
   // The workspace's trusted command hooks ride every toolset built here: root, delegated child and ACP/SDK session alike.
   // HP-28: each command-hook run leaves a row in this session (recordAudit is declared below and read only when a hook runs).
@@ -335,7 +336,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const admittedCatalog = (scope: string, snapshot = loadVerifiedToolsConfigSnapshot(workspace), strict = true) => {
     if (scope !== agentId) throw new ToolLoadoutError("UNAUTHORIZED");
     if (!snapshot.signatureValid || !snapshot.config || (options.expectedToolsDigest !== undefined
-      && snapshot.digestSha256 !== options.expectedToolsDigest)) {
+      && !listFits(workspace, options.expectedToolsDigest, snapshot))) {
       registry.synchronizeLoadout(scope, `unavailable:${options.sessionId}`);
       if (strict) throw new ToolLoadoutError("CATALOG_UNAVAILABLE");
       return [];
@@ -557,7 +558,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // `keepOpen` is admitted only while the model is offered `delegate_continue`, by the checks `schemas()` applies.
   const delegates = openDelegates(() => {
     const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
-    return (options.expectedToolsDigest === undefined || snapshot.digestSha256 === options.expectedToolsDigest)
+    return (options.expectedToolsDigest === undefined || listFits(workspace, options.expectedToolsDigest, snapshot))
       && (!compiled || compiledPolicyShows(compiled, "delegate_continue"))
       && selectSupportedNativeTools(snapshot, NATIVE_DELEGATION_CAPABILITIES).some(tool => tool.name === "delegate_continue")
       && registry.visible(agentId).get("delegate_continue")?.actionClass === nativeIdentities.get("delegate_continue")?.actionClass;
@@ -760,7 +761,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       // signed policy from exposing unreviewed schemas to that earlier request.
       // Refuse before model preparation rather than silently switching to no tools.
       if (options.expectedToolsDigest !== undefined && (!snapshot.signatureValid || !snapshot.config
-        || snapshot.digestSha256 !== options.expectedToolsDigest)) {
+        || !listFits(workspace, options.expectedToolsDigest, snapshot))) {
         throw new Error("The signed workspace tool policy changed or cannot be verified. Review the current scope and start a new pinned native session before another model request.");
       }
       const selected = new Set(selectSupportedNativeTools(snapshot, NATIVE_DELEGATION_CAPABILITIES).map(tool => tool.name));

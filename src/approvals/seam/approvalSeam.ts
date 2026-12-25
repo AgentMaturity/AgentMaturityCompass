@@ -90,6 +90,7 @@ interface Settled {
   readonly reason: string;
   readonly approvalRequestId: string | null;
   readonly said?: string;
+  readonly listChanged?: true;
 }
 
 export class ApprovalSeam {
@@ -203,6 +204,7 @@ export class ApprovalSeam {
       answeredBy: settled.answeredBy,
       reason: settled.reason,
       ...(settled.said === undefined ? {} : { said: settled.said }),
+      ...(settled.listChanged === undefined ? {} : { listChanged: settled.listChanged }),
       approvalRequestId: settled.approvalRequestId,
       requestEventId: requestRef.eventId,
       answerEventId: answerRef.eventId
@@ -278,6 +280,7 @@ export class ApprovalSeam {
       answeredBy: "approvals-engine",
       reason: verdict.reason,
       ...(verdict.said === undefined ? {} : { said: verdict.said }),
+      ...(verdict.listChanged === undefined ? {} : { listChanged: verdict.listChanged }),
       approvalRequestId: verdict.approvalRequestId
     };
   }

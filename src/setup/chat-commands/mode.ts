@@ -1,5 +1,5 @@
 import { cliInitiator } from "../../approvals/approvalEngine.js";
-import { endYesesOfChat, giveSmallChangesAhead, standingYesNow, StandingRefusal } from "../../approvals/standing/grant.js";
+import { endYesesOfChat, giveSmallChangesAhead, smallChangesAheadRefusal, standingYesNow, StandingRefusal } from "../../approvals/standing/grant.js";
 import { clock } from "../../utils/time.js";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { interactiveOperator, operatorRefusalText } from "../../vault/operatorContext.js";
@@ -22,21 +22,31 @@ let copiedByKey: string | null = null;
 /** Everything that a person can choose for the next question. Equal words mean that nothing was chosen in between. */
 const chosenNow = ({ sessionId, switches, style, aboutMe, servers }: ChatCommandView): string => JSON.stringify([sessionId, switches(), style, aboutMe, servers.now]);
 
-/** The signed yes for this chat, before the AI asks. Null when it counts, else why not. */
-async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, own, say }: ChatCommandView): Promise<string | null> {
-  if (sessionId === null || copyWaits) return "This chat has no record yet. Ask your next question first, then type /mode small.";
-  if (own.asking.mode === "untrusted") return "This chat asks before everything. Type /mode usual and ask your next question first.";
+const STILL_ASKS = "Commands, sending, deleting and moving still ask.";
+/** The signed yes for this chat, before the AI asks. A new chat has no record yet, so there it is written down with the first question. Null when it counts, else why not. */
+async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, own, say, error }: ChatCommandView): Promise<string | null> {
+  if (own.asking.mode === "untrusted") return "This chat asks before everything. Type /mode usual first, then /mode small.";
   const operator = interactiveOperator({ workspace });
   if (!operator.ok) return `Only a person at this terminal can allow this: ${operatorRefusalText(operator)}.`;
-  try {
-    own.openVault();
-    const account = cliInitiator(), { until } = await giveSmallChangesAhead(workspace, { sessionId, agentId }, { userId: account, username: account, roles: ["OWNER"], authentication: "terminal" });
-    say(`Small changes to files run without a question in this chat until ${clock(Date.parse(until))}. Commands, sending, deleting and moving still ask. Recorded at this terminal by ${escapeTerminalControls(account)} (no sign-in). /mode usual ends it.`);
-    return null;
-  } catch (refused) { return refused instanceof StandingRefusal ? refused.message : "AMC could not write this down, so it asks as before."; }
+  const account = cliInitiator(), giver = { userId: account, username: account, roles: ["OWNER" as const], authentication: "terminal" as const };
+  const give = async (chat: string): Promise<string | null> => {
+    try {
+      own.openVault();
+      const { until } = await giveSmallChangesAhead(workspace, { sessionId: chat, agentId }, giver);
+      say(`Small changes to files run without a question in this chat until ${clock(Date.parse(until))}. ${STILL_ASKS} Recorded at this terminal by ${escapeTerminalControls(account)} (no sign-in). /mode usual ends it.`);
+      return null;
+    } catch (refused) { return refused instanceof StandingRefusal ? refused.message : "AMC could not write this down, so it asks as before."; }
+  };
+  if (sessionId !== null && !copyWaits) return give(sessionId);
+  const refusal = smallChangesAheadRefusal(workspace, giver);
+  if (refusal !== null) return refusal;
+  own.small.wait(async (chat) => { const why = await give(chat); if (why !== null) error(why); });
+  say(`From your next question on, the AI makes small changes to files in this chat without asking you. ${STILL_ASKS} /mode usual ends it.`);
+  return null;
 }
 
-const smallNow = ({ workspace, sessionId, copyWaits }: ChatCommandView): boolean => sessionId !== null && !copyWaits && standingYesNow(workspace, sessionId).some(({ record }) => record.covers === "small-changes");
+/** A yes that holds in this chat, or one that waits for its first question. */
+const smallNow = ({ workspace, sessionId, copyWaits, own }: ChatCommandView): boolean => own.small.waits || sessionId !== null && !copyWaits && standingYesNow(workspace, sessionId).some(({ record }) => record.covers === "small-changes");
 function wayNow(view: ChatCommandView): Way["word"] | undefined {
   return view.own.plan.on ? "plan" : smallNow(view) ? "small" : MODES.find(one => one.mode !== null && one.mode === view.own.asking.mode)?.word;
 }
@@ -46,7 +56,9 @@ async function take(way: Way, view: ChatCommandView, agree: (stepsStay: boolean)
   const { workspace, sessionId, change, own, say } = view;
   // The yes ends before anything can be refused.
   const ended = way.word !== "plan" && way.word !== "small" && smallNow(view), kept = (why: string): string => { if (ended) say("Small changes to files ask you again."); return why; };
-  if (ended) await endYesesOfChat(workspace, sessionId!, cliInitiator(), "small-changes");
+  const waits = own.small.waits;
+  if (way.word !== "small") own.small.wait(null);
+  if (ended && !waits) await endYesesOfChat(workspace, sessionId!, cliInitiator(), "small-changes");
   if (way.word === "small") {
     const why = await letSmallChangesRun(view);
     if (why === null && own.plan.on) change({ plan: false });

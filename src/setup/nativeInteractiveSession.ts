@@ -101,7 +101,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     io.error("Choose --session or --fork-from, not both."); io.fail(); return;
   }
   const plain = plainLines(options.workspace);
-  const chatDisplay = createChatDisplay({ write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
+  /** What the person allowed for a chat that has no record yet. It is written down as soon as the program names the chat, before the AI asks for its first step. */
+  let smallAhead: ((sessionId: string) => Promise<void>) | null = null;
+  const chatDisplay = createChatDisplay({ named: id => { const give = smallAhead; smallAhead = null; if (give !== null) void give(id); },
+    write: text => { process.stdout.write(text); }, writeError: text => { process.stderr.write(text); },
     columns: () => process.stdout.columns ?? null, spinner: !plain });
   const plainIo = io;
   // What AMC says stands above the message box, once there is one.
@@ -447,6 +450,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools, kept?.servers ?? null);
       let its = how;
       if (its === null && route.mcp.copy) try { its = chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }); } catch (error) { ({ route, typed } = now); throw error; }
+      smallAhead = null;
       selectedHistory = its === null ? chat : null; sessionId = its === null ? chat.sessionId : null; previousSummary = null; forkFrom = null; told = toldOf(chat.sessionId);
       before = was;
       if (its !== null) { forkFrom = chat.sessionId; forkCopy = its; }
@@ -487,6 +491,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (next.plan !== undefined) planMode = next.plan;
       if (next.style !== undefined) told = { ...told, style: next.style };
       if (next.chat !== undefined) {
+        smallAhead = null;
         choose({ ...typed, ...own, session: next.chat?.sessionId, ...(next.chat === null ? { forkFrom: undefined } : {}) }, route.guide, route.tools, next.chat === null ? undefined : loadChatSettings(cwd, next.chat.sessionId)?.servers ?? null);
         selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; before = null; previousSummary = null; told = toldOf(sessionId);
       }
@@ -530,7 +535,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       },
       later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
-        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
+        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
         until: async (label, work) => {
           const held = cancelActiveCommand;
           if (plain) say(`${label}.`); else chatDisplay.busy(label);

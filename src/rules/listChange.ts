@@ -7,6 +7,7 @@ import { join } from "node:path";
 import YAML from "yaml";
 import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { configWeakenings } from "../domains/operatingProfiles/operatingProfileActivation.js";
+import { onlyQuestionsDiffer } from "../toolhub/listFits.js";
 import { canGoBack, copyPath, endWords, questionsThatEnd } from "../governor/workingRules.js";
 import { kindOutcomes, rulesInForce } from "../governor/yesOutcomes.js";
 import { ControlFileLockError, withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
@@ -131,14 +132,15 @@ function plan({ workspace, edit, outcomeOf, from = [], signsNext = [] }: ListCha
 const twoAgain = (workspace: string, kinds: readonly OwnYesKind[]) => ({ rules: rulesInForce(workspace), kinds, on: false, fenced: true });
 
 /** What else happens: questions and chats that end, and places that have to hear of the new list. */
-function alsoChanges(workspace: string, before: string): string[] {
-  let chats: string[];
-  try {
+function alsoChanges(workspace: string, before: string, lists: Planned["lists"]): string[] {
+  let chats: string[] = [];
+  const goesOn = onlyQuestionsDiffer(...lists), waiting = questionsThatEnd(workspace, 1);
+  if (!goesOn) try {
     const open = new NativeTaskDescriptors(workspace).list().filter((task) => task.tools === "workspace" && !task.closed && task.toolsDigest === before).length;
     chats = open === 0 ? [] : [`${open === 1 ? "1 open chat stops here" : `${open} open chats stop here`}. Start a new chat to go on under the new rules.`];
   } catch { chats = ["A chat that is open now may have to be started again, because the list of tools changes."]; }
   const trust = workspaceTrustVerdict(workspace);
-  return [...endWords(questionsThatEnd(workspace, 1)), ...chats, "Rules for one agent stay as they are when they are stricter.",
+  return [...(goesOn ? waiting === 0 ? [] : [`${waiting === 1 ? "One open question is" : `${waiting} open questions are`} looked at again under the new rules.`] : endWords(waiting)), ...chats, "Rules for one agent stay as they are when they are stricter.",
     ...(trust.state === "trusted" && trust.reason === "consented" ? ["Trust this folder again afterwards. In a terminal: amc trust workspace"] : []),
     ...(canGoBack(workspace) ? ["House rules can go back to the rules before the working rules. After this change that way back is gone."] : [])];
 }
@@ -152,7 +154,7 @@ export async function changeList(input: ListChangeInput): Promise<ListPreview | 
     const { before, digest, words, weaker, lists } = plan(input), week = await input.lastWeek?.(lists, digest);
     if (week !== undefined) allowed(); // that took a while
     const said = input.tried?.(...lists) ?? null;
-    return { signed: false, digest, words, weaker, also: [...(said === null ? [] : [said]), ...alsoChanges(workspace, sha256Hex(before))], ...(week === undefined ? {} : { lastWeek: week }) };
+    return { signed: false, digest, words, weaker, also: [...(said === null ? [] : [said]), ...alsoChanges(workspace, sha256Hex(before), lists)], ...(week === undefined ? {} : { lastWeek: week }) };
   }
   if (process.env.AMC_NO_SIGN === "1") throw new ListRefusal("RULES_NOT_TRUSTED", "AMC runs without signing here, so it changed nothing.");
   try {
@@ -160,7 +162,7 @@ export async function changeList(input: ListChangeInput): Promise<ListPreview | 
       const planned = asSeen(input, approve), { before, next, digest, words, weaker } = planned;
       const open = weaker.filter((point) => input.confirmed?.includes(point) !== true);
       if (open.length > 0) throw new ListRefusal("CONFIRM_WEAKER", `This makes AMC less strict. Confirm each point first: ${open.join(" ")}`);
-      const also = alsoChanges(workspace, sha256Hex(before)), again = () => twoAgain(workspace, planned.ends);
+      const also = alsoChanges(workspace, sha256Hex(before), planned.lists), again = () => twoAgain(workspace, planned.ends);
       // First the stricter half: a stop in between leaves the old list, and two people for its tools.
       if (planned.ends.length > 0) await signOwnYes(input, previewOwnYes(again()), again);
       let eventId: string;

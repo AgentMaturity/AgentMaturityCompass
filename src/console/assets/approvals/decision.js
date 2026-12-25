@@ -35,7 +35,7 @@ function form(s, f) {
   const reason = s.step !== "cancel" && !memory;
   const limit = gate ? 2000 : 1000, no = s.screen === "call" && s.step === "no"
     && /^(apr_|hook-)/.test(s.record.request.intentId); // the questions of an AI at work
-  const prompt = gate ? ({ yes: "Why is this right?", no: "Why not?", change: "What should change?" })[s.step] : no ? "Why not, or what instead? The AI reads this." : "Your reason (optional)";
+  const prompt = gate ? ({ yes: "Why is this right?", no: "Why not?", change: "What should change?" })[s.step] : no ? "Why not, or what instead? The AI reads this." : f.required === 1 && s.record.request.intentId?.startsWith("apr_") ? "A note (optional). The AI reads this." : "Your reason (optional)";
   return html`<form data-act="save" id="d-answer">
     <h2 data-result>${titles[s.step]}</h2>
     ${s.screen === "call" && s.step === "yes" && html`<p>${remaining(f)} ${f.requirement}</p><p>${f.after}</p>`}

@@ -38,7 +38,7 @@
 import { AFTER_WEB } from "../enforce/ownChatInput.js";
 import { NOBODY_TO_ASK, type BoundApprovalGate } from "../tools/toolPipelineTypes.js";
 import type { AuthorizationIntentResult } from "../actions/authorize.js";
-import { saidSentence } from "../approvals/seam/denialWords.js";
+import { remarkSentence, saidSentence } from "../approvals/seam/denialWords.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { RECORD_TOOL_NAMES } from "../setup/startingRules.js";
@@ -102,6 +102,8 @@ export interface ToolApprovalGateOptions {
   readonly refuses?: true;
   /** Only a chat of AMC composes it: the signed rule that takes the question away before a command (src/rules/commandQuestions.ts). A chat that asks before everything has none. */
   readonly signedRule?: NonNullable<BoundApprovalGate["signedRule"]>;
+  /** False in an editor: the reason of a yes there can be one that an operator set for every answer, so the AI does not get it as words of the person. */
+  readonly remarks?: false;
 }
 
 /** A chat that asks before every step. */
@@ -198,7 +200,7 @@ export function gateToolCallsOnApproval(
         : options.refuses ? { refused: ` ${decision.reason}` } : decision.said === undefined ? null : { refused: saidSentence(decision.said) };
     }
   });
-  return {
+  const gate: AgentToolSeam = {
     ...(inner.extensionHooks === undefined ? {} : { extensionHooks: inner.extensionHooks }),
     ...(inner.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: inner.expectedToolsDigest }),
     ...(inner.supportsEffectGuard === true ? { supportsEffectGuard: true as const } : {}),
@@ -248,6 +250,8 @@ export function gateToolCallsOnApproval(
           && managedApprovalRequirement(loadManagedState(), request.toolName, null, classOf(request.toolName, request.rawArguments)) === null,
         ...(request.argumentCoercions === undefined ? {} : { argumentCoercions: request.argumentCoercions }) });
 
+      // Nothing was granted. The call starts from the top: a new rule lets it run or stops it, or the person is asked again.
+      if (decision.listChanged === true) return gate.execute(request);
       if (!decision.proceed) {
         if (options.detached && inner.supportsEffectGuard) {
           const reason = decision.answer === "deny" ? "approval denied" : "approval unavailable";
@@ -264,8 +268,14 @@ export function gateToolCallsOnApproval(
         };
       }
       // The only place a top-level call gains authority: after a grant, naming the engine request that granted it.
-      return inner.execute({ ...request,
+      const outcome = await inner.execute({ ...request,
         authority: { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } });
+      if (decision.said === undefined || options.remarks === false) return outcome;
+      const remark = remarkSentence(decision.said), text = typeof outcome.content === "string";
+      // The words of a refusal stay first: people and pages read there why the step did not run.
+      const parts = outcome.denied ? [outcome.content, "\n", remark] : [remark, outcome.content];
+      return { ...outcome, content: text ? parts.join("") : Buffer.concat(parts.map((part) => Buffer.from(part as string))) };
     }
   };
+  return gate;
 }

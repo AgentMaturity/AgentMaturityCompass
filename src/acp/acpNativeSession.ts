@@ -70,7 +70,7 @@ export async function prepareAcpNativeSession(options: {
       if (!options.approval) return inner;
       const approval = new ApprovalSeam({ session: context.session, workspace: options.session.workspace,
         agentId: options.session.agentId, initiator: options.initiator, ...(options.approval.refuses ? { refuses: true as const } : {}), onRaised: event => { waits.raised(event); options.onApprovalRaised(event); } });
-      return waits.timeCalls(gateToolCallsOnApproval(inner, waits.track(approval), { ...options.approval, signedRule: call => signedRuleFor(options.session.workspace, call),
+      return waits.timeCalls(gateToolCallsOnApproval(inner, waits.track(approval), { ...options.approval, remarks: false, signedRule: call => signedRuleFor(options.session.workspace, call),
         ...(options.session.journalAllCalls ? { detached: true } : {}), ...reviewedNativeMcpApprovalOptions(reviewed) }));
     }
   };

@@ -50,7 +50,7 @@ import { allsmall, decide, readRequests } from "./chat/requests.js";
 import { keptNote, planActs, planBefore, planCard, steps } from "./chat/plan.js";
 import { planEditActs } from "./chat/planEdit.js";
 import { bringQuestion, handedQuestionActs, questionCard } from "./chat/question.js";
-import { whynot } from "./chat/no.js";
+import { tellit, whynot } from "./chat/no.js";
 import { again } from "./chat/again.js";
 import { allowedHere, endHere, loadAllowed } from "./chat/allowed.js";
 import { followMade, madeActs, shutMade } from "./chat/made.js";
@@ -394,6 +394,7 @@ const acts = {
     await look();
   },
   whynot,
+  tellit,
   allsmall,
   "allowed-end": endHere, "ask-again": again,
   practice(answer, _, api) { if (api.state.example) api.draw({ agreed: answer }); },

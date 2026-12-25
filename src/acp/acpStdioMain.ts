@@ -47,6 +47,7 @@ import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { matchesToolSelection, toolNamesSchema } from "../agent/nativeToolSelection.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations } from "../setup/nativeMcpConfig.js";
 import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
+import { listFits } from "../toolhub/listFits.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../utils/hash.js";
 import type { ToolApprovalGateOptions } from "../agent/approvalGate.js";
@@ -391,13 +392,13 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   let shellRefusal: string | null = null;
   if (tools === "workspace") {
     const snapshot = loadVerifiedToolsConfigSnapshot(init.workspace);
-    if (toolNames && !matchesToolSelection(snapshot, init.expectedToolsDigest, toolNames))
+    if (toolNames && !matchesToolSelection(init.workspace, snapshot, init.expectedToolsDigest, toolNames))
       throw new Error("A selected tool is no longer available under the signed policy.");
     const additionalCapabilities = mcp.flatMap(entry => entry.review.capabilities);
     const readiness = checkToolsetReadiness(init.workspace, { snapshot, additionalCapabilities, ...shellOptIn });
     shellRefusal = readiness.shell.offered ? null : readiness.shell.reason;
     if (!readiness.ready) throw new Error("ACP workspace tools require a supported signed tool subset and the existing firewall policy; run the native guide and configure them explicitly.");
-    if (init.expectedToolsDigest !== undefined && snapshot.digestSha256 !== init.expectedToolsDigest) throw new Error("The signed workspace tool policy changed before native startup.");
+    if (init.expectedToolsDigest !== undefined && !listFits(init.workspace, init.expectedToolsDigest, snapshot)) throw new Error("The signed workspace tool policy changed before native startup.");
   }
 
   const stdin: AcpInputStream = init.stdin ?? process.stdin;

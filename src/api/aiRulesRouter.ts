@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { AGENT_MODE_ANSWER, getMode } from "../mode/mode.js";
 import { editClosedNames } from "../rules/closedNames.js";
-import { editCommandRule, letLookAround } from "../rules/commandRules.js";
+import { closingFirst, editCommandRule, letLookAround } from "../rules/commandRules.js";
 import { editCommandServers } from "../rules/commandServers.js";
 import { aboutSites, editCommandSites, SET_IDS } from "../rules/commandSites.js";
 import { changeOwnYes, letCommandsRun, rulesNow } from "../rules/commandsOn.js";
@@ -95,8 +95,8 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
       const { change: asked, password, lastWeek: week, ...answer } = await bodyWithoutQuery(req, body), input = { workspace, ...owner, ...answer, weekOf: (digest: string) => weekOf(owner.ownerId, digest),
         ...(week ? { lastWeek: (lists: readonly [ToolsConfig, ToolsConfig], digest: string) => lastWeek(workspace, lists, owner.ownerId, digest) } : {}), confirmOwner: () => confirmOwner(signing, owner.ownerId, password) }, about = (kind: "command" | "file", text: string) => ({ tried: (before: ToolsConfig, after: ToolsConfig) => changeTried(workspace, kind, text, before, after) });
       const result = "names" in asked ? await changeList({ ...input, ...(asked.on ? { tried: (before: ToolsConfig, after: ToolsConfig) => limitsUnknown(workspace, before, after) } : {}), edit: switchTools(workspace, asked.names, asked.on) })
-        : "rule" in asked ? await changeList({ ...input, ...(asked.rule.on ? about("command", asked.rule.text.trim()) : {}), edit: editCommandRule(workspace, asked.rule) })
-        : "looking" in asked ? await changeList({ ...input, edit: letLookAround(workspace) })
+        : "rule" in asked ? await changeList({ ...input, ...(asked.rule.on ? about("command", asked.rule.text.trim()) : {}), edit: asked.rule.list === "skip" && asked.rule.on ? closingFirst(workspace, editCommandRule(workspace, asked.rule)) : editCommandRule(workspace, asked.rule) })
+        : "looking" in asked ? await changeList({ ...input, edit: closingFirst(workspace, letLookAround(workspace)) })
         : "closed" in asked ? await changeList({ ...input, ...("name" in asked.closed ? about("file", asked.closed.name.trim()) : {}), edit: editClosedNames(workspace, asked.closed) })
         : "site" in asked ? await changeList({ ...input, ...(asked.site.on && asked.site.for === "pages" ? { tried: (_before: ToolsConfig, after: ToolsConfig) => siteTried(workspace, siteName(asked.site.name), after) } : {}), edit: editSite(workspace, asked.site) })
         : "reach" in asked ? await changeList({ ...input, tried: aboutSites, edit: editCommandSites(workspace, { ...asked.reach, names: asked.reach.name === undefined ? [] : [asked.reach.name] }) })

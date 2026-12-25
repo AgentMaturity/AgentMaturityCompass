@@ -7,6 +7,7 @@ import { decisionActs, message, mountDecision, recorded, reviewedRecord } from "
 import { listView } from "./list.js";
 import { data, get, listActs, mountList, one, readActivity, readQueue } from "./read.js";
 import { severalActs } from "./several.js";
+import { ideaActs } from "../chat/always.js";
 import { decisionView } from "./decision.js";
 import { changed, safeId } from "./facts.js";
 
@@ -85,7 +86,7 @@ export function pageOptions(route) {
   return {
     load: ({ me }) => openPage(me, route),
     render: s => s.screen ? decisionView(s) : listView(s),
-    acts: { ...listActs, ...severalActs, ...decisionActs },
+    acts: { ...listActs, ...severalActs, ...decisionActs, ...ideaActs },
     mount(main, api) {
       if (api.state.signedOut) return;
       const leave = api.state.screen ? mountDecision(main, api) : mountList(main, api);

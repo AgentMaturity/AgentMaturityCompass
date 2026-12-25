@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { NativeShellDecision } from "../sandbox/nativeShellGate.js";
 import type { VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { listFits } from "../toolhub/listFits.js";
 import { selectSupportedNativeTools } from "./nativeToolCapabilities.js";
 
 /** An omitted list keeps the legacy signed scope. A supplied list can only take tools away. */
@@ -37,8 +38,8 @@ export function eligibleStudioTools<T extends { name: string }>(tools: readonly 
   return offered.filter(tool => includesCompanion(tool.name, names));
 }
 
-export function matchesToolSelection(snapshot: VerifiedToolsConfigSnapshot, digest: string | undefined, names: readonly string[]): boolean {
-  if (!digest || !snapshot.signatureValid || snapshot.digestSha256 !== digest) return false;
+export function matchesToolSelection(workspace: string, snapshot: VerifiedToolsConfigSnapshot, digest: string | undefined, names: readonly string[]): boolean {
+  if (!digest || !listFits(workspace, digest, snapshot)) return false;
   const available = new Set(selectSupportedNativeTools(snapshot).map(tool => tool.name));
   return names.length > 0 && names.every(name => available.has(name));
 }

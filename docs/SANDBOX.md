@@ -535,7 +535,7 @@ On the page **What an AI may do**, in the row **Run commands**, an owner also se
   until the next such text. The question says why. `afterWeb: usual` in `nativeSandbox` ends that, and asks for a tick.
   `sitesAfterWeb: closed` also closes the open web sites for the commands of such a chat.
   A new chat begins without either. A rule that lets a command run without a question
-  counts in the chats of the page and of an editor. The chat in the terminal asks anyway.
+  counts in the chats of the page, of an editor and of the terminal.
 
 In the row **Change files**, **Keys and passwords** sets `contentGuard`: AMC refuses to write
 what looks like a key into a file. It does not look at what a command writes.
@@ -693,8 +693,8 @@ A package can run a program of its own while it is installed. It runs inside the
 `amc sandbox sites remove npm` closes a group again, and a name such as `example.org` works in
 its place. No ready group has a site that is made for uploads or notes. AMC sees the
 name of a site and not what goes there, so a command can also send something to a site that
-is open. Each change is signed, stands under **Earlier rules**, and ends the open chats of
-this folder. An agent cannot make one: the page asks for an owner, and the command asks
+is open. Each change is signed and stands under **Earlier rules**. Open chats of this
+folder reach a site that you add, and they end when you take one away. An agent cannot make one: the page asks for an owner, and the command asks
 for a person at a terminal. AMC refuses a site that the organisation closes, and an
 address inside your own network.
 

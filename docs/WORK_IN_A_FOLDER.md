@@ -17,13 +17,13 @@ In the browser, press **Way of working** below the box.
 | Way | What the AI does |
 | --- | --- |
 | **Ask as usual** | It reads without a question and asks before each change |
-| **Small changes without a question** | It changes files by itself. All else still asks. The owner allows this for the folder first |
+| **Small changes without a question** | It changes files by itself. All else still asks. In a folder with more than one owner, an owner allows this first |
 | **Plan first, change nothing** | It reads, shows you a plan and stops |
 | **Only read** | It looks around and answers |
 
 In the terminal chat, `/mode` changes the way.
 
-When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, because …** and say what it should do instead. **Yes, for this chat** covers the same command until the chat ends.
+When the AI asks, read the exact step. Press **Yes, once**, **No**, or **No, because …** and say what it should do instead. **Yes, for this chat** covers the same command until the chat ends. **Always, in this folder** makes a rule for it, and **Yes, and tell it …** gives the AI a sentence with your yes. [More about approvals](APPROVALS.md).
 
 ## Commands
 

@@ -31,6 +31,9 @@
  * they are the entire point of human-in-the-loop. The operator's policy decides
  * how long a question may stay open; this module obeys it.
  */
+import { readFileSync } from "node:fs";
+import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../../toolhub/toolhubValidators.js";
+import { sha256Hex } from "../../utils/hash.js";
 import { ownYesCounts } from "../../rules/callRule.js";
 import {
   approvalStatusPayload,
@@ -47,7 +50,7 @@ import {
 } from "./approvalSeamTypes.js";
 import { ON_CHAT_YES } from "../../session/approvalEventMeta.js";
 import type { ApprovalRequestRecord } from "../approvalSchemas.js";
-import { denialWords } from "./denialWords.js";
+import { denialWords, yesWords } from "./denialWords.js";
 import { refusedForNobody } from "../../vault/nobodyHere.js";
 
 export interface EngineApprovalInput {
@@ -76,7 +79,9 @@ export interface EngineVerdict {
   readonly answer: ApprovalAnswer;
   readonly approvalRequestId: string | null;
   readonly reason: string;
-  /** What the person wrote with a no, for the asker. The signed decision holds it; the answer row does not repeat it. */
+  /** An owner signed another list of tools while the question waited, so nobody can answer it any more. The asker looks at the call again. */
+  readonly listChanged?: true;
+  /** What the person wrote with the answer, for the asker. The signed decision holds it; the answer row does not repeat it. */
   readonly said?: string;
 }
 
@@ -118,6 +123,15 @@ function withdraw(workspace: string, agentId: string, approvalRequestId: string)
   } catch {
     // Already denied, expired, consumed or cancelled. Nothing left to withdraw.
   }
+}
+
+/** The question is bound to the list of tools that it was asked under. Only a list that verifies counts as another one. */
+function listChangedSince(workspace: string, { boundHashes }: ApprovalRequestRecord): boolean {
+  try {
+    if (sha256Hex(readFileSync(toolsConfigPath(workspace))) === boundHashes.toolsHash) return false;
+    const { signatureValid, digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);
+    return signatureValid && digestSha256 !== boundHashes.toolsHash;
+  } catch { return false; } // half written: the next look tells
 }
 
 /** Whether a yes for this chat has just answered the question. Then nobody is asked and no notice goes out. */
@@ -224,6 +238,11 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       };
     }
 
+    if (status === "PENDING" && listChangedSince(workspace, raised.request)) {
+      withdraw(workspace, agentId, approvalRequestId);
+      return { answer: "unavailable", approvalRequestId, listChanged: true, reason: "the signed rules changed while the question waited, so AMC looks at this step again" };
+    }
+
     if (status !== "PENDING") {
       return settle(input, approvalRequestId, status, quorum, onChatYes);
     }
@@ -298,8 +317,10 @@ function settle(
       reason: `quorum was met but the grant did not verify: ${verified.error ?? "unknown"}`
     };
   }
+  const remark = onChatYes ? null : yesWords(input.workspace, input.agentId, approvalRequestId);
   return {
     answer: "allow",
+    ...(remark === null ? {} : { said: remark }),
     approvalRequestId,
     reason: onChatYes ? ON_CHAT_YES : `quorum met and verified (${quorum.received}/${quorum.required} approvals)`
   };

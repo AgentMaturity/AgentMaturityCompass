@@ -13,7 +13,7 @@ import { inCheckPass } from "../utils/checkPass.js";
 import { canonicalize } from "../utils/json.js";
 import { countedApprovalDecisions, inspectApprovalActivityInventory, type ApprovalDecisionRecord, type ApprovalRequestRecord } from "./approvalChainStore.js";
 import { askedBy } from "./approvalStudioService.js";
-import { deletesOrSends } from "../rules/commandQuestions.js";
+import { deletesOrSends, keepsQuestion, signedRuleFor } from "../rules/commandQuestions.js";
 import { shellStep } from "./standing/grant.js";
 import type { ListReader } from "./standing/list.js";
 
@@ -75,7 +75,7 @@ export const earlierLine = inCheckPass((workspace: string, request: ApprovalRequ
   return words.join(" ");
 });
 
-interface Idea { readonly command: string; readonly folder: string; readonly words: string }
+interface Idea { readonly command: string; readonly folder: string; readonly words: string; /** A signed rule can let exactly this command run in every chat. */ readonly mayRule: boolean }
 export interface Teaching {
   /** Commands that always got a yes. For owners; null for everybody else. */
   readonly ideas: { readonly shown: readonly Idea[]; /** Such commands from chats and answers of other people. Their words stay there. */ readonly others: number; /** Questions whose words are gone or locked. */ readonly unread: number } | null;
@@ -102,12 +102,12 @@ function ideas(workspace: string, asked: readonly Asked[], reader: ListReader): 
   }
   const always = [...groups].flatMap(([same, rows]) => {
     const yes = rows.filter((row) => said(row, YES)), { command, workdir } = steps.get(same)!;
-    return yes.length < ENOUGH || rows.some((row) => said(row, "DENY")) || asksEachTime(command) ? [] : [{ command, folder: workdir, rows, yes: yes.length }];
+    return yes.length < ENOUGH || rows.some((row) => said(row, "DENY")) || asksEachTime(command) || signedRuleFor(workspace, { name: "bash", arguments: { command, workdir } }) !== null ? [] : [{ command, folder: workdir, rows, yes: yes.length }];
   }).sort((a, b) => b.yes - a.yes);
   const known = always.filter(({ rows }) => rows.some((row) => askedBy(row.request, reader) || row.answers.some(({ userId }) => userId === reader.userId)));
   return { others: always.length - known.length, unread, shown: known.slice(0, IDEAS).map(({ command, folder, rows, yes }) => {
     const yours = rows.filter((row) => reader.userId !== null && said(row, YES, reader.userId)).length;
-    return { command, folder, words: yours === yes ? `You said yes to it ${times(yes)} and never no.` : `It got a yes ${times(yes)} and never a no. ${yours === 0 ? "None" : yours} of them came from you.` };
+    return { command, folder, mayRule: folder === "." && keepsQuestion(command) === null, words: yours === yes ? `You said yes to it ${times(yes)} and never no.` : `It got a yes ${times(yes)} and never a no. ${yours === 0 ? "None" : yours} of them came from you.` };
   }) };
 }
 

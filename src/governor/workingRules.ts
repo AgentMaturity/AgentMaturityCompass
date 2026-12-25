@@ -17,6 +17,7 @@ import { appendOpsAuditEvent } from "../ops/audit.js";
 import { assertOrgPairsCurrent, captureOrgFiles, captureOrgPairs, orgPairBytes, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { writeRuntimeFirewallPolicyForHandler } from "../runtime/firewallPolicyAsync.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { rulesCopyPath } from "../toolhub/listFits.js";
 import { toolsConfigSchema, type ToolsConfig } from "../toolhub/toolsSchema.js";
 import { prepareToolsConfigPair, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import type { ActionClass, EvidenceEvent } from "../types.js";
@@ -80,7 +81,7 @@ function lastSwitch(workspace: string): Versions | null {
   return startedRow.parse(JSON.parse(payload.bytes.toString("utf8")));
 }
 
-export const copyPath = (workspace: string, digest: string): string => join(workspace, ".amc", "rule-copies", `${digest}.yaml`);
+export const copyPath = rulesCopyPath;
 /** The bytes of an earlier version, or a refusal when its copy is gone or changed. */
 export function keptCopy(workspace: string, digest: string): Buffer {
   const path = copyPath(workspace, digest), kept = orgPairBytes(captureOrgFiles([path], workspace), path);
