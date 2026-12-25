@@ -21,6 +21,8 @@ import { readWatch } from "./read/watch.js";
 export interface SurfaceQuestion {
   readonly workspace: string;
   readonly agentId: string;
+  /** AI calls count only their own agent, also on Fleet and A4. */
+  readonly ownAgentOnly?: boolean;
   /** "all": an owner or an auditor, or the person at the terminal of this computer. "counts": everybody else, a person without an
    *  account, and an AI. They get numbers and names of agents, not the last thing that somebody did and no web sites. */
   readonly sees: "all" | "counts";

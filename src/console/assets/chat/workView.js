@@ -5,7 +5,7 @@ import { askAgain } from "./again.js";
 import { ico } from "../look/icons.js";
 import { cmd } from "../look/kit.js";
 import { longResult } from "./longResult.js";
-import { byRule, changedFiles, checkWords, closedFile, fileOf, neverRule, outputWords, outsideList, planLine, siteClosed, stepLine, stopped, summary, waitsFor } from "./workFacts.js";
+import { byRule, changedFiles, checkWords, closedFile, fileOf, neverRule, outputWords, outsideList, planLine, siteClosed, stepLine, stopped, summary, usedUp, waitsFor } from "./workFacts.js";
 
 /** The way out after a step whose end AMC does not know. The second line files the question, and AMC then prints the last two. */
 const resolving = id => html`${cmd(`amc approvals login --username YOUR_NAME --token-file ~/amc-${id}.session`, null)}
@@ -28,7 +28,7 @@ function coloured(output) {
 export function steps(list, finished = false, id = "", task = null, again = false) {
   if (!list.length) return "";
   const lines = html`<ol class="c-work" aria-label="What it did">${list.map(step => html`<li>
-    <details${id && step.id && html` id="${id}-${step.id}"`}><summary${id && step.id && html` id="${id}-${step.id}-line"`}><bdi>${stepLine(step, task)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${step.refused?.by === "rule" && !waitsFor(step) && finished && " Your yes would not change that."}${(neverRule(step) || outsideList(step) || closedFile(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}</p>`}${
+    <details${id && step.id && html` id="${id}-${step.id}"`}><summary${id && step.id && html` id="${id}-${step.id}-line"`}><bdi>${stepLine(step, task)}</bdi></summary>${stopped(step) && html`<p>${stopped(step)}${step.refused?.by === "rule" && !waitsFor(step) && finished && " Your yes would not change that."}${(neverRule(step) || outsideList(step) || closedFile(step)) && html` <a class="link" href="./ai-rules">See the rules</a>`}${usedUp(step) && html` <a class="link" href="./house-rules">See the numbers for a day</a>`}</p>`}${
       step.allowed && html`<p>Ran without a question. ${step.allowed.by === getCurrentUser()?.username ? "You" : step.allowed.by} allowed it at ${clock(step.allowed.since)}.</p>`}
       ${byRule(step) && html`<p>Ran without a question. Rule: <bdi>${byRule(step)}</bdi>. <a class="link" href="./ai-rules">See the rules</a></p>`}
       ${waitsFor(step) && resolving(waitsFor(step))}

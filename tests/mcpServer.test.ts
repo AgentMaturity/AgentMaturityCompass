@@ -35,12 +35,13 @@ function tracked(ws: string): string {
 // ---------------------------------------------------------------------------
 
 describe("MCP_TOOL_METADATA", () => {
-  it("exports the 16 core tools plus the A4 preview tools", () => {
+  it("exports the 17 core tools plus the A4 preview tools", () => {
     // P1-17 added amc_incident_clocks and P1-44 the four industry pack tools; both count changes are intended.
-    // AMC_A4_PREVIEW=1 adds a4ToolMetadata()'s five tools (21 in all); without it there are none.
-    expect(MCP_TOOL_METADATA).toHaveLength(16 + a4ToolMetadata().length);
+    // AMC_A4_PREVIEW=1 adds a4ToolMetadata()'s five tools (22 in all); without it there are none.
+    expect(MCP_TOOL_METADATA).toHaveLength(17 + a4ToolMetadata().length);
     const names = MCP_TOOL_METADATA.map((t) => t.name);
     expect(names).toContain("amc_list_agents");
+    expect(names).toContain("amc_look");
     expect(names).toContain("amc_quickscore");
     expect(names).toContain("amc_get_guide");
     expect(names).toContain("amc_check_compliance");

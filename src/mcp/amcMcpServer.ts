@@ -145,6 +145,7 @@ export const MCP_TOOL_METADATA = [
 
 /** Registers the 22 tools (17 under AMC_A4_PREVIEW=0) and the agent resource without a transport, so tests can connect in memory. */
 export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer {
+  const lookWorkspace = resolve(defaultWorkspace), lookAgent = resolveAgentId(lookWorkspace);
   const server = new McpServer({
     name: "amc",
     version: PKG_VERSION,
@@ -678,12 +679,14 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
     `${LOOK_WORDS} (read-only)`,
     {
       about: lookAbout.describe(LOOK_ABOUT.description),
-      agentId: z.string().optional().describe("Agent ID to look at (defaults to the agent of this workspace)"),
-      workspace: z.string().optional().describe("Path to the AMC workspace (defaults to current directory)"),
+      agentId: z.string().optional().describe("Only the agent of this server"),
+      workspace: z.string().optional().describe("Only the folder of this server"),
     },
     async ({ about, agentId, workspace }) => {
       enforceRateLimit();
-      const ws = validateWorkspace(workspace ?? defaultWorkspace), agent = resolveAgentId(ws, agentId);
+      if ((workspace !== undefined && resolve(workspace) !== lookWorkspace) || (agentId !== undefined && agentId !== lookAgent))
+        return { content: [{ type: "text", text: "This card belongs to the agent and folder of this server." }], isError: true };
+      const ws = validateWorkspace(lookWorkspace), agent = lookAgent;
       if (agent !== "default" && !listAgents(ws).some(({ id }) => id === agent)) return { content: [{ type: "text", text: "This workspace has no agent with this name. amc_list_agents names them." }], isError: true };
       return withClaim(await lookText(ws, agent, about), unboundClaim(`mcp:${LOOK_TOOL}`, "runtime_observation"));
     }

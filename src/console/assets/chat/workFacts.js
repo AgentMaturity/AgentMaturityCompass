@@ -75,6 +75,13 @@ function byHook(reason) {
     : "AMC cannot use the hooks of this folder as they are now, so it stops every step. Look at them under Hooks.";
 }
 
+const USED_UP = { WRITE_LOW: "small changes", WRITE_HIGH: "commands" };
+/** What the agent used up for today, in words; "" when that did not stop the step. */
+export const usedUp = (step) => {
+  const kind = step.refused?.by === "rule" && /^\[amc\] guard denied: daily tool budget exhausted for ([A-Z_]+)/.exec(step.output || "")?.[1];
+  return kind ? USED_UP[kind] ?? "steps of this kind" : "";
+};
+
 /**
  * Why a step did not run, for a person; "" when AMC let it through. The signed record says that, never the words of the step,
  * because a command can print them. For a rule the engine also writes "[amc] <stage> denied: <reason>".
@@ -93,6 +100,7 @@ export function stopped(step) {
   if (rule) return `A rule of this workspace does not allow it.${never === rule ? "" : ` Never: ${never}.`}`;
   if (outsideList(step)) return "Only some commands may run in this folder, and this one is not on the list.";
   if (closedFile(step)) return "This file is closed. An AI cannot open it with any tool for files.";
+  if (usedUp(step)) return `This agent has used up its number of ${usedUp(step)} for today. An owner can make that number larger.`;
   return { approval: UNANSWERED, visibility: "This chat does not offer that tool.", guard: byHook(reason ?? "") || "A safety rule of AMC does not allow it.",
     authorization: "The rules of this workspace do not allow it." }[stage] ?? "AMC did not let this step run.";
 }

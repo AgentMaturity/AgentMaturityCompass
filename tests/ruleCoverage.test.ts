@@ -670,13 +670,13 @@ describe("which listed tools count for each kind of target (round 2, item 1)", (
 describe("the cannot group is pinned by each tool's published input schema (round 2, item 1)", () => {
   /** The properties each native tool in CANNOT publishes. A new argument fails here until its group is decided again. */
   const PINNED: Record<string, readonly string[]> = {
-    "fs.read": ["limit", "maxBytes", "offset", "path"], "fs.write": ["content", "path"], "fs.edit": ["edits", "find", "path", "replace", "replaceAll"],
+    folder_read: ["file", "folder", "limit", "offset", "search"], "fs.read": ["limit", "maxBytes", "offset", "path"], "fs.write": ["content", "path"], "fs.edit": ["edits", "find", "path", "replace", "replaceAll"],
     apply_patch: ["patch"], grep: ["caseInsensitive", "context", "fixedStrings", "include", "includeIgnored", "maxBytes", "maxResults", "maxScannedBytes", "mode", "multiline", "offset", "path", "pattern", "timeoutMs"],
     glob: ["includeIgnored", "maxResults", "path", "pattern", "sortBy", "timeoutMs"], ls: ["includeIgnored", "maxEntries", "path"],
     web_fetch: ["format", "maxBytes", "url"], web_search: ["limit", "queries", "query"], "session.spill_read": ["limit", "locator", "offset"],
     "session.spill_inspect": ["locator"], "session.spill_query": ["flags", "lines", "locator", "maxBytes", "op", "path", "pattern"],
     "skill.load": ["file", "name"], tool_search: ["activate", "limit", "query"], ask_user: ["allowOther", "choices", "multiSelect", "question", "questions"],
-    todo: ["items"], plan: ["steps", "summary"], plan_exit: ["plan"], get_goal: [], job_list: [], job_output: ["cursor", "job_id", "max_bytes", "timeout_ms", "wait"],
+    todo: ["items"], plan: ["steps", "summary"], plan_exit: ["plan"], get_goal: [], amc_look: ["about"], job_list: [], job_output: ["cursor", "job_id", "max_bytes", "timeout_ms", "wait"],
     job_kill: ["job_id", "reason"], terminal_open: ["cols", "label", "rows", "timeoutMs"], terminal_list: [], terminal_read: ["count", "offset", "revision", "terminal_id"],
     terminal_resize: ["cols", "rows", "terminal_id"], terminal_signal: ["signal", "terminal_id"], terminal_close: ["terminal_id"], acp_delegate_permission: []
   };

@@ -3,6 +3,7 @@ import type { nativeTaskForkSchema } from "./nativeTaskInput.js";
 import { STUDIO_TRIAL_PROVIDERS, type STUDIO_KEY_PROVIDERS } from "../llm/studioProviders.js";
 export { isPersonOnlyProvider, isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
 import type { DelegationChainView } from "../agent/delegationChain.js";
+import type { ApprovalNotice } from "./nativeTaskGuidance.js";
 import type { BackgroundCommand } from "../agent/nativeBackground.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import type { AcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
@@ -344,4 +345,11 @@ export interface NativeTaskService {
     readonly admit: (ai: Pick<NativeTaskView, "provider" | "tools">) => void }): Promise<NativeTaskView>;
   archive(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   close(): Promise<void>;
+}
+
+export interface NativeTaskServiceOptions {
+  readonly workspace: string; readonly onApproval?: ApprovalNotice;
+  /** Operator configuration only. Never populated from HTTP input. */
+  readonly validationConfig?: string; readonly credentialsHome?: string; readonly credentialsFile?: string;
+  readonly environment?: NodeJS.ProcessEnv;
 }
