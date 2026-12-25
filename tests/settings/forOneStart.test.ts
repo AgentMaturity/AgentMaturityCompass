@@ -13,7 +13,8 @@ import { keptView } from "../../src/settings/keptSettings.js";
 import { settingAt, SETTING_IDS } from "../../src/settings/register.js";
 import { changeSettings, settingsOf } from "../../src/settings/settingsStore.js";
 import type { SettingControl, SettingValue } from "../../src/settings/settingTypes.js";
-import { usualThinking } from "../../src/setup/nativeChatDefaults.js";
+import { seedChat } from "../helpers/recordedChat.js";
+import { chatCommandLimits, chatRoom, toldInChat, usualLimits, usualSteps, usualThinking } from "../../src/setup/nativeChatDefaults.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../../src/setup/nativeInteractiveSession.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { THIS_COMPUTER } from "../../src/you/personalFile.js";
@@ -33,8 +34,8 @@ function another(control: SettingControl): readonly [string, SettingValue] {
     case "choice": { const value = Object.keys(control.values).find(one => one !== control.default && one !== "off")!; return [value, value]; }
     case "number": { const value = control.default === control.max ? control.min : control.max; return [String(value), value]; }
     case "text": return ["a", "a"];
-    case "list": return ["a", ["a"]];
-    case "map": return ["a=b", { a: "b" }];
+    case "list": return ["example.org", ["example.org"]];
+    case "map": return ["qwen3:8b=32000", { "qwen3:8b": "32000" }];
   }
 }
 
@@ -55,10 +56,40 @@ describe("a setting for one start", () => {
   });
 
   // A new chat setting is covered here by itself.
-  test.each(SETTING_IDS.filter(id => settingAt(id).chat === true && settingAt(id).once !== true))("%s reaches the program that runs the chat, by a switch that it knows", id => {
+  test.each(SETTING_IDS.filter(id => settingAt(id).chat === true && settingAt(id).once !== true))("%s reaches the right chat option or explains why it cannot", id => {
     const [word, value] = another(settingAt(id).control);
-    expect(forOneStart([`${id}=${word}`])).toEqual({ [id]: value });
-    const switches = asSwitches(flags([`${id}=${word}`]));
+    const set = [id + "=" + word];
+    if (id === "chat.summary") {
+      expect(() => forOneStart(set)).toThrow("AMC asks for a summary of the thinking only in a chat on the page Chat.");
+      return;
+    }
+    if (settingAt(id).group === "helpers") {
+      expect(() => forOneStart(set)).toThrow("Choose " + id + " on the Chat page. A terminal chat cannot use this setting.");
+      return;
+    }
+    expect(forOneStart(set)).toEqual({ [id]: value });
+    if (id.startsWith("web.")) {
+      expect(() => assertForOneStart(set, { thinking: false }, CLAUDE)).toThrow("This AI cannot take " + id + " from you here.");
+      return;
+    }
+    if (id === "chat.style" || id === "chat.about-me") {
+      const told = toldInChat(at.project, "default", null, false, set);
+      expect(id === "chat.style" ? told.style : told.aboutMe).toBe(value);
+      return;
+    }
+    const ai = ["ai.memory-size", "chat.temperature", "chat.top-p", "chat.top-k", "chat.seed"].includes(id)
+      ? { provider: "ollama", model: "qwen3:8b", tools: "none" } : id === "chat.stop-usd" ? { ...CLAUDE, model: "claude-sonnet-4-6" } : CLAUDE;
+    const options = (chosen: string[]) => asSwitches(id === "chat.steps" ? { maxSteps: usualSteps(at.project, { set: chosen }, ai.provider) }
+      : id === "chat.max-tokens" ? { maxTokens: chatRoom(at.project, "default", ai, { set: chosen }) }
+      : { ...flags(chosen, {}, ai), ...chatCommandLimits(at.project, { set: chosen }), ...usualLimits(at.project, { set: chosen }, ai) });
+    const switches = options(set);
+    expect(switches).not.toEqual(options([]));
+    if (id === "chat.stop-usd") {
+      expect(switches).toContain("max-cost-usd:" + word);
+      expect(() => assertForOneStart(set, { thinking: false }, { ...CLAUDE, model: "no-quoted-price" })).toThrow("AMC does not know what this AI costs.");
+    }
+    if (id === "chat.steps") expect(switches).toEqual(["--max-steps", word]);
+    if (id === "chat.max-tokens") expect(switches).toEqual(["--max-tokens", "2048"]);
     expect(switches.length).toBeGreaterThan(0);
     const program = new Command();
     registerAgentCommands(program, { log: () => undefined, error: () => undefined, fail: () => undefined, exit: () => undefined });
@@ -70,12 +101,12 @@ describe("a setting for one start", () => {
     expect(() => forOneStart(["chat.efort=high"])).toThrow("AMC has no setting with the name chat.efort. Did you mean chat.effort?");
     expect(() => forOneStart(["something.else=1"])).toThrow("AMC has no setting with the name something.else. See all names with: amc settings list");
     expect(() => forOneStart(["look.theme=dark"])).toThrow("look.theme belongs to \"Look and reading\". It has no meaning for one chat.");
-    expect(() => forOneStart(["chat.effort=hard"])).toThrow("AMC cannot use this value for \"How hard the AI thinks\". It can be auto, off, low, medium, high, max.");
+    expect(() => forOneStart(["chat.effort=hard"])).toThrow("AMC cannot use this value for \"How hard the AI thinks\". It can be auto, off, low, medium, high, xhigh, max.");
     for (const word of ["chat.effort", "=high", ""]) expect(() => forOneStart([word]), word).toThrow("Type a name, = and a value behind --set");
     expect(() => { assertForOneStart(["chat.effort=high"], { thinking: true }, CLAUDE); }).toThrow("Say once how hard the AI thinks");
-    expect(() => { assertForOneStart(["chat.effort=high"], { thinking: false }, { provider: "openai", model: "a-model", tools: "none" }); }).toThrow("This AI cannot use \"Hard\"");
+    expect(() => { assertForOneStart(["chat.effort=high"], { thinking: false }, { provider: "stub", model: "amc-stub-1", tools: "none" }); }).toThrow("This AI cannot use \"Hard\"");
     const deepseek = { provider: "deepseek", model: "deepseek-chat", tools: "none" };
-    expect(() => { assertForOneStart(["chat.effort=high"], { thinking: false }, deepseek); }).toThrow("DeepSeek can think only in a chat that uses a folder.");
+    expect(() => { assertForOneStart(["chat.effort=high"], { thinking: false }, deepseek); }).not.toThrow();
     expect(() => { assertForOneStart(["chat.effort=off"], { thinking: false }, deepseek); }).not.toThrow();
     initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
     expect(() => forOneStart([`${keptView(at.project).settings[0]!.id}=1`])).toThrow("counts for everybody in this folder, not for one chat.");
@@ -102,14 +133,15 @@ describe("amc chat --set", () => {
     expect(flagIn(await chat(["Hello"], {}), "--effort")).toEqual(["low"]);
   }, 60_000);
 
-  test("another model that cannot take the level goes on without it, and the person reads why", async () => {
+  test("a level explicitly chosen for one chat goes along to a model with unknown levels", async () => {
     const talked = await chat(["Hello", "/model a-new-claude", "Again", "/model claude-opus-5", "And again"], { set: ["chat.effort=high"] });
-    expect(flagIn(talked, "--effort")).toEqual(["high", undefined, "high"]);
-    expect(talked.said).toContain('The choice for this chat "Hard" does not count here.');
+    expect(flagIn(talked, "--effort")).toEqual(["high", "high", "high"]);
+    expect(talked.said).not.toContain('The choice for this chat "Hard" does not count here.');
   }, 60_000);
 
   test("keeps the level when the person opens the chat again", async () => {
     await chat(["Hello"], { set: ["chat.effort=high"] });
+    seedChat(at.project, "session-1", "Hello", "Hi");
     expect(flagIn(await chat(["Again"], { session: "session-1" }), "--effort")).toEqual(["high"]);
   }, 60_000);
 
