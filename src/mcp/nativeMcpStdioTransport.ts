@@ -4,7 +4,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, JSONRPCMessageSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { terminateTree, waitForTreeExit } from "../exec/processTree.js";
 import { assertNoDuplicateJsonKeys } from "../utils/json.js";
-import { withVerifiedMcpExecutable, type McpExecutablePin, type McpExecutableRefused } from "./mcpExecutablePin.js";
+import { McpExecutableRefused, withVerifiedMcpExecutable, type McpExecutablePin } from "./mcpExecutablePin.js";
 import { NATIVE_MCP_SAMPLING_WIRE_BYTES, nativeMcpSamplingId, NativeMcpServerSampling, type NativeMcpSamplingHandler } from "./nativeMcpServerSampling.js";
 
 /** Orderly-exit wait after stdin closes, then the SIGTERM-to-SIGKILL grace for the whole group. */
@@ -39,6 +39,7 @@ export class NativeMcpStdioTransport implements Transport {
   // An orderly close keeps reading until the child closes, so a result the server already sent is still
   // received (and reported as executed and discarded); only a stream failure stops reading at once.
   private failed = false;
+  private entryKept?: () => boolean;
 
   constructor(private readonly launch: NativeMcpStdioLaunch) {
     this.sampling = new NativeMcpServerSampling(launch.sampling, message => this.sendSampling(message));
@@ -50,10 +51,10 @@ export class NativeMcpStdioTransport implements Transport {
   start(): Promise<void> {
     if (this.child) return Promise.reject(new Error("MCP stdio transport already started"));
     return new Promise((resolve, reject) => {
-      const child = withVerifiedMcpExecutable(this.launch, this.launch.executablePin, ({ command, args, fd, scriptFd }) => {
-        const descriptors = [fd, scriptFd].filter(descriptor => descriptor !== undefined);
+      const child = withVerifiedMcpExecutable(this.launch, this.launch.executablePin, ({ command, args, fd, entryKept }) => {
+        this.entryKept = entryKept;
         return spawn(fd === undefined ? command : "/proc/self/fd/3", [...args], { cwd: this.launch.cwd, env: { ...this.launch.env },
-          argv0: this.launch.command, stdio: ["pipe", "pipe", "pipe", ...descriptors],
+          argv0: this.launch.command, stdio: ["pipe", "pipe", "pipe", ...(fd === undefined ? [] : [fd])],
           shell: false, detached: true, windowsHide: true });
       }, this.launch.onExecutableRefusal);
       this.child = child;
@@ -85,7 +86,19 @@ export class NativeMcpStdioTransport implements Transport {
     }
   }
 
+  /** Asked at the first answer: the program has read its entry file by then, and that must be the file that AMC checked. */
+  private entrySwapped(): boolean {
+    const kept = this.entryKept;
+    this.entryKept = undefined;
+    if (kept === undefined || kept()) return false;
+    const refusal = new McpExecutableRefused("mcp-executable-mismatch", "script-path");
+    this.launch.onExecutableRefusal?.(refusal);
+    this.fail(refusal);
+    return true;
+  }
+
   private receiveFrame(frame: Buffer): void {
+    if (this.entrySwapped()) return;
     const text = frame.toString("utf8");
     let raw: unknown;
     try { raw = JSON.parse(text); }

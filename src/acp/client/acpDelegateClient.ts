@@ -245,11 +245,13 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
   }
 
   const launch = delegateLaunch(delegate, cwd);
+  let entryKept: (() => boolean) | undefined;
   try {
-    child = withVerifiedMcpExecutable(launch, delegate.executablePin, ({ command, args, fd, scriptFd }) => {
-      const descriptors = [fd, scriptFd].filter(descriptor => descriptor !== undefined);
+    child = withVerifiedMcpExecutable(launch, delegate.executablePin, (checkedStart) => {
+      const { command, args, fd } = checkedStart;
+      ({ entryKept } = checkedStart);
       return spawn(fd === undefined ? command : "/proc/self/fd/3", [...args], { cwd, env: { ...launch.env }, argv0: launch.command,
-        stdio: ["pipe", "pipe", "ignore", ...descriptors], shell: false, detached: true, windowsHide: true });
+        stdio: ["pipe", "pipe", "ignore", ...(fd === undefined ? [] : [fd])], shell: false, detached: true, windowsHide: true });
     });
   } catch (error) {
     clearTimeout(deadline);
@@ -282,6 +284,8 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
     const initialized = await checked<{ protocolVersion: number }>("InitializeResponse", await conn.request("initialize", {
       protocolVersion, clientCapabilities: { fs: { readTextFile: offered.readTextFile, writeTextFile: offered.writeTextFile }, terminal: offered.terminal },
       clientInfo: { name: "amc", version: "acp-client" } }, stop.signal));
+    // It has answered, so it has read its entry file. That must be the file that was checked before the start.
+    if (entryKept !== undefined && !entryKept()) throw new Error("its program changed while it started");
     if (initialized.protocolVersion !== protocolVersion) throw new Error(`the agent speaks ACP version ${initialized.protocolVersion}; AMC speaks ${protocolVersion}`);
     const created = await checked<{ sessionId: string }>("NewSessionResponse", await conn.request("session/new", { cwd, mcpServers: [] }, stop.signal));
     sessionId = created.sessionId;

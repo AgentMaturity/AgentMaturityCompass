@@ -200,8 +200,7 @@ function captureFile(path: string, descriptors: number[]): OpenedFile {
   return { fd, status, pin: filePinSchema.parse({ path, sha256: digest.digest("hex") }), ...(nativeFormat ? { nativeFormat } : {}) };
 }
 
-interface ScriptEntry { readonly file: OpenedFile; readonly index: number; readonly node: boolean }
-type Capture = { readonly pin: McpExecutablePin; readonly executable?: OpenedFile; readonly script?: ScriptEntry };
+type Capture = { readonly pin: McpExecutablePin; readonly executable?: OpenedFile; readonly entryKept?: () => boolean };
 const unpinned = (launcher: Launcher): Capture => ({ pin: { kind: "acknowledged-unpinned", launcher } });
 const changed = (detail: RefusalDetail): never => { throw new McpExecutableRefused("mcp-executable-mismatch", detail); };
 
@@ -228,9 +227,13 @@ function capture(launch: McpExecutableLaunch, descriptors: number[]): Capture {
   const script = scriptPath === undefined ? undefined : captureFile(scriptPath, descriptors);
   // Revalidate both paths and open-file identities after hashing and before spawn.
   if (executablePath(launch) !== path || !sameFile(executable.status, lstatSync(path, { bigint: true }))) changed("executable-path");
-  if (script !== undefined && (realpathSync.native(scriptInput!) !== script.pin.path || !sameFile(script.status, lstatSync(script.pin.path, { bigint: true })))) changed("script-path");
-  return { pin: { kind: "files", classification: "native-v2", executable: executable.pin, ...(script ? { script: script.pin } : {}) },
-    executable, ...(script ? { script: { file: script, index: index!, node: isNode(resolvedName) || isNode(configuredName) } } : {}) };
+  if (script === undefined) return { pin: { kind: "files", classification: "native-v2", executable: executable.pin }, executable };
+  const entryKept = (): boolean => {
+    try { return realpathSync.native(scriptInput!) === script.pin.path && sameFile(script.status, lstatSync(script.pin.path, { bigint: true })); }
+    catch { return false; }
+  };
+  if (!entryKept()) changed("script-path");
+  return { pin: { kind: "files", classification: "native-v2", executable: executable.pin, script: script.pin }, executable, entryKept };
 }
 
 function fixedRefusal(error: unknown): McpExecutableRefused {
@@ -259,17 +262,13 @@ function assertMatch(expected: McpExecutablePin, actual: McpExecutablePin): void
   }
 }
 
-function descriptorScriptArgs(args: readonly string[], script: ScriptEntry): readonly string[] {
-  const scriptArgs = [...args.slice(0, script.index), "/proc/self/fd/4", ...args.slice(script.index + 1)];
-  // Node otherwise resolves its main script symlink and opens that pathname again. The descriptor path has no extension,
-  // so Node tells an .mjs entry's module syntax from its source (syntax detection; checked on Node 22.23, 24.21, 25.5).
-  // No flag for it: Node 24 and 25 reject --experimental-default-type=module as a bad option, so nothing would start.
-  return script.node ? ["--preserve-symlinks-main", ...scriptArgs] : scriptArgs;
-}
-
-/** The callback must start the process synchronously, even when it returns a promise for the spawn event. */
+/**
+ * The callback must start the process synchronously, even when it returns a promise for the spawn event. An entry file
+ * starts by its own name, because an interpreter looks beside it for everything that it loads. Ask `entryKept` once the
+ * program has answered: by then it has read that file, so the answer covers the time between the check and the start.
+ */
 export function withVerifiedMcpExecutable<T>(launch: McpExecutableLaunch, pin: McpExecutablePin | undefined,
-  start: (checked: { readonly command: string; readonly args: readonly string[]; readonly fd?: number; readonly scriptFd?: number }) => T,
+  start: (checked: { readonly command: string; readonly args: readonly string[]; readonly fd?: number; readonly entryKept?: () => boolean }) => T,
   onRefusal?: (error: McpExecutableRefused) => void): T {
   if (pin === undefined) return start({ command: launch.command, args: launch.args });
   const descriptors: number[] = [];
@@ -284,12 +283,7 @@ export function withVerifiedMcpExecutable<T>(launch: McpExecutableLaunch, pin: M
       throw refusal;
     }
     const command = captured.executable?.pin.path ?? launch.command;
-    if (captured.executable?.nativeFormat === "elf" && process.platform === "linux" && existsSync("/proc/self/fd")) {
-      const fd = captured.executable.fd;
-      const script = captured.script;
-      return start(script ? { command, fd, scriptFd: script.file.fd, args: descriptorScriptArgs(launch.args, script) }
-        : { command, fd, args: launch.args });
-    }
-    return start({ command, args: launch.args });
+    const byDescriptor = captured.executable?.nativeFormat === "elf" && process.platform === "linux" && existsSync("/proc/self/fd");
+    return start({ command, args: launch.args, ...(byDescriptor ? { fd: captured.executable!.fd } : {}), ...(captured.entryKept ? { entryKept: captured.entryKept } : {}) });
   } finally { for (const fd of descriptors) closeSync(fd); }
 }

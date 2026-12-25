@@ -45,7 +45,8 @@ export function nativeMcpPinLabel(state: ReturnType<typeof nativeMcpPinState> | 
   const beforeLaunch = descriptorLaunch ? "" : " · checked before launch, not at launch";
   switch (state) {
     case "binary-pinned": return "binary pinned" + beforeLaunch;
-    case "entry-file-pinned": return "entry file pinned; imports not pinned · working directory is the workspace" + beforeLaunch;
+    case "entry-file-pinned": return "entry file pinned; imports not pinned · working directory is the workspace"
+      + (process.platform === "win32" ? beforeLaunch : " · checked before launch and again when it answers");
     case "catalog-pinned": return "catalog pinned; server code not pinned";
     case "acknowledged-unpinned": return "not pinned (acknowledged)";
     case "reviewed-before-pinning": return "reviewed before pinning";
