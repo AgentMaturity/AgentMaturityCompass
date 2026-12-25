@@ -153,7 +153,7 @@ import {
   verifyAgentConfigSignature,
   verifyFleetConfigSignature
 } from "./fleet/registry.js";
-import { chosenAgentId } from "./fleet/chosenAgent.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js"; import { fleetNumber } from "./fleet/fleetNumber.js";
 import { getAgentPaths, resolveAgentId } from "./fleet/paths.js";
 import { gradeContext } from "./diagnostic/questionApplicability.js";
 import { GRADE_MINIMUM, REGRESSION_GATE } from "./unified/grades.js";
@@ -255,6 +255,8 @@ import { printArchivedStoreNote, runVerifyRepair } from "./cli-verify-repair.js"
 import { relabelLegacyArtifacts, type RelabelOptions } from "./migration/legacy/scan.js";
 import { loadTrustContext } from "./trust/trustContext.js";
 import { registerSessionCommands } from "./cli-session-commands.js";
+import { placeOf, registerCopyCommands } from "./cli-copy-commands.js";
+import { copyPassword } from "./cli/copyPassword.js";
 import { registerDsarCommands } from "./cli-subject-rights-commands.js";
 import { registerMemoryCommands } from "./cli-memory-commands.js";
 import { registerAboutYouCommands } from "./cli-about-you-commands.js";
@@ -449,7 +451,7 @@ import {
 } from "./bench/benchCli.js";
 import { initOpsPolicyAsync, loadOpsPolicy, signOpsPolicyAsync, verifyOpsPolicySignature } from "./ops/policy.js";
 import { retentionRunCliAsync, retentionStatusCli, retentionVerifyCli } from "./ops/retention/retentionCli.js";
-import { backupCreateCliAsync, backupPrintCli, backupRestoreCli, backupVerifyCli } from "./ops/backup/backupCli.js";
+import { backupPrintCli, backupRestoreCli, backupVerifyCli } from "./ops/backup/backupCli.js";
 import {
   maintenancePruneCacheCli,
   maintenanceReindexCli,
@@ -7073,6 +7075,7 @@ const ops = program.command("ops").description("Operational hardening policy con
 const blobs = program.command("blobs").description("Encrypted evidence blob operations");
 const retention = program.command("retention").description("Retention/archive payload lifecycle operations");
 const backup = program.command("backup").description("Signed encrypted backup/restore operations");
+registerCopyCommands(backup);
 const maintenance = program.command("maintenance").description("Operational maintenance operations");
 const metrics = program.command("metrics").description("Prometheus metrics endpoint helpers");
 const lifecycle = program.command("lifecycle").description("Agent lifecycle responsibility and governance mapping");
@@ -8353,8 +8356,7 @@ ops
   .description("Re-sign an edited .amc/ops-policy.yaml so the ledger, retention and payload caps apply it")
   .action(async () => {
     const workspace = process.cwd();
-    const policy = loadOpsPolicy(workspace);
-    const sigPath = await signOpsPolicyAsync(workspace);
+    const sigPath = await signOpsPolicyAsync(workspace), policy = loadOpsPolicy(workspace);
     console.log(chalk.green(`Ops policy signed: ${sigPath}`));
     console.log(`retention.maxPayloadBytesPerEvent: ${policy.opsPolicy.retention.maxPayloadBytesPerEvent}`);
   });
@@ -9392,24 +9394,14 @@ retention
     process.exit(1);
   });
 
-backup
-  .command("create")
-  .description("Create signed encrypted backup bundle")
-  .requiredOption("--workspace <dir>", "explicit source and operator workspace")
-  .requiredOption("--out <file>", "output backup file, e.g. backup.amcbackup")
-  .action(async (opts: { workspace: string; out: string }) => {
-    const created = await backupCreateCliAsync(opts.workspace, opts.out);
-    console.log(chalk.green(`Backup created: ${created.outFile}`));
-    console.log(`backupId=${created.backupId}`);
-  });
-
 withTrustFlags(backup
   .command("verify")
   .description("Verify signed backup bundle offline")
   .option("--checkpoint-workspace <dir>", "original workspace path for separately restored control checkpoints")
   .argument("<file>", "backup file path"), { pubkey: "pin the auditor public key (artifact-seal)", json: true })
-  .action((file: string, opts: TrustFlags & { checkpointWorkspace?: string }) => {
-    const verified = backupVerifyCli({ backupFile: file, checkpointWorkspace: opts.checkpointWorkspace, pubkeyPath: opts.pubkey, trust: trustFromFlags(opts, ["artifact-seal"]) });
+  .action(async (name: string, opts: TrustFlags & { checkpointWorkspace?: string }) => {
+    const file = placeOf(name);
+    const verified = backupVerifyCli({ backupFile: file, passphrase: await copyPassword(), checkpointWorkspace: opts.checkpointWorkspace, pubkeyPath: opts.pubkey, trust: trustFromFlags(opts, ["artifact-seal"]) });
     finishVerify("Backup", verified.report, { json: opts.json, result: verified, details: [`backupId: ${verified.manifest?.backupId ?? "unknown"}`] });
   });
 withTrustFlags(backup
@@ -9429,7 +9421,8 @@ withTrustFlags(backup
     }
     const restored = await backupRestoreCli({
       workspace: opts.workspace,
-      backupFile: file,
+      backupFile: placeOf(file),
+      passphrase: await copyPassword(),
       toDir: opts.to,
       inspectionSource: opts.inspectionSource,
       force: opts.force,
@@ -14100,8 +14093,8 @@ function renderFleetExecutiveOverview(overview: FleetExecutiveOverview): string 
     "Fleet Executive Overview",
     `Verdict: ${overview.verdict}`,
     `Coverage: ${overview.coverage.scoredAgentCount}/${overview.coverage.agentCount} agents scored (${overview.coverage.percent.toFixed(1)}%)`,
-    `Average level: L${overview.averageLevel.toFixed(2)}`,
-    `Average integrity: ${overview.averageIntegrity.toFixed(3)} (baseline ${overview.baselineIntegrity.toFixed(3)})`,
+    `Average level: ${fleetNumber(overview.coverage, overview.averageLevel, 2, "L")}`,
+    `Average integrity: ${fleetNumber(overview.coverage, overview.averageIntegrity, 3)} (baseline ${fleetNumber(overview.coverage, overview.baselineIntegrity, 3)})`,
     `SLO status: ${overview.sloStatus}`,
     `Drift: ${drift}`,
     `Weakest agents: ${weakest}`,
@@ -14396,11 +14389,11 @@ fleet
   .option("--json", "print full JSON payload", false)
   .action((opts: { json?: boolean }) => {
     const health = buildFleetHealthDashboard({ workspace: process.cwd() });
-    if (emitClaimResult(`Fleet baseline integrity: ${health.baselineIntegrityIndex.toFixed(3)}`, health, fleetHealthClaim(health), opts)) return;
+    if (emitClaimResult(`Fleet baseline integrity: ${fleetNumber(health, health.baselineIntegrityIndex, 3)}`, health, fleetHealthClaim(health), opts)) return;
     console.log(`Agents: ${health.agentCount} (scored ${health.scoredAgentCount})`);
-    console.log(`Average integrity: ${health.averageIntegrityIndex.toFixed(3)}`);
-    console.log(`Average overall level: ${health.averageOverallLevel.toFixed(2)}`);
-    console.log(`Dimension 2 average: ${health.dimensionAverages[2].toFixed(2)}`);
+    console.log(`Average integrity: ${fleetNumber(health, health.averageIntegrityIndex, 3)}`);
+    console.log(`Average overall level: ${fleetNumber(health, health.averageOverallLevel, 2)}`);
+    console.log(`Dimension 2 average: ${fleetNumber(health, health.dimensionAverages[2], 2)}`);
     const activeDrift = health.agents.filter((agent) => agent.belowBaseline).map((agent) => agent.agentId);
     console.log(`Drift below baseline: ${activeDrift.length > 0 ? activeDrift.join(", ") : "none"}`);
     const notKnown = environmentNotKnownNote(health.agents);
@@ -14427,8 +14420,8 @@ fleet
     const health = buildFleetHealthDashboard({ workspace: process.cwd() });
     if (emitClaimResult(chalk.bold("\n🌐  Fleet Status"), health, fleetHealthClaim(health), opts)) return;
     console.log(`  Agents:          ${health.agentCount} total, ${health.scoredAgentCount} scored`);
-    console.log(`  Avg score:       L${health.averageOverallLevel.toFixed(1)} (integrity: ${health.averageIntegrityIndex.toFixed(3)})`);
-    console.log(`  Baseline:        ${health.baselineIntegrityIndex.toFixed(3)}`);
+    console.log(`  Avg score:       ${fleetNumber(health, health.averageOverallLevel, 1, "L")} (integrity: ${fleetNumber(health, health.averageIntegrityIndex, 3)})`);
+    console.log(`  Baseline:        ${fleetNumber(health, health.baselineIntegrityIndex, 3)}`);
     const drifting = health.agents.filter((agent: { belowBaseline: boolean; agentId: string }) => agent.belowBaseline).map((agent: { belowBaseline: boolean; agentId: string }) => agent.agentId);
     if (drifting.length > 0) {
       console.log(chalk.yellow(`  ⚠ Drifting:      ${drifting.join(", ")}`));

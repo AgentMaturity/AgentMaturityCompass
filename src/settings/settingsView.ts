@@ -71,7 +71,8 @@ export function settingsView(person: string | null, options: PersonalFileOptions
   const settings = SETTING_IDS.filter(id => !settingAt(id).once).map(id => {
     const setting = settingAt(id);
     return withOwnWay({ id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect],
-      ...(id in start && mine.source(id) !== "organisation" ? { start: start[id] } : {}), ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}) }, person, options, ownWayStaysOut(person, options));
+      ...(id in start && mine.source(id) !== "organisation" ? { start: start[id] } : {}), ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}),
+      ...(id === "code.hidden-words" && person === null ? { note: "This needs an account. Without one, AMC hides no words in your chats." } : {}) }, person, options, ownWayStaysOut(person, options));
   });
   const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(id => ({ id, ...SETTING_GROUPS[id] }));
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem, before: person === null || mine.problem !== null ? null : lastChange(person, options), sets: settingsSets(person, options) };
@@ -81,7 +82,7 @@ export function settingsView(person: string | null, options: PersonalFileOptions
 export function chatView(person: string | null, ai: ChatAi, workspace: string): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string; readonly own?: OwnChoice })[] } {
   // Where no chat ever has a folder, a switch for helpers would only stand in the way.
   const never = person === null || ai.tools === "web" || isPersonOnlyProvider(ai.provider);
-  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once && (!never || settingAt(id).group !== "helpers")).map(choice => {
+  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once && (!never || settingAt(id).group !== "helpers") && (ai.tools === "web" || !id.startsWith("web."))).map(choice => {
     const setting = settingAt(choice.id);
     return withOwnWay({ ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] }, person, {}, ownWayStaysOut(person, { workspace, ai: ai.provider }));
   }) };

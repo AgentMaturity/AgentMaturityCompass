@@ -27,6 +27,12 @@ export function waitingUpstreams(workspace: string, config: GatewayConfig): Read
   return new Set(own.length === 0 || admitFolderContent(workspace).loaded ? [] : own);
 }
 
+/** The upstreams for a gateway: one that waits has no address, so it gets no request, no key and no lookup of its name. */
+export function holdUpstreams(workspace: string, config: GatewayConfig): { readonly waiting: ReadonlySet<string>; readonly upstreams: GatewayConfig["upstreams"] } {
+  const waiting = waitingUpstreams(workspace, config);
+  return { waiting, upstreams: Object.fromEntries(Object.entries(config.upstreams).map(([id, upstream]) => [id, waiting.has(id) ? { ...upstream, baseUrl: "" } : upstream])) };
+}
+
 /** What a person reads about an upstream that waits. */
 export const trustForUpstreams = (ids: Iterable<string>): string => `AMC sends no key to ${[...ids].join(", ")}: .amc/gateway.yaml of this folder names the address, `
   + "and nobody has trusted this folder on this computer. Look at that file. If it is yours, type amc trust workspace, then start AMC again.";

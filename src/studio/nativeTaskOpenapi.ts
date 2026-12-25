@@ -25,6 +25,7 @@ const provider = { type: "string", enum: [...STUDIO_NATIVE_PROVIDERS, "chatgpt",
 const tools = { type: "string", enum: ["none", "workspace", "web"] };
 const toolNames = { type: "array", items: { type: "string", pattern: "^[a-z][a-z0-9_.-]{0,127}$" },
   minItems: 1, maxItems: 64, uniqueItems: true, description: "Limit an interactive workspace task to these exact names within the signed toolsDigest. Omitting this list keeps the full signed scope." };
+const mcp = { type: "string", pattern: "^(user|project):[a-zA-Z0-9_-]{1,32}$" };
 const chatSettings = { type: "object", maxProperties: 64, additionalProperties: { description: "A yes or no, a number, words, a list of words, or words by name." } };
 const agent = { type: "string", minLength: 1, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$" };
 const words = (most: number, about: string) => ({ type: "string", minLength: 1, maxLength: most,
@@ -93,6 +94,8 @@ export function nativeTaskEndpoints(): Record<string, Record<string, OpenApiOper
     [`${prefix}/{taskId}/output`]: { get: { ...operation("Read all of a step's result of which the chat holds the beginning and the end, at most 1 MiB of text with secrets hidden. OUTPUT_UNKNOWN, OUTPUT_GONE, OUTPUT_LARGE, OUTPUT_BINARY or OUTPUT_UNREADABLE if AMC cannot show it.",
       "NativeTaskOutputResponse", false, undefined, "200", [taskParameter, agentParameter,
         { name: "locator", in: "query", required: true, schema: string, description: "The locator in the shortened result." }]) } },
+    [`${prefix}/open-page`]: { post: { ...operation("Read one page that this person pasted, and return its words marked as untrusted. AMC opens only http(s) addresses by name on the open net, without scripts, up to 5 MB and 20 seconds. PAGE_OFF until an owner sets web.open-pages. PAGE_MOVED with detail.to if the page is on another site now.",
+      "NativeTaskPageResponse", true, "NativeTaskPageRequest", "200", []), security: [{ sessionCookie: [] }] } },
     [`${prefix}/files`]: { get: { ...operation("List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out files that can hold keys or passwords. FILES_UNREADABLE if the search failed.",
       "NativeTaskFilesResponse", false, undefined, "200", [agentParameter]), security: [{ sessionCookie: [] }] } },
     "/api/v1/triggers/{workflowId}": { post: {
@@ -170,6 +173,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     } },
     NativeTaskStart: { ...object({ clientRequestId: uuid, agentId: agent, provider, model: { ...string, minLength: 1, maxLength: 200 },
       tools, toolsDigest: digest, toolNames, validation: ref("NativeTaskValidationSelection"),
+      mcp: { type: "array", minItems: 1, maxItems: 16, uniqueItems: true, items: mcp, description: "Tool programs (MCP servers) for this chat, by name, such as user:notes. Only for the owner at this computer, with workspace tools and without detached. Each one needs a review in this folder. AMC writes name, fingerprint and tools of each into the signed record of the chat." },
       detached: { type: "boolean", const: true, description: "Preview. A local owner can queue one text prompt on an enabled, confined SQLite Studio. After a committed prompt, automatic recovery can only summarize with tools disabled." },
       acceptanceChecks: { ...ref("NativeTaskValidationSelection"), description: "For detached work with workspace tools. Choose these signed checks or validation, never both." },
       prompt, input: ref("NativeTaskStructuredInput"), maxSteps: { type: "integer", minimum: 1, maximum: MOST_STEPS, description: "The most steps for one answer. Without it a chat of the page has the ones its person keeps, or 64, and every other task has 8." },
@@ -179,7 +183,7 @@ export function nativeTaskSchemas(): Record<string, unknown> {
     }, ["clientRequestId", "agentId", "provider", "tools"]), oneOf: [{ required: ["prompt"], not: { required: ["input"] } }, { required: ["input"], not: { required: ["prompt"] } }],
       anyOf: [{ properties: { tools: { enum: ["none", "workspace"] } } }, {
         properties: { tools: { const: "web" }, provider: { enum: ["anthropic", "openai-responses"] } }, required: ["model"],
-        not: { anyOf: ["toolsDigest", "toolNames", "validation", "acceptanceChecks", "detached"].map(key => ({ required: [key] })) }
+        not: { anyOf: ["toolsDigest", "toolNames", "mcp", "validation", "acceptanceChecks", "detached"].map(key => ({ required: [key] })) }
       }],
       description: "Supply exactly one of prompt or ordered input. Only workspace tools take the reviewed toolsDigest. Web allows hosted search only for signed-in people using a key. Real providers require an explicit model and an operator credential. Retry the identical request ID and body, including original attachment bytes, order and format; a conflicting reuse is refused. No input is automatically replayed." },
     NativeTaskTurn: { ...object({ clientRequestId: uuid, expectedRevision: revision, prompt,
@@ -249,6 +253,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         connection: { type: "string", enum: STUDIO_TRIAL_CONNECTIONS } }, undefined, ["connectionId", "checksDigest", "priceDigest", "practice", "repeatOf", "approvedPlan"]),
       clientRequestId: uuid, lastClientRequestId: uuid, provider: { type: "string", enum: STUDIO_TRIAL_PROVIDERS }, model: nullableString, tools,
       toolsDigest: { ...digest, type: ["string", "null"] }, toolNames,
+      mcp: { type: "array", maxItems: 16, description: "The tool programs the chat began with. out: it did not start, and the chat goes on without it.",
+        items: object({ id: mcp, sha256: digest, must: bool, out: { type: "boolean", const: true }, tools: { type: "array", maxItems: 128, items: object({ name: string, as: string, kind: string }) } }, undefined, ["out"]) },
       completion: object({ status: { type: "string", enum: [...completionStatuses] },
         reason: { type: "string", enum: [...completionReasons] }, turn: { type: ["integer", "null"], minimum: 0 } }),
       validationSelection: { oneOf: [{ type: "null" }, ref("NativeTaskValidationSelection")] }, validation: ref("NativeTaskValidationResult"),
@@ -278,11 +284,12 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       nextCursor: integer, firstCursor: integer, droppedEvents: integer, canResume: bool,
       failure: object({ code: { type: "string", enum: aiCodes }, returnsAt: integer }, ["code"]),
       leftOut: { type: "integer", minimum: 1, description: "Messages omitted from the latest request to the small AI." },
+      hosts: { type: "array", items: string, description: "Every host that got a question of this chat, from its signed record." },
       resumeBlockedReason: nullableString, runtimeStopsAt: { type: ["integer", "null"] }, history: ref("NativeTaskHistory"),
       recovery: { oneOf: [{ type: "null" }, ref("NativeTaskRecovery")] },
       execution: { oneOf: [{ type: "null" }, ref("ExecutionStatus")] },
       delegation: { oneOf: [{ type: "null" }, ref("DelegationChain")] }
-    }, undefined, ["settings", "setup", "failure", "leftOut", "plans", "usage", "memory", "trial", "toolNames", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver", "wentByItself"]),
+    }, undefined, ["settings", "setup", "failure", "leftOut", "hosts", "plans", "usage", "memory", "trial", "toolNames", "mcp", "pendingExampleStart", "pendingLeaseRetirement", "queue", "completion", "verificationReason", "named", "forkedFrom", "continuedBy", "tookOver", "wentByItself"]),
     DelegationChain: { ...object({ chainDigest: digest, status: { type: "string", enum: ["verified", "refused", "unavailable"] }, reason: nullableString,
       links: { type: "array", items: object({ linkId: string, depth: integer, principal: string, delegate: string, scopes: strings, notAfter: integer }) } }),
       description: "The signed delegation chain the task runtime's v2 lease binds (P2-25, docs/AGENT_IDENTITY.md), from the human or declared service that authorized it to the runtime, re-verified on every read. Experimental." },
@@ -356,17 +363,22 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       }) }, message: string }),
     NativeTaskOptions: object({ schemaVersion: { type: "string", const: "2026-09-08" }, agentId: agent, demo: bool,
       providers: { type: "array", items: object({ id: provider, local: bool, refused: { const: "rules" },
-        web: object({ available: bool, message: string, cost: string }, ["available", "message"]),
+        web: object({ available: bool, message: string, cost: string, most: { ...integer, description: "The most searches for one answer that an owner allows here." }, closed: { ...integer, description: "How many sites an owner closed for every search." }, service: { ...bool, description: "The search service of the workspace finds the pages. Start such a chat with tools \"workspace\", the digest of the scope and toolNames [\"web_search\"]." } }, ["available", "message"]),
         plan: { type: "boolean", const: true }, tools: { type: "boolean", const: false },
         models: { type: "array", items: object({ id: string, name: string }) }, model: { type: "string", enum: ["fixed", "required"] }, credential: { oneOf: [
-        { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] } })
-      ] }, input: ref("NativeTaskInputCapabilities") }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
+        { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] },
+          problem: { ...string, description: "Why this agent cannot use the key that an owner gave it alone." } }, ["ref", "configured", "source"])
+      ] }, input: ref("NativeTaskInputCapabilities"),
+        address: { ...string, description: "The host that an owner of this workspace named for this AI. Absent: the usual one." } }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
       limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "steps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
       boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool,
       start: { ...object({ ais: { type: "array", items: object({ provider: string, model: string, called: string }, ["provider", "model"]) }, work: object(Object.fromEntries(WORK_KINDS.map(kind => [kind, object({ provider: string, model: string })])), []),
         damaged: { type: "boolean", const: true } }, ["ais"]), description: "The AIs of this person, the first one to answer first, with the names the person gave them, and the AI for each kind of work." },
+      pages: { ...object({ available: bool, message: string, askOwner: { type: "boolean", const: true } }, ["available", "message"]), description: "Whether AMC may open pages that people paste. askOwner: only the yes of an owner is missing." },
       proxy: { ...object({ through: nullableString, words: string }), description: "How questions leave this computer when its environment names a proxy or a certificate." }
-    }, undefined, ["detachedAvailable", "start", "proxy"]),
+    }, undefined, ["detachedAvailable", "start", "proxy", "pages"]),
+    NativeTaskPageRequest: object({ address: string, agentId: agent, most: { ...integer, description: "The most bytes of words to return, 1000 to 64000." } }, ["address"]),
+    NativeTaskPageResponse: envelope(object({ address: string, host: string, title: string, text: string, cut: bool, hidden: { ...integer, description: "How many keys or passwords AMC took out." } })),
     NativeTaskShell: { ...object({ offered: bool, decision: { type: "string", enum: ["confined", "unconfined-opt-in", "refused"] },
       enforcement: { type: "string", enum: ["enforced", "none"] }, boundary: { type: ["string", "null"], enum: ["linux-bwrap", "macos-seatbelt", null] },
       reason: nullableString, optInSource: { type: ["string", "null"], enum: ["cli-flag", "sdk-option", null] } }),

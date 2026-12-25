@@ -2,6 +2,8 @@
 
 Run session search and the signed request commands yourself from a terminal in an AMC workspace in owner mode. They help your organisation locate evidence and record its response. Your organisation decides what the request requires and handles any work outside the workspace.
 
+**The list.** With **Pro**, the settings page shows the signed requests under **Records and copies**, **Requests from people**: what each person asked for, when it came in, the day one month later, and the next command. `amc vault dsar list` shows the same in a terminal, above the requests without a signed record. A signed request names nobody: AMC keeps only a fingerprint of the name. The month is the usual time in the EU. Check which time counts for you.
+
 ## Find references in sessions
 
 Run `amc session search - --json` and enter the text at the private prompt. You can also use `amc session search <query>`. Other processes can see command arguments, and the shell may save them in its history.

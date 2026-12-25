@@ -99,7 +99,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
   function toolsToday(had: readonly string[]): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
     const { toolsDigest, toolNames = [] } = hooks.toolsNow();
     // A tool that needs another one goes with it. The shell was looked at already in `toolsNow`.
-    const kept = eligibleStudioTools(toolNames.filter(name => had.includes(name)).map(name => ({ name })), "confined").map(({ name }) => name);
+    const kept = eligibleStudioTools(toolNames.filter(name => had.includes(name)).map(name => ({ name })), "confined", true).map(({ name }) => name);
     return kept.length > 0 ? { toolsDigest, toolNames: kept } : null;
   }
 
@@ -235,7 +235,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         : parent.tookOver && (words || whole) && (upTo ?? parent.tookOver.message) >= parent.tookOver.message ? parent.tookOver : undefined;
       const wentByItself = words || whole ? parent.wentByItself?.filter(message => upTo === undefined || message <= upTo) : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
-        sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...tools,
+        sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...(parent.mcp ? { mcp: parent.mcp } : {}), ...tools,
         ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...next,
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model, { length: next.settings?.["chat.max-tokens"] })),

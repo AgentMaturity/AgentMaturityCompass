@@ -32,12 +32,14 @@ import { projectActs } from "./chat/project.js";
 import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
+import { readServers } from "./chat/servers.js";
 import { leaveSlash, wordsOf } from "./chat/slash.js";
 import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { memoryActs } from "./chat/memory.js";
 import { shortenActs, showQuestion } from "./chat/shorten.js";
 import { stopActs } from "./chat/stopAt.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
+import { pageActs, pageTyped } from "./chat/pages.js";
 import { forgetResults, resultActs } from "./chat/longResult.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
 import { saveActs } from "./chat/save.js";
@@ -87,13 +89,13 @@ function requested(chats, sorted) {
 async function load() {
   const params = new URLSearchParams(location.search);
   if (params.get("sample") === "1" && !params.has("chat")) return { example: true, agent: agent() };
-  const [can, { tasks, error }, programs, agents, sorted] = await Promise.all([options(), allChats(person), discover(person),
-    agent() === "default" ? undefined : readAgents(person), loadMarks()]);
+  const [can, { tasks, error }, programs, agents, sorted, served] = await Promise.all([options(), allChats(person), discover(person),
+    agent() === "default" ? undefined : readAgents(person), loadMarks(), readServers(person)]);
   const chats = tasks.filter(alive).sort((one, two) => two.updatedAt - one.updatedAt);
   const id = requested(chats, sorted), open = chats.find(task => task.taskId === id);
   const role = !can.demo && chatRole(person);
   const personal = account(person) && !person.isAdmin && !can.demo && !role;
-  const state = { agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
+  const state = { me: person, served, agent: agent(), ...(agents && { agents }), project: params.get("project"), score: params.get("tool") === "score",
     canBuild: personal, canCopyChat: personal && localStudio(location), role, readOnly: Boolean(role), can, chats, sorted, programs, names: {}, listNotice: error?.code === "HISTORY_UNAVAILABLE"
     ? programProblem(error) : error && ![403, 404].includes(error.status) ? "AMC could not read your helper chats." : "" };
   if (!open && !["codex", "new"].includes(id) && !/^[a-zA-Z0-9_-]{8,128}$/.test(id)) {
@@ -305,9 +307,10 @@ function typed(box, api, event) {
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
   if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) document.querySelector('[data-act="add"]').click();
   atSign(event, box, api);
+  pageTyped(event, api);
 }
 
-const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="at-take"]')];
+const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="offers"], [data-act="at-take"]')];
 
 /** Up and Down go from the search field of a box through the lines below it, and back. */
 function stepThrough(event) {
@@ -345,7 +348,7 @@ function seek(target, api) {
 /* ---- the presses ---- */
 
 const acts = {
-  ...kindActs,
+  ...kindActs, ...pageActs,
   async decide(step, button, api) {
     await decide(step, button, api);
     await look();

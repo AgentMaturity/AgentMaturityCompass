@@ -7,6 +7,9 @@ import { ApprovalSeam } from "../approvals/seam/approvalSeam.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { RecoveryClaimant } from "../session/sessionRecovery.js";
 import { mountNativeMcpServerForSession, type MountedNativeMcpServer } from "../mcp/nativeMcpClient.js";
+import { MCP_NEEDED_WORDS, mcpNeedsFrom } from "../mcp/mcpNeeds.js";
+import { McpServerNeeded, mountChosenServers } from "../mcp/mountChosenServers.js";
+import { recordNativeMcpPinAudit } from "../mcp/nativeMcpAudit.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations, reviewedNativeMcpApprovalOptions, resolveNativeMcpServer, type LoadedNativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
 import { disabledNativeMcpSampling } from "../mcp/nativeMcpSampling.js";
 import { NativeMcpSamplingRefused } from "../mcp/nativeMcpServerSampling.js";
@@ -41,12 +44,18 @@ export async function prepareAcpNativeSession(options: {
   if (configs.length && (!options.approval || options.session.tools !== "workspace")) throw new Error("Native MCP requires explicit workspace tools and signed approvals.");
   const reviewed = options.approval ? reviewNativeMcpConfigurations(configs.map(config => config.path), configs.map(config => config.sha256),
     options.session.workspace, options.approval.actionClass) : [];
+  // Which of them a person ticked for this chat, and which may fail, says only AMC's own page. An editor that names a server
+  // gets it, or no session, and never beside a fixed list of tools.
+  const needs = mcpNeedsFrom();
+  const chosen = reviewed.filter(({ config }) => Object.hasOwn(needs ?? {}, config.config.server.id))
+    .flatMap(({ review }) => review.capabilities.map(({ name }) => name).filter(name => name.startsWith("mcp_")));
   const binding: { value?: { readonly session: SessionService; readonly toolset: AgentToolset | null } } = {};
   const mcpStatus: NativeMcpResourceSource[] = [];
   const waits = new PersonWaits(options.session.workspace, options.session.agentId);
   const chat: AgentSessionInit & { sessionId: string } = {
     ...options.session,
     ...(reviewed.length ? { additionalCapabilities: reviewed.flatMap(entry => entry.review.capabilities) } : {}),
+    ...(chosen.length ? { chosenBesideList: chosen } : {}),
     resourceStatus: () => ({
       ...projectNativeResourceStatus({ mcp: mcpStatus, skillRoots: workspaceSkillRoots(options.session.workspace) }),
       extensions: options.session.resourceStatus?.().extensions ?? null
@@ -83,17 +92,19 @@ export async function prepareAcpNativeSession(options: {
       const toolset = context?.toolset;
       if (!context || !toolset || !options.approval || options.session.tools !== "workspace") throw new Error("Native MCP requires explicit workspace tools and signed approvals.");
       const disabled = disabledNativeMcpSampling(context.session);
-      for (const { config, review } of reviewed) {
+      const started = await mountChosenServers({ servers: reviewed, needs, signal: serverLifetime.signal, chat: context.session.sessionId, amcHome: options.credentialsHome, start: async ({ config, review }, signal, direct) => {
         const server = await resolveNativeMcpServer(config.config, { workspace: options.session.workspace,
           ...(options.credentialsHome === undefined ? {} : { credentialsHome: options.credentialsHome }),
           ...(options.credentialsFile === undefined ? {} : { credentialsFile: options.credentialsFile }) });
         if (options.signal.aborted) throw new Error("Native MCP preparation was cancelled.");
-        const mount = await mountNativeMcpServerForSession({ server, workspace: options.session.workspace, agentId: options.session.agentId,
-          toolset, ...review, signal: serverLifetime.signal }, { enabled: false, noteDisabled: () => disabled(server.id),
+        return mountNativeMcpServerForSession({ server, workspace: options.session.workspace, agentId: options.session.agentId,
+          toolset, ...review, direct, signal }, { enabled: false, noteDisabled: () => disabled(server.id),
             async handle() { throw new NativeMcpSamplingRefused("Sampling is disabled for ACP sessions.", -32601); } });
-        mounts.push(mount);
-        mcpStatus.push(bindNativeMcpResourceStatus(mount, toolset.registry, options.session.agentId));
-      }
+      } });
+      mounts.push(...started.mounted.map(({ mount }) => mount));
+      mcpStatus.push(...mounts.map(mount => bindNativeMcpResourceStatus(mount, toolset.registry, options.session.agentId)));
+      for (const { config, why } of started.leftOut) recordNativeMcpPinAudit(options.session.workspace, { serverId: config.config.server.id, configDigest: config.sha256, status: "left-out", reason: why },
+        meta => context.session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }));
     }
     if (options.signal.aborted) throw new Error("Native session preparation was cancelled.");
   } catch (error) {
@@ -102,6 +113,7 @@ export async function prepareAcpNativeSession(options: {
     try { if (options.claimant) await session.release?.(); else await session.close(); } catch { /* evidence remains authoritative */ }
     // A reviewed config refused while mounting (credential, OAuth) keeps its stable code: the client
     // gets the same coded refusal as at startup review, not a generic internal fault.
+    if (error instanceof McpServerNeeded) throw new AcpFailure(ACP_ERROR.startupRefused, `${error.id} did not start, and ${MCP_NEEDED_WORDS}`, { reason: "mcp-server-needed" });
     if (error instanceof NativeMcpConfigError) throw new AcpFailure(ACP_ERROR.startupRefused, error.message, { reason: error.code });
     throw error;
   } finally { options.signal.removeEventListener("abort", abortPreparation); }

@@ -5,6 +5,7 @@
  */
 import { listApprovalDecisions, countedApprovalDecisions } from "../approvalChainStore.js";
 import { currentToolVotes } from "../approvalEligibility.js";
+import { readSinceYes } from "../../enforce/ownChatInput.js";
 import { approvalRuleForCall } from "../../rules/callRule.js";
 import { loadApprovalPolicy } from "../approvalPolicyEngine.js";
 import { terminalApproverAllowed } from "../approvalQuorum.js";
@@ -30,8 +31,14 @@ export function plainQuestion(request: ApprovalRequestRecord): boolean {
 const isCovered = (record: StandingYes, request: ApprovalRequestRecord): boolean => request.agentId === record.agentId && request.actionClass === record.actionClass
   && (record.covers === "step" ? request.toolName === record.toolName : isSmallChange(request));
 
-/** The person's answer as it would count for this question today, or null when the yes does not hold any more. */
+/** The person's answer as it would count for this question today, or null when the yes does not hold any more. A text from outside ends it. */
 export function voteOfStandingYes(workspace: string, record: StandingYes, request: ApprovalRequestRecord, now = Date.now()): ApprovalDecisionRecord | null {
+  const vote = voteBeforeReading(workspace, record, request, now);
+  return vote === null || readSinceYes(workspace, record.sessionId, Date.parse(record.from)) ? null : vote;
+}
+
+/** The same without a look at what the chat read since then. Only for the sentence that says why AMC asks again. */
+export function voteBeforeReading(workspace: string, record: StandingYes, request: ApprovalRequestRecord, now = Date.now()): ApprovalDecisionRecord | null {
   const { givenBy } = record, terminal = givenBy.authentication === "terminal";
   if (!plainQuestion(request) || !isCovered(record, request)
     || now < Date.parse(record.from) || now >= Date.parse(record.until) || standingYesEnded(workspace, record.standingId)

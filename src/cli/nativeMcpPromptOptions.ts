@@ -1,6 +1,6 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import type { Command } from "commander";
+import { InvalidArgumentError, type Command } from "commander";
 import type { AgentLoopCliIo } from "../cli-agent-options.js";
 import { denyPromptByCommandHooks } from "../extensions/nativeCommandHooks.js";
 import type { ComposedToolSession } from "../kernel/agentLoopRunner.js";
@@ -102,4 +102,15 @@ export async function showNativeMcpPrompts(io: AgentLoopCliIo, options: PromptCr
     io.log(prompt.description === undefined ? prompt.name : `${prompt.name}  ${shownServerText(prompt.description, 1200)}`);
     for (const arg of prompt.arguments) io.log(`  ${arg.name}${arg.required ? " (required)" : ""}${arg.description === undefined ? "" : `  ${shownServerText(arg.description, 1200)}`}`);
   }
+}
+
+/** `--mcp` and `--no-mcp` contradict each other in either order. */
+const BOTH_MCP = "--mcp and --no-mcp cannot be combined.";
+export function collectMcp(value: string, previous: string[] | false = []): string[] {
+  if (previous === false) throw new InvalidArgumentError(BOTH_MCP);
+  return [...previous, value];
+}
+export function withoutMcp(_value: string, previous: string[] | false | undefined): false {
+  if (Array.isArray(previous)) throw new InvalidArgumentError(BOTH_MCP);
+  return false;
 }

@@ -10,12 +10,13 @@ import { now } from "./flow.js";
 import { menu } from "./menus.js";
 import { isPrivate, withoutPrivate } from "./private.js";
 import { canMove } from "./server.js";
+import { onlyPrograms, programs, readServers, switched } from "./servers.js";
 import { looser } from "./setups.js";
 import { withWork } from "./setup.js";
 import { agent } from "./taskAddress.js";
 import { wordsOnly } from "./turns.js";
 
-const toolsOf = ({ web, folder }) => (web ? "web" : folder ? "workspace" : "none");
+const toolsOf = ({ web, search = null, folder, mcp }) => (search ? "workspace" : web ? "web" : folder || mcp?.names.length > 0 ? "workspace" : "none");
 const withoutAccount = () => getCurrentUser()?.settings === undefined;
 const keptHere = () => Object.keys(chosenHere()).some((id) => id.startsWith("chat."));
 
@@ -36,16 +37,16 @@ async function rowsFor(ai, tools) {
 }
 
 /** What goes out with a new chat: the choices for this chat, over the usual ones that only this browser keeps. */
-export async function chosenFor({ tune = {}, web, folder, setup }, ai) {
+export async function chosenFor({ tune = {}, web, search, folder, mcp, setup }, ai) {
   if (!withoutAccount() || !keptHere()) return tune;
-  const usual = (await rowsFor(ai, toolsOf({ web, folder }))).filter(({ from, id }) => from === "you" && !(id in (setup?.settings ?? {}))).map(({ id, value }) => [id, value]);
+  const usual = (await rowsFor(ai, toolsOf({ web, search, folder, mcp }))).filter(({ from, id }) => from === "you" && !(id in (setup?.settings ?? {}))).map(({ id, value }) => [id, value]);
   return { ...Object.fromEntries(usual), ...tune };
 }
 
 /** Whether the person has a limit for a month and AMC cannot add up this AI. Nobody pays by use for one on this computer or in a plan. */
-export async function uncounted({ web, folder }, ai) {
+export async function uncounted({ web, search, folder, mcp }, ai) {
   if (typeof chosen("limit.month-usd") !== "number" || ai.provider === PLAN || onThisComputer(ai)) return false;
-  return noPrice(await rowsFor(ai, toolsOf({ web, folder })));
+  return noPrice(await rowsFor(ai, toolsOf({ web, search, folder, mcp })));
 }
 
 /** Another AI takes over. A choice that it does not have goes, and the person hears it. */
@@ -90,9 +91,9 @@ export function fixed(view) {
 
 function content(view, rows) {
   const why = fixed(view), all = shown(view, rows), about = isPrivate(view) && NO_ABOUT, tuned = Object.keys(withoutPrivate(view.tune)).length > 0;
-  if (why) return html`<p class="c-why">${why}</p>${about}<ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>
+  if (why) return html`<p class="c-why">${why}</p>${about}<ul class="s-rows">${all.map((one) => row({ ...one, from: "ai", note: "" }, "tune"))}</ul>${programs(view)}
     ${!view.busy && html`<div class="c-tuned">${btn("Start a new chat", { act: "new-access" })}</div>`}`;
-  return html`${about}<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>
+  return html`${about}<ul class="s-rows">${all.map((one) => row(one, "tune"))}</ul>${programs(view)}
     <div class="c-tuned"><p>${view.setup && `This chat starts with the set-up “${view.setup.name}”. `}${view.task ? "A change counts from your next message." : "A change counts for this chat."}</p>
     ${tuned && btn("Use for all new chats", { act: "tune-keep" })}<a href="./settings#chat">All settings</a></div>`;
 }
@@ -100,17 +101,20 @@ function content(view, rows) {
 /** Nothing from "About you" goes to a private chat, whatever is chosen, so the box has no switch for it there. */
 const ABOUT = "chat.about-me", NO_ABOUT = html`<p class="c-why">A private chat gets nothing from About you, and not your own way of answering.</p>`;
 let open = []; // the rows of the open box
-async function tune(_, button, api) {
+async function tune(from, button, api) {
   if (!api.state.ai) return api.toast("Choose an AI first.");
+  if (!api.state.chat) api.set({ served: await readServers(api.me) }); // somebody may have added one in another tab
   const { ai, task, settings, ...view } = now(api.state);
-  // Work in the background goes on without the person: helpers are not part of it, and its words are fixed.
-  const rows = (await rowsFor(ai, toolsOf(view))).filter(({ group, id }) => !settings?.detached || group !== "helpers" && id !== "chat.style"), has = task && await carried(task, ai);
+  // Helpers belong to a folder. Work in the background goes on without the person, so helpers are not part of it, and its words are fixed.
+  const helped = !settings?.detached && (task ? !onlyPrograms(task) : Boolean(view.folder));
+  const rows = (await rowsFor(ai, toolsOf(view))).filter(({ group, id }) => (helped || group !== "helpers") && !(settings?.detached && id === "chat.style")), has = task && await carried(task, ai);
   // The record of every chat names its steps, also when nobody chose them.
   const signed = api.state.setup?.settings ?? {};
   const ofSetup = (one) => one.id === "chat.style" ? { ...one, value: signed[one.id], from: "ai", note: "This set-up answers as its own words say." } : { ...one, value: signed[one.id], from: "default", note: "" };
   open = (has ? rows.map((one) => recorded(one, { ...has, "chat.steps": task.maxSteps })) : rows.map((one) => one.id in signed && !isFixed(one) ? ofSetup(one) : one))
     .filter(({ id }) => id !== ABOUT || !isPrivate({ task, tune: view.tune }));
-  menu(api, button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
+  menu(api, document.querySelector(".c-tools [data-act=tune]") ?? button, `How ${nameOf(api.state.ai)} works here`, html`<div id="c-tune">${content(now(api.state), open)}</div>`, "c-tune");
+  if (from === "programs") document.getElementById("c-programs")?.scrollIntoView();
   document.getElementById("c-tune")?.addEventListener("change", ({ target }) => {
     const one = open.find(({ id }) => id === target.dataset?.setting);
     if (!one || ["text", "list", "map"].includes(one.control.kind)) return;
@@ -137,8 +141,23 @@ function use(api, id, value) {
   api.say(`${one.title}: ${valueWords(changed)}.`);
 }
 
+/** One tool program for this chat alone. With tools another list of settings may count, so the rows are read again. */
+async function useServer(setting, _, api) {
+  const next = switched(api.state, setting);
+  if (!next) return;
+  api.draw({ servers: next.servers });
+  const { ai } = api.state;
+  await fitTo(api, ai).catch(() => undefined);
+  open = await rowsFor(ai, toolsOf(now(api.state))).catch(() => open);
+  const box = document.getElementById("c-tune");
+  if (box) fill(box, content(now(api.state), open));
+  controlOf(setting)?.focus();
+  api.say(next.says);
+}
+
 export const tuneActs = {
   tune,
+  "server-switch": useServer,
   "tune-choice": (named, _, api) => use(api, named.split("=", 1)[0], named.slice(named.indexOf("=") + 1)),
   "tune-switch": (id, _, api) => use(api, id, !shown(now(api.state), open).find((one) => one.id === id).value),
   "tune-words": (id, form, api) => use(api, id, typedValue(open.find((one) => one.id === id), form.elements.words.value)),

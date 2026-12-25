@@ -11,6 +11,7 @@ import { getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
+import { aisKeeper } from "./kept/ais.js";
 import type { Keeper, KeptFile, KeptSetting, KeptValues } from "./kept/keeper.js";
 import { firewallKeeper } from "./kept/firewall.js";
 import { opsKeeper } from "./kept/ops.js";
@@ -20,7 +21,7 @@ import { assertStartSettings, startSet, START_SETTINGS } from "./startSettings.j
 import { inWords, TAKES_EFFECT, type SettingValue } from "./settingTypes.js";
 
 /** Every signed file whose settings AMC shows. */
-export const KEEPERS: readonly Keeper[] = [opsKeeper, firewallKeeper];
+export const KEEPERS: readonly Keeper[] = [opsKeeper, firewallKeeper, aisKeeper];
 const SETTINGS_CHANGED = "SETTINGS_CHANGED", SETTINGS_NOT_CHANGED = "SETTINGS_NOT_CHANGED";
 
 export interface KeptSettingView extends Omit<KeptSetting, "takesEffect"> {
@@ -47,11 +48,11 @@ const keeperOf = (id: string): Keeper | undefined => KEEPERS.find(({ settings })
 export const keptSetting = (id: string): KeptSetting | undefined => keeperOf(id)?.settings[id];
 
 /** The file in force, or why nothing in it can be changed. */
-function opened({ file, make, open }: Keeper, workspace: string): KeptFile | SettingsError {
+function opened({ file, make, open, refusal }: Keeper, workspace: string): KeptFile | SettingsError {
   try {
     return open(workspace) ?? new SettingsError("NO_FILE", 409, `There is no ${file} here yet, so AMC works with what it came with. An owner makes it with: ${make}`);
   } catch (error) {
-    return new SettingsError("NOT_CHECKED", 409, `AMC cannot check the signature of ${file}, so it changes nothing there. Run amc verify all to see what is wrong.`, { cause: error });
+    return new SettingsError("NOT_CHECKED", 409, refusal(error) ?? `AMC cannot check the signature of ${file}, so it changes nothing there. Run amc verify all to see what is wrong.`, { cause: error });
   }
 }
 

@@ -7,7 +7,7 @@ import { installed } from "../home/routes.js";
 import { nameOf, PLAN, same, SMALL } from "../chat/ais.js";
 import { amount, buckets, count, family, when } from "./facts.js";
 import { endWarning } from "../chat/aiFacts.js";
-import { best, inMenu, left } from "./aiMore.js";
+import { anotherAddress, best, firmServer, inMenu, left, webSearch } from "./aiMore.js";
 import { back, chat, info, lede, open, plug } from "./parts.js";
 
 const doors = [
@@ -81,7 +81,7 @@ export function shelf(s, { ai, known }) {
     <div class="block pro">${table(["AI","Exact model","Answer limit"], ai.map(c =>
       [c.name, c.model || "Choose in Chat", c.kind === PLAN ? "Set by OpenAI" : c.provider === SMALL ? "1,024 tokens" :
         s.can?.limits?.maxTokens ? `${s.can.limits.maxTokens} tokens` : "Not known"]))}
-      ${s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>${known[0] && s.about && best(s)}`;
+      ${s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>${known[0] && s.about && best(s)}${firmServer(s)}${webSearch(s)}`;
 }
 
 function notes(s, c) {
@@ -103,27 +103,27 @@ export function aiDetails(s, c) {
     buckets(s.usage.pairs?.filter(row => family(row.provider) === family(c.provider)), row => row.agentId);
   const text = plan ? `Your own chats only. Your words go to OpenAI. ${s.plan.renews ? "You stay signed in on this computer." :
     s.plan.expiresAt ? `It ends at ${when(s.plan.expiresAt,s.now)}.` : "It lasts at most one hour."}` :
-    local ? c.text : `${c.text} ${env ? "AMC reads this key from the computer. Change it where AMC starts." :
+    local || c.host && !c.keyName ? c.text : `${c.text} ${env ? "AMC reads this key from the computer. Change it where AMC starts." :
       "AMC never shows the saved key again."}`;
   const ends = s.models?.models.find(({ id }) => id === c.model)?.ends;
   const buttons = html`${plan && html`<a class="btn" href="https://chatgpt.com/codex/settings/usage" target="_blank"
     rel="noopener noreferrer">Manage usage</a>`}
-    ${can && !plan && !local && !env && btn("Use a new key", { act: "choose", val: "key" })}
+    ${can && !plan && !local && !env && !c.host && btn("Use a new key", { act: "choose", val: "key" })}
     ${can && !c.blocked && !plan && c.canList !== false && c.provider !== SMALL && btn("Look for its models", { act: "models", val: c.id })}
-    ${(local ? editable(s) && c.rank > 0 : can && !env) && btn(plan ? "Sign out of ChatGPT" : local ? "Take out of my order" : "Take out " + c.name,
+    ${(local ? editable(s) && c.rank > 0 : can && !env && !c.host) && btn(plan ? "Sign out of ChatGPT" : local ? "Take out of my order" : "Take out " + c.name,
       { act: "remove", val: c.id, quiet: true })}`;
-  return { text, title: plan ? "Your ChatGPT plan." : local ? (c.rank ? c.ai : c.name) + "." : c.name + ", your key.",
-    primary: c.blocked ? allow(s.me?.roles?.includes("OWNER")) : can && c.kind === "key" ? btn("Test the key", { act: "testKey", val: c.id, go: true }) : chat(),
+  return { text, title: plan ? "Your ChatGPT plan." : local ? (c.rank ? c.ai : c.name) + "." : c.host ? c.name + ", at another address." : c.name + ", your key.",
+    primary: c.blocked ? allow(s.me?.roles?.includes("OWNER")) : can && c.kind === "key" && c.saved === true ? btn(c.host ? "Test the address" : "Test the key", { act: "testKey", val: c.id, go: true }) : chat(),
     lines: html`${plug({ name: "Your own chats", icon: "chat", text: c.model || "Choose an AI in Chat", to: "./chat?chat=new" })}
       ${pairs.map(row => plug({ name: s.names?.[row.agentId]?.agentName || row.agentId, icon: "agents", text: "Used it this month",
         fig: amount(row), to: "./agent?agent=" + encodeURIComponent(row.agentId) }))}`,
-    more: html`${ends && html`<p role="status">${ico("alert", 18)} ${endWarning({ ...c, ends })}</p>`}<div class="l-do"><section><h2>${plan ? "How much is left?" : local ? "Where does it run?" : "Does the key still work?"}</h2>
+    more: html`${ends && html`<p role="status">${ico("alert", 18)} ${endWarning({ ...c, ends })}</p>`}<div class="l-do"><section><h2>${plan ? "How much is left?" : local ? "Where does it run?" : c.host ? "Does the address answer?" : "Does the key still work?"}</h2>
       <p>${plan ? "OpenAI sets your limits and shows your usage." : local ? c.text : "The test costs nothing. No AI gets a question."}</p>
       ${!plan && s.usage?.known && html`<p>${c.price ? amount(c.price) + " this month." : "No question yet this month."}
         ${pairs.length > 0 && count(pairs.length, "agent") + " used it this month."}</p>`}
       <div class="actions">${buttons}</div></section>${left(s,c)}
-      ${inMenu(s, c, editable(s) && canChoose(c), can && !c.blocked && btn("Use in a new chat", { act: "model", val: c.id }))}${notes(s,c)}</div>
-      <div class="pro block">${info([["Exact model", c.model || "Not chosen"], c.variable && ["Key name", c.variable],
+      ${inMenu(s, c, editable(s) && canChoose(c), can && !c.blocked && btn("Use in a new chat", { act: "model", val: c.id }))}${notes(s,c)}</div>${anotherAddress(s, c)}
+      <div class="pro block">${info([["Exact model", c.model || "Not chosen"], (c.variable || c.keyName) && ["Key name", c.variable || c.keyName], c.address && ["Address", c.address],
         c.kind === "key" && ["Keys per company","One"]])}${!local && s.can?.proxy && html`<p>${s.can.proxy.words}</p>`}</div>` };
 }
 

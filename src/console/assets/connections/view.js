@@ -8,6 +8,8 @@ import { canManage, problem, reviewPage } from "./review.js";
 import { board } from "./board.js";
 import { aiDetails, chooser, shelf } from "./ai.js";
 import { channelDetails, channels, messages } from "./messages.js";
+import { servers } from "./servers.js";
+import { addServer } from "./serverAdd.js";
 import { passes } from "./passes.js";
 import { agent, bring, hookDetails, started, tool, toolDetails, wall } from "./plug.js";
 
@@ -34,7 +36,7 @@ function facts(s) {
 function one(s,data) {
   const c = [...data.ai,...data.watched,...data.places,...data.channels].find(item => item.id === s.open) ?? pick(data.ai, s.open);
   if (s.removed) return html`${back}${lede(s.removed, "AMC keeps the old records.")}
-    ${btn("Connect another AI", { to:"./connect?what=ai", go:true })}`;
+    ${s.open?.startsWith("tools:") ? btn("Give agents another place", { to:"./connect?what=tool", go:true }) : btn("Connect another AI", { to:"./connect?what=ai", go:true })}`;
   if (!c || (c.kind === "hook" && !c.h)) {
     const loading = s.open?.startsWith("hook:") && !s.health;
     return html`${back}${lede(loading ? "Checking records…" : data.missing.length ? "AMC could not read this connection." :
@@ -53,16 +55,16 @@ function one(s,data) {
     ${d.more}`;
 }
 
-const screens = { messages, passes, ais:shelf, one, agent, wall, bring, tool, ai:chooser };
+const screens = { messages, passes, servers, "add-server":addServer, ais:shelf, one, agent, wall, bring, tool, ai:chooser };
 export function view(s) {
   if (s.signedOut) return html`${lede("You are signed out.")}${btn("Sign in", { to:"./login", go:true })}`;
   if (!s.me || s.loading) return html`${lede("Your connections.")}<p role="status">Checking connections…</p>`;
-  if (s.me.thisComputer && (["messages","tool","agent","bring"].includes(s.view) || s.view === "one" && /^(hook|tools|channel):/.test(s.open))) {
+  if (s.me.thisComputer && (["messages","tool","agent","bring","servers","add-server"].includes(s.view) || s.view === "one" && /^(hook|tools|channel):/.test(s.open))) {
     return html`<div class="l-page">${back}${accountView("connect", "Connect something", macApp())}</div>`;
   }
   const connect = !s.remote && !s.me.isAdmin && !s.can?.demo && (s.me.thisComputer ? !s.me.account : owner(s.me));
   const note = s.can?.demo ? "Practice uses a sample AI." : connectionNote(s.me);
-  if (!connect && ["wall","ai","agent","tool","bring"].includes(s.view)) {
+  if (!connect && ["wall","ai","agent","tool","bring","servers","add-server"].includes(s.view)) {
     return html`<div class="l-page">${back}${lede("Your connections.", "", note)}
       ${!chatRole(s.me) && btn("Open Chat", { to:"./chat?chat=new" })}</div>`;
   }

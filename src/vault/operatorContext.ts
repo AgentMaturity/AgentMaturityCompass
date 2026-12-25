@@ -70,8 +70,9 @@ const DSAR_SIGNING_PATHS = [
 const GOVERNANCE_PREFIXES = [
   ...DSAR_SIGNING_PATHS,
   "watch profiler-start", "compliance regulatory-check",
-  "account", "user", "trust", "rules", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
-  "connect hooks remove", "native-extension hooks trust", "native-extension hooks untrust", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
+  "account", "user", "trust", "rules", "sandbox sites", "sandbox servers", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
+  "connect hooks remove", "native-extension hooks trust", "native-extension hooks untrust", "lease issue", "gateway", "ticket issue", "workorder", "notary sign",
+  "mcp add", "mcp bring", "mcp sign", "mcp review", "mcp on", "mcp remove", "mcp test", "mcp login", "mcp logout", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
 ];
 
 /** D4: the owner-only commands plus the signing prefixes; an entry's command part is the text before any ` --`. */
@@ -84,7 +85,7 @@ export function isGovernancePath(path: string): boolean {
 }
 
 /** Governance paths that sign nothing (reads, checks, `down`): they run without the question (skeptic SK-6). */
-const READS = new Set(["rules show", "rules try", "rules propose", "vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
+const READS = new Set(["sandbox sites", "sandbox servers", "rules folders", "rules show", "rules try", "rules propose", "vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
   "firewall status", "firewall events", "tools list", "tools verify", "gateway status", "trust status", "identity verify",
   "identity workload-trust show", "identity workload-trust verify", "policy controls", "policy simulate", "policy test", "policy pack list",
   "policy pack describe", "policy pack diff", "policy scope list", "policy action verify", "policy action logic show", "policy approval verify",

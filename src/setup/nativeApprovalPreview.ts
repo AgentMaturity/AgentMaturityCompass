@@ -6,11 +6,13 @@ import { HIDDEN_APPROVAL_CHARACTERS } from "../utils/terminalEscape.js";
  * binds (callMatchesRequest). The model wrote these arguments, so every shown character a terminal would hide, reorder or
  * act on is written as a visible `\uXXXX`, and the preview then counts as incomplete.
  */
+import { AFTER_WEB } from "../enforce/ownChatInput.js";
 import { readShellCommand } from "../enforce/shellCommandJudge.js";
 import { backgroundWords } from "../jobs/backgroundCommand.js";
 import { normalizeArguments } from "../actions/normalizeArguments.js";
 import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
 import type { ApprovalAskDisplay } from "../approvals/seam/approvalSeamTypes.js";
+import { mcpToolWords } from "../mcp/mcpToolWords.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { planLiteralEdits, type LiteralEdit } from "../tools/builtin/fsEditPlan.js";
 import { readBeforeWrite, shownDiff, utf8, writeTarget } from "../tools/builtin/fsWritePrimitives.js";
@@ -23,6 +25,7 @@ export interface ReportedCall {
   readonly arguments?: Readonly<Record<string, unknown>>;
   /** See `ApprovalAskDisplay`. */
   readonly backgroundMs?: number;
+  readonly afterWeb?: true;
 }
 
 /** Past this the run reports no arguments, and the prompt says the call cannot be shown. */
@@ -52,7 +55,7 @@ export function parseReportedCall(value: unknown): ReportedCall | null {
   if (value.rawArguments !== undefined && typeof value.rawArguments !== "string") return null;
   if (value.arguments !== undefined && !isRecord(value.arguments)) return null;
   if (value.backgroundMs !== undefined && (!Number.isSafeInteger(value.backgroundMs) || (value.backgroundMs as number) <= 0)) return null;
-  return { toolName: value.toolName, ...(value.backgroundMs === undefined ? {} : { backgroundMs: value.backgroundMs as number }), ...(value.rawArguments === undefined ? {} : { rawArguments: value.rawArguments }),
+  return { toolName: value.toolName, ...(value.afterWeb === true ? { afterWeb: true as const } : {}), ...(value.backgroundMs === undefined ? {} : { backgroundMs: value.backgroundMs as number }), ...(value.rawArguments === undefined ? {} : { rawArguments: value.rawArguments }),
     ...(value.arguments === undefined ? {} : { arguments: value.arguments as Record<string, unknown> }) };
 }
 
@@ -184,6 +187,7 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
     return { title: "Run a shell command", used, lines: [
       ...shownLines(command, shown, 40, MAX_COMMAND_CHARS).map((line, index) => (index === 0 ? `Command: ${line}` : `         ${line}`)),
       ...(unread === null ? [] : [`AMC could not read this command (${unread}), so it could not check it against the deny rules.`]),
+      ...(call.afterWeb === undefined ? [] : [AFTER_WEB]),
       ...(call.backgroundMs === undefined ? [] : [backgroundWords(call.backgroundMs)]),
       ...(workdir === null && args.workdir !== undefined ? [] : [`Folder:  ${workdir === null ? ". (this workspace)" : field(workdir, shown)}`]),
       ...(said === null ? [] : [`The AI wrote: ${shownLines(said, shown, 3).join(" ")}`])] };
@@ -201,17 +205,18 @@ function summary(workspace: string, call: ReportedCall, args: Record<string, unk
  */
 export function describeReportedCall(workspace: string, call: ReportedCall): { readonly title: string; readonly lines: readonly string[]; readonly complete: boolean } {
   const shown: Shown = { complete: true };
-  const name = field(call.toolName, shown);
+  const name = field(call.toolName, shown), program = mcpToolWords(workspace, call.toolName);
+  const called = program === null ? `Call the tool "${name}"` : `Use ${field(program, shown)}`;
   const args = argumentsOf(call);
-  if (args === null) return { title: `Call the tool "${name}"`, complete: false, lines: ["Its arguments are not a readable list of values, so the tool will refuse the call."] };
+  if (args === null) return { title: called, complete: false, lines: ["Its arguments are not a readable list of values, so the tool will refuse the call."] };
   try {
     const special = summary(workspace, call, args, shown);
-    if (special === null) return { title: `Call the tool "${name}"`, lines: otherArguments(args, shown), complete: shown.complete };
+    if (special === null) return { title: called, lines: otherArguments(args, shown), complete: shown.complete };
     const rest = otherArguments(args, shown, special.used);
     return { title: special.title, lines: [...special.lines, ...(rest.length === 0 ? [] : ["Other arguments:", ...rest.map((line) => `  ${line}`)])], complete: shown.complete };
   } catch (error) {
     const all: Shown = { complete: shown.complete };
     const why = field(error instanceof Error ? error.message : "unknown reason", all);
-    return { title: `Call the tool "${name}"`, lines: [`AMC could not work out the change (${why}). The arguments as given:`, ...otherArguments(args, all)], complete: all.complete };
+    return { title: called, lines: [`AMC could not work out the change (${why}). The arguments as given:`, ...otherArguments(args, all)], complete: all.complete };
   }
 }

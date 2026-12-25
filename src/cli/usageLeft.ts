@@ -3,14 +3,15 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { openStoreForPerson } from "../cli-credentials-commands.js";
 import { credentialRef } from "../credentials/credentialRef.js";
-import { AI_COMPANIES, companyKeyName } from "../llm/aiCompanies.js";
+import { AI_COMPANIES } from "../llm/aiCompanies.js";
 import { companyLeft } from "../llm/companyBalance.js";
+import { placedKey } from "../llm/companyRequest.js";
 import { ranThroughProxy } from "./throughProxy.js";
 
 async function showLeft(json: boolean): Promise<void> {
   const store = await openStoreForPerson({});
   try {
-    const mine = AI_COMPANIES.flatMap(({ id }) => { const key = store.resolve(credentialRef(companyKeyName(id))); return key === null ? [] : [{ id, key }]; });
+    const mine = AI_COMPANIES.flatMap(({ id }) => { const key = placedKey(process.cwd(), id, name => store.resolve(credentialRef(name))); return key === null ? [] : [{ id, key }]; });
     const answers = await Promise.all(mine.map(({ id, key }) => companyLeft(process.cwd(), id, key)));
     if (json) { console.log(JSON.stringify(answers, null, 2)); return; }
     if (answers.length === 0) console.log("AMC has no key from an AI company yet. Add one, for example: amc credentials set OPENROUTER_API_KEY");

@@ -9,9 +9,12 @@ import { goesTo, madeUp, modelOf, nameOf, PDF, pickName } from "./ais.js";
 import { smallRuns } from "./allowed.js";
 import { ring } from "./memory.js";
 import { codex, scope } from "./programView.js";
+import { nameOfServer } from "./serverNames.js";
+import { missing, theirNames } from "./servers.js";
 import { newRules } from "./whole.js";
 import { withoutPrivate } from "./private.js";
 import { readingLine } from "./menus.js";
+import { pageCard, pageWords } from "./pages.js";
 import { ownPicture } from "./pictures.js";
 import { busyButtons, busyLine, waitingList } from "./waiting.js";
 
@@ -70,9 +73,22 @@ const round = (busy, stopping, blocked) => (busy
   : html`<button class="c-send" id="nativeTaskSubmit"${blocked && html` title="Requires OPERATOR or OWNER and a ready chat"`} aria-label="Send"${blocked && html` disabled`}>${ico("send", 24)}</button>`);
 
 /** What stands under the field: where the next words go, and what the AI may use. */
-const line = (ai, folder, web, setup, small) => (!ai ? "Write first. Then you choose which AI answers."
-  : `${setup ? `Set-up: ${setup.name}. ` : ""}${web ? "It may search the web. " : setup?.asking === "plan" ? "It may read the folder of this workspace, and changes nothing. "
-    : folder ? `It may use the folder of this workspace${small ? "" : setup && setup.asking === undefined ? ", as its set-up says" : `, and asks before ${setup?.asking === "untrusted" ? "every step" : "it changes something"}`}. ` : ""}${goesTo(ai)}`);
+/** What stands under the field: where the next words go, and what the AI may use. A set-up says itself when it asks. */
+function line(ai, folder, web, mcp, setup, small) {
+  if (!ai) return "Write first. Then you choose which AI answers.";
+  const may = [folder && "the folder of this workspace", mcp && theirNames(mcp)].filter(Boolean).join(" and ");
+  const asks = small ? "" : setup && setup.asking === undefined ? ", as its set-up says" : `, and asks before ${setup?.asking === "untrusted" ? "every step" : "it changes something"}`;
+  return [setup && `Set-up: ${setup.name}.`, web ? "It may search the web." : may && (setup?.asking === "plan" ? `It may read ${may}, and changes nothing.` : `It may use ${may}${asks}.`),
+    mcp && missing(mcp), goesTo(ai)].filter(Boolean).join(" ");
+}
+/** What it may use, on the button: a folder, the web, tool programs, or only this chat. */
+function allowedPill({ folder, web, mcp }) {
+  if (folder) return pill("may", "A folder", "What it may use: a folder", { icon: "folder" });
+  if (web) return pill("may", "The web", "What it may use: the web", { icon: "globe" });
+  if (!mcp?.names.length) return pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" });
+  const name = mcp.names.length === 1 ? nameOfServer(mcp.names[0]) : `${mcp.names.length} tool programs`;
+  return pill("may", name, `What it may use: this chat and ${name}`, { icon: "connections" });
+}
 
 /** What the empty field says. */
 const hint = (ai) => `Ask ${!ai || madeUp(ai) ? "anything" : nameOf(ai)}${ai?.helperId ? "" : ", or type / for more"}`;
@@ -93,19 +109,18 @@ export const bar = (view, big) => {
   <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai)}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
   ${files.some(({ mimeType }) => mimeType === PDF) && html`<p class="c-goes">The AI reads each page as words and as a picture. A page can cost 1,500 to 3,000 tokens, again with each step. The whole file goes out, also its author and title.</p>`}
+  ${pageWords(files)}<div id="c-page">${pageCard(view)}</div>
   <p class="c-reading-files" id="c-reading" role="status"${!readingLine(view.open) && html` hidden`}>${readingLine(view.open)}</p>
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   ${queues && busyButtons(view)}
   <div class="c-tools"><button type="button" class="c-round" data-act="add" aria-label="${ai?.helperId ? "What Codex can use" : "Add a file, a picture or a skill"}">${
     ico("plus", 22)}</button>
-    ${ai?.helperId ? html`<i></i>` : html`${folder ? pill("may", "A folder", "What it may use: a folder", { icon: "folder" })
-    : view.web ? pill("may", "The web", "What it may use: the web", { icon: "globe" })
-    : pill("may", "Only this chat", "What it may use: only this chat", { icon: "chat" })}
-    <button type="button" class="c-round${Object.keys(withoutPrivate(view.tune)).length > 0 ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
+    ${ai?.helperId ? html`<i></i>` : html`${allowedPill(view)}
+    <button type="button" class="c-round${Object.keys(withoutPrivate(view.tune)).length > 0 || !task && view.servers ? " on" : ""}" data-act="tune" aria-label="How the AI works in this chat">${ico("sliders", 22)}</button><i></i>`}
     ${task?.helperId || submitting ? html`<span class="c-pill who">${modelOf(ai)}</span>` : pill("who", ai ? pickName(ai) : "Choose an AI", `Which AI answers: ${ai ? pickName(ai) : "none yet"}`, { cls: "who" })}${
     submitting ? html`<span role="status">Sending…</span>` : round(busy, stopping, problem && problem !== RESTS || badFiles)}</div>
   ${!ai?.helperId && html`<label class="sr" for="c-file">Attach files or pictures</label><input type="file" id="c-file" name="attachments" multiple hidden${settings?.detached && html` disabled`}>`}<div class="c-under"><p class="c-goes">${ai?.helperId
-    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : line(ai, folder, view.web, view.setup, smallRuns(view))}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
+    ? codex(programs)?.reason || programs?.words?.payer || programs?.notice || scope(programs) : queues ? busyLine(view) : line(ai, folder, view.web, view.mcp, view.setup, smallRuns(view))}</p>${ring(task)}</div>${newRules(view) || problem && html`<p class="c-goes" id="roleGateNote"><span id="nativeTaskErrorText">${problem}</span> ${problem === refused && allow(view.can.owner)}</p>`}
     ${settings?.detached && html`<p>AMC will keep working after you leave.</p>`}</form>`;
 };
 

@@ -44,11 +44,11 @@ export function stopped(s, provider) {
 }
 
 function companies(s) {
-  if (s.keys) return s.keys.companies.filter(c => c.saved === true);
+  if (s.keys) return s.keys.companies.filter(c => c.saved === true || c.host);
   const byRef = new Map();
   for (const { id, credential } of s.can?.providers ?? []) {
-    if (!credential?.configured || byRef.has(credential.ref)) continue;
-    byRef.set(credential.ref, { id: family(id), name: companyOf({ provider: id }), from: credential.source, variable: credential.ref });
+    if (!credential?.configured || byRef.has(credential.ref || family(id))) continue;
+    byRef.set(credential.ref || family(id), { id: family(id), name: companyOf({ provider: id }), from: credential.source, variable: credential.ref });
   }
   return [...byRef.values()];
 }
@@ -87,7 +87,7 @@ export function ais(s) {
     const stop = stopped(s, provider), price = costs.find(row => row.key === id);
     const one = remembered({ provider, model }), called = calledOf(one);
     return { ...c, provider, model, rank, stop, price, blocked, extra, called, ai: called || (several ? modelOf(one) : nameOf(one)),
-      text: blocked ? refused : `${called ? `${modelOf(one)}. ` : ""}${words(id, c.name)}`,
+      text: blocked ? refused : `${called ? `${modelOf(one)}. ` : ""}${c.host ? `Text goes to ${c.host}, the address that this workspace uses.` : words(id, c.name)}`,
       id: (c.kind === PLAN ? PLAN : `${c.kind}:${id}`) + (extra ? `:${model}` : ""), icon: c.kind === PLAN ? "person" : c.kind === "local" ? "computer" : "key",
       pay: c.kind === PLAN ? "Your ChatGPT plan" : c.kind === "local" ? "No key needed" : "Pay as you go",
       fig: stop || (id === PLAN ? "Only you" : price && !extra ? amount(price) : "") };
@@ -145,7 +145,7 @@ export function tools(s) {
   }
   for (const g of s.tools?.integrity?.status === "trusted" ? s.tools.groups : []) if (g.kind === "mcp-server") {
     places.set(g.groupIdentity, { id: `tools:${g.groupIdentity}`, icon: "tool", name: g.label, tools: g.tools,
-      text: `${count(g.tools.length, "tool")} in the terminal.` });
+      text: `${count(g.tools.length, "tool")} for your chats.` });
   }
   const stop = stopped(s);
   return [...places.values()].map(p => ({ ...p, kind: "tools", stop, fig: stop }));

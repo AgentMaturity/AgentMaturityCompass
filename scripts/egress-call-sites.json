@@ -1001,6 +1001,16 @@
       "reason": "Backup creation/restore takes the owner-selected workspace and sources. This copy, SQLite snapshot, archive publication or restore step writes workspace data to local staging, the selected output, or restore destination. Path/identity checks and signatures do not bind that filesystem (including mounts) to signed storage admission. Row added from the merged source when branches were consolidated; classification not reviewed by the G23 owner."
     },
     {
+      "siteId": "src/ops/backup/copyDesk.ts:renameSync:2387a04c249c4212:1",
+      "path": "src/ops/backup/copyDesk.ts",
+      "line": 106,
+      "call": "renameSync",
+      "source": "renameSync(place, `${place}.broken`); // Off the list, so nobody and no plan counts on it.",
+      "status": "blocked-pending",
+      "targetPR": "R2b",
+      "reason": "A copy that AMC could not read back gets another name in the same folder of this computer, so nobody counts on it. The words in it do not change and no other place gets them. Like the other steps that write a copy, it is not yet bound to signed storage admission."
+    },
+    {
       "siteId": "src/ops/backup/sealRestore.ts:writeFileAtomic:0af1b27a785d6407:1",
       "path": "src/ops/backup/sealRestore.ts",
       "line": 44,
@@ -2577,14 +2587,14 @@
       "reason": "The executor checks trusted workspace or ALS scope before socket construction; both AMC callers supply workspace. Preflight denials are definite failures, not unknown effects."
     },
     {
-      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:76a0e2acec607237:1",
+      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:a7477a122e4f00d5:1",
       "path": "src/tools/builtin/nativeToolBreadth/governedFetch.ts",
-      "line": 155,
+      "line": 163,
       "call": "send",
       "source": "const request = send(url, { method: \"GET\", headers: authorization ? { ...REQUEST_HEADERS, authorization } : REQUEST_HEADERS, signal, agent: false, lookup: pinned }, (response) => {",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Native web_fetch and each web_search GET carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision."
+      "reason": "Native web_fetch, each web_search GET and a page that a person pasted into a chat carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision."
     },
     {
       "siteId": "src/trust/trustConfig.ts:httpRequest:440b5f760cfe913f:1",

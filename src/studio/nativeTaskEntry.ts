@@ -12,8 +12,12 @@ import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 export interface Entry {
   descriptor: NativeTaskDescriptor; state: NativeTaskState; error: string | null;
   client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
+  /** Address and name of the key that its program began with. */
+  place?: string;
   planStopsAt?: number; forgetPlan?: () => void;
   silence?: string; near?: import("./nativeTaskNear.js").NativeTaskNear;
+  /** Tool programs of the chat that did not start with the running program. */
+  mcpOut?: readonly string[];
   writerAtDispatch?: NativeTaskProjection["writer"];
   exitedWriter?: NativeTaskProjection["writer"];
   checkingStart?: boolean;

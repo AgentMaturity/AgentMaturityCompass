@@ -9,7 +9,7 @@ const NAME_A_FILE = "Name a private file with it: amc editor zed --passphrase-fi
 export const NO_TERMINAL = `An editor has no terminal, so AMC cannot ask you for the passphrase of this folder. ${NAME_A_FILE}`;
 
 /** How a person gets the questions into the editor. */
-export const askInEditor = (editor: EditorName | null): string =>
+const askInEditor = (editor: EditorName | null): string =>
   `To get such questions in the editor, open a terminal in this folder and type: amc editor ${editor ?? "zed (or jetbrains)"}. Answer y, then put the new text into the settings of the editor.`;
 
 /** Before anything is served. The environment (a passphrase, or a file with it) has opened the key already, at the start of the command. */

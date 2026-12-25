@@ -69,7 +69,6 @@ import { loadValuePolicyReadOnly as loadValuePolicy, verifyValuePolicySignature 
 import { valueSchedulerTick } from "../value/valueScheduler.js";
 import { StartingFileKeptError } from "../utils/readWholeFile.js";
 import { timeCheckpointTick } from "../time/checkpoint.js";
-import { endNightTests, nightTestsTick } from "../loop/nightRun.js";
 import { emitValueSse } from "../value/valueSse.js";
 import {
   assuranceCertIssueForApi,
@@ -278,6 +277,7 @@ import { orgCommitmentPath } from "../org/orgCommitments.js";
 import { prepareOrgConfigUpdateLog } from "../org/orgPublication.js";
 import { listOrgRuns, loadOrgRun, orgRunRoleDefinitions, orgRunSummaryForUi, parseOrgRoleList, runOrg } from "../org/orgRun.js";
 import { scheduleRecordCheck, watchRecords } from "./recordChecks.js";
+import { endNightTests, nightTestsTick, watchByTheClock } from "./studioClock.js";
 import { followHouse, writesHouseRule } from "../org/houseEvents.js";
 import { OrgSseHub } from "../org/orgSse.js";
 import {
@@ -497,7 +497,7 @@ async function readBody(req: IncomingMessage, maxBytes = 1_048_576): Promise<str
     }
     chunks.push(buffer);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  const text = Buffer.concat(chunks).toString("utf8"); if (text.trim() === "null") throw new SyntaxError("The body has to be a JSON object"); return text;
 }
 
 function json(res: ServerResponse, status: number, payload: unknown): void {
@@ -1208,7 +1208,6 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const scheduledWork = () => {
     try {
       drainIntegrationQueue();
-      // Not behind the readiness below: a failed attack test closes that, and the tests have to run again to open it.
       nightTestsTick(options.workspace);
       const orgWorkspace = resolve(options.workspace), orgSecondary = captureStudioOrgSecondary(orgWorkspace, () => { if (shuttingDown) throw new Error("scheduler org recompute stopped"); if (resolve(options.workspace) !== orgWorkspace) throw new Error("original scheduler workspace changed while preparing optional org recompute"); }, emitOrgEvent); const readinessWorkspace = options.workspace;
       const readiness = buildReadiness({ ...options, workspace: orgWorkspace }, () => {
@@ -8519,6 +8518,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
       drainIntegrationQueue();
       schedulerTimer = setInterval(scheduledWork, 60_000);
       server.once("close", scheduleRecordCheck(options.workspace));
+      watchByTheClock(server, options.workspace, () => !shuttingDown && !requiresReadOnlyMode(options.workspace));
       server.once("close", watchRecords(options.workspace, orgSse));
     }
     started = true;

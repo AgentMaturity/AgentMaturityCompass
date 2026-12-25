@@ -15,9 +15,21 @@ const MACOS_MACH_SERVICES = ["com.apple.bsd.dirhelper", "com.apple.logd", "com.a
 /** Launchers denied by path as well, in case a later macOS reaches them without a Mach lookup. */
 const LAUNCHERS = ["/usr/bin/open", "/usr/bin/osascript", "/bin/launchctl", "/usr/bin/at"] as const;
 
-/** All networking denied, Unix sockets included (so DNS through mDNSResponder too); with a proxy, only its localhost port. */
-export function seatbeltNetworkRules(proxyPort: number | null): string[] {
-  return ["(deny network*)", ...(proxyPort === null ? [] : [`(allow network-outbound (remote ip "localhost:${proxyPort}"))`])];
+/**
+ * A command may listen on this computer and reach what listens here, except `closed`. The pair tcp4 and tcp6 is needed: on
+ * macOS 27.2 a port that is closed after `tcp "localhost:*"` or `ip "localhost:*"` stays open for about half of all numbers. With the pair
+ * none of 4,000 did (tried). Before each command localPorts.ts tries it again.
+ */
+function localServerRules(closed: readonly number[] | null): string[] {
+  if (closed === null) return [];
+  const each = (kinds: readonly string[], side: "local" | "remote") => closed.flatMap(port => kinds.map(kind => `(${side} ${kind} "*:${port}")`)).join(" ");
+  return ['(allow network-bind network-inbound (local tcp4 "localhost:*") (local tcp6 "localhost:*"))', '(allow network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))',
+    ...(closed.length === 0 ? [] : [`(deny network-bind network-inbound ${each(["tcp"], "local")})`, `(deny network-outbound ${each(["ip", "tcp"], "remote")})`])];
+}
+
+/** All networking denied, Unix sockets included (so DNS through mDNSResponder too); with a proxy, only its localhost port. `closedPorts`: see above, null without servers. */
+export function seatbeltNetworkRules(proxyPort: number | null, closedPorts: readonly number[] | null = null): string[] {
+  return ["(deny network*)", ...localServerRules(closedPorts), ...(proxyPort === null ? [] : [`(allow network-outbound (remote ip "localhost:${proxyPort}"))`])];
 }
 
 /**

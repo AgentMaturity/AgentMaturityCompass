@@ -52,6 +52,8 @@ export interface CheckEgressInput {
   readonly agentId?: string;
   /** P2-26: the model provider a "provider" call goes to, so a provider-scoped kill switch can match it. */
   readonly providerId?: string;
+  /** Without a `providerId`: the company that is asked, only for the other address an owner may have named (src/llm/workspaceAis.ts). */
+  readonly company?: string;
 }
 
 export const DELETION_TARGET_KINDS = ["evidence-payloads", "blobs", "spills", "guard-events", "logs", "caches", "token-vault"] as const;

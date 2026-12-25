@@ -22,16 +22,17 @@ function includesCompanion(name: string, names: readonly string[]): boolean {
 export const toolNamesSchema = recordedToolNamesSchema.refine(names => names.every(name => includesCompanion(name, names)),
   "Starting a job requires bash. Reviewing another agent's requests requires acp_delegate. Select both tools or remove the dependent action.");
 
-/** The Studio task service does not compose CLI-only answerers, search servers, goals, terminals or plan mode.
- * A signed declaration cannot supply a missing implementation. Older A4 observations use the same filter. */
-export function studioToolAvailable(name: string, shell: NativeShellDecision["kind"]): boolean {
+/** The Studio task service does not compose CLI-only answerers, goals, terminals or plan mode.
+ * `search`: the workspace has a search service that the signed rules allow. A signed declaration cannot supply a missing implementation. Older A4 observations use the same filter. */
+export function studioToolAvailable(name: string, shell: NativeShellDecision["kind"], search = false): boolean {
   if (name === "bash") return shell !== "refused";
   if (name.startsWith("job_")) return shell === "confined";
-  return !name.startsWith("terminal_") && !["ask_user", "web_search", "get_goal", "plan_exit"].includes(name);
+  if (name === "web_search") return search;
+  return !name.startsWith("terminal_") && !["ask_user", "get_goal", "plan_exit"].includes(name);
 }
 
-export function eligibleStudioTools<T extends { name: string }>(tools: readonly T[], shell: NativeShellDecision["kind"]): T[] {
-  const offered = tools.filter(tool => studioToolAvailable(tool.name, shell));
+export function eligibleStudioTools<T extends { name: string }>(tools: readonly T[], shell: NativeShellDecision["kind"], search = false): T[] {
+  const offered = tools.filter(tool => studioToolAvailable(tool.name, shell, search));
   const names = offered.map(tool => tool.name);
   return offered.filter(tool => includesCompanion(tool.name, names));
 }

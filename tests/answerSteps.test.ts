@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { startAcpStdio, type AcpStdioHandle } from "../src/acp/acpStdioMain.js";
-import { recordedLoopSteps } from "../src/agent/answerSteps.js";
+import { recordedLoopSteps } from "../src/agent/recordedSteps.js";
 import type { AgentRunSummary } from "../src/agent/runReport.js";
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { lockVault } from "../src/vault/vault.js";

@@ -54,17 +54,21 @@ const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune
 /** True when the web goes on or off with the next message. A chat with a folder keeps what it has. */
 export const webMoves = (web, task) => typeof web === "boolean" && task.tools !== "workspace" && web !== (task.tools === "web");
 
-/** The settings of folder work do not apply to company searches. */
-export function startOptions({ web = false, folder, settings = {}, tune = /** @type {object | undefined} */ (undefined), setup = null }) {
-  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...settings, ...tuned(tune) };
-  return { tools: "web", ...tuned(tune) };
+/** The settings of folder work do not apply to searches. `search`: the search service of the workspace finds the pages (setup.js).
+ *  @param {{ web?: boolean, search?: string | null, folder?: string | null, settings?: object, tune?: object, mcp?: { names: string[], digest?: string }, setup?: { name: string, fingerprint: string } | null }} sent */
+export function startOptions({ web = false, search = null, folder, settings = {}, tune = undefined, mcp = undefined, setup = null }) {
+  // Tool programs without a folder: the AI gets the search that finds their tools, and nothing for files.
+  const along = mcp?.names.length > 0 && { ...(!folder && { tools: "workspace", toolsDigest: mcp.digest, toolNames: ["tool_search"] }), mcp: mcp.names };
+  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...along, ...settings, ...tuned(tune) };
+  return search ? { tools: "workspace", toolsDigest: search, toolNames: ["web_search"], ...tuned(tune) } : { tools: "web", ...tuned(tune) };
 }
 
 /**
  * Sends a question into a chat, or starts a chat with it. `words` is { prompt } or { input }.
- * @param {{ id: string, copy: string, upTo?: number, beside?: boolean, settings?: object, tune?: object, web?: boolean, takeOver?: boolean, byItself?: boolean, words: object, folder?: string | null,
+ * @param {{ id: string, copy: string, upTo?: number, beside?: boolean, settings?: object, tune?: object, web?: boolean, search?: string | null, mcp?: { names: string[], digest?: string }, takeOver?: boolean, byItself?: boolean, words: object, folder?: string | null,
  *   ai: { provider: string, model: string | null } }} question
  *   copy: the number for the copy of the chat, when another AI goes on. upTo: how many questions go along then.
+ *   search: the rules under which a new chat searches with the service of the workspace
  *   beside: the old chat goes on too, for two answers to one question
  *   byItself: the question waited until the AI was free, and nobody pressed now
  *   takeOver: nobody pressed, the settings of the person allow it. AMC checks that again
@@ -73,9 +77,9 @@ export function startOptions({ web = false, folder, settings = {}, tune = /** @t
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
-export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, setup, takeOver, byItself }, task) {
+export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, search, mcp, setup, takeOver, byItself }, task) {
   if (!task) {
-    const body = { ...startOptions({ folder, settings, tune, web, setup }),
+    const body = { ...startOptions({ folder, settings, tune, web, search, mcp, setup }),
       clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
       ...words
     };

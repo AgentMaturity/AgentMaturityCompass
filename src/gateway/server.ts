@@ -27,7 +27,7 @@ import {
   routeBaseUrls,
   type GatewayConfig
 } from "./config.js";
-import { trustForUpstreams, waitingUpstreams } from "./folderUpstreams.js";
+import { holdUpstreams, trustForUpstreams } from "./folderUpstreams.js";
 import { applyUpstreamAuth, missingUpstreamAuthRefs, upstreamCredentials } from "./upstreamAuth.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
 import { AGENT_AUTH_HEADER_KEYS, AGENT_AUTH_QUERY_KEYS, redactBody, redactHeaders, redactRequestTarget } from "./redaction.js";
@@ -934,17 +934,10 @@ export async function startGateway(options: StartGatewayOptions): Promise<Gatewa
   options = { ...options, workspace: resolve(options.workspace) };
   const logger = options.logger ?? console;
   const { config, signature } = gatewayConfigSnapshot(options.workspace, options.configPath);
-  const waiting = waitingUpstreams(options.workspace, config);
+  const { waiting, upstreams } = holdUpstreams(options.workspace, config);
   if (waiting.size > 0) logger.error(`gateway: ${trustForUpstreams(waiting)}`);
-  const resolvedConfig = resolveGatewayConfigEnv({
-    ...config,
-    // An upstream without an address gets no request, no key and no lookup of its name.
-    upstreams: Object.fromEntries(Object.entries(config.upstreams).map(([id, upstream]) => [id, waiting.has(id) ? { ...upstream, baseUrl: "" } : upstream])),
-    lease: {
-      ...config.lease,
-      allowQueryCarrier: options.allowQueryCarrierOverride ?? config.lease.allowQueryCarrier
-    }
-  });
+  const lease = { ...config.lease, allowQueryCarrier: options.allowQueryCarrierOverride ?? config.lease.allowQueryCarrier };
+  const resolvedConfig = resolveGatewayConfigEnv({ ...config, upstreams, lease });
   const fieldGuard = prepareFieldGuard(resolvedConfig); // resolves guarded upstreams per request, only when a route refuses fields
   const runtimeListenHost = options.listenHost ?? resolvedConfig.listen.host;
   const maxRequestBytes = options.maxRequestBytes ?? DEFAULT_GATEWAY_MAX_REQUEST_BYTES;

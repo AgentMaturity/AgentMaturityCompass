@@ -116,7 +116,7 @@ function card(task, p, slot) {
   const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
   const why = slot?.error || (ended ? "Time is up. Check the record in Approvals." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
-    <strong>${requestTitle(p.toolName, call)}</strong>
+    <strong>${requestTitle(p.toolName, call, task)}</strong>
     ${p.helper && html`<p>The helper <bdi>${p.helper}</bdi> asks for this. A helper asks each time.</p>`}
     ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now)}
     ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts, true)}
@@ -127,8 +127,8 @@ function card(task, p, slot) {
       ? html`<p role="status">Recording your answer…</p>`
       : small === "owner" && slot.saying === "small" ? smallForm(id, r.requestBindingDigestSha256)
       : slot.saying ? html`<div class="c-vote glass">${noForm(id, r.requestBindingDigestSha256, slot, Boolean(task.queue))}</div>`
-      : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, this same command in this folder runs without a question until this chat ends, 8 hours at most.</p>`}
-        ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files in this folder without asking you until this chat ends, 8 hours at most. ${STILL_ASKS}</p>`}
+      : html`${forChat && html`<p id="c-lasts-${id}">With “Yes, for this chat”, this same command in this folder runs without a question until this chat ends, 8 hours at most. A text from the web can end this sooner.</p>`}
+        ${small === "yes" && html`<p id="c-lasts-${id}">With “${SMALL}”, the AI changes files in this folder without asking you until this chat ends, 8 hours at most. A text from the web can end this sooner. ${STILL_ASKS}</p>`}
         <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}<div class="actions">${
         [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
           lasts && small === "owner" ? html`<button type="button" class="btn" data-act="allsmall" data-val="${id}">${words}</button>` : html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"

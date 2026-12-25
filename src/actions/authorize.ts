@@ -90,7 +90,8 @@ export type BindResult =
   | { readonly ok: true; readonly record: AuthorizationRecordV1; readonly digest: string; readonly effects: EffectDeclaration | null }
   | Failed;
 export type AuthorizationIntentResult =
-  | { readonly ok: true; readonly payload: AuthorizationIntent; readonly question: string } & ReturnType<typeof fileReview> | Failed;
+  | { readonly ok: true; readonly payload: AuthorizationIntent; readonly question: string;
+    /** A rule would have taken the question away, and it came back because of what this chat read. */ readonly afterWeb?: true } & ReturnType<typeof fileReview> | Failed;
 type Call = Pick<ToolExecution, "fileBoundary" | "workspace" | "name" | "actionClass" | "effectiveMode" | "arguments">;
 type Facts = Pick<AuthorizationRecordV1, "scope" | "policy" | "action" | "bindings" | "resource"> & {
   readonly agentSuppliedMetadata: Record<string, unknown> | null;

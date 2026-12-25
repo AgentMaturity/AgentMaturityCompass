@@ -1,6 +1,7 @@
 import { deviceQuestionProblem } from "../llm/request/onDeviceChatEncoder.js";
 import { z } from "zod";
 import { toolNamesSchema } from "../agent/nativeToolSelection.js";
+import { chatMcpNames } from "../mcp/chatMcpRecord.js";
 import { MAX_CHAT_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { materializeAcpImages } from "../acp/acpPromptInput.js";
 import { advertisesNativeAudio, materializeAcpAudio } from "../acp/acpAudioInput.js";
@@ -69,7 +70,7 @@ export const nativeTaskStartSchema = z.object({ clientRequestId: z.string().uuid
   agentId: z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_-]*$/),
   provider: providerName, model: modelName.optional(),
   tools: z.enum(["none", "workspace", "web"]), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  toolNames: toolNamesSchema.optional(),
+  toolNames: toolNamesSchema.optional(), mcp: chatMcpNames.optional(),
   validation: nativeTaskValidationSelectionSchema.optional(), acceptanceChecks: nativeTaskValidationSelectionSchema.optional(),
   detached: z.literal(true).optional(), ...payload,
   maxSteps: z.number().int().min(1).max(MOST_STEPS).optional(), maxTokens: answerTokens.optional(), settings: chosenForChat.optional(), setup: setupPin.optional()
@@ -143,7 +144,7 @@ export type PreparedNativeTaskInput =
   | { readonly kind: "image"; readonly parts: readonly QueuedNativeInputPart[] }
   | { readonly kind: "audio"; readonly parts: readonly QueuedNativeAudioPart[] };
 
-export const inputBytes = (input: PreparedNativeTaskInput): number =>
+const inputBytes = (input: PreparedNativeTaskInput): number =>
   Buffer.byteLength(input.kind === "text" ? input.text : input.kind === "image" ? encodeNativeOrderedInput(input.parts) : encodeNativeAudioInput(input.parts), "utf8");
 export function assertQueuedInputWithinCap(input: PreparedNativeTaskInput, cap: number): void {
   const bytes = inputBytes(input);

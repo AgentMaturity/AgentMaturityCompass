@@ -16,6 +16,12 @@ import { over } from "./turns.js";
 export const withWork = task => Boolean(task && !task.helperId && !task.terminal && (task.tools === "workspace" || task.queue || task.trial
   || task.pendingLeaseRetirement || task.pendingExampleStart || task.agentId && task.agentId !== "default"));
 
+/** A chat that only searches with the service of the workspace. For AMC it is work with one tool, and it opens no file. */
+const searches = task => task?.tools === "workspace" && task.toolNames?.length === 1 && task.toolNames[0] === "web_search";
+export const onWeb = task => task?.tools === "web" || searches(task);
+/** The rules under which a new chat with this AI searches with that service, or null: the AI company searches itself, or nobody does. */
+export const searchRules = (can, ai, web) => web && webAccess(can, ai).service ? can.scope.digest : null;
+
 // Older Studio versions report the same missing rule through the terminal command.
 export function workingRules({ can, agent: id }) {
   const message = can?.scope?.message;
@@ -29,12 +35,19 @@ export function workingRules({ can, agent: id }) {
 const allowed = (can, task, check) => can.validation?.ready && can.scope.ready
   && can.scope.tools.some(t => t.name === check.requiredTool) && (!task?.toolNames || task.toolNames.includes(check.requiredTool));
 
-export function webAccess(can, ai) {
+/** `view`: the chat, or the choices for a new one, so that the text names the number that counts there.
+ *  @param {{ task?: { tools: string, settings?: Record<string, unknown> }, tune?: Record<string, unknown> }} [view] */
+export function webAccess(can, ai, { task, tune } = {}) {
   const web = offerOf(can, ai)?.web;
   const available = web?.available === true && !can.executionBlocked;
   const message = can.executionBlocked ? can.boundary || "AMC cannot start work here."
     : web?.message || (ai ? "This AI cannot search the web here." : "Choose an AI to see if it can search.");
-  return { available, text: available ? [message, "Up to 3 searches for each answer.", web.cost].filter(Boolean).join(" ") : message };
+  const most = web?.most ?? 3, id = "web.searches";
+  const wanted = Number(tune?.[id] ?? (task?.tools === "web" ? task.settings?.[id] : chosen(id)) ?? 3), count = Math.min(wanted, most);
+  const limit = `Up to ${count} ${count === 1 ? "search" : "searches"} for each answer.${wanted > most ? " The workspace allows no more." : ""}`;
+  if (available && web.service) return { available, service: true, text: message };
+  const closed = web?.closed > 0 && `An owner closed ${web.closed} ${web.closed === 1 ? "site" : "sites"} for every search.`;
+  return { available, text: available ? [message, limit, closed, web.cost].filter(Boolean).join(" ") : message };
 }
 
 /** The web in a chat with this AI. null: wanted, and this AI cannot search. The next AI may be able to. */
@@ -54,7 +67,7 @@ export function checkWeb(api, ai) {
 export const RESTS = "This chat rests. When you send, AMC checks its record first.";
 
 export function setupProblem(view) {
-  const { can, ai, folder, web = view.chat?.task?.tools === "web", work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false } = view;
+  const { can, ai, folder, web = onWeb(view.chat?.task), work = false, chat, settings, files, stale, changing, pending, readOnly, resuming = false } = view;
   if (!can) return "";
   if (readOnly) return "Only an operator or owner can send messages.";
   if (pending) return "Refresh status before sending.";
@@ -74,14 +87,14 @@ export function setupProblem(view) {
   }
   if (folder || task?.tools === "workspace") {
     if (!can.scope.ready || can.demo || (task?.toolsDigest ?? folder) !== can.scope.digest)
-      return "The folder permissions changed. Review the settings in a new chat.";
-    if (offer?.tools === false) return "Choose an AI that can use a folder.";
+      return web ? "The rules for the search changed. Start a new chat for the web." : "The folder permissions changed. Review the settings in a new chat.";
+    if (offer?.tools === false) return web ? "This AI cannot search here. Choose another one." : "Choose an AI that can use a folder.";
     if (pin && (!can.validation?.ready || can.validation.configSha256 !== pin.configSha256
       || !pin.checkIds.every(id => can.validation.checks.some(c => c.id === id && allowed(can, task, c)))))
       return "The checks changed. Review them in a new chat.";
   }
   if (!task && settings?.detached && (!can.detachedAvailable || files.length)) return "Background work takes text only.";
-  if (offer?.credential?.configured === false && !offer.local) return `Configure ${offer.credential.ref || "the key"} in Connections.`;
+  if (offer?.credential?.configured === false && !offer.local) return offer.credential.problem ?? `Configure ${offer.credential.ref || "the key"} in Connections.`;
   return "";
 }
 
@@ -111,11 +124,12 @@ function permissions({ scope, limits, shell }, folder, task, tune, setup) {
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
 }
 
-export function folderOptions({ can, task, setup = null, settings = {}, tune = {}, ai, files, web = false, folder = !web }) {
+/** @param {{ tune?: Record<string, unknown>, [more: string]: any }} view `tune`: what the person chose for this chat, undefined while nothing was. */
+export function folderOptions({ can, task, setup = null, settings = {}, tune, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, task, tune, setup)}
+    ${web ? html`<p>${webAccess(can, ai, { task, tune }).text}</p>` : permissions(can, folder, task, tune ?? {}, setup)}
     <div class="pro">${folder && html`<fieldset><legend>Check the work with</legend><p>${checks?.message || "AMC offers no checks here."}</p>
     ${checks?.checks.map(c => html`<label><input id="check-${c.id}" name="check" type="checkbox" value="${c.id}"
       ${(task || !allowed(can, task, c)) && html` disabled`}${pin?.checkIds.includes(c.id) && html` checked`}>
@@ -135,14 +149,14 @@ export function folderOptions({ can, task, setup = null, settings = {}, tune = {
       <pre>${JSON.stringify(limits, null, 2)}</pre></details></div></form>`;
 }
 
-export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false, setup = null }) {
+export function taskSetup({ can, ai, tune = undefined, agent: id, agents = /** @type {{ agentId: string, agentName?: string }[]} */ ([]), folder = false, web = false, setup = null }) {
   const offer = offerOf(can, ai);
   return html`<details id="nativeTaskSettingsMore" class="c-work"><summary>Task settings</summary>
     ${agents.length > 1 && html`<form class="simple-only" data-act="agent"><label>Agent<select name="agent" id="c-agent" required>
       ${!agents.some(a => a.agentId === id) && html`<option value="" selected disabled>Choose an agent</option>`}
       ${agents.map(a => html`<option value="${a.agentId}"${a.agentId === id && html` selected`}>${a.agentName || a.agentId}</option>`)}
     </select></label><button class="btn" type="submit">Start a chat with this agent</button></form>`}
-    ${web ? html`<p>${webAccess(can, ai).text}</p>` : permissions(can, folder, null, {}, setup)}
+    ${web ? html`<p>${webAccess(can, ai, { tune }).text}</p>` : permissions(can, folder, null, {}, setup)}
     <button type="button" class="btn" data-act="folder-settings">Choose folder access and limits</button>
     <div class="pro"><form data-act="agent"><label>Agent<input id="nativeTaskAgent" name="agent" value="${id}" required maxlength="128"
       pattern="[a-z0-9][a-z0-9_\\-]*"></label><button class="btn">Check setup</button></form>
@@ -150,7 +164,7 @@ export function taskSetup({ can, ai, agent: id, agents = /** @type {{ agentId: s
       ${can.providers.map(p => html`<option value="${p.id}"${p.refused && html` disabled`}${offer?.id === p.id && html` selected`}>${providerLabel(p.id)}${p.refused && " · " + refused}</option>`)}
     </select></label><label>Model name<input id="nativeTaskModel" name="model" value="${ai?.model}" maxlength="200"
       ${(!offer || offer.model === "fixed") && html` disabled`}></label>
-    <p id="nativeTaskCredential">${offer?.credential?.configured === false && `Configure ${offer.credential.ref} in Connections.`}</p>
+    <p id="nativeTaskCredential">${offer?.credential?.configured === false && (offer.credential.problem ?? `Configure ${offer.credential.ref} in Connections.`)}</p>
     <p>${can.scope.message} ${can.shell?.reason}</p></div></details>`;
 }
 

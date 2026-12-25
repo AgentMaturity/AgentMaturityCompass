@@ -30,11 +30,18 @@
 .s-last { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 26px; }
 .s-part .y-lines { margin-top: 22px; }
 .s-part .y-lines h3 { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+[data-depth=pro] .s-part .y-lines li.pro { display: grid !important; }
 .s-part [data-result] { margin-top: 18px; }
 .s-part .y-lines [data-result] { margin-top: 0; }
 .s-part > .card + p { margin-top: 18px; }
+.s-part td .btn { white-space: nowrap; }
 .s-where { color: var(--ink-2); }
 .s-problem { margin-top: 22px; padding: 14px 18px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); }
+
+/* A form in a question. */
+.s-form { flex: 1 1 100%; min-width: 0; }
+.s-form p { color: var(--ink-2); }
+.s-form .actions { margin-top: 20px; }
 
 @media (max-width: 900px) {
   .s-cols { grid-template-columns: minmax(0, 1fr); }

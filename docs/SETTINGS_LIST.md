@@ -276,6 +276,50 @@ The company of the AI chooses the search words from what you write. It takes mon
 - Without your choice: off
 - Counts: in new chats
 
+### Web searches for one answer
+
+A chat that may look things up searches at most this often for each answer. An owner can set a lower number for everybody.
+
+The company takes about one cent for each search.
+
+- Name: `web.searches`
+- Can be: a number from 1 to 10
+- Without your choice: 3
+- Counts: in new chats
+
+### Search only on these sites
+
+One name for each line, like example.org. The names below it count too, like www.example.org. Empty means every site.
+
+The names go to the company of the AI with each question and stand in the record of the chat.
+
+- Name: `web.only-sites`
+- Can be: up to 12 entries
+- Without your choice: nothing set
+- Counts: in new chats
+
+### Never search on these sites
+
+One name for each line, like example.org. The names below it count too. The sites that an owner closed are closed anyway.
+
+The names go to the company of the AI with each question and stand in the record of the chat.
+
+- Name: `web.never-sites`
+- Can be: up to 12 entries
+- Without your choice: nothing set
+- Counts: in new chats
+
+### Read pages of these sites by itself
+
+When you paste an address of one of these sites into a chat, AMC reads the page without a question. One name for each line, like example.org. You still see the page before you send.
+
+The site gets a request from this computer as soon as you paste the address.
+
+- Name: `ai.read-pages-from`
+- Can be: up to 50 entries
+- Without your choice: nothing set
+- Counts: at once
+
 ## AIs and thinking
 
 Which AI answers, and how hard it thinks.
@@ -323,6 +367,30 @@ The company gets a small question with your key each time. It costs nothing.
 - Can be: on or off
 - Without your choice: off
 - Counts: at once
+
+### Other addresses for an AI
+
+Questions for a company go to an address of your firm, with a key for that address. One line for each: anthropic=https://ai.example.org FIRM_AI_API_KEY
+
+Your firm gets the words of every chat with this company. AMC says so wherever the name of the AI stands.
+
+- Name: `ai.addresses`
+- Can be: up to 20 entries with a name
+- Without your choice: nothing set
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ais.yaml` under `ais.addresses`. Only an owner changes it.
+
+### A key of its own for an agent
+
+The AI company bills each key for itself, so you see there what an agent costs. One line for each agent and company: shop/anthropic=AGENT_SHOP_ANTHROPIC_API_KEY https://api.anthropic.com
+
+The agent then never uses the usual key. When its own key is gone, its questions wait until an owner puts it right.
+
+- Name: `ai.agent-keys`
+- Can be: up to 200 entries with a name
+- Without your choice: nothing set
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ais.yaml` under `ais.agentKeys`. Only an owner changes it.
 
 ## What every AI is told
 
@@ -383,6 +451,28 @@ A chat without a new message for so long leaves the list on the page and stands 
 - Name: `list.put-away-after`
 - Can be: `30` (After 30 days), `90` (After 90 days), `365` (After a year), `never` (Never)
 - Without your choice: never (Never)
+- Counts: at once
+
+### Words of closed chats go
+
+AMC deletes the words of a chat this long after you closed it for good. A signed line says that the chat took place. Only for an account of this AMC.
+
+Nobody can bring those words back.
+
+- Name: `list.words-go-after`
+- Can be: `7` (After 7 days), `30` (After 30 days), `90` (After 90 days), `never` (Never)
+- Without your choice: never (Never)
+- Counts: at once
+
+### Words that an AI does not see
+
+Write names, places or numbers, one on each line. When a file, a web page or a command in your chats holds one, the AI sees a placeholder there.
+
+What you write or attach yourself goes to the AI as it is, and so does the name of the folder. This counts for the chats of AMC, not for Claude Code or another program. An AI cannot rewrite a line in which it sees a placeholder.
+
+- Name: `code.hidden-words`
+- Can be: up to 50 entries
+- Without your choice: nothing set
 - Counts: at once
 
 ## What an AI may do
@@ -511,6 +601,17 @@ Everybody who can read the commit sees the number, but not the chat.
 - Without your choice: off
 - Counts: at once
 
+### Your name in commits of an AI
+
+The commands of an AI in your chats do not know your name, so Git refuses their commits. Write Sam Fox <sam@example.org>, and they carry your name. Empty means no name. A folder that has a name of its own keeps that one.
+
+The commands of your chats can read this name and this address.
+
+- Name: `code.chat-name`
+- Can be: up to 300 characters
+- Without your choice: nothing set
+- Counts: at once
+
 ## Helpers and schedules
 
 More AIs for one task, and work at set times.
@@ -581,6 +682,38 @@ Without the password nobody can open a copy, also not you.
 - Counts: at once
 - For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.backups.requireEncryptedBackups`. Only an owner changes it.
 
+### Keep the words
+
+When you tidy up, AMC removes the words of older chats and calls. What happened, when and by whom stays signed.
+
+Nobody can read those words afterwards, and AMC cannot bring them back.
+
+- Name: `records.words-days`
+- Can be: a number from 1 to 36500 days
+- Without your choice: 14 days
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.retention.prunePayloadsAfterDays`. Only an owner changes it.
+
+### Move records into the archive
+
+When you tidy up, older records go into signed archive files in this workspace. AMC never deletes an archive file.
+
+- Name: `records.archive-days`
+- Can be: a number from 1 to 36500 days
+- Without your choice: 7 days
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.retention.archivePayloadsAfterDays`. Only an owner changes it.
+
+### Keep the notes of checks
+
+AMC notes each check before an agent acts. When you tidy up, it removes older notes. Leave this empty to keep them all.
+
+- Name: `records.checks-days`
+- Can be: a number from 1 to 36500 days
+- Without your choice: All of them
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ops-policy.yaml` under `opsPolicy.retention.pruneGuardEventsAfterDays`. Only an owner changes it.
+
 ### Keep AMC's own logs
 
 When you tidy up, AMC removes older logs about itself. The records of your agents stay.
@@ -649,6 +782,78 @@ The page with the changes of a chat has a button for each file. Choose what it d
 - Can be: `folder` (Show in folder), `code` (VS Code), `cursor` (Cursor), `zed` (Zed), `sublime` (Sublime Text), `xcode` (Xcode), `jetbrains` (JetBrains)
 - Without your choice: folder (Show in folder)
 - Counts: at once
+
+## The workspace
+
+What counts for everybody here. Each place says who may change it.
+
+### AMC opens pages that people paste
+
+When a message in a chat holds an address, AMC offers to read the page. The person sees its words before the AI gets them.
+
+The site gets a request from this computer. The page is the text of a stranger, and AMC marks it so for the AI. AMC never opens an address in your own network.
+
+- Name: `web.open-pages`
+- Can be: on or off
+- Without your choice: off
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ais.yaml` under `ais.pages`. Only an owner changes it.
+
+### The most web searches for one answer
+
+Nobody here can choose more for a chat with Claude or OpenAI. A person who chose more gets this number.
+
+The company takes about one cent for each search.
+
+- Name: `web.most-searches`
+- Can be: a number from 1 to 10
+- Without your choice: 3
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ais.yaml` under `ais.search.most`. Only an owner changes it.
+
+### A search service for agents
+
+The address of a SearXNG server, like https://search.example.org. Every AI that uses tools can then search the web with it. Agents search only when What an AI may do names the same site.
+
+Whoever runs this service sees the words that agents search for.
+
+- Name: `web.search`
+- Can be: up to 300 characters
+- Without your choice: nothing set
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ais.yaml` under `ais.search.service`. Only an owner changes it.
+
+### Results for one search of an agent
+
+An agent gets at most this many from the search service. More results are more text for the AI to read.
+
+- Name: `web.results`
+- Can be: a number from 1 to 20
+- Without your choice: 5
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ais.yaml` under `ais.search.results`. Only an owner changes it.
+
+### How long a search of an agent may take
+
+After this time AMC gives up, and the agent hears that the search service did not answer.
+
+- Name: `web.wait`
+- Can be: a number from 5 to 60 seconds
+- Without your choice: 20 seconds
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ais.yaml` under `ais.search.wait`. Only an owner changes it.
+
+### Sites that no web search reaches
+
+One name for each line, like example.org. It closes every name below it too. It counts for the search of Claude and OpenAI in a chat, for what the search service finds for agents, and for pages that people paste.
+
+The names go to the company of the AI with every question that may search. The tool rules decide which sites an agent opens in a folder.
+
+- Name: `web.closed-sites`
+- Can be: up to 50 entries
+- Without your choice: nothing set
+- Counts: at once
+- For everybody in the workspace. It stands in `.amc/ais.yaml` under `ais.search.never`. Only an owner changes it.
 
 ## Sets and moving
 

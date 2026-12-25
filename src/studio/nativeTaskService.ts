@@ -1,10 +1,11 @@
 import { endProgramChats } from "./programTasks.js";
+import { ONLY_WATCHED, serverNeeded, serversForChat, serversLeftOut } from "../mcp/chatServers.js";
 import { aiView, assertPersonal, endPlanChats, lastAiFailure, personalLaunch, runtimeEnd } from "./nativePlanChat.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { assertShortForm, placeShortForm } from "./nativeTaskShorten.js";
 import { nativeTaskLeases } from "./nativeTaskLeases.js";
 import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupervisor.js";
-import { assertChosenAi, taskConnections, operatorRef } from "./nativeTaskConnections.js";
+import { assertChosenAi, assertUsualPlace, taskConnections, placeForStart } from "./nativeTaskConnections.js";
 import { nativeTaskFork, type CopyMode } from "./nativeTaskFork.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
 import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError,
@@ -23,9 +24,6 @@ import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credenti
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { CAREFUL_STEPS, MOST_STEPS, USUAL_STEPS } from "../agent/answerSteps.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
-import { selectSupportedNativeTools } from "../agent/nativeToolCapabilities.js";
-import { eligibleStudioTools } from "../agent/nativeToolSelection.js";
-import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { verificationNotice } from "./nativeTaskVerdict.js";
 import { nativeTaskSealing } from "./nativeTaskSealing.js";
 import { loadTrustContext } from "../trust/trustContext.js";
@@ -156,8 +154,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         throw new NativeTaskServiceError("REQUEST_CONFLICT", 409, "AMC already used this request for another chat. Load the page again.");
     }
   }
-  const shellOptIn = unconfinedShell ? "cli-flag" as const : undefined;
-  const { offeredTools, chatAi, toolsNow, assertToolPin } = nativeTaskTools(workspace, { shellOptIn, validationConfig, turnTimeoutMs: LIMITS.turnTimeoutMs });
+  const { shellOptIn, offeredTools, chatAi, toolsNow, assertToolPin } = nativeTaskTools({ workspace, amcHome, unconfinedShell, validationConfig, turnTimeoutMs: LIMITS.turnTimeoutMs });
   function persist(entry: Entry, patch: Partial<Pick<NativeTaskDescriptor, "sessionId" | "pendingTurn" | "closed" | "leaseId" | "retiringLeaseIds" | "lastFailure" | "continuedBy" | "settings" | "stopSteps">>): void {
     descriptors.lock(() => {
       const current = descriptors.read(entry.descriptor.taskId);
@@ -219,8 +216,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
+      ...(d.mcp ? { mcp: d.mcp.map(one => entry.client && entry.mcpOut?.includes(one.id) ? { ...one, out: true as const } : one) } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
       maxSteps: d.maxSteps, maxTokens: d.maxTokens, revision: d.revision, clientRequestId: d.submissions[0]!.clientRequestId,
@@ -253,7 +251,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
-    const providers = webOptions(workspace, actor, await describeProviders(actor.demo, actor.plan)), { through, words } = proxyHere(workspace, environment);
+    const providers = webOptions(workspace, actor, await describeProviders(actor), ready), { through, words } = proxyHere(workspace, environment);
     return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: { ...LIMITS, ...chatTimes(workspace) }, ...chatStart(actor), ...(words === null || actor.demo ? {} : { proxy: { through, words } }),
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
@@ -266,7 +264,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             : toolBlockers.length ? `Workspace tools are unavailable: ${toolBlockers.join("; ")}`
               : "Workspace tools require signed tools, firewall, budgets and a WRITE_HIGH approval policy with a nonzero reviewer quorum." },
       validation: inspectNativeTaskValidation(validationConfig, actor.demo),
-      boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. No custom origins, commands, MCP mounts or grants can be supplied by the browser." };
+      boundary: "Provider access is not pre-tested. Stub records a canned local demonstration, not a model answer. Limits apply per native turn; existing signed budgets govern aggregate spending. The browser can name only tool programs that somebody here has reviewed. It cannot send commands, addresses or rights." };
   }
   /** Refuse a provider Studio does not offer, or one whose operator reference is unset; a local server is offered with none. */
   async function assertOffered(actor: NativeTaskActor, d: Pick<NativeTaskDescriptor, "provider" | "model" | "tools" | "detached">, trial?: TrialLaunch, reviewed = false): Promise<NativeTaskConfiguration> {
@@ -276,11 +274,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     const config = await configuration(actor);
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
     const offered = config.providers.find(p => p.id === d.provider);
-    if (!trial) assertPersonal(actor, d);
+    if (trial) assertUsualPlace(offered); else assertPersonal(actor, d);
     if (!trial && d.provider === "ondevice" && offered?.models?.[0]?.id !== d.model)
       throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Select the small AI installed on this Mac.");
     if (!trial && !offered && d.provider === "chatgpt") throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Sign in to ChatGPT again.");
-    if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret))) throw await keyRefusal();
+    if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret))) throw await keyRefusal({ provider: d.provider, agentId: actor.agentId });
     return config;
   }
   async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | CopyMode, input?: PreparedNativeTaskInput, trial?: TrialLaunch): Promise<void> {
@@ -302,7 +300,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: !!d.detached || regulatedLeaseProfile(workspace).regulated });
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
       throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
-    const childEnv = childEnvironment(d.provider), credential = operatorRef(d.provider);
+    const childEnv = childEnvironment(d.provider, d.agentId), credential = placeForStart(workspace, entry);
     const secret = trial?.secret ?? await personalLaunch(actor, entry);
     checkStart(entry);
     if (secret && credential) childEnv[credential] = secret;
@@ -333,7 +331,9 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     if (input) assertNativeTaskInputCapability(entry.client.capabilities, input);
     // Once the writer is opening, wait for its handle. Closing its pipe here could seal a resumable chat.
     try { entry.session = resume ? await entry.client.resumeSession(d.sessionId!, { withoutHistory: true }) : typeof mode === "object" ? await entry.client.forkSession(mode.forkFrom, mode.whole) : await entry.client.newSession(); }
-    catch (error) { throw nativeUpdateStartupRefusal(error); }
+    catch (error) { throw serverNeeded(d.mcp, error) ?? nativeUpdateStartupRefusal(error); }
+    checkStart(entry);
+    entry.mcpOut = d.mcp && await serversLeftOut(entry.client, entry.session.sessionId, d.mcp);
     checkStart(entry);
     // Only the successful writer may replace the lease. Sign the outstanding IDs with its new
     // lease so a restart can finish revocation even if the revocation store is unavailable now.
@@ -421,7 +421,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         entry.state = "failed";
         // Review M1-4: every failed turn (a crash, a protocol failure, a refusal, a forced close) withdraws from a fresh read.
         const { failure: known, ...outcome } = failedTurnOutcome({ workspace, ...entry.descriptor }, error, revision);
-        const failure = known && known.kind !== "budget" ? known : lastAiFailure(workspace, entry, precedingEndingId, revision) ?? known;
+        const failure = known && known.kind !== "budget" && known.kind !== "residency" ? known : lastAiFailure(workspace, entry, precedingEndingId, revision) ?? known;
         Object.assign(entry, outcome);
         // Kept on the descriptor so a restarted Studio says the same; if the task changed meanwhile (TASK_CHANGED), in memory only.
         if (failure) try { persist(entry, { lastFailure: { ...failure, ...outcome.withdrawal } }); entry.error = entry.silence ?? keptFailureWords(entry.descriptor, workspace); } catch (kept) {
@@ -488,6 +488,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (!trial && !input.detached && !descriptors.read(nativeTaskId(actor.principalId, input.clientRequestId))) assertMonth(workspace, browserPerson(actor.principalId), input.provider);
       if (input.detached) supervisor.assertAdmission(actor, input, !!trial, !!source?.scheduleId && !source.workflow?.permit);
       if (trial) validateTrial(actor, input, trial);
+      if (input.mcp && (!actor.pageChat || actor.demo || actor.thisComputer || trial || input.detached || input.tools !== "workspace")) throw new NativeTaskServiceError("MCP_WATCHED", 403, ONLY_WATCHED);
       const taskId = nativeTaskId(actor.principalId, input.clientRequestId), bodyHash = taskBodyHash(input);
       let preparedInput: PreparedNativeTaskInput | undefined;
       let admitted = false;
@@ -517,8 +518,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             throw new NativeTaskServiceError("VALIDATION_SCOPE_REQUIRED", 403, "Public checks need signed permission for each requested tool and an authenticated operator. Selecting a check creates no grant.");
           if (!pinned) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them again before you start this chat.");
           if (!available.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
-          admittedNames = input.toolNames ? [...input.toolNames] : available.sort();
+          // Without the search the AI could not find a tool of a program.
+          admittedNames = input.toolNames ? [...new Set([...input.toolNames, ...(input.mcp ? ["tool_search"] : [])])] : available.sort();
         }
+        const mcp = input.mcp && serversForChat(workspace, input.mcp, amcHome);
         assertNativeStorageAdmission(workspace); capacity(1, true);
         const tasks = descriptors.list();
         if (trial?.binding.approvedPlan && tasks.some(task => task.pendingTurn && !task.closed &&
@@ -532,7 +535,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId,
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...mode, ...setup?.record,
-          ...(admittedNames ? { toolNames: admittedNames } : {}),
+          ...(admittedNames ? { toolNames: admittedNames } : {}), ...(mcp ? { mcp } : {}),
           ...chosen,
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),

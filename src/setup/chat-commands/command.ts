@@ -1,7 +1,20 @@
 import type { NativeValidationPlan } from "../../agent/nativeValidation.js";
+import type { ChatServers } from "../../mcp/mcpForChat.js";
 import type { NativeChatChildSummary } from "../nativeChatResult.js";
 import type { NativeInteractiveSessionSummary } from "../nativeInteractiveNavigation.js";
 import type { ChatOwn } from "./own.js";
+
+/** The tool programs of the terminal chat. Another list counts through `change`. */
+interface ChatToolPrograms {
+  /** The AMC home that keeps the programs of this person, when the chat was started with one. */
+  readonly home: string | undefined;
+  /** The ones that the next question brings along because they are on. */
+  readonly now: ChatServers;
+  /** The short names of the ones that were named when the chat began. They stay for the whole chat. */
+  readonly named: readonly string[];
+  /** What the last answer really started. */
+  readonly last: () => readonly string[];
+}
 
 /** What counts from the next question on. A part that is left out stays as it is. */
 export interface ChatChange {
@@ -13,8 +26,8 @@ export interface ChatChange {
   readonly chat?: NativeInteractiveSessionSummary | null;
   /** Go on in a copy of this chat, or not after all. */
   readonly copy?: boolean;
-  /** The tool servers of the chat: reviewed files with their fingerprints. A recorded chat goes on in a copy. */
-  readonly servers?: readonly { readonly path: string; readonly sha256: string }[];
+  /** The tool programs of the chat. A recorded chat goes on in a copy. */
+  readonly servers?: ChatServers;
 }
 
 /** What a command of the terminal chat sees, and how it speaks. Every value is the one of this moment. */
@@ -44,14 +57,15 @@ export interface ChatCommandView {
   /** A line as it is: an address, a command to copy, a table. */
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
-  /** Asks the person for one line. Null when the chat closes. */
-  readonly question: (prompt: string) => Promise<string | null>;
+  /** Asks the person for one line. Null when the chat closes, or when `signal` ends the question. */
+  readonly question: (prompt: string, signal?: AbortSignal) => Promise<string | null>;
+  readonly servers: ChatToolPrograms;
   /** Runs another AMC command in this folder, as this agent, and gives back what it printed. `input` is what it reads. */
   readonly amc: (words: readonly string[], input?: string) => Promise<{ readonly code: number | null; readonly stdout: string; readonly truncated: boolean; readonly cancelRequested: boolean }>;
   /** The switches that the next question gets: the AI, the tools, the limits, what asks first. */
   readonly switches: () => readonly string[];
-  /** Changes what counts from the next question on, and says nothing. Throws when AMC refuses it. */
-  readonly change: (next: ChatChange) => void;
+  /** Changes what counts from the next question on. Gives back what the person should know about the tool programs. Throws when AMC refuses it. */
+  readonly change: (next: ChatChange) => readonly string[];
   /** Shows a numbered list and gives back what the person takes. Null when the person takes nothing. */
   readonly pick: <T>(message: string, rows: readonly { readonly name: string; readonly value: T }[]) => Promise<T | null>;
   /** Asks the AI one question now, with switches of its own, and shows the answer. Throws when the chat has ended. */

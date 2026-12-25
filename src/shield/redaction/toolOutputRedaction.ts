@@ -170,6 +170,33 @@ export function secretRedactionFilter(output: string, execution: ToolExecution):
   return placeholderFor("output_withheld");
 }
 
+/**
+ * A person's own words (ownWords.ts) become placeholders. A placeholder that stands there already stays whole. A JSON
+ * result stays JSON, and one in which a word would still be found once its escapes are read is held back whole.
+ */
+export function hideWords(text: string, pattern: string | null): { readonly text: string; readonly count: number } {
+  if (pattern === null || text === "") return { text, count: 0 };
+  const find = new RegExp(`\\[AMC_REDACTED:[a-z_]+\\]|${pattern}`, "giu");
+  let count = 0;
+  const hide = (from: string): string => from.replace(find, found => found.startsWith(REDACTION_PLACEHOLDER_PREFIX) ? found : (count++, placeholderFor("own_word")));
+  const shown = hide(text);
+  if (parseJson(text) === undefined) return { text: shown, count };
+  const before = count, again = parseJson(shown);
+  if (again !== undefined && plainStrings(again).every(one => hide(one) === one)) return { text: shown, count: before };
+  return { text: placeholderFor("output_withheld"), count: Math.max(1, before) };
+}
+
+/** Every name and value of a JSON result as a person reads it. */
+function plainStrings(root: unknown): string[] {
+  const found: string[] = [], pending = [root];
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (value !== null && typeof value === "object") { for (const [name, item] of Object.entries(value)) { found.push(name); pending.push(item); } }
+    else found.push(String(value));
+  }
+  return found;
+}
+
 /** Counts by secret type the filter replaced in this execution's output, or null when it replaced nothing. */
 export function redactionCountsFor(execution: object): Readonly<Record<string, number>> | null {
   return findings.get(execution) ?? null;

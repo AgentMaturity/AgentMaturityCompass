@@ -193,7 +193,7 @@ export function resolveApiRolePolicy(pathname: string, rawMethod: string): ApiRo
     // Who changed the rules when: personal data, so it goes to owners and auditors.
     if (pathname === "/api/v1/policy/ai-rules/earlier") return { access: "attest", roles: [...ATTESTER_ROLES] };
     // Sentences out of the files of the folder, for the person who can make rules of them.
-    if (pathname === "/api/v1/policy/ai-rules/sentences") return { access: "owner", roles: [...OWNER_ROLES] };
+    if (pathname === "/api/v1/policy/ai-rules/sentences" || pathname === "/api/v1/policy/ai-rules/checks") return { access: "owner", roles: [...OWNER_ROLES] };
     // P2-22: reviewer timing is personal data (owner only); a review packet goes to auditors and owners.
     if (pathname === "/api/v1/operator/review-timing/export") {
       return { access: "owner", roles: [...OWNER_ROLES] };

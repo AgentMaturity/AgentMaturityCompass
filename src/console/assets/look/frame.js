@@ -18,7 +18,7 @@
 // api.draw({ … }) changes it and draws the whole page again. The focus, the place on the page and typed words stay.
 //   So empty a field yourself before you draw. An element with data-result is read aloud and comes into view.
 // fill(element, html`…`) from html.js draws one part. Use it for what arrives while a person reads or types.
-// api.show, ask, shut, toast, say, copy: a box, a question, close it, a note, the voice, the clipboard (boxes.js).
+// api.show, ask, shut, toast, quiet, say, copy: a box, a question, close it, a note, take the note away, the voice, the clipboard (boxes.js).
 //
 // An error of load or of an act becomes plain words (plainError.js), and the person can go on. Names of acts that start
 // with "amc-" belong to the frame. Without a person who is signed in, the frame says so and load does not run.
@@ -68,7 +68,7 @@ export async function start({ page, title, place = page, load = async () => ({})
     },
     show: (...args) => { if (!state.signedOut) show(...args); },
     ask: (...args) => { if (!state.signedOut) ask(...args); }, shut,
-    toast: (...args) => { if (!state.signedOut) toast(...args); },
+    toast: (...args) => { if (!state.signedOut) toast(...args); }, quiet,
     say: text => { if (!state.signedOut) say(text); }, copy
   };
   function endVisit() {
@@ -234,15 +234,16 @@ function redraw(page, content) {
 
 function typedWords(page) {
   return [...page.querySelectorAll("input[id], textarea[id]")]
-    .filter((field) => field.type !== "file" && field.value !== field.defaultValue)
-    .map(({ id, value, selectionStart, selectionEnd }) => ({ id, value, selectionStart, selectionEnd }));
+    .filter((field) => field.type !== "file" && (field.value !== field.defaultValue || field === document.activeElement))
+    .map(({ id, value, defaultValue, selectionStart, selectionEnd }) => ({ id, value, typed: value !== defaultValue, selectionStart, selectionEnd }));
 }
 
-function putBack({ id, value, selectionStart, selectionEnd }) {
+function putBack({ id, value, typed, selectionStart, selectionEnd }) {
   const field = document.getElementById(id);
   if (!field) return;
-  field.value = value;
-  if (selectionStart !== null) field.setSelectionRange(selectionStart, selectionEnd);
+  if (typed) field.value = value;
+  // A field that the page drew with its words again keeps the caret where the person types.
+  if (selectionStart !== null && field.value === value) field.setSelectionRange(selectionStart, selectionEnd);
 }
 
 /** The shared notice "You are signed out." stands there already (api.js), so nothing else needs to say it. */

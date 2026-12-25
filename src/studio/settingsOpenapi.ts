@@ -6,7 +6,7 @@ const full = (properties: Record<string, object>) => object(properties, Object.k
 const list = (items: object) => ({ type: "array", items });
 const value = { description: "A yes or no, a number, words, a list of words, or words by name. The control says which." };
 const words = {
-  id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, find: text, value, takesEffect: text,
+  id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, asks: { ...text, description: "What to ask the person before anything but the default is kept." }, find: text, value, takesEffect: text,
   reads: { type: "object", additionalProperties: text, description: "The words that a choice sends to an AI, by the name of the choice." },
   own: { ...full({ written: flag, note: { type: ["string", "null"], description: "Why the words stay out of the chats." } }), description: "Only for a setting with a choice that the person writes: whether it is written." },
   pro: { const: true }, page: { const: true }, chat: { const: true, description: "One chat can have its own value." },
@@ -76,6 +76,9 @@ export function settingsOperations(): Paths {
     { method: "GET", path: "/settings/chat", summary: "Read what a new chat with one AI can choose", data: full({ settings: list(chatSetting) }),
       query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] }, agentId: text }, requiredQuery: ["provider", "tools"],
       description: "Every chat setting with the values this AI takes, and the value that a new chat starts with. Send another one in settings when you start the chat." },
+    { method: "POST", path: "/settings/commit-name", ...write, summary: "Take the person's name for commits from their own Git settings",
+      description: "Reads user.name and user.email once from the Git settings of the person who runs this computer, and keeps them as the setting code.chat-name. Only for a person at the computer where AMC runs.",
+      body: { ...object({}), additionalProperties: false } },
     { method: "GET", path: "/settings/month", summary: "Read what the signed-in person's chats cost this month",
       data: full({ month: { type: ["object", "null"], required: ["since", "usd", "estimated", "uncounted"], additionalProperties: false, properties: { since: { type: "integer" }, usd: { type: "number" }, estimated: { type: "integer" }, uncounted: { type: "integer" } } } }),
       description: "In dollars, since the first day of the month by the calendar of the computer that runs AMC, for the chats of this workspace. estimated: stopped or failed requests, which are in the sum by an estimate. uncounted: requests without a known price. month is null without an account, and when AMC cannot check a record." },
@@ -85,7 +88,7 @@ export function settingsOperations(): Paths {
     { method: "DELETE", path: "/settings", ...write, summary: "Put all settings of the signed-in person back",
       body: { ...full({ confirmed: { const: true } }), additionalProperties: false } },
     { method: "GET", path: "/settings/file", summary: "Read the signed-in person's settings as a file to take along", data: full({ text }),
-      query: { aboutMe: { const: "yes", description: "Also the lines of About you." } }, description: "Only what the person changed. It holds no key and no rule of the workspace." },
+      query: { aboutMe: { const: "yes", description: "Also the lines of About you, the name for commits and the words that an AI does not see." } }, description: "Only what the person changed. It holds no key and no rule of the workspace. Without aboutMe the name for commits and the words that an AI does not see stay out." },
     { method: "POST", path: "/settings/file", summary: "Read a file with settings without changing anything", sessionOnly: true, nativeIntent: true,
       description: "The answer says what fits this AMC and what stays behind. Send the wanted values with PATCH /settings, and the wanted lines with POST /about-you/lines.",
       data: full({ title: text, values: { type: "object", additionalProperties: value }, lines: list(full({ kind: text, text })), left: list(full({ what: text, why: text })) }),

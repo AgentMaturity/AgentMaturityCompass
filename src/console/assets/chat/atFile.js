@@ -4,6 +4,7 @@ import { fill, html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { field, keepDraft, write } from "./bar.js";
 import { now } from "./flow.js";
+import { pageLines } from "./offers.js";
 import { menu } from "./menus.js";
 import { fileNames } from "./server.js";
 
@@ -46,12 +47,14 @@ export function findFile(box, api) {
 
 async function openList(api) {
   const button = document.querySelector('[data-act="add"]');
+  // The pages of the tool programs stand below the files, or alone where the chat has no folder.
+  const theirs = pageLines(api), pages = theirs.length > 0 && html`<h2 class="menu-head">Pages of your tool programs</h2>${theirs}`;
   if (!now(api.state).folder) {
-    return menu(api, button, "A file of the folder", html`<p>${NO_FOLDER}</p>${btn("Choose a folder", { act: "may" })}`);
+    return menu(api, button, pages ? "What do you want to add?" : "A file of the folder", html`${pages}<p>${NO_FOLDER}</p>${btn("Choose a folder", { act: "may" })}`);
   }
   const mine = ++round;
   menu(api, button, "A file of the folder", html`<input type="search" data-seek="file" placeholder="Find a file" aria-label="Find a file"
-    autocomplete="off" spellcheck="false" autofocus><div id="c-names" class="pop-lines"><p class="tiny">AMC looks through the folder…</p></div>`);
+    autocomplete="off" spellcheck="false" autofocus><div id="c-names" class="pop-lines"><p class="tiny">AMC looks through the folder…</p></div>${pages}`);
   let failed = "";
   try {
     ({ files: names, more } = await fileNames());
@@ -74,7 +77,7 @@ export function atSign(event, box, api) {
   if (!event.data?.endsWith("@") || event.isComposing || api.state.ai?.helperId) return;
   const to = box.selectionStart;
   if (!/(?:^|\s)@$/.test(box.value.slice(0, to))) return;
-  if (now(api.state).folder) {
+  if (now(api.state).folder || pageLines(api).length > 0) {
     place = { from: to - 1, to };
     void openList(api);
   } else if (!told) {
