@@ -76,20 +76,16 @@ import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
-
 export type { NativeChatOptions };
 export interface NativeChatIo {
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
   readonly fail: () => void;
 }
-
 /** What a line of the person brings along beside its words. */
 type Sent = Pick<WaitingMessage, "whole" | "pictures" | "back">;
-
 /** A second Ctrl+C within this time leaves the chat. */
 const LEAVE_MS = 2000;
-
 /** Interactive input only; every turn runs through the existing CLI boundary. */
 export async function runNativeInteractiveSession(options: NativeChatOptions, io: NativeChatIo): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -419,6 +415,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     let before: Place | null = null;
     const copyOf = (id: string, was: Place, copy: typeof forkCopy): void => { if (before === null || forkFrom === null) before = was; forkFrom = id; forkCopy = copy; };
     const back = (): void => {
+      smallAhead = null;
       if (before === null) forkFrom = null;
       else ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told } = before);
       before = null;
