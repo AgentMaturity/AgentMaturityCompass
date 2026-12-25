@@ -78,7 +78,7 @@ export function channelRecovery(workspace: string): ChangePlan | null {
   if (!saved && (pair.body !== intent.before || pair.signature !== intent.oldSignature)) return incomplete();
   if (saved && !sign) loadVerifiedIntegrationsConfig(workspace);
   const files = [{path:pair.sig, operation:sign ? "sign" : "check", beforeSha256:pair.signature, afterSha256:sign ? null : pair.signature,
-    diff:sign ? "Finish signing the previously approved Teams settings." : "Check the previously approved Teams settings."}];
+    diff:sign ? "Finish signing the previously approved message settings." : "Check the previously approved message settings."}];
   return { identities:pair.identities, display:{op:"recover",id:intent.id,files,
     warnings:["A previous save stopped early. Finish that save first, then review your new change.",
       ...(intent.disconnect && saved ? ["Cancel waiting messages and detach this channel’s credential."] : []),

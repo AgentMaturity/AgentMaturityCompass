@@ -200,7 +200,7 @@ function captureFile(path: string, descriptors: number[]): OpenedFile {
   return { fd, status, pin: filePinSchema.parse({ path, sha256: digest.digest("hex") }), ...(nativeFormat ? { nativeFormat } : {}) };
 }
 
-type Capture = { readonly pin: McpExecutablePin; readonly executable?: OpenedFile; readonly entryKept?: () => boolean };
+type Capture = { readonly pin: McpExecutablePin; readonly executable?: OpenedFile; readonly entryKept?: () => boolean; readonly args?: readonly string[] };
 const unpinned = (launcher: Launcher): Capture => ({ pin: { kind: "acknowledged-unpinned", launcher } });
 const changed = (detail: RefusalDetail): never => { throw new McpExecutableRefused("mcp-executable-mismatch", detail); };
 
@@ -233,7 +233,9 @@ function capture(launch: McpExecutableLaunch, descriptors: number[]): Capture {
     catch { return false; }
   };
   if (!entryKept()) changed("script-path");
-  return { pin: { kind: "files", classification: "native-v2", executable: executable.pin, script: script.pin }, executable, entryKept };
+  // The file that was read, never the name that led to it: a link can lead somewhere else a moment later.
+  const args = launch.args.map((arg, at) => at === index ? script.pin.path : arg);
+  return { pin: { kind: "files", classification: "native-v2", executable: executable.pin, script: script.pin }, executable, entryKept, args };
 }
 
 function fixedRefusal(error: unknown): McpExecutableRefused {
@@ -264,8 +266,9 @@ function assertMatch(expected: McpExecutablePin, actual: McpExecutablePin): void
 
 /**
  * The callback must start the process synchronously, even when it returns a promise for the spawn event. An entry file
- * starts by its own name, because an interpreter looks beside it for everything that it loads. Ask `entryKept` once the
- * program has answered: by then it has read that file, so the answer covers the time between the check and the start.
+ * starts by its own whole path, because an interpreter looks beside it for everything that it loads. Ask `entryKept` at the
+ * first word of the program and before anything of it counts: by then it has read that file, so the answer covers the time
+ * between the check and the start.
  */
 export function withVerifiedMcpExecutable<T>(launch: McpExecutableLaunch, pin: McpExecutablePin | undefined,
   start: (checked: { readonly command: string; readonly args: readonly string[]; readonly fd?: number; readonly entryKept?: () => boolean }) => T,
@@ -284,6 +287,6 @@ export function withVerifiedMcpExecutable<T>(launch: McpExecutableLaunch, pin: M
     }
     const command = captured.executable?.pin.path ?? launch.command;
     const byDescriptor = captured.executable?.nativeFormat === "elf" && process.platform === "linux" && existsSync("/proc/self/fd");
-    return start({ command, args: launch.args, ...(byDescriptor ? { fd: captured.executable!.fd } : {}), ...(captured.entryKept ? { entryKept: captured.entryKept } : {}) });
+    return start({ command, args: captured.args ?? launch.args, ...(byDescriptor ? { fd: captured.executable!.fd } : {}), ...(captured.entryKept ? { entryKept: captured.entryKept } : {}) });
   } finally { for (const fd of descriptors) closeSync(fd); }
 }

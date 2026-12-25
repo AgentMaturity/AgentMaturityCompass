@@ -340,7 +340,7 @@ import { changeVaultPassphraseInteractive, initVaultInteractive, lockVaultNow, p
 import { forgetVaultPassphrase, unlockWithRememberedPassphrase } from "./vault/passphraseStore.js";
 import { adoptVaultPassphraseFile, bootstrapVaultPassphrase, unlockWithPassphraseFile, vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
 import { askToUnlockForSigning, confirmRememberedUnlock, interactiveOperator, opensAfterRefusal, operatorRefusalText, unlockSavedForReading } from "./vault/operatorContext.js";
-import { VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
+import { isVaultLockedError, VAULT_UNLOCK_PATHS } from "./vault/vaultLockedError.js";
 import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table } from "./cliFormat.js";
 import { coloursOff } from "./setup/terminalChoices.js";
@@ -10647,6 +10647,7 @@ ci
       console.log(`Expected bundle path: ${created.suggestedBundlePath}`);
     } catch (e: unknown) {
       const msg = toErrorMessage(e);
+      if (isVaultLockedError(e) && vaultStatusNow(process.cwd()).exists) throw e; // the question for the passphrase comes, then the command runs again
       if (msg.includes("Vault locked") || msg.includes("Vault is locked")) {
         console.error(chalk.red("❌ CI init requires a vault for policy signing."));
         console.error(chalk.yellow("   The vault stores cryptographic keys used to sign your gate policy."));

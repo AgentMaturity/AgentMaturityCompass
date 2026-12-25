@@ -164,23 +164,30 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
   const onAbort = (): void => finish("cancelled");
   input.signal?.addEventListener("abort", onAbort, { once: true });
 
+  /** Whatever the agent asks for belongs to the session that AMC opened. Before that it has nothing to ask. */
+  const inSession = (params: unknown): void => {
+    if (sessionId === null || (params as { sessionId?: unknown } | null)?.sessionId !== sessionId) throw new AcpFailure(ACP_ERROR.invalidParams, "unknown session");
+  };
   const handlers = {
     request: async (method: string, params: unknown): Promise<unknown> => {
       switch (method) {
         case "session/request_permission": return permission(params);
         case "fs/read_text_file": {
           if (!offered.readTextFile) throw new AcpFailure(ACP_ERROR.methodNotFound, "AMC did not offer file reading to this agent");
+          inSession(params);
           const request = await checked<{ path: string; line?: number | null; limit?: number | null }>("ReadTextFileRequest", params);
           return { content: await hooks.readTextFile!(request.path, request.line ?? null, request.limit ?? null, stop.signal) };
         }
         case "fs/write_text_file": {
           if (!offered.writeTextFile) throw new AcpFailure(ACP_ERROR.methodNotFound, "AMC did not offer file writing to this agent");
+          inSession(params);
           const request = await checked<{ path: string; content: string }>("WriteTextFileRequest", params);
           await hooks.writeTextFile!(request.path, request.content, stop.signal);
           return {};
         }
         case "terminal/create": case "terminal/output": case "terminal/wait_for_exit": case "terminal/kill": case "terminal/release":
           if (!offered.terminal) throw new AcpFailure(ACP_ERROR.methodNotFound, "AMC did not offer a terminal to this agent");
+          inSession(params);
           return terminal(method, params);
         default: throw new AcpFailure(ACP_ERROR.methodNotFound, `AMC does not answer ${method} as a client`);
       }
@@ -245,7 +252,7 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
   }
 
   const launch = delegateLaunch(delegate, cwd);
-  let entryKept: (() => boolean) | undefined;
+  let entryKept: (() => boolean) | undefined, entryRead = false;
   try {
     child = withVerifiedMcpExecutable(launch, delegate.executablePin, (checkedStart) => {
       const { command, args, fd } = checkedStart;
@@ -271,6 +278,9 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
   running.stdout?.on("data", (chunk: Buffer) => {
     wire += chunk.length;
     if (wire > WIRE_CAP_BYTES) { protocolError ??= "the agent wrote more than AMC reads from one delegation"; finish("protocol-error"); return; }
+    // Its first word: by now it has read its entry file. That must be the file that was checked before the start.
+    if (!entryRead && entryKept?.() === false) { protocolError ??= "its program changed while it started"; finish("protocol-error"); return; }
+    entryRead = true;
     conn.ingest(chunk);
   });
   running.stdout?.on("end", () => conn.end());
@@ -284,8 +294,6 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
     const initialized = await checked<{ protocolVersion: number }>("InitializeResponse", await conn.request("initialize", {
       protocolVersion, clientCapabilities: { fs: { readTextFile: offered.readTextFile, writeTextFile: offered.writeTextFile }, terminal: offered.terminal },
       clientInfo: { name: "amc", version: "acp-client" } }, stop.signal));
-    // It has answered, so it has read its entry file. That must be the file that was checked before the start.
-    if (entryKept !== undefined && !entryKept()) throw new Error("its program changed while it started");
     if (initialized.protocolVersion !== protocolVersion) throw new Error(`the agent speaks ACP version ${initialized.protocolVersion}; AMC speaks ${protocolVersion}`);
     const created = await checked<{ sessionId: string }>("NewSessionResponse", await conn.request("session/new", { cwd, mcpServers: [] }, stop.signal));
     sessionId = created.sessionId;

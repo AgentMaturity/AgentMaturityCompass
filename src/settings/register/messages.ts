@@ -1,5 +1,8 @@
 import type { Setting } from "../settingTypes.js";
 
+/** The news that a person can have sent to Slack, Teams or an own web address (src/integrations/personNews.ts). */
+export const OUTSIDE_NEWS = { answers: "An answer is ready", questions: "A question waits for me", schedules: "Work by plan ended", tests: "A test by plan did not pass" } as const;
+
 export const MESSAGE_SETTINGS = {
   "messages.answer-ready": {
     group: "messages", title: "Tell me when an answer is ready",
@@ -39,6 +42,13 @@ export const MESSAGE_SETTINGS = {
     find: "do not disturb night evening sleep pause mute notification", pro: true, page: true, takesEffect: "now",
     control: { kind: "text", longest: 11, default: "",
       like: "^(?:|(?!(.{5})-\\1$)(?:[01]\\d|2[0-3]):[0-5]\\d-(?:[01]\\d|2[0-3]):[0-5]\\d)$", example: "22:00-07:00" }
+  },
+  "messages.outside": {
+    group: "messages", title: "Send my news to Slack or a web address",
+    help: "Only about your own work, and only to the places that an owner opened for such news. AMC looks once a minute while it runs. A private chat brings no news.",
+    careful: "Everybody who reads that place sees the name of the agent, the time and how it ended. It never holds your name, the name of the chat or a word of it.",
+    find: "slack teams webhook discord notification outside phone away message push", pro: true, page: true, takesEffect: "now",
+    control: { kind: "list", most: 4, longest: 9, default: [], values: OUTSIDE_NEWS }
   },
   "start.tips": {
     group: "look", title: "Tips on Home",

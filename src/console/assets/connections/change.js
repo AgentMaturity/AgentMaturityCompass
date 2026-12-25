@@ -1,5 +1,6 @@
 import { apiNativeRequest } from "../api.js";
-import { channels, delivery, events, canSend } from "./messages.js";
+import { events, privateAddress } from "./addChannel.js";
+import { channels, delivery, canSend } from "./messages.js";
 import { canManage, notice } from "./review.js";
 
 const send = (api,path,body) => apiNativeRequest(path,{method:"POST",body,nativeCsrfToken:api.me.nativeCsrfToken});
@@ -46,6 +47,9 @@ function preview(api,kind,change,extra = {}) {
           r.provider !== change.provider || r.mode !== change.mode || !sameFolder(change.programDir,r.programDir) || r.agentId !== change.agentId)))) {
       return {failure:"REVIEW_CHANGED"};
     }
+    // What stands behind the host is the secret, and a review never holds it. The paths of AMC's own files can look like a short one.
+    const secret = kind === "channels" && change.address ? change.address.replace(/^https:\/\/[^/?]*/i, "") : "";
+    if (secret.length > 1 && JSON.stringify({...r,files:r.files.map(({diff}) => diff)}).includes(secret)) return {failure:"REVIEW_CHANGED"};
     if (kind === "channels" && (extra.recoveryOnly && !recovery || /\/workflows\/|[?&]sig=/i.test(JSON.stringify(r)))) return {failure:"REVIEW_CHANGED"};
     return { review:r, reviewKind:kind, ...(recovery ? {} : extra) };
   },kind,change.id);
@@ -91,13 +95,13 @@ function addChannel(_,form,api) {
     host = url.hostname;
   } catch { return api.draw({...clear,failure:"INPUT_INVALID"}); }
   const selected = [...form.querySelectorAll('input[name="events"]:checked')].map(box=>box.value);
-  return preview(api,"channels",{op:"add",id,address,events:selected,test:field(form,"test").checked},
-    {host,choice:selected.length ? selected.map(key=>events[key]).join(". ") : "No automatic messages."});
+  return preview(api,"channels",{op:"add",kind:form.dataset.place,id,address,events:selected,test:field(form,"test").checked},
+    {host,choice:selected.length ? `${selected.map(key=>events[key]).join(". ")}.` : "No automatic messages."});
 }
 
 function channel(op,button,api) {
   const c = channels(api.state).find(row => row.id === button.closest("[data-channel]").dataset.channel);
-  if (!c || c.type !== "teams") return;
+  if (!c || !privateAddress(c.type)) return;
   const id = c.channelId;
   if (op === "disable" || op === "remove") return preview(api,"channels",{op,id});
   if (!c.enabled || !Object.hasOwn(events,op)) return;
@@ -120,6 +124,7 @@ function message(id,_,api) {
 }
 
 export const changeActs = {
+  place: (place,_,api) => api.draw({ place }),
   watch, applyReview, addChannel, channel, message,
   editWatch: (editWatch,_,api) => api.draw({...clear,editWatch,programDir:""}),
   dismissReview: (_,__,api) => api.draw({...clear,host:""}),

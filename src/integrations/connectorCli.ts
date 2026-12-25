@@ -3,14 +3,16 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { confirmRememberedUnlock } from "../vault/operatorContext.js";
 import { buildConnectorRequest, connectorEventNames, connectorMetadata, isConnectorChannel } from "./connectorAdapters.js";
-import { type IntegrationsConfig, type ConnectorChannel, CONNECTOR_SECRET_REF_GUIDANCE, connectorChannelSchema } from "./integrationSchema.js";
+import { type IntegrationsConfig, type ConnectorChannel, CONNECTOR_SECRET_REF_GUIDANCE, connectorChannelSchema, hasPrivateAddress } from "./integrationSchema.js";
 import { loadVerifiedIntegrationsConfig, updateIntegrationsConfigAsync } from "./integrationStore.js";
+
+const NAMED_ONLY: ReadonlySet<string> = new Set(["QUESTION_WAITING", "SCHEDULE_ENDED", "TEST_FAILED"]);
 
 interface AddOptions {
   type: string;
   url: string;
   secretRef: string;
-  linkBaseUrl: string;
+  linkBaseUrl?: string;
   projectKey?: string;
   issueTypeId?: string;
   port?: number;
@@ -25,7 +27,8 @@ async function addConnector(workspace: string, id: string, options: AddOptions):
     throw new Error("Invalid connector settings. Check the channel ID, type, HTTPS URLs, port and provider options.");
   }
   const allowed = connectorEventNames.filter(name => name !== "INTEGRATION_TEST");
-  const events = new Set(event.length > 0 ? event : allowed);
+  // News about the work of one person goes only where somebody named it.
+  const events = new Set(event.length > 0 ? event : allowed.filter(name => !NAMED_ONLY.has(name)));
   if ([...events].some(name => !allowed.some(value => value === name))) {
     throw new Error(`Unknown connector event. Choose from ${allowed.join(", ")}.`);
   }
@@ -74,7 +77,7 @@ export function printConnectorDryRun(workspace: string, channelId: string | unde
   const sample = connectorMetadata({ eventName: "INTEGRATION_TEST", ts: Date.now(), agentId: "system" });
   if (sample === null) throw new Error("AMC could not prepare a connector test event.");
   const request = buildConnectorRequest(channel, sample, undefined, `int_iq_${"0".repeat(32)}`);
-  print({ ...request, url: channel.type === "teams" ? `${new URL(request.url).origin}/[vault-webhook]` : request.url });
+  print({ ...request, url: hasPrivateAddress(channel.type) ? `${new URL(request.url).origin}/[vault-webhook]` : request.url });
 }
 
 export function registerConnectorCommands(integrations: Command): void {
@@ -82,14 +85,14 @@ export function registerConnectorCommands(integrations: Command): void {
   integrations.command("add")
     .description("Add a connector to the signed integrations configuration")
     .argument("<id>", "connector ID")
-    .requiredOption("--type <type>", "jira, servicenow, teams, splunk_hec, or https_json")
-    .requiredOption("--url <url>", "HTTPS destination origin, or an HTTPS JSON sink URL")
+    .requiredOption("--type <type>", "slack, teams, web, jira, servicenow, splunk_hec, or https_json")
+    .requiredOption("--url <url>", "HTTPS destination origin, or an HTTPS JSON sink URL. For slack, teams and web the whole address stays in the vault")
     .requiredOption("--secret-ref <ref>", "vault:integrations/<channel-id>/<name>")
     .option("--port <number>", "authorize the explicit HTTPS destination port when it is not 443", Number)
-    .requiredOption("--link-base-url <url>", "HTTPS address users open to review AMC events")
+    .option("--link-base-url <url>", "HTTPS address users open to review AMC events (slack, teams and web work without it)")
     .option("--project-key <key>", "Jira project key")
     .option("--issue-type-id <id>", "Jira issue type ID")
-    .option("--event <name>", "route this event, repeat to select several (default: all connector events)", (event: string, prior: string[]) => [...prior, event], [])
+    .option("--event <name>", "route this event, repeat to select several (default: all connector events except QUESTION_WAITING, SCHEDULE_ENDED and TEST_FAILED)", (event: string, prior: string[]) => [...prior, event], [])
     .hook("preAction", confirmConfigWrite)
     .action(async (id: string, options: AddOptions) => {
       await addConnector(process.cwd(), id, options);

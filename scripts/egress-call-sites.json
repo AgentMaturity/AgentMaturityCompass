@@ -728,7 +728,7 @@
       "source": "const request = httpsRequest(input.url, {",
       "status": "gated",
       "gate": "checkEgress via checkScopedEgress",
-      "reason": "Connector delivery passes the owning workspace, signed channel and prepared JSON; the credential is bound to the signed destination, policy is checked again after DNS, and pinnedSend opens an HTTPS connection with the same selected URL and addresses. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
+      "reason": "Connector delivery to Slack, Microsoft Teams, an own web address and the other signed connectors passes the owning workspace, signed channel and prepared JSON; the credential is bound to the signed destination, policy is checked again after DNS, and pinnedSend opens an HTTPS connection with the same selected URL and addresses. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/integrations/webhookDelivery.ts:requestImpl:d2bb731b4da46e76:1",

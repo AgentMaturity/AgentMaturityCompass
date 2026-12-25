@@ -431,6 +431,8 @@ export class NoAlertChannelError extends Error {
 export async function dispatchAlert(workspace: string, payload: AlertPayload): Promise<void> {
   const capturedWorkspace = workspace.trim() ? resolve(workspace) : workspace;
   const agentId = payload.agentId;
+  // Neither the file nor its signature: nobody has set this up. One of them alone is a fault and is said as one.
+  if (!pathExists(alertsPath(capturedWorkspace)) && !pathExists(alertsSigPath(capturedWorkspace))) throw new NoAlertChannelError();
   const config = captureVerifiedAlertsConfig(capturedWorkspace).config;
   if (!config.alerts.channels.length) throw new NoAlertChannelError();
   const body = JSON.stringify(payload);

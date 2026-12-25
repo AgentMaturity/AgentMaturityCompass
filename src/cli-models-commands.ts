@@ -65,7 +65,7 @@ async function firstAction(company: string, model: string): Promise<string[]> {
   const { status, credential } = await inspectNativeFirstUse({ workspace, provider, model: choice.model });
   return [
     person === THIS_COMPUTER
-      ? `${aiName(provider)} (${choice.model}) answers first in every new chat of this terminal now. Your account in the browser has its own order.`
+      ? `${aiName(provider)} (${choice.model}) answers first in every new chat on this computer now, here and in the browser. An account with a name has its own order.`
       : `${aiName(provider)} (${choice.model}) answers first in every new chat of your account now, in the terminal and in the browser.`,
     ...(status === "needs-credential" && credential !== null ? [`AMC has no key for it yet. Add one: amc credentials set ${credential.ref}`] : []),
     `AMC did not check this name. To see the names: amc models list --provider ${mainAi(provider)}`

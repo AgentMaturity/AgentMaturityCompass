@@ -17,7 +17,7 @@ import { chatView, NOBODY, settingsView, type SettingsView } from "../settings/s
 import { directChatPerson } from "../studio/chatDraft.js";
 import { nameFromGit } from "../toolhub/personCommit.js";
 import { personMonth } from "../studio/personMonth.js";
-import { browserPerson } from "../you/aboutYouPerson.js";
+import { browserPerson, pagePerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
 import { agentIdSchema, type NativeTaskApiContext } from "./nativeTasksRouter.js";
 
@@ -37,10 +37,12 @@ export async function handleSettingsRoute(
   res.setHeader("cache-control", "no-store");
   if (!context.nativeTasks) { apiError(res, 503, "Open AMC in the browser and sign in."); return true; }
   // The browser of this computer has no account yet, so its choices stay in that browser.
-  const person = context.nativeTasks.admissionActor.thisComputer ? null : browserPerson(context.nativeTasks.principalId);
+  const { admissionActor: { thisComputer }, principalId } = context.nativeTasks, person = thisComputer ? null : browserPerson(principalId);
+  /** Their own way of answering stands in About you, which the person of this computer has too. */
+  const writer = pagePerson(context.workspace, principalId, thisComputer);
 
   const account = person !== null && /^(?:session:)?LOCAL_USER:/.test(context.nativeTasks.principalId);
-  const view = (): SettingsView => withAccountRule(context.workspace, account, settingsView(person));
+  const view = (): SettingsView => withAccountRule(context.workspace, account, settingsView(person, {}, writer));
   const { service } = context.nativeTasks, chatAi = (ai: ChatAi): ChatAi => service?.chatAi?.(ai) ?? ai;
 
   // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
@@ -66,7 +68,7 @@ export async function handleSettingsRoute(
       // Only a person who may chat makes AMC ask a program on this computer, and only at its fixed address.
       if (context.nativeTasks.executionAllowed()) await learnLocalModel(context.workspace, provider, model);
       if (context.revalidateAuthority?.() === false) return true;
-      apiSuccess(res, chatView(person, chatAi({ provider, model, tools, workspace: context.workspace, agentId, effort, private: secret !== undefined }), context.workspace));
+      apiSuccess(res, chatView(person, chatAi({ provider, model, tools, workspace: context.workspace, agentId, effort, private: secret !== undefined }), context.workspace, writer));
     }
     else if (pathname === `${PREFIX}/month` && method === "GET") {
       nothingAsked();

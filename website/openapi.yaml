@@ -6505,6 +6505,12 @@ components:
                     op:
                       enum:
                         - add
+                    kind:
+                      enum:
+                        - teams
+                        - slack
+                        - web
+                      description: "Without it: teams."
                     id:
                       type: string
                     address:
@@ -22229,7 +22235,7 @@ paths:
   # BEGIN GENERATED A4 PATHS
   /v1/a4/connections/channels:
     post:
-      summary: Review or apply a Teams channel change
+      summary: "Review or apply a change of a place for messages: Slack, Microsoft Teams or an own web address"
       tags:
         - Studio
         - A4 Forge

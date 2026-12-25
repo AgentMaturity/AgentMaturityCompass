@@ -8,7 +8,7 @@ import { choices, companyChange, ownCount, questions } from "./facts.js";
 const path = "about-you";
 export const load = ({ me }) => loadMine(me, path, async () => {
   const note = await get(path);
-  return { note, first: !note.lines.length && !note.noticed.length };
+  return { note, first: !note.lines.length && !note.noticed.length, here: me.thisComputer === true };
 });
 
 function open(api, edit, patch = {}) {

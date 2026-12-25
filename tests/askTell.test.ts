@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
 import { tellOrQuestion } from "../src/cli/ask/tellReady.js";
-import { events } from "../src/console/assets/connections/messages.js";
+import { events } from "../src/console/assets/connections/addChannel.js";
 import { buildConnectorRequest, connectorEventNames, connectorMetadata } from "../src/integrations/connectorAdapters.js";
 import type { ConnectorChannel } from "../src/integrations/integrationSchema.js";
 import { initIntegrationsConfig, integrationsConfigPath, signIntegrationsConfigAsync } from "../src/integrations/integrationStore.js";

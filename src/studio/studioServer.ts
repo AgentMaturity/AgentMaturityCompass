@@ -1349,14 +1349,14 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
         }
       }
 
-      // Apply the closed list before public dispatch or write throttling. Page files carry no session authority.
+      // Apply the closed list before public dispatch or write throttling. What a start link opened stays on this computer. Page files carry no session authority.
       const accountOnly = pathname.startsWith("/api/v1/a4/");
       const outside = !isThisComputerRoute(pathname, method, req.url);
       if (outside || !pathname.startsWith("/auth/")) {
         const cookie = signInFrom(options.workspace, req.headers.cookie);
         if (cookie && !secretEquals(req.headers["x-amc-admin-token"], options.token) &&
             verifyTrackedSessionToken({ workspace: options.workspace, token: cookie, acceptScope: "this_computer" }).payload?.scope === "this_computer" &&
-            (outside || regulatedWorkspace(options.workspace) || (accountOnly && peopleState(options.workspace) !== "first"))) {
+            (outside || !fromThisComputer(req, req.socket.localPort!) || regulatedWorkspace(options.workspace) || (accountOnly && peopleState(options.workspace) !== "first"))) {
           json(res, 403, ACCOUNT_NEEDED); return;
         }
       }

@@ -6,7 +6,7 @@ import { browserPerson } from "../you/aboutYouPerson.js";
 import { mainAi } from "../you/aboutYouCompanies.js";
 import { readAboutYou } from "../you/aboutYouStore.js";
 import { OWN_WAY, ownWay, ownWayStaysOut } from "../you/ownWay.js";
-import type { PersonalFileOptions } from "../you/personalFile.js";
+import { THIS_COMPUTER, type PersonalFileOptions } from "../you/personalFile.js";
 import { chatChoices, type ChatAi, type ChatChoice } from "./chatSettings.js";
 import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { settingsSets, type SettingsSet } from "./profiles.js";
@@ -68,13 +68,17 @@ function mayTakeOver(person: string | null, options: PersonalFileOptions): Pick<
   return order.length > 1 ? { offered } : { offered, note: "First put two AIs in your order on Connections." };
 }
 
-export function settingsView(person: string | null, options: PersonalFileOptions = {}): SettingsView {
+/** `words`: whose own way of answering stands among the choices. */
+export function settingsView(person: string | null, options: PersonalFileOptions = {}, words = person): SettingsView {
   const mine = settingsOf(person, options), start = startsWith(person);
   const settings = SETTING_IDS.filter(id => !settingAt(id).once).map(id => {
     const setting = settingAt(id);
     return withOwnWay({ id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect],
       ...(id in start && mine.source(id) !== "organisation" ? { start: start[id] } : {}), ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}),
-      ...(id === "code.hidden-words" && person === null ? { note: "This needs an account. Without one, AMC hides no words in your chats." } : {}) }, person, options, ownWayStaysOut(person, options));
+      ...(id === "code.hidden-words" && person === null ? { note: "This needs an account. Without one, AMC hides no words in your chats." } : {}),
+      ...(id === "messages.outside" && person === null ? { offered: [], note: "This needs an account. Without one, AMC sends no news about your chats." } : {}),
+      ...(id === "messages.outside" && person === THIS_COMPUTER ? { note: "This changes nothing here, because no account in this folder has the name of your computer account. Sign in to AMC in the browser and choose it there in Settings." } : {}),
+      ...(id === "messages.outside" && person !== null && mine.source(id) === "organisation" ? { note: "AMC sends only news that you chose yourself. Your organisation fixed this setting, so AMC sends none." } : {}) }, words, options, ownWayStaysOut(words, options));
   });
   const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(id => ({ id, ...SETTING_GROUPS[id] }));
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem, before: person === null || mine.problem !== null ? null : lastChange(person, options), sets: settingsSets(person, options) };
@@ -95,12 +99,12 @@ function fastWay({ provider, model, tools, workspace, agentId }: ChatAi): { read
 }
 
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
-export function chatView(person: string | null, ai: ChatAi, workspace: string): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string; readonly own?: OwnChoice })[] } {
+export function chatView(person: string | null, ai: ChatAi, workspace: string, words = person): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string; readonly own?: OwnChoice })[] } {
   // Where no chat ever has a folder, a switch for helpers would only stand in the way.
   const noFolder = person === null || ai.tools === "web" || isPersonOnlyProvider(ai.provider);
   return { ...fastWay(ai), settings: chatChoices(ai, settingsOf(person)).filter(({ id, never }) => never !== true && !settingAt(id).once && (!noFolder || settingAt(id).group !== "helpers") && (ai.tools === "web" || !id.startsWith("web."))).map(choice => {
     const setting = settingAt(choice.id);
-    return withOwnWay({ ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] }, person, {}, ownWayStaysOut(person, { workspace, ai: ai.provider }));
+    return withOwnWay({ ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] }, words, {}, ownWayStaysOut(words, { workspace, ai: ai.provider }));
   }) };
 }
 

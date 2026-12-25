@@ -251,7 +251,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       if (ready && !actor.demo) folder = { ...smallChangesHere(workspace, actor), ways: waysHere(workspace, actor.agentId), chatTools: namesForNewChat(workspace, { ...actor, pageChat: true }, supportedTools.map(t => t.name), selectSupportedNativeTools(tools), false), ...(asksHere(workspace, actor, selectSupportedNativeTools(tools)) ? { questions: true } : {}) };
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
     const providers = webOptions(workspace, actor, await describeProviders(actor), ready), { through, words } = proxyHere(workspace, environment);
-    return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: { ...LIMITS, ...chatTimes(workspace) }, ...chatStart(actor), ...(words === null || actor.demo ? {} : { proxy: { through, words } }),
+    return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: { ...LIMITS, ...chatTimes(workspace) }, ...chatStart(actor, workspace), ...(words === null || actor.demo ? {} : { proxy: { through, words } }),
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true, ...folder,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
           paths: t.allow?.paths ?? [], deniedPaths: t.deny?.paths ?? [], hosts: t.allow?.hostAllowlist ?? [], binaries: t.allow?.binariesAllowlist ?? [],

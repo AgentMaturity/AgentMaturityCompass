@@ -22,7 +22,7 @@ function configured(workspace: string): boolean {
 }
 
 /** Record in its own signed session. The original native turn or incident remains untouched. */
-export async function recordEnqueueFailure(workspace: string, eventName: SourceEvent | "APPROVAL_REQUEST_CREATED" | "PROJECT_WAITING" | "WORKSPACE_STOPPED" | "AGENT_QUIET"): Promise<void> {
+export async function recordEnqueueFailure(workspace: string, eventName: SourceEvent | "APPROVAL_REQUEST_CREATED" | "PROJECT_WAITING" | "WORKSPACE_STOPPED" | "AGENT_QUIET" | "ANSWER_READY"): Promise<void> {
   try {
     const { openLedger } = await import("../ledger/ledger.js");
     if (process.env.AMC_NO_SIGN === "1") throw new Error("Signed connector evidence is unavailable.");

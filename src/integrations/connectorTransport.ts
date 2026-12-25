@@ -6,7 +6,7 @@ import { loadActiveCompiledPolicy } from "../catalog/compiler/activate.js";
 import { canonicalHost, decideEgress, isNonPublicAddress, type EgressCheck, type resolveAndCheck } from "../enforce/egressAllowlist.js";
 import { checkWayOut, recordUnchecked, wayOut } from "../net/outgoing.js";
 import { checkScopedEgress } from "../residency/checkEgress.js";
-import { isConnectorDestination, isConnectorSecretRef, type ConnectorChannel } from "./integrationSchema.js";
+import { hasPrivateAddress, isConnectorDestination, isConnectorSecretRef, type ConnectorChannel } from "./integrationSchema.js";
 import { normalizeWebhookDeliveryError, type WebhookHttpResponse } from "./webhookDelivery.js";
 
 type Request = { url: string; method: "POST" | "PATCH"; body: string; headers: Record<string, string> };
@@ -59,20 +59,20 @@ function boundCredential(channel: ConnectorChannel, origin: string, stored: stri
 }
 
 function credentialDestination(channel: ConnectorChannel, signed: URL, secret: string): URL {
-  if (channel.type !== "teams") return signed;
+  if (!hasPrivateAddress(channel.type)) return signed;
   const callback = httpsDestination(secret, true);
   if (callback.origin !== signed.origin) throw new Error(DESTINATION_REFUSED);
   return callback;
 }
 
-/** Teams carries the workflow credential in a vault URL. Its origin is still bound before use. */
+/** Teams, Slack and an own web address carry the credential in a vault URL. Its origin is still bound before use. */
 export function resolveConnectorDestination(channel: ConnectorChannel, secret: string): string {
   const signed = signedDestination(channel);
   return credentialDestination(channel, signed, boundCredential(channel, signed.origin, secret)).href;
 }
 
 function authorization(type: ConnectorChannel["type"], secret: string): string | undefined {
-  if (type === "teams") return undefined;
+  if (hasPrivateAddress(type)) return undefined;
   if (!/^[!-~]{1,4096}$/.test(secret)) throw new Error(CREDENTIAL_REFUSED);
   if (type === "jira") {
     const decoded = Buffer.from(secret, "base64");
@@ -89,7 +89,7 @@ function refuseCredentialCopies(type: ConnectorChannel["type"], secret: string, 
     credentials.push(account.slice(account.indexOf(":") + 1));
   }
   for (const value of credentials) {
-    if (body.includes(JSON.stringify(value).slice(1, -1)) || (type !== "teams"
+    if (body.includes(JSON.stringify(value).slice(1, -1)) || (!hasPrivateAddress(type)
       && (url.href.includes(value) || url.href.includes(encodeURIComponent(value))))) throw new Error(CREDENTIAL_REFUSED);
   }
 }
@@ -198,8 +198,8 @@ export async function sendConnectorRequest(input: ConnectorDelivery, dependencie
   const configured = signedDestination(channel);
   const secret = boundCredential(channel, configured.origin, input.secret);
   const signed = credentialDestination(channel, configured, secret);
-  const url = httpsDestination(request.url, type === "teams");
-  if (url.origin !== signed.origin || ((type === "teams" || type === "https_json") && url.href !== signed.href)
+  const url = httpsDestination(request.url, hasPrivateAddress(type));
+  if (url.origin !== signed.origin || ((hasPrivateAddress(type) || type === "https_json") && url.href !== signed.href)
     || (method !== "POST" && method !== "PATCH")) throw new Error(DESTINATION_REFUSED);
   const headers = wireHeaders(request.headers, authorization(type, secret));
   refuseCredentialCopies(type, secret, url, body);

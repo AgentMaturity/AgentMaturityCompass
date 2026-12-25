@@ -4,6 +4,7 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { ico } from "../look/icons.js";
 import { questionIn } from "./forThisChat.js";
+import { keepsAboutYou } from "../self/facts.js";
 import { isPrivate } from "./private.js";
 import { rememberHere, rememberThis } from "./server.js";
 
@@ -18,10 +19,10 @@ function wishIn(text) {
   return words && words[0].toUpperCase() + words.slice(1);
 }
 
-/** Called when the person sends the field. A personal computer without an account has no "About you", and nothing of a private chat is kept. */
+/** Called when the person sends the field. Nothing of a private chat is kept. */
 export function notice(api, typed) {
   const { chat, tune } = api.state, words = wishIn(typed);
-  api.set({ remember: words && !api.me?.thisComputer && !api.state.ai?.helperId && !isPrivate({ task: chat?.task, tune }) ? { asked: typed.trim(), words } : null });
+  api.set({ remember: words && keepsAboutYou(api.me) && !api.state.ai?.helperId && !isPrivate({ task: chat?.task, tune }) ? { asked: typed.trim(), words } : null });
 }
 
 export const rememberCard = ({ remember, folder, can }, { you }) => remember && remember.asked === questionIn(you).trim() && html`<form class="c-remember" data-act="keep-every">

@@ -18,7 +18,7 @@ The page reads each way as it is set up at this moment:
 | Tool programs | What an agent asks a tool program on another computer. A program on this computer can send things on, and AMC does not see that. |
 | Sign-in at a tool program | You sign in on the page of the service. AMC asks the service, and the sign-in that it names, for a pass and renews it before it runs out. |
 | Other AI programs | A task that the AI of a chat hands to a program on this computer, each time with a yes. An owner signs which programs may take one ([Helpers](HELPERS.md)). AMC does not see what such a program sends on. |
-| Messages | Short messages to the places under **Connections**, for example when a decision waits. |
+| Messages | Short messages to the places under **Connections**, for example Slack, when a decision waits or an answer is ready. They hold no words of a chat. |
 | Traces for your own monitoring | Which agent did what, and when. They are off until `AMC_OTEL_ENABLED` switches them on ([Observability](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/OBSERVABILITY.md)). |
 | A database for the records | The records of the workspace, when you keep them in your own Postgres. Without one they lie in the folder of the workspace. |
 | A second signer | The fingerprint of what it signs. AMC signs on this computer until you set up another signer ([Notary](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/NOTARY.md)). |

@@ -31,6 +31,8 @@ const channels: Record<ConnectorChannel["type"], ConnectorChannel> = {
   jira: { ...common, type: "jira", url: "https://jira.example", projectKey: "AMC", issueTypeId: "10001" },
   servicenow: { ...common, type: "servicenow", url: "https://now.example" },
   teams: { ...common, type: "teams", url: "https://teams.example" },
+  slack: { ...common, type: "slack", url: "https://hooks.slack.example" },
+  web: { ...common, type: "web", url: "https://news.example" },
   splunk_hec: { ...common, type: "splunk_hec", url: "https://splunk.example:8088", port: 8088 },
   https_json: { ...common, type: "https_json", url: "https://sink.example/amc/events" }
 };

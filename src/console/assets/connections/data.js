@@ -1,5 +1,5 @@
 import { apiGet, apiNativeRequest } from "../api.js";
-import { localStudio } from "../self/facts.js";
+import { keepsAboutYou, localStudio } from "../self/facts.js";
 import { recall } from "../chat/ais.js";
 import { keys, options, plan } from "../chat/server.js";
 import { installed } from "../home/routes.js";
@@ -43,7 +43,7 @@ async function light({ me, view, open, remote }) {
   let statusError = "";
   const jobs = {
     ...(view !== "bring" && { can: options() }),
-    ...(ai && !local && view !== "wall" && { about: apiNativeRequest("/api/v1/about-you") }),
+    ...(ai && keepsAboutYou(me) && view !== "wall" && { about: apiNativeRequest("/api/v1/about-you") }),
     ...(!local && (full || view === "tool") && { status: statusOf().catch(error => { statusError = error.code; return null; }) }),
     ...(here && ["ais","ai"].includes(view) && (owner || me.roles.includes("OPERATOR")) && { helpers:apiNativeRequest("/api/v1/program-chats/helpers") }),
     ...(manage && { mcp:get("mcp/servers") }),

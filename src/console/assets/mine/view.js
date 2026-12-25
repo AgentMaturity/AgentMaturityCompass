@@ -70,7 +70,7 @@ function always(s, write) {
       <textarea class="v-in" rows="4" name="words" id="v-own-words" aria-describedby="v-own-about v-own-count"
         placeholder="For example: I write for customers in Spain. Use metric units.">${typed}</textarea>
       <p class="v-count tiny" id="v-own-count">${ownCount(typed, limits)}</p>` : html`<pre class="v-exact">${own.text}</pre>`}
-    <p class="tiny" id="v-own-about">It counts for your account in this folder. It goes along when a chat begins and after you change it.</p>
+    <p class="tiny" id="v-own-about">${s.here ? "It counts in every folder where you have no account." : "It counts for your account in this folder."} It goes along when a chat begins and after you change it.</p>
     ${!s.readOnly && html`<div class="v-do">${write && html`<button class="btn" type="submit">Save</button>`}
       ${own && html`<button type="button" role="switch" class="v-sw" aria-checked="${String(own.on)}" aria-label="Your text goes along"
         data-act="v-own-on"><i></i><span>${own.on ? "On" : "Off"}</span></button>${press("Delete the text", "v-own-gone", "", true)}`}</div>`}</form></section>`;
@@ -142,9 +142,9 @@ function head(s, firms, text) {
       ["Your text", note.always ? `${ownCount(note.always.text, note.limits)}${note.always.on ? "" : ", off"}` : "None"],
       ["Your own way", note.way ? ownCount(note.way.text, note.limits, note.limits.wayCharacters) : "None"],
       ["Lines that go along", text ? `${note.goesAlong.lines} ${note.goesAlong.lines === 1 ? "line" : "lines"}, ${note.goesAlong.characters} of ${note.limits.onCharacters.toLocaleString("en")} characters` : "Nothing"],
-      ["File", "state/about-you/<account number>.json in the AMC folder. The file is unsigned and unencrypted."],
+      ["File", `state/about-you/${s.here ? "this-computer" : "<account number>"}.json in the AMC folder. The file is unsigned and unencrypted.`],
       ["Kept", "The signed record of the chat includes the words sent after your question."]])}
-      <p>In the terminal, lines belong to the account with the name of your computer account.</p>
+      <p>${s.here ? "The terminal shows the same lines. With an account you take them along, and it then has its own." : "In the terminal, lines belong to the account with the name of your computer account."}</p>
       ${cmd("amc me", "Read your lines")}</div></div>`;
 }
 

@@ -21,7 +21,7 @@ const TIPS = [
   { text: "AMC can open with your last chat.", to: setting("start.page"), way: "Choose the page" },
   { text: "AMC can be dark or light, or change with your computer.", to: setting("look.theme"), way: "Choose it" },
   { text: "Quiet hours hold notices back, for example at night.", to: setting("messages.quiet"), way: "Set them", who: notices },
-  { text: "You can write down what every AI may know about you.", to: "./about-you", way: "Open About you", who: account },
+  { text: "You can write down what every AI may know about you.", to: "./about-you", way: "Open About you", who: (me) => account(me) || me?.account === false },
   { text: "A skill tells an AI how you want a task done.", to: "./skills", way: "Open Skills", who: owner },
   { text: "One page stops every agent at once. It helps to know it before you need it.", to: "./stop-all", way: "Look at it", who: owner },
   { text: "A case file puts the results for one reader in one sealed file.", to: "./auditBinder", way: "Make one", who: owner }

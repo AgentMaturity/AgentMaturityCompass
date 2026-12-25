@@ -13,7 +13,7 @@ const ways = [
   ["key", "An AI", "ChatGPT, a key, OpenRouter, or an AI on this computer.", "You ask it in Chat.", "./connect?what=ai"],
   ["terminal", "An agent I already have", "Claude Code, Codex or your own program.", "AMC records what it reports.", "./connect?what=agent"],
   ["folder", "A tool for agents", "A folder or a web address.", "Agents use it under your rules.", "./connect?what=tool"],
-  ["bell", "Messages to people", "A web address from Microsoft Teams.", "People decide in AMC.", "./integrations?view=messages"],
+  ["bell", "Messages to people", "Slack, Teams or your own web address.", "People decide in AMC.", "./integrations?view=messages"],
   ["box", "My things from another assistant", "Skills and settings.", "See what can come first.", installed("bring") ? "./bring" : "./connect?what=bring"]
 ];
 

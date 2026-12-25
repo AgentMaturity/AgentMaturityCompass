@@ -61,6 +61,9 @@ const startOf = (row: Row): SettingValue | undefined => "start" in row ? row.sta
 const began = (row: Row): boolean => row.from === "default" && startOf(row) !== undefined;
 const short = (row: Row): string => `${row.id}  ${shown(row, row.value)}${FROM[row.from]}\n   ${row.title}. ${row.help}${began(row) ? ` ${ORGANISATION_BEGAN}` : ""}`;
 
+/** Why this value does nothing yet, for example without an account. */
+const noted = (row: Row): readonly string[] => "note" in row && row.note !== undefined ? [`   ${row.note}`] : [];
+
 /** Every word must be found somewhere in the setting. */
 function found(row: Row, words: readonly string[]): boolean {
   const text = [row.id, row.title, row.help, row.find ?? "", ...choicesOf(row).map(([, label]) => label)].join(" ").toLowerCase();
@@ -74,7 +77,7 @@ function whole(row: Row): string {
     ...(control.kind === "number" ? [`   From ${control.min} to ${control.max}`] : []),
     `   Without your choice: ${shown(row, startOf(row) ?? control.default)}`, `   Counts: ${row.takesEffect.toLowerCase()}`,
     ...("file" in row ? [`   For everybody in this workspace. It stands in ${row.file} under ${row.at}, and only an owner changes it.`] : []),
-    ...(row.careful === undefined ? [] : [`   Before you change it: ${row.careful}`])].join("\n");
+    ...(row.careful === undefined ? [] : [`   Before you change it: ${row.careful}`]), ...noted(row)].join("\n");
 }
 
 /** `--json` belongs to `amc settings` too, which takes it before its own commands see it. */
@@ -123,7 +126,8 @@ export function registerSettingsCommands(program: Command): void {
     if ("file" in row) await changeHere(workspace, id, value, yes);
     else if (row.asks !== undefined && value !== null && value !== row.control.default && !yes) throw new Error(`${row.asks} To do it anyway, add --yes.`);
     else changeSettings(person, { [id]: value }, { workspace });
-    return short(one(person, workspace, id));
+    const now = one(person, workspace, id);
+    return [short(now), ...(value === null ? [] : noted(now))].join("\n");
   });
   const YES = ["--yes", "change it also when AMC would ask first"] as const;
 

@@ -234,7 +234,7 @@ it.skipIf(process.platform === "win32")("passes the exact open executable to a L
     const helper = await import("../src/mcp/mcpExecutablePin.js");
     const pin = helper.reviewMcpExecutable(launch, false);
     helper.withVerifiedMcpExecutable(launch, pin, checked => {
-      expect(checked.args).toEqual(["entry.mjs", "--server-argument"]);
+      expect(checked.args).toEqual([realpathSync.native(file), "--server-argument"]);
       expect(checked.fd).toBeTypeOf("number");
       expect(readFileSync(checked.fd!)).toEqual(binary);
       expect(checked.entryKept!()).toBe(true);

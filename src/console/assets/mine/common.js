@@ -2,7 +2,7 @@ import { apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { lede } from "../look/parts/facts.js";
-import { chatRole } from "../self/facts.js";
+import { chatRole, keepsAboutYou } from "../self/facts.js";
 import { issue, locked, workspace } from "../self/reads.js";
 
 export const get = path => apiNativeRequest("/api/v1/" + path, { signal: AbortSignal.timeout(60000) });
@@ -21,7 +21,7 @@ export function problem(error) {
 
 export async function loadMine(me, page, read) {
   if (!me) return { signedOut: true };
-  if (me.thisComputer || !me.nativeCsrfToken || ["local-demo", "bootstrap-admin"].includes(me.userId)) return { account: true };
+  if (me.thisComputer && !(page === "about-you" && keepsAboutYou(me)) || !me.nativeCsrfToken || ["local-demo", "bootstrap-admin"].includes(me.userId)) return { account: true };
   if (!["about-you", "folder-instructions"].includes(page) && !me.roles.includes("OWNER")) return { denied: true, instead: chatRole(me) };
   try {
     const [data, settings] = await Promise.all([read(), workspace()]);

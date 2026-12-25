@@ -22,7 +22,7 @@ const reasons = {
   AGENT_MODE: "AMC is running for agents. Open it in owner mode.",
   A4_PREVIEW_DISABLED: "Connection changes are switched off. Ask the owner to turn them on.",
   DELIVERY_STATUS_UNAVAILABLE: "AMC could not check message delivery. Open Approvals and ask the owner to check the destinations and waiting messages.",
-  INPUT_INVALID: "AMC could not use these details. Check the name, folder or Teams address and try again.",
+  INPUT_INVALID: "AMC could not use these details. Check the name, the folder or the address and try again.",
   NOT_FOUND: "AMC cannot find this connection. Look again to see the current list."
 };
 export const refusal = code => Object.hasOwn(reasons,code) ? reasons[code] :
@@ -41,8 +41,8 @@ export function watchRecord(h,s,now) {
 
 export const waiting = "Nothing has arrived yet. Ask the program something in that folder.";
 export const testResult = value => ({
-  accepted:"Teams accepted the test. Look for it there.", queued:"The test is waiting. AMC will try again.",
-  failed:"The test failed. Check the Teams workflow.", unknown:"AMC cannot confirm delivery. Check Teams before trying again."
+  accepted:"The test went out. Look for it there.", queued:"The test is waiting. AMC will try again.",
+  failed:"The test failed. Check the address.", unknown:"AMC cannot confirm delivery. Look there before trying again."
 })[value] ?? "";
 
 export function notice(answer) {
@@ -106,7 +106,7 @@ export function reviewPage(s) {
   const expired = s.expired || r.expiresTs <= s.now;
   return html`<section class="paper l-review" data-lamp="1">
     ${watch ? watchSummary(r) : html`<div data-result>${lede(r.op === "recover" ? "An earlier save stopped." : "What will change?")}</div>
-      <h2>Microsoft Teams · ${r.id}</h2>${s.host && r.op === "add" && html`<p>${s.host}</p>`}
+      <h2>${r.company && `${r.company} · `}${r.id}</h2>${s.host && r.op === "add" && html`<p>${s.host}</p>`}
       ${s.choice && ["add","event"].includes(r.op) && html`<p>${s.choice}</p>`}
       ${r.test && html`<p>AMC will send a test message when you save.</p>`}`}
     <div class="l-files">${r.files.map(file => fileRow(file,s.pro))}</div>
