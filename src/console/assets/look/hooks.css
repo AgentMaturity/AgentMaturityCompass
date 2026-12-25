@@ -32,6 +32,7 @@ body[data-page=hooks] [data-result] { margin-bottom: 14px; }
 .k-new { font-weight: 600; color: var(--ink); background: var(--hover); }
 .k-old { color: var(--ink-2); text-decoration: line-through; }
 .k-out { margin-top: 12px; }
+.k-out + .actions + p { margin-top: 16px; }
 
 .k-decide { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; padding: 24px 28px; }
 .k-decide h2 { font-size: 22px; }

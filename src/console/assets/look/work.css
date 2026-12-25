@@ -68,7 +68,7 @@ ol.c-work { padding-inline-start: 0; }
 /* The signed call stays whole. Its policy classification belongs with the Pro details. */
 :root:not([data-depth=pro]) .c-request .paper > .d-to:not(.d-text) { display: none; }
 .c-request .actions { flex-wrap: wrap; }
-.c-request .paper { padding: 14px 18px; }
+.c-request .paper { padding: 14px 18px; scroll-margin-bottom: 72px; } /* room for the bar with the answers */
 .c-request .approval-call-lines { max-height: none; margin: 0; padding: 0; }
 .c-request .approval-call-lines code { white-space: pre-wrap; }
 /* What the step does, in words, above the signed call. */
