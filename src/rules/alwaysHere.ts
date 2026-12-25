@@ -1,10 +1,10 @@
 /** "Always, in this folder" at a question in the terminal: the same signed rule as on the page "What an AI may do", for exactly this command, or for all commands that only look when it is one of them. */
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { THIS_COMPUTER } from "../you/personalFile.js";
-import { askRefusal, keepsQuestion } from "./commandQuestions.js";
+import { askRefusal, CLOSE_NAMES_FIRST, keepsQuestion } from "./commandQuestions.js";
 import { aboutSites, editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
 import { closingFirst, editCommandRule, entryFor, letLookAround } from "./commandRules.js";
-import { commandsKeepNames, LOOKING } from "./keptNames.js";
+import { LOOKING } from "./keptNames.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit } from "./listChange.js";
 import { personRefusal } from "./rulesCli.js";
 
@@ -17,7 +17,7 @@ export function canAlways(workspace: string, { command, workdir }: { readonly co
   try {
     entryFor("skip", command);
     const { signatureValid, config } = loadVerifiedToolsConfigSnapshot(workspace);
-    return signatureValid && config !== null && (askRefusal(workspace, config) === null || !commandsKeepNames(config)) && !planFixesList(workspace);
+    return signatureValid && config !== null && [null, CLOSE_NAMES_FIRST].includes(askRefusal(workspace, config)) && !planFixesList(workspace);
   } catch { return false; }
 }
 

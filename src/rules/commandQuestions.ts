@@ -40,6 +40,8 @@ export function deletesOrSends(words: readonly string[]): boolean {
 const outside = (word: string): boolean => /(?:^|=)(?:\/|~|\.\.(?:\/|$))|\/\.\.(?:\/|$)/.test(word);
 const needsAsking = (command: JudgedCommand): boolean => deletesOrSends(command.words) || command.words.some(outside);
 
+/** The one reason of askRefusal that the signature of a rule takes away itself, see closingFirst. */
+export const CLOSE_NAMES_FIRST = "First close the secret files for commands, under Read files.";
 /** Why no command may run without a question here now, or null. */
 export function askRefusal(workspace: string, list: ToolsConfig): string | null {
   if (managedApprovalRequirement(loadManagedState(), COMMAND.toolName, null, COMMAND.actionClass) !== null) return "Your organisation wants a yes for each command, so this rule would change nothing.";
@@ -53,7 +55,7 @@ export function askRefusal(workspace: string, list: ToolsConfig): string | null 
   if (!commandsFenced(workspace, list)) return "AMC takes the question away only for a command inside its fence, and there is none here.";
   if (commandsKeepNames(list)) return null;
   if (openForCommands(list)?.some(isName) === false) return "Somebody closed files by hand, and commands can still read them, so AMC asks before each command. Under Read files, Pro shows them.";
-  return "First close the secret files for commands, under Read files.";
+  return CLOSE_NAMES_FIRST;
 }
 
 /** Whether the rules want nobody's yes for a command, so that "Always asks" has nobody to ask. */

@@ -12,6 +12,7 @@ import { terminalApproverAllowed } from "../approvals/approvalQuorum.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
 import { denialWordsRefusal, terminalReason } from "../approvals/seam/denialWords.js";
 import { closedSetFor } from "../rules/commandSites.js";
+import { ListRefusal } from "../rules/listChange.js";
 import { canAlways, canOpenSites, signAlways, signSites } from "../rules/alwaysHere.js";
 import { chatYesRefusal, giveYesForChat, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { AFTER_YES } from "../enforce/ownChatInput.js";
@@ -232,7 +233,12 @@ export function createNativeInteractiveApprovals(options: NativeApprovalPromptOp
         options.unlockVault?.();
         const confirm = async (question: string): Promise<boolean> => ["y", "yes"].includes(await readLetter(`${question} y (sign) or n (go back), then Enter: `, ["y", "n"]));
         // The chat sees the new list, takes its question back and looks at the step again. Nobody has to answer it.
-        if (word === "f" ? await signAlways(workspace, always!, say, confirm) : await signSites(workspace, shut!.id, say, confirm)) {
+        const signed = await (word === "f" ? signAlways(workspace, always!, say, confirm) : signSites(workspace, shut!.id, say, confirm)).catch((error: unknown) => {
+          if (!(error instanceof ListRefusal)) throw error;
+          say(error.message);
+          return false;
+        });
+        if (signed) {
           queuedRequests.delete(event.approvalRequestId);
           say(word === "f" ? `Signed for ${account}. The agent goes on, and from now on this command runs here without a question.` : `Signed for ${account}. AMC asks about the step again, because it can reach more than before.`);
           return;

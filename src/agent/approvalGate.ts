@@ -102,6 +102,8 @@ export interface ToolApprovalGateOptions {
   readonly refuses?: true;
   /** Only a chat of AMC composes it: the signed rule that takes the question away before a command (src/rules/commandQuestions.ts). A chat that asks before everything has none. */
   readonly signedRule?: NonNullable<BoundApprovalGate["signedRule"]>;
+  /** False in an editor: the reason of a yes there can be one that an operator set for every answer, so the AI does not get it as words of the person. */
+  readonly remarks?: false;
 }
 
 /** A chat that asks before every step. */
@@ -268,9 +270,11 @@ export function gateToolCallsOnApproval(
       // The only place a top-level call gains authority: after a grant, naming the engine request that granted it.
       const outcome = await inner.execute({ ...request,
         authority: { approvalRequestIds: decision.approvalRequestId === null ? [] : [decision.approvalRequestId] } });
-      if (decision.said === undefined) return outcome;
-      const remark = remarkSentence(decision.said);
-      return { ...outcome, content: typeof outcome.content === "string" ? remark + outcome.content : Buffer.concat([Buffer.from(remark), outcome.content]) };
+      if (decision.said === undefined || options.remarks === false) return outcome;
+      const remark = remarkSentence(decision.said), text = typeof outcome.content === "string";
+      // The words of a refusal stay first: people and pages read there why the step did not run.
+      const parts = outcome.denied ? [outcome.content, "\n", remark] : [remark, outcome.content];
+      return { ...outcome, content: text ? parts.join("") : Buffer.concat(parts.map((part) => Buffer.from(part as string))) };
     }
   };
   return gate;

@@ -211,7 +211,7 @@ export function registerApprovalCliCommands(program: Command): void {
       for (const line of (await evolveLanding(process.cwd(), opts.agent, approvalId))?.lines ?? []) console.error(escapeTerminalControls(line));
     });
 
-  reviewerOptions(approvals.command("approve").description("Say yes and record your reason."), true)
+  reviewerOptions(approvals.command("approve").description("Say yes and record your reason. The AI reads it when a chat of AMC asked."), true)
     .argument("<approvalId>")
     .action(async (approvalId: string, opts: ApprovalReviewerOptions & { mode: string }) => {
       const { out, lines } = await recordReviewerDecision(approvalId, opts, opts.mode);

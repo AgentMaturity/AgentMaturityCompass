@@ -21,8 +21,8 @@ const commandLine = (list: ToolsConfig): ToolDefinition | undefined => list.tool
 /** The list without those rules. An example only tests a rule, and the version says which AMC can read the file. */
 const rest = (list: ToolsConfig): string => canonicalize({ ...list, tools: { ...list.tools, version: 0, allowedTools: list.tools.allowedTools.map((tool) => {
   if (!isBash(tool)) return tool;
-  const { questions: _questions, ruleExamples: _examples, deny, nativeSandbox, ...others } = tool, { argvRegexDenylist: _never, ...closed } = deny ?? {}, { hiddenNames: _hidden, egress: _sites, ...fence } = nativeSandbox ?? {};
-  return { ...others, ...(nativeSandbox === undefined ? {} : { nativeSandbox: fence }), ...(Object.keys(closed).length > 0 ? { deny: closed } : {}) };
+  const { questions: { skip: _skip, always: _always, ...questions } = {}, ruleExamples: _examples, deny, nativeSandbox, ...others } = tool, { argvRegexDenylist: _never, ...closed } = deny ?? {}, { hiddenNames: _hidden, egress: { allowHosts: _sites, ...egress } = {}, ...fence } = nativeSandbox ?? {};
+  return { ...others, questions, ...(nativeSandbox === undefined ? {} : { nativeSandbox: { ...fence, egress } }), ...(Object.keys(closed).length > 0 ? { deny: closed } : {}) };
 }) } });
 const keeps = (before: readonly string[] = [], after: readonly string[] = []): boolean => before.every((one) => after.includes(one));
 
