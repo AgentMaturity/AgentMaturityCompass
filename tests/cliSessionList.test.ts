@@ -103,7 +103,7 @@ it("says why it cannot go on with a chat, and starts nothing", async () => {
   const live = new SessionService(at.folder, openSessionEventStore(at.folder)); live.open(identity); live.startTurn({ trigger: "user" }); live.recordUserMessage("Being written"); live.endTurn({ reason: "complete" }); live.sealTurn();
   try { expect(await amc("session", "open", "being written")).toMatchObject({ failed: true, starts: [], out: "This chat is open in another window. Close it there first." }); }
   finally { live.releaseWithoutClosing(); }
-  expect(await amc("session", "open", "zzzz")).toMatchObject({ failed: true, out: "No chat has this number or this name. To see your chats, type: amc sessions list" });
+  expect(await amc("session", "open", "zzzz")).toMatchObject({ failed: true, out: "No chat begins with these letters or has this name. To see your chats, type: amc sessions list" });
 });
 
 it("tells an account that does not fit why chats are missing", async () => {

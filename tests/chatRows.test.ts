@@ -44,7 +44,7 @@ it("gives a name to a chat of either kind, hides a secret in it, and brings the 
   expect(names().sort()).toEqual(["Money", "The garden"]);
   expect(chatMarks(me).marks).toEqual({ [terminal]: { name: "Money" } });
   expect(call("Money", `Key ${secret}`)).not.toContain(secret.slice(0, 12));
-  expect(readFileSync(join(at.home, "state", "chats", `${me}.json`), "utf8")).not.toContain(secret.slice(0, 12));
+  expect(readFileSync(join(at.home, "state", "chats", "this-computer.json"), "utf8")).not.toContain(secret.slice(0, 12));
   expect(call(terminal, "")).toBe("Write the March invoice");
   expect(call("The garden", "")).toBe("How do I water tomatoes?");
   expect(chatMarks(me).marks).toEqual({});
@@ -108,7 +108,7 @@ it("finds a chat by the first letters of its number, its name or some words, and
   for (const [typed, number] of [["3f2a1", "3f2a11112"], ["b7", "b7c1d2e3f"], ["garden", "3f2a11112"], ["invoice march", "b7c1d2e3f"], ["s-3f2a22222", "3f2a22222"]])
     expect(chatBy(rows, typed!).number).toBe(number);
   expect(() => chatBy(rows, "3f2")).toThrow("Two chats begin with 3f2. Type more letters.");
-  expect(() => chatBy(rows, "gard")).toThrow("Two chats have this name or these words. Type the number of one: 3f2a1, 3f2a2");
-  for (const typed of ["", "zzz", "holiday"]) expect(() => chatBy(rows, typed)).toThrow("No chat has this number or this name.");
+  expect(() => chatBy(rows, "gard")).toThrow("Two chats have this name or these words. Type the letters of one: 3f2a1, 3f2a2");
+  for (const typed of ["", "zzz", "holiday"]) expect(() => chatBy(rows, typed)).toThrow("No chat begins with these letters or has this name. To see your chats, type: amc sessions list");
   expect(chatsNamed(rows, "WINTER garden").map(({ number }) => number)).toEqual(["3f2a22222"]);
 });
