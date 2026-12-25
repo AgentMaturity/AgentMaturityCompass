@@ -29,6 +29,7 @@ export function forOneStart(set: readonly string[] = []): Choices {
     }
     if (Object.hasOwn(ONLY_ON_THE_PAGE, name)) throw new AskRefusal(ONLY_ON_THE_PAGE[name]!);
     const setting = settingAt(name), value = typed(setting, setting.control.kind === "list" || setting.control.kind === "map" ? word.slice(at + 1).split(",") : [word.slice(at + 1).trim()]);
+    if (setting.group === "helpers") throw new AskRefusal("Choose helpers on the page Chat. A terminal chat cannot use this setting.");
     if (setting.once === true) throw new AskRefusal(`${name} is a choice for a new chat on the page of AMC. A chat in the terminal cannot take it.`);
     if (setting.chat !== true) throw new AskRefusal(`${name} belongs to "${SETTING_GROUPS[setting.group].title}". It has no meaning for one chat.`);
     assertValue(name, value);
