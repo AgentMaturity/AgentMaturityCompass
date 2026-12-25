@@ -15,7 +15,7 @@ import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
 import { keepWrap, words } from "../look/words.js";
 import { lastWords } from "./aloud.js";
-import { answeredBy } from "./aiFacts.js";
+import { answeredBy, endLine } from "./aiFacts.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "./ais.js";
 import { beginning } from "./earlier.js";
 import { shortened } from "./memory.js";
@@ -177,7 +177,7 @@ function answer(turn, index, now, last) {
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
       task.leftOut === 1 ? "message" : `${task.leftOut} messages`}.</span></p>`}
-    ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}${last && now.telling && now.telling === task.taskId && shallTell}</div>`;
+    ${longLine(task, turn)}${last && nearLine(now.near)}${last && endLine(now)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}${last && now.telling && now.telling === task.taskId && shallTell}</div>`;
 }
 
 const paper = (name, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${name}">

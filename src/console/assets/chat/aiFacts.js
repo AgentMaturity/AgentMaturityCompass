@@ -2,7 +2,8 @@
 // `cost`, `reads` and `ends` come from the server (src/llm/modelFacts.ts). An AI without them gets no words.
 import { day as dayOf } from "../look/dates.js";
 import { html } from "../look/html.js";
-import { companyOf, madeUp, offerOf, onThisComputer, PLAN } from "./ais.js";
+import { ico } from "../look/icons.js";
+import { companyOf, madeUp, nameOf, offerOf, onThisComputer, PLAN } from "./ais.js";
 
 /** The company names a day and no moment, so it is the same day in every time zone. */
 const day = (iso) => dayOf(`${iso.slice(0, 10)}T12:00`);
@@ -49,6 +50,14 @@ export function answeredBy({ provider, model, answered }) {
   if (answered === undefined || madeUp({ provider })) return "";
   const company = companyOf({ provider });
   return `Asked: ${model}. ${answered === null ? `${company} did not say which one answered.` : `Answered: ${answered}. This is the name that ${company} gave.`}`;
+}
+
+const SOON = 60 * 86_400_000;
+/** In a chat: one line when its AI ends within 60 days, or when its company says no day. `api.state` gives what AMC knows. */
+export function endLine({ can, ai, readOnly }) {
+  const ends = ai && !ai.helperId && offerOf(can, ai)?.ends?.[ai.model];
+  return ends && !readOnly && (ends === true || Date.parse(ends) - Date.now() < SOON) && html`<p class="c-note" role="status">${ico("alert", 18)}<span>${
+    endWarning({ ...ai, model: nameOf(ai), ends }).split(" Choose another AI")[0]}</span><button type="button" class="c-act" data-act="who">Choose another</button></p>`;
 }
 
 /** One sentence for a model that its company switches off, or did. */
