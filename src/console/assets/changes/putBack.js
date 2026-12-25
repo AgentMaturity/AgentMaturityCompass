@@ -86,6 +86,14 @@ export function putBackActs({ chat, agent, reload }) {
   const which = (answer) => ({ chat, ...(agent !== "default" && { agentId: agent }), ...(answer && { answer }) });
   let asked = null; // what the open box shows
   const list = (answer, onward) => apiNativeRequest(`${PATH}?${new URLSearchParams({ ...which(answer), ...(onward && { onward: "1" }) })}`, { signal: AbortSignal.timeout(MOMENT) });
+  async function includingLater(answer) {
+    try { return await list(answer, true); }
+    catch (error) {
+      // A later answer can undo every edit. The chat can still go back.
+      if (error.code !== "CHANGES_NONE") throw error;
+      return { files: [], stays: [], otherSteps: 0 };
+    }
+  }
   const page = () => location.pathname.replace(/\/changes(?:\.html)?$/, "/chat");
   /** The question that the chat would go back to, or null when the chat cannot. */
   async function questionOf(answer) {
@@ -111,7 +119,7 @@ export function putBackActs({ chat, agent, reload }) {
         await letGo();
         const plan = await list(answer), mine = (file) => !path || file.path === path;
         const words = !path && answer > 1 ? await questionOf(answer) : null;
-        asked = { answer, chat: words, plans: { files: { ...plan, files: plan.files.filter(mine), stays: plan.stays.filter(mine), otherSteps: path ? 0 : plan.otherSteps }, both: words && await list(answer, true) } };
+        asked = { answer, chat: words, plans: { files: { ...plan, files: plan.files.filter(mine), stays: plan.stays.filter(mine), otherSteps: path ? 0 : plan.otherSteps }, both: words && await includingLater(answer) } };
       } catch (error) {
         return refused(error, api);
       }
