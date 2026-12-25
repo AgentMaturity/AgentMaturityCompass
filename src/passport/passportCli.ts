@@ -8,7 +8,7 @@ import { passportBadgeAttemptForApiAsync } from "./passportApi.js";
 import { passportPolicyForApiAsync, passportPolicyApplyForApiAsync, passportCreateForApiAsync, passportExportLatestAttemptForApiAsync } from "./passportApi.js";
 import { dirname, join, resolve } from "node:path";
 import YAML from "yaml";
-import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import {
   passportBadgeForApi,
   passportCacheLatestForApi,
@@ -375,6 +375,8 @@ export async function passportPolicyApplyCliAsync(params: Parameters<typeof pass
 }
 export async function passportCreateCliAsync(params: Parameters<typeof passportCreateCli>[0]) {
   const input = { ...params }, beforePublish = () => assertOwnerMode(input.workspace, "passport create"); beforePublish();
+  // AMC signs the usual rules for passports when it starts for the browser. A folder in which it never did has none, so they are signed here first.
+  if (!pathExists(passportPolicyPath(input.workspace))) await passportPolicyForApiAsync(input.workspace, { beforePublish });
   return passportCreateForApiAsync({ workspace: input.workspace, scopeType: input.scope.toUpperCase(), scopeId: input.id, outFile: resolve(input.workspace, input.outFile) }, { beforePublish });
 }
 

@@ -1,19 +1,40 @@
 /** Passport: the newest one that was made here for this agent, checked again now as anybody would check it. */
-import { existsSync, statSync } from "node:fs";
+import { lstatSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listPassportExportFiles } from "../../passport/passportStore.js";
 import { verifyPassportArtifactFile } from "../../passport/passportVerifier.js";
 import { workspaceSelfTrust } from "../../trust/trustContext.js";
+import { readContainedOrNull } from "../../utils/containedFs.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { day, type Answer, type Look } from "./look.js";
 
 /** ponytail: the newest five files. A folder with many passports of other agents may hide an older one of this agent. */
 const MOST = 5;
+/** A passport has less than 1 MB. */
+const LARGEST = 4 * 1024 * 1024;
 const LABELS = { VERIFIED: "Backed by checked records", INFORMATIONAL: "For information only", UNTRUSTED: "Not to be trusted" } as const;
 
-export function readPassport({ workspace, agentId, now }: Look): Answer {
+interface Made { readonly file: string; readonly at: number }
+/** The one that the terminal made lies in the folder itself, where an agent can write too. AMC reads it once, only as an ordinary file of a usual size, and checks this copy. */
+function fromTerminal(workspace: string, agentId: string, copies: string): Made[] {
+  const name = `${agentId}.amcpass`;
+  try {
+    const bytes = readContainedOrNull(workspace, name, LARGEST);
+    if (bytes === null) return [];
+    writeFileSync(join(copies, name), bytes, { mode: 0o600, flag: "wx" });
+    return [{ file: join(copies, name), at: lstatSync(join(workspace, name)).mtimeMs }];
+  } catch { return []; } // a link, a folder, a pipe or something larger is no passport
+}
+
+export function readPassport(look: Look): Answer {
+  const copies = mkdtempSync(join(tmpdir(), "amc-passport-look-"));
+  try { return newest(look, copies); } finally { rmSync(copies, { recursive: true, force: true }); }
+}
+
+function newest({ workspace, agentId, now }: Look, copies: string): Answer {
   const make = { label: "Make a passport", run: "passport", page: "./passport", command: `passport create --scope agent --id ${agentId} --out ${agentId}.amcpass` } as const, check = { label: "Check one that I got", page: "./passport", command: "passport verify <file>" };
-  const whole = sha256Hex(`AGENT:${agentId}`), files = [...listPassportExportFiles(workspace), ...[join(workspace, `${agentId}.amcpass`)].filter(existsSync)].map((file) => ({ file, at: statSync(file).mtimeMs })).sort((a, b) => b.at - a.at).slice(0, MOST);
+  const whole = sha256Hex(`AGENT:${agentId}`), files = [...listPassportExportFiles(workspace).map((file): Made => ({ file, at: statSync(file).mtimeMs })), ...fromTerminal(workspace, agentId, copies)].sort((a, b) => b.at - a.at).slice(0, MOST);
   const trust = files.length === 0 ? null : workspaceSelfTrust(workspace);
   for (const { file } of files) {
     // A passport names its agent only by the beginning of a fingerprint.
