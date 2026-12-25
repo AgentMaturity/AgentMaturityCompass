@@ -143,7 +143,7 @@ export const MCP_TOOL_METADATA = [
   ...a4ToolMetadata(),
 ];
 
-/** Registers the 21 tools (16 under AMC_A4_PREVIEW=0) and the agent resource without a transport, so tests can connect in memory. */
+/** Registers the 22 tools (17 under AMC_A4_PREVIEW=0) and the agent resource without a transport, so tests can connect in memory. */
 export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer {
   const server = new McpServer({
     name: "amc",
