@@ -33,6 +33,8 @@ export function checkWords(name: string, id: string, report: Pick<AgentRunVerifi
     return [`Half checked: the parts of the record of ${chat} fit together. AMC cannot say yet who signed it, because nobody confirmed the key of this folder.`,
       "Somebody who can write in this folder could have put another record with another key here. To rule that out from now on, confirm the key once: amc trust pin-monitor", NOT_SHOWN];
   }
+  // Whole and signed, and yet something about the rest of the folder stays open: that is no fault of this record.
+  if (report.integrityOk) return [`Not checked to the end: AMC found no fault in the record of ${chat}, and it could not finish the check of this folder.`, more];
   const broken = [...report.ledgerErrors, ...report.sessionChainErrors, ...report.requests.flatMap(({ status, detail }) => status === "reconstructed" || detail === null ? [] : [detail])];
   return [`This record does not check out. Do not rely on ${chat} until you know why.`, ...broken.slice(0, 3).map(line => `  ${oneLineText(line, 300)}`), more];
 }

@@ -5,6 +5,7 @@
 import { basename } from "node:path";
 import type { ToolsetReadiness } from "../agent/agentToolset.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
+import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { hostOf, ownPlace, usualBase } from "../llm/workspaceAis.js";
 import { monthLine } from "../studio/personMonth.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
@@ -29,11 +30,13 @@ export interface ChatFacts {
   readonly forkFrom: string | null;
 }
 
-/** Where the questions go. `here`: a program on this computer answers, so nobody sends a bill. */
+const isLocal = (provider: string): boolean => STUDIO_LOCAL_PROVIDERS.some(id => id === provider);
+
+/** Where the questions go. `here`: a program that runs AIs on this computer answers. An address here alone is not enough: a go-between can stand there and pass the words to a company. */
 export function answersWhere(workspace: string, { provider, guide }: Pick<ChatRoute, "provider" | "guide">): { readonly here: boolean; readonly host: string; readonly otherAddress: boolean } {
   const own = ownPlace(workspace, provider), base = own?.baseUrl ?? guide.baseUrl ?? usualBase(provider);
   if (base === null || !URL.canParse(base)) return { here: false, host: "", otherAddress: false };
-  return { here: isLoopbackHttp(new URL(base)), host: hostOf({ baseUrl: base }), otherAddress: own !== null || guide.baseUrl !== null };
+  return { here: isLocal(provider) && isLoopbackHttp(new URL(base)), host: hostOf({ baseUrl: base }), otherAddress: own !== null || guide.baseUrl !== null };
 }
 
 /** Which AI, in the words that a person uses. */

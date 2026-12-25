@@ -31,7 +31,7 @@ export const verify: ChatCommand = {
     if (words.trim().toLowerCase() !== "all" && !seesAll(chat.workspace)) {
       const { stdout, truncated } = await chat.amc(["session", "check", "--agent", chat.agentId, "--", chat.sessionId!]);
       if (stdout.trim() === "" || truncated) throw new Error(UNSHOWN);
-      stdout.trimEnd().split("\n").forEach(chat.say); // the words say what is good and what is open
+      escapeExceptColour(stdout.trimEnd()).split("\n").forEach(chat.say); // the words say what is good and what is open
       return;
     }
     const { ok, whole } = await report(chat, ["agent-loop", "verify"]);
