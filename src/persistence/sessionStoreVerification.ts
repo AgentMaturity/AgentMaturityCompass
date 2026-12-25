@@ -28,11 +28,14 @@ import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { MalformedStoredMetadata, evidenceForSessionVerification, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
 import { verifyEvidencePayload } from "../ledger/retentionVerification.js";
+import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
+import { KeyProviderError } from "../keys/provider.js";
 import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { getPublicKeyPem, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { admitRowEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
 import { loadBlobPlaintext, storedPayloadExists } from "../storage/blobs/blobStore.js";
+import { VaultLockedError } from "../storage/blobs/blobKeys.js";
 import { sha256Hex } from "../utils/hash.js";
 import { validateSurfaceCompactions } from "../session/surfaceCompaction.js";
 import { overflowRetryProblems } from "../session/overflowRetryRule.js";
@@ -135,6 +138,11 @@ export function verifyMonitorTrustRoot(
   return { anchored: !admissionRejected && (pinMatches || independentlyAdmitted), monitorFingerprint, expectedFingerprint };
 }
 
+/** Still a finding, once for all rows: nothing starts on records that nobody checked. */
+function keysClosed(errors: string[]): void {
+  if (!errors.includes(KEYS_CLOSED_FINDING)) errors.push(KEYS_CLOSED_FINDING);
+}
+
 function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[], retention: () => RetentionProofIndex): void {
   // Retention states are not produced by any session-store write path, and no hash covers them. Only the signed archive
   // can say that a row was archived or that its words were deleted. Without that proof, say plainly that this verifier
@@ -146,7 +154,9 @@ function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]
     return;
   }
   if (protectedLedgerEnabled(workspace)) {
-    if (readEventPayload(workspace, event).status !== "ok") errors.push(`Event ${event.id} payload authentication failed`);
+    const read = readEventPayload(workspace, event);
+    if (read.status === "missing" && read.detail === "payload-key-unavailable") keysClosed(errors);
+    else if (read.status !== "ok") errors.push(`Event ${event.id} payload authentication failed`);
     return;
   }
   if (event.payload_inline !== null) {
@@ -171,8 +181,9 @@ function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]
     if (sha256Hex(loaded.bytes) !== event.payload_sha256 || loaded.payloadSha256 !== event.payload_sha256) {
       errors.push(`Event ${event.id} payload hash mismatch`);
     }
-  } catch {
-    errors.push(`Event ${event.id} payload authentication failed`);
+  } catch (error) {
+    if (error instanceof VaultLockedError || (error instanceof KeyProviderError && error.code === "KEY_PROVIDER_UNAVAILABLE")) keysClosed(errors);
+    else errors.push(`Event ${event.id} payload authentication failed`);
   }
 }
 
@@ -288,7 +299,10 @@ class StoredSessionVerifier {
     tail.count++;
     this.tails.set(event.session_id, tail);
     try { verifySessionEnvelope(evidenceForSessionVerification(this.workspace, event, this.options.localReadOnly), tail, this.envelopeErrors); }
-    catch { this.envelopeErrors.push(`Event ${event.id} metadata authentication failed`); }
+    catch (error) {
+      if (error instanceof KeyProviderError && error.code === "KEY_PROVIDER_UNAVAILABLE") keysClosed(this.envelopeErrors);
+      else this.envelopeErrors.push(`Event ${event.id} metadata authentication failed`);
+    }
     return this.clean();
   }
 

@@ -1,13 +1,18 @@
-import { CAREFUL_STEPS, recordedLoopSteps } from "../agent/answerSteps.js";
+import { CAREFUL_STEPS } from "../agent/answerSteps.js";
+import { recordedLoopSteps } from "../agent/recordedSteps.js";
 import type { CommandLimitOptions } from "../agent/commandLimits.js";
 import { checkToolsetReadiness } from "../agent/agentToolset.js";
 import { joinStops } from "../agent/runLimits.js";
+import { instructionNote } from "../cli-instructions-commands.js";
 import { forOneStart, startOptions, type StartOptions } from "../cli/ask/forOneStart.js";
 import { chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import { chatChoices, programOptions, recordedChoices, type ChatAi } from "../settings/chatSettings.js";
-import { settingsFrom, settingsOf } from "../settings/settingsStore.js";
+import { assertOwnWay, settingsFrom, settingsOf } from "../settings/settingsStore.js";
 import { actionPolicyState, executeOnApprovalClasses } from "../tools/guards/actionPolicyGuard.js";
+import { CHAT_ABOUT_YOU_ENV, chatAboutYouEnv } from "../you/aboutYouChat.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
+import { OWN_WAY } from "../you/ownWay.js";
 import { loadChatSettings } from "./nativeChatInput.js";
 import type { NativeChatOptions } from "./nativeInteractiveSession.js";
 
@@ -84,6 +89,33 @@ export function usualSteps(workspace: string, { maxSteps, session, set }: Pick<N
   if (provider === "stub") return "2";
   if (session === undefined) return String(settingsOf(terminalPerson(workspace), { workspace }).get("chat.steps"));
   return loadChatSettings(workspace, session)?.maxSteps ?? String(recordedLoopSteps(workspace, session) ?? CAREFUL_STEPS);
+}
+
+/** What the AI of a chat is told besides the person's words. */
+export interface ChatTold {
+  /** How the AI answers. Null: the agent keeps its own instruction, as one from a signed preset with a persona does. */
+  readonly style: string | null;
+  /** Whether the AI gets what AMC knows about the person. */
+  readonly aboutMe: boolean;
+}
+
+export const NOT_ABOUT_ME = "The AI gets nothing that AMC knows about you. The rules of this folder still count.";
+/** What a chat says at its start about what its AI is told. */
+export const startNotes = (workspace: string, tools: string, told: ChatTold): readonly string[] =>
+  [...(told.aboutMe ? [] : [NOT_ABOUT_ME]), ...(tools === "workspace" ? instructionNote(workspace) : [])];
+/** What the program that asks the AI has to know of it. */
+export const aboutYouEnvOf = (told: ChatTold): ReturnType<typeof chatAboutYouEnv> => chatAboutYouEnv(told.aboutMe, told.style === OWN_WAY);
+
+/** A chat that goes on is told what it was told before, a new one what the person usually wants. When AMC has no
+ * settings of the chat before, the person's usual word about their own lines counts. `set`: typed for this start. */
+export function toldInChat(workspace: string, agentId: string, goesOn: string | null, presetPersona: boolean, set?: readonly string[]): ChatTold {
+  const before = goesOn === null ? null : loadChatSettings(workspace, goesOn), person = terminalPerson(workspace), usual = settingsOf(person, { workspace });
+  const { "chat.style": style, "chat.about-me": aboutMe } = forOneStart(set);
+  assertOwnWay(person, style === undefined ? {} : { "chat.style": style }, { workspace });
+  return {
+    style: presetPersona || keepsOwnInstruction(workspace, { agentId }) ? null : style !== undefined ? String(style) : goesOn === null ? usual.get("chat.style") : before?.style ?? "normal",
+    aboutMe: process.env[CHAT_ABOUT_YOU_ENV] === undefined && (aboutMe !== undefined ? aboutMe === true : before === null ? usual.get("chat.about-me") : before.aboutMe !== "off")
+  };
 }
 
 /**

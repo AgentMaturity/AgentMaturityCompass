@@ -6,6 +6,8 @@ import { sessionResumeNotice, type SessionOrphanFinding, type SessionResumeNotic
 import { openSessionSealBoundary } from "./sessionSealBoundary.js";
 import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import { TrustListError } from "../trust/trustList.js";
+import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
+import { loadCurrentBlobKey, readBlobKeyMaterial, VaultLockedError } from "../storage/blobs/blobKeys.js";
 import { historyAuthenticationRefusal, recordStartRefusal, TRUST_LIST_NEXT_STEP } from "./startRefusal.js";
 import { preLockAuthenticationHelps, verifySessionStartHistory } from "./sessionStartMark.js";
 
@@ -18,6 +20,17 @@ function startTrust(workspace: string): TrustContext {
     if (!(error instanceof TrustListError)) throw error;
     throw new TrustListError(error.code, `${error.message.slice(error.code.length + 2)}. ${TRUST_LIST_NEXT_STEP}`);
   }
+}
+
+/**
+ * Words that did not open only because the vault is closed say nothing about the evidence, and neither does the seal of a
+ * session that still runs: AMC knows it by its words. A finding of another kind is told as it is.
+ */
+function startFindings(workspace: string, errors: readonly string[]): readonly string[] {
+  const closed = errors.filter(error => /^Event \S+ payload authentication failed$/.test(error)).length;
+  if (closed === 0 || errors.some(error => !/^(Event \S+ payload authentication failed|Session \S+ missing seal)$/.test(error))) return errors;
+  try { readBlobKeyMaterial(workspace, loadCurrentBlobKey(workspace).keyVersion); return errors; }
+  catch (error) { return error instanceof VaultLockedError ? [KEYS_CLOSED_FINDING] : errors; }
 }
 
 interface NativeStart {
@@ -38,7 +51,7 @@ export function openNativeStartStore(workspace: string, backend: NativeStart["ba
     if (backend !== "sqlite") return;
     // The writer's own admission, like the JSONL writer's: this workspace's key history, a bound provider key included.
     const { chain, sessions } = verifySessionStartHistory(binding.workspace, startTrust(binding.workspace));
-    if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, chain.errors);
+    if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, startFindings(binding.workspace, chain.errors));
     const notice = sessionResumeNotice(sessions.orphans ?? []);
     if (notice !== undefined) binding.notice = notice;
   };
@@ -61,7 +74,7 @@ export function startSessionServiceStore(store: SessionEventStore, params: Sessi
  */
 function authenticateBeforeLock(workspace: string): void {
   const { chain } = verifySessionStartHistory(workspace, startTrust(workspace));
-  if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, chain.errors);
+  if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, startFindings(workspace, chain.errors));
 }
 
 function startThroughNativeCheck(store: SessionEventStore, params: SessionStoreStartParams): void {

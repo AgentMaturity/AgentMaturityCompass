@@ -9,7 +9,7 @@ import { now, openChat, put } from "./flow.js";
 import { stopWaiting, waitFor, wentOut } from "./later.js";
 import { pinAlong } from "./marks.js";
 import { leavesNow, plainChat, take } from "./menus.js";
-import { setupProblem, webAccess } from "./setup.js";
+import { searchRules, setupProblem, webAccess } from "./setup.js";
 import { takesOver } from "./takeOver.js";
 import { moveList } from "./waiting.js";
 
@@ -58,7 +58,7 @@ async function goNext(api, takeOver) {
   const { fail, chat, stale, changing, readOnly, can, web: wanted } = api.state;
   if (!fail?.next || stale || changing || readOnly || chat.task.revision !== fail.revision) return;
   // The web counts as the person set it since the last answer. An AI that cannot search gets the chat without it.
-  const web = Boolean(wanted) && webAccess(can, fail.next).available;
+  const web = Boolean(wanted) && webAccess(can, fail.next).available && !searchRules(can, fail.next, true); // that service needs a chat of its own
   const attempt = fail.attempt?.web === web ? fail.attempt : { id: newNumber(), copy: newNumber(), upTo: fail.upTo, ai: fail.next, words: { prompt: fail.prompt }, web, takeOver };
   api.set({ changing: true, fail: { ...fail, attempt } });
   try {
@@ -84,7 +84,7 @@ async function goOn(api, { taskId, revision }) {
   const { state } = api, { chat, open, fail } = state;
   if (!api.me || open !== taskId || chat?.task.revision !== revision || !fail || state.sent || state.changing || state.stale || state.readOnly || setupProblem(state)) return;
   wentOut(taskId, now(state).turns.at(-1).n + 1);
-  await again(api, known(chat.task));
+  await again(api, known(chat.task), true);
 }
 
 export const acts = {

@@ -105,12 +105,18 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "200": json("A retry returned the recorded transition for this request ID.", ref("A4MutationResponse")),
     "201": json("Attached the result of the signed plan named in the latest tuning step.", ref("A4MechanicAttached"))
   };
-  const keys = operation("See, save, test or remove the key of one AI company, ask what is left there, list its models, or start a sign-in with OpenRouter", "A4Response", {
-    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. A local operator may ask for the models only. The companies and whether a key is saved, a test result, what is left, the models, or the page to open. No answer holds a key.",
+  const keys = operation("See, save, test or remove the key of one AI company, ask what is left there, list its models, test the search service, or start a sign-in with OpenRouter", "A4Response", {
+    write: true, body: "A4CompanyKeys", localOwnerResponse: "Local owner or first person before account setup. A local operator may ask for the models only. The companies and whether a key is saved, the search service and what keeps agents from using it, a test result, what is left, the models, or the page to open. No answer holds a key.",
     conflict: "A4_KEY_REPLACE (confirm replacement), A4_KEY_FROM_ENVIRONMENT, A4_KEY_MISSING, A4_KEY_STORE_UNUSABLE or A4_MODELS_UNAVAILABLE." });
   keys.responses = { ...keys.responses,
-    "422": json("A4_KEY_REFUSED or A4_KEY_OTHER_COMPANY: the company does not take this key. Nothing was saved, and an older key stays.", ref("A4Error")),
+    "422": json("A4_KEY_REFUSED, A4_KEY_OTHER_COMPANY or A4_KEY_OTHER_ADDRESS: this key does not go there. Nothing was saved, and an older key stays.", ref("A4Error")),
     "423": json("A4_KEY_STORE_LOCKED: this AMC cannot open the key store. The sentence says how to start AMC so that it opens.", ref("A4Error")) };
+  const picture = operation("Have OpenAI make one picture with the saved key", "A4Response", { write: true, body: "A4Picture",
+    localOwnerResponse: "Whoever may chat on this computer. The JPEG as base64, its SHA-256, its size, what it cost and the row of the record. AMC keeps no copy.",
+    conflict: "A4_KEY_MISSING, PICTURE_LIMITS, PICTURE_BUSY, PICTURE_NO_RECORD or PROXY_UNUSABLE. Nothing was sent." });
+  picture.responses = { ...picture.responses,
+    "422": json("PICTURE_WORDS, PICTURE_KEY or PICTURE_MONEY: OpenAI refused the words, the key or the account.", ref("A4Error")),
+    "502": json("PICTURE_LATER, PICTURE_GONE or PICTURE_FAILED: no picture came from OpenAI.", ref("A4Error")) };
   const connection = (body: string, summary: string) => {
     const post = operation(summary, "A4Response", {write:true, body,
       localOwnerResponse:"Local owner only. Review the changed files, warnings and digest. Apply once within five minutes.",
@@ -124,6 +130,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     "/api/v1/a4/connections/watch": connection("A4Watch","Print a command, review or apply a hook change"),
     [`${p}/mechanic/attach`]: { post: attach },
     "/api/v1/a4/connections/keys": { post: keys },
+    "/api/v1/a4/connections/picture": { post: picture },
     "/api/v1/a4/connections/practice": { post: operation("Review a model connection, approve it, run a practice check or withdraw approval",
       "A4Response", { write: true, body: "A4PracticeConnection",
         localOwnerResponse: "Local owner only. Returns the requested selection, review, registration, run receipt or revocation. A run sends the practice prompt to the approved model." }) },
@@ -400,9 +407,15 @@ export function a4Schemas(): Record<string, unknown> {
       practiceAction("command",{provider:{enum:["claude-code","codex"]},agentId:string,mode:{enum:["observe","control"]}}),
       practiceAction("preview",{change:object({op:{enum:["install","renew","mode","remove"]},provider:{enum:["claude-code","codex"]},
         agentId:string,mode:{enum:["observe","control"]},programDir:string})})] },
+    A4Picture: object({ agentId: { type: "string", maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$", description: "The agent of the open chat. Its limits count." }, words: { type: "string", minLength: 1, maxLength: 4000 }, shape: { type: "string", enum: ["square", "wide", "tall"] },
+      quality: { type: "string", enum: ["quick", "fine"] } }),
     A4CompanyKeys: { oneOf: [
-      object({ action: { const: "status" } }),
-      object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." }, confirmed: { const: true } }, ["action", "provider", "key"]),
+      object({ action: { const: "status" }, agent: { type: "string", pattern: "^[a-z0-9_-]{1,128}$", description: "The keys of this agent stand beside the usual ones then." } }, ["action"]),
+      object({ action: { const: "agent-key" }, provider: company, keyName: { type: "string", maxLength: 64, description: "The name of a key for one agent alone." },
+        key: { type: "string", maxLength: 16384, description: "Goes in and never comes out. Without it, AMC tests the key that is saved under this name." }, confirmed: { const: true } }, ["action", "provider", "keyName"]),
+      object({ action: { const: "search-test" } }),
+      object({ action: { const: "save" }, provider: company, key: { type: "string", maxLength: 16384, description: "Goes in and never comes out." }, confirmed: { const: true },
+        address: { type: "string", maxLength: 300, description: "The own address that the person read, for a key that goes there. Refused when another address counts." } }, ["action", "provider", "key"]),
       object({ action: { const: "test" }, provider: company }),
       object({ action: { const: "left" }, provider: company }),
       object({ action: { const: "models" }, provider: { type: "string", enum: [...AI_COMPANY_IDS, ...STUDIO_LOCAL_PROVIDERS] } }),

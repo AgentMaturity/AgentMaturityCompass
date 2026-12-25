@@ -4,7 +4,7 @@ import type { Entry } from "./nativeTaskEntry.js";
 import { assertShortForm, placeShortForm } from "./nativeTaskShorten.js";
 import { nativeTaskLeases } from "./nativeTaskLeases.js";
 import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupervisor.js";
-import { assertChosenAi, taskConnections, operatorRef } from "./nativeTaskConnections.js";
+import { assertChosenAi, assertUsualPlace, taskConnections, placeForStart } from "./nativeTaskConnections.js";
 import { nativeTaskFork, type CopyMode } from "./nativeTaskFork.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
 import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError,
@@ -45,7 +45,7 @@ import { proxyHere, proxyProblem } from "./firmProxy.js";
 import { chatStart } from "./chatStart.js";
 import { folderChatMode } from "./folderChatApproval.js";
 import { regulatedLeaseProfile } from "../leases/regulatedProfile.js";
-import { NativeTaskDescriptors, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
+import { NativeTaskDescriptors, recordWentByItself, withByItself, nativeTaskId, pendingExampleStart, taskBodyHash, visible, withName, type NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { nativeTaskNames } from "./nativeTaskNames.js";
 import { readAcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import { completionForTask, MOST_EVENT_BYTES, MOST_EVENTS, NOT_READ, readNativeTaskProjection, TOO_LONG, unavailableTaskHistory, projectNativeTaskUpdate, type NativeTaskProjection } from "./nativeTaskProjection.js";
@@ -219,7 +219,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
       ...(pendingRetirement(entry) ? { pendingLeaseRetirement: true } : {}),
@@ -253,7 +253,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       toolBlockers = !supportedTools.length && !unmet.blockers.length ? ["None of the signed tools can run in this Studio session."] : unmet.blockers;
       ready = tools.signatureValid && toolBlockers.length === 0 && unmet.firewallTrusted;
     } catch { /* Explicitly unavailable, never initialize policies in a read. */ }
-    const providers = webOptions(workspace, actor, await describeProviders(actor.demo, actor.plan)), { through, words } = proxyHere(workspace, environment);
+    const providers = webOptions(workspace, actor, await describeProviders(actor), ready), { through, words } = proxyHere(workspace, environment);
     return { schemaVersion: "2026-09-08", agentId: actor.agentId, demo: actor.demo, providers, limits: { ...LIMITS, ...chatTimes(workspace) }, ...chatStart(actor), ...(words === null || actor.demo ? {} : { proxy: { through, words } }),
       scope: { ready: ready && !actor.demo, digest: tools.digestSha256, approvalRequired: true,
         tools: supportedTools.map(t => ({ name: t.name, actionClass: t.actionClass,
@@ -276,11 +276,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     const config = await configuration(actor);
     if (d.tools === "workspace" && !config.scope.ready) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, config.scope.message);
     const offered = config.providers.find(p => p.id === d.provider);
-    if (!trial) assertPersonal(actor, d);
+    if (trial) assertUsualPlace(offered); else assertPersonal(actor, d);
     if (!trial && d.provider === "ondevice" && offered?.models?.[0]?.id !== d.model)
       throw new NativeTaskServiceError("MODEL_REQUIRED", 400, "Select the small AI installed on this Mac.");
     if (!trial && !offered && d.provider === "chatgpt") throw new NativeTaskServiceError("CHATGPT_SIGN_IN", 409, "Sign in to ChatGPT again.");
-    if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret))) throw await keyRefusal();
+    if (!reviewed && (offered === undefined || (offered.credential?.configured === false && !trial?.secret))) throw await keyRefusal({ provider: d.provider, agentId: actor.agentId });
     return config;
   }
   async function prepare(actor: NativeTaskActor, entry: Entry, mode: "new" | "resume" | CopyMode, input?: PreparedNativeTaskInput, trial?: TrialLaunch): Promise<void> {
@@ -302,7 +302,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       : loadNativeTaskContext({ workspace, agentId: d.agentId, provider: d.provider, regulated: !!d.detached || regulatedLeaseProfile(workspace).regulated });
     if (trial && (!("contextDigest" in agentContext) || agentContext.contextDigest !== trial.binding.contextDigest))
       throw new NativeTaskServiceError("REVIEW_CHANGED", 409, "The instructions changed before startup. Review the example again.");
-    const childEnv = childEnvironment(d.provider), credential = operatorRef(d.provider);
+    const childEnv = childEnvironment(d.provider, d.agentId), credential = placeForStart(workspace, entry);
     const secret = trial?.secret ?? await personalLaunch(actor, entry);
     checkStart(entry);
     if (secret && credential) childEnv[credential] = secret;
@@ -419,7 +419,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         entry.state = "failed";
         // Review M1-4: every failed turn (a crash, a protocol failure, a refusal, a forced close) withdraws from a fresh read.
         const { failure: known, ...outcome } = failedTurnOutcome({ workspace, ...entry.descriptor }, error, revision);
-        const failure = known && known.kind !== "budget" ? known : lastAiFailure(workspace, entry, precedingEndingId, revision) ?? known;
+        const failure = known && known.kind !== "budget" && known.kind !== "residency" ? known : lastAiFailure(workspace, entry, precedingEndingId, revision) ?? known;
         Object.assign(entry, outcome);
         // Kept on the descriptor so a restarted Studio says the same; if the task changed meanwhile (TASK_CHANGED), in memory only.
         if (failure) try { persist(entry, { lastFailure: { ...failure, ...outcome.withdrawal } }); entry.error = entry.silence ?? keptFailureWords(entry.descriptor, workspace); } catch (kept) {
@@ -465,7 +465,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     shellOptIn: shellOptIn ?? null,
     configuration,
-    chatAi: ai => chatAi(ai, {}),
+    chatAi: (ai, agentId) => chatAi(ai, agentId === undefined ? {} : { agentId }),
     openKeyStore, removeChatKey, describeKeys, endPlanChats: id => endPlanChats(entries.values(), id, stop),
     list(actor, includeArchived = false) {
       assertActor(actor);
@@ -524,7 +524,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
         const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools };
-        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, chatAi(ai, { toolNames: input.toolNames, detached: input.detached }), input.settings)) : {};
+        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, chatAi(ai, { agentId: actor.agentId, trial, toolNames: input.toolNames, detached: input.detached }), input.settings)) : {};
         assertPrivateInput(workspace, chosen, inputBytes(preparedInput));
         const now = Date.now();
         const mode = !trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {};
@@ -593,7 +593,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
             : "Committed task state could not be authenticated. No partial event page was returned.");
           // A message can come in between the two reads. Its number is then read once more.
           if (updates.some(item => item.update.sessionUpdate === "user_message_chunk" && !entry.projection?.messages.has(item.eventId))) { entry.projectionAt = 0; refresh(entry); }
-          const events = updates.flatMap(item => { const event = projectNativeTaskUpdate(item.update, item.seq, entry.projection?.messages.get(item.eventId), task.history.backend === "sqlite" ? item.eventId : undefined, entry.projection?.web?.get(item.eventId), entry.projection?.writers.get(item.eventId), entry.projection?.answers?.get(item.eventId), entry.projection?.skills?.get(item.eventId)); return event ? [event] : []; });
+          const events = updates.flatMap(item => { const event = projectNativeTaskUpdate(item.update, item.seq, entry.projection?.messages.get(item.eventId), task.history.backend === "sqlite" ? item.eventId : undefined, entry.projection?.web?.get(item.eventId), entry.projection?.writers.get(item.eventId), entry.projection?.answers?.get(item.eventId), entry.projection?.skills?.get(item.eventId), workspace); return event ? [event] : []; });
           const response = { task, events, truncated: false, page };
           if (Buffer.byteLength(JSON.stringify({ ok: true, data: response }), "utf8") > LIMITS.maxEventBytes) {
             throw new NativeTaskServiceError("EVIDENCE_UNAVAILABLE", 409, "Native task state exceeds the page response bound. No partial event page or shortened task state was returned.");
@@ -629,14 +629,14 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       const bodyHash = taskBodyHash(input);
       const sent = (d: NativeTaskDescriptor) => d.submissions.find(s => s.clientRequestId === input.clientRequestId);
       let preparedInput: PreparedNativeTaskInput | undefined;
-      let admitted = false;
+      let admitted = false, message: number | null = null;
       if (!sent(entry.descriptor)) { // An exact retry of an admitted message starts nothing.
         assertNextMessage(entry, entry.descriptor, input.expectedRevision);
         assertUniqueSubmission(actor, taskId, input.clientRequestId);
         assertToolPin(entry.descriptor);
         preparedInput = prepareNativeTaskInput(input, entry.descriptor.provider);
         assertQueuedInputWithinCap(preparedInput, queuedInputCap());
-        refresh(entry); assertNoStop(entry.descriptor, entry.projection?.stopCause);
+        refresh(entry); assertNoStop(entry.descriptor, entry.projection?.stopCause); message = entry.projection ? 1 + Math.max(0, ...[...entry.projection.messages.values()].map(Number)) : null;
         assertChatMonth(workspace, entry.descriptor);
         // The program holds the price that it began with. The month may have more now.
         if (entry.client && entry.projection?.stopCause?.condition === "max-cost-usd") await stop(entry);
@@ -654,7 +654,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           throw new NativeTaskServiceError("NOT_ACTIVE", 409, "This chat was stopped before your message was sent. Send it again.");
         assertToolPin(d);
         assertNativeTaskInputCapability(entry.client.capabilities, preparedInput!);
-        entry.descriptor = { ...d, revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
+        if (input.byItself) recordWentByItself(workspace, d, message, input.clientRequestId);
+        entry.descriptor = { ...withByItself(d, message, input.byItself === true), revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
           submissions: [...d.submissions, { clientRequestId: input.clientRequestId, bodyHash, revision: d.revision + 1 }] };
         descriptors.write(entry.descriptor); admitted = true;
       });

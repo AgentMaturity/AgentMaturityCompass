@@ -1,5 +1,6 @@
 /** What a setting is. The register (src/settings/register.ts) describes each one once, and every place reads it there. */
 import { z } from "zod";
+import { siteName } from "../utils/siteName.js";
 
 /** The parts of the settings page, in this order. */
 export const SETTING_GROUPS = {
@@ -16,7 +17,7 @@ export const SETTING_GROUPS = {
   records: { title: "Records and copies", about: "Keep a copy of the workspace, and decide how long things stay." },
   computer: { title: "This computer", about: "The version of AMC, and a check of its set-up." },
   workspace: { title: "The workspace", about: "What counts for everybody here. Each place says who may change it." },
-  sets: { title: "Your settings elsewhere", about: "Ready-made sets, and taking your settings with you." }
+  sets: { title: "Sets and moving", about: "Change many settings with one press. You see each change before it counts." }
 } as const satisfies Record<string, { readonly title: string; readonly about: string }>;
 export type SettingGroup = keyof typeof SETTING_GROUPS;
 
@@ -29,9 +30,9 @@ export type SettingControl =
   | { readonly kind: "choice"; readonly values: Readonly<Record<string, string>>; readonly default: string }
   /** `null` as the default means that AMC or the AI chooses. */
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly default: number | null }
-  | { readonly kind: "text"; readonly longest: number; readonly lines?: true; readonly default: string }
-  /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. */
-  | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly values?: Readonly<Record<string, string>>; readonly default: readonly string[] }
+  | { readonly kind: "text"; readonly longest: number; readonly lines?: true; /** The form of the words, and one that has it. */ readonly like?: string; readonly example?: string; readonly default: string }
+  /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. `entries`: each one is the name of a site. */
+  | { readonly kind: "list"; readonly entries?: "site"; readonly most: number; readonly longest: number; readonly shortest?: number; readonly values?: Readonly<Record<string, string>>; readonly default: readonly string[] }
   /** One word for each name, for example the keys of an action. `between`: the word is a whole number in these limits. */
   | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly between?: readonly [number, number]; readonly default: Readonly<Record<string, string>> };
 
@@ -44,6 +45,8 @@ export interface Setting {
   readonly careful?: string;
   /** More words that find it. */
   readonly find?: string;
+  /** The words that a choice sends to an AI, by the name of the choice. The person can read them beside the setting. */
+  readonly reads?: Readonly<Record<string, string>>;
   /** Shown only in Pro. */
   readonly pro?: true;
   /** The pages of the console read it, so a page gets it with the sign-in. */
@@ -90,6 +93,8 @@ export type ControlValue<C extends SettingControl> =
 
 const NO_CONTROLS = /^[^\p{Cc}\p{Zl}\p{Zp}]*$/u;
 const NO_CONTROLS_BUT_LINES = /^(?:[^\p{Cc}\p{Zl}\p{Zp}]|\n)*$/u;
+/** The length without blanks and signs that nobody sees at both ends, so that three blanks are no word. */
+const visibleLength = (word: string): number => word.replace(/^[\s\p{Cf}]+|[\s\p{Cf}]+$/gu, "").length;
 
 /** What the control accepts from a person. */
 export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
@@ -101,9 +106,10 @@ export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
       // Steps of 0.1 are not exact in binary, so the distance to the next step counts, not the remainder.
       return z.number().min(min).max(max).refine(value => Math.abs((value - min) / step - Math.round((value - min) / step)) < 1e-6);
     }
-    case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : NO_CONTROLS);
-    case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS)).max(control.most)
-      .refine(items => new Set(items).size === items.length && (control.values === undefined || items.every(one => Object.hasOwn(control.values!, one))));
+    case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : NO_CONTROLS).regex(new RegExp(control.like ?? "", "u"));
+    case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS).refine((word) => visibleLength(word) >= (control.shortest ?? 0))).max(control.most)
+      .refine(items => new Set(items).size === items.length && (control.values === undefined || items.every(one => Object.hasOwn(control.values!, one)))
+        && (control.entries !== "site" || items.every(one => siteName(one) !== null)));
     case "map": return z.record(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS)
       .refine(word => control.between === undefined || /^[1-9][0-9]*$/.test(word) && Number(word) >= control.between[0] && Number(word) <= control.between[1]))
       .refine(value => Object.keys(value).length <= control.most);

@@ -21,6 +21,7 @@ import { SPILL_FULL_CAPTURE_SUBJECT, type SpillCommitmentSubject } from "../../s
 import { extractSpillRef, type SpillRef } from "../../session/spill/spillTypes.js";
 import type { EvidenceEvent } from "../../types.js";
 import type { ToolExecution } from "../toolTypes.js";
+import { ownWordsPattern } from "../../shield/redaction/ownWords.js";
 import { CAPTURE_MARGIN_BYTES, MAX_FULL_CAPTURE_BYTES, utf8Head, type CaptureRedaction, type CaptureRedactionInput } from "./captureRedaction.js";
 import { searchInWorker } from "./searchTools.js";
 
@@ -215,7 +216,7 @@ export function fullCaptures(options: {
       open: () => openUnlinkedSessionScratch(options.workspace, sessionId),
       retain: bytes => writer.retainOversizeInput("A full shell capture", bytes, MAX_FULL_CAPTURE_BYTES,
         { subject: SPILL_FULL_CAPTURE_SUBJECT, callId: execution.callId }).ref,
-      redact: options.redact ?? workerRedact,
+      redact: options.redact ?? ((input, signal) => workerRedact({ ...input, ownWords: ownWordsPattern(options.workspace) }, signal)),
       sessionBytes: () => keptCaptureBytes(writer.readEvents?.() ?? []),
       ...(options.sessionLimit === undefined ? {} : { sessionLimit: options.sessionLimit })
     });

@@ -81,6 +81,12 @@ export function ownGitSettings(workspace: string, env: NodeJS.ProcessEnv = proce
 const yes = (value: string | undefined): boolean => value !== undefined && !/^(?:false|no|off|0+|)$/i.test(value.trim());
 const oneLine = (value: string | undefined): string => (value ?? "").replace(/[\p{Cc}<>]/gu, "").trim().slice(0, 200);
 
+/** The name and the address from the person's own Git settings, or null. */
+export async function nameFromGit(workspace: string): Promise<PersonName | null> {
+  const own = await ownGitSettings(workspace), name = oneLine(own.get("user.name")), address = oneLine(own.get("user.email"));
+  return name === "" || address === "" ? null : { name, address };
+}
+
 function hooksIn(workspace: string, ...places: readonly (string | undefined)[]): boolean {
   return places.some((place) => {
     if (place === undefined) return false;

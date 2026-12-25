@@ -1,8 +1,9 @@
 // Everything that the chat page asks AMC for. What AMC answers comes back as data, a refusal is thrown with its `code`.
 import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
+import { readApi } from "../hpKit.js";
 import { owner } from "../self/facts.js";
 import { askRecord } from "../evidence/ask.js";
-import { PLAN, useNames } from "./ais.js";
+import { PLAN, useAddresses, useNames } from "./ais.js";
 import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
@@ -21,6 +22,7 @@ export async function options() {
   if (data.agentId && data.agentId !== agent()) throw new Error("AMC returned setup for another agent.");
   proof = data.nativeCsrfToken;
   useNames(data.start?.ais);
+  useAddresses(data.providers);
   const me = getCurrentUser();
   return { ...data, owner: owner(me) && !me.isAdmin };
 }
@@ -218,6 +220,8 @@ export async function signedRecord(session) {
 /* ---- keys of AI companies, a ChatGPT plan, and the AIs on this computer ---- */
 
 export const keys = (action, more) => change("/api/v1/a4/connections/keys", { action, ...more });
+/** One picture from OpenAI: { data, sha256, width, height, usd, record }. */
+export const makePicture = (wish) => change("/api/v1/a4/connections/picture", { ...wish, agentId: agent() });
 export const plan = (action, more) => change("/api/v1/a4/connections/chatgpt", { action, ...more });
 
 /** The AIs of a company, of a program on this computer, or of the plan: { models: [{ id, name, … }], suggested }. */
@@ -249,9 +253,19 @@ export const used = (id, turn) => maybe("about", async () => {
   const { turns } = await apiNativeRequest(`${ABOUT}/used?chat=${id}`);
   return turns.find((one) => one.turn === turn)?.lines ?? [];
 }, []);
+/** What the AI was told for one question of a chat, counted from 1. The error of a refusal is for the person. */
+export const toldFor = (id, question) => apiNativeRequest(`/api/v1/told?chat=${id}&question=${question}`);
 /** Tells AMC which button was pressed. It can answer with one question. A press is never worth an error message. */
 /** The questions that this person keeps. They can hold private words, so they never go into the storage of this browser. */
 const QUESTIONS = "start.questions";
+/** AMC opens this page and gives its words. `most`: how many bytes fit. */
+export const openPage = (address, most) => change(`${CHATS}/open-page`, { address, agentId: agent(), ...(most && { most }) });
+/** Changes one setting that counts for everybody here. Only an owner can: AMC signs its file. `next` gets the value of now. */
+export async function signKept(id, next) {
+  const kept = await readApi("/api/v1/policy/settings"), one = kept.settings.find((row) => row.id === id), { seen, problem } = kept.files.find(({ file }) => file === one.file);
+  if (seen === null) throw new Error(problem);
+  await change("/api/v1/policy/settings", { values: { [id]: next(one.value) }, seen, confirmed: true });
+}
 export const keptQuestions = async () => (await apiNativeRequest("/api/v1/settings")).settings.find(({ id }) => id === QUESTIONS)?.value ?? [];
 export const keepQuestions = (list) => change("/api/v1/settings", { values: { [QUESTIONS]: list.length > 0 ? list : null } }, "PATCH");
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);
@@ -264,5 +278,9 @@ export const answerAsk = (id, body) => change(`${ABOUT}/asked/${id}`, body);
 export const forgetLine = (id) => change(`${ABOUT}/lines/${id}`, {}, "DELETE");
 /** The set-ups that a chat can start with. An owner makes them on the page Agents. */
 export const setups = () => maybe("setups", async () => (await apiNativeRequest("/api/v1/setups")).setups, []);
+
+/** One sentence that the person told an AI in a chat: for every chat, or for the folder. The error of a refusal is for the person. */
+export const rememberThis = (text) => change(`${ABOUT}/lines`, { text });
+export const rememberHere = (text) => change("/api/v1/instructions/lines", { text });
 export const skills = async () => !owner(getCurrentUser()) ? [] : maybe("skills", async () =>
   (await apiNativeRequest("/api/v1/skills")).skills.filter(({ state }) => state === "ready"), []);

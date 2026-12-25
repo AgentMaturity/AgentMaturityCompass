@@ -95,7 +95,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc archetype apply` | Apply archetype context/targets/guardrails/evals to an agent | `--agent <agentId>` | - |
 | `amc archetype describe` | Describe an archetype | - | - |
 | `amc archetype list` | List built-in archetype packs | - | - |
-| `amc ask` | Ask one question and get only the answer. | `--ai <company/model>`<br>`--file <name>`<br>`--json`<br>`--shape <file>`<br>`--continue`<br>`--from <record>`<br>`--provider <id>`<br>`--model <name>`<br>`--base-url <address>`<br>`--credential <name>`<br>`--tools <what>`<br>`--image <file>`<br>`--stop <limit>`<br>`--set <name=value>`<br>`--tell [channel]`<br>`--events`<br>`--quiet` | - |
+| `amc ask` | Ask one question and get only the answer. | `--ai <company/model>`<br>`--file <name>`<br>`--json`<br>`--shape <file>`<br>`--continue`<br>`--also <company/model>`<br>`--from <record>`<br>`--provider <id>`<br>`--model <name>`<br>`--base-url <address>`<br>`--credential <name>`<br>`--tools <what>`<br>`--image <file>`<br>`--stop <limit>`<br>`--set <name=value>`<br>`--tell [channel]`<br>`--events`<br>`--quiet` | - |
 | `amc assurance` | Assurance Lab red-team packs | - | - |
 | `amc assurance advanced-threats` | Run advanced threats assurance pack | `--agent <agentId>`<br>`--json` | - |
 | `amc assurance cert-issue` | Issue signed assurance certificate for a run | `--run <id>`<br>`--out <file.amccert>` | - |
@@ -342,6 +342,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc costs` | Track and analyze agent costs from imported observability traces (for native sessions use `amc usage`) | - | - |
 | `amc costs show` | Show cost report for an agent | `--agent <agentId>`<br>`--window <days>`<br>`--json` | - |
 | `amc credentials` | Provider credential references — list, describe, set, unset. Never prints a value | - | - |
+| `amc credentials agent` | Show or choose a key that only one agent uses, so that its bill can be told apart | `--remove`<br>`--yes` | - |
 | `amc credentials bind-search` | Bind a private search bearer to one agent and search origin in this workspace vault | `--agent <id>`<br>`--origin <origin>`<br>`--revoke`<br>`--json` | - |
 | `amc credentials describe` | Report whether a reference is configured, by which layer, and whether AMC may write it | `--json`<br>`--home <path>`<br>`--file <path>`<br>`--project-dir <path>` | - |
 | `amc credentials list` | List every reference the file-backed layers configure, plus any named explicitly | `--json`<br>`--home <path>`<br>`--file <path>`<br>`--project-dir <path>` | - |
@@ -731,6 +732,10 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc insider-alerts` | Show insider risk alerts | `--actor <id>`<br>`--ack <alertId>` | - |
 | `amc insider-risk-report` | Generate insider risk analytics report | `--window <days>` | - |
 | `amc insider-risk-scores` | Show insider risk scores by actor | - | - |
+| `amc instructions` | Show which instruction files of this folder count for an AI, and why one does not | `--json` | - |
+| `amc instructions add` | Add one line to AGENTS.local.md, for every AI that works in this folder | - | - |
+| `amc instructions off` | Leave one instruction file out, so that no AI gets it | - | - |
+| `amc instructions on` | Let an instruction file count again | - | - |
 | `amc integrate` | Generate integration scaffold for a framework | `--output-dir <dir>`<br>`--project <path>` | - |
 | `amc integrate-list` | List available integration frameworks | - | - |
 | `amc integrations` | Integration hub operations | - | - |
@@ -835,8 +840,13 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mcp sign` | Sign a project config or a pinned user config over its exact bytes with the workspace BUNDLE signing policy (writes <file>.sig); the bytes must have the digest you reviewed | `--scope <scope>`<br>`--expect-digest <sha256>`<br>`--json` | - |
 | `amc me` | Show what AMC keeps about you and gives to the AIs in your chats | `--json` | - |
 | `amc me add` | Keep one sentence about you, for every AI you chat with | `--kind <kind>` | - |
+| `amc me always` | Write one text that every AI you chat with gets, or switch it on or off | `--file <path>`<br>`--off`<br>`--on` | - |
+| `amc me company` | Switch an AI company off, so that none of its AIs gets your lines, or on again | - | - |
 | `amc me forget` | Delete one line, or everything | `--all` | - |
 | `amc me off` | Switch one line off. amc me shows the numbers | - | - |
+| `amc me on` | End the pause | - | - |
+| `amc me pause` | Pause everything: no AI gets your lines or your text until you end the pause | - | - |
+| `amc me way` | Write your own way of answering, which you can choose in a chat with /style own | `--file <path>`<br>`--delete` | - |
 | `amc mechanic` | Mechanic Workbench (targets, plans, simulation) | - | - |
 | `amc mechanic export` | Export latest gap analysis as reward functions, DSPy targets, or fine-tune recipes | `--gap-file <path>`<br>`--format <format>`<br>`--out <path>`<br>`--json` | - |
 | `amc mechanic gap` | - | `--scope <scope>`<br>`--id <id>`<br>`--out <path>` | - |
@@ -896,6 +906,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mode agent` | Switch to agent mode (read-only / self-check commands) | - | - |
 | `amc mode owner` | Switch to owner mode (configuration + signing allowed); from agent mode asks for the vault passphrase | - | - |
 | `amc models` | The AIs you can use, and the one that new chats begin with | - | - |
+| `amc models address` | Show or change where questions for an AI company go, for example to a server of your firm | `--key <name>`<br>`--remove`<br>`--test`<br>`--reset`<br>`--yes` | - |
 | `amc models first` | Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6 | - | - |
 | `amc models list` | Show the AIs you can use, with price, size and end date. Words narrow the list, for example: amc models list opus | `--provider <company>`<br>`--protocol <protocol>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--json` | - |
 | `amc monitor` | Continuous production monitoring — real-time scoring, drift detection, and alerting | `--runtime <name>`<br>`--stdin` | - |
@@ -1190,6 +1201,9 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc rules allow` | Run exactly this command without a question in a chat | `--json` | - |
 | `amc rules ask` | Always ask before a command that begins with these words | `--json` | - |
 | `amc rules bring` | Bring stricter rules from Claude Code, Codex or another AMC folder | `--json` | - |
+| `amc rules folders` | Show which folders outside this one an agent may read | `--json` | - |
+| `amc rules folders add` | Let an agent read one more folder. It changes nothing there | `--agent <name>` | - |
+| `amc rules folders remove` | Close this folder for the agent again | `--agent <name>` | - |
 | `amc rules never` | Never run a command that begins with these words | `--json` | - |
 | `amc rules only` | Run only commands that begin with these words, and no other | `--json`<br>`--exact` | - |
 | `amc rules propose` | Print deny patterns for the native bash entry for commands read from instruction files that it runs today (nothing is written) | `--json` | - |
@@ -1217,6 +1231,14 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc sandbox downloads empty` | Delete the downloads of commands of this folder. The next build downloads what it needs again | - | - |
 | `amc sandbox reached` | Show which web sites commands and web tools reached or wanted to reach in the last 7 days | `--session <chat>`<br>`--json` | - |
 | `amc sandbox run` | Run agent command in hardened Docker sandbox | `--agent <agentId>`<br>`--route <route>`<br>`--proxy <proxy>`<br>`--image <image>` | - |
+| `amc sandbox servers` | Show whether commands may start servers on this computer | - | - |
+| `amc sandbox servers add` | Let commands also use a program that listens on this computer already, for example 5432 for a database | - | - |
+| `amc sandbox servers off` | Let commands start no servers | - | - |
+| `amc sandbox servers on` | Let commands start servers on this computer, for example for a test | - | - |
+| `amc sandbox servers remove` | Close this port for commands again | - | - |
+| `amc sandbox sites` | Show which web sites commands may reach | `--json` | - |
+| `amc sandbox sites add` | Let commands reach a web site, or a ready group: npm, python, rust, github | - | - |
+| `amc sandbox sites remove` | Close a web site or a ready group for commands again | - | - |
 | `amc sandbox try` | Try the fence around commands: three fixed tries, or a command of your own after -- | - | - |
 | `amc scan` | Zero-integration agent assessment scanner | `--url <url>`<br>`--repo <url>`<br>`--local <path>`<br>`--json` | - |
 | `amc scan model-scan` | Scan ML model files for security threats (malicious code, backdoors, supply chain attacks) | `--format <formats>`<br>`--max-size <mb>`<br>`--no-deep-scan`<br>`--no-hashes`<br>`--timeout <ms>`<br>`--output <format>`<br>`--output-file <path>`<br>`--recursive`<br>`--include-safe` | - |
@@ -1299,12 +1321,21 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc session verify-export` | Check a session export offline against an independently saved fingerprint or run code | `--accept-unverifiable-content`<br>`--expect-artifact <sha256>`<br>`--source-session <id>`<br>`--source-bundle <file>`<br>`--run-code <code>`<br>`--json`<br>`--expect-monitor <sha256>`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unanchored`<br>`--require-seal-check` | - |
 | `amc session verify-proof` | Verify a session inclusion proof offline — needs only the bundle and a pinned fingerprint | `--expect-auditor-key <sha256>`<br>`--json`<br>`--trust-list <file>`<br>`--trust-root <sha256>`<br>`--allow-unpinned`<br>`--allow-unanchored` | - |
 | `amc sessions` | Find chats and see how to continue one. | - | - |
+| `amc sessions bring` | Bring old chats over from Claude Code, Codex, pi, ChatGPT or Claude | `--yes` | - |
+| `amc sessions brought` | List the old chats that you brought over, find words in them, or read one by its number | `--delete`<br>`--delete-all` | - |
 | `amc sessions list` | List your chats by name, and activity reported by other programs. Add words to find a chat by its name. | `--agent <agentId>`<br>`--limit <n>`<br>`--away`<br>`--full`<br>`--chats`<br>`--sort <by>`<br>`--json` | - |
 | `amc settings` | Show and change how AMC looks and works for you | `--json` | - |
+| `amc settings edit` | Change all your settings as text in your own editor | - | - |
+| `amc settings export` | Save your settings in a file, or show them | `--about-me` | - |
 | `amc settings get` | Show one setting with everything it can be | `--json` | - |
+| `amc settings import` | Show what a file with settings changes, and use it | `--from <program>`<br>`--yes`<br>`--about-me` | - |
 | `amc settings list` | Show all settings, or the ones with these words | `--json` | - |
+| `amc settings path` | Show the file with your settings | - | - |
 | `amc settings reset` | Put one setting back, or all of your own | `--all`<br>`--yes` | - |
 | `amc settings set` | Change one setting | `--yes` | - |
+| `amc settings sets` | Show the ready sets of settings and your own | `--keep <name>`<br>`--remove <name>` | - |
+| `amc settings undo` | Take back the last change of your own settings | - | - |
+| `amc settings use` | Show what a set of settings changes, and use it | `--yes` | - |
 | `amc setup` | Setup wizard for the full-score path and Studio gateway | `--provider <name>`<br>`--auto`<br>`--non-interactive`<br>`--demo` | - |
 | `amc shell` | Interactive AMC session — natural language + commands | `--agent <id>`<br>`--no-color` | - |
 | `amc shield` | Threat detection and security scanning | - | - |
@@ -1381,6 +1412,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc ticket` | Execution ticket operations | - | - |
 | `amc ticket issue` | Issue short-lived signed execution ticket | `--workorder <id>`<br>`--action <class>`<br>`--tool <name>`<br>`--ttl <ttl>`<br>`--agent <agentId>` | - |
 | `amc ticket verify` | Verify signed execution ticket | - | - |
+| `amc told` | Show what an AI was told for one answer: every part, word for word, and who wrote it | `--turn <number>`<br>`--words`<br>`--out <file>`<br>`--json` | - |
 | `amc tools` | ToolHub tools config | - | - |
 | `amc tools checks` | Checks AMC runs after a turn that changes files (tools.afterEdits.checks) | - | - |
 | `amc tools checks suggest` | Propose checks from the files at this folder's root; --write adds the ones you type and signs tools.yaml | `--json`<br>`--write` | - |

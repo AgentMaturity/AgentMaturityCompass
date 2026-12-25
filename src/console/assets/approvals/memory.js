@@ -74,6 +74,7 @@ export function memoryList(s) {
   for (const row of rows) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
   return html`<section id="app" class="d-stack">${btn("Approvals", { icon: "back", to: "./approvals", quiet: true })}
     <h1>Held memory</h1>
+    <p>These are notes of your agents. What AMC knows about you stands in <a href="./about-you">About you</a>.</p>
     <form class="d-fields" data-act="agent"><label>Agent<input id="agentPicker" name="agent" value="${s.agent}" maxlength="128" required></label>
     <button type="submit" class="btn">Show</button></form>
     <div class="d-stack" data-lamp><h2>Notes held from use</h2>

@@ -2,9 +2,9 @@
 import { aboutYouPart } from "../prompt/context/aboutYouContext.js";
 import { workNow } from "./aboutYouChoices.js";
 import { aiCompanies, aiName, isKnownAi, type AiCompany } from "./aboutYouCompanies.js";
-import { linesForAi } from "./aboutYouLines.js";
 import { aboutYouAllowed, NOBODY } from "./aboutYouPerson.js";
 import { becauseOf, noticedNow, type NoticedView } from "./aboutYouSignals.js";
+import { wordsForAi } from "./alwaysText.js";
 import { ABOUT_YOU_LIMITS, charactersForAi, NOTHING_KEPT, readAboutYou, whyDamaged, type AboutYou, type AboutYouKind, type AboutYouLine, type AboutYouOptions } from "./aboutYouStore.js";
 
 export interface LineView {
@@ -20,6 +20,8 @@ export interface LineView {
   /** The name of the assistant the person brought the line from. */
   readonly assistant: string | null;
   readonly at: string;
+  /** The last day on which the person said that it is still true. */
+  readonly checked: string | null;
 }
 
 export interface AboutYouView {
@@ -34,11 +36,17 @@ export interface AboutYouView {
   readonly reason: string | null;
   readonly damaged: boolean;
   readonly lines: readonly LineView[];
+  /** The person's own text for every AI, or null when there is none. */
+  readonly always: { readonly text: string; readonly on: boolean; readonly at: string } | null;
+  /** The person's own way of answering, or null. Only a chat that chose it brings it, so it is not in `goesAlong`. */
+  readonly way: { readonly name: string; readonly text: string; readonly at: string } | null;
   /**
    * Word for word what goes along with a message now, or null when nothing does. A line about tools never does.
    * `characters` counts the lines, as the limit does. `companies` says who gets it.
    */
   readonly goesAlong: { readonly text: string; readonly lines: number; readonly characters: number } | null;
+  /** Whether AMC counts which buttons the person presses. */
+  readonly notice: boolean;
   /** What AMC asks the person about. Other presses it counted stay in the file. */
   readonly noticed: readonly NoticedView[];
   readonly order: AboutYou["order"];
@@ -59,11 +67,13 @@ export function aboutYouView(workspace: string, person: string | null, options: 
   const kept = person === null ? NOTHING_KEPT : readAboutYou(person, options), value = kept === "damaged" ? NOTHING_KEPT : kept;
   const problem = person !== null && kept === "damaged" ? whyDamaged(person, options) : null;
   const { allowed, reason } = person === null ? { allowed: false, reason: NOBODY } : aboutYouAllowed(workspace);
-  const going = allowed ? linesForAi(value) : [];
+  const going = allowed ? wordsForAi(value) : [], lines = value.lines.filter(line => going.some(one => one.id === line.id));
   return {
     on: value.on, allowed, reason: reason ?? problem ?? (value.hiddenFrom.every(isKnownAi) ? null : UNKNOWN_COMPANY), damaged: problem !== null,
-    lines: value.lines.map(line => ({ ...line, because: becauseOf(line.because), assistant: line.assistant === undefined ? null : assistantName(line.assistant) })),
-    goesAlong: going.length === 0 ? null : { text: aboutYouPart(going), lines: going.length, characters: charactersForAi(going) },
-    noticed: noticedNow(value), order: value.order, work: workNow(value), hiddenFrom: value.hiddenFrom, companies: aiCompanies(value.hiddenFrom), limits: ABOUT_YOU_LIMITS
+    lines: value.lines.map(line => ({ ...line, because: becauseOf(line.because), assistant: line.assistant === undefined ? null : assistantName(line.assistant), checked: line.checked ?? null })),
+    always: value.always === undefined ? null : { text: value.always.text, on: value.always.on, at: value.always.at },
+    way: value.way === undefined ? null : { name: value.way.name, text: value.way.text, at: value.way.at },
+    goesAlong: going.length === 0 ? null : { text: aboutYouPart(going), lines: lines.length, characters: charactersForAi(lines) },
+    notice: value.notice !== false, noticed: noticedNow(value), order: value.order, work: workNow(value), hiddenFrom: value.hiddenFrom, companies: aiCompanies(value.hiddenFrom), limits: ABOUT_YOU_LIMITS
   };
 }

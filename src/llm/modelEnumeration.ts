@@ -6,11 +6,12 @@ import { normalizeCredentialValue } from "../credentials/credentialValue.js";
 import { isSha256HexDigest, sha256Hex } from "../utils/hash.js";
 import { canonicalize, isExactIsoTime } from "../utils/json.js";
 import { companyListFor } from "./companyModels.js";
-import { listPages, modelId, within } from "./companyRequest.js";
+import { listPages, modelId, requestAt, urlAt, within } from "./companyRequest.js";
 import { createReviewedModelMetadataSnapshot, type ModelMetadataSnapshot } from "./modelCatalog.js";
 import { isLoopbackHttp } from "./loopbackHttp.js";
 import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
+import { keyAtOwnAddress, placeOf } from "./workspaceAis.js";
 
 const discoveredModel = z.strictObject({
   model: modelId, contextWindowTokens: z.null(), maxOutputTokens: z.null(), modalities: z.null(), reasoning: z.null(), pricing: z.null()
@@ -59,14 +60,17 @@ export async function enumerateRemoteModels(input: ModelEnumerationInput): Promi
   const { providerId, protocol } = input;
   const list = companyListFor(providerId), defaults = nativeRouteDefaults(providerId);
   if (list?.protocols.includes(protocol) !== true || defaults === null || defaults.defaultBaseUrl === null) throw new Error("Remote model enumeration is unsupported for this provider/protocol");
-  const own = new URL(defaults.defaultBaseUrl).origin, origin = endpoint(input.baseUrl ?? own);
-  const ref = input.credentialRef === undefined && origin === own && defaults.defaultCredentialRef !== null
-    ? credentialRef(defaults.defaultCredentialRef) : input.credentialRef;
+  const place = input.baseUrl === undefined ? placeOf(input.workspace, providerId) : null;
+  const own = new URL(defaults.defaultBaseUrl).origin, at = place?.own ? requestAt(providerId, place)! : { origin: endpoint(input.baseUrl ?? own) }, { origin } = at;
+  // Address and key of the workspace belong together, so another name of a key does not go there.
+  if (place?.own && input.credentialRef !== undefined && input.credentialRef !== place.keyName) throw new Error(keyAtOwnAddress(place));
+  const usual = place?.own ? place.keyName : origin === own ? defaults.defaultCredentialRef : null;
+  const ref = input.credentialRef ?? (usual === null ? undefined : credentialRef(usual));
   const secret = ref == null ? null : normalizeCredentialValue(input.credentials.resolve(ref));
   if (secret === null) throw new Error("Model enumeration credential is unavailable");
   const names: string[] = [];
   let pages = 0, complete = false;
-  for await (const page of listPages({ workspace: input.workspace, providerId, origin, list, key: secret, signal: within(input.signal) })) {
+  for await (const page of listPages({ workspace: input.workspace, providerId, ...at, list, key: secret, signal: within(input.signal) })) {
     for (const { id } of page.rows) {
       const name = modelId.safeParse(id);
       if (!name.success) throw new Error("invalid model enumeration response");
@@ -77,7 +81,7 @@ export async function enumerateRemoteModels(input: ModelEnumerationInput): Promi
   }
   if (!complete) throw new Error("the provider's list has more pages than AMC reads");
   const payload = {
-    schemaVersion: 1, providerId, protocol, source: `${origin}${list.path}`, retrievedAt: new Date().toISOString(),
+    schemaVersion: 1, providerId, protocol, source: urlAt(at, list.path), retrievedAt: new Date().toISOString(),
     trust: "advisory", coverage: pages === 1 ? "single-response" : "all-pages", modelSupport: "not-probed",
     models: names.map((id) => ({ model: id, contextWindowTokens: null, maxOutputTokens: null, modalities: null, reasoning: null, pricing: null }))
   };

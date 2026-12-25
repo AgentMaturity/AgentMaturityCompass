@@ -21,7 +21,8 @@ export function accountEvent(type: string): boolean {
 const namedChanges = new Set(["SKILL_DECIDED", "SKILL_DECISION_FAILED", "SKILL_SWITCHED", "SKILL_TOOL_ADDED", "BRING_APPLIED", "BRING_UNDONE", "BRING_INCOMPLETE",
   "HOOKS_DECIDED", "HOOKS_SWITCHED", "HOOKS_DECISION_FAILED", "HOOK_TRIED", "HOOKS_IMPORTED", "HOOKS_IMPORT_UNDONE",
   "ADDON_FETCH", "ADDON_DECIDED", "ADDON_DECISION_FAILED", "SKILL_ADDED", "SKILL_GIVEN",
-  "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED", "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED"]);
+  "PICTURE_INTENDED", "PICTURE_MADE", "PICTURE_NOT_MADE", "COMMIT_BY_PERSON", "COMMIT_INTENDED", "COMMIT_NOT_MADE", "CHECKS_ADDED_BY_PERSON", "FOLDER_TRUSTED", "FOLDER_TRUST_ENDED", "FOLDER_TRUST_NOT_CHANGED", "PROGRAM_PASS_MADE", "PROGRAM_PASS_ENDED",
+  "INSTRUCTION_FILE_CHANGED", "INSTRUCTION_FILE_NOT_CHANGED", "INSTRUCTION_FILE_SWITCHED", "INSTRUCTION_FILE_NOT_SWITCHED"]);
 const changes = new Set([...namedChanges, "POLICY_PACK_APPLIED", "HUMAN_POLICY_PACK_APPLY", "CONSOLE_BUDGETS_UPDATED", "CONSOLE_APPROVAL_RULE_UPDATED",
   "FLEET_AGENT_FROZEN", "FLEET_AGENT_UNFROZEN", "FLEET_AGENT_FREEZE_LIFTED", "KILL_SWITCH_ACTIVATED", "KILL_SWITCH_RELEASED", "EXECUTE_FROZEN_ACTIVE",
   "WORKSPACE_RULES_SWITCH_STARTED", "WORKSPACE_RULES_SWITCHED", "WORKSPACE_TOOL_LIST_STARTED", "WORKSPACE_TOOL_LIST_CHANGED", "OWN_YES_FOR_COMMANDS_STARTED", "OWN_YES_FOR_COMMANDS_CHANGED", "OWN_YES_FOR_COMMANDS_KEPT", "OWN_YES_FOR_WEB_PAGES_STARTED", "OWN_YES_FOR_WEB_PAGES_CHANGED", "OWN_YES_FOR_WEB_PAGES_KEPT", "AGENT_RULES_SAVED", "ALLOWED_AIS_REQUESTED", "SETTINGS_CHANGED",
@@ -115,6 +116,10 @@ export const sentences: Readonly<Record<string, string>> = {
   NATIVE_SKILL_TOOLS_CLOSED: "The tools that a skill closed stay closed in a chat that goes on.",
   SKILL_DECIDED: "An owner decided about a skill.",
   SKILL_DECISION_FAILED: "AMC could not carry out a decision about a skill.",
+  INSTRUCTION_FILE_CHANGED: "An owner changed what this folder tells the AI.",
+  INSTRUCTION_FILE_NOT_CHANGED: "AMC could not write an instruction file.",
+  INSTRUCTION_FILE_SWITCHED: "An owner decided whether an instruction file counts.",
+  INSTRUCTION_FILE_NOT_SWITCHED: "AMC could not keep the choice about an instruction file.",
   FOLDER_TRUSTED: "An owner trusted this folder.",
   FOLDER_TRUST_ENDED: "An owner stopped trusting a folder.",
   FOLDER_TRUST_NOT_CHANGED: "AMC could not write its list of trusted folders.",
@@ -229,6 +234,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "BUDGET_EXCEEDED": "A spending limit was exceeded.",
   "BUDGET_RESET": "A spending limit was reset.",
   "CANON_APPLIED": "AMC applied a reference standard.",
+  "CHAT_MESSAGE_WENT_BY_ITSELF": "A message that waited until the AI was free went out by itself.",
   "CHAT_WORDS_DELETED": "A person deleted the words of a chat.",
   "CGX_POLICY_APPLIED": "AMC applied rules for context.",
   "CHANGE_ENVELOPE_APPLIED": "An agent changed within its agreed limits.",

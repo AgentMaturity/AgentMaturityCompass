@@ -8,6 +8,8 @@ import { realSkillPath } from "../skills/skillTrustStore.js";
 import { changedMeanwhile } from "../studio/localOwner.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { keptAlways } from "../you/alwaysText.js";
+import { AboutYouError } from "../you/aboutYouStore.js";
 import { canonicalize } from "../utils/json.js";
 import { bringPlaces, lookInto, type BringPlaces } from "./bringFinder.js";
 import { cutLines } from "./bringLines.js";
@@ -40,15 +42,24 @@ const sameId = (id: string): string => `In AMC it would be called ${id}, like an
 /** What a copy takes. The lines of an instruction or a note go to About you one by one, from the page. */
 export const isCopied = (kind: BringKind): boolean => kind === "skill" || kind === "command" || kind === "tool";
 
-function planLines({ item: { kind }, root, rel }: BringSource): Planned {
+/** An instruction as one text for every AI, or why it cannot be one. */
+function wholeText(name: string, words: string): { readonly text: string | null; readonly stays: readonly Stays[] } {
+  try { return { text: keptAlways(words), stays: [] }; } catch (error) {
+    if (!(error instanceof AboutYouError)) throw error;
+    return { text: null, stays: [{ what: `${name} as one text`, why: error.message }] };
+  }
+}
+
+function planLines({ item: { kind, name }, root, rel }: BringSource): Planned {
   const stat = lstatSync(join(root, rel));
   if (stat.isSymbolicLink()) return staysBehind(LINK);
   if (stat.size > TEXT_BYTES) return staysBehind(`It is larger than ${TEXT_BYTES / 1024} KiB.`);
   const bytes = readContainedOrNull(root, rel, TEXT_BYTES);
   if (bytes === null) return staysBehind("AMC could not read it.");
-  const { lines, leftOut } = cutLines(bytes.toString("utf8"), kind === "note" ? "work" : "answers", true);
-  return lines.length === 0 ? staysBehind("It holds no line that says something about you.")
-    : comesAlong(null, { lines, leftOut, changed: ["It comes as single lines, and you choose which ones AMC keeps."] });
+  const words = bytes.toString("utf8"), { lines, leftOut } = cutLines(words, kind === "note" ? "work" : "answers", true);
+  const whole = kind === "instructions" ? wholeText(name, words) : { text: null, stays: [] };
+  return lines.length === 0 && whole.text === null ? staysBehind("It holds no line that says something about you.")
+    : comesAlong(null, { text: whole.text, lines, leftOut: [...leftOut, ...whole.stays], changed: ["It comes as single lines, and you choose which ones AMC keeps."] });
 }
 
 const weightOf = ({ shown, copy }: Planned): number =>

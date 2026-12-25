@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
+import { wantedSites } from "../rules/commandSites.js";
 import { FenceStop } from "../sandbox/writeGrant.js";
 import { commandDownloads, emptyCommandDownloads } from "../sandbox/commandDownloads.js";
 import { NoSuchChat, reachedList } from "../sandbox/egress/reachedList.js";
@@ -17,7 +18,7 @@ let busy = false;
 function reached(req: IncomingMessage, res: ServerResponse, workspace: string): void {
   const sessionId = queryParam(req.url ?? "", "session");
   if (sessionId !== undefined && !SESSION_ID.test(sessionId)) { apiError(res, 400, "This is no number of a chat."); return; }
-  try { apiSuccess(res, reachedList(workspace, { sessionId })); }
+  try { const list = reachedList(workspace, { sessionId }); apiSuccess(res, { ...list, wanted: list.checked ? wantedSites(workspace, list.sites) : [] }); }
   catch (error) {
     if (error instanceof NoSuchChat) apiError(res, 404, error.message, "NO_SUCH_CHAT");
     else apiRequestError(res, error, "AMC cannot read its records now. Try again. When it stays so, run amc verify all in a terminal.", 409);

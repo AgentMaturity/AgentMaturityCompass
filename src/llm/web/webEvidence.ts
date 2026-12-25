@@ -5,7 +5,7 @@ import { redactSecrets } from "../../shield/redaction/redactSecrets.js";
 import { scrubCredential } from "../adapter/credentialGuard.js";
 import type { SessionService } from "../../session/sessionService.js";
 import type { EvidenceEvent } from "../../types.js";
-import { SEARCH_LIMIT, WEB_AUDIT, searchFee, type Continuation } from "./webLimits.js";
+import { MOST_SEARCHES, WEB_AUDIT, searchFee, type Continuation } from "./webLimits.js";
 import type { WebReply } from "./claudeSearch.js";
 
 const unsafe = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/gu;
@@ -27,7 +27,7 @@ const page = z.strictObject({ url: z.string().refine(value => address(value, nul
   title: z.string().refine(value => Array.from(value).length <= 200 && value.replace(unsafe, "") === value),
   cited: z.boolean(), citations: z.array(citation).max(256) });
 const webSchema = z.strictObject({
-  company: z.enum(["Anthropic", "OpenAI"]), searchCostUsd: z.number().min(0), searches: natural.max(SEARCH_LIMIT), estimated: z.boolean(),
+  company: z.enum(["Anthropic", "OpenAI"]), searchCostUsd: z.number().min(0), searches: natural.max(MOST_SEARCHES), estimated: z.boolean(),
   pages: z.array(page).max(40), more: natural, listSha256: z.string().regex(/^[a-f0-9]{64}$/),
   status: z.enum(["searched", "unused", "failed", "partial"]), notice: z.string().max(300), label: z.string().max(100)
 });

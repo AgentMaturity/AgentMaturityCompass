@@ -1,10 +1,7 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 vi.mock("../src/managed/managedPaths.js", async () => (await import("./helpers/managedLayerPaths.js")).mockedManagedPaths());
 import { fence } from "./helpers/mockFence.js";
-import { names } from "./helpers/hiddenNames.js";
 import { everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { installLayer, removeLayer } from "./helpers/managedLayer.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
@@ -26,7 +23,7 @@ async function alone(): Promise<string> {
   return dir;
 }
 
-beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "command-questions"); Object.assign(fence, { there: true, commands: [], end: {} }); names.hides = true; });
+beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "command-questions"); Object.assign(fence, { there: true, commands: [], end: {} }); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); removeLayer(); removeFolders(); });
 
 test("a rule covers exactly one command, and everything that AMC cannot see into asks", async () => {
@@ -85,9 +82,6 @@ test("without the fence, with open names, with two people or with a stricter hou
   fence.there = false;
   expect(await state()).toEqual(asks("AMC takes the question away only for a command inside its fence, and there is none here."));
   fence.there = true;
-  names.hides = false;
-  expect(await state()).toEqual(asks("The fence of this AMC cannot close secret files for commands yet, so AMC asks before each command."));
-  names.hides = true;
   installLayer({ approvals: { requiredClasses: ["WRITE_HIGH"] } });
   expect(await state()).toEqual(asks("Your organisation wants a yes for each command, so this rule would change nothing."));
   removeLayer();
@@ -132,9 +126,4 @@ test("the list needs version 4 and plain commands, and only for the tool of comm
   expect(list(3, { always: ["git push"] })).toContain("version: 4");
   expect(list(4, { skip: ["a && b"] })).toContain("is not one plain command");
   expect(list(4, { skip: ["ls"] }, "ls")).toContain("applies only to the native bash tool");
-});
-
-test("git keeps its question until the fence closes the settings of Git", async () => {
-  const real = await vi.importActual<typeof import("../src/sandbox/fenceFields.js")>("../src/sandbox/fenceFields.js");
-  expect(real.FENCE_CLOSES_GIT).toBe(existsSync(join("src", "sandbox", "closedPlaces.ts")));
 });

@@ -1,12 +1,13 @@
 // Your chats: the column on the left, and the same list in a box when the window has no room for a column.
 import { waitingLine } from "./requests.js";
 import { taskStateLabel } from "../nativeTasksView.js";
-import { withWork } from "./setup.js";
+import { onWeb, withWork } from "./setup.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { chosen } from "../choices.js";
 import { btn } from "../look/kit.js";
 import { known, nameOf } from "./ais.js";
+import { questionIn } from "./forThisChat.js";
 import { fitSaid, saidPart } from "./finder.js";
 import { writing } from "./live.js";
 import { isAway, isPinned, shown } from "./marks.js";
@@ -22,7 +23,8 @@ const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric
 
 /** The name of a chat that nobody named: the first words that a person wrote in it. */
 export function firstWords(text) {
-  const line = text.replace(/\s+/g, " ").trim();
+  const own = questionIn(text), [first] = own.trim().split(/\n[ \t]*\n/, 1); // what stands below the first lines is no name, and a short greeting is none
+  const line = (first.length >= 20 ? first : own).replace(/\s+/g, " ").trim();
   return line.length <= LONGEST ? line : `${line.slice(0, LONGEST).replace(/\s+\S*$/, "")}…`;
 }
 
@@ -53,7 +55,7 @@ function entry(task, state, more = "", below = 0) {
   task.taskId === state.open && html` aria-current="true"`}>${lines}</button>${more}</li>`;
 }
 
-const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", news: isNew, folder: ({ tools }) => tools === "workspace" };
+const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", news: isNew, folder: (task) => task.tools === "workspace" && !onWeb(task) };
 export const orderNow = () => (Object.hasOwn(ORDERS, chosen("list.order") ?? "") ? chosen("list.order") : "days");
 const pin = (task, name, on) => html`<button type="button" class="c-pin" data-act="pin" data-val="${task.taskId}" aria-label="Pin ${name}" aria-pressed="${String(on)}">${ico("pin", 18)}</button>`;
 
@@ -81,7 +83,7 @@ function elsewhere({ chats, sorted, work, ...state }) {
   const part = (title, tasks, back) => tasks.length > 0 && html`<section><h2>${title}</h2><ul>${tasks.map((task) =>
     entry(task, state, back && html`<button type="button" class="c-act c-back" data-act="bring-back" data-val="${task.taskId}"
       aria-label="Bring it back: ${nameOfChat(task, state.names)}">Bring it back</button>`))}</ul></section>`;
-  return html`${part("Put away", away, true)}${part("Closed for good", closed)}${away.length + closed.length === 0
+  return html`${part("Put away", away, true)}${part("Closed for good", closed)}<p class="c-none"><a href="./old-chats">Old chats from other programs</a></p>${away.length + closed.length === 0
     && html`<p class="c-none">Nothing is put away.</p>`}`;
 }
 

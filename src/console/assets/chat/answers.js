@@ -1,10 +1,11 @@
 // What a person can do with an answer, and with a whole chat: copy it, ask for it in another form, open it as a page, go
 // on from it in a new chat, give the chat a name, take it out of the list.
 import { recordMenu } from "./record.js";
-import { withWork } from "./setup.js";
+import { onWeb, withWork } from "./setup.js";
 import { fill, html } from "../look/html.js";
 import { btn, line } from "../look/kit.js";
 import { ico } from "../look/icons.js";
+import { LANGUAGES } from "../mine/facts.js";
 import { known } from "./ais.js";
 import { ask, newNumber, refuse } from "./ask.js";
 import { field, keepDraft, write } from "./bar.js";
@@ -20,18 +21,15 @@ import { isPrivate } from "./private.js";
 import { projectLine } from "./project.js";
 import { saveText } from "./save.js";
 import { canScript, scriptBox } from "./script.js";
+import { reportFile } from "./study.js";
 import { archive, MOVED_ON } from "./send.js";
 import { canShorten } from "./shorten.js";
 import { act, answerAsk, askDeletion, canForget, canMove, deleteWords, forgetLine, rename, signal } from "./server.js";
-import { GO_ON, WISHES, answerText, asWords, buildLink } from "./talk.js";
+import { GO_ON, WAYS, WISHES, answerText, asWords, buildLink } from "./talk.js";
 import { usageFacts } from "../nativeTasksView.js";
 import { canChange, over, sumOf, wordsOnly } from "./turns.js";
 import { dropList } from "./waiting.js";
 
-const LANGUAGES = {
-  de: "German", en: "English", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", tr: "Turkish", ar: "Arabic",
-  hi: "Hindi", zh: "Chinese"
-};
 const turnAt = (api, index) => now(api.state).turns[index];
 const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 
@@ -71,6 +69,9 @@ const copyAnswer = async (index, button, api) => {
   return copied;
 };
 
+/** AMC kept a record of what went to the AI: not for a program that a person signed in to, and only for a person with an account. */
+const canTell = (api, { n }) => Boolean(n) && !api.me?.thisComputer && !api.state.ai?.helperId;
+
 /** An AI can change only its last answer. An older one can be read, saved, and gone on from. */
 function more(index, button, api) {
   const view = now(api.state), last = Number(index) === view.turns.length - 1;
@@ -83,6 +84,7 @@ function more(index, button, api) {
     ${brief && line("agents", "Let an agent do this", { to: brief })}
     ${view.turns[index].say && aloudLines(index)}
     ${line("file", "Open as a page", { act: "page", val: index, text: "To print or to save" })}
+    ${canTell(api, view.turns[index]) && line("evidence", "What was this AI told?", { act: "told", val: index, text: "Every part, and who wrote it" })}
     ${from && line("chat", "Start a new chat from here", { act: "branch", val: index, text: "This one stays as it is" })}
     ${could && !from && html`<p class="tiny">This chat used a folder or a picture. AMC can copy only words.</p>`}`);
 }
@@ -105,7 +107,7 @@ function page(index, _, api) {
 
 /** The question itself, with nothing added, for `amc ask - < question.txt`. */
 const saveQuestion = (_, __, api) => saveText("question", now(api.state).turns.at(-1).you, "txt");
-const save = (index, _, api) => saveText(nameNow(api), `${turnAt(api, index).say}\n`);
+const save = (index, _, api) => saveText(nameNow(api), reportFile(turnAt(api, index)));
 
 /** A copy of the chat up to one answer. The old chat stays as it is. */
 const branch = (index, _, api) => copyOn(api, "AMC copies the chat up to here. This takes some seconds.", { upTo: turnAt(api, index).n });
@@ -131,7 +133,7 @@ async function changeQuestion(index, _, api) {
     const tune = await carried(task, ai).catch(() => ({}));
     await openChat(api, "new");
     if (api.state.open !== "new" || api.state.chat) return;
-    api.draw({ ai, tune, web: task.tools === "web", folder: null, settings: {}, work: false });
+    api.draw({ ai, tune, web: onWeb(task), folder: null, settings: {}, work: false });
   } else {
     api.toast("AMC copies the chat up to here. This takes some seconds.");
     const { taskId } = await act(task, "fork", { clientRequestId: newNumber(), words: true, upTo: n - 1 });
@@ -153,9 +155,14 @@ async function changeQuestion(index, _, api) {
 
 /* ---- what AMC knew about the person, and the one question ---- */
 
-const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, text }) =>
+const styleLine = (style) => WAYS[style] && html`<div class="c-line"><span>You chose ${WAYS[style]}.</span>${btn("All settings", { to: "./settings#told", quiet: true })}</div>`;
+function toldLine(api) {
+  const { turns } = now(api.state), last = turns.length - 1;
+  return last >= 0 && canTell(api, turns[last]) && line("evidence", "What was this AI told?", { act: "told", val: last, text: "Every part, and who wrote it" });
+}
+const usedBox = (_, button, api) => menu(api, button, "What the AI knew about you", html`${api.state.used.map(({ id, kind, text }) =>
   html`<div class="c-line"><span>${text ?? "The words of this line were deleted."}</span>${
-    btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}`);
+    ["text", "way"].includes(kind) ? btn("Change it", { to: kind === "way" ? "./about-you#v-way" : "./about-you", quiet: true }) : btn("Forget", { act: "forget", val: id, quiet: true })}</div>`)}${styleLine(api.state.chat?.task.settings?.["chat.style"])}${toldLine(api)}`);
 
 async function forget(id, _, api) {
   await forgetLine(id);

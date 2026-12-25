@@ -34,6 +34,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { savePresets, preparePresetsAsync } from "../presets/agentPresets.js";
 import { captureOrgFiles, assertOrgPairsCurrent, captureOrgPairsAuthority, type OrgPairsOptions } from "../org/preparedOrgPairs.js";
 import { loadRuntimeFirewallPolicy, writeRuntimeFirewallPolicy, type RuntimeFirewallMode } from "../runtime/firewall.js";
+import { setFits, SITE_SETS } from "../sandbox/egress/siteSets.js";
 import { SECRET_PATHS } from "../toolhub/closedPaths.js";
 import { signToolsConfig, toolsConfigPath } from "../toolhub/toolhubValidators.js";
 import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
@@ -289,8 +290,9 @@ function printReport(workspace: string, report: StarterProfileReport): void {
   const reads = readiness.shell.boundary === "macos-seatbelt" ? "it can still read any file your user can, except credential folders and AMC's own files"
     : readiness.shell.boundary === "linux-bwrap" ? "it reads only the workspace and system files" : null;
   if (reads) {
-    console.log(`  The shell writes only inside this folder (not .amc) and has no network; ${reads}. To let it reach a host, add the host`
-      + " under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then run: amc tools sign");
+    console.log(`  The shell writes only inside this folder (not .amc) and has no network; ${reads}. To let it reach a web site: amc sandbox sites add <site>`);
+    const used = SITE_SETS.filter((set) => setFits(workspace, set));
+    if (used.length > 0) console.log(`  This folder uses ${used.map(({ title }) => title).join(" and ")}. Commands can load from there after: amc sandbox sites add ${used.map(({ id }) => id).join(" ")}`);
   }
   console.log(`Monitor key fingerprint (record it outside the workspace; verification pins it): ${report.monitorFingerprint}`);
   console.log(`  export AMC_EXPECTED_MONITOR_FINGERPRINT=${report.monitorFingerprint}`);

@@ -9,7 +9,9 @@ import { btn } from "../look/kit.js";
 import { ask, clean, pack, refuse, tooLong } from "./ask.js";
 import { field, keepDraft, windowKey, write } from "./bar.js";
 import { now } from "./flow.js";
+import { questionIn } from "./forThisChat.js";
 import { mayGo } from "./menus.js";
+import { notice } from "./remember.js";
 import { steer } from "./steer.js";
 import { over } from "./turns.js";
 
@@ -57,6 +59,8 @@ export function moveList(from, to) {
   keep(from, { items: [], after: null });
   keep(to, { items: [...there, ...list.items], after: there.length ? null : list.after });
 }
+/** How many messages wait in this chat. */
+export const waitsIn = (open) => listOf(open).items.length;
 /** ask.js says which question went out. The rest of the list waits for its answer. */
 export function wentOut(open, id) {
   const list = listOf(open);
@@ -96,12 +100,13 @@ export const whileBusy = (api, other) => {
 };
 
 /** Sends the first message of the list. When AMC refuses it, it stands there again. */
-async function sendFirst(api) {
+async function sendFirst(api, byItself = false) {
   const { open } = api.state, { items: [first, ...items] } = listOf(open);
   if (!first) return;
   if (first.lost.length) return void change(0, null, api);
   keep(open, { items, after: NEXT });
-  if (await ask(api, first.text, first.files)) return;
+  notice(api, first.text);
+  if (await ask(api, first.text, first.files, undefined, false, byItself)) return;
   keep(open, { items: [first, ...listOf(open).items], after: null });
   if (api.state.open === open) api.draw({});
 }
@@ -113,7 +118,7 @@ export function sendNext(api) {
   const { task } = chat, { items: [first], after } = listOf(open);
   if (!first || first.lost.length || over(task) || now(state).busy) return;
   // The answer can be complete in the moment when the person presses Stop. Then nothing goes by itself either.
-  if (task.turnEndReason === "complete" && task.lastClientRequestId === after && halted !== after) void sendFirst(api);
+  if (task.turnEndReason === "complete" && task.lastClientRequestId === after && halted !== after) void sendFirst(api, true);
 }
 
 /* ---- drawing ---- */
@@ -162,7 +167,9 @@ export const waitingActs = {
   async later(_, __, api) {
     if (!await mayGo(api)) return undefined;
     // While AMC read the files the answer can have ended. Then nothing is left to wait for.
-    return now(api.state).busy ? later(api) : ask(api, field().value, api.state.files);
+    if (now(api.state).busy) return later(api);
+    notice(api, field().value);
+    return ask(api, field().value, api.state.files);
   },
   "send-now": async (_, __, api) => (await mayGo(api) ? sendNow(api) : undefined),
   "wait-first": (_, __, api) => sendFirst(api),
@@ -201,7 +208,7 @@ export function earlier(event, api) {
     event.preventDefault();
     return change(items.length - 1, null, api);
   }
-  const asked = now(api.state).turns.map(({ you }) => you).filter((you, at, all) => you && you !== all[at + 1]);
+  const asked = now(api.state).turns.map(({ you }) => questionIn(you)).filter((you, at, all) => you && you !== all[at + 1]);
   const at = again ? brought.at + (up ? -1 : 1) : asked.length - 1;
   if (at < 0) return event.preventDefault();
   if (!asked[at] && !again) return;

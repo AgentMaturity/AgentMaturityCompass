@@ -5,7 +5,7 @@ import { UnverifiableToolEvidence } from "./unverifiableToolEvidence.js";
 export { UnverifiableToolEvidence };
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
 import { runCodeTool } from "../codemode/runCodeTool.js";
-import { ruleTargetLog } from "../rules/ruleTargetLog.js";
+import { ruleTargetLog } from "../rules/ruleTargetLog.js"; import { chatCare } from "../enforce/ownChatInput.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
 import type { CommandLimits } from "./commandLimits.js";
@@ -26,11 +26,13 @@ import { sessionSpillReadTool } from "../tools/builtin/sessionSpillReadTool.js";
 import { sessionSpillQueryTools } from "../tools/builtin/sessionSpillQueryTools.js";
 import { webFetchTool } from "../tools/builtin/webFetchTool.js";
 import { acpDelegatePermissionTool, acpDelegateTool } from "../tools/builtin/acpDelegateTool.js";
+import { searchForAgents } from "../tools/webSearchService.js";
 import { webSearchTool, type WebSearchProvider } from "../tools/builtin/webSearchTool.js";
 import { askUserTool, type AskUserAnswerer } from "../tools/builtin/askUserTool.js";
 import { todoTool } from "../tools/builtin/todoTool.js";
 import { goalTool } from "../autonomy/goalTool.js";
 import { memorySearchTool } from "../learning/nativeMemory.js";
+import { folderTools } from "../tools/builtin/folderReadTool.js";
 import { planTool } from "../tools/builtin/planTool.js";
 import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fileCheckpoint.js";
 import { fullCaptures, type FullCaptureWriter } from "../tools/builtin/fullCapture.js";
@@ -51,7 +53,7 @@ import {
 } from "../tools/guards/policyGuards.js";
 import { actionPolicyGuard, actionPolicyMode, executeOnApprovalClasses, simulationNotice } from "../tools/guards/actionPolicyGuard.js";
 import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
-import { redactionCountsFor, secretRedactionFilter } from "../shield/redaction/toolOutputRedaction.js";
+import { chatOutputFilter, hiddenInOutput } from "../shield/redaction/ownWords.js";
 import { compiledApprovalClasses, compiledPolicyFacts, compiledPolicyGuard, compiledPolicyShows, planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
 import { agentRulesGuard, managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
 import { managedFloorEvidence, managedUnconfinedShellRefusal } from "../managed/managedFloor.js";
@@ -163,7 +165,7 @@ export interface AgentToolsetOptions {
   readonly askUser?: AskUserAnswerer;
   /** Current goal progress supplied by the owning scheduled run. Absent means unavailable. */
   readonly getGoal?: () => unknown;
-  /** Search provider for `web_search` (P1-43). Absent: every web_search call is denied; there is no default. */
+  /** Search provider for `web_search` (P1-43). Absent: the service of the signed .amc/ais.yaml, and without one every call is denied. */
   readonly webSearchProvider?: WebSearchProvider;
   /** Skill roots `skill.load` advertises and loads from. Defaults to the workspace's own `.amc/skills`. */
   readonly skillRoots?: readonly string[];
@@ -304,8 +306,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const nativeIdentities = new Map([...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES]
     .map(capability => [capability.name, capability]));
 
-  const ledger = new ReadBeforeEditLedger();
-  const recorder = options.recorder;
+  const ledger = new ReadBeforeEditLedger(), recorder = options.recorder, care = chatCare(workspace, () => recorder?.readEvents?.() ?? null);
   let stepScope: { turn: number; step: number; signal: AbortSignal;
     offer?: { canonicalNames: ReadonlySet<string>; wireNames: ReadonlySet<string>; digest: string } } | undefined;
   const stepEvidence = (owner: { sessionId: string; turn: number; step: number; callId: string }, toolName: string, offered: boolean) => {
@@ -484,7 +485,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const fullCapture = fullCaptures({ workspace, sessionId: () => options.sessionId, skip: execution => background.ownsShell(execution), writer: () => recorder?.retainOversizeInput === undefined ? null : recorder as FullCaptureWriter });
   if (shell.decision === "confined") registry.define(createNativeSandboxBash({
     workspace,
-    scrubValues, fullCapture, hasJobs: background.offered, limits: options.commandLimits,
+    scrubValues, fullCapture, hasJobs: background.offered, limits: options.commandLimits, closesSites: care.closesSites,
     onRun: onShellRun,
     // The per-call refusal stays: availability at composition is a prerequisite, not proof.
     onOutput: (execution, _stream, text) => background.outputShell(execution, text),
@@ -540,7 +541,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const currentSessionId = (): string => options.sessionId;
   for (const tool of [sessionSpillReadTool({ workspace, agentId, sessionId: currentSessionId }), ...sessionSpillQueryTools({ workspace, agentId, sessionId: currentSessionId })]) registry.define(tool);
   registry.define(webFetchTool({ record: recordNative }));
-  registry.define(webSearchTool({ record: recordNative, ...(options.webSearchProvider ? { provider: options.webSearchProvider } : {}) }));
+  const webSearchProvider = options.webSearchProvider ?? searchForAgents(workspace);
+  registry.define(webSearchTool({ record: recordNative, ...(webSearchProvider ? { provider: webSearchProvider } : {}) }));
   registry.define(askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
@@ -549,7 +551,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(acpDelegatePermissionTool());
   registry.define(skills.tool);
   registry.define(goalTool(options.getGoal));
-  registry.define(memorySearchTool(workspace, agentId));
+  for (const tool of [memorySearchTool(workspace, agentId), ...folderTools(workspace, agentId)]) registry.define(tool);
   for (const tool of background.tools) registry.define(tool);
   // Kept-open delegates (SH-ORCH-05) belong to this toolset: shutdown releases them before the session is sealed.
   // `keepOpen` is admitted only while the model is offered `delegate_continue`, by the checks `schemas()` applies.
@@ -610,11 +612,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // budgets guard, so an exhausted budget is named by it; its SIMULATE downgrade is applied at entry (narrowMode).
   registry.guard("action-policy", actionPolicyGuard(workspace));
   if (extensionHooks) registry.guard("native-extensions", extensionHooks.guard);
-  // web_search's destination is its composed provider's declared origin, never
-  // a url the model passes; both host checks read that. Unconfigured, it names
-  // no url and network-egress denies it.
+  // Both host checks read the declared origin of the search provider, never a url the model passes. Without one, network-egress denies it.
   const governedArguments = (execution: ToolExecution): Readonly<Record<string, unknown>> =>
-    execution.name === "web_search" ? { ...execution.arguments, url: options.webSearchProvider?.origin } : governedToolArguments(execution);
+    execution.name === "web_search" ? { ...execution.arguments, url: webSearchProvider?.origin } : governedToolArguments(execution);
   registry.guard("network-egress", networkEgressGuard(workspace, governedArguments, toolsThisPass));
   registry.guard("tool-allowlist", toolhubAllowlistGuard(workspace, execution => registry.visible(execution.agentId).get(execution.name),
     options.expectedToolsDigest, governedArguments, toolsThisPass));
@@ -644,8 +644,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }),
     ...(options.mode ? { mode: options.mode } : {}),
     journal: () => (journal ??= openActionJournal(workspace)),
-    // Redact secrets and tell callers when policy downgraded execution to simulation.
-    filters: [secretRedactionFilter, simulationNotice(workspace, options.approvalMode === undefined ? null : `approval mode ${options.approvalMode} runs it as SIMULATE`)],
+    // Redact secrets and the person's own words, and tell callers when policy downgraded execution to simulation.
+    filters: [chatOutputFilter, simulationNotice(workspace, options.approvalMode === undefined ? null : `approval mode ${options.approvalMode} runs it as SIMULATE`)],
     narrowMode: composeNarrowing(actionPolicyMode(workspace), options.approvalMode === undefined ? null : approvalModeNarrowing(options.approvalMode)),
     // Under a compiled policy every call is bound to a record, and its approval classes need a signed approval.
     ...(compiled ? { authorizeClasses: new Set<string>(ACTION_CLASSES), boundApprovalRequiredFor: compiledApprovalClasses(compiled) }
@@ -653,7 +653,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       : { authorizeClasses: () => new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace),
         ...(options.approvalMode !== undefined && ["default", "untrusted", "refuse"].includes(options.approvalMode) ? ["WRITE_LOW"] : [])]) }),
     // Read per call: the CLI binds its session writer after composing.
-    managedApproval: managedApprovalFor(workspace),
+    managedApproval: managedApprovalFor(workspace), asksAgain: care.asksAgain,
     authorizationContext: () => {
       let evidenceRefs: string[] = [];
       try {
@@ -697,7 +697,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       if (outcome.denied?.stage === "guard") publishNativeConnectorEvidence(workspace, execution.agentId, "GUARD_DENIED", committed,
         { actionClass: execution.actionClass, status: "DENIED" });
       // Counts by type only, never the text; written through the same latching path as the call's own rows.
-      const redacted = redactionCountsFor(execution);
+      const redacted = hiddenInOutput(execution);
       if (redacted !== null) {
         recordAudit({ schemaVersion: "2026-11-07", auditType: "TOOL_OUTPUT_REDACTED", tool: execution.name, actionClass: execution.actionClass,
           counts: redacted, sessionId: options.sessionId, agentId: execution.agentId, callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token });

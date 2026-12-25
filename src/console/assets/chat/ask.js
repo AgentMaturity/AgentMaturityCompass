@@ -2,11 +2,12 @@
 // the words that help, and it is kept for a reload and for a sign-in.
 import { ALONE_TEXT_BYTES, composeNativeTaskInput, NATIVE_TEXT_ATTACHMENT_LIMIT } from "../nativeTaskSubmission.js";
 import { admit, capture, reconcile } from "./admission.js";
-import { inKB, RESTS, roomFor, setupProblem, withWork } from "./setup.js";
+import { inKB, RESTS, roomFor, searchRules, setupProblem, withWork } from "./setup.js";
 import { madeUp, nameOf, noPdf, offerOf, PDF, readsPdf, remember, same, sees } from "./ais.js";
 import { draft, field, keepDraft, write } from "./bar.js";
 import { endedBadly, kindOf } from "./fails.js";
 import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } from "./flow.js";
+import { wholeSent, withWhole } from "./forThisChat.js";
 import { firstWords } from "./list.js";
 import { writing } from "./live.js";
 import { pinAlong } from "./marks.js";
@@ -88,12 +89,14 @@ export const lastQuestion = () => last;
  * @param {string} words
  * @param {object[]} files
  * @param {number} [upTo] how many questions of the chat go along when another AI goes on. Left out: all of them
+ * @param {boolean} [wish] one of the wishes under an answer
+ * @param {boolean} [byItself] the question waited until the AI was free, and nobody pressed now
  * @returns false when nothing went out. Then the words still stand in the field.
  */
-export async function ask(api, words, files = [], upTo, wish = false) {
+export async function ask(api, words, files = [], upTo, wish = false, byItself = false) {
   // Sending is the press that lets a resting chat go on. When AMC refuses, the state says why, and nothing goes out.
   if (clean(words) && !api.state.ai?.helperId && setupProblem(api.state) === RESTS) await confirmControl("resume", null, api);
-  const { state } = api, text = clean(words), { ai, open } = state;
+  const { state } = api, asked = clean(words), { ai, open } = state, text = ai?.helperId ? asked : withWhole(asked, clean);
   if (state.pending || state.steering || state.readOnly) return false;
   const why = hindrance(state, text, now(state)) || (!ai?.helperId && setupProblem(state).replace(RESTS, "AMC could not let this chat go on. Use More to check the record."));
   if (why) return refuse(api, why);
@@ -101,11 +104,12 @@ export async function ask(api, words, files = [], upTo, wish = false) {
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, setup: state.chat ? null : state.setup,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, byItself, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, setup: state.chat ? null : state.setup,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
-  const typed = field()?.value ?? "", sending = clean(typed) === text;
+  const typed = field()?.value ?? "", sending = clean(typed) === asked;
   if (sending) write("");
+  if (text !== asked) wholeSent();
   keepDraft(open, [text, !sending && typed].filter(Boolean).join("\n\n"));
   wentOut(open, sent.id);
   api.draw({ sent, wishId: wish ? sent.id : null, notice: "", typed: sending ? "" : typed, fail: null, files: sending ? [] : state.files,
@@ -131,7 +135,8 @@ async function go(api, sent) {
     }
     const before = api.state.chat?.task;
     const exact = (sent.folder || api.state.work || withWork(before)) && (!before || same(ai, before) && !webMoves(sent.web, before));
-    const chosen = { ...sent, ai, tune: before ? sent.tune : await chosenFor(sent, ai) };
+    const search = before ? null : searchRules(api.state.can, ai, sent.web);
+    const chosen = { ...sent, ai, search, tune: before ? sent.tune : await chosenFor({ ...sent, search }, ai) };
     if (!stillHere(api, sent)) return;
     if (!sent.uncounted && !(before && same(ai, before)) && await uncounted(chosen, ai)) return failed(api, sent, "uncounted", {}, { ...sent, uncounted: true });
     if (exact) api.set({ sent: { ...api.state.sent, ai } });
@@ -230,7 +235,7 @@ export function question({ state }) {
 }
 
 /** Sends the last question again: the same one when it never arrived, else a new one with the same words. */
-export async function again(api, ai = api.state.ai) {
+export async function again(api, ai = api.state.ai, byItself = false) {
   const { state } = api, { sent } = state, view = now(state);
   if (view.waits) return onceMore(api, sent, ai);
   const turn = view.turns.at(-1), files = filesOf(turn, view.task), other = !same(ai, view.task);
@@ -241,7 +246,7 @@ export async function again(api, ai = api.state.ai) {
   }
   if (other && view.turns.length === 1) return afresh(api, ai, turn, files);
   api.set({ ai, fail: null });
-  return ask(api, turn.you, files, other && turn.n ? turn.n - 1 : undefined);
+  return ask(api, turn.you, files, other && turn.n ? turn.n - 1 : undefined, false, byItself);
 }
 
 /** A question that never arrived. With another AI or other settings it gets a number of its own: AMC would take a known one

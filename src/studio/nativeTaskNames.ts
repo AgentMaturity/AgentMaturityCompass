@@ -43,6 +43,8 @@ function validTitle(title: string): boolean {
 
 const nativeTaskTitleSchema = z.object({ title: z.string().refine(validTitle).transform(title => title.trim()) }).strict();
 
+/** What a person says for the whole chat stands behind the first question (src/console/assets/chat/forThisChat.js). It is no name. */
+const questionIn = (text: string): string => text.split("\n\nFor this whole chat:\n", 1)[0] || text;
 /** A name as a person may give it, with secrets hidden as in a message. An empty one brings back the first words of the chat. */
 export function nameOf(input: unknown): string {
   const parsed = nativeTaskTitleSchema.safeParse(input);
@@ -56,9 +58,11 @@ export interface FirstWords { readonly eventId: string | null; readonly title: s
 type Named = Pick<Entry, "descriptor" | "words">;
 
 const words = new Intl.Segmenter("en", { granularity: "word" });
+/** The first lines of a message name the chat better than what stands below them. A short greeting is no name. */
+const beginningOf = (text: string): string => { const first = text.trim().split(/\n[ \t]*\n/u, 1)[0]!; return first.length >= 20 ? first : text; };
 /** The first words of a text on one line, at most 60 characters, never cut inside a word unless one word is longer than that. */
 export function firstWordsOf(text: string): string {
-  const line = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+  const line = beginningOf(text).replace(/[\s\p{Cc}]+/gu, " ").trim();
   let name = "", length = 0;
   for (const { segment } of words.segment(line)) {
     length += [...segment].length;
@@ -80,7 +84,7 @@ export function firstWordsIn(workspace: string, messages: Iterable<EvidenceEvent
     const read = readPersonWords(workspace, row);
     if (read.status === "pruned") { removed = true; continue; }
     if (read.status !== "ok") return { eventId: null, title: UNREADABLE };
-    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(redactSdkText(text));
+    const text = read.bytes.toString("utf8"), title = isContextSnapshot(text) ? "" : firstWordsOf(questionIn(redactSdkText(text)));
     if (title) return { eventId: row.id, title };
   }
   return { eventId: null, title: removed ? REMOVED : NEW };

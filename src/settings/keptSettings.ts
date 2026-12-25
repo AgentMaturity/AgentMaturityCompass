@@ -11,14 +11,17 @@ import { getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { agentMarker } from "../vault/operatorContext.js";
 import { isVaultLockedError } from "../vault/vaultLockedError.js";
+import { aisKeeper } from "./kept/ais.js";
 import type { Keeper, KeptFile, KeptSetting, KeptValues } from "./kept/keeper.js";
 import { firewallKeeper } from "./kept/firewall.js";
 import { opsKeeper } from "./kept/ops.js";
 import { assertFits, SettingsError } from "./settingsStore.js";
+import type { SettingsSet } from "./profiles.js";
+import { assertStartSettings, startSet, START_SETTINGS } from "./startSettings.js";
 import { inWords, TAKES_EFFECT, type SettingValue } from "./settingTypes.js";
 
 /** Every signed file whose settings AMC shows. */
-export const KEEPERS: readonly Keeper[] = [opsKeeper, firewallKeeper];
+export const KEEPERS: readonly Keeper[] = [opsKeeper, firewallKeeper, aisKeeper];
 const SETTINGS_CHANGED = "SETTINGS_CHANGED", SETTINGS_NOT_CHANGED = "SETTINGS_NOT_CHANGED";
 
 export interface KeptSettingView extends Omit<KeptSetting, "takesEffect"> {
@@ -30,6 +33,8 @@ export interface KeptSettingView extends Omit<KeptSetting, "takesEffect"> {
 }
 export interface KeptView {
   readonly settings: readonly KeptSettingView[];
+  /** What an owner suggests to everybody here, as a set. Null: nothing. */
+  readonly start: SettingsSet | null;
   readonly files: readonly {
     readonly file: string;
     /** Goes back with a change, so that AMC knows what the owner looked at. Null while nothing here can be changed. */
@@ -43,21 +48,23 @@ const keeperOf = (id: string): Keeper | undefined => KEEPERS.find(({ settings })
 export const keptSetting = (id: string): KeptSetting | undefined => keeperOf(id)?.settings[id];
 
 /** The file in force, or why nothing in it can be changed. */
-function opened({ file, make, open }: Keeper, workspace: string): KeptFile | SettingsError {
+function opened({ file, make, open, refusal }: Keeper, workspace: string): KeptFile | SettingsError {
   try {
     return open(workspace) ?? new SettingsError("NO_FILE", 409, `There is no ${file} here yet, so AMC works with what it came with. An owner makes it with: ${make}`);
   } catch (error) {
-    return new SettingsError("NOT_CHECKED", 409, `AMC cannot check the signature of ${file}, so it changes nothing there. Run amc verify all to see what is wrong.`, { cause: error });
+    return new SettingsError("NOT_CHECKED", 409, refusal(error) ?? `AMC cannot check the signature of ${file}, so it changes nothing there. Run amc verify all to see what is wrong.`, { cause: error });
   }
 }
 
 export function keptView(workspace: string): KeptView {
   const files = KEEPERS.map(keeper => ({ keeper, now: opened(keeper, workspace) }));
+  const suggested = files.find(({ keeper }) => Object.hasOwn(keeper.settings, START_SETTINGS))?.now;
   return {
     settings: files.flatMap(({ keeper: { file, settings }, now }) => Object.entries(settings).map(([id, setting]) => {
       const start = setting.control.default, value = now instanceof SettingsError ? start : now.values[id] ?? null;
       return { id, ...setting, value, from: same(value, start) ? "default" as const : "workspace" as const, takesEffect: TAKES_EFFECT[setting.takesEffect], file };
     })),
+    start: suggested === undefined || suggested instanceof SettingsError ? null : startSet(suggested.values[START_SETTINGS]),
     files: files.map(({ keeper: { file }, now }) => now instanceof SettingsError ? { file, seen: null, problem: now.message } : { file, seen: now.digest, problem: null })
   };
 }
@@ -97,7 +104,10 @@ export async function changeKept({ workspace, ownerId, checkOwner, values, seen,
   }
   if (process.env.AMC_NO_SIGN === "1") throw new SettingsError("NO_SIGNING", 409, "AMC runs without signing here, so it changes no setting of the workspace.");
   const keeper = oneKeeper(Object.keys(values)), { file, settings } = keeper;
-  for (const [id, value] of Object.entries(values)) assertFits(settings[id]!, value);
+  for (const [id, value] of Object.entries(values)) {
+    assertFits(settings[id]!, value);
+    if (id === START_SETTINGS) assertStartSettings(value);
+  }
   const now = opened(keeper, workspace);
   if (now instanceof SettingsError) throw now;
   if (now.digest !== seen) throw new SettingsError("SETTINGS_CHANGED", 409, "Somebody changed these settings while you read them. Look at them again.");

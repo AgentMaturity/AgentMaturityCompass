@@ -798,7 +798,7 @@
       "source": "return fetch(url, { ...init, redirect: \"error\" });",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "One send for four owner requests to an AI company at its fixed address: its list of models, one question that tests a key, what is left there, and the swap that ends an OpenRouter sign-in. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
+      "reason": "One send for five requests of a person to an AI company at its fixed address: its list of models, one question that tests a key, what is left there, the swap that ends an OpenRouter sign-in, and one picture from OpenAI. The local model servers' lists use it too. assertMayAsk checks the managed policy, the workspace rules and the stop switch for the exact URL first. Redirects are refused."
     },
     {
       "siteId": "src/llm/providers/onDevice.ts:request:beb6995571db7df1:1",
@@ -2577,14 +2577,14 @@
       "reason": "The executor checks trusted workspace or ALS scope before socket construction; both AMC callers supply workspace. Preflight denials are definite failures, not unknown effects."
     },
     {
-      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:76a0e2acec607237:1",
+      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:a7477a122e4f00d5:1",
       "path": "src/tools/builtin/nativeToolBreadth/governedFetch.ts",
-      "line": 155,
+      "line": 163,
       "call": "send",
       "source": "const request = send(url, { method: \"GET\", headers: authorization ? { ...REQUEST_HEADERS, authorization } : REQUEST_HEADERS, signal, agent: false, lookup: pinned }, (response) => {",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Native web_fetch and each web_search GET carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision."
+      "reason": "Native web_fetch, each web_search GET and a page that a person pasted into a chat carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision."
     },
     {
       "siteId": "src/trust/trustConfig.ts:httpRequest:440b5f760cfe913f:1",

@@ -96,6 +96,9 @@ const FAILS = {
     ["Open the record", { to: "./evidence?agent=default" }]],
   rules: (at) => [`The rules of this workspace keep your words from ${companyOf(at.ai)}.`,
     `${KEPT} Another AI can answer them.`, other(at)],
+  addresses: ({ owner }) => ["AMC cannot check where questions for an AI go.", html`${KEPT} Nothing was sent. The signed file with the addresses does not check out. An owner
+    can put it back from a copy, or start again with the usual addresses in the terminal: <code>amc models address --reset</code>`, owner ? AGAIN : CHOOSE],
+  moved: () => ["An owner gave this AI another address.", `${KEPT} Nothing went to the old address. Send them again: AMC then uses the new one.`, AGAIN],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
   untrusted: () => ["This computer does not trust this folder yet.",
     html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
@@ -103,6 +106,9 @@ const FAILS = {
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
+  skill: ({ why }) => [why || "AMC could not start this skill.",
+    `${KEPT} Write / alone to see what there is. The AI gets words that do not begin with /.`, CHANGE],
+  choice: ({ why }) => [why || "AMC cannot use a choice that you made for this chat.", KEPT, ["Change it", { act: "tune" }]],
   webRefused: () => ["The AI company refused the web search.", "Check your key and search settings or ask without the web.", PLAIN],
   folder: () => ["The AI cannot use the folder right now.", `${KEPT} They can go without the folder.`,
     ["Ask without the folder", { act: "ask-plain" }]],
@@ -113,11 +119,11 @@ const FAILS = {
 const KINDS = {
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
   NATIVE_READ_ONLY: "signatures", NATIVE_CHAT_STOP_REACHED: "stop", NATIVE_MONTH_USED_UP: "month", NATIVE_MONTH_UNCOUNTED: "month", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
-  NATIVE_PROXY_UNUSABLE: "proxy", PROXY_UNUSABLE: "proxy", NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
+  NATIVE_PROXY_UNUSABLE: "proxy", PROXY_UNUSABLE: "proxy", NATIVE_AGENT_KEY: "proxy", NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
   NATIVE_CREDENTIAL_LOCKED: "locked", NATIVE_TURN_LIMIT: "full", NATIVE_CHAT_TOO_LONG: "full", NATIVE_TASK_RECORD_FULL: "full",
   NATIVE_INPUT_TOO_LARGE: "long", NATIVE_TASK_HISTORY_LIMIT: "many", NATIVE_CAPACITY: "four", [MOVED_ON]: "window",
   NATIVE_TASK_CONTINUED: "window", NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
-  NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", WEB_REFUSED: "webRefused",
+  NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", NATIVE_WEB_SITES: "choice", NATIVE_VALUE_REFUSED: "choice", NATIVE_SKILL_NOT_STARTED: "skill", WEB_REFUSED: "webRefused",
   NATIVE_SCOPE_CHANGED: "folder", NATIVE_WORKSPACE_NOT_TRUSTED: "folder", NATIVE_RESIDENCY_REFUSED: "rules",
   NATIVE_NOT_RESUMABLE: "closed", NATIVE_RECOVERY_REFUSED: "closed", NATIVE_RESUME_REFUSED: "closed", NATIVE_TASK_CLOSED: "closed",
   NATIVE_TASK_ARCHIVED: "closed", NATIVE_TASK_DESCRIPTOR_UNTRUSTED: "closed", NATIVE_ALREADY_ACTIVE: "window",
@@ -125,6 +131,7 @@ const KINDS = {
   NATIVE_SHUTTING_DOWN: "amc", NATIVE_SETUPS_NOT_SIGNED: "setup", NATIVE_SETUP_GONE: "setup", NATIVE_SETUP_CHANGED: "setup", NATIVE_SETUP_OTHER_AI: "setup",
   NATIVE_SETUP_LOOSER: "setup", NATIVE_SETUP_TOOLS_CHANGED: "setup", NATIVE_SETUP_FIXED: "setup",
   NATIVE_CHATGPT_SIGN_IN: "signin", NATIVE_CHATGPT_LATER: "fault", A4_CHATGPT_SIGN_IN: "signin", A4_CHATGPT_LATER: "fault",
+  AIS_UNTRUSTED: "untrusted", NATIVE_AIS_UNTRUSTED: "untrusted", AIS_BROKEN: "addresses", AIS_UNREADABLE: "addresses", NATIVE_AIS_UNREADABLE: "addresses", OTHER_ADDRESS: "moved", NATIVE_OTHER_ADDRESS: "moved",
   A4_KEY_MISSING: "missing", A4_KEY_REFUSED: "refused", A4_KEY_STORE_LOCKED: "locked", A4_KEY_STORE_UNUSABLE: "locked",
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",
@@ -145,9 +152,13 @@ const NEVER_BEGAN = [
   [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"], [/ proxy .*Nothing was sent\.$|kind of proxy/, "proxy"]
 ];
 
+/** The sentence of AMC about the signed file with the addresses stands inside others, for example when a chat cannot start again. */
+const noAddresses = (words) => typeof words === "string" && words.includes("cannot check the file .amc/ais.yaml");
+
 /** What a refused request means. AMC gave no answer at all when there is no status. */
 export function kindOf(error, ai) {
   if (error?.message?.startsWith?.(rulesNotice)) return "aiRules";
+  if (noAddresses(error?.message)) return "addresses";
   if (!error?.status && !error?.code) return "amc";
   if (error.status === 401) return "out";
   if (NO_LIST.includes(error.code) && !onThisComputer(ai)) return "nameless";
@@ -160,6 +171,7 @@ export function kindOf(error, ai) {
 export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
+  if (noAddresses(error)) return "addresses";
   if (failure) return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
   if (task.stop) return null; // the line under the answer says it (stopAt.js)
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
@@ -188,5 +200,5 @@ export function failCard(fail, more = "") {
       ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p>
       ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}</div>${more}</div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${fail.kind === "choice" && btn(...AGAIN)}</div>${more}</div></div>`;
 }

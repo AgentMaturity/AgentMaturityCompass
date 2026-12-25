@@ -11,6 +11,7 @@
 //           Until it has answered `data` is undefined. An error becomes null: AMC cannot read it now
 //   acts    what its buttons do (look/frame.js). note(api, id, patch) puts what an act found out beside the data
 import { code } from "./parts/code.js";
+import { commitName } from "./parts/commitName.js";
 import { copies } from "./parts/copies.js";
 import { fence } from "./parts/fence.js";
 import { helpers } from "./parts/helpers.js";
@@ -18,12 +19,15 @@ import { here } from "./parts/here.js";
 import { mac } from "./parts/mac.js";
 import { models } from "./parts/models.js";
 import { month } from "./parts/month.js";
+import { moving } from "./parts/moving.js";
 import { places } from "./parts/places.js";
 import { programs } from "./parts/programs.js";
 import { rules } from "./parts/rules.js";
+import { sets } from "./parts/sets.js";
 import { stranger } from "./parts/stranger.js";
+import { told } from "./parts/told.js";
 
-export const PARTS = [rules, fence, stranger, copies, helpers, programs, mac, here, models, month, code, places];
+export const PARTS = [told, rules, fence, stranger, copies, helpers, programs, mac, here, models, month, commitName, code, places, sets, moving];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter(({ everybody }) => everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

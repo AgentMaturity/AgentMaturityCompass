@@ -48,6 +48,7 @@ export function registerTrustPinCommand(trust: Command): void {
       try {
         if (!opts.rootKey && !opts.sessionTokenFile && await trustKeyWithYes(workspace)) return;
         console.log(chalk.yellow(PIN_MONITOR_VOUCHING));
+        if (!opts.sessionTokenFile && canConfirmLocalPin(workspace)) console.log("AMC made the passphrase of this folder itself. It stands in .amc/local-vault-passphrase.");
         const pinned = await pinMonitorKey(workspace, { ...(opts.rootKey ? { rootKeyPath: opts.rootKey } : {}),
           io: { ask: promptPassphrase, ...(opts.sessionTokenFile ? { sessionTokenFile: opts.sessionTokenFile } : {}) } });
         console.log(chalk.green(pinned.alreadyPinned ? `Already pinned; the AMC home trust list was re-signed (sequence ${pinned.sequence}), renewing its expiry.`
@@ -57,7 +58,7 @@ export function registerTrustPinCommand(trust: Command): void {
         }
         console.log("Rerun this command before the list expires (one year); every session start on this machine stops while it is expired.");
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = error instanceof PinDeclined ? "Nothing was changed." : error instanceof Error ? error.message : String(error);
         console.error(chalk.red(message));
         // Refused only for want of a person at a terminal (confirmOperatorFactor's refusal): name the unattended route.
         if (status.admission === "not-pinned" && message.includes("must be run at an interactive terminal")) console.log(chalk.yellow(monitorPinStep(status.fingerprint)));

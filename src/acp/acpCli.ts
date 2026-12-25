@@ -1,6 +1,8 @@
 import type { Command } from "commander";
 import { beginSignatureChecks } from "../ledger/signaturesAhead.js";
 import { COMMAND_MINUTES, COMMAND_OUTPUT_KB, commandLimitsOf } from "../agent/commandLimits.js";
+import { commitsFor } from "../sandbox/commitName.js";
+import { browserPerson } from "../you/aboutYouPerson.js";
 import { startAcpStdio } from "./acpStdioMain.js";
 import { serveAcpStartupRefusal } from "./acpStartupRefusal.js";
 import { openKeyForEditor } from "./editorKey.js";
@@ -113,6 +115,7 @@ export function registerAcpCommands(program: Command): void {
       let handle;
       const initiator = process.env[NATIVE_TASK_INITIATOR_ENV];
       delete process.env[NATIVE_TASK_INITIATOR_ENV];
+      if (initiator !== undefined) commitsFor(browserPerson(initiator));
       // P2-37: the agent's verified prompt pack and A4 context plugin, as Studio composed them; unset before anything runs.
       const composedPrompt = process.env[NATIVE_TASK_SYSTEM_PROMPT_ENV];
       delete process.env[NATIVE_TASK_SYSTEM_PROMPT_ENV];

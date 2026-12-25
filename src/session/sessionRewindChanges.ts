@@ -56,6 +56,8 @@ export interface SessionChanges {
   readonly files: readonly ChangedFile[];
   /** Steps that may have changed something and that no kept text covers: commands, jobs, other agents, outside tools. */
   readonly otherSteps: number;
+  /** The chat that this one was copied from. The record of what changed before the copy belongs to that one. */
+  readonly copyOf: string | null;
 }
 
 export interface ChangesWanted {
@@ -236,7 +238,8 @@ export function changesOf(workspace: string, sessionId: string, rows: readonly E
     const refused = new Set(asked.filter((row) => row.event_type === "tool/result" && metaOf(row).outcome === "DENIED").map((row) => metaOf(row).toolCallId));
     const otherSteps = asked.filter((row) => row.event_type === "tool/call" && !refused.has(metaOf(row).toolCallId)
       && !FILE_TOOLS.has(String(metaOf(row).toolName)) && !READ_ONLY_TOOLS.has(String(metaOf(row).toolName))).length;
-    return { sessionId, answer, answers, files, otherSteps };
+    const from = rows.find((row) => row.event_type === "session/open"), parent = from && (metaOf(from).parentSession as { readonly sessionId?: unknown } | undefined)?.sessionId;
+    return { sessionId, answer, answers, files, otherSteps, copyOf: typeof parent === "string" ? parent : null };
   } catch (error) {
     if (error instanceof SessionRewindRefused && error.code === "UNREADABLE") {
       throw new ChangesRefused("UNREADABLE", "AMC could not read the record of this chat, so no changes are shown. If this folder is locked, unlock it with: amc vault unlock");

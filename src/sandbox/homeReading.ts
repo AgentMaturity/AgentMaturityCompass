@@ -52,5 +52,5 @@ export function openInHome({ workspace, writable = [], also = [], path = process
 /** One line under a command that failed, when a closed home folder may be the reason: the error names it or a folder above. */
 export function homeNote(failed: boolean, stderr: string): string {
   if (!failed || !refusedByFence(stderr) || !(closedHomes().some(home => stderr.includes(`${home}/`)) || /(^|[\s'"])\.\.(\/|\b|:)/m.test(stderr))) return stderr;
-  return `${stderr}${stderr.endsWith("\n") ? "" : "\n"}amc: commands here read this folder and your tools, and nothing else of your home folder. That may be the reason. An owner can open it: take homeReading out of .amc/tools.yaml, then sign the file: amc tools sign\n`;
+  return `${stderr}${stderr.endsWith("\n") ? "" : "\n"}amc: commands here read this folder and your tools, and nothing else of your home folder. That may be the reason. An owner can open it on the page What an AI may do, under Run commands.\n`;
 }
