@@ -79,7 +79,7 @@ describe("chat display of a turn child's stderr", () => {
       const { view, out, err } = display();
       for (let at = 0; at < stream.length; at += size) view.child(stream.slice(at, at + size));
       view.end();
-      expect(out()).toBe("Plan\n\n  • first item\n  1. step one\n\n  ts\n  const x = 1;\nDone now.\n");
+      expect(out()).toBe("Plan\n\n  • first item\n  1. step one\n\n  ── ts\n  const x = 1;\nDone now.\n");
       expect(view.liveText()).toBe(reply);
       expect(view.context()).toEqual({ promptTokens: 1200, windowTokens: 200000 });
       // Chat says the setup and confinement lines from its own readiness check; progress lines and the ending are not shown.
@@ -185,11 +185,11 @@ describe("chat display of a turn child's stderr", () => {
     view.clear();
   });
 
-  it("passes through what it does not recognise and a turn that did not complete, colour kept and other controls shown", () => {
+  it("hides the cancellation footer and keeps unknown lines, colour and visible controls", () => {
     const { view, err } = display();
     view.child("native error at turn 1, step 1: TRANSPORT\nturn 1 ended: cancelled\n\u001b[33mwarn\u001b[39m \u001b]0;title\u0007x\n");
     view.end();
-    expect(err()).toBe("native error at turn 1, step 1: TRANSPORT\nturn 1 ended: cancelled\n\u001b[33mwarn\u001b[39m \\u001b]0;title\\u0007x\n");
+    expect(err()).toBe("native error at turn 1, step 1: TRANSPORT\n\u001b[33mwarn\u001b[39m \\u001b]0;title\\u0007x\n");
   });
 
   it("shows a reply that imitates the end of the preview and AMC's own lines as model text, changing nothing", () => {
