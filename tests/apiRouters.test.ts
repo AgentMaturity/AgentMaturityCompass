@@ -538,6 +538,7 @@ vi.mock("../src/enforce/guardrailControlState.js", () => ({
     "context-window-guard": "payloadAnomaly"
   },
   inspectGuardrailControlState: m.inspectGuardrailControlState,
+  inspectGuardrailControlStateReadOnly: m.inspectGuardrailControlState,
   recoverGuardrailControlState: m.recoverGuardrailControlState,
   setGuardrailRequested: m.setGuardrailRequested,
   applyGuardrailControlProfile: m.applyGuardrailControlProfile
@@ -1029,7 +1030,7 @@ async function assertJsonRoute(
 ): Promise<any> {
   const result = await callRoute(handler, params);
   expect(result.handled).toBe(true);
-  expect(result.status).toBe(expectedStatus);
+  expect(result.status, `${params.method} ${params.pathname} ${String(result.json?.error ?? "")}`).toBe(expectedStatus);
   expect(result.json?.ok).toBe(true);
   return result.json.data;
 }
