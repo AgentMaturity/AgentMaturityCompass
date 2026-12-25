@@ -19,11 +19,11 @@ import { admitFolderContent, FOLDER_NOT_TRUSTED_WORDS } from "../../security/wor
 import { ACTION_CLASSES } from "../../governor/actionCatalog.js";
 import type { ActionClass } from "../../types.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { commandEnv, PROVIDER_KEY_ENV_NAMES } from "../../utils/providerKeys.js";
+import { commandEnv, isAiKeyName } from "../../utils/providerKeys.js";
 import { openAuditLog } from "./auditLog.js";
 
 const plainText = (max: number) => z.string().min(1).max(max).refine(value => !/[\u0000-\u001f\u007f]/.test(value), "control characters are not allowed");
-const forbiddenEnv = (name: string): boolean => /^AMC_/i.test(name) || (PROVIDER_KEY_ENV_NAMES as readonly string[]).includes(name);
+const forbiddenEnv = (name: string): boolean => /^AMC_/i.test(name) || isAiKeyName(name);
 
 const delegateSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),

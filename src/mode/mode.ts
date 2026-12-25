@@ -81,6 +81,9 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "agent remove",
     "agent use",
     "provider add",
+    // They say where every question goes and with which key.
+    "models address",
+    "credentials agent",
     "gateway init",
     "gateway bind-agent",
     "policy action init",

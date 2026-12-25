@@ -7,7 +7,8 @@
 import { z } from "zod";
 import { aiCompany, type AiCompanyId } from "./aiCompanies.js";
 import { assertRulesHere, notAllowed } from "./companyKeys.js";
-import { askPath, BrokenKeyError } from "./companyRequest.js";
+import { askPath, BrokenKeyError, type CompanyKey } from "./companyRequest.js";
+import { hostOf } from "./workspaceAis.js";
 import { toErrorMessage } from "../utils/errors.js";
 
 export interface CompanyLeft {
@@ -52,9 +53,10 @@ const READERS: Partial<Record<AiCompanyId, { readonly path: string; readonly rea
 };
 
 /** Nothing is asked where the company does not tell it. */
-export async function companyLeft(workspace: string, id: AiCompanyId, key: string): Promise<CompanyLeft> {
+export async function companyLeft(workspace: string, id: AiCompanyId, key: CompanyKey): Promise<CompanyLeft> {
   const { name, usagePage: page } = aiCompany(id), reader = READERS[id];
   const says = (words: string, known = false): CompanyLeft => ({ provider: id, name, known, words, page, askedAt: new Date().toISOString() });
+  if (typeof key === "object" && key?.place.own) return says(`Your questions for ${name} go to ${hostOf(key.place)}. ${name} cannot tell what is left there.`);
   if (reader === undefined) return says(`${name} does not tell AMC what is left. Its own page shows it.`);
   try { assertRulesHere(workspace, name); } catch (error) { return says(toErrorMessage(error)); }
   try {

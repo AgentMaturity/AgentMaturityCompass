@@ -29,7 +29,7 @@ export function plainErrorText(error) {
     .find(value => value === "AGENT_NOT_NAMED" || value === "INTEGRITY_NOT_MEASURED");
   if (code) return plainCode(code);
   // Class names and internal code prefixes ("ConsoleApiError: ", "Error: ", "BODY_INVALID: ", "transition_illegal: ").
-  text = text.replace(/^(?:\s*(?:[A-Z][A-Za-z]*Error|Error)\s*:\s*)+/, "").replace(/^[A-Za-z]+(?:_[A-Za-z]+)+:\s*/, "").trim();
+  text = text.replace(/^(?:\s*(?:[A-Z][A-Za-z]*Error|Error)\s*:\s*)+/, "").replace(/^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+:\s*/, "").trim();
   for (const [pattern, words] of RULES) {
     const match = text.match(pattern);
     if (match) return words(match);

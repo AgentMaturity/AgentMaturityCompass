@@ -1,7 +1,9 @@
 import type { RouteFailover } from "../agent/routeFailover.js";
 import type { ToolApprovalSeam } from "../agent/approvalGate.js";
 import { markApprovalConsumed } from "../approvals/approvalChainStore.js";
+import { credentialRef } from "../credentials/credentialRef.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
+import { keyForAgent } from "../llm/workspaceAis.js";
 import type { createNativeMcpSampling } from "../mcp/nativeMcpSampling.js";
 import { samplingModel } from "../mcp/nativeMcpSamplingModel.js";
 import type { SessionOpenParams } from "../session/sessionApiTypes.js";
@@ -27,7 +29,9 @@ export function bindMcpSampling(sampling: ComposedMcpSampling, options: Composed
     readEvents: () => session.readEvents(), recordProjectedEvidence: row => session.recordProjectedEvidence(row), assertWritable: () => session.assertWritable(),
     model: () => {
       const route = currentRoute();
-      const pinned = route.pinned ?? llm.pin(route);
+      // The sampling model hides the key in what a server gets, so it has to know the key that this agent really uses.
+      const usual = route.pinned ?? llm.pin(route), key = keyForAgent(options.workspace, options.agentId, usual);
+      const pinned = key === null || key === usual.credentialRef ? usual : { ...usual, credentialRef: credentialRef(key) };
       return { ...samplingModel({ parent: session, identity, route: pinned, credentials,
         params: maxTokens => sampling.params(pinned.providerId, maxTokens),
         makeRuntime: (child, childCredentials) => llm.runtimeForSession(child, childCredentials) }), isCurrent: () => {

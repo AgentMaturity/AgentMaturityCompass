@@ -2,7 +2,7 @@
 import { day as date } from "../look/dates.js";
 import { waitingLine } from "./requests.js";
 import { taskStateLabel } from "../nativeTasksView.js";
-import { withWork } from "./setup.js";
+import { onWeb, withWork } from "./setup.js";
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { chosen } from "../choices.js";
@@ -56,7 +56,7 @@ function entry(task, state, more = "", below = 0) {
   task.taskId === state.open && html` aria-current="true"`}>${lines}</button>${more}</li>`;
 }
 
-const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", news: isNew, folder: ({ tools }) => tools === "workspace" };
+const FITS = { waits: (task, { decisions }) => waitingLine(task, decisions) !== "", news: isNew, folder: (task) => task.tools === "workspace" && !onWeb(task) };
 export const orderNow = () => (Object.hasOwn(ORDERS, chosen("list.order") ?? "") ? chosen("list.order") : "days");
 const pin = (task, name, on) => html`<button type="button" class="c-pin" data-act="pin" data-val="${task.taskId}" aria-label="Pin ${name}" aria-pressed="${String(on)}">${ico("pin", 18)}</button>`;
 

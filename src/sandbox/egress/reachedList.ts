@@ -54,11 +54,13 @@ function rowsOf(workspace: string, sessionId: string | undefined): { readonly ro
   return { rows: uncheckedRows(workspace), checked: false };
 }
 
-/** What the row says. The rows of a chat say it in their signed notes, the rows of a person's command in their content. */
+/** A page that a person pasted (src/studio/openPage.ts) and the test of a search service (src/tools/webSearchService.ts). */
+const ASKED_BY_PERSON: readonly unknown[] = ["PAGE_ASKED", "SEARCH_TESTED"];
+/** What the row says. The rows of a chat say it in their signed notes, the rows of what a person did in their content. */
 function said(workspace: string, row: EvidenceEvent): { readonly about: Record<string, unknown>; readonly whole: boolean } {
   try {
     const about = JSON.parse(evidenceWithOpenedMetadata(workspace, row).meta_json) as Record<string, unknown>;
-    if (about.auditType !== "NATIVE_SHELL_EGRESS" || about.source !== "ops") return { about, whole: true };
+    if ((about.auditType !== "NATIVE_SHELL_EGRESS" && !ASKED_BY_PERSON.includes(about.auditType)) || about.source !== "ops") return { about, whole: true };
     const payload = readEventPayload(workspace, row);
     if (payload.status === "pruned") return { about: {}, whole: true };
     return payload.status === "ok" && sha256Hex(payload.bytes) === row.payload_sha256 ? { about: JSON.parse(payload.bytes.toString("utf8")) as Record<string, unknown>, whole: true } : { about: {}, whole: false };
@@ -74,9 +76,10 @@ function siteIn(about: Record<string, unknown>): { readonly site: string; readon
   return { site: redactSecrets(about.host, () => "(a key)").redacted.slice(0, 253), port: about.port, by: web ? "web-tool" : "personCommand" in about ? "person" : "command", through: about.decision === "allow" };
 }
 /** The same for one row out of all the records (leaves/wentOut.ts). It throws when AMC cannot read what the row says. */
-export function siteOfRow(workspace: string, row: EvidenceEvent): ReturnType<typeof siteIn> {
+export function siteOfRow(workspace: string, row: EvidenceEvent): Pick<NonNullable<ReturnType<typeof siteIn>>, "site" | "through"> | null {
   const { about, whole } = said(workspace, row);
   if (!whole) throw new Error("AMC cannot read this row now.");
+  if (ASKED_BY_PERSON.includes(about.auditType)) return typeof about.host === "string" ? { site: about.host.slice(0, 253), through: about.decision === "allow" } : null;
   return siteIn(about);
 }
 

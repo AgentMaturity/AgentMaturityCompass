@@ -8,14 +8,15 @@ import { LocalCredentialsService } from "../credentials/localCredentialsService.
 import { credentialRef } from "../credentials/credentialRef.js";
 import { ownerKey } from "../identity/chatgpt/keptSignIn.js";
 import { integrationsConfigPath, integrationsConfigSigPath, loadVerifiedIntegrationsConfig } from "../integrations/integrationStore.js";
-import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
 import { listScopedMcpConfigs, scopedMcpDirs } from "../mcp/mcpScopes.js";
 import { resolveOtelEnvConfig } from "../observability/otelEnvConfig.js";
 import { resolveSessionStoreBackend } from "../persistence/openSessionEventStore.js";
 import { readPostgresUrl } from "../persistence/postgres/syncPgClient.js";
 import { reachesOnlyAis } from "../residency/onlyAis.js";
+import { agentKeys, AIS_BROKEN, AIS_UNTRUSTED, AisUntrusted, ownAddresses, placeOf, readAis } from "../llm/workspaceAis.js";
 import { proxyHere } from "../studio/firmProxy.js";
 import { STUDIO_KEY_PROVIDERS } from "../studio/nativeTaskTypes.js";
+import { searchState } from "../tools/webSearchService.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { loadTrustConfig, trustConfigPath, verifyTrustConfigSignature } from "../trust/trustConfig.js";
 import { pathExists } from "../utils/fs.js";
@@ -55,13 +56,20 @@ export const isHere = (host: string): boolean => LOCAL.test(host);
 
 export const companyOf = (ai: string): string => aiCompanies([]).find(({ ais }) => ais.includes(ai))?.name ?? aiName(ai);
 
+/** Why AMC asks no AI at all while the signed file with the addresses does not count. Its own sentence can name a server, so it stays out. */
+const noAis = (error: unknown): Answer => closed(error instanceof AisUntrusted ? AIS_UNTRUSTED : AIS_BROKEN);
+
 function ais({ ais: connected, workspace, env }: Asked): Answer {
+  let own: ReadonlyMap<string, string>;
+  try { own = new Map(ownAddresses(workspace).map(({ provider, address }) => [provider, hostOf(address)])); } catch (error) { return noAis(error); }
   if (connected === null) return { state: "unknown", text: "AMC cannot read now which AIs have a key." };
   if (connected.length === 0) return closed("No AI of a company is connected. An AI on this computer gets your words here.");
+  const far = connected.filter(ai => !isHere(own.get(ai) ?? ""));
+  if (far.length === 0) return closed("An owner gave your AIs an address on this computer. AMC does not see what the program there sends on.");
   const { problem, through } = proxyHere(workspace, env);
   if (problem !== null) return closed(problem);
-  return open(`What you write in a chat goes to the AI you chose, with the files you add and what its tools read.${through === null ? "" : " It goes through the proxy that this computer names."}`,
-    [...connected.map(ai => companyOf(ai) === aiName(ai) ? aiName(ai) : `${aiName(ai)} (${companyOf(ai)})`), ...(through === null ? [] : [`${through} (proxy)`])]);
+  return open(`What you write in a chat goes to the AI you chose, with the files you add and what its tools read.${far.some(ai => own.has(ai)) ? " An owner gave an AI another address, so your words go there." : ""}${through === null ? "" : " It goes through the proxy that this computer names."}`,
+    [...far.map(ai => own.has(ai) ? `${aiName(ai)} at ${own.get(ai)}` : companyOf(ai) === aiName(ai) ? aiName(ai) : `${aiName(ai)} (${companyOf(ai)})`), ...(through === null ? [] : [`${through} (proxy)`])]);
 }
 
 function sites({ workspace, env }: Asked): Answer {
@@ -132,11 +140,30 @@ function database({ workspace }: Asked): Answer {
     : open("Your own database gets the records of the workspace. This way stays open when AMC reaches only the AIs.", [host]);
 }
 
-/** src/llm/companyPictures.ts: the only words that go to OpenAI beside a chat, and only with its key. */
-function pictures({ ais: connected }: Asked): Answer {
+/** src/llm/companyPictures.ts: the only words that go to OpenAI beside a chat, and only with its key and at its own address. */
+function pictures({ ais: connected, workspace }: Asked): Answer {
+  try { if (ownAddresses(workspace).some(({ provider }) => provider === "openai")) return closed("Questions for OpenAI go to another address here, and AMC makes no pictures there."); } catch (error) { return noAis(error); }
   if (connected === null) return { state: "unknown", text: "AMC cannot read now which AIs have a key." };
   return connected.includes("openai") ? { state: "asked", text: "The words for a picture go to OpenAI when you press Make the picture.", places: [companyOf("openai")] }
     : closed("AMC makes pictures with a key of OpenAI, and there is none.");
+}
+
+/** src/studio/openPage.ts */
+function pages({ workspace }: Asked): Answer {
+  try { if (!readAis(workspace).file.ais.pages) return closed("AMC does not open pages that people paste into a chat. An owner can switch it on."); } catch (error) { return noAis(error); }
+  const refused = shut(workspace);
+  return refused === null ? { state: "asked", text: "When you paste an address into a chat and say yes, AMC asks that site for the page. Sites on your own list need no yes." } : closed(refused);
+}
+
+/** src/tools/webSearchService.ts */
+function search({ workspace }: Asked): Answer {
+  let service: string;
+  try { ({ service } = readAis(workspace).file.ais.search); } catch (error) { return noAis(error); }
+  if (service === "") return closed("No search service is set for agents.");
+  if (isHere(hostOf(service))) return closed("The search service of your agents runs on this computer. AMC does not see what it sends on.");
+  const refused = shut(workspace);
+  if (refused !== null) return closed(refused);
+  return searchState(workspace).problem === "" ? open("The search service gets the words that an agent searches for.", [hostOf(service)]) : closed("An owner named a search service, and the signed rules do not let agents use it yet.");
 }
 
 /** A way that only a person opens, each time anew. */
@@ -149,6 +176,8 @@ const WAYS: readonly (Pick<WayOut, "id" | "title" | "page"> & { readonly read: (
   { id: "ais", title: "The AIs you use", page: "integrations?view=ais", read: ais },
   { id: "pictures", title: "Pictures from OpenAI", page: "integrations?view=ais", read: pictures },
   { id: "sites", title: "Sites that agents may reach", page: "ai-rules", read: sites },
+  { id: "search", title: "A search service for agents", page: "integrations?view=ais", read: search },
+  { id: "pages", title: "Pages that you paste", page: "settings#workspace", read: pages },
   { id: "servers", title: "Tool servers", page: "integrations", read: servers },
   { id: "programs", title: "Other AI programs", page: "settings#helpers", read: programs },
   { id: "messages", title: "Messages", page: "integrations?view=messages", read: messages },
@@ -168,13 +197,19 @@ export function waysOut(asked: Asked, namesPlaces: boolean): readonly WayOut[] {
   });
 }
 
-/** The AIs of companies that have a key on this computer, and ChatGPT when this person signed in to it. Null while AMC cannot read its key store. */
+/** The AIs of companies that have a key on this computer, for everybody or for one agent, and ChatGPT when this person signed in to it. Null while AMC cannot read its key store. */
 export async function connectedAis(workspace: string, principal: string | null, env: NodeJS.ProcessEnv = process.env): Promise<readonly string[] | null> {
   try {
     const store = new LocalCredentialsService({ env, projectDir: null, includeDotenv: false, watch: false });
     try {
       const has = (ref: string | null): boolean => ref !== null && store.describe(credentialRef(ref)).configured === true;
-      return [...STUDIO_KEY_PROVIDERS.filter(id => has(defaultCredentialRefFor(id, undefined))), ...(principal !== null && has(`AMC_CHATGPT_SIGN_IN_${ownerKey(workspace, principal).slice(0, 32)}`) ? ["chatgpt"] : [])];
+      const ofAgents = agentKeys(workspace);
+      const usable = (id: string): boolean => {
+        const place = placeOf(workspace, id);
+        // An own address on this computer needs no key.
+        return place !== null && (place.own && place.keyName === null || has(place.keyName) || ofAgents.some(({ provider, keyName }) => provider === id && has(keyName)));
+      };
+      return [...STUDIO_KEY_PROVIDERS.filter(usable), ...(principal !== null && has(`AMC_CHATGPT_SIGN_IN_${ownerKey(workspace, principal).slice(0, 32)}`) ? ["chatgpt"] : [])];
     } finally { await store.close(); }
   } catch { return null; }
 }

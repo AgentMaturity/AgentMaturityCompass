@@ -21,7 +21,7 @@ function change(api, web) {
 /** "Off" needs no question. Before "on" a person hears who chooses the search words, and from what. */
 export function changeWeb(api, web) {
   const view = now(api.state);
-  if (web === view.web || fixed(view) || (web && !webAccess(view.can, view.ai).available)) return undefined;
+  if (web === view.web || fixed(view) || (web && (!webAccess(view.can, view.ai).available || webAccess(view.can, view.ai).service))) return undefined;
   if (!web || view.task.tools === "web") return change(api, web);
   const company = companyOf(view.ai);
   return api.ask("Use the web in this chat?", `${company} can then look things up on the web for this chat. It chooses the search words from what you wrote.`,

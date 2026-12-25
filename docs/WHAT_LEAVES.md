@@ -10,9 +10,11 @@ The page reads each way as it is set up at this moment:
 
 | Way | What goes there |
 | --- | --- |
-| The AIs you use | What you write in a chat, the files you add and what its tools read. AMC names the companies that have a key, and ChatGPT when you signed in to it. A plan under **Schedules** asks the AI of the plan at its times. |
-| Pictures from OpenAI | The words for a picture, when you press **Make the picture** in a chat. This needs a key of OpenAI. |
+| The AIs you use | What you write in a chat, the files you add and what its tools read. AMC names the companies that have a key, and ChatGPT when you signed in to it. When an owner gave a company another address, for example a server of your firm, AMC names that address, and the words go there. A plan under **Schedules** asks the AI of the plan at its times. |
+| Pictures from OpenAI | The words for a picture, when you press **Make the picture** in a chat. This needs a key of OpenAI and works only at the address of OpenAI itself. |
 | Sites that agents may reach | What an agent asks for, with a tool or with a command inside the fence. A command that you type yourself with `!` in a terminal chat reaches the same sites and no other. The signed rules name them. |
+| A search service for agents | The words that an agent searches for, when an owner named a search service and the signed rules let agents use it. |
+| Pages that you paste | AMC asks the site for a page when you paste its address into a chat and say yes. Sites on your own list need no yes. An owner switches this on. |
 | Tool servers | What an agent asks a server. A server on this computer can send things on, and AMC does not see that. |
 | Other AI programs | A task that the AI of a chat hands to a program on this computer, each time with a yes. An owner signs which programs may take one ([Helpers](HELPERS.md)). AMC does not see what such a program sends on. |
 | Messages | Short messages to the places under **Connections**, for example when a decision waits. |

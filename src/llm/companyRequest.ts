@@ -12,9 +12,8 @@ import { checkEgress } from "../residency/checkEgress.js";
 import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { containsCredential } from "./adapter/credentialGuard.js";
 import { chatModels, companyListFor, keepEnds, readListPage, type CompanyList, type CompanyModel, type ListPage } from "./companyModels.js";
-import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
 import { studioProxyProblem } from "../studio/firmProxy.js";
-import { OLLAMA_DEFAULT_BASE_URL } from "./providers/ollamaContract.js";
+import { placeOf, usualBase, type AiPlace } from "./workspaceAis.js";
 
 export const modelId = z.string().min(1).max(512).refine(value => !/[\s\u0000-\u001f\u007f]/u.test(value));
 /** A model's name as a person may read it. */
@@ -40,7 +39,11 @@ export class BrokenKeyError extends Error {
 }
 
 interface CompanyRequest {
-  readonly workspace: string; readonly providerId: string; readonly origin: string; readonly list: CompanyList;
+  readonly workspace: string; readonly providerId: string; readonly list: CompanyList;
+  /** The web address before the paths of this company. */
+  readonly origin: string;
+  /** At an address of the workspace: the piece that the paths of this company begin with and that address already holds. */
+  readonly cut?: string;
   /** Null for a model server on this computer. */
   readonly key: string | null; readonly signal: AbortSignal;
 }
@@ -62,10 +65,13 @@ export async function askCompany(workspace: string, providerId: string, url: str
   return fetch(url, { ...init, redirect: "error" });
 }
 
-async function ask({ workspace, providerId, origin, list, key, signal }: CompanyRequest, path: string, query: Readonly<Record<string, string>>): Promise<Response> {
+/** One path of the company behind its address. */
+export const urlAt = ({ origin, cut = "" }: Pick<CompanyRequest, "origin" | "cut">, path: string): string => `${origin}${path.startsWith(cut) ? path.slice(cut.length) : path}`;
+
+async function ask({ workspace, providerId, origin, cut, list, key, signal }: CompanyRequest, path: string, query: Readonly<Record<string, string>>): Promise<Response> {
   if (key !== null && !KEY_WORD.test(key)) throw new BrokenKeyError();
   const asked = new URLSearchParams(query).toString();
-  return askCompany(workspace, providerId, `${origin}${path}${asked === "" ? "" : `?${asked}`}`,
+  return askCompany(workspace, providerId, `${urlAt({ origin, ...(cut === undefined ? {} : { cut }) }, path)}${asked === "" ? "" : `?${asked}`}`,
     { method: "GET", headers: { accept: "application/json", ...(key === null ? {} : list.headers(key)) }, signal });
 }
 
@@ -105,24 +111,40 @@ export interface CompanyModels {
   readonly complete: boolean;
 }
 
-/** The one web address AMC uses for this company, or for this model server on this computer. */
-export function companyOrigin(providerId: string): string | null {
-  const base = providerId === "ollama" ? OLLAMA_DEFAULT_BASE_URL : nativeRouteDefaults(providerId)?.defaultBaseUrl;
-  return base == null ? null : new URL(base).origin;
+/** A key and the one address it belongs to. A key alone, as text, is the usual key of the company and goes only to the company. */
+export interface PlacedKey { readonly place: AiPlace; readonly value: string | null }
+export type CompanyKey = string | PlacedKey | null;
+const isPlaced = (key: CompanyKey): key is PlacedKey => key !== null && typeof key !== "string";
+export const keyValue = (key: CompanyKey): string | null => isPlaced(key) ? key.value : key;
+
+/** The address that counts in this workspace, with the key that goes there; null: no such key is saved. */
+export function placedKey(workspace: string, providerId: string, resolve: (name: string) => string | null): PlacedKey | null {
+  const place = placeOf(workspace, providerId);
+  if (place === null) return null;
+  const value = place.keyName === null ? null : resolve(place.keyName);
+  return value === null && place.keyName !== null ? null : { place, value };
 }
 
-/** Everything `ask` needs, at the company's own address; null: AMC knows no list for it. */
-function fixedRequest(workspace: string, providerId: string, key: string | null): CompanyRequest | null {
-  const list = companyListFor(providerId), origin = companyOrigin(providerId);
-  return list === null || origin === null ? null : { workspace, providerId, origin, list, key, signal: within(undefined) };
+/** Where the paths of this company's list begin at its address. */
+export function requestAt(providerId: string, place: AiPlace | null): Pick<CompanyRequest, "origin" | "cut"> | null {
+  const usual = usualBase(providerId);
+  if (usual === null) return null;
+  const { origin, pathname } = new URL(usual);
+  return place?.own ? { origin: place.baseUrl, cut: pathname.replace(/\/$/, "") } : { origin };
+}
+
+/** Everything `ask` needs, at the one address this key belongs to; null: AMC knows no list for it. */
+function fixedRequest(workspace: string, providerId: string, key: CompanyKey): CompanyRequest | null {
+  const list = companyListFor(providerId), at = requestAt(providerId, isPlaced(key) ? key.place : null);
+  return list === null || at === null ? null : { workspace, providerId, ...at, list, key: keyValue(key), signal: within(undefined) };
 }
 
 /**
  * The models a person can chat with, of those whose name AMC takes (`usable`); null: AMC knows no list for this company.
  * When a later page fails, what was read so far is given, marked as not complete.
  */
-export async function listCompanyModels(workspace: string, providerId: string, key: string | null, usable: (id: string) => boolean): Promise<CompanyModels | null> {
-  const request = fixedRequest(workspace, providerId, key);
+export async function listCompanyModels(workspace: string, providerId: string, placed: CompanyKey, usable: (id: string) => boolean): Promise<CompanyModels | null> {
+  const request = fixedRequest(workspace, providerId, placed), key = keyValue(placed);
   if (request === null) return null;
   const listed = new Map<string, ListPage["rows"][number]["row"]>();
   let complete = false;
@@ -141,17 +163,17 @@ export async function listCompanyModels(workspace: string, providerId: string, k
 }
 
 /** What the company answers to one question with this key: the status, and for a 400 its text, which names the cause. Null: AMC knows no such question. */
-export async function askWithKey(workspace: string, providerId: string, key: string): Promise<{ readonly status: number; readonly says: string } | null> {
+export async function askWithKey(workspace: string, providerId: string, key: CompanyKey): Promise<{ readonly status: number; readonly says: string } | null> {
   const request = fixedRequest(workspace, providerId, key);
   if (request === null) return null;
-  const response = await ask(request, request.list.checkPath ?? request.list.path, {});
+  const response = await ask(request, (request.cut === undefined ? request.list.checkPath : undefined) ?? request.list.path, {});
   const says = response.status === 400 ? await readBoundedResponseText(response, 65_536, { missing: "", overflow: "" }).catch(() => "") : "";
   if (response.status !== 400) try { await response.body?.cancel(); } catch { /* only the status counts */ }
   return { status: response.status, says };
 }
 
 /** One question at a fixed path of the company, with this key. Its answer is null unless it is a small piece of JSON. */
-export async function askPath(workspace: string, providerId: string, key: string, path: string): Promise<{ readonly status: number; readonly answer: unknown }> {
+export async function askPath(workspace: string, providerId: string, key: CompanyKey, path: string): Promise<{ readonly status: number; readonly answer: unknown }> {
   const request = fixedRequest(workspace, providerId, key);
   if (request === null) throw new Error("AMC knows no address for this company.");
   const response = await ask(request, path, {});
