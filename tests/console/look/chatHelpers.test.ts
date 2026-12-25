@@ -7,6 +7,9 @@ import { talk } from "../../../src/console/assets/chat/talk.js";
 import { list } from "../../../src/console/assets/chat/list.js";
 import { bar } from "../../../src/console/assets/chat/bar.js";
 
+// These render checks run without the page observer.
+vi.mock("../../../src/console/assets/look/cover.js", () => ({ coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
+
 const id = "a".repeat(64);
 const task = { taskId: "program:" + id, helperId: "codex", revision: 1, state: "ready", updatedAt: Date.now() };
 const can = { providers: [{ id: "codex" }, { id: "stub" }] };
@@ -71,7 +74,7 @@ test("each route code and recorded failure has a sentence", () => {
 
 test("the chooser explains account and role limits, escapes long rows and never starts disabled helpers", async () => {
   const programs = await discover({ thisComputer: true, account: false });
-  expect(String(helperGroup({ programs }))).toMatch(/amc account.*Keep my work/);
+  expect(String(helperGroup({ programs }))).toMatch(/A helper needs an account on this computer.*data-act="amc-account" data-val="Use a helper".*Make an account/);
   expect(String(helperGroup({ programs: await discover({ roles: ["VIEWER"] }) }))).toContain("owner");
   const words = { group: "Helpers that work by themselves", payer: "Cost", history: "History", scope: "Scope", warning: "Warning" };
   const row = { id: "codex", name: "Codex", enabled: true, digest: id, company: "<b>", path: "/Mac" };

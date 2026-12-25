@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { CredentialVaultLockedError } from "../../../src/credentials/credentialsVault.js";
 import { turnFailureWords } from "../../../src/studio/nativeResidency.js";
 import { aiCodes } from "../../../src/llm/aiFailures.js";
 import { endedBadly, failCard, kindOf } from "../../../src/console/assets/chat/fails.js";
+
+// These render checks run without the page observer.
+vi.mock("../../../src/console/assets/look/cover.js", () => ({ coverActs: {}, coverPerson: vi.fn(), startCover: vi.fn(), coverLine: vi.fn() }));
 
 const CLAUDE = { provider: "anthropic", model: "claude-opus-5-6", name: "Claude Opus 5.6", leaves: null, pictures: true };
 const OLLAMA = { provider: "ollama", model: "qwen3:4b", name: "", leaves: false, pictures: false };
@@ -20,12 +23,16 @@ describe("what a person reads when no answer came", () => {
     expect(card).toContain("vault passphrase or an owner sign-in");
   });
 
-  test("every reason that AMC can give has words of its own, one press that helps, and no code", () => {
+  test("every reason that AMC can give has words of its own, a way forward, and no error code", () => {
     const cards = aiCodes.map((code) => read({ kind: endedBadly(view({ failure: { code } })) }));
     expect(new Set(cards).size).toBe(aiCodes.length);
     for (const [index, code] of aiCodes.entries()) {
-      expect(cards[index], code).not.toMatch(/[A-Z]+_[A-Z]+|undefined|please|!/i);
-      expect(presses({ kind: endedBadly(view({ failure: { code } })) }), code).toBe(1);
+      const card = cards[index]!;
+      if (code === "PROXY_SIGN_IN") expect(card).toContain("Put them into HTTPS_PROXY in your own shell");
+      expect(code === "PROXY_SIGN_IN" ? card.replace("HTTPS_PROXY", "") : card, code).not.toMatch(/[A-Z]+_[A-Z]+|undefined|please|!/i);
+      const kind = endedBadly(view({ failure: { code } }));
+      expect(presses({ kind }), code).toBe(code === "AIS_UNTRUSTED" ? 2 : 1);
+      if (code === "AIS_UNTRUSTED") expect(card).toContain("Look at it and decide… Try again");
     }
   });
 
@@ -53,7 +60,8 @@ describe("what a person reads when no answer came", () => {
     expect([noKey, closed, other, noTrust, signIn, "Native startup did not finish."].map(why))
       .toEqual(["missing", "locked", "locked", "untrusted", "signin", "unstarted"]);
     expect(read({ kind: "locked", why: closed })).toContain("start it again with: amc up");
-    expect(read({ kind: "untrusted" })).toContain("amc trust workspace");
+    expect(read({ kind: "untrusted" })).toContain("Look at them first. Then send your words again. Look at it and decide…");
+    expect(String(failCard({ ai: CLAUDE, text: "My question", kind: "untrusted" } as never))).toContain('data-act="fo-trust"');
     expect(read({ kind: "unstarted" })).toBe("AMC could not start this chat. Your words are kept. Try again");
   });
 
