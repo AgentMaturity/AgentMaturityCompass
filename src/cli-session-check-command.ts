@@ -5,7 +5,7 @@
 import { join } from "node:path";
 import type { Command } from "commander";
 import chalk from "chalk";
-import { UNANCHORED_ERASURE, verifyAgentRun, type AgentRunVerification } from "./agent/runReport.js";
+import { otherSessionOpen, UNANCHORED_ERASURE, verifyAgentRun, type AgentRunVerification } from "./agent/runReport.js";
 import { openVaultForChats } from "./cli-session-list-commands.js";
 import { agentRunExitCode, trustFromFlags } from "./cli-trust-flags.js";
 import { resolveAgentId } from "./fleet/paths.js";
@@ -22,17 +22,20 @@ const NO_CHAT = "There is no chat in this folder yet. Begin one with amc chat.";
 const NOT_SHOWN = "Such a check does not show whether an answer is right.";
 
 type Report = Pick<AgentRunVerification, "integrityOk" | "trustRoot" | "status" | "payloadsNotEvaluated" | "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords" | "quarantinedSessions"
-  | "ledgerErrors" | "sessionChainErrors" | "unsignedRowIds" | "requests" | "headAnchor">;
+  | "ledgerOk" | "ledgerErrors" | "sessionChainErrors" | "unfinalizedSessions" | "erasureInspectionError" | "unsignedRowIds" | "requests" | "headAnchor">;
 type Seals = Pick<SessionSealDowngradeStatus, "sealDowngradeChecked" | "legacySeals">;
 type Admission = ReturnType<typeof monitorPinStatus>["admission"];
 
 /** `good` only for code 0. `fault`: something in the record is wrong. `open`: the check did not come to its end, or found something to look at. */
 export interface CheckWords { readonly found: "good" | "open" | "fault"; readonly lines: readonly string[] }
 
-/** What is wrong with the record, from the parts of the report. Words that are locked, or were deleted with a note, are no fault. */
+/** The other chats of the folder that are open now, or broke off. They keep the check of the folder waiting. */
+const waitsFor = (report: Report): readonly string[] => (report.unfinalizedSessions ?? []).map(otherSessionOpen).filter(line => report.sessionChainErrors.includes(line));
+
+/** What is wrong with the record, from the parts of the report. Words that are locked, or were deleted with a note, are no fault, and neither is another chat that is open. */
 function faults(report: Report): string[] {
-  const unsigned = report.unsignedRowIds.length;
-  return [...report.ledgerErrors, ...report.sessionChainErrors, ...(unsigned === 0 ? [] : [`${unsigned} ${unsigned === 1 ? "entry has" : "entries have"} no signature.`]),
+  const unsigned = report.unsignedRowIds.length, waits = waitsFor(report);
+  return [...report.ledgerErrors, ...report.sessionChainErrors.filter(line => !waits.includes(line)), ...(unsigned === 0 ? [] : [`${unsigned} ${unsigned === 1 ? "entry has" : "entries have"} no signature.`]),
     ...report.requests.flatMap(({ status, detail }) => ["reconstructed", "payload-erased", "payload-pruned"].includes(status) || detail === UNANCHORED_ERASURE ? [] : [detail ?? "A question to the AI cannot be read back from the record."])];
 }
 
@@ -51,14 +54,17 @@ export function checkWords(name: string, id: string, report: Report, seals: Seal
   if (report.restoredAfterErasure?.length) return open(`Look at this first: words of ${chat} are there again, although a signed note says that they were deleted.`);
   if (locked || report.payloadsNotEvaluated?.length) return open("Not checked to the end: the words of the chats here are locked. Type the command in a terminal, where AMC asks for the passphrase, or type amc vault unlock first.");
   if (report.erasedReferences?.length || report.requests.some(({ status }) => status === "payload-pruned")) return open(`Not checked to the end: words of ${chat} were deleted, so AMC cannot check all of it.`);
-  if (report.integrityOk && !report.trustRoot.anchored) {
+  const waits = waitsFor(report).length, sound = report.integrityOk || (waits > 0 && report.ledgerOk && report.erasureInspectionError === undefined);
+  const others = waits === 0 ? [] : [`${waits === 1 ? "Another chat in this folder is" : `${waits} other chats in this folder are`} still open, or broke off, so AMC cannot finish the check of the folder now. End what is open, then check again.`];
+  if (sound && !report.trustRoot.anchored) {
     if (admission !== "not-pinned") return open(`Not checked to the end: the parts of the record of ${chat} fit together, but this computer does not accept the key that signed it. Look before you confirm anything: amc trust pin-monitor --status`);
     return { found: "open", lines: [`Half checked: the parts of the record of ${chat} fit together. AMC cannot say yet who signed it, because nobody confirmed the key of this folder.`,
       "Somebody who can write in this folder could have put another record with another key here. To rule that out from now on, confirm the key once: amc trust pin-monitor",
-      ...(report.quarantinedSessions?.length ? ["This folder also has chats whose record broke off, and somebody set them aside."] : []), ...end, NOT_SHOWN] };
+      ...(report.quarantinedSessions?.length ? ["This folder also has chats whose record broke off, and somebody set them aside."] : []), ...others, ...end, NOT_SHOWN] };
   }
   if (report.integrityOk && report.status === VERIFIED_WITH_QUARANTINE) return open("Not checked to the end: this folder has chats whose record broke off, and somebody set them aside. AMC found nothing else.");
   // Sound and signed, and yet something about the rest of the folder stays open: that is no fault of this record.
+  if (sound && waits > 0) return open(`Not checked to the end: AMC found no fault in the record of ${chat}, and it is signed with the key that you confirmed for this folder.`, ...others);
   if (report.integrityOk) return open(`Not checked to the end: AMC found no fault in the record of ${chat}, and it could not finish the check of this folder.`);
   return { found: "fault", lines: [`This record does not check out. Do not rely on ${chat} until you know why.`, more] };
 }

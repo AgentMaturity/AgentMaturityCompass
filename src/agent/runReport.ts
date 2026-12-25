@@ -521,13 +521,15 @@ async function runRequestDerivations(workspace: string, sessionId: string, captu
 
 type CapturedRun = { inputs: AgentRunInputs; rewind: ReturnType<typeof readRewindVerifier> };
 
+/** Another session of the folder is open or broke off. This says nothing about the session that is checked. */
+export const otherSessionOpen = (id: string): string => `Session ${id} is not finalized; a complete-ledger verdict needs every other session closed and sealed`;
+
 function sessionVerificationFindings(workspace: string, sessionId: string, result: RunLedgerProof, live: boolean, batch?: CapturedRun) {
   // Another native session that is open or interrupted is unfinalized too: a cut session/close leaves that shape. A live
   // legacy session (a running Studio's gateway, sessionLiveness.ts) is named in both scopes and is never a chain error.
   const otherLive = [...result.sessions.open, ...result.sessions.interrupted].filter((id) => id !== sessionId);
   const unfinalizedSessions = [...new Set([...result.sessions.liveLegacy.map((open) => open.sessionId), ...otherLive])];
-  const sessionChainErrors = live ? [] : otherLive.map(id =>
-    `Session ${id} is not finalized; a complete-ledger verdict needs every other session closed and sealed`);
+  const sessionChainErrors = live ? [] : otherLive.map(otherSessionOpen);
   const targetFinalized = result.sessions.closed.includes(sessionId);
   const finalizationErrors = live && !targetFinalized ? 1 : 0;
   if (finalizationErrors) {
