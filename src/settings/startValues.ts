@@ -6,6 +6,7 @@
 import type { ManagedState } from "../managed/managedPolicy.js";
 import { isSettingId, settingAt } from "./register.js";
 import { valueSchema, type SettingValue } from "./settingTypes.js";
+import { isOwnWay } from "../you/ownWay.js";
 
 export type StartValues = Readonly<Record<string, SettingValue>>;
 export const ORGANISATION_BEGAN = "Your organisation chose this to begin with. You can change it.";
@@ -29,7 +30,7 @@ function lessCareful(id: string, value: SettingValue): boolean {
 /** Why a value does not count, or null. */
 function whyNot(id: string, value: SettingValue): string | null {
   if (!isSettingId(id) || settingAt(id).once) return "this AMC has no such setting";
-  if (!valueSchema(settingAt(id).control).safeParse(value).success) return "this AMC cannot use the value";
+  if (!valueSchema(settingAt(id).control).safeParse(value).success || isOwnWay(id, value)) return "this AMC cannot use the value";
   return lessCareful(id, value) ? "a start value cannot make AMC less careful" : null;
 }
 

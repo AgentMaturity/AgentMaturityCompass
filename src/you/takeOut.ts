@@ -49,7 +49,7 @@ const readMe = (saved: number, left: readonly string[]): string => [
   "What AMC keeps of you in this workspace", "",
   `chats/          ${saved} ${saved === 1 ? "chat" : "chats"} with every word. Open a file in a browser.`,
   "chats.json      The list of all your chats: name, AI, project, day.",
-  "about-you.json  The sentences that AMC keeps about you, and which AI companies do not get them.",
+  "about-you.json  The sentences that AMC keeps about you, your text for every AI, your own way of answering, and which AI companies do not get them.",
   "settings.json   The settings that you chose. Another AMC takes them with Bring settings from a file.", "",
   "These files are not locked. Whoever gets them can read them.",
   "AMC puts no key and no password in here. When you typed one into a chat, AMC hid it where it recognized it.",
@@ -91,7 +91,7 @@ export async function takeOut({ workspace, person, signedIn, still = () => undef
   still();
   const zip = createZipArchive([...files,
     { path: "chats.json", bytes: json(kept.map(({ row: { name, begun, ai, at, messages, project, away }, file }) => ({ name, begun, ai, at: new Date(at).toISOString(), messages, ...(project === undefined ? {} : { project }), away, file }))) },
-    { path: "about-you.json", bytes: json({ on: about.on, lines: about.lines, order: about.order, work: about.work, hiddenFrom: about.hiddenFrom }) },
+    { path: "about-you.json", bytes: json({ on: about.on, lines: about.lines, always: about.always, way: about.way, order: about.order, work: about.work, hiddenFrom: about.hiddenFrom }) },
     { path: "settings.json", bytes: Buffer.from(settingsFile(person, false)) },
     { path: "read-me.txt", bytes: Buffer.from(readMe(files.length, left)) }]);
   return { zip, chats: files.length, lines: about.lines.length, settings: chosen.length, left };

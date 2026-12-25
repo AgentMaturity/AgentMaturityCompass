@@ -423,6 +423,28 @@ The company gets a small question with your key each time. It costs nothing.
 - Without your choice: off
 - Counts: at once
 
+## What every AI is told
+
+What AMC tells each AI about you and the answers you like.
+
+### How it answers
+
+Choose the way of answering that you like, or write your own on the page About you. An agent that you built, Claude Code and Codex keep their own instruction.
+
+- Name: `chat.style`
+- Can be: `normal` (Normal), `short` (Short), `thorough` (Thorough), `explains` (Explains), `teaches` (Teaches me), `formal` (Formal), `asks` (Asks back), `own` (My own)
+- Without your choice: normal (Normal)
+- Counts: in new chats
+
+### Use what AMC knows about me
+
+Off: the AI gets no line, no text and no way of your own from About you. The rules of a folder and the way it answers stay. When you switch it off in a chat that goes on, older answers can still repeat your lines.
+
+- Name: `chat.about-me`
+- Can be: on or off
+- Without your choice: on
+- Counts: in new chats
+
 ## Keyboard
 
 What the keys do.

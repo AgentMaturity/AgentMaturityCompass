@@ -8,6 +8,7 @@ import { ico } from "../look/icons.js";
 import { chosen } from "../choices.js";
 import { btn } from "../look/kit.js";
 import { known, nameOf } from "./ais.js";
+import { questionIn } from "./forThisChat.js";
 import { fitSaid, saidPart } from "./finder.js";
 import { writing } from "./live.js";
 import { isAway, isPinned, shown } from "./marks.js";
@@ -23,7 +24,7 @@ const day = (time) => date(time, { year: false });
 
 /** The name of a chat that nobody named: the first words that a person wrote in it. */
 export function firstWords(text) {
-  const line = text.replace(/\s+/g, " ").trim();
+  const line = questionIn(text).replace(/\s+/g, " ").trim();
   return line.length <= LONGEST ? line : `${line.slice(0, LONGEST).replace(/\s+\S*$/, "")}…`;
 }
 

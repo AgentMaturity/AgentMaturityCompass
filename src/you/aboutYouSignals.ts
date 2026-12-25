@@ -102,10 +102,10 @@ export function assertPress({ signal, provider }: Press): void {
   }
 }
 
-/** Counts one press, until AMC has asked. `ask` is the question when it is time to ask it. */
+/** Counts one press, until AMC has asked. Nothing is counted while the person paused AMC here or switched the counting off. `ask` is the question when it is time to ask it. */
 export function countPress(value: AboutYou, { signal: pressed, chat, provider, model }: Press): { readonly value: AboutYou; readonly ask: Ask | null } {
   const habit = habitOf(pressed), quiet = { value, ask: null };
-  if (habit === null || !value.on || value.lines.some(line => line.text === habit.text)) return quiet;
+  if (habit === null || !value.on || value.notice === false || value.lines.some(line => line.text === habit.text)) return quiet;
   const { signal } = habit;
   if (value.answered[signal] !== undefined || value.asked.some(one => one.signal === signal)) return quiet;
   if (habit.choice !== undefined && (model === null || mainAi(value.work[habit.choice.work]?.provider ?? "") === habit.choice.ai)) return quiet;

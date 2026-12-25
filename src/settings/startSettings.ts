@@ -9,6 +9,7 @@ import type { SettingsSet } from "./profiles.js";
 import { isSettingId, settingAt, SETTING_IDS } from "./register.js";
 import { fits, SettingsError, settingsFrom } from "./settingsStore.js";
 import type { SettingControl, SettingValue } from "./settingTypes.js";
+import { isOwnWay } from "../you/ownWay.js";
 
 export const START_SETTINGS = "start.for-everybody";
 export const USUAL_HERE = { id: "usual-here", title: "Usual here" } as const;
@@ -26,7 +27,7 @@ function fromWords(control: SettingControl, words: string): SettingValue | undef
 function startValue(id: string, words: string): SettingValue | undefined {
   if (!isSettingId(id) || settingAt(id).once) return undefined;
   const { control } = settingAt(id), value = fromWords(control, words);
-  return fits(control, value) ? value : undefined;
+  return fits(control, value) && !isOwnWay(id, value) ? value : undefined;
 }
 
 const entries = (kept: SettingValue | null | undefined): readonly (readonly [string, string])[] =>

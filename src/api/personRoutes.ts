@@ -12,6 +12,7 @@ import { handleEvidenceSummaryRoute } from './evidenceSummaryRouter.js';
 import { handleFenceRoute } from './fenceRouter.js';
 import { handleFoldersRoute } from './foldersRouter.js';
 import { handleHelperKindsRoute } from './helperKindsRouter.js';
+import { handleInstructionsRoute } from './instructionsRouter.js';
 import { handleLeavesRoute } from './leavesRouter.js';
 import { handleOtherProgramsRoute } from './otherProgramsRouter.js';
 import { handleAddonsRoute } from './pluginAddons.js';
@@ -22,6 +23,7 @@ import { handleSettingsRoute } from './settingsRouter.js';
 import { handleSetupsRoute } from './setupsRouter.js';
 import { handleSigningKeysRoute } from './signingKeysRouter.js';
 import { handleSkillsRoute } from './skillsRouter.js';
+import { handleToldRoute } from './toldRouter.js';
 
 export const PERSON_ROUTES: readonly ApiRouteDefinition[] = [
   {
@@ -89,7 +91,15 @@ export const PERSON_ROUTES: readonly ApiRouteDefinition[] = [
   },
   {
     id: 'about-you', description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
-    prefixes: ['/api/v1/about-you'], methods: ['GET', 'POST', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleAboutYouRoute
+    prefixes: ['/api/v1/about-you'], methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleAboutYouRoute
+  },
+  {
+    id: 'instructions', description: 'What the folder of this AMC tells the AIs that work in it: which instruction files count, one to read, and a change by an owner (docs/FOLDER_INSTRUCTIONS.md)',
+    prefixes: ['/api/v1/instructions'], methods: ['GET', 'POST', 'PUT'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleInstructionsRoute
+  },
+  {
+    id: 'told', description: 'What the AI was told for one answer in a chat of the signed-in person, read from its signed record (docs/WHAT_AN_AI_WAS_TOLD.md)',
+    prefixes: ['/api/v1/told'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated', handler: handleToldRoute
   },
   {
     id: 'leaves', description: 'Which ways out of this computer are open, and what went out (docs/WHAT_LEAVES.md)',

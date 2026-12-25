@@ -19,6 +19,7 @@ import type { EvidenceEvent } from "../../types.js";
 import { canonicalize } from "../../utils/json.js";
 import { normalizeInstructionTouchPath, type NativeFilesystemTouch } from "./nativeFilesystemTouch.js";
 import { posix } from "node:path";
+import { PATH_ACTIVATION_LIMITS } from "../../skills/skillPathGlob.js";
 
 /** Recover the latest delivered snapshot, including sessions created before source attribution existed. */
 export function lastRecordedContextSnapshot(session: NativeContextSession): string | undefined {
@@ -128,13 +129,26 @@ function retainTouch(paths: Map<string, TouchedInstructionPath>, touch: TouchedI
   if (paths.has(touch.path) || paths.size <= MAX_INSTRUCTION_TOUCH_PATHS) paths.set(touch.path, touch);
 }
 
-/** Incremental, session-isolated path discovery from completed native filesystem calls, including earlier turns. */
+/** The newest ones stay when there are more: a rule file with `paths:` looks at no more either (src/skills/skillPathGlob.ts). */
+function retainFile(files: Set<string>, file: string): void {
+  files.delete(file);
+  files.add(file);
+  if (files.size > PATH_ACTIVATION_LIMITS.touched) files.delete(files.values().next().value!);
+}
+
+/** The folders that completed native filesystem calls touched, including earlier turns. */
 export function createSessionTouchedPaths(): (session: NativeContextSession) => readonly TouchedInstructionPath[] {
-  const sessions = new Map<string, { cursor: number; paths: Map<string, TouchedInstructionPath>; pending: Map<string, TouchedInstructionPath>; observed: Set<string> }>();
+  const touches = createSessionTouches();
+  return session => touches(session).paths;
+}
+
+/** The same, with the files that were read or changed. Incremental, and apart for each session. */
+export function createSessionTouches(): (session: NativeContextSession) => { readonly paths: readonly TouchedInstructionPath[]; readonly files: readonly string[] } {
+  const sessions = new Map<string, { cursor: number; files: Set<string>; paths: Map<string, TouchedInstructionPath>; pending: Map<string, TouchedInstructionPath>; observed: Set<string> }>();
   return session => {
     let state = sessions.get(session.sessionId);
     if (state === undefined) {
-      state = { cursor: 0, paths: new Map(), pending: new Map(), observed: new Set() };
+      state = { cursor: 0, files: new Set(), paths: new Map(), pending: new Map(), observed: new Set() };
       sessions.set(session.sessionId, state);
     }
     const rows = session.readEvents();
@@ -165,6 +179,7 @@ export function createSessionTouchedPaths(): (session: NativeContextSession) => 
         state.pending.delete(key);
         if (touch !== undefined && meta.denied !== true && meta.outcome !== "DENIED" && meta.outcome !== "CANCELLED") {
           const normalized = touch.path.length <= 4096 ? normalizeInstructionTouchPath(session.workspace, touch.path) : undefined;
+          if (normalized !== undefined && touch.directory !== true) retainFile(state.files, normalized);
           retainTouch(state.paths, normalized === undefined ? touch : { ...touch,
             path: touch.directory === true ? normalized : posix.dirname(normalized), directory: true });
         }
@@ -184,6 +199,6 @@ export function createSessionTouchedPaths(): (session: NativeContextSession) => 
       }
     }
     state.cursor = rows.length;
-    return [...state.paths.values()];
+    return { paths: [...state.paths.values()], files: [...state.files] };
   };
 }

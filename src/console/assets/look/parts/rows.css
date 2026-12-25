@@ -27,6 +27,8 @@
 .s-sw i::after { content: ""; position: absolute; left: 4px; top: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink-2); transition: transform var(--t-mid) var(--in); }
 .s-sw[aria-checked=true] i { background: var(--ink); box-shadow: none; }
 .s-sw[aria-checked=true] i::after { transform: translateX(18px); background: var(--ground); }
+.s-reads { margin-top: 6px; font-size: 15px; }
+.s-reads > summary { min-height: 32px; cursor: pointer; }
 .s-row .pill { gap: 8px; }
 .s-row .pill[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: var(--ground); }
 .s-row .s-note { margin-top: 6px; color: var(--ink); font-size: 15px; }

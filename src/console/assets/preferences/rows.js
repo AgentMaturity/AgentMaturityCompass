@@ -83,7 +83,9 @@ export function row(one, does = "set") {
   const name = nameOf(one.id);
   return html`<li class="s-row${WIDE.includes(one.control.kind) ? " wide" : ""}${one.pro ? " pro" : ""}" id="${name}-row" tabindex="-1">
     <div><h3 id="${name}-title">${one.title}</h3><p id="${name}-help">${one.help}</p>
+      ${one.reads?.[one.value] && html`<details class="s-reads"><summary>Read the words</summary><p>${one.reads[one.value]}</p></details>`}
       ${[one.careful, one.note, one.id === "look.own-letters" && fontNote(one.value)].filter(Boolean).map((words) => html`<p class="s-note">${words}</p>`)}
+      ${one.own && one.from !== "ai" && html`<p class="s-note">${one.value === "own" && one.own.note} <a href="./about-you#v-way">${one.own.written ? "Change your own way" : "Write your own way"}</a></p>`}
       <p class="s-from">${from(one, does)}${one.file && html`<span>For everybody here</span>`}
         ${does === "set" && one.takesEffect !== "At once" && html`<span>${one.takesEffect}</span>`}<code class="pro">${one.id}</code></p></div>
     ${field(one, name, does)}</li>`;

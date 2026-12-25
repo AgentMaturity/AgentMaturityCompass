@@ -30,8 +30,9 @@ import { rules } from "./parts/rules.js";
 import { sets } from "./parts/sets.js";
 import { signing } from "./parts/signing.js";
 import { stranger } from "./parts/stranger.js";
+import { told } from "./parts/told.js";
 
-export const PARTS = [leaves, mine, rules, fence, stranger, changes, signing, copies, helpers, programs, mac, here, models, month, code, notices, places, sets, moving];
+export const PARTS = [told, leaves, mine, rules, fence, stranger, changes, signing, copies, helpers, programs, mac, here, models, month, code, notices, places, sets, moving];
 export const partsFor = (me) => me.thisComputer ? PARTS.filter(({ everybody }) => everybody) : PARTS;
 export const dataOf = (s, { id }) => s.data?.[id];
 export const linesOf = (s, part) => part.lines(dataOf(s, part), s);

@@ -7,6 +7,8 @@ const list = (items: object) => ({ type: "array", items });
 const value = { description: "A yes or no, a number, words, a list of words, or words by name. The control says which." };
 const words = {
   id: { ...text, enum: [...SETTING_IDS] }, group: text, title: text, help: text, careful: text, find: text, value, takesEffect: text,
+  reads: { type: "object", additionalProperties: text, description: "The words that a choice sends to an AI, by the name of the choice." },
+  own: { ...full({ written: flag, note: { type: ["string", "null"], description: "Why the words stay out of the chats." } }), description: "Only for a setting with a choice that the person writes: whether it is written." },
   pro: { const: true }, page: { const: true }, chat: { const: true, description: "One chat can have its own value." },
   control: object({ kind: { ...text, enum: ["switch", "choice", "number", "text", "list", "map"] }, default: value }, ["kind", "default"])
 };
@@ -72,7 +74,7 @@ export function settingsOperations(): Paths {
     { method: "GET", path: "/settings", summary: "Read the signed-in person's settings", data: view,
       description: "Every personal setting with its words, its value and where the value comes from. Without an account the answer holds the defaults." },
     { method: "GET", path: "/settings/chat", summary: "Read what a new chat with one AI can choose", data: full({ settings: list(chatSetting) }),
-      query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] } }, requiredQuery: ["provider", "tools"],
+      query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] }, agentId: text }, requiredQuery: ["provider", "tools"],
       description: "Every chat setting with the values this AI takes, and the value that a new chat starts with. Send another one in settings when you start the chat." },
     { method: "GET", path: "/settings/month", summary: "Read what the signed-in person's chats cost this month",
       data: full({ month: { type: ["object", "null"], required: ["since", "usd", "uncounted"], additionalProperties: false, properties: { since: { type: "integer" }, usd: { type: "number" }, uncounted: { type: "integer" } } } }),

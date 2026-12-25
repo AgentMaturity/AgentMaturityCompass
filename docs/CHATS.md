@@ -179,7 +179,7 @@ Open **Settings**, choose **Privacy and history**, then **Save my things**. AMC 
 
 - each of your chats with every word, as a page that opens in a browser
 - the list of your chats, with their names, AIs and projects
-- the sentences that AMC keeps [about you](ABOUT_YOU.md), and the settings that you chose. Another AMC takes them with [Bring settings from a file](SETTINGS.md)
+- the sentences that AMC keeps [about you](ABOUT_YOU.md), your text for every AI and your own way of answering, and the settings that you chose. Another AMC takes them with [Bring settings from a file](SETTINGS.md)
 
 The file is not locked, so whoever gets it can read it. AMC puts no key and no password in it. When you typed one into a chat, AMC hid it where it recognized it. What agents recorded belongs to the workspace and stays there. `read-me.txt` in the zip names what is not in it, for example a chat whose record did not pass its checks, or your old chats from other programs. A private chat is left out, because a copy would stay when you end it. In a folder with several accounts the chats of the terminal are left out, because their records do not say who wrote them. A folder whose rules keep the record encrypted gives no words.
 ## Old chats from other programs

@@ -14,14 +14,14 @@ import { chatView, NOBODY, settingsView } from "../settings/settingsView.js";
 import { personMonth } from "../studio/personMonth.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
-import type { NativeTaskApiContext } from "./nativeTasksRouter.js";
+import { agentIdSchema, type NativeTaskApiContext } from "./nativeTasksRouter.js";
 
 const PREFIX = "/api/v1/settings";
 const changes = z.strictObject({ values: z.record(settingIdShape, storedValue.nullable()).refine(values => Object.keys(values).length > 0) });
 const named = z.strictObject({ name: z.string().max(200) });
 const words = z.strictObject({ text: z.string().max(MOST_FILE_CHARACTERS) });
 const yes = z.strictObject({ confirmed: z.literal(true) });
-const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]) });
+const oneAi = z.strictObject({ provider: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), model: z.string().min(1).max(200).optional(), tools: z.enum(["none", "workspace", "web"]), agentId: agentIdSchema.optional() });
 const notUnderstood = (): SettingsError => new SettingsError("INPUT_INVALID", 400, "AMC did not understand this request. Nothing changed. Open the page again.");
 
 export async function handleSettingsRoute(
@@ -34,7 +34,7 @@ export async function handleSettingsRoute(
   // The browser of this computer has no account yet, so its choices stay in that browser.
   const person = context.nativeTasks.admissionActor.thisComputer ? null : browserPerson(context.nativeTasks.principalId);
 
-  const { service } = context.nativeTasks, chatAi = (ai: ChatAi): ChatAi => service?.chatAi?.(ai) ?? ai;
+  const { service } = context.nativeTasks, chatAi = (ai: ChatAi, agentId?: string): ChatAi => service?.chatAi?.(ai, agentId) ?? ai;
 
   // A question that names something twice, or something that nothing here reads, is a mistake of the program that asks.
   const query = [...new URL(req.url ?? "/", "http://amc.invalid").searchParams], asked = Object.fromEntries(query);
@@ -55,7 +55,8 @@ export async function handleSettingsRoute(
     else if (pathname === `${PREFIX}/chat` && method === "GET") {
       const ai = oneAi.safeParse(asked);
       if (!ai.success || query.length !== Object.keys(asked).length) throw notUnderstood();
-      apiSuccess(res, chatView(person, chatAi({ ...ai.data, model: ai.data.model ?? null })));
+      const { provider, model = null, tools, agentId } = ai.data;
+      apiSuccess(res, chatView(person, chatAi({ provider, model, tools }, agentId), context.workspace));
     }
     else if (pathname === `${PREFIX}/month` && method === "GET") {
       nothingAsked();

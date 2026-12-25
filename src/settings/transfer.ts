@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { PersonalFileOptions } from "../you/personalFile.js";
 import { addLines, type NewLine } from "../you/aboutYouLines.js";
 import { ABOUT_YOU_KINDS, ABOUT_YOU_LIMITS, changeAboutYou, readAboutYou } from "../you/aboutYouStore.js";
+import { isOwnWay } from "../you/ownWay.js";
 import { changedBy } from "./profiles.js";
 import { isSettingId, settingAt } from "./register.js";
 import { fits, SettingsError, settingsFrom } from "./settingsStore.js";
@@ -48,6 +49,7 @@ export function whatFits(found: Readonly<Record<string, unknown>>): Pick<Brought
     if (!isSettingId(id) || settingAt(id).once) { left.push({ what: id, why: "This AMC has no such setting." }); continue; }
     const { control, title } = settingAt(id);
     if (source(id) === "organisation") left.push({ what: title, why: "Your organisation set this for this computer." });
+    else if (isOwnWay(id, value)) left.push({ what: title, why: "It uses your own way of answering. Write that on About you, then choose it there." });
     else if (fits(control, value as SettingValue)) values[id] = value as SettingValue;
     else left.push({ what: title, why: "This AMC cannot use the value in the file." });
   }

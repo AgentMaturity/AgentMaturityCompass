@@ -19,7 +19,7 @@ const line = full({ kind: { ...text, enum: ["name", "answers", "language", "work
 const lines = { ...list(line), description: "Single lines. Send the chosen ones to POST /api/v1/about-you/lines with from: brought." };
 const shown = full({
   id, kind, name: text, comes: { ...flag, description: "Whether a copy takes it." }, why: orNull("string", "Why it does not come along."),
-  text: orNull("string", "Of a skill or command its text, of a tool program its start command or address: exactly what is saved."), lines,
+  text: orNull("string", "Of a skill or command its text, of a tool program its start command or address: exactly what is saved. Of an instruction the text for PUT /api/v1/about-you/always, null when it is too long or holds a key."), lines,
   files: { ...list(full({ path: text, bytes: integer })), description: "Every file that is saved." }, changed: { ...stringList, description: "What is different in the copy." }, leftOut: stays,
   warnings: { ...stringList, description: "What a person should know before they copy it." },
   needsKey: { ...list(full({ name: text, saveAs: { ...text, description: "The name under which the person saves the key again." } })), description: "Names only. No value is read out, kept or shown." }
