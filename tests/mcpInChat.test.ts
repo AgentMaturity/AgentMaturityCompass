@@ -43,7 +43,7 @@ test("a plain chat starts with them, keeps them, and goes on with exactly these"
   const session = flagIn(first, "--session")[1]!;
   expect(loadChatSettings(folder, session, f.home)?.servers?.map(({ name }) => name)).toEqual(["user:db", "user:notes"]);
   // The line to go on does not name them, because the chat knows them.
-  expect(first.said).not.toMatch(/Continue in this folder:[^\n]*--mcp-config/);
+  expect(first.said).not.toMatch(/Go on in this folder:[^\n]*--mcp-config/);
 
   await f.amc(folder, "off", "db");
   const on = await chat(["on", "/plan", "plan"], { session });

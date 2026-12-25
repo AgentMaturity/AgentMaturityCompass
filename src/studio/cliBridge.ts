@@ -236,8 +236,8 @@ function listsActivityOnly(argv: readonly string[]): boolean {
  * changed a file there.
  */
 function ownPersonCommand(argv: readonly string[]): string | null {
-  const [command = "", sub = ""] = commandWords(argv);
-  if (command === "me" || command === "settings" || command === "leaves" || command === "told") return command;
+  const [command = "", sub = ""] = argv[0] === "-p" ? ["ask"] : commandWords(argv);
+  if (["me", "settings", "leaves", "told", "account", "editor", "ask", "review"].includes(command)) return command;
   if (command === "instructions" && ["add", "off", "on"].includes(sub)) return `instructions ${sub}`;
   if (command === "sandbox" && sub === "try") return "sandbox try";
   if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit", "plan", "check"].includes(sub)) return `session ${sub}`;

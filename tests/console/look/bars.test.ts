@@ -125,7 +125,7 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the frame around a pa
     await expect.poll(() => look.page.evaluate(() => document.activeElement?.className)).toBe("find");
     await look.page.keyboard.press("Control+k");
     await look.page.keyboard.type("who can sign");
-    expect(await box.getByRole("option").first().innerText()).toContain("Users");
+    expect(await box.getByRole("option").first().innerText()).toContain("People and roles");
     await field.fill("cost");
     expect(await box.getByRole("option").count()).toBeGreaterThan(0);
     await field.fill("nomatchword");

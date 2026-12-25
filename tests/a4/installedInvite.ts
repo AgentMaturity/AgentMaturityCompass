@@ -80,9 +80,9 @@ export async function installedInvites(app: string) {
       "-framework", "UniformTypeIdentifiers", "-framework", "UserNotifications", "-framework", "ServiceManagement", "-framework", "Carbon",
       "tests/a4/desktopInvite.m", "-o", binary], { env, timeout: 60_000 });
     const cookie = await fixtureSessionCookie(workspace, server.url, "a4-owner", "p235-owner-password");
-    if (!cookie.startsWith("amc_session=")) throw new Error("The fixture owner cannot start a local session.");
+    if (!/^amc_session(?:_[0-9a-f]{10})?=/.test(cookie)) throw new Error("The fixture owner cannot start a local session.");
     const url = server.url + "/console/a4Project?project=" + project.projectId + "&stage=aspire";
-    execFileSync(binary, [], { input: JSON.stringify({ url, session: cookie.slice("amc_session=".length), check: checkInvites }), env, timeout: 110_000 });
+    execFileSync(binary, [], { input: JSON.stringify({ url, session: cookie.replace(/^amc_session(?:_[0-9a-f]{10})?=/, ""), check: checkInvites }), env, timeout: 110_000 });
     const roles = (username: string) => listUsers(workspace).find(user => user.username === username)?.roles;
     expect(roles("first-reviewer")).toEqual(["APPROVER", "AUDITOR"]);
     expect(roles("second-reviewer")).toEqual(["APPROVER"]);

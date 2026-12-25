@@ -117,7 +117,7 @@ test("the owner tries, switches and removes a program on the page, and nobody el
     try {
       const events = ledger.getAllEvents(), rows = events.map(({ meta_json }) => JSON.parse(meta_json) as Record<string, unknown>).filter(({ auditType }) => auditType === "MCP_SERVER_STEP");
       expect(rows.map(({ step: did, server, username }) => [did, server, username])).toEqual([["try", "user:notes"], ["try", "user:notes"], ["try", "user:notes"],
-        ["need", "user:notes"], ["switch off", "user:notes"], ["switch on", "user:notes"], ["remove", "user:notes"]].map(row => [...row, identities.owner!.username]));
+        ["need", "user:notes"], ["switch off", "user:notes"], ["remove", "user:notes"]].map(row => [...row, identities.owner!.username]));
       expect(JSON.stringify(events)).not.toContain(password);
     } finally { ledger.close(); }
   } finally { await studio.close(); }

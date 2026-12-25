@@ -520,7 +520,7 @@ describe("console + approvals + what-if + benchmarks", () => {
       expect(login.status).toBe(200);
       const setCookie = login.headers["set-cookie"];
       const cookieText = Array.isArray(setCookie) ? setCookie.join(";") : String(setCookie ?? "");
-      expect(cookieText).toContain("amc_session=");
+      expect(cookieText).toMatch(/^amc_session(?:_[0-9a-f]{10})?=/);
 
       const me = await httpRequestJson({
         url: `http://127.0.0.1:${port}/auth/me`,
@@ -618,7 +618,7 @@ describe("console + approvals + what-if + benchmarks", () => {
         method: "GET"
       });
       expect(loginPage.body).not.toContain(created.code);
-      expect(loginPage.body).not.toMatch(/amc_session=|amc_pairing=|x-amc-admin-token=[A-Za-z0-9]/);
+      expect(loginPage.body).not.toMatch(/amc_session(?:_[0-9a-f]{10})?=|amc_pairing=|x-amc-admin-token=[A-Za-z0-9]/);
     } finally {
       await server.close();
     }

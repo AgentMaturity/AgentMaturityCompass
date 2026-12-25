@@ -41,7 +41,7 @@ test("only a signed owner link names the person, leaving chats and their signed 
     expect((await fetch(f.base + "/auth/me",{ headers })).status).toBe(401);
     const pending = await f.post("/auth/login", {username:"alex",password,ownerSetup:owner}, headers);
     expect(pending.status).toBe(202);
-    expect(pending.headers.getSetCookie().some(value => value.startsWith("amc_session="))).toBe(false);
+    expect(pending.headers.getSetCookie().some(value => /^amc_session(?:_[0-9a-f]{10})?=/.test(value))).toBe(false);
     expect(pending.headers.getSetCookie().some(value => value.startsWith("amc_owner_check="))).toBe(true);
     const user = listUsers(f.workspace)[0]!;
     expect(user.userId).toBe(f.user.userId);

@@ -43,7 +43,7 @@ async function record<T>(workspace: string, owner: LocalOwner, about: Record<str
 }
 
 export const handleSchedulesRoute: ApiRouteHandler = async (pathname, method, req, res, context) => {
-  if (pathname === "/api/v1/schedules/all") return handleNightTestsRoute(pathname, method, req, res, context);
+  if ((pathname === "/api/v1/schedules/all" && method === "GET") || (pathname === "/api/v1/schedules/all" && method === "POST")) return handleNightTestsRoute(pathname, method, req, res, context);
   res.setHeader("cache-control", "no-store");
   try {
     const owner = ownerOf(context), { workspace } = context, native = context.nativeTasks!; // the owner first, before anything is read

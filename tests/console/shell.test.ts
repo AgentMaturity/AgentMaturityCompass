@@ -198,7 +198,7 @@ describe("canonical navigation", () => {
     // Sentence case: no label is all lowercase or all uppercase.
     for (const link of api.CANONICAL_NAV ?? []) expect(link.label[0], link.label).toBe(link.label[0]!.toUpperCase());
     expect(html).not.toContain("More pages");
-    expect(hrefs(html)).toHaveLength(57);
+    expect(hrefs(html)).toHaveLength(61);
     // The person is drawn at the foot of the rail, after the theme switch, and comes last for the keyboard too.
     expect(html.indexOf('href="./login"')).toBeGreaterThan(html.indexOf('class="rail-foot"'));
     expect(html).not.toMatch(/\son[a-z]+\s*=|javascript:/i);
@@ -231,7 +231,7 @@ describe("canonical navigation", () => {
     api.renderCanonicalNav?.(nav);
     expect(nav.querySelector("#a4NavLink")!.hasAttribute("hidden")).toBe(true);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
-    expect(first).toBe(59);
+    expect(first).toBe(63);
     initShell(doc);
     expect(nav.querySelectorAll("a")).toHaveLength(first);
     expect(nav.querySelectorAll(".mobile-nav-toggle")).toHaveLength(1);
@@ -243,14 +243,14 @@ describe("canonical navigation", () => {
     const nav = pageWithNav(doc, ["./home", "./assuranceCert", "./assuranceRun"], "assuranceRun");
     initShell(doc);
     expect(nav.dataset.canonical).toBe("1");
-    expect(nav.querySelectorAll("a")).toHaveLength(59);
+    expect(nav.querySelectorAll("a")).toHaveLength(63);
     const section = nav.querySelectorAll("details").find((details) => details.textContent.startsWith("More pages"))!;
     expect(section.querySelectorAll("a").map((anchor) => anchor.getAttribute("href"))).toEqual(["./assuranceCert", "./assuranceRun"]);
     expect(section.open).toBe(true);
   });
 
   test("every canonical link names an existing console page", () => {
-    expect(api.CANONICAL_NAV?.length).toBe(57);
+    expect(api.CANONICAL_NAV?.length).toBe(61);
     for (const link of api.CANONICAL_NAV ?? []) {
       expect(existsSync(`src/console/pages/${link.href.replace(/^\.\//, "").replace(/\.html$/, "")}.html`), link.href).toBe(true);
     }
@@ -259,7 +259,7 @@ describe("canonical navigation", () => {
   // open-items2 lane (2026-11-23): every page the console serves is in the menu or reached from the page a person comes from.
   // Each page left out of the menu names that parent page's file, which must link to it.
   const PARENT_ONLY: Record<string, string> = {
-    "agent-rules": "pages/governor.html", "agent-runs": "pages/runtime.html", tune: "pages/assurance.html", "ai-rules": "assets/houseRules/view.js",
+    "agent-rules": "pages/governor.html", "agent-runs": "pages/runtime.html", tune: "pages/assurance.html", "ai-rules": "assets/houseRules/view.js", leaves: "assets/preferences/parts/leaves.js",
     schedules: "assets/preferences/parts/helpers.js", "stop-all": "assets/look/menus.js", incident: "assets/run/stop.js", example: "assets/home/view.js",
     a4Project: "assets/a4ListPage.js", changes: "assets/chat/workView.js", advisories: "pages/forecast.html", assuranceCert: "assets/assurance.js", assuranceRun: "assets/assurance.js",
     auditBinder: "assets/audit.js", auditRequests: "assets/audit.js", benchCompare: "pages/benchmarks.html", benchRegistry: "pages/benchmarks.html",
@@ -535,11 +535,11 @@ describe("studio-ui inherit review fixes", () => {
     type Meta = { name?: string; content?: string; remove: () => void };
     const metas: Meta[] = [];
     const dataset: Record<string, string> = {};
-    const document = { documentElement: { dataset }, head: { append: (meta: Meta) => metas.push(meta) }, querySelectorAll: () => [...metas],
+    const document = { documentElement: { dataset, style: { setProperty: () => {}, removeProperty: () => {} } }, head: { append: (meta: Meta) => metas.push(meta) }, querySelectorAll: () => [...metas],
       createElement: () => { const meta: Meta = { remove: () => metas.splice(metas.indexOf(meta), 1) }; return meta; } };
     let changed = () => {};
     const computer = { matches: false, addEventListener: (_: string, act: () => void) => { changed = act; } };
-    const sandbox: Record<string, unknown> = { document, localStorage: { getItem: () => null }, addEventListener: () => {}, matchMedia: () => computer };
+    const sandbox: Record<string, unknown> = { document, location: { pathname: "/console/home" }, localStorage: { getItem: () => null }, addEventListener: () => {}, matchMedia: () => computer };
     sandbox.getComputedStyle = () => ({ getPropertyValue: (name: string) => palette.get(name) ?? "" });
     vm.runInNewContext(readFileSync("src/console/assets/pageTransition.js", "utf8"), sandbox);
     const now = () => [dataset.theme, dataset.themeAuto, ...metas.map((meta) => meta.content)];

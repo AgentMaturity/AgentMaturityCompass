@@ -51,6 +51,7 @@ export async function commitInTerminal(words: string, { workspace, sessionId, sa
 
 export const commit: ChatCommand = {
   name: "commit",
+  pro: true,
   group: "files",
   words: "[words]",
   description: "Make a Git commit of files you choose",

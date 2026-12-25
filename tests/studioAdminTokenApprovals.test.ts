@@ -225,7 +225,7 @@ describe("the admin token cannot approve in Studio", () => {
       body: JSON.stringify({ username: "fixture-owner", password: "fixture-owner-password", ...fixtureLogin(workspace, "fixture-owner") }) });
     expect(login.status, await login.clone().text()).toBe(200);
     const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
-    expect(cookie).toMatch(/^amc_session=./);
+    expect(cookie).toMatch(/^amc_session(?:_[0-9a-f]{10})?=./);
     const withCookie = (path: string, body: unknown) => fetch(origin + path, { method: "POST",
       headers: { "content-type": "application/json", cookie }, body: JSON.stringify(body) });
     const activated = await withCookie("/api/v1/runtime/kill-switch", { scope: { kind: "agent", id: "runbook-fixture" },

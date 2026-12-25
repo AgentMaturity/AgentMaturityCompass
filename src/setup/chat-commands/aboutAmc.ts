@@ -5,6 +5,7 @@ import type { ChatCommand } from "./command.js";
 /** AMC about itself, without leaving the chat. None of these goes to the AI. */
 export const doctor: ChatCommand = {
   name: "doctor",
+  pro: true,
   group: "see",
   description: "Check this AMC and say what is wrong",
   run: async (_, chat) => {
@@ -25,6 +26,7 @@ export const doctor: ChatCommand = {
 
 export const bug: ChatCommand = {
   name: "bug",
+  pro: true,
   also: ["feedback"],
   group: "see",
   description: "Make a report for somebody who helps",
@@ -39,6 +41,7 @@ export const bug: ChatCommand = {
 
 export const changelog: ChatCommand = {
   name: "changelog",
+  pro: true,
   also: ["release-notes"],
   group: "see",
   description: "Say what is new in this AMC",

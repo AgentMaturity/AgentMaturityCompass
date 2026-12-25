@@ -328,7 +328,7 @@ test("a password alone grants no owner access. Pairing uses the first setup code
     const password = "owner-passphrase-for-practice";
     const post = (path: string, body: unknown, cookie = "") => fetch(base + path, { method: "POST",
       headers: { origin: base, "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
-    const cookies = (res: Response, name: string) => res.headers.getSetCookie().find(c => c.startsWith(name + "="))?.split(";")[0] ?? "";
+    const cookies = (res: Response, name: string) => res.headers.getSetCookie().find(c => new RegExp(`^${name}(?:_[0-9a-f]{10})?=`).test(c))?.split(";")[0] ?? "";
     const enroll = await post("/auth/first-owner", { username: "first", password, code });
     expect(enroll.status).toBe(201);
     const login = (proof = {}) => post("/auth/login", { username: "first", password, ...proof });

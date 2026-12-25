@@ -61,7 +61,7 @@ test("a program: the whole start, its key, each tool in its own words, two kinds
     expect(look).toMatchObject({ state: "tools", name: "user:notes", fixed: false, tools: [
       { name: "add_note", says: null, warning: null }, { name: "delete_note", says: "deletes", warning: expect.any(String) },
       { name: "list_notes", says: "reads", words: "Lists <b>notes</b>\\u202e", kind: "WRITE_HIGH", allowed: false, canAllow: true, isNew: false, warning: "hidden or direction-changing characters (line 2)" }] });
-    expect(look.kinds.map(({ kind, then, people }: Record<string, unknown>) => [kind, then, people])).toEqual([["READ_ONLY", expect.any(String), expect.any(Number)], ["WRITE_LOW", "asks", 1], ["WRITE_HIGH", "asks", 1]]);
+    expect(look.kinds.map(({ kind, then, people }: Record<string, unknown>) => [kind, then, people])).toEqual([["WRITE_LOW", "asks", 1], ["WRITE_HIGH", "asks", 1]]);
 
     const yes = (tools: object[], more: object = {}) => post("allow", { word: look.word, seen: look.seen, tools, ...more });
     expect((await yes([])).error).toBe("Tick at least one tool, or leave without saving. Nothing was saved.");

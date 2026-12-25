@@ -101,7 +101,7 @@ function known({ workspace, servers: { home, now } }: ChatCommandView, name: str
 export const mcp: ChatCommand = {
   name: "mcp",
   group: "tools",
-  words: "[on|off|test|login name]",
+  words: "[step name]",
   description: "See, try and switch your tool programs",
   async run(words, chat) {
     const [step = "", name, ...rest] = words.split(/\s+/);

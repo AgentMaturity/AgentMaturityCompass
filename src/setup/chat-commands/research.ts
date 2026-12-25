@@ -60,7 +60,7 @@ export const research: ChatCommand = {
   name: "research",
   group: "ai",
   words: "[question]",
-  description: "Plan, look in the files, write a report",
+  description: "Plan, read the files, write a report",
   async run(words, chat) {
     if (chat.tools !== "workspace") throw new Error("For research the AI has to read the files of this folder. Start the chat with amc chat --tools workspace. AMC looks on the web only in the app.");
     let study = words === "" ? studyNow(chat) : null;

@@ -5,6 +5,7 @@ import type { ChatCommand } from "./command.js";
 
 export const told: ChatCommand = {
   name: "told",
+  pro: true,
   group: "see",
   words: "[number]",
   needsChat: true,

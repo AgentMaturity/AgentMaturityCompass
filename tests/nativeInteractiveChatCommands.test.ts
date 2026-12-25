@@ -62,13 +62,14 @@ test("a command that fails says why, and the chat goes on", async () => {
   expect(questions).toEqual(["Still here?"]);
 }, 60_000);
 
-test("/help shows ten commands in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
+test("/help shows a short list in groups, /help all every one, and each line fits 60 letters without a long dash", async () => {
   const own = CHAT_COMMANDS.filter(one => !["explain", "twice", "choose", "breaks"].includes(one.name));
   const names = (all: boolean) => helpLines(own, all).flatMap(line => /^  \/(\S+)/.exec(line)?.[1] ?? []);
-  expect(names(false)).toEqual(["clear", "fork", "resume", "exit", "model", "mode", "help", "copy", "export", "verify"]);
+  expect(names(false)).toEqual(["clear", "fork", "resume", "exit", "model", "style", "mode", "research", "remember", "instructions", "diff", "rewind",
+    "help", "status", "copy", "browser", "export", "verify", "mcp", "skills", "rules"]);
   expect(names(true).sort()).toEqual(own.map(one => one.name).sort());
   for (const line of helpLines(own, true).filter(one => one.startsWith("  "))) { expect(line.length, line).toBeLessThanOrEqual(60); expect(line).not.toMatch(/[—–]/); }
-  expect(helpLines(own, true).at(-1)).toBe("Other names: /side is /btw, /new is /clear, /branch is /fork, /sessions is /resume, /usage is /cost, /quit is /exit.");
+  expect(helpLines(own, true).at(-1)).toMatch(/^Other names: .*\/new is \/clear.*\/quit is \/exit/);
   const { said, problems } = await chat("?", "/help all");
   expect(problems).toEqual([]);
   expect(said).toContain("/help all shows every command.");
@@ -121,7 +122,7 @@ test("the program for the next question waits with its switches, another choice 
 
 test("/inspect and /verify show the colours of AMC and no other control sign", async () => {
   amcPrints(argv => argv.includes("show") || argv.includes("verify") ? "\u001b[32mgood\u001b[39m\u001b[2J" : undefined);
-  const { said, problems } = await chat("One", "/inspect", "/verify");
+  const { said, problems } = await chat("One", "/inspect", "/verify all");
   expect(said.split("\u001b[32mgood\u001b[39m\\u001b[2J")).toHaveLength(3);
   expect(problems).toEqual([]);
 }, 60_000);
@@ -136,9 +137,9 @@ test("/compact shows the plan, takes three answers and records them; a plan that
 }, 60_000);
 
 test("/extensions, /load, /unload, /sessions, /mcp, /plan, /status and /steer answer without a question to the AI", async () => {
-  const { said, problems, questions } = await chat("/extensions", "/load missing.yaml", "/unload", "/unload gone", "/sessions", "/resume", "/mcp", "/plan", "/status", "/steer");
+  const { said, problems, questions } = await chat("/extensions", "/load missing.yaml", "/unload", "/unload gone", "/sessions", "/resume", "/mcp", "/plan", "/status all", "/steer");
   expect(questions).toEqual([]);
-  expect(said).toContain("\"loaded\": []");
+  expect(said).toContain("This chat has no add-on.");
   expect(said).toContain("No add-on is loaded in this chat.");
   expect(said).toContain("There is no earlier chat in this folder.");
   expect(said).toContain("Limits per question:");

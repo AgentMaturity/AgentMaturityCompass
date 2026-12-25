@@ -13,6 +13,9 @@
  *     changed), never its own; a steer clears them all. Polling tools (`polls` in nativeToolCapabilities) are not counted.
  *   - malformed responses: consecutive steps whose tool calls could not be used (arguments that are not a JSON
  *     object, or a tool the request never offered). A step whose calls are all well formed clears the streak.
+ *   - cut answers: consecutive steps whose answer ended at its length inside a tool call. The model is told and may
+ *     try again, but not for the rest of the turn: each try is paid for. After the same number of tries the turn ends
+ *     `max_tokens`, so that a person decides. This is an ending, not a stop.
  *   - denials: calls refused by a guard, a policy or an approver in one turn. The loop's own refusals (unoffered
  *     names, repeated calls) are not counted here: they are counted above.
  * A stop is a signed `loop/cancel` with a `limit` cause that names the condition and the tools; the turn's `turn/end`
@@ -80,6 +83,7 @@ export class TurnGuards {
   private seq = 0;
   private stepMalformed = false;
   private malformedSteps = 0;
+  private cutSteps = 0;
   private readonly denied: string[] = [];
   private tripped: RunLimitBreach | null = null;
 
@@ -95,6 +99,7 @@ export class TurnGuards {
     this.clearRepeats();
     this.stepMalformed = false;
     this.malformedSteps = 0;
+    this.cutSteps = 0;
     this.denied.length = 0;
     this.tripped = null;
   }
@@ -145,8 +150,12 @@ export class TurnGuards {
     }
   }
 
+  /** An answer was cut inside a tool call. Whether the model may try once more in this turn. */
+  mayTryCutAgain(): boolean { return ++this.cutSteps < this.malformedAt; }
+
   /** After a step's calls have all been answered. */
   endStep(): void {
+    this.cutSteps = 0;
     this.malformedSteps = this.stepMalformed ? this.malformedSteps + 1 : 0;
     this.stepMalformed = false;
     if (this.malformedSteps >= this.malformedAt) this.stop({ kind: "limit", condition: "malformed-responses", bound: this.malformedAt });

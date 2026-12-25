@@ -180,7 +180,7 @@ describe("studio + vault + mode + loop", () => {
       });
       expect(login.status).toBe(200);
       const cookie = login.headers.get("set-cookie")?.split(";", 1)[0];
-      expect(cookie).toMatch(/^amc_session=/);
+      expect(cookie).toMatch(/^amc_session(?:_[0-9a-f]{10})?=/);
 
       const status = await fetch(`http://127.0.0.1:${port}/agents/default/status`, {
         headers: { cookie: cookie! },

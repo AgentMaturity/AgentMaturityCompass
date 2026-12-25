@@ -87,7 +87,7 @@ export async function publicTaskHttpFixture(mode: OutcomeCase = "success", backe
         body: JSON.stringify({ username: user.username, password: user.password, ...fixtureLogin(workspace, user.username) }), signal: AbortSignal.timeout(15_000) });
       assert.equal(response.status, 200, `Actual fixture login ${name} failed`);
       await response.arrayBuffer();
-      const cookie = response.headers.getSetCookie().find(value => value.startsWith("amc_session="));
+      const cookie = response.headers.getSetCookie().find(value => /^amc_session(?:_[0-9a-f]{10})?=/.test(value));
       assert.ok(cookie, "Actual login must set a session cookie"); user.cookie = cookie.split(";")[0]!;
       const me = await fetch(`${base}/auth/me`, { headers: { cookie: user.cookie, connection: "close" }, signal: AbortSignal.timeout(15_000) });
       assert.equal(me.status, 200); const body = await me.json() as { nativeCsrfToken: string };

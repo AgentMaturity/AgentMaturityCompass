@@ -21,7 +21,7 @@ vi.mock("node:url", async original => {
   const path = await import("node:path");
   return { ...url, fileURLToPath: (...args: Parameters<typeof url.fileURLToPath>) => {
     const file = url.fileURLToPath(...args);
-    for (const name of ["cli.js", "reply-checker.cjs"]) {
+    for (const name of ["amc.js", "reply-checker.cjs"]) {
       if (file === path.resolve("src", name)) return path.resolve("dist", name);
     }
     return file;

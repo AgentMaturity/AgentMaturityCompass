@@ -54,6 +54,15 @@ export function delegatedMethods(): Map<string, string[]> {
     result.set("/api/v1/" + suffix, [guard.method]);
   };
   result.set("/api/v1/incidents/{}", incidentMethods(api("incident")));
+  // One line at the top of the handler refuses every other method.
+  for (const [path, file, line, method] of [
+    ["/auth/unlock", "src/auth/lock.ts", 'if (req.method !== "POST" || !LOCK_ROUTES.includes(pathname)) return false;', "POST"],
+    ["/api/v1/leaves", "src/api/leavesRouter.ts", 'if (method !== "GET" || new URL(', "GET"], ["/api/v1/leaves/went", "src/api/leavesRouter.ts", 'if (method !== "GET" || new URL(', "GET"],
+    ["/api/v1/setting-changes", "src/api/settingChangesRouter.ts", ' || method !== "GET") return false;', "GET"], ["/api/v1/signing-keys", "src/api/signingKeysRouter.ts", ' || method !== "GET") return false;', "GET"],
+    ["/api/v1/days-summary", "src/api/evidenceSummaryRouter.ts", ' || method !== "GET") return false;', "GET"]] as const) {
+    if (readFileSync(file, "utf8").split(line).length !== 2) throw new Error("Check the method of " + path);
+    result.set(path, [method]);
+  }
   const setup = checks(readFileSync("src/studio/firstOwner.ts", "utf8"));
   if (setup.length !== 2 || setup[0]!.rejected || !setup[1]!.rejected) throw new Error("Check first owner dispatch");
   result.set("/auth/first-owner", setup.map(c => c.method));

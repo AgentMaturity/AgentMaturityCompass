@@ -78,7 +78,7 @@ test("North Clinic stops, waits for the reviewed yes and produces a checkable ex
     const timers = vi.spyOn(globalThis, "setTimeout");
     const third = await f.request(path, { body: { ...body, clientRequestId: randomUUID() } });
     const left = path + "/" + String(third.body.data.id);
-    expect((await f.request(path, { body: { ...body, clientRequestId: randomUUID() } })).status).toBe(409);
+    expect((await f.request(path, { body: { ...body, clientRequestId: randomUUID() } })).body.data?.id, "the example that waits").toBe(third.body.data.id);
     const end = timers.mock.calls.filter(([, ms]) => ms === 600_000).at(-1)?.[0] as (() => void) | undefined;
     timers.mockRestore();
     end?.();

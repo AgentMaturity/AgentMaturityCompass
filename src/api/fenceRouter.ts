@@ -35,22 +35,23 @@ export async function handleFenceRoute(pathname: string, method: string, req: In
     reached(req, res, context.workspace);
     return true;
   }
-  if (method === "GET" ? pathname !== DOWNLOADS : method !== "POST" || (pathname !== TRY && pathname !== EMPTY)) return false;
+  const looks = pathname === DOWNLOADS && method === "GET", tries = pathname === TRY && method === "POST", empties = pathname === EMPTY && method === "POST";
+  if (!looks && !tries && !empties) return false;
   res.setHeader("cache-control", "no-store");
   try {
-    if (method === "GET") {
+    if (looks) {
       const { bytes, sentence } = await commandDownloads(context.workspace);
       apiSuccess(res, { bytes, sentence });
       return true;
     }
     const person = browserPerson(context.nativeTasks?.principalId);
     if (person === null) throw new StepRefusal(403, "ACCOUNT_NEEDED", "Sign in with your own account, so that the record of it has a name.");
-    await ownerInput(req, context, z.strictObject({}), pathname === TRY ? "Nothing ran." : "Nothing changed.");
+    await ownerInput(req, context, z.strictObject({}), tries ? "Nothing ran." : "Nothing changed.");
     if (context.revalidateAuthority?.() === false) return true;
     if (busy) throw new StepRefusal(409, "BUSY", "AMC is still busy with the last request of this kind. Wait a moment, then try again.");
     busy = true;
     try {
-      if (pathname === TRY) apiSuccess(res, await tryFence({ workspace: context.workspace, person, via: "page" }));
+      if (tries) apiSuccess(res, await tryFence({ workspace: context.workspace, person, via: "page" }));
       else { const { bytes, sentence } = await emptyCommandDownloads(context.workspace, person); apiSuccess(res, { bytes, sentence }); }
     }
     catch (error) {

@@ -70,10 +70,8 @@ async function body(execution: ToolExecution): Promise<ToolBodyResult> {
   return { ok: true, output: shown.output, bytes: shown.retainedBytes };
 }
 
-/** Empty when nothing is open for this agent, so an AI never hears of a tool that it cannot use. */
-export function folderTools(workspace: string, agentId: string): readonly ToolDefinition[] {
-  const { folders } = openFor(workspace, agentId);
-  return folders.length === 0 ? [] : [defineTool({
+export function folderReadTool(folders: readonly string[]): ToolDefinition {
+  return defineTool({
     name: FOLDER_TOOL,
     argumentDrift: {},
     actionClass: "READ_ONLY",
@@ -90,5 +88,11 @@ export function folderTools(workspace: string, agentId: string): readonly ToolDe
       additionalProperties: false
     },
     body
-  })];
+  });
+}
+
+/** Empty when nothing is open for this agent, so an AI never hears of a tool that it cannot use. */
+export function folderTools(workspace: string, agentId: string): readonly ToolDefinition[] {
+  const { folders } = openFor(workspace, agentId);
+  return folders.length === 0 ? [] : [folderReadTool(folders)];
 }

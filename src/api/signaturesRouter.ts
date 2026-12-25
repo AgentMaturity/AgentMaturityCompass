@@ -6,7 +6,7 @@ import type { ApiRouteHandler } from "./index.js";
 import { answerRefusal, ownerInput, ownerOf } from "./ownerRoute.js";
 
 export const handleSignaturesRoute: ApiRouteHandler = async (pathname, method, req, res, context) => {
-  if (pathname !== "/api/v1/policy/signatures" || method !== "POST") return false;
+  if (!(pathname === "/api/v1/policy/signatures" && method === "POST")) return false;
   res.setHeader("cache-control", "no-store");
   try {
     const owner = ownerOf(context), { workspace } = context, wish = await ownerInput(req, context, signatureWish, "Nothing was changed.");

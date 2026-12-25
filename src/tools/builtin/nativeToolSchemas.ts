@@ -12,6 +12,7 @@ import type { ToolDefinition } from "../toolTypes.js";
 import { applyPatchTool } from "./applyPatchTool.js";
 import { askUserTool } from "./askUserTool.js";
 import { bashTool } from "./bashTool.js";
+import { folderReadTool } from "./folderReadTool.js";
 import { fsTools } from "./fsTools.js";
 import { lsTool } from "./lsTool.js";
 import type { NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
@@ -60,7 +61,7 @@ function inertDefinitions(workspace: string): ToolDefinition[] {
   const ledger = new ReadBeforeEditLedger();
   const sessionId = (): string => "schema-listing";
   return [
-    ...fsTools({ ledger }), applyPatchTool({ ledger }), lsTool(), ...searchTools(), bashTool(),
+    ...fsTools({ ledger }), applyPatchTool({ ledger }), lsTool(), folderReadTool(["none in this listing"]), ...searchTools(), bashTool(),
     toolSearchTool({ catalog: () => [] }), sessionSpillReadTool({ workspace, agentId: "schema-listing", sessionId }),
     ...sessionSpillQueryTools({ workspace, agentId: "schema-listing", sessionId }),
     memorySearchTool(workspace, "schema-listing"),

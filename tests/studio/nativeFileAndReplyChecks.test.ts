@@ -34,8 +34,8 @@ vi.mock("node:child_process", async importOriginal => {
   return {
     ...child,
     spawn(command: string, args: string[], options: import("node:child_process").SpawnOptions) {
-      if (command === process.execPath && args[0] === resolve("src/cli.js"))
-        return child.spawn(command, [resolve("dist/cli.js"), ...args.slice(1)], options);
+      if (command === process.execPath && args[0] === resolve("src/amc.js"))
+        return child.spawn(command, [resolve("dist/amc.js"), ...args.slice(1)], options);
       return child.spawn(command, args, options);
     },
     fork(file: string | URL, args: string[], options: import("node:child_process").ForkOptions) {

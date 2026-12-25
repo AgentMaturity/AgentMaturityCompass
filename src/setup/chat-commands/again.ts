@@ -3,6 +3,7 @@ import type { ChatCommand } from "./command.js";
 
 export const again: ChatCommand = {
   name: "again",
+  pro: true,
   group: "ai",
   description: "Ask once more for a step that got a no",
   changes: true,

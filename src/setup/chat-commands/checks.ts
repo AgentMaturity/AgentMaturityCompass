@@ -33,6 +33,7 @@ export async function checksInTerminal({ workspace, sessionId, say, log }: Pick<
 
 export const checks: ChatCommand = {
   name: "checks",
+  pro: true,
   group: "files",
   description: "Run the checks of this folder",
   changes: true,

@@ -194,8 +194,9 @@ export async function runStep(
       // cut-off call is never a silent end of turn (PXA-01). The notice lands on
       // the next-step lane, so the turn continues (within maxStepsPerTurn) and
       // the model can reissue complete calls; the turn still ends `max_tokens`.
+      // The guards count the answers cut in a row: the last one gets no notice, so the turn ends there.
       const notice = truncationNotice(assembly);
-      if (notice !== null) init.acceptContext(notice);
+      if (notice !== null && init.guards?.mayTryCutAgain() !== false) init.acceptContext(notice);
       return { ending: { reason: "max_tokens" }, stopReason, usage };
     }
 

@@ -7,6 +7,7 @@ import type { ChatCommand } from "./command.js";
 
 export const allowed: ChatCommand = {
   name: "allowed",
+  pro: true,
   group: "ai",
   words: "[end 1]",
   description: "See what runs without a question",

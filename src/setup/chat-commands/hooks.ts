@@ -5,6 +5,7 @@ import type { ChatCommand } from "./command.js";
 
 export const hooks: ChatCommand = {
   name: "hooks",
+  pro: true,
   group: "tools",
   whileWorking: true,
   description: "Show the hooks of this folder",

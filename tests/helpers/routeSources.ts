@@ -96,7 +96,9 @@ export function requestInventory(): Inventory {
   const api = "src/api/index.ts";
   const source = read(api);
   const handlers = importedHandlers(api, source);
-  const modules = new Set(handlers.values());
+  // The addresses of a person's own pages stand in a list of their own (PERSON_ROUTES), which index.ts takes in whole.
+  const own = "src/api/personRoutes.ts";
+  const modules = new Set([...handlers.values(), ...importedHandlers(own, read(own)).values()]);
   // The sole inline route is health. New handlers must be followed or explicitly classified.
   const file = ts.createSourceFile(api, source, ts.ScriptTarget.Latest, true);
   function checkHandler(node: ts.Node) {

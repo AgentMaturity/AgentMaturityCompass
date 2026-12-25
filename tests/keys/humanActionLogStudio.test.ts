@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { sessionsDir } from "../../src/auth/sessionRecords.js";
+import { sessionCookie } from "../../src/auth/sessionTokens.js";
 import { tmpdir } from "node:os";
 import { afterEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../../src/workspace.js";
@@ -146,10 +147,10 @@ test.each(["amc_session=", "amc_session", "amc_session=invalid", "amc_session=x.
   "a damaged browser cookie (%s) is cleared before issuing a sign-in", async cookie => {
     const f = fixture(), api = await server(f);
     const issued = vi.spyOn(authApi, "createPasswordSession");
-    const response = await fetch(api.url + "/auth/login", { method: "POST", headers: { "content-type": "application/json", cookie },
+    const response = await fetch(api.url + "/auth/login", { method: "POST", headers: { "content-type": "application/json", cookie: cookie.replaceAll("amc_session", sessionCookie(f.workspace)) },
       body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
     expect(response.status).toBe(400);
-    expect(response.headers.get("set-cookie")).toContain("amc_session=;");
+    expect(response.headers.get("set-cookie")).toContain(`${sessionCookie(f.workspace)}=;`);
     expect(issued).not.toHaveBeenCalled();
     expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(0);
     expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: f.session.token }).ok).toBe(true);
@@ -170,7 +171,7 @@ test("two sign-ins replacing the same cookie cannot both deliver a session", asy
     expect.soft(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: proposed.token }).ok).toBe(false);
     const latest = await signIn();
     expect(latest.status).toBe(200);
-    const current = latest.headers.get("set-cookie")!.split(";", 1)[0]!.slice("amc_session=".length);
+    const current = latest.headers.get("set-cookie")!.split(";", 1)[0]!.replace(/^amc_session(?:_[0-9a-f]{10})?=/, "");
     await latest.json();
     wait.gate.resolve();
     const losing = await pending;
@@ -222,11 +223,11 @@ test("an unfinished owner challenge cannot retire a newer sign-in or consume its
   const other = await post("/auth/login", viewer);
   expect(other.status).toBe(200);
   const next = other.headers.get("set-cookie")!.split(";")[0]!;
-  expect(next.startsWith("amc_session=")).toBe(true);
+  expect(next).toMatch(/^amc_session(?:_[0-9a-f]{10})?=/);
   const stale = await post("/auth/owner-check", proof, check + "; " + next);
   expect(stale.status).toBe(401);
   expect(stale.headers.get("set-cookie")).toBeNull();
-  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: next.slice("amc_session=".length) }).ok).toBe(true);
+  expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token: next.replace(/^amc_session(?:_[0-9a-f]{10})?=/, "") }).ok).toBe(true);
   expect((await post("/auth/login", { ...credentials, ...proof }, next)).status).toBe(200);
 }, 60_000);
 
@@ -334,7 +335,7 @@ test("login keeps the old sign-in if the new session is revoked during signing",
     const fresh = await fetch(api.url + "/auth/login", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: "owner", password: "owned-owner-password", ...fixtureLogin(f.workspace) }) });
     expect(fresh.status).toBe(200); await fresh.json();
-    const token = fresh.headers.get("set-cookie")!.split(";", 1)[0]!.slice("amc_session=".length);
+    const token = fresh.headers.get("set-cookie")!.split(";", 1)[0]!.replace(/^amc_session(?:_[0-9a-f]{10})?=/, "");
     expect(authApi.verifyTrackedSessionToken({ workspace: f.workspace, token }).ok).toBe(true);
     expect(f.entries().at(-1)).toMatchObject({ type: "HUMAN_LOGIN_SUCCESS", username: "owner" });
     expect(verifyHumanActionLog(f.workspace).ok).toBe(true); expect(primaryCount(f, "HUMAN_LOGIN_SUCCESS")).toBe(1);
