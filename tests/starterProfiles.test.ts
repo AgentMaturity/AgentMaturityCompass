@@ -1,3 +1,4 @@
+import { SECRET_PATHS } from "../src/toolhub/closedPaths.js";
 import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -86,8 +87,8 @@ describe("amc init --coding (P1-40)", () => {
 
     const tools = loadVerifiedToolsConfigSnapshot(ws);
     expect(tools.signatureValid).toBe(true);
-    expect(tools.config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "grep", "bash", "skill.load", "session.spill_read", "job_start", "job_list", "job_output", "job_kill"]);
-    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."], homeReading: "closed" });
+    expect(tools.config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "grep", "bash", "skill.load", "session.spill_read", "job_start", "job_list", "job_output", "job_kill", "todo", "plan", "plan_exit", "ask_user", "amc_look"]);
+    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."], homeReading: "closed", hiddenNames: SECRET_PATHS });
     const text = readFileSync(join(ws, ".amc", "tools.yaml"), "utf8");
     expect(text).toContain("#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }");
     expect(text).toContain("# then run: amc tools sign");
@@ -145,7 +146,7 @@ describe("S8 web tools through the starter profiles (P2-13)", () => {
     const plain = workspace();
     applyStarterProfile(plain, "coding", OWNER);
     expect(web(plain)).toEqual([]);
-    expect(loadVerifiedToolsConfigSnapshot(plain).config?.tools.allowedTools.map((tool) => tool.name)).not.toEqual(expect.arrayContaining(["ask_user", "todo", "plan"]));
+    expect(loadVerifiedToolsConfigSnapshot(plain).config?.tools.allowedTools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["ask_user", "todo", "plan", "plan_exit", "amc_look"]));
   });
 
   it("--regulated keeps them off, and a malformed host or a host without --coding is refused before anything is written", () => {
@@ -172,7 +173,7 @@ describe("amc init --regulated (P1-40)", () => {
     const config = loadAMCConfig(ws);
     expect([config.profile, config.security.trustBoundaryMode]).toEqual(["prod", "isolated"]);
     expect(verifyAmcConfigSignature(ws).valid).toBe(true);
-    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."], homeReading: "closed" });
+    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."], homeReading: "closed", hiddenNames: SECRET_PATHS });
     expect(bash(ws)?.nativeSandbox?.egress, "deny-by-default egress").toBeUndefined();
     expect(activeUserRecord(ws, report.owner.userId)).not.toBeNull();
     expect(report.readiness.ready, report.readiness.blockers.join("; ")).toBe(true);
