@@ -35,7 +35,7 @@ export function toolPicker({ scope }, task, settings) {
   const chosen = task?.toolNames ?? settings.toolNames;
   if (!task && !mayPick(scope)) return "";
   return html`<fieldset id="c-pick"><legend>Choose the tools</legend>
-    <p>${task ? "Start a new chat to change this." : "Take away what this chat does not need."} Its list, its plan and its questions always stay.</p>
+    <p>${task ? "Start a new chat to change this." : "Take away what this chat does not need."}${scope.tools.some(({ name }) => name === "todo") && " Its list, its plan and its questions always stay."}</p>
     ${toolGroups(scope.tools).map(({ label, names }) => html`<label><input type="checkbox" id="pick-${names[0]}" name="pick" value="${names.join(" ")}"
       ${task && html` disabled`}${(!chosen || names.some((name) => chosen.includes(name))) && html` checked`}>
       ${label}${names.includes("bash") && " · A command can also read and change files"}</label>`)}</fieldset>`;

@@ -6,12 +6,13 @@ import { endSmall, smallRuns } from "./allowed.js";
 import { field, keepDraft, pill, write } from "./bar.js";
 import { now } from "./flow.js";
 import { menu, notReady } from "./menus.js";
+import { startWith } from "./start.js";
 
 /** `name`: in the menu. `short`: on the button. `under`: what stands below the field. */
 const WAYS = [
   { way: "usual", icon: "person", name: "Ask as usual", text: "The AI asks you before it changes something.",
     under: "It may use the folder of this workspace, and asks before it changes something." },
-  { way: "small", icon: "edit", name: "Small changes without a question", short: "Small changes", text: "The AI changes files in the folder without asking you. It asks before everything else.",
+  { way: "small", icon: "edit", name: "Small changes without a question", short: "Small changes", text: "The AI makes small changes to files without asking you. Everything else needs a yes as usual.",
     under: "It may use the folder of this workspace. Small changes run without a question." },
   { way: "plan", icon: "list", name: "Plan first, change nothing", short: "Plan first", text: "The AI only reads, shows you a plan and stops.",
     under: "It only reads in the folder of this workspace and shows you a plan." },
@@ -29,6 +30,12 @@ const wayOf = (view) => {
   return WAYS.find((one) => one.way === counts);
 };
 export const underField = (view) => `${wayOf(view).under} `;
+
+/** The way that counts once a plan is done: whoever wanted a question before every step gets it again, also from the usual start of a new chat. */
+export const afterPlan = (state) => [state.beforePlan, startWith(state, state.ai).way].find((way) => way === "ask-all");
+/** Under "Do it" at a plan. */
+export const stillAsks = (view) => (smallRuns(view) ? "Small changes run without a question, as you allowed." : "It still asks you before each change.");
+const planning = ({ way }) => ({ way: "plan", ...(way !== "plan" && { beforePlan: way }) });
 
 /** Why nobody can choose another way in this chat, or "". */
 export function noWays({ task, settings }) {
@@ -55,7 +62,7 @@ export const wayMenuActs = {
     const typed = field().value.trim(), text = typed.includes(TALK) ? typed : [typed, TALK].filter(Boolean).join("\n\n");
     write(text);
     keepDraft(api.state.open, text);
-    api.draw({ typed: text, way: "plan" });
+    api.draw({ typed: text, ...planning(api.state) });
     field()?.focus();
   },
   way(_, button, api) {
@@ -75,7 +82,7 @@ export const wayMenuActs = {
     const runs = way === "usual" && smallRuns(now(api.state));
     api.shut();
     if (runs) await endSmall(button, api);
-    api.draw({ way: ["usual", "small"].includes(way) ? undefined : way });
+    api.draw(way === "plan" ? planning(api.state) : { way: ["usual", "small"].includes(way) ? undefined : way });
     field()?.focus();
   }
 };

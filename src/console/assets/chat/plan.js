@@ -6,6 +6,7 @@ import { ask } from "./ask.js";
 import { field, plansOpen } from "./bar.js";
 import { planEditor } from "./planEdit.js";
 import { asWords } from "./talk.js";
+import { afterPlan, stillAsks } from "./ways.js";
 
 /** The words of a list (src/tools/builtin/nativeToolBreadth/sessionListTool.ts): the sign it gets, and how it is read out. */
 const MARKS = {
@@ -67,7 +68,7 @@ export function planCard(view) {
   if (editor) return html`<section class="pane c-handed" aria-label="The plan of the AI">${editor}</section>`;
   return html`<section class="pane c-handed" aria-label="The plan of the AI">${plan.text !== undefined && html`<div class="words c-text">${asWords(plan.text)}</div>`}
     ${!readOnly && plansOpen(view) && html`<div class="actions">${btn("Do it", { act: "plan-do", go: true })}${btn("Edit", { act: "plan-edit" })}${btn("Change it", { act: "plan-change" })}${btn("More", { act: "plan-more", quiet: true })}${btn("No", { act: "plan-no", quiet: true })}</div>
-    <p class="small">It still asks you before each change.</p>`}
+    <p class="small">${stillAsks(view)}</p>`}
     ${plan.sha256 && html`<p class="pro mono">${plan.sha256}</p>`}</section>`;
 }
 
@@ -86,7 +87,7 @@ export function keptNote({ task, busy, fail, stale }) {
 
 export const planActs = {
   "plan-do"(_, __, api) {
-    api.set({ way: undefined });
+    api.set({ way: afterPlan(api.state) });
     return ask(api, "Do this plan.");
   },
   "plan-change"(_, __, api) {

@@ -8,6 +8,7 @@ import { field, keepDraft, write } from "./bar.js";
 import { now, openChat } from "./flow.js";
 import { acts as menuActs, menu } from "./menus.js";
 import { saveText } from "./save.js";
+import { afterPlan, stillAsks } from "./ways.js";
 
 /** The words of the plan. An AI that could not hand it over wrote it as its answer. */
 const words = ({ task, turns }) => task.handed.text ?? turns.at(-1)?.say ?? "";
@@ -23,7 +24,7 @@ export function planEditor(view) {
   if (as === "edit") return html`<label for="c-plan-text-${turn}">Your version of the plan</label>
     <textarea id="c-plan-text-${turn}" rows="${Math.min(18, words(view).split("\n").length + 2)}">${words(view)}</textarea>
     <div class="actions">${btn("Do it", { act: "plan-do-mine", go: true })}${btn("Back", { act: "plan-back", quiet: true })}</div>
-    <p class="small">Your words go out as your message. It still asks you before each change.</p>`;
+    <p class="small">Your words go out as your message. ${stillAsks(view)}</p>`;
   if (as === "remarks") return html`<p>Press a line to write a remark on it.</p>
     ${linesOf(view).map((one, index) => html`<details class="c-remark" id="c-remark-${turn}-${index}"><summary><bdi>${one}</bdi></summary>
       <label class="sr" for="c-remark-text-${turn}-${index}">Your remark on this line</label>
@@ -66,7 +67,7 @@ export const planEditActs = {
   "plan-do-mine"(_, __, api) {
     const view = now(api.state), mine = document.getElementById(`c-plan-text-${view.task.handed.turn}`)?.value.trim() ?? "";
     if (!mine) return api.toast("The plan is empty. Write something, or press No.");
-    return send(api, mine === words(view).trim() ? "Do this plan." : `Do this plan. I changed it:\n\n${mine}`, undefined);
+    return send(api, mine === words(view).trim() ? "Do this plan." : `Do this plan. I changed it:\n\n${mine}`, afterPlan(api.state));
   },
   "plan-remarks-send"(_, __, api) {
     const lines = linesOf(now(api.state)), remarks = [...document.querySelectorAll("[data-remark]")].filter(({ value }) => value.trim());
@@ -75,12 +76,12 @@ export const planEditActs = {
   },
   /** Nothing is sent. The text begins with "Do this plan:", so the new chat can find it again. */
   async "plan-new"(_, __, api) {
-    const plan = `Do this plan:\n\n${words(now(api.state))}`, { ai } = api.state;
+    const plan = `Do this plan:\n\n${words(now(api.state))}`, { ai } = api.state, way = afterPlan(api.state);
     api.shut();
     await openChat(api, "new");
     if (api.state.open !== "new" || api.state.chat || api.state.sent || api.state.pending || api.state.signedOut) return;
     const text = [plan, api.state.typed].filter(Boolean).join("\n\n"); // words that waited there stay
-    api.draw({ ai, way: undefined });
+    api.draw({ ai, way });
     menuActs.use("folder", null, api);
     write(text);
     keepDraft("new", text);
