@@ -3,7 +3,7 @@
   "workspaces": {
     ".": {
       "entry": [
-        "src/index.ts", "src/cli.ts", "src/adapters/hookForwarder.ts", "api/index.ts",
+        "src/index.ts", "src/cli.ts", "src/adapters/hookForwarder.ts", "src/adapters/codex/codexObserveForwarder.ts", "api/index.ts",
         "src/sdk/mobileFetch.ts", "src/sdk/nativeAgentClient.ts",
         "src/standard/externalEvidenceProfile.ts", "src/importers/piTelemetryCallbacks.ts",
         "examples/hello-agent/agent.js", "examples/decision-packet/verify.ts",
