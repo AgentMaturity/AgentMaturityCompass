@@ -38,9 +38,9 @@ function oldHistory() {
 test("preview commands skip updates and service startup carries the reviewed digest exactly once", async () => {
   const { workspace, command, tell, mark } = oldHistory();
   const notice = probeUpdate(workspace, true).notice!;
-  await beforeCommandUpdate("backup preview", command, false);
+  await beforeCommandUpdate("backup preview", command);
   expect(tell).not.toHaveBeenCalled();
-  await beforeCommandUpdate("studio start", command, false);
+  await beforeCommandUpdate("studio start", command);
   expect(tell).toHaveBeenCalledWith(updateMessage + "\n" + notice.command + "\n");
   expect(studioUpdateEnv(workspace).AMC_UPDATE_REVIEW).toBe(notice.digest);
   beforeServiceUpdate(workspace);
@@ -61,7 +61,7 @@ test("a changed history blocks the operation and a stale inherited approval cann
   const operation = vi.fn();
   expect(() => withHistoryUpdate(workspace, operation)).toThrow("records changed");
   expect(operation).not.toHaveBeenCalled();
-  await expect(beforeCommandUpdate("backup create", command, false)).rejects.toThrow("records changed");
+  await expect(beforeCommandUpdate("backup create", command)).rejects.toThrow("records changed");
   expect(existsSync(mark)).toBe(false);
 });
 
@@ -90,7 +90,7 @@ const plain = (workspace: string, ...flags: string[]) => new Command().option("-
 test.each(["\n", "no\n", ""])("a person who does not agree (%j) leaves the records as they are", async answer => {
   const { workspace, mark, tell } = oldHistory();
   terminal(answer);
-  await expect(beforeCommandUpdate("backup create", plain(workspace), false)).rejects.toThrow("exit 0");
+  await expect(beforeCommandUpdate("backup create", plain(workspace))).rejects.toThrow("exit 0");
   expect(tell).toHaveBeenLastCalledWith("Back [Enter] / Go on [y] ");
   expect(studioUpdateEnv(workspace).AMC_UPDATE_REVIEW).toBeUndefined();
   expect(existsSync(mark)).toBe(false);
@@ -100,7 +100,7 @@ test.each(["y\n", " Go on \n"])("a person who agrees (%j) is asked once and the 
   const { workspace } = oldHistory();
   const { exit } = terminal(answer);
   const { digest } = probeUpdate(workspace, false).notice!;
-  await beforeCommandUpdate("backup create", plain(workspace), false);
+  await beforeCommandUpdate("backup create", plain(workspace));
   expect(exit).not.toHaveBeenCalled();
   expect(studioUpdateEnv(workspace).AMC_UPDATE_REVIEW).toBe(digest);
 });
@@ -111,7 +111,7 @@ test.each(["--yes", "CI", "container"])("nobody is asked with %s, but the notice
   if (kind === "CI") vi.stubEnv("CI", "true");
   box.container = kind === "container";
   const read = vi.spyOn(input, "read");
-  await beforeCommandUpdate("backup create", plain(workspace, ...(kind === "--yes" ? [kind] : [])), false);
+  await beforeCommandUpdate("backup create", plain(workspace, ...(kind === "--yes" ? [kind] : [])));
   expect(read).not.toHaveBeenCalled();
   expect(tell).toHaveBeenCalledTimes(1);
   expect(tell).toHaveBeenCalledWith(expect.stringContaining(updateMessage));
@@ -120,12 +120,12 @@ test.each(["--yes", "CI", "container"])("nobody is asked with %s, but the notice
 test("commands that only look, only try or print an example say nothing; applying a preview does", async () => {
   const { workspace, tell } = oldHistory();
   vi.spyOn(process, "cwd").mockReturnValue(workspace);
-  await beforeCommandUpdate("backup create", plain(workspace, "--dry-run"), false);
-  await beforeCommandUpdate("backup create", plain(workspace, "--example"), false);
-  await beforeCommandUpdate("policy status", plain(workspace), false);
-  await beforeCommandUpdate("", plain(workspace), false);
+  await beforeCommandUpdate("backup create", plain(workspace, "--dry-run"));
+  await beforeCommandUpdate("backup create", plain(workspace, "--example"));
+  await beforeCommandUpdate("policy status", plain(workspace));
+  await beforeCommandUpdate("", plain(workspace));
   expect(tell).not.toHaveBeenCalled();
   terminal("y\n");
-  await beforeCommandUpdate("policy preview", plain(workspace, "--apply"), false);
+  await beforeCommandUpdate("policy preview", plain(workspace, "--apply"));
   expect(tell).toHaveBeenCalledWith(expect.stringContaining(updateMessage));
 });
