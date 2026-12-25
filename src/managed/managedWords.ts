@@ -3,10 +3,10 @@
  * "Rules of your organisation" shows them (src/console/assets/preferences/parts/organisation.js); `amc managed show` prints
  * the settings themselves. Every setting of the floor has its line here, keyed as in managedReport.ts.
  */
-import { AI_COMPANY_IDS, aiCompany } from "../llm/aiCompanies.js";
 import { EFFORT_WORDS } from "../llm/highestEffort.js";
 import { isSettingId, SETTINGS } from "../settings/register.js";
 import type { ActionClass } from "../types.js";
+import { companyName, mainAi } from "../you/aboutYouCompanies.js";
 import type { ManagedFloor } from "./managedPolicy.js";
 
 type Section<K extends keyof ManagedFloor> = NonNullable<ManagedFloor[K]>;
@@ -29,8 +29,9 @@ export const TOOL: Readonly<Record<string, string>> = { "fs.read": "reading file
 export const toolWords = (names: readonly string[]): string => and(names.map((name) => TOOL[name] ?? name.replace(/^mcp:([^/]+)\/(.+)$/, "$2 from $1").replace(/^toolhub:/, "")));
 
 function ais(allow: NonNullable<Section<"models">["allow"]>): string {
-  const name = (id: string): string => { const known = AI_COMPANY_IDS.find((one) => one === id); return known ? aiCompany(known).name : id; };
-  return allow.length === 0 ? "No AI may be used." : `Only these AIs may be used: ${allow.map(({ provider, models }) => `${name(provider)} (${models.join(", ")})`).join("; ")}.`;
+  // Two names of one AI, such as OpenAI's two ways, are one AI for a reader.
+  const words = new Set(allow.map(({ provider, models }) => `${companyName(mainAi(provider))} (${models.join(", ")})`));
+  return allow.length === 0 ? "No AI may be used." : `Only these AIs may be used: ${[...words].join("; ")}.`;
 }
 
 const SIGNED: Readonly<Record<string, string>> = { "approval:version": "a new version of a project", "approval:subject-erasure": "deleting what AMC holds about a person",

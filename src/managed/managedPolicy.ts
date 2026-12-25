@@ -205,6 +205,8 @@ function organisationTextProblem(text: string | undefined): string | null {
 export function signablePolicy(policy: unknown): ManagedPolicy {
   const parsed = parseManagedPolicy(policy), problem = organisationTextProblem(parsed.floor.person?.textForEveryAi);
   if (problem !== null) throw new ManagedRefusal(problem);
+  const server = parsed.floor.extensions?.onlyMcpServers?.findIndex(one => secretRegions("url" in one ? one.url : [one.command, ...one.args ?? []].join("\n"), KEY_SHAPED_SECRET_TYPES).length > 0) ?? -1;
+  if (server >= 0) throw new ManagedRefusal(`Tool server ${server + 1} of extensions.onlyMcpServers holds what looks like a key. Everybody on the computer could read it. Take it out first.`);
   return parsed;
 }
 

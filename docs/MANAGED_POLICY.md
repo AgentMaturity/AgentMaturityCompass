@@ -306,6 +306,13 @@ there: another computer can have other tools, AIs and folders. It does not read 
 An older AMC refuses the whole file when it finds a field that it does not know, and then no AI works on that computer.
 Update AMC on every computer before you install a policy with a new field.
 
+The address of each AI is the one that this workspace uses. Where another workspace has an address of its own, name that
+one in the file too. AMC asks OpenAI in two ways, as `openai` and `openai-responses`, and Google as `gemini` and
+`gemini-audio`. A tick on the page writes both names. In a file that you write by hand, name both.
+
+Everybody on a computer can read its rules. So the page offers no saved tool server that may have a key in its address or
+command, warns about one that you type, and `amc managed sign` refuses a server with a key of a known shape.
+
 ## Writing and checking a policy
 
 The administrator keeps the policy in the organisation's own repository and signs it on their own machine:

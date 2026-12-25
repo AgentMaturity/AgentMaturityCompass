@@ -36,12 +36,24 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const rows = (text) => String(text ?? "").split("\n").map((one) => one.trim()).filter(Boolean);
 const words = (text) => String(text ?? "").split(/[\s,]+/).filter(Boolean);
 
-/** Every AI of the draft first, as it stands there, then the others that this AMC knows. */
+/**
+ * The AIs of the draft first, then the others that this AMC knows. AMC asks some AIs under two names, so one row can stand
+ * for two entries. Entries that a file treats differently have a row each.
+ */
 const aiRows = ({ draft, ais }) => {
-  const listed = at(draft.floor, "models.allow") ?? [];
-  return [...listed.map((entry) => ({ entry, on: true, name: ais.find(({ id }) => id === entry.provider)?.name ?? entry.provider })),
-    ...ais.filter(({ id }) => !listed.some(({ provider }) => provider === id)).map(({ id, name, origins }) => ({ entry: { provider: id, origins, models: ["*"] }, on: false, name }))];
+  const listed = at(draft.floor, "models.allow") ?? [], one = (entry) => ({ on: true, entries: [entry], name: entry.provider });
+  const known = ais.map(({ name, entries }) => ({ name, entries, there: listed.filter(({ provider }) => entries.some((entry) => entry.provider === provider)) }));
+  return [...known.filter(({ there }) => there.length > 0).flatMap(({ name, entries, there }) => there.some((entry) => !same(entry.models, there[0].models)) ? there.map((entry) => ({ ...one(entry), name: `${name} (${entry.provider})` }))
+    : [{ on: true, entries: there, name: there.length < entries.length ? `${name} (${there.map(({ provider }) => provider).join(", ")})` : name }]),
+  ...listed.filter((entry) => !known.some(({ there }) => there.includes(entry))).map(one),
+  ...known.filter(({ there }) => there.length === 0).map(({ name, entries }) => ({ on: false, name, entries: entries.map((entry) => ({ ...entry, models: ["*"] })) }))];
 };
+/** The entries of the ticked rows, with their models, in the order of the file. */
+function aisOf(state, said) {
+  const listed = at(state.draft.floor, "models.allow") ?? [], place = (entry) => listed.includes(entry) ? listed.indexOf(entry) : listed.length;
+  return aiRows(state).flatMap(({ entries }, index) => said.has(`ai:${index}`) ? entries.map((entry) => [place(entry), { ...entry, models: words(said.get(`models:${index}`)) }]) : [])
+    .sort(([a], [b]) => a - b).map(([, entry]) => entry);
+}
 const serverRows = ({ draft, servers }) => {
   const listed = at(draft.floor, "extensions.onlyMcpServers") ?? [], name = (entry) => entry.url ?? [entry.command, ...entry.args ?? []].join(" ");
   return [...listed.map((entry) => ({ entry, on: true, name: name(entry) })), ...servers.filter(({ entry }) => !listed.some((one) => same(one, entry))).map((one) => ({ entry: one.entry, on: false, name: `${one.name}: ${name(one.entry)}` }))];
@@ -60,7 +72,7 @@ export function collect(form, state) {
   const deny = words(said.get("tools.deny"));
   set("tools.deny", deny.length ? deny : undefined);
   for (const name of ["tools.allowOnly", "tools.shellEgressHosts"]) set(name, has(name) ? words(said.get(`${name}:list`)) : undefined);
-  set("models.allow", has("models.allow") ? aiRows(state).flatMap(({ entry }, index) => has(`ai:${index}`) ? [{ ...entry, models: words(said.get(`models:${index}`)) }] : []) : undefined);
+  set("models.allow", has("models.allow") ? aisOf(state, said) : undefined);
   set("extensions.onlyMcpServers", has("extensions.onlyMcpServers") ? [...serverRows(state).flatMap(({ entry }, index) => has(`server:${index}`) ? [entry] : []),
     ...rows(said.get("servers")).map((line) => { const [command, ...args] = line.split(/\s+/); return /^https?:\/\//i.test(line) ? { url: line } : { command, ...(args.length ? { args } : {}) }; })] : undefined);
   for (const name of ["thinking.highest", "firewall.mode", "message.text", "message.contact"]) set(name, text(name) || undefined);
@@ -121,14 +133,14 @@ const toolsPart = ({ draft: { floor }, tools }) => html`${field("Tools that no A
   ${only("tools.allowOnly", at(floor, "tools.allowOnly") !== undefined, "Only these tools", "AMC refuses every other tool, also a new one.", field("Names, one on each line", area("tools.allowOnly:list", at(floor, "tools.allowOnly")?.join("\n"), "fs.read\nfs.edit"), "With no name here, an AI may use no tool."))}
   ${only("tools.shellEgressHosts", at(floor, "tools.shellEgressHosts") !== undefined, "Commands reach only these sites", "A folder can allow fewer of them, never another one.", field("Sites, one on each line", area("tools.shellEgressHosts:list", at(floor, "tools.shellEgressHosts")?.join("\n"), "registry.npmjs.org")))}
   <details class="o-names"><summary>Names of the tools</summary><dl>${tools.map(({ name, words: what }) => html`<div><dt><code>${name}</code></dt>${what && html`<dd>${what}</dd>`}</div>`)}</dl></details>`;
-const aisPart = (state) => html`${only("models.allow", at(state.draft.floor, "models.allow") !== undefined, "Only these AIs", "AMC sends no question to another one.", html`<ul class="o-ais">${aiRows(state).map(({ entry, on, name }, index) =>
-    html`<li>${tick(`ai:${index}`, on, name, entry.origins.join(" "))}<label><span class="sr">Models of ${name}</span>${input(`models:${index}`, entry.models.join(" "))}</label></li>`)}</ul>
+const aisPart = (state) => html`${only("models.allow", at(state.draft.floor, "models.allow") !== undefined, "Only these AIs", "AMC sends no question to another one.", html`<ul class="o-ais">${aiRows(state).map(({ entries, on, name }, index) =>
+    html`<li>${tick(`ai:${index}`, on, name, [...new Set(entries.flatMap(({ origins }) => origins))].join(" "))}<label><span class="sr">Models of ${name}</span>${input(`models:${index}`, entries[0].models.join(" "))}</label></li>`)}</ul>
     <p class="soft">Beside each AI stand its models. A * stands for any letters, so * alone means all of them.</p>`)}
   ${field("The hardest that an AI may think", picks("thinking.highest", [asNow("As each workspace says"), ...state.levels.map(({ id, words: title }) => [id, title])], at(state.draft.floor, "thinking.highest")))}`;
 const serversPart = (state) => html`${ticks(SERVERS, state.draft.floor)}
   ${only("extensions.onlyMcpServers", at(state.draft.floor, "extensions.onlyMcpServers") !== undefined, "Only these tool servers", "By address, or by the whole command. The name in a folder does not matter.", html`
     <div class="o-ticks">${serverRows(state).map(({ entry, on, name }, index) => tick(`server:${index}`, on, name, entry.env ? `Gets ${entry.env.join(", ")}` : ""))}</div>
-    ${field("More of them, one on each line", area("servers", "", "https://tools.example.org/mcp\n/usr/local/bin/tool-server --read-only"), "An address, or a program and its words. A word with a blank in it needs the file.")}`)}`;
+    ${field("More of them, one on each line", area("servers", "", "https://tools.example.org/mcp\n/usr/local/bin/tool-server --read-only"), "An address, or a program and its words. A word with a blank in it needs the file. Everybody on a computer can read its rules, so write no key here.")}${state.left.length > 0 && html`<p class="soft">Not offered, because there may be a key in the address or command: ${state.left.join(", ")}.</p>`}`)}`;
 const hooksPart = (state) => html`<p class="soft">Each program can refuse what an AI wants to do, and it can never allow more. It has to belong to root, in folders that only root can change, so that nobody swaps it.</p>
   <ul class="o-hooks">${hookRows(state).map((hook, index) => html`<li>${field("When", picks(`event:${index}`, EVENTS, hook.event))}${field("The program", input(`program:${index}`, hook.command, html` placeholder="/usr/local/bin/check-tool"`))}
     ${field("Only for these tools", input(`matcher:${index}`, hook.matcher, html` placeholder="Every tool"`))}${field("Seconds", html`<input type="number" name="seconds:${index}" min="1" max="60" value="${hook.timeout ?? ""}" placeholder="10">`)}</li>`)}</ul>

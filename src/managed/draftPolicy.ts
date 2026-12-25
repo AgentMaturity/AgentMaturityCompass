@@ -7,10 +7,11 @@ import { z } from "zod";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES } from "../agent/nativeToolCapabilities.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
 import { CHATGPT_API, OPENAI_ISSUER } from "../identity/chatgpt/authorization.js";
+import { mayHoldKey } from "../importers/bringMcp.js";
 import { connectedAis } from "../leaves/leaves.js";
-import { AI_COMPANY_IDS } from "../llm/aiCompanies.js";
 import { EFFORT_WORDS } from "../llm/highestEffort.js";
-import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
+import { ON_DEVICE_ORIGIN } from "../llm/providers/onDevice.js";
+import { STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { placeOf } from "../llm/workspaceAis.js";
 import { nativeMcpToolName } from "../mcp/nativeMcpClient.js";
 import { listScopedMcpConfigs, scopedMcpDirs, type ScopedMcpConfig } from "../mcp/mcpScopes.js";
@@ -23,7 +24,7 @@ import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js
 import type { ToolDefinition } from "../toolhub/toolsSchema.js";
 import { parseTrustJson } from "../trust/trustList.js";
 import { canonicalize } from "../utils/json.js";
-import { companyName } from "../you/aboutYouCompanies.js";
+import { companyName, mainAi } from "../you/aboutYouCompanies.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { managedApprovalRequirement, managedDirectModelRefusal, managedExtensionRefusal, managedFloorDenial, managedMcpServerRefusal, managedShellEgressHosts, managedToolKey } from "./managedFloor.js";
 import { loadManagedState, ManagedRefusal, rootOwnedProgramRefusal, signablePolicy, type ManagedFloor, type ManagedPolicy, type ManagedState } from "./managedPolicy.js";
@@ -48,9 +49,15 @@ function signedTools(workspace: string, servers: readonly ScopedMcpConfig[]): re
   return config.tools.allowedTools.map(tool => tool.context?.kind === "mcp" ? { ...tool, name: names.get(tool.name) ?? tool.name } : tool);
 }
 
+const LOCAL = [...STUDIO_LOCAL_PROVIDERS, "ondevice"];
+/** The AIs that a person knows, each with every name under which AMC asks it. OpenAI has two ways, and a rule for one of them would stop the chats that take the other. */
+const ASKED = [...STUDIO_KEY_PROVIDERS, "chatgpt", ...LOCAL], AIS = [...new Set(ASKED.map(mainAi))].map(main => ASKED.filter(id => mainAi(id) === main));
+const nameOf = (id: string): string => id === "ondevice" ? "AMC's own small AI" : companyName(mainAi(id));
+
 /** Where the questions to this AI go, from this workspace. For ChatGPT also where the sign-in is kept alive. */
 function originsOf(workspace: string, id: string): readonly string[] {
   if (id === "chatgpt") return [new URL(CHATGPT_API).origin, OPENAI_ISSUER];
+  if (id === "ondevice") return [ON_DEVICE_ORIGIN];
   try { const place = placeOf(workspace, id); return place === null ? [] : [new URL(place.baseUrl).origin]; } catch { return []; }
 }
 
@@ -61,6 +68,9 @@ function serverEntry({ config: { server } }: ScopedMcpConfig): NonNullable<NonNu
   return { command: server.command, ...(server.args?.length ? { args: [...server.args] } : {}), ...(env.length > 0 ? { env } : {}) };
 }
 
+/** Everybody on a computer can read its rules, so the page offers no server that may carry a key, and names one that stands in a draft. */
+const keyIn = (entry: ReturnType<typeof serverEntry>): boolean => mayHoldKey("url" in entry ? [entry.url] : [entry.command, ...entry.args ?? []]);
+
 /** What the form begins with: the rules that count here, or none, and the names that a person can choose from. */
 export function draftStart({ workspace }: DraftPlace) {
   const now = loadManagedState(), servers = savedServers(workspace), tools = [...[...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES].map(({ name }) => name), ...signedTools(workspace, servers).map(managedToolKey)];
@@ -69,8 +79,8 @@ export function draftStart({ workspace }: DraftPlace) {
     tools: [...new Set(tools)].map(name => ({ name, words: name in TOOL ? TOOL[name]! : "" })),
     kinds: Object.entries(DOING).map(([id, words]) => ({ id, words })),
     levels: (["low", "medium", "high", "xhigh"] as const).map(id => ({ id, words: EFFORT_WORDS[id] })),
-    ais: [...AI_COMPANY_IDS, "chatgpt", ...STUDIO_LOCAL_PROVIDERS].flatMap(id => { const origins = originsOf(workspace, id); return origins.length === 0 ? [] : [{ id, name: companyName(id), origins }]; }),
-    servers: servers.map(one => ({ name: one.id, entry: serverEntry(one) })),
+    ais: AIS.map(ids => ({ name: nameOf(ids[0]!), entries: ids.map(provider => ({ provider, origins: originsOf(workspace, provider) })).filter(({ origins }) => origins.length > 0) })).filter(({ entries }) => entries.length > 0),
+    servers: servers.map(one => ({ name: one.id, entry: serverEntry(one) })).filter(({ entry }) => !keyIn(entry)), left: servers.filter(one => keyIn(serverEntry(one))).map(({ id }) => id),
     settings: SETTING_IDS.filter(id => !settingAt(id).once).map(id => { const { title, group, control }: Setting = settingAt(id); return { id, title, group: SETTING_GROUPS[group].title, control }; }) };
 }
 const pick = ({ policyId, sequence, expiresAt, floor }: ManagedPolicy): Draft => ({ policyId, sequence, ...(expiresAt === undefined ? {} : { expiresAt }), floor });
@@ -106,7 +116,9 @@ export async function checkedDraft(place: DraftPlace, draft: z.infer<typeof draf
   const policy = usable(draft, now);
   if (policy.expiresAt !== undefined && Date.parse(policy.expiresAt) <= now.getTime()) throw new DraftRefusal("The last day is over. Choose a later one, or none.");
   const counts = loadManagedState(), before = new Map(rowsOf(counts.state === "active" ? counts.policy.floor : {})), after = rowsOf(policy.floor);
+  const keys = (policy.floor.extensions?.onlyMcpServers ?? []).flatMap((entry, index) => keyIn(entry) ? [index + 1] : []);
   return { policy, state: counts.state,
+    warnings: keys.length === 0 ? [] : [`There may be a key in the address or the command of tool server ${and(keys.map(String))} in the draft. Everybody on a computer can read its rules. When it is a key, take the server out.`],
     rules: after.map(([setting, { value, honest }]) => ({ setting, words: sentence(setting, value), note: honest ? HONEST_NOTE : null,
       is: !before.has(setting) ? "new" as const : canonicalize(before.get(setting)!.value) === canonicalize(value) ? "same" as const : "changed" as const })),
     gone: [...before].filter(([setting]) => !after.some(([one]) => one === setting)).map(([setting, { value }]) => ({ setting, words: sentence(setting, value) })),
@@ -127,7 +139,9 @@ async function changesHere({ workspace, principal }: DraftPlace, now: ManagedSta
   const closed = managedShellEgressHosts(now, sites).filter(site => !left.includes(site));
   const stopped = servers.filter(({ config: { server } }) => both(state => managedMcpServerRefusal(state, server)));
   const stops = (id: string): boolean => { const [url] = originsOf(workspace, id); return url !== undefined && both(state => managedDirectModelRefusal(state, { providerId: id, model: null, url, listing: true })); };
-  const silent = (ais ?? []).filter(stops), own = STUDIO_LOCAL_PROVIDERS.filter(id => !silent.includes(id) && stops(id));
+  const silent = (ais ?? []).filter(stops), own = LOCAL.filter(id => !silent.includes(id) && stops(id));
+  // When only one way of an AI stops, its name alone would say too much.
+  const names = (ids: readonly string[]): readonly string[] => [...new Set(ids.map(id => AIS.find(one => one.includes(id))?.every(stops) === false ? `${nameOf(id)} (${id})` : nameOf(id)))];
   return [
     now.state === "none" && "AMC no longer starts Codex or Claude Code as helpers, because their own tools stand outside the rules of an organisation.",
     off.length > 0 && `An AI here cannot do this any more: ${toolWords(off.map(managedToolKey))}.`,
@@ -136,8 +150,8 @@ async function changesHere({ workspace, principal }: DraftPlace, now: ManagedSta
     stopped.length > 0 && `${stopped.length === 1 ? "This tool server stops" : "These tool servers stop"}: ${and(stopped.map(({ id }) => id))}.`,
     stopped.length < servers.length && both(state => managedExtensionRefusal(state, "mcpSampling")) && "Tools from other programs (MCP) may no longer ask an AI themselves.",
     both(state => managedExtensionRefusal(state, "workspaceCommandHooks")) && loadNativeCommandHooks(workspace).status !== "absent" && "The hooks of this folder do not run any more.",
-    ais === null ? "AMC could not read its keys now, so it cannot say which AIs would stop." : silent.length > 0 && `${silent.length === 1 ? "This AI stops" : "These AIs stop"}: ${and(silent.map(companyName))}.`,
-    own.length > 0 && `${own.length === 1 ? "This AI on this computer stops too, if somebody uses it" : "These AIs on this computer stop too, if somebody uses them"}: ${and(own.map(companyName))}.`,
+    ais === null ? "AMC could not read its keys now, so it cannot say which AIs would stop." : silent.length > 0 && `${names(silent).length === 1 ? "This AI stops" : "These AIs stop"}: ${and(names(silent))}.`,
+    own.length > 0 && `${own.length === 1 ? "This AI on this computer stops too, if somebody uses it" : "These AIs on this computer stop too, if somebody uses them"}: ${and(names(own))}.`,
     ...settingsHere(principal, next), ...programsHere(next)
   ].filter((one): one is string => typeof one === "string");
 }

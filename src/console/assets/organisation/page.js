@@ -23,8 +23,9 @@ const form = (s) => html`${back("./settings#rules", "Settings")}${notice(s)}
 const rule = ({ setting, words, note, is }) => html`<li>${is !== "same" && html`<b class="o-new">${is === "new" ? "New" : "Changed"}</b> `}${words}${note && html` <small>${note}</small>`} <code>${setting}</code></li>`;
 
 /** What the draft says, and the way to the administrator. */
-const looked = ({ checked: { policy, rules, gone, changes, state } }) => html`<div class="actions o-back">${btn("Change the draft", { act: "o-back" })}</div>
+const looked = ({ checked: { policy, warnings, rules, gone, changes, state } }) => html`<div class="actions o-back">${btn("Change the draft", { act: "o-back" })}</div>
   ${lede("This is only a draft.", "Nothing changed on this computer.", `${policy.policyId}, number ${policy.sequence}${policy.expiresAt ? `, until ${new Date(policy.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}` : ", without a last day"}.`)}
+  ${warnings.map((words) => html`<p class="o-warn" role="alert">${words}</p>`)}
   <section><h2>What it would change here</h2>${state === "refused" && html`<p class="soft">${REFUSED}</p>`}
     ${changes.length > 0 ? points(changes) : html`<p>Nothing that AMC can see on this computer.</p>`}<p class="soft">Another computer can have other tools, AIs and folders.</p></section>
   <section><h2>What it says</h2>${rules.length > 0 ? html`<ul class="o-rules">${rules.map(rule)}</ul>` : html`<p>No rule yet.</p>`}
@@ -61,9 +62,8 @@ export const draftActs = {
   },
   ...writes({
     "o-look": async (_, __, api) => {
-      const draft = now(api);
-      api.set({ draft, blank: 1 });
-      api.draw({ checked: await change(api, "account/organisation/draft", draft) });
+      const draft = now(api), checked = await change(api, "account/organisation/draft", draft);
+      api.draw({ draft, blank: 1, checked }); // not before: the fields on the page belong to the draft that they were drawn from
       top();
     },
     "o-open": async (_, __, api) => {

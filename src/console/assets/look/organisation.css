@@ -44,6 +44,7 @@ body[data-page=organisation] main input[type=file] { min-height: 44px; padding-t
 .o-back { margin-bottom: 20px; }
 body[data-page=organisation] main section { margin-top: 44px; }
 body[data-page=organisation] main section > :is(p, .points) { margin-top: 14px; }
+.o-warn { margin-top: 24px; font-weight: 600; }
 .o-rules { margin-top: 10px; }
 .o-rules li { padding: 12px 0; border-top: 1px solid var(--line-2); }
 .o-rules :is(code, small) { color: var(--ink-3); font-size: 14px; }
