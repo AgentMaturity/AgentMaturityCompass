@@ -361,7 +361,40 @@ export const OWNER_ONLY_COMMAND_PATHS: readonly string[] = [
     "sso configure",
     "studio lan disable",
     "studio lan enable",
-    "tools sign"
+    "tools sign",
+    // Who may do what here, on a host, and from which device.
+    "user init",
+    "user add",
+    "user revoke",
+    "user role set",
+    "host init",
+    "host user add",
+    "host user disable",
+    "host membership grant",
+    "host membership revoke",
+    "host workspace create",
+    "host workspace delete",
+    "host workspace purge",
+    "host migrate",
+    "pair create",
+    "connect hooks install",
+    "connect hooks remove",
+    "credentials bind-search",
+    // What is signed, brought in or put into force.
+    "native-extension sign",
+    "native-extension install",
+    "marketplace install",
+    "marketplace uninstall",
+    "pack install",
+    "pack uninstall",
+    "pack registry init",
+    "enforce resources apply",
+    "enforce resources rollback",
+    "resource apply",
+    "resource rollback",
+    "enterprise activate",
+    "domain pack activate",
+    "transparency init"
 ];
 const OWNER_ONLY = new Set(OWNER_ONLY_COMMAND_PATHS);
 
