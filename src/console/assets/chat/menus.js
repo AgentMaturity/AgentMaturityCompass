@@ -296,7 +296,7 @@ async function add(_, button, api) {
   if (api.state.ai?.helperId) return api.toast(scope(api.state.programs));
   const { ai } = api.state, [list, questions] = await Promise.all([skills(), ownQuestions()]), takes = pictures(api.state).length > 0, reads = readsPdf(api.state.can, ai);
   const why = takes ? "Up to twenty in one message. AMC makes a large one smaller" : ai ? `${nameOf(ai)} cannot see pictures` : "Choose an AI first";
-  const cards = list.map(({ name, about }) => line("memory", name, { act: "skill", val: name, text: about }));
+  const cards = list.map(({ name, about, hint }) => line("memory", name, { act: "skill", val: name, text: hint ? html`${about} <span class="mono">${hint}</span>` : about }));
   if (sign) {
     const slash = typed();
     if (!slash) return undefined; // the person wrote on, so this is a message that begins with the sign

@@ -1,6 +1,7 @@
 // Open AMC from another computer: the way over SSH, and the own network, which an owner lets in with a password. And the
 // port of the page. It all counts from the next start.
 import { apiNativeRequest, apiPost } from "../../api.js";
+import { clock } from "../../look/dates.js";
 import { fill, html } from "../../look/html.js";
 import { btn, cmd } from "../../look/kit.js";
 import { plainErrorText } from "../../plainError.js";
@@ -76,7 +77,7 @@ export const devices = {
         const { mode, code, expiresTs } = await apiPost("/pair/create", { ttlSeconds: 600 });
         if (mode !== "LAN_LOGIN" || !/^\d{8,10}$/.test(code)) throw new Error("AMC could not make a code. Try again.");
         api.ask("A code for a new device", html`Keep it private. On the other computer, open the address of this page, choose Advanced: pairing code and type
-          <strong>${code}</strong>. It works once, until ${new Date(expiresTs).toLocaleTimeString("en", { timeStyle: "short" })}.`, close("Done"));
+          <strong>${code}</strong>. It works once, until ${clock(expiresTs)}.`, close("Done"));
       } catch (error) { api.toast(plainErrorText(error), { stay: true }); }
     }
   }
