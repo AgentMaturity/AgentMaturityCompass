@@ -7,7 +7,7 @@ let browser: Browser;
 beforeAll(async () => { browser = await startBrowser(); }, BUSY_MAC);
 afterAll(async () => { await browser.close(); });
 const who = /^Which AI answers: /;
-const claude = { provider: CLAUDE.provider, model: CLAUDE.model }, gpt = { provider: GPT.provider, model: GPT.model };
+const claude = { provider: CLAUDE.provider, model: CLAUDE.model }, gpt = { provider: "openai-responses", model: GPT.model };
 
 test("a new browser begins with the person's usual AI, and one press makes another AI the usual one", async () => {
   const chats = clinic({ order: [claude] });

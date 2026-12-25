@@ -13,7 +13,7 @@ const firstSteps = new Map([
   ["a4", "button[data-a4-q-next]:enabled"],
   ["agent", "button#agentRunScore:enabled"],
   ["approvals", "button#approvalShowAll:enabled"],
-  ["evidence", "a.btn.go[href='./a4?try=1']"],
+  ["evidence", ".e-top a.btn.go[href='./a4?try=1'], .e-top a.btn.go[href^='./auditBinder']"],
   ["industrypacks", "button[data-station='']:enabled"],
   ["runtime", "code:has-text('amc connect --agent=')"],
 ]);
