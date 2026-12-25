@@ -82,4 +82,9 @@ export async function showPlan(api, id, from) {
   addEventListener("focus", again);
 }
 
-export const planActs = { "agent-plan": (id, button, api) => showPlan(api, id, button) };
+export const planActs = {
+  "agent-plan"(id, button, api) {
+    api.shut();
+    return showPlan(api, id, button);
+  }
+};

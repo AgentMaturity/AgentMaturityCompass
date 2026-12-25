@@ -75,3 +75,18 @@
 .c-forge-next {
   margin: 8px 8px 0;
 }
+
+/* over the list of chats, while an agent is chosen */
+.c-whose {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  justify-content: space-between;
+  margin: 0 0 10px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+.c-whose a {
+  color: var(--ink-2);
+}

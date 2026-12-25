@@ -18,6 +18,7 @@ import { fitPictures, readMedia } from "./pictures.js";
 import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
 import { OFFICE, isOffice, readOfficeFile } from "./officeFile.js";
 import { helperGroup, scope } from "./programView.js";
+import { fillYours, yourAgents } from "./a4/yours.js";
 import { everything } from "./slash.js";
 import { costOf, factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
@@ -90,7 +91,8 @@ async function who(_, button, api) {
       line("connections", "Use AMC for real", { act: "amc-real", text: "Then Claude, GPT or an AI on this computer can answer." })}`, "c-right");
   }
   const signed = await setups();
-  return menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${usualLine(api.state)}${setupLines(signed, now(api.state))}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
+  menu(api, button, "Which AI should answer?", html`<h3 class="c-group">AIs that AMC asks</h3>${choices(api.state)}${usualLine(api.state)}${setupLines(signed, now(api.state))}${yourAgents}${helperGroup(api.state)}<hr>${anotherAi("ways")}`, "c-right");
+  return fillYours(api);
 }
 
 /** Every AI of one company or one program. A long list gets a field that finds a name. */
