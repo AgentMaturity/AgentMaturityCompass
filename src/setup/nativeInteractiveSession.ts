@@ -229,7 +229,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       pendingAnswer = finish;
       chatDisplay.clear();
       signal?.addEventListener("abort", aborted, { once: true });
-      try { terminal.question(prompt, { signal: controller.signal }, finish); }
+      try { terminal.question(ownSentence(prompt), { signal: controller.signal }, finish); }
       catch { finish(null); }
     });
   };
@@ -522,7 +522,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         chatDisplay.clear();
         const chosen = plain ? null : box.choose(signal => searchList(message, rows.map(row => row.name), signal));
         if (chosen !== null) return rows[await chosen ?? -1]?.value ?? null;
-        rows.slice(0, 20).forEach((row, at) => { io.log(`${at + 1}. ${escapeTerminalControls(row.name)}`); });
+        rows.slice(0, 20).forEach((row, at) => { say(`${at + 1}. ${escapeTerminalControls(row.name)}`); });
         if (rows.length > 20) io.log(`The list has ${rows.length - 20} more. Their numbers count too.`);
         const taken = (await question(`${message} Type a number (Enter cancels): `))?.trim();
         if (!taken) return null;
