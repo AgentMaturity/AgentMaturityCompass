@@ -304,9 +304,11 @@ export async function handleTraceReviewRoute(
       if (m === "Use a single filename for the dataset name.")
         return fail(422, "Enter a single dataset name.");
       if (
-        /dataset.*not found|Verified trace projection unavailable in the selected scope/.test(
-          m
-        )
+        m.includes("Verified trace projection unavailable in the selected scope") ||
+        m.split(/[\r\n\u2028\u2029]/).some(line => {
+          const start = line.indexOf("dataset");
+          return start >= 0 && line.includes("not found", start + 7);
+        })
       )
         return fail(404, "The selected source or dataset is unavailable.");
     }
