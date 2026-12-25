@@ -4,7 +4,7 @@ import { companyName } from "../../you/aboutYouCompanies.js";
 
 export const fork: ChatCommand = {
   name: "fork",
-  also: ["branch"],
+  also: ["branch", "clone"],
   group: "chat",
   words: "[cancel]",
   needsChat: true,

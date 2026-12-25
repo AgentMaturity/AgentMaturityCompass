@@ -2,6 +2,7 @@ import type { ChatCommand } from "./command.js";
 
 export const edit: ChatCommand = {
   name: "edit",
+  also: ["editor"],
   group: "chat",
   pro: true,
   words: "[words]",

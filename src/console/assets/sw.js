@@ -332,6 +332,7 @@ function staticAssets() {
     assetPath("assets/look/dates.js"),
     assetPath("assets/look/find.js"),
     assetPath("assets/look/findMore.js"),
+    assetPath("assets/look/otherNames.js"),
     assetPath("assets/look/frame.js"),
     assetPath("assets/look/help.js"),
     assetPath("assets/look/html.js"),

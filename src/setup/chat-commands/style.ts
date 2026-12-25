@@ -8,6 +8,7 @@ const WAYS: Readonly<Record<string, string>> = control.kind === "choice" ? contr
 
 export const style: ChatCommand = {
   name: "style",
+  also: ["output-style", "personality"],
   group: "ai",
   words: "[way]",
   description: "Choose how the AI answers",

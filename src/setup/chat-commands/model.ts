@@ -23,6 +23,7 @@ async function fromList(chat: ChatCommandView, only?: string): Promise<AiChoice 
 
 export const model: ChatCommand = {
   name: "model",
+  also: ["models"],
   group: "ai",
   words: "[name]",
   description: "Show the AI, or take another one",

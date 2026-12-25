@@ -7,14 +7,14 @@ export const LIMIT_SETTINGS = {
     group: "chat", title: "Steps for one answer",
     help: "One step is one request to the AI, for example to read a file. At this number AMC stops, and you can press Go on.",
     careful: "More steps can cost more when you pay an AI by use.",
-    find: "steps limit maximum turns long answer task", chat: true, takesEffect: "chat",
+    find: "steps limit maximum turns long answer task", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "number", min: 1, max: MOST_STEPS, default: USUAL_STEPS }
   },
   "chat.stop-usd": {
     group: "chat", title: "Stop a chat at a price",
     help: "AMC adds up what a chat costs, by the prices that it knows, and stops after the step that reaches this number. You can press Go on.",
     careful: "It is an estimate and not a bill. The last step can cost more than what was left.",
-    find: "budget dollars money cost limit price spend", chat: true, takesEffect: "chat",
+    find: "budget dollars money cost limit price spend", pro: true, chat: true, takesEffect: "chat",
     control: { kind: "number", min: 0.1, max: 1_000, step: 0.01, unit: "dollars", default: null }
   },
   "chat.stop-tokens": {
@@ -66,13 +66,13 @@ export const LIMIT_SETTINGS = {
   "limit.notice": {
     group: "messages", title: "Tell me before a limit",
     help: "AMC says once a day in the chat when a limit for the day is nearly used up, and once when a chat comes near its price.",
-    find: "budget warning quota percent usage notice", page: true, takesEffect: "now",
+    find: "budget warning quota percent usage notice", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { 50: "At 50 percent", 80: "At 80 percent", 95: "At 95 percent", never: "Never" }, default: "80" }
   },
   "look.memory": {
     group: "look", title: "Ring for the memory of the AI",
     help: "The ring under the message box shows how full the memory of the AI is. Press it to see what fills it.",
-    find: "context window usage full tokens ring", page: true, takesEffect: "now",
+    find: "context window usage full tokens ring", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { always: "Always", half: "From half full", never: "Never" }, default: "half" }
   }
 } as const satisfies Record<string, Setting>;

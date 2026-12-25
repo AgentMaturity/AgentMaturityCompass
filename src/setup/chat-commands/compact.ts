@@ -101,6 +101,7 @@ async function byTheAi(chat: ChatCommandView, sessionId: string, keep: string): 
 
 export const compact: ChatCommand = {
   name: "compact",
+  also: ["compress"],
   group: "chat",
   pro: true,
   needsChat: true,
