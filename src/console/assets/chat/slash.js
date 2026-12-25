@@ -33,7 +33,7 @@ export const everything = (state, questions, skills) => html`${
   part("In this chat", Object.keys(HERE).filter((act) => can(act, state)).map((act) =>
     line(HERE[act][0], act === "who" && !state.ai ? "Choose an AI" : HERE[act][1], { act: "slash", val: act, cls: "c-offer" })))}${
   part("Your questions", questionLines(questions))}${part("Skills", skills)}
-  <p class="tiny" id="c-none" hidden>Nothing here has this name. Press Enter to write it as a message.</p>`;
+  <p class="tiny" id="c-none" hidden>Nothing here has this name. Press Enter to go back to your words.</p>`;
 
 /** The words under which a line is found: its own, and those of other programs. */
 export const wordsOf = ({ textContent, dataset: { act, val } }) => `${textContent} ${act === "slash" ? HERE[val][2] : ""}`.toLowerCase();
