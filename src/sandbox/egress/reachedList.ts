@@ -54,15 +54,33 @@ function rowsOf(workspace: string, sessionId: string | undefined): { readonly ro
   return { rows: uncheckedRows(workspace), checked: false };
 }
 
-/** What the row says. The rows of a chat say it in their signed notes, the rows of a person's command in their content. */
+/** A page that a person pasted (src/studio/openPage.ts) and the test of a search service (src/tools/webSearchService.ts). */
+const ASKED_BY_PERSON: readonly unknown[] = ["PAGE_ASKED", "SEARCH_TESTED"];
+/** What the row says. The rows of a chat say it in their signed notes, the rows of what a person did in their content. */
 function said(workspace: string, row: EvidenceEvent): { readonly about: Record<string, unknown>; readonly whole: boolean } {
   try {
     const about = JSON.parse(evidenceWithOpenedMetadata(workspace, row).meta_json) as Record<string, unknown>;
-    if (about.auditType !== "NATIVE_SHELL_EGRESS" || about.source !== "ops") return { about, whole: true };
+    if ((about.auditType !== "NATIVE_SHELL_EGRESS" && !ASKED_BY_PERSON.includes(about.auditType)) || about.source !== "ops") return { about, whole: true };
     const payload = readEventPayload(workspace, row);
     if (payload.status === "pruned") return { about: {}, whole: true };
     return payload.status === "ok" && sha256Hex(payload.bytes) === row.payload_sha256 ? { about: JSON.parse(payload.bytes.toString("utf8")) as Record<string, unknown>, whole: true } : { about: {}, whole: false };
   } catch { return { about: {}, whole: false }; }
+}
+
+/** The site of a row that AMC wrote before a connection, or null when it is another row. */
+function siteIn(about: Record<string, unknown>): { readonly site: string; readonly port: number; readonly by: ReachedBy; readonly through: boolean } | null {
+  const web = about.auditType === "NATIVE_WEB_EGRESS";
+  // "connected" is the second row of a connection that AMC let through already.
+  if ((!web && about.auditType !== "NATIVE_SHELL_EGRESS") || about.reason === "connected" || typeof about.host !== "string" || typeof about.port !== "number") return null;
+  // A command chooses the name that it asks for, so a name can carry a key out of this folder.
+  return { site: redactSecrets(about.host, () => "(a key)").redacted.slice(0, 253), port: about.port, by: web ? "web-tool" : "personCommand" in about ? "person" : "command", through: about.decision === "allow" };
+}
+/** The same for one row out of all the records (leaves/wentOut.ts). It throws when AMC cannot read what the row says. */
+export function siteOfRow(workspace: string, row: EvidenceEvent): Pick<NonNullable<ReturnType<typeof siteIn>>, "site" | "through"> | null {
+  const { about, whole } = said(workspace, row);
+  if (!whole) throw new Error("AMC cannot read this row now.");
+  if (ASKED_BY_PERSON.includes(about.auditType)) return typeof about.host === "string" ? { site: about.host.slice(0, 253), through: about.decision === "allow" } : null;
+  return siteIn(about);
 }
 
 const WHO: Record<ReachedBy, string> = { command: "a command of the AI", "web-tool": "a web tool of the AI", person: "a command of a person" };
@@ -90,14 +108,11 @@ export function reachedList(workspace: string, { sessionId, now = Date.now() }: 
       if (allowed.at(-1)?.sites.join("\n") !== list.join("\n")) allowed.push({ since: row.ts, sites: list });
       continue;
     }
-    const web = about.auditType === "NATIVE_WEB_EGRESS";
-    // "connected" is the second row of a connection that AMC let through already.
-    if ((!web && about.auditType !== "NATIVE_SHELL_EGRESS") || about.reason === "connected" || typeof about.host !== "string" || typeof about.port !== "number") continue;
-    const by: ReachedBy = web ? "web-tool" : "personCommand" in about ? "person" : "command", through = about.decision === "allow";
-    // A command chooses the name that it asks for, so a name can carry a key out of this folder.
-    const site = redactSecrets(about.host, () => "(a key)").redacted.slice(0, 253), key = `${by} ${site} ${about.port}`, last = sites.get(key);
+    const found = siteIn(about);
+    if (found === null) continue;
+    const { site, port, by, through } = found, key = `${by} ${site} ${port}`, last = sites.get(key);
     const letThrough = (last?.letThrough ?? 0) + (through ? 1 : 0), stopped = (last?.stopped ?? 0) + (through ? 0 : 1);
-    sites.set(key, { site, port: about.port, by, letThrough, stopped, what: what({ by, letThrough, stopped }),
+    sites.set(key, { site, port, by, letThrough, stopped, what: what({ by, letThrough, stopped }),
       firstAt: Math.min(last?.firstAt ?? row.ts, row.ts), lastAt: Math.max(last?.lastAt ?? row.ts, row.ts) });
   }
   const all = [...sites.values()].sort((a, b) => b.lastAt - a.lastAt), names = new Set(all.filter(one => one.letThrough > 0).map(one => one.site)).size;

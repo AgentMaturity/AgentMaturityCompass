@@ -23,6 +23,10 @@ Choose **You and your settings** beside **Find**. Under **Look**, choose **Light
 
 The menu shows your name, roles and workspace. Open **Your profile**, **About you**, **Skills**, **Bring your things**, **People and roles**, **House rules**, **Settings** or **All tools**. Choose **Lock AMC** when you leave your desk for a while: [your password opens it again](RBAC.md#stay-signed-in-and-lock-amc). Choose **Sign out** when you finish.
 
+Before you share your screen, open the same menu and choose **I am showing my screen**, or type "screen" in **Find**. For one hour the pages of this browser show `[name]` in place of your name, of mail addresses and of the workspace, and `~` in place of a home folder. A field with such a word shows dots. The bar says until when. A press there ends it, and every open tab follows.
+
+While names are covered nobody can answer a question or change anything, because nobody could read what the yes is for. You can still start a chat without a folder, write in an open one, search and sort your chats, stop an answer, stop agents, change your own settings, and sign in or out. Look before you share: names of other people, pictures, files that you open, the address line, the pages about traces, the terminal and other programs are not covered. The pages about traces show true names, but they send no answer either until you uncover. What you copy with a button in a chat has the true words. No record changes.
+
 ## Which AIs may answer
 
 After sign-off, the box on the plan asks **Switch these rules on?** Choose **Answer three questions**, then check the place and each AI on the paper before you ask the others. The list of AIs counts for every chat and agent as soon as you save it.
@@ -39,9 +43,65 @@ An action already running may finish. Close programs AMC only watches where they
 
 ## Keyboard
 
-Press **Command+K** on Mac or **Ctrl+K** elsewhere to find a page. Type its name, move with **↑** or **↓** and press **Enter**. **Escape** closes Find. **Tab** and **Shift+Tab** move between controls.
+Press **Command+K** on Mac or **Ctrl+K** elsewhere to open Find. Type a word: a page, the name of a chat or an agent, a setting, or something to do, such as "new chat" or "dark". Move with **↑** or **↓** and press **Enter**. **Escape** closes Find. The search runs in the page, so what you type is not sent. Only the last row, **Look for “…” in all your chats**, looks through what you asked and what the AI answered. It asks your own AMC, and no AI gets your words. No row says yes for you. **Tab** and **Shift+Tab** move between controls.
 
-In Chat, **Enter** sends and **Shift+Enter** starts a line. While an answer is being written, **Enter** keeps your message until the answer is complete. **Command+Enter** or **Ctrl+Enter** sends it into the running work of a chat with a folder. **↑** in an empty message brings back your earlier questions. **/** in an empty message opens the list of what the chat can do, and **@** opens the files of the folder.
+In Chat, **Enter** sends and **Shift+Enter** starts a line. Under **Settings**, **Keyboard** you can let Enter send only a text of one line, or let it always start a new line. Then **Command+Enter** or **Ctrl+Enter** sends, and the line under the field says so. A word that you are still composing is never sent. Under Pro, **Mark spelling mistakes** switches the marks of your browser in that field on or off (`keys.spelling`).
+
+While an answer is being written, **Enter** keeps your message until the answer is complete. **Command+Enter** or **Ctrl+Enter** sends it into the running work of a chat with a folder. When Command or Ctrl with Enter sends already, add **Shift** for that. **↑** in an empty message brings back your earlier questions. **/** in an empty message opens the list of what the chat can do, and **@** opens the files of the folder.
+
+**Command+/** or **Ctrl+/** shows all shortcuts. They are also under your picture, **Help**, **Keyboard shortcuts**. A shortcut that belongs to another page is grey there and names the page.
+
+| What | On a Mac | Elsewhere |
+| --- | --- | --- |
+| New chat | Command+Shift+O, in the Mac app Command+N | Ctrl+Shift+O |
+| Settings | Command+, | Ctrl+, |
+| Stop the answer | Escape | Escape |
+| Copy the last answer | Command+Shift+C | Ctrl+Shift+C |
+| Choose the AI | Command+Shift+I | Ctrl+Alt+I |
+| Next chat | Command+Shift+. | Ctrl+Shift+. |
+| Chat before | Command+Shift+, | Ctrl+Shift+, |
+| Next chat that waits for you | Command+Option+A | Ctrl+Alt+A |
+| Show or hide the list of chats | Command+B | Ctrl+B |
+
+You can give each action other keys, or none: open **Settings**, **Keyboard**, **Shortcuts** with Pro, or press **Change shortcuts** in the list of all shortcuts. Press **Change**, then the keys. Your keys need Command, Ctrl or Alt, so that a letter alone still writes a letter. AMC refuses keys that your browser keeps, such as Command+W, and the ones for copying and pasting. When another action has the keys already, AMC names it, and **Use it here** moves them. Then the other action has no key.
+
+In a terminal, one command writes the whole list: `amc settings set keys.own new-chat=mod+shift+y copy-answer=`. `mod` is Command on a Mac and Ctrl elsewhere, `alt` is Option on a Mac, and nothing after `=` means no key. The names stand beside the actions on the settings page. A name that AMC does not know, or keys that it refuses on the page, change nothing.
+
+A shortcut presses the same button that you can press. Where that button is missing or switched off, nothing happens. No shortcut says yes to a request. A yes needs your eyes.
+
+## Notices
+
+The title of the tab says what waits: **(2) Chat · AMC** means that two things need you, and **• Chat · AMC** that an answer got ready while you looked at something else.
+
+AMC can also show a notice of your browser. Open **Settings**, **Sounds and messages** and press **Allow**. AMC asks once in Chat too, after a long answer that came while you were away. Choose there whether AMC tells you that an answer is ready (never, when you are away, or always) and that an agent needs you. A press on a notice opens the chat or the requests. No notice can say yes.
+
+The Mac app shows notices too, also while its window is closed. With an account it follows the same choices: what AMC tells you, the names, the sound, the quiet hours and the news during long work. Open **Settings**, **Sounds and messages** in the app and press **Allow** once. Without an account you choose in the menu **AMC**, **Notices**.
+
+You can leave the chat while the AI answers. Every page of AMC looks after your last 20 running chats in that browser. When you work on another page of AMC, a short note there says that the answer is ready. When you are away, the notice comes. This counts for chats that you began in this browser, also with Codex. AMC looks every 30 seconds.
+
+- **A sound with each notice** (Pro) is off at first. Your computer makes the sound, so its volume and its silent mode count.
+- **Quiet hours** hold notices back, for example from 22:00 to 07:00. The number in the title of the tab goes on. Afterwards one notice says how many there were: "While it was quiet: 3 things." When somebody stops every agent, AMC tells you at once, as long as **Tell me when an agent needs me** is on. A request that nobody answers in time ends without a yes. In a terminal: `amc settings set messages.quiet 22:00-07:00`.
+- **News during long work** (Pro) is off at first. It tells you every 10, 30 or 60 minutes how long the AI works and how many steps it took: "Still working after 30 minutes, 14 steps: 5 reads, 3 changes." It comes only while no page of AMC is in front, and not in quiet hours. The steps of Codex are not counted. In a terminal: `amc settings set messages.progress 30m`.
+
+A page of AMC must stay open in that browser. With no page open, no notice comes. A window in the back looks every 30 seconds, and a browser can stretch that to a minute. Your own browser makes the notice, so it goes through no other service. Browsers allow notices only on this computer or over https.
+
+A notice never holds what you wrote or what the AI answered. With **Show the name of the chat** (Pro) it has the name that you gave the chat. A chat without such a name is called "A chat". While **I am showing my screen** is on in that browser or in the Mac app, no name stands in a notice.
+
+## The page AMC opens with
+
+AMC opens Home. Under **Settings**, **This computer** you can choose another page: the last chat, a new chat, Approvals, or the page you left. It counts when you open the address without a page name, when you sign in, and when you open the link that the terminal prints. Until you choose, that link opens Chat. For "The page I left" the browser keeps only the name of the page.
+
+A press on Home is always Home, and a link that names a page opens that page. Approvals needs an account. Without one, AMC opens Home instead. In a terminal: `amc settings set start.page last-chat`.
+
+## Since you were here
+
+When you come back after more than four hours, Home tells you in a few lines what happened: answers that are ready, requests that ran out of time, what agents changed and what was refused, and a score that moved. Each line opens the place it was counted from. AMC counts these numbers from the records. No AI writes them, and no words of a chat stand there. Answers of Codex are not counted. **Got it** puts the lines away.
+
+Your browser keeps the time of your last key press or pointer move in AMC, and nothing else. You need an account for these lines. When AMC could not read every record, it says so.
+
+## A tip on Home
+
+When nothing needs you, one line at the end of Home names something small that you can use, such as "Cmd+/ shows all shortcuts." The day chooses it, and AMC keeps no list of the tips you saw. **No more tips** ends them. Under **Settings**, **Look and reading** you can switch them on again with Pro. In a terminal: `amc settings set start.tips off`.
 
 ## Reference
 
@@ -157,7 +217,7 @@ These names and controls are for a local workspace. What you can change depends 
 - **Chat** asks **What do you need?** Write, or take an idea such as **Plan my week**. AMC shows live words when available. When no AI is connected yet, **Which AI should answer?** opens after you send. Paste a key, use an AI on this computer, connect OpenRouter, continue with ChatGPT where AMC offers it, or look first with made-up answers. AMC sends the waiting words when you connect an AI. The line below the message bar says where your words go. Before the first answer it also says what an answer costs: nothing for an AI on this computer, your ChatGPT plan, about how much for a long answer where AMC's dated price list has that AI, or that you pay the company.
   - A chat with a folder rests when AMC was closed. Write your next message and send it. AMC checks the record of the chat first, then the message goes out.
   - A chat that was closed or put away takes no more messages. It says **This chat is finished** and offers a new one. Its words and its record stay.
-  - On a Mac, sign in to AMC with a local account and choose **Codex** under **Helpers that work by themselves** if available. Read what Codex can do with your computer rights before pressing **Ask Codex**, then sign in through Codex if needed. Codex starts a new chat. It gets your questions and finished answers from the Codex chat and uses its own plan or key, while AMC records the exchange and shows the finished answer without a price.
+  - On a Mac, sign in to AMC with a local account and choose **Codex** under **Programs that work by themselves** if available. Read what Codex can do with your computer rights before pressing **Ask Codex**, then sign in through Codex if needed. Codex starts a new chat. It gets your questions and finished answers from the Codex chat and uses its own plan or key, while AMC records the exchange and shows the finished answer without a price.
   - Under a finished answer, an owner can choose **Keep this as a skill** beside **Copy**. Review the steps and **The exact file**, then choose **Review and keep**. Enter your password and choose **Keep and accept**. Made-up answers, trials and queued tasks do not offer this shortcut.
   - Under an answer stand the AI, the time and cost when AMC knows them, and **Recorded**, which opens the record. **Shorter**, **Simpler** and **As steps** ask for the answer in another form. Use **More** to open an answer as a page to print or save. In a chat with only words you can also start a new chat from it. With **Only this chat**, you can ask a second AI and compare answers side by side. **More**, **Ask another AI**, **The same AI, thinking harder** asks the same AI once more at the next level of thinking. AMC says before that it costs about as much again, or more. For some AIs a new chat can answer sooner for more money: the button with the sliders, Pro, **Faster, for more money**.
   - In **More**, choose **Let an agent do this** to edit the first question as a job. Folder and skill notes give no access. **Save** starts the plan.
@@ -193,7 +253,7 @@ These names and controls are for a local workspace. What you can change depends 
 - **Governor** lists **What the agent may do here** under the current action policy. Use **Show the reasons** to understand which actions can run, need approval, allow a dry run or are blocked.
 - **Tools (ToolHub)** shows **Tools this agent can use** and **Actions waiting for a decision**. The API calls proposed actions pending intents.
 - **Approvals** opens **For you**. **You asked** shows your requests. Choose **See what you decided** to open **Decided**. Use **Search and filter** to find requests for one agent. Inspect the whole call before approving. If Studio cannot show it safely, follow the request’s terminal instructions. Project approvals follow that project’s rules.
-- **Evidence** shows your case files and the records of a day. An owner can choose **Make a case file** to select an agent or the whole workspace, name the reader and read the papers before sealing the file. **How strong is a record?** explains the marks. With **Pro** on, **Look closer at one agent** lists **Agent sessions**, score runs and findings, and an owner or auditor can export them. Run a score on **My agent**.
+- **Evidence** shows your case files and the records of a day. An owner can choose **Make a case file** to select an agent or the whole workspace, name the reader and read the papers before sealing the file. An owner or auditor can choose **Save a summary** to get [one page about some days](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVIDENCE_SUMMARY.md). **How strong is a record?** explains the marks. With **Pro** on, **Look closer at one agent** lists **Agent sessions**, score runs and findings, and an owner or auditor can export them. Run a score on **My agent**.
 - **Industry Packs** starts with **Pick your field**. Choose one of the seven stations, then **Open** a pack to review its questions and rules. The legal content is experimental. Get qualified advice about your own obligations before relying on a pack.
 - **Live runs** shows **What is running now** and **Agent sessions**. An open session can be idle. When there are more than 50 sessions, the counters cover the newest 50. Look for unreadable records before drawing conclusions.
 - **About you** keeps a note for chats. Choose **Who may read it** and **See it as an AI gets it** to check the words before sharing them.
@@ -203,9 +263,12 @@ These names and controls are for a local workspace. What you can change depends 
 - **Your profile** shows your roles and **How you sign in**. Choose **End it** beside a sign-in or **End all the others** to keep this window. You can set your name for signatures once. **Change how you are shown** sets the name AMC greets you with, your letters and a colour. Only you see them. **Connect an AI** opens Connections.
 - **What an AI may do** says in six sentences what agents may do in this folder. An owner can **Switch off** a tool, read what changes and sign it. With **Pro** on, **All tools** lists each tool with its limits.
 - **House rules** shows the saved daily limits. **See rule sets** compares a set before an owner replaces rules. **See who decides what** opens People and roles. AMC shows limits from a signed file. Under **Who must say yes**, an owner can preview a rule and confirm each warning before saving it.
-- **All tools** groups the console pages and searches old names too. **First match** moves focus to the first result. At high zoom, **All parts** returns to the groups. The expert pages have an **All tools** link above the title.
+- **All tools** groups the console pages and searches old names too. **First match** moves focus to the first result. At high zoom, **All parts** returns to the groups. The expert pages have an **All tools** link above the title. In Simple they show plain words, and **Pro** adds the codes, the places of files and the exact numbers.
 - **People and roles** (Users) lets an owner **Invite someone** to approve work, to chat or only to look, **Add** an account, **Change role**, set a **New password** for somebody else or **Take out** a person. A password change needs the owner’s next six numbers. AMC tells the person and the other owners. **More** holds [the last day of an account, somebody who answers for an absent person](RBAC.md#an-account-that-ends-and-somebody-who-answers-for-you), the second step, and **Correct the name** for a mistake in the name for signatures.
+- **Help**, in the menu under your name, opens on every page. It has **How AMC works**, **Keyboard shortcuts**, **Words in AMC**, **What is new**, **Try an example** for an owner on this computer, the check of this AMC and a link to ask a question on GitHub.
 - **Settings** changes how AMC looks and works for you. Look for a word or choose a part, see **What I changed** and put a setting back. It also has **Check this AMC**, **Records and copies**, the settings that count for everybody here, and links to the rules of the workspace. See [Settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS.md).
+- **What leaves this computer** shows every way out that AMC has and which ones are open. Owners and auditors also see **What went out** in the last 30 days. Open it from **Settings** under **Privacy and history**. See [What leaves this computer](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WHAT_LEAVES.md).
+- **Keys for signing** says who signs the records. Owners and auditors see each key with its use, its place and its age, and can save the public half. A new key needs the password of the key store and is made in the terminal. See [Key lifecycle](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/KEY_LIFECYCLE.md).
 - **Passes** shows the revocation list signature. An owner can choose **Review access** after the list verifies. Check the address, model, duration and limits before [granting temporary text access](LEASES.md). Keep the ID for **End this pass**. Clearing the token from the page leaves the pass active.
 - **Budgets** shows the JSON configuration. An owner can edit daily and per-minute limits or choose **Edit as JSON**. A daily dollar limit blocks AI questions in AMC until a signed price covers the exact request. See [price limits](BUDGETS.md). Review the changes before selecting **Apply budgets**. Unknown usage does not mean zero.
 - **Drift** lets an owner or operator run a drift check with **Check for drift now**. An owner can choose **Review local rules** and then **Sign and save local rules** in a new workspace. These [starter rules](DRIFT_ALERTS.md) record incidents locally without sending alerts or freezing actions. AMC needs at least two full scores for the same agent. In a local workspace, use **Open My agent** and choose **Run the full score**. In host mode, run the score from a terminal in the workspace folder. Collect new evidence before scoring again. Check an alert against the drift record before acting on it. A result with no alert covers only the configured rules.

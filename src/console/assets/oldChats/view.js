@@ -2,13 +2,14 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
+import { day as dayOf } from "../look/dates.js";
 import { lede, table } from "../look/parts/facts.js";
 import { words } from "../look/words.js";
 import { PROGRAMS } from "./read.js";
 
 export const ON_PAGE = 100;
 export const chats = number => number === 1 ? "1 chat" : `${number.toLocaleString("en-US")} chats`;
-const day = at => at > 0 ? new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+const day = at => at > 0 ? dayOf(at, { short: true }) : "";
 const from = ({ program, folder, turns }) => [PROGRAMS[program], folder, typeof turns === "number" && (turns === 1 ? "1 message" : `${turns} messages`)].filter(Boolean).join(" · ");
 const NO_RECORD = "AMC did not record these chats, so they are no evidence.";
 

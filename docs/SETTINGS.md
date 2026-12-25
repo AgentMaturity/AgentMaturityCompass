@@ -56,7 +56,7 @@ A value that nobody may change is something else: the organisation sets it in it
 
 **Bring settings from a file** also reads the settings file of another program: `.claude/settings.json` of Claude Code, `.codex/config.toml` of Codex, or `.pi/agent/settings.json` of pi, all in your home folder. In a terminal, `amc settings import --from claude` finds the file itself. The same works with `codex` and `pi`.
 
-AMC takes over how things look, how hard the AI thinks, notices, your editor, and the line in your commits. Other areas have their own way: skills, helpers and tool servers on **Bring your things**, and stricter rules with `amc rules bring`. The other program stays as it is.
+AMC takes over how things look, how hard the AI thinks, notices, your editor, and the line in your commits. Other areas have their own way: skills, helpers and tool programs on **Bring your things**, and stricter rules with `amc rules bring`. The other program stays as it is.
 
 Some things never come along: keys and sign-ins, a rule that allows something, and a mode that asks less. AMC names each line that stays behind and says why. It does not show the value.
 
@@ -96,6 +96,7 @@ Some settings count for everybody in a workspace, for example when a copy is too
 - When somebody else changed the same file while you looked at it, AMC changes nothing and asks you to look again.
 - AMC changes nothing for a program that an AI agent started, while its key store is locked, or in a file whose signature it cannot check.
 - Your own comments in the file stay.
+- **What changed here**, under **Records and copies**, lists these changes, and so does `amc settings history`. AMC checks each note before it shows it. Everybody who signed in sees what changed, and owners and auditors also see who did it. Your own settings are not signed, so they have no history.
 
 The filter that reads what goes to an AI and what comes back has two levels and five kinds of risk. Each text gets a number from 0 to 100. AMC warns from the first level and refuses from the second, when the filter is set to Block. The page Firewall shows both levels under Pro, and it says what the filter would do with five example texts before you save. In a terminal: `amc settings set filter.refuse-from 60`. When you change between Observe, Warn and Block, your levels stay.
 
@@ -127,10 +128,13 @@ The signed record of a chat holds the settings it started with. AMC does not cha
 amc settings                          # shows what you changed
 amc settings list                     # shows all settings
 amc settings list thinking            # shows the ones with this word
+amc settings list --weaker            # shows the workspace's that are less strict than at the start
+amc settings list --at 2026-12-01     # shows how the workspace's stood at the end of a day
 amc settings get chat.effort          # shows one with everything it can be
 amc settings set chat.effort high     # changes one
 amc settings reset chat.effort        # puts one back
 amc settings reset --all              # puts all of yours back
+amc settings history                  # shows who changed the workspace's
 amc settings edit                     # opens all of yours as text in your editor
 amc settings path                     # says where the file with them is
 amc settings sets                     # shows the ready sets and your own
@@ -143,6 +147,8 @@ amc settings undo                     # takes back your last change, and after i
 ```
 
 `amc settings edit` starts the editor that `VISUAL` or `EDITOR` names, or nano. Each setting stands on a line of its own, with what it can be above it. When a line does not fit, AMC names it and opens your text again. Then it shows what would change and asks you. Until your yes the old settings stay.
+
+`--at` starts from the signed files of now and goes back through the signed notes. Where somebody changed a file without a note, AMC writes **not known** and does not guess. Your own settings have no history, because AMC does not sign them.
 
 When you mistype a name, AMC says which setting you can have meant.
 
@@ -167,6 +173,7 @@ The routes under `/api/v1/settings` work on the file of the signed-in person. No
 | `POST /api/v1/settings/file` | Reads such a file, or one of Claude Code, Codex or pi: `{"text":"…"}`. It changes nothing. The answer has `values`, `lines` and what is `left` with the reason |
 | `GET /api/v1/settings/chat?provider=&model=&tools=` | What a new chat with this AI can choose, and what it starts with |
 | `GET /api/v1/policy/settings` | The settings of the workspace, with the signed file each one stands in. `start` holds the set Usual here, or `null` |
+| `GET /api/v1/setting-changes` | Who changed which setting of the workspace, from the signed notes, newest first |
 | `POST /api/v1/policy/settings` | An owner changes some of one file: `{"values":{"records.copy-warning":3},"seen":"<digest from the answer above>"}`. AMC answers 409 `WEAKER_NEEDS_YES` with a sentence when the change makes it less strict. `"confirmed":true` does it |
 
 `POST /api/v1/native-tasks` and its `fork` take `settings` for one chat. An unknown name gets 404 `SETTING_UNKNOWN`, a value that does not fit 400 `VALUE_REFUSED`, a value that the AI does not take 409 `AI_LACKS_VALUE`, and a setting of the organisation 403 `SET_BY_ORGANISATION`.

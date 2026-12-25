@@ -2,14 +2,15 @@
 import { apiGet, checkOwner, firstOwnerStatus, lockedPerson, whoami, withBase } from "./api.js";
 import { startReady, takeOwnerCode } from "./startCode.js";
 import { drawOwnerQr } from "./ownerCheck.js";
-import { BOXES, startBoxes } from "./look/boxes.js";
+import { BOXES, quiet, startBoxes } from "./look/boxes.js";
+import { coverActs, coverPerson, startCover } from "./look/cover.js";
 import { fill } from "./look/html.js";
 import { lightUp } from "./look/light.js";
 import { macApp } from "./look/parts/account.js";
 import { companySignIns, loginState, problem, refusedBy, remaining } from "./login/facts.js";
 import { lockedProblem } from "./login/locked.js";
 import { view } from "./login/view.js";
-import { acts } from "./login/actions.js";
+import { acts as own } from "./login/actions.js";
 
 const main = document.getElementById("main");
 const status = document.getElementById("status");
@@ -18,6 +19,7 @@ const demo = /^\/w\/demo\//.test(location.pathname);
 const team = location.pathname.startsWith("/host/"); // the sign-in of a company: it leads to its workspaces
 let state = { mac: macApp(), host, demo, team };
 let busy = false;
+const acts = { ...own, "amc-quiet": quiet, "amc-uncover": coverActs["amc-uncover"] };
 
 function say(text) {
   status.textContent = text;
@@ -53,6 +55,7 @@ async function ofTeam() {
 async function start() {
   document.body.insertAdjacentHTML("beforeend", String(BOXES));
   startBoxes();
+  startCover();
   const { redraw } = lightUp(document.querySelector(".world"));
   matchMedia("(prefers-color-scheme: light)").addEventListener("change", redraw);
   draw({ step: "loading" });
@@ -60,6 +63,7 @@ async function start() {
   if (failed) return draw({ step: failed });
   const code = takeOwnerCode(), company = ofCompany();
   const me = await whoami();
+  coverPerson(me ?? { username: lockedPerson() ?? "" });
   if (lockedPerson()) return draw({ step: "locked", locked: lockedPerson() });
   const full = me && !me.thisComputer, linking = new URLSearchParams(location.search).has("phone"); // from "Add a second step" on the profile
   const prompt = demo || code || (full && !linking) ? null : await checkOwner();

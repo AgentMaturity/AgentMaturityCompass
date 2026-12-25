@@ -1,5 +1,6 @@
 import { latestIntegrity, recordDetails } from "./pageKit.js";
 import { hostRouterPath } from "./hostPortfolio.js";
+import { plainCodeHtml } from "./plainError.js";
 
 function htmlEscape(value) {
   return String(value ?? "")
@@ -49,12 +50,12 @@ export async function renderPortfolioForecastPage(params) {
             ${rows
               .map((row) => `<tr>
                 <td>${htmlEscape(row.workspaceId)}</td>
-                <td>${htmlEscape(row.status || "-")}</td>
-                <td>${row.readiness?.ready ? "READY" : "NOT_READY"}</td>
-                <td>${row.forecast?.maturityOverall == null ? "n/a" : Number(row.forecast.maturityOverall).toFixed(3)}</td>
+                <td>${plainCodeHtml(row.status || "-")}</td>
+                <td>${plainCodeHtml(row.readiness?.ready ? "READY" : "NOT_READY")}</td>
+                <td>${row.forecast?.maturityOverall == null ? "Not measured yet" : Number(row.forecast.maturityOverall).toFixed(3)}</td>
                 <td>${row.forecast?.integrityIndex == null ? "Not measured yet" : Number(row.forecast.integrityIndex).toFixed(3)}</td>
-                <td>${row.forecast?.riskIndexComposite == null ? "n/a" : Number(row.forecast.riskIndexComposite).toFixed(2)}</td>
-                <td>${row.forecast?.valueComposite == null ? "n/a" : Number(row.forecast.valueComposite).toFixed(2)}</td>
+                <td>${row.forecast?.riskIndexComposite == null ? "Not measured yet" : Number(row.forecast.riskIndexComposite).toFixed(2)}</td>
+                <td>${row.forecast?.valueComposite == null ? "Not measured yet" : Number(row.forecast.valueComposite).toFixed(2)}</td>
                 <td>${Number(row.forecast?.advisoryCount || 0)}</td>
               </tr>`)
               .join("")}

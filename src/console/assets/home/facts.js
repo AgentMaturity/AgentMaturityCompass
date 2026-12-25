@@ -1,3 +1,4 @@
+import { clock, stamp } from "../look/dates.js";
 import { asksLine } from "../chat/handed.js";
 import { callTitle } from "../chat/workFacts.js";
 import { canCreate, isOwner } from "../a4Who.js";
@@ -18,8 +19,7 @@ export function greetingName(me, note) {
 }
 
 export const number = n => ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"][n] ?? String(n);
-export const clock = ts => Number.isFinite(ts) ? new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "time unknown";
-export const stamp = ts => Number.isFinite(ts) ? new Date(ts).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "time unknown";
+export { clock, stamp };
 export const demo = me => me?.userId === "local-demo";
 export const owner = me => isOwner(me) && !demo(me) && !me.thisComputer;
 export const builder = s => !demo(s.me) && !s.me.thisComputer && !s.offline && canCreate(s.me, s.options) && Array.isArray(s.projects?.projects);

@@ -10,7 +10,7 @@ const allowed = new Set([
   "GET /auth/me", "POST /auth/logout", "POST /auth/login", "POST /auth/start", "GET /auth/first-owner", "POST /auth/first-owner",
   "GET /auth/owner-check", "POST /auth/owner-check", "GET /health", "GET /healthz", "GET /readyz",
   "GET /agents", "GET /status", "GET /onboarding/status", "GET /benchmarks/stats", "GET /industry-packs/list",
-  "GET /api/v1/a4/options", "GET /api/v1/a4/projects", "GET /api/v1/settings", "GET /api/v1/settings/chat",
+  "GET /api/v1/a4/options", "GET /api/v1/a4/projects", "GET /api/v1/settings", "GET /api/v1/settings/chat", "GET /api/v1/leaves",
   ...["keys","chatgpt","local-models"].map(name => "POST /api/v1/a4/connections/" + name),
   "POST " + chats, ...["","/options","/{}","/{}/timeline","/{}/live"].map(path => "GET " + chats + path),
   ...["turn","cancel","release","resume","fork","title","archive","verify"].map(action => "POST " + chats + "/{}/" + action)

@@ -7,7 +7,7 @@ import { showAccount } from "../look/parts/account.js";
 function finish() {
   if (location.pathname.startsWith("/host/")) return location.reload(); // now it shows the workspaces of the company
   const next = safeNextPage(new URLSearchParams(location.search).get("next"));
-  location.replace("./" + (next ?? "home"));
+  location.replace("./" + (next ?? "")); // without a name: the page AMC opens with (pageTransition.js)
 }
 
 const sameName = (name, expected) => typeof name === "string" && !!expected &&

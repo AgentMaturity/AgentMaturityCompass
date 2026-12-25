@@ -1,5 +1,6 @@
 // A plan in words, and the form in values. Nothing here knows the page or the server.
 import { companyOf, goesTo, known, madeUp, modelOf, onThisComputer, recall, same } from "../chat/ais.js";
+import { clock, day as dayOf } from "../look/dates.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -13,7 +14,9 @@ const zoneHere = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 const wall = (at, timeZone) => new Date(at).toLocaleString("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" });
 const dayField = (at, timeZone) => wall(at, timeZone).slice(0, 10);
 const timeField = (at, timeZone) => wall(at, timeZone).slice(11);
-export const dayWords = (at, timeZone) => new Date(at).toLocaleDateString("en-GB", { timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+/** The day and the time as the clock of that place shows them, in the form that the person chose (look/dates.js). */
+const daySaid = date => dayOf(`${date}T12:00:00`, { name: true }), timeSaid = time => clock(`2026-01-01T${time}:00`);
+export const dayWords = (at, timeZone) => daySaid(dayField(at, timeZone));
 const two = n => String(n).padStart(2, "0");
 export const every = (n, one) => n === 1 ? `Every ${one}` : `Every ${n} ${one}s`;
 
@@ -21,9 +24,9 @@ export const every = (n, one) => n === 1 ? `Every ${one}` : `Every ${n} ${one}s`
 export function whenWords({ when, timeZone }) {
   const place = timeZone && timeZone !== zoneHere() ? ` (${timeZone})` : "";
   if (when.kind === "every") return when.ms % HOUR === 0 ? every(when.ms / HOUR, "hour") : every(Math.round(when.ms / 60_000), "minute");
-  if (when.kind === "once") return `Once, on ${dayWords(when.at, timeZone)} at ${timeField(when.at, timeZone)}${place}`;
+  if (when.kind === "once") return `Once, on ${dayWords(when.at, timeZone)} at ${timeSaid(timeField(when.at, timeZone))}${place}`;
   const days = when.days.length === 7 ? "Every day" : when.days.join() === WORKING ? "Every working day" : `Every ${when.days.map(day => DAYS[day]).join(", ")}`;
-  return `${days} at ${two(when.hour)}:${two(when.minute)}${place}`;
+  return `${days} at ${timeSaid(`${two(when.hour)}:${two(when.minute)}`)}${place}`;
 }
 
 const times = n => n === 1 ? "once" : `${n} times`;
@@ -66,10 +69,10 @@ export function bodyOf(data, { fields, ais, digest }) {
     timeZone: data.get("timeZone").trim(), when, until: kind === "once" ? null : data.get("until") || null, times: kind === "once" ? null : number("times") };
 }
 
-const dayOf = day => day ? dayWords(Date.parse(`${day}T12:00:00Z`), "UTC") : "a day that you choose";
+const chosenDay = day => day ? daySaid(day) : "a day that you choose";
 /** One or two sentences that say what a person is about to sign. */
 export function promise({ when, until, times: most, timeZone }) {
-  const said = when.kind === "hours" ? every(when.hours, "hour") : when.kind === "once" ? `Once, on ${dayOf(when.day)} at ${when.time}`
+  const said = when.kind === "hours" ? every(when.hours, "hour") : when.kind === "once" ? `Once, on ${chosenDay(when.day)} at ${timeSaid(when.time)}`
     : whenWords({ when: { kind: "days", days: when.days, hour: Number(when.time.slice(0, 2)), minute: Number(when.time.slice(3)) }, timeZone });
-  return `${said}.${when.kind === "once" ? "" : ` ${most ? `At most ${times(most)}` : "Say how many times"}, until ${dayOf(until)}.`}`;
+  return `${said}.${when.kind === "once" ? "" : ` ${most ? `At most ${times(most)}` : "Say how many times"}, until ${chosenDay(until)}.`}`;
 }

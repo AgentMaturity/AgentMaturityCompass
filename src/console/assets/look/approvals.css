@@ -49,8 +49,6 @@
 .d-to span { font-size: 15px; color: var(--ink-3); }
 .d-to strong { font-size: 18px; font-weight: 600; }
 .d-more summary, #app summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
-#app summary::before { content: "+"; }
-#app details[open] > summary::before { content: "−"; }
 #app pre, .approval-folder, .d-text, #app blockquote { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; tab-size: 4; }
 #app pre { font-size: 15px; line-height: 1.6; }
 /* What a call does, in words. */

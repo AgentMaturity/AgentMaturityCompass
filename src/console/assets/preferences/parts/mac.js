@@ -36,7 +36,7 @@ export const mac = {
   },
   more: (data) => macApp() && data?.now && html`<div class="pro"><ul class="y-lines">${drawn(data.now, true).map(({ title, text, control: does }) =>
       html`<li><h3>${title}</h3><p>${text}</p>${does}</li>`)}</ul></div>
-    <p class="s-where">The Mac can also tell you when an answer is ready. Look in the menu AMC, Notices.</p>`,
+    <p class="s-where">The Mac can also tell you when an answer is ready. Look under Sounds and messages.</p>`,
   acts: {
     async "mac-choose"(val, pressed, api) {
       // A switch keeps one name in both states, so the page finds it again after it is drawn anew and the keyboard stays there.

@@ -27,6 +27,8 @@ export interface ChatRoute {
   /** The choices of the person with the defaults filled in. */
   readonly options: NativeChatOptions;
   readonly guide: NativeFirstUseGuide;
+  /** The address that gets the questions: the typed one, the one of the workspace, or the usual one of the company. */
+  readonly goesTo: string;
   readonly provider: string;
   readonly model: string;
   /** `none`, `echo` or `workspace`. */
@@ -180,5 +182,5 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
     autoSummary: options.autoSummary === false ? false : undefined, autoCompact: options.autoCompact === false ? false : undefined, stop: options.stop?.length ? options.stop.join(" ") : undefined,
     servers: mcp.kept.length === 0 ? undefined : mcp.kept
   }).filter(([, value]) => value !== undefined)) as ChatSettings;
-  return { options, guide, provider, model, tools, onlyTools: picked?.names ?? null, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, namedMcp: named.map(({ config }) => config.config.server.id), mcp, servers: mcp.kept.length === 0 ? input.servers ?? [] : mcp.kept, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, thinkingNote: usual.note, args: argsWith(options.stop), argsWith, validationArgs, settings };
+  return { options, guide, goesTo: to.baseUrl, provider, model, tools, onlyTools: picked?.names ?? null, maxSteps, maxTokens, approvalMode: mode?.mode ?? null, approvalClass, approvalRisk, modeGated, gateActive, mcpArgs, namedMcp: named.map(({ config }) => config.config.server.id), mcp, servers: mcp.kept.length === 0 ? input.servers ?? [] : mcp.kept, sees: to.adapter.capabilities?.features["image-input"] === "supported", notes, thinkingNote: usual.note, args: argsWith(options.stop), argsWith, validationArgs, settings };
 }

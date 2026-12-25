@@ -6,6 +6,9 @@ import { stamp } from "./home/facts.js";
 import { apiGet, applyRoleGates, showSignIn, whoami } from "./api.js";
 import { plainErrorText } from "./plainError.js";
 
+/** "1 turn", "3 turns". */
+export { count } from "./evidence/words.js";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 export const TONE = { ok: "var(--mark-2)", wait: "var(--wait)", stop: "var(--stop)", none: "var(--line-strong)", ink: "var(--ink)", muted: "var(--muted)" };
 

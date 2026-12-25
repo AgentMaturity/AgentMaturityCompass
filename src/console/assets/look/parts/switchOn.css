@@ -1,4 +1,4 @@
-.switch-dialog { width: min(620px, 94vw); }
+.switch-dialog { width: min(620px, calc(94vw / var(--z))); }
 .switch-dialog .pop-in { width: 100%; }
 .switch-on, .switch-paper { overflow-wrap: anywhere; }
 .switch-on .pill, .switch-on summary, .switch-choice { min-height: 44px; }

@@ -178,7 +178,7 @@ that folder.
 
 ### Servers of the editor
 
-Zed and JetBrains can send their own tool servers along with a chat. AMC starts none of them, because nobody here has
+Zed and JetBrains can send their own tool programs along with a chat. AMC starts none of them, because nobody here has
 reviewed them. The chat starts all the same. AMC names the servers in one sentence of the chat, in the signed record and
 in `serversLeftOut` under `_meta["dev.agentmaturity.amc"]`. It keeps no command, address or key of them. Servers that you
 want to use go through a review in AMC: [reviewed servers](NATIVE_MCP.md).

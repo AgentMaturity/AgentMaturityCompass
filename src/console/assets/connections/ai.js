@@ -54,8 +54,8 @@ function helpers(s) {
   const codex = s.helpers?.helpers.find(row => row.id === "codex");
   const state = codex?.enabled ? "Available. Codex uses its own sign in." :
     codex?.reason || (s.helpers === null ? "AMC could not check Codex on this computer." : "An owner can check Codex on this computer.");
-  return html`<section class="block l-helps"><div><h2>Helpers that work by themselves</h2>
-    <p class="soft">These programs use their own sign-in. You can ask an available helper a question in a new chat.</p></div>
+  return html`<section class="block l-helps"><div><h2>Programs that work by themselves</h2>
+    <p class="soft">These programs use their own sign-in. You can ask an available one a question in a new chat.</p></div>
     <div class="l-term ${!codex?.enabled && "l-off"}"><h3>Codex on this Mac</h3><p>${state}</p>
       ${s.pro && codex?.path && info([["Company",codex.company],["Program",codex.path],["Fingerprint",codex.digest]])}
       <span class="l-side">${codex?.enabled && btn("Ask Codex", { to: "./chat?ai=codex" })}${s.connect && btn("Watch Codex",{to:"./connect?what=agent&app=codex"})}</span></div>

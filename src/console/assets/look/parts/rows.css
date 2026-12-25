@@ -23,7 +23,7 @@
 .s-words .btn { flex: none; }
 
 .s-sw { display: inline-flex; align-items: center; gap: 10px; min-width: 92px; min-height: 44px; padding: 0; border: 0; background: none; font-weight: 600; }
-.s-sw i { position: relative; width: 46px; height: 28px; border-radius: 14px; background: var(--line-2); box-shadow: inset 0 0 0 1.5px var(--edge); }
+.s-sw i { position: relative; width: 46px; height: 28px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 18%, transparent); box-shadow: inset 0 0 0 1.5px var(--edge); }
 .s-sw i::after { content: ""; position: absolute; left: 4px; top: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink-2); transition: transform var(--t-mid) var(--in); }
 .s-sw[aria-checked=true] i { background: var(--ink); box-shadow: none; }
 .s-sw[aria-checked=true] i::after { transform: translateX(18px); background: var(--ground); }
@@ -34,7 +34,7 @@
 .s-row .s-note { margin-top: 6px; color: var(--ink); font-size: 15px; }
 
 /* In the box of a chat there is less room, so the control stands under the words. */
-.c-tune { width: min(500px, 100vw - 28px); }
+.c-tune { width: min(500px, 100vw / var(--z) - 28px); }
 /* Rows are higher than a list of names. Without room above and below its button the box stands in the middle of the window. */
 @position-try --c-middle { position-area: none; inset: 14px; margin: auto; }
 @media (min-width: 861px) {

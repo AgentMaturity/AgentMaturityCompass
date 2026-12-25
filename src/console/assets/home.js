@@ -7,6 +7,8 @@ import { mountHomePacks } from "./homeView.js";
 import { installWelcomeGuide } from "./welcomeGuide.js";
 import { load, refresh, watch } from "./home/read.js";
 import { acts } from "./home/actions.js";
+import { sinceActs, tellSince } from "./home/since.js";
+import { tipActs } from "./home/tips.js";
 import { view } from "./home/view.js";
 import { agents } from "./agents/facts.js";
 
@@ -16,7 +18,7 @@ void start({
   page: "home", title: "Home",
   load: api => load(api, "home", api.me.thisComputer ? ["tasks"] : demo(api.me) ? ["kill"] : ["kill", "waiting"]),
   render: s => view({ ...s, agents: agents(s) }),
-  acts: { ...acts, ...folderActs(), ...keyActs({ after: api => refresh(api, ["assessment"]) }) },
+  acts: { ...acts, ...sinceActs, ...tipActs, ...folderActs(), ...keyActs({ after: api => refresh(api, ["assessment"]) }) },
   mount(main, api) {
     void folderNote(api);
     const home = main.querySelector("#homeStart");
@@ -33,20 +35,10 @@ void start({
       void mountHomePacks(home, sample, api.state.pack);
       home.onchange = event => { if (event.target.id === "homePack") api.set({ pack: event.target.value }); };
     }
-    const findPack = event => {
-      if (sample && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" &&
-          !event.isComposing && !event.repeat && !document.querySelector("dialog[open]") && finder?.isConnected) {
-        event.preventDefault();
-        event.stopPropagation();
-        const restore = document.activeElement;
-        finder.querySelector("button")?.click();
-        document.getElementById("a4Finder")?.addEventListener("close", () => {
-          if (restore?.isConnected && !document.hidden) restore.focus({ preventScroll: true });
-        }, { once: true });
-      }
-    };
-    window.addEventListener("keydown", findPack, true);
     const leave = watch(api, sample ? [] : more, sample ? ["kill"] : ["kill", "waiting"]);
-    return () => { leave?.(); window.removeEventListener("keydown", findPack, true); };
+    const tell = () => void tellSince(api);
+    tell();
+    addEventListener("amc-back", tell);
+    return () => { leave?.(); removeEventListener("amc-back", tell); };
   }
 });

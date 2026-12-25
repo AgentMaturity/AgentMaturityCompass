@@ -4,6 +4,7 @@ import { canLock } from "../api.js";
 import { plainCode } from "../plainError.js";
 import { themeChoice } from "../shell.js";
 import { show } from "./boxes.js";
+import { coverLine } from "./cover.js";
 import { html } from "./html.js";
 import { face, line, seg, shownAs } from "./kit.js";
 import { PLACES, workspaceName } from "./places.js";
@@ -36,8 +37,9 @@ export function openPersonMenu(me) {
     ${line("folder", "Folders", { to: "./folders" })}
     ${line("sliders", "Settings", { to: "./settings" })}
     ${line("toolbox", "All tools", { to: "./toolbox" })}
-    ${me?.userId === "local-demo" && html`${line("agents", "Check my agent", { to: "./agent?agent=default" })}
-      ${line("list", "How AMC works", { to: "./home?guide=1" })}`}
+    ${line("book", "Help", { act: "amc-help" })}
+    ${line("eye", ...coverLine())}
+    ${me?.userId === "local-demo" && line("agents", "Check my agent", { to: "./agent?agent=default" })}
     ${freeze(me)}
     ${me?.userId === "local-demo" ? line("connections", "Use AMC for real", { act: "amc-real" })
       : me ? html`${(canLock(me) || me.thisComputer) && line("lock", "Lock AMC", { act: "amc-lock" })}${line("back", "Sign out", { act: "amc-out" })}` : line("lock", "Sign in", { to: "./login" })}`,

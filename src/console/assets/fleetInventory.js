@@ -1,6 +1,7 @@
 // Fleet page: the agent inventory (owner, runtime, last seen, hooks, budget, freeze, cost), agents AMC has seen but
 // nobody registered, cost by owner, CSV and JSON downloads, and the "Freeze now" button. Every value that came from
 // Studio, a file or an agent is escaped with pageKit's esc; an observed name is shown as text and never acted on.
+import { stamp } from "./look/dates.js";
 import { askInline, esc } from "./pageKit.js";
 
 const FREEZE_SCOPE = "A freeze stops only calls that are routed through AMC. An agent that calls a model or a tool directly, without AMC in the path, is not stopped. Read-only actions stay allowed.";
@@ -11,7 +12,7 @@ const shown = (value) => {
   return esc(text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}...` : text);
 };
 const usd = (value) => `$${Number(value || 0).toFixed(2)}`;
-const when = (ts, known = true) => (known === false ? "not known" : typeof ts === "number" && ts > 0 ? new Date(ts).toLocaleString("en-GB") : "never");
+const when = (ts, known = true) => (known === false ? "not known" : typeof ts === "number" && ts > 0 ? stamp(ts) : "never");
 const list = (value) => (Array.isArray(value) ? value : []);
 
 function runtimeText(row) {

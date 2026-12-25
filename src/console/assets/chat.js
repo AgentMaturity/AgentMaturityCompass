@@ -17,13 +17,13 @@ import { bar, draft, field, grow, keepDraft, sendOnEnter, write } from "./chat/b
 import { connect, firstSend } from "./chat/connect.js";
 import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
-import { enterLooks, finderActs } from "./chat/finder.js";
+import { enterLooks, finderActs, hearFind } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
 import { goOnActs, goOnLine, goOnOffer, goOnWithList } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
-import { column, columnLook, find, firstWords, nameOfChat } from "./chat/list.js";
+import { column, columnLook, find, firstWords, listBox, nameOfChat } from "./chat/list.js";
 import { loadMarks, markActs, marksAgain, shown } from "./chat/marks.js";
 import { acts as menuActs, hold, mayGo, takeFiles } from "./chat/menus.js";
 import { acts as kindActs, kinds } from "./chat/kinds.js";
@@ -250,6 +250,7 @@ function mount(main, api) {
   const { signal } = visit;
   observe(api, signal);
   watchOthers(api, signal);
+  hearFind(api, () => api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" }), signal);
   startReading(signal);
   dropFiles(main, { ready: () => Boolean(field()) && !api.state.readOnly && !document.getElementById("pop").open,
     take: (files) => { void takeFiles(api, files); }, refuse: (why) => api.toast(why, { stay: true }) }, signal);

@@ -7,7 +7,7 @@
 
 .c-pop {
   inset: 0;
-  width: min(430px, 100vw - 28px);
+  width: min(430px, 100vw / var(--z) - 28px);
   height: fit-content;
   margin: auto;
 }
@@ -66,7 +66,7 @@
 }
 
 .c-tongues {
-  width: min(320px, 100vw - 28px);
+  width: min(320px, 100vw / var(--z) - 28px);
 }
 
 .c-tongues .pop-in {

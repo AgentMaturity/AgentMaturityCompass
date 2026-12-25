@@ -1,7 +1,7 @@
 // Harness record (HP-35): every part that shapes how an agent behaves, as a session started now would see it, and the
 // parts that differ between two records of the agent (each a session or a setup fingerprint; never a file). Read-only.
 import { stamp } from "./home/facts.js";
-import { fill, agentFromUrl, agentPicker, bootPage, card, chartWidth, commandLine, el, empty, note, problem, readApi, short, svg, table, TONE, words } from "./hpKit.js";
+import { fill, agentFromUrl, agentPicker, bootPage, card, chartWidth, commandLine, count, el, empty, note, problem, readApi, short, svg, table, TONE, words } from "./hpKit.js";
 
 const LABELS = {
   agentId: "Agent", amcVersion: "AMC version", folderTrust: "Folder trust", instructionFiles: "Instruction files", hooks: "Hooks", skills: "Skills",
@@ -26,7 +26,7 @@ function summary(value) {
   if ("active" in value) return value.active ? "active" : `not active (${words(value.status).toLowerCase()})`;
   if ("signed" in value) return value.sha256 === null ? "none" : `${short(value.sha256)}${value.signed ? " (signed)" : " (signature does not verify)"}`;
   if ("state" in value) return words(value.state).toLowerCase();
-  return `${Object.keys(value).length} setting(s)`;
+  return count(Object.keys(value).length, "setting");
 }
 const toneOf = (value) => (value === null || value === undefined || (Array.isArray(value) && value.length === 0) ? "none"
   : typeof value === "object" && !Array.isArray(value) && ("unreadable" in value || value.trusted === false || value.signed === false) ? "stop" : "ok");

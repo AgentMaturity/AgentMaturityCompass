@@ -73,7 +73,7 @@ export function ico(name, size = 22) {
     thing && html`<path d="${thing}"/>`}${second}</svg>`;
 }
 
-const NEEDLE = html`<path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/>`;
+const NEEDLE = html`<path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--brand)"/>`;
 
 /** The needle of the compass alone. It turns while an AI writes. */
 export const needle = (height = 22) => html`<svg width="${(height * 0.94).toFixed(1)}" height="${height}" viewBox="0 0 66 70"

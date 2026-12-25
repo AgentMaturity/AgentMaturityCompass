@@ -6,6 +6,7 @@ import { aiRequest } from "../home/facts.js";
 import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { ico } from "../look/icons.js";
+import { mustUncover } from "../look/coverRule.js";
 import { stillHere, submission } from "./actions.js";
 import { callFacts, callPaper } from "./call.js";
 import { changed, closed, queue, remaining, rowFacts } from "./facts.js";
@@ -78,7 +79,7 @@ async function answer(api, row, step, reason) {
 async function send(api, step, reason) {
   if (api.state.busy || !stillHere(api)) return;
   const rows = ticked(api.state.several);
-  if (!rows.length || rows.length > MOST) return;
+  if (!rows.length || rows.length > MOST || mustUncover()) return;
   api.set({ busy: true });
   let recorded = 0;
   try {

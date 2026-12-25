@@ -85,7 +85,7 @@ export const SIGNATURE_NAME_PATH = "/api/v1/account/name-for-signatures";
 /** What an owner does for one person: when the account ends, who answers while somebody is away, and a mistake in the name for signatures. */
 export const OWNER_FOR_PEOPLE_PATHS: readonly string[] = ["/api/v1/account/ends", "/api/v1/account/lent", SIGNATURE_NAME_PATH];
 
-/** The skills and add-ons of this computer, the hooks of this folder, its way out, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, and which acts need a signature: Studio hands these routers the owner who signed in. */
+/** The skills and add-ons of this computer, the hooks of this folder, its way out, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, which acts need a signature, and the repair of this AMC: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
     || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/folders/key" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
@@ -101,7 +101,7 @@ export function isOwnerPath(pathname: string): boolean {
     || pathname.startsWith("/api/v1/instructions/")
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
     || pathname === "/api/v1/account/network" || pathname === "/api/v1/account/network/try" || pathname === "/api/v1/account/network/devices"
-    || pathname === "/api/v1/policy/signatures";
+    || pathname.startsWith("/api/v1/computer/") || pathname === "/api/v1/policy/signatures";
 }
 
 /** Where an `a4_comment` session credential is admitted: every A4 read, and posting a comment. Nothing else. */
@@ -221,6 +221,8 @@ const THIS_COMPUTER_ROUTES = [
   /^GET \/api\/v1\/account\/organisation$/,
   // What the open folder brings along: names only. The yes needs an account.
   /^GET \/api\/v1\/folders\/here$/,
+  // Which ways out of this computer are open, without the names of the places. What went out stays closed.
+  /^GET \/api\/v1\/leaves$/,
   // The chat list, choices, words and recorded history.
   /^GET \/api\/v1\/native-tasks(?:\/(?:options|[a-f0-9]{64}(?:\/(?:timeline|live|memory))?))?$/,
   // Chat actions only. The body and stored task get their own execution checks.

@@ -3,7 +3,8 @@ import { btn, cmd } from "../look/kit.js";
 import { facts, lede, link } from "../look/parts/facts.js";
 import { notice, unavailable } from "../mine/common.js";
 import { counted, secret } from "../skills/view.js";
-import { day, heading, short, stateWords } from "./facts.js";
+import { day } from "../look/dates.js";
+import { heading, short, stateWords } from "./facts.js";
 import { nativeSection } from "./native.js";
 
 const toggle = ({ name, state }) => html`<button type="button" class="s-sw" role="switch" id="p-on-${name}" data-act="p-switch" data-val="${name}" aria-checked="${String(state === "on")}"

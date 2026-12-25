@@ -11,6 +11,7 @@ import { group, lede } from "../look/parts/facts.js";
 import { askAgents, askFiles, askNames, askRecords, merge, nextStep, today } from "./ask.js";
 import { drawer } from "./folders.js";
 import { GROUPS, moreActs, openGroup } from "./more.js";
+import { maySave, summaryActs } from "./summary.js";
 import { KINDS, bare, chainWords, clock, count, day, exactClock, found, important, midnight } from "./words.js";
 
 const POLL = 30_000;
@@ -18,7 +19,7 @@ const recordLink = (id) => `./evidence?record=${encodeURIComponent(id)}`;
 
 /* ---- what stands on the page ---- */
 
-const top = ({ firstAt, records, owner, operator, agent }) => {
+const top = ({ firstAt, records, owner, operator, agent, roles }) => {
   const words = firstAt !== null ? lede("AMC wrote down what it saw.", "What do you want to show?", "A case file puts the results for one reader in one sealed file.")
     : lede(records.length ? "AMC wrote down what you did." : "Nothing is recorded yet.", "The example makes your first record of an agent.",
       "It takes about three minutes. The data is made up, and no AI runs.");
@@ -26,11 +27,12 @@ const top = ({ firstAt, records, owner, operator, agent }) => {
   return html`<div class="e-top">${words}<div class="actions">
     ${example && btn("Go on with the example", { to: "./a4?try=1", go: true })}
     ${owner ? btn("Make a case file", { to: agent ? `./auditBinder?agent=${encodeURIComponent(agent)}` : "./auditBinder", go: !example, icon: "plus" }) : html`<p class="soft">An owner can make a case file.</p>`}
+    ${maySave(roles) && firstAt !== null && btn("Save a summary", { act: "summary" })}
     <a class="btn" href="./assets/desktop-check.html">Check a file</a></div></div>`;
 };
 
-const row = (record) => html`<li><a class="e-row" href="${recordLink(record.id)}"><time datetime="${new Date(record.at).toJSON()}">${clock(record.at)}<span
-  class="pro">${exactClock(record.at).slice(5)}</span></time><span class="e-mark">${mark(record.strength, 30)}</span><strong>${bare(record.sentence)}</strong>
+const row = (record) => html`<li><a class="e-row" href="${recordLink(record.id)}"><time datetime="${new Date(record.at).toJSON()}"><span class="simple-only">${clock(record.at)}</span><span
+  class="pro">${exactClock(record.at)}</span></time><span class="e-mark">${mark(record.strength, 30)}</span><strong>${bare(record.sentence)}</strong>
   <span class="e-how">${record.agentName && html`<span>${record.agentName}</span>`}<span>${strengthName(record.strength)}</span></span>
   <code class="pro e-print">${record.fingerprint.slice(0, 16)}</code>${sign("open")}</a></li>`;
 
@@ -115,11 +117,13 @@ export const render = (state) => html`${top(state)}<div id="e-files">${drawer(st
 const taken = (asked, answer) => ({ next: nextStep(asked, answer), lookedTo: answer.searchedTo, total: answer.total, chain: answer.chain,
   firstAt: answer.firstAgentRecordAt, elsewhere: answer.elsewhere, at: Date.now(), stale: null });
 
-export const load = (agent) => async ({ me }) => {
-  const asked = today({ agent });
+/** since: what agents did from this time on, also before midnight. Home leads here with it. */
+export const load = (agent, since) => async ({ me }) => {
+  const kind = since > 0 ? "action" : "", longer = kind !== "" && since < midnight(Date.now());
+  const asked = { ...today({ agent, kind }), ...(longer && { since }) };
   const answer = await askRecords(asked);
   const roles = me.roles ?? [];
-  return { agent, kind: "", q: "", all: false, older: false, records: answer.records, names: {}, agents: [agent || "default"], look: agent || "default",
+  return { agent, kind, q: "", all: longer, older: longer, records: answer.records, names: {}, agents: [agent || "default"], look: agent || "default",
     owner: roles.includes("OWNER"), operator: roles.includes("OWNER") || roles.includes("OPERATOR"), roles, ...taken(asked, answer) };
 };
 
@@ -220,7 +224,7 @@ async function saving(work) {
 }
 
 export const acts = {
-  ...moreActs,
+  ...moreActs, ...summaryActs,
   kind: (kind, _, api) => search(api, { kind }),
   retry: (_, __, api) => search(api, {}),
   all(_, __, api) {

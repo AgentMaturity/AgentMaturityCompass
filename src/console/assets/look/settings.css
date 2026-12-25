@@ -3,6 +3,13 @@
 .s-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .page > .s-tools { margin-top: 32px; }
 .s-find { display: flex; flex: 1 1 320px; align-items: center; gap: 12px; padding: 0 20px; border: 1px solid var(--edge); border-radius: var(--r-pill); background: var(--sunk); }
+.s-problem h3 { font-size: 18px; }
+.s-problem ul { margin: 8px 0; padding-left: 20px; list-style: disc; }
+.s-problem .actions { margin-top: 14px; }
+.s-report { width: min(860px, 100vw - 40px); margin: auto; }
+.s-report .pop-in { padding: 28px; }
+.s-report p { margin-top: 8px; }
+.s-report pre { margin: 16px 0; padding: 14px; max-height: 46vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.5 var(--mono); border-radius: var(--r-ctl); background: var(--sunk); }
 .s-find:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
 .s-find input { flex: 1; min-width: 0; min-height: 52px; padding: 0; border: 0; outline: 0; background: none; font-size: 18px; text-overflow: ellipsis; }
 .s-find input::-webkit-search-cancel-button { filter: grayscale(1); }
@@ -22,9 +29,33 @@
 .s-part h2 { scroll-margin-top: 110px; }
 .s-part h2:focus { outline: 0; }
 .s-about { margin-top: 6px; color: var(--ink-2); }
-.s-part .y-win { height: clamp(320px, 44vh, 440px); margin-top: 26px; }
+/* Beside the parts there is less room than in self.css: one line of the headline, and a sheet that ends below it. */
+.s-part .y-win { height: clamp(360px, 44vh, 440px); margin-top: 26px; }
+.s-part .y-look > p span { display: none; }
+.s-part .y-row { --k: .86; }
+.s-part .y-ask { --b: 80px; }
+@media (max-height: 880px) {
+  .s-part .y-row { --k: .77; }
+  .s-part .y-ask span { display: none; }
+}
 /* The picture stands beside the parts, so the words of its bar need a wider window here than in self.css. */
 @media (max-width: 1120px) { .s-part .y-bartop > span:not(.word) { visibility: hidden; } }
+
+/* All shortcuts, and the field that waits for new keys. */
+.s-keys { margin: 0; padding: 0; list-style: none; }
+.s-keys:focus { outline: 0; }
+.s-keys li { display: grid; grid-template-columns: minmax(0, 1fr) auto 232px; gap: 6px 24px; align-items: center; min-height: 52px; border-top: 1px solid var(--line-2); }
+.s-keys strong { font-weight: 600; }
+.s-keys code { color: var(--ink-3); font-size: 13px; }
+.s-keys small { max-width: 30ch; color: var(--ink-3); font-size: 14px; }
+.s-keydo { display: flex; gap: 18px; }
+.s-keydo .s-back { margin-block: 0; }
+.s-keynext { width: 100%; min-height: 60px; margin-top: 18px; padding: 10px 18px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); font-size: 20px; text-align: center; }
+#key-said { min-height: 1.5em; }
+
+.s-quiet { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.s-quiet label { display: inline-flex; gap: 10px; align-items: center; color: var(--ink-2); }
+.s-quiet input { width: auto; font-variant-numeric: tabular-nums; }
 
 .s-none, .s-hidden { margin-top: 26px; color: var(--ink-2); }
 .s-last { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 26px; }
@@ -34,6 +65,7 @@
 .s-part [data-result] { margin-top: 18px; }
 .s-part .y-lines [data-result] { margin-top: 0; }
 .s-part > .card + p { margin-top: 18px; }
+.s-after { margin-top: 10px; }
 .s-part td .btn { white-space: nowrap; }
 .s-where { color: var(--ink-2); }
 .s-problem { margin-top: 22px; padding: 14px 18px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); }

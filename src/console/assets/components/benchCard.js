@@ -17,7 +17,7 @@ export function benchCard(bench) {
       <div><strong>${esc(id)}</strong></div>
       <div class="muted">scope: ${esc(scope)}</div>
       <div class="muted">trust: ${esc(trust)}</div>
-      <div class="muted">integrity: ${integrity === null ? "n/a" : Number(integrity).toFixed(3)}</div>
+      <div class="muted">integrity: ${integrity === null ? "not measured yet" : Number(integrity).toFixed(3)}</div>
     </div>
   `;
 }

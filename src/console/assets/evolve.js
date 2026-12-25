@@ -1,6 +1,6 @@
 // Agent evolution (HP-37, HP-38): the evolve runs of this workspace and one run in full. Read-only: a run is started with
 // amc evolve run, and an improved persona lands only through version approval (amc evolve propose, then Approvals).
-import { fill, visible, words, bars, bootPage, card, commandLine, el, empty, note, pct, pill, rawRecord, readApi, short, steps, table, when } from "./hpKit.js";
+import { fill, visible, words, bars, bootPage, card, commandLine, count, el, empty, note, pct, pill, rawRecord, readApi, short, steps, table, when } from "./hpKit.js";
 
 const VERDICTS = {
   IMPROVED: ["Improved", "ok"], NOT_IMPROVED: ["Not improved", "none"], INCONCLUSIVE: ["Inconclusive", "wait"], ABSTAIN: ["No verdict", "none"],
@@ -42,7 +42,7 @@ async function renderList(app) {
       return [run.createdAt ? when(run.createdAt) : "not finished", el("a", { href: `./evolve?loop=${encodeURIComponent(run.loopId)}`, text: run.loopId }),
         pill(label, tone), run.agentId ?? "unknown", run.model ? `${run.providerId} ${run.model}` : "unknown", pill(receipt, receiptTone)];
     }), { head: ["When", "Run", "Verdict", "Agent", "Model", "Receipt"] }),
-      data.total > runs.length ? note(`${data.total - runs.length} older run(s) are not shown.`) : null),
+      data.total > runs.length ? note(`${count(data.total - runs.length, "older run is", "older runs are")} not shown.`) : null),
     proposalsCard(data.proposals ?? []));
 }
 

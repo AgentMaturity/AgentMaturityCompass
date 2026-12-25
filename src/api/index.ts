@@ -63,30 +63,13 @@ import { deprecatedBridgeRoute, sdkVersionPolicy } from '../sdk/versioning.js';
 import { handleMarketplaceRoute } from '../marketplace/marketplaceRouter.js';
 import { handleDomainProofRoute } from './domainProofRouter.js';
 import { chatMessageBytes, handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
-import { handleAboutYouRoute } from './aboutYouRouter.js';
-import { handleAccountRoute } from './accountRouter.js';
-import { handleInstructionsRoute } from './instructionsRouter.js';
-import { handleToldRoute } from './toldRouter.js';
-import { handleSettingsRoute } from './settingsRouter.js';
-import { handleFenceRoute } from './fenceRouter.js';
 import { handleChatsRoute } from './chatsRouter.js';
 import { handleOperatorRoute } from './operatorRouter.js';
 import { handleLifecycleRoute } from './lifecycleRouter.js';
 import { handleExampleRoute } from '../studio/exampleRuns.js';
 import { handleA4Route } from '../a4/a4Router.js';
-import { handleSkillsRoute } from './skillsRouter.js';
-import { handleChangesRoute } from './changesRouter.js';
-import { handleFoldersRoute } from './foldersRouter.js';
-import { handleHooksRoute } from '../extensions/hooksRouter.js';
-import { handleAddonsRoute } from './pluginAddons.js';
-import { handleBringRoute } from './bringRouter.js';
-import { handleKeepingRoute } from './keepingRouter.js';
-import { handleHelperKindsRoute } from './helperKindsRouter.js';
-import { handleOtherProgramsRoute } from './otherProgramsRouter.js';
-import { handleSetupsRoute } from './setupsRouter.js';
-import { handleSchedulesRoute } from './schedulesRouter.js';
-import { handleProgramPassRoute } from './programPassRouter.js';
 import { handleConsoleReadRoute } from './consoleReadRouter.js';
+import { PERSON_ROUTES } from './personRoutes.js';
 
 export type ApiAuthPolicy = 'public' | 'protected';
 export type ApiValidationPolicy = 'schema-validated' | 'router-local' | 'passthrough';
@@ -197,96 +180,7 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     prefixes: ['/api/v1/native-tasks'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleNativeTasksRoute
   },
-  {
-    id: 'skills', description: "The owner's skills: which work, which wait and why, one of them to read, and the decision about it (docs/NATIVE_SKILLS.md)",
-    prefixes: ['/api/v1/skills'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleSkillsRoute
-  },
-  {
-    id: 'helper-kinds', description: "The kinds of helper of this folder: which there are, a new or changed one, off and on again (docs/HELPERS.md)",
-    prefixes: ['/api/v1/helper-kinds'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleHelperKindsRoute
-  },
-  {
-    id: 'other-programs', description: 'The other AI programs of this computer that may get one task: the list, a look at one, the signature under it, and one less (docs/HELPERS.md)',
-    prefixes: ['/api/v1/other-programs'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleOtherProgramsRoute
-  },
-  {
-    id: 'setups', description: 'Whole set-ups for chats under one name: the list, a look at a new or changed one, the signature under it, and one less (docs/HELPERS.md)',
-    prefixes: ['/api/v1/setups'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleSetupsRoute
-  },
-  {
-    id: 'schedules', description: 'The plans that ask an AI at set times: the list with its answers, a new or changed plan, and pause, go on, start now and remove (docs/HELPERS.md)',
-    prefixes: ['/api/v1/schedules'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleSchedulesRoute
-  },
-  {
-    id: 'changes', description: "What a chat changed in the files of this folder, for the person of the chat, and putting them back for an owner (docs/AGENT_LOOP_CONTINUITY.md)",
-    prefixes: ['/api/v1/changes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleChangesRoute
-  },
-  {
-    id: 'folders', description: 'The folders that this computer trusts: what the open one brings along, and the decision of an owner (docs/WORKSPACE_TRUST.md)',
-    prefixes: ['/api/v1/folders'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleFoldersRoute
-  },
-  {
-    id: 'hooks', description: "The hooks of this folder: what runs and when, the programs, the owner's trust in exactly this version, and a try (docs/NATIVE_HOOKS.md)",
-    prefixes: ['/api/v1/hooks'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleHooksRoute
-  },
-  {
-    id: 'addons', description: "The add-ons an owner looks after: which plugins of Claude Code are here, one from an address, off, on and away (docs/PLUGINS.md)",
-    prefixes: ['/api/v1/addons'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleAddonsRoute
-  },
-  {
-    id: 'bring', description: 'Bringing things over from Claude Code and Codex on this computer: what is there, what a copy would bring, the copy, and taking it back (docs/NATIVE_SKILLS.md)',
-    prefixes: ['/api/v1/bring'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleBringRoute
-  },
-  {
-    id: 'account', description: 'This computer and its people: the way out through the network of a company (docs/COMPANY_NETWORK.md), and the own password',
-    prefixes: ['/api/v1/account'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleAccountRoute
-  },
-  {
-    id: 'program-passes', description: 'Passes with which a program of the owner can only read: the list, a new one, and the end of one (docs/PROGRAM_PASS.md)',
-    prefixes: ['/api/v1/program-passes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleProgramPassRoute
-  },
-  {
-    id: 'keeping', description: 'Records and copies: copies of the workspace, and what an owner decides about how records are kept (docs/BACKUPS.md)',
-    prefixes: ['/api/v1/keeping'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleKeepingRoute
-  },
-  {
-    id: 'about-you', description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
-    prefixes: ['/api/v1/about-you'], methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleAboutYouRoute
-  },
-  {
-    id: 'instructions', description: 'What the folder of this AMC tells the AIs that work in it: which instruction files count, one to read, and a change by an owner (docs/FOLDER_INSTRUCTIONS.md)',
-    prefixes: ['/api/v1/instructions'], methods: ['GET', 'POST', 'PUT'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleInstructionsRoute
-  },
-  {
-    id: 'told', description: 'What the AI was told for one answer in a chat of the signed-in person, read from its signed record (docs/WHAT_AN_AI_WAS_TOLD.md)',
-    prefixes: ['/api/v1/told'], methods: ['GET'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleToldRoute
-  },
-  {
-    id: 'settings', description: "The signed-in person's own settings of AMC (docs/SETTINGS.md)",
-    prefixes: ['/api/v1/settings'], methods: ['GET', 'POST', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleSettingsRoute
-  },
-  {
-    id: 'fence', description: 'A try of the fence around commands, with three fixed commands, and the downloads of commands (docs/SANDBOX.md)',
-    prefixes: ['/api/v1/fence'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
-    handler: handleFenceRoute
-  },
+  ...PERSON_ROUTES,
   {
     id: 'clinic-example', description: 'Private North Clinic example with a real stop and decision',
     prefixes: ['/api/v1/a4/examples'], methods: ['GET', 'POST', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',

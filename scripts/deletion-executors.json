@@ -692,7 +692,7 @@
     {
       "siteId": "src/bench/benchRegistryClient.ts:rmSync:c35261e6ad27b39e:1",
       "path": "src/bench/benchRegistryClient.ts",
-      "line": 281,
+      "line": 295,
       "call": "rmSync",
       "source": "} finally { if (stage !== null) try { rmSync(stage, { recursive: true, force: true }); } catch (cleanup) {",
       "status": "blocked-pending",
@@ -882,7 +882,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:1",
       "path": "src/cli.ts",
-      "line": 1505,
+      "line": 1507,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -892,7 +892,7 @@
     {
       "siteId": "src/cli.ts:rmSync:61ff9ec53ee79fbb:2",
       "path": "src/cli.ts",
-      "line": 1511,
+      "line": 1513,
       "call": "rmSync",
       "source": "rmSync(lockDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -902,7 +902,7 @@
     {
       "siteId": "src/cli.ts:rmSync:663919fdfd8bc7a6:1",
       "path": "src/cli.ts",
-      "line": 2301,
+      "line": 2303,
       "call": "rmSync",
       "source": "rmSync(amcDir, { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -972,7 +972,7 @@
     {
       "siteId": "src/doctor/doctorFix.ts:unlinkSync:abc626f9da66bbf2:1",
       "path": "src/doctor/doctorFix.ts",
-      "line": 125,
+      "line": 127,
       "call": "unlinkSync",
       "source": "unlinkSync(full);",
       "status": "blocked-pending",
@@ -982,7 +982,7 @@
     {
       "siteId": "src/doctor/doctorFix.ts:unlinkSync:abc626f9da66bbf2:2",
       "path": "src/doctor/doctorFix.ts",
-      "line": 129,
+      "line": 131,
       "call": "unlinkSync",
       "source": "unlinkSync(full);",
       "status": "blocked-pending",
@@ -992,7 +992,7 @@
     {
       "siteId": "src/doctor/doctorFix.ts:unlinkSync:abc626f9da66bbf2:3",
       "path": "src/doctor/doctorFix.ts",
-      "line": 162,
+      "line": 168,
       "call": "unlinkSync",
       "source": "() => unlinkSync(full));",
       "status": "gated",
@@ -2589,7 +2589,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 151,
+      "line": 155,
       "call": "rmSync",
       "source": "const interrupted = (): void => { rmSync(temp, { recursive: true, force: true }); process.exit(130); };",
       "status": "blocked-pending",
@@ -2599,7 +2599,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:5dc6f8ffa41ab291:1",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 163,
+      "line": 167,
       "call": "rmSync",
       "source": "rmSync(join(repo, \".git\"), { recursive: true, force: true });",
       "status": "blocked-pending",
@@ -2609,7 +2609,7 @@
     {
       "siteId": "src/skills/pluginGitFetch.ts:rmSync:e92cc33b55de4abb:2",
       "path": "src/skills/pluginGitFetch.ts",
-      "line": 176,
+      "line": 180,
       "call": "rmSync",
       "source": "rmSync(temp, { recursive: true, force: true });",
       "status": "blocked-pending",

@@ -307,10 +307,8 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     assertNativeStorageAdmission(workspace);
     assertToolPin(d);
     trial?.assertCurrent?.();
-    if (!d.detached) {
-      await takePlace(entry, typeof mode === "object" ? mode.replaces : undefined);
-      checkStart(entry);
-    }
+    await takePlace(entry, typeof mode === "object" ? mode.replaces : undefined);
+    checkStart(entry);
     const lease = runtimeLease(entry, config.scope);
     // This provisional ID is recoverable before the child can receive a token. The old writer
     // stays current until the session is ours. A competing Studio cannot create its own lease.

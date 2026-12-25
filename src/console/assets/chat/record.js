@@ -14,7 +14,7 @@ import { changedFiles } from "./workFacts.js";
 import { changesLink, filesLink } from "./workView.js";
 import { cannotFork, forkWhole } from "./whole.js";
 
-const date = n => Number.isFinite(n) ? new Date(n).toLocaleString("en-GB") : "Unknown";
+const date = n => Number.isFinite(n) ? stamp(n) : "Unknown";
 const verification = {
   "workspace-key-consistency": "Verified against workspace keys",
   "externally-anchored": "Verified against the configured monitor fingerprint",

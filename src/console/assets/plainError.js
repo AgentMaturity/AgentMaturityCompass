@@ -45,6 +45,9 @@ const CODE_WORDS = {
   HOOK_NOT_INSTALLED: "Hook not installed", NOT_INSTALLED: "Not installed", NOT_BOUND: "Not connected",
   INTEGRITY_BELOW_MIN: "Integrity is below the minimum", CORRELATION_NOT_MEASURED: "Not yet measured against outcomes",
   OBSERVED_EVIDENCE_INSUFFICIENT: "Too little observed evidence", GATE_PENDING: "Waiting for an approval", NOT_PROPOSED: "Not proposed yet",
+  // One-word answers of the tool pages.
+  YES: "Yes", NO: "No", ENABLED: "On", READY: "Ready", NOT_READY: "Not ready", CONSISTENT: "Fits together", FAILED: "Failed", BROKEN: "Broken",
+  UNTRUSTED: "Cannot be relied on", OBSERVED_RUNS_BELOW_MIN: "Too few runs that AMC saw itself",
   READ_ONLY: "Reading only", WRITE_LOW: "Small changes", WRITE_HIGH: "Bigger changes", DEPLOY: "Releasing",
   SECURITY: "Security settings", FINANCIAL: "Money", NETWORK_EXTERNAL: "Outside network", DATA_EXPORT: "Data leaving",
   IDENTITY: "Identity and access", PENDING: "Waiting", QUORUM_MET: "Approved, not used yet", DENIED: "Turned down",

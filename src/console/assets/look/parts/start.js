@@ -21,6 +21,7 @@ export function startSheet(doc) {
   const sheet = doc.createElement("link");
   sheet.rel = "stylesheet";
   sheet.href = href;
+  sheet.onload = () => globalThis.amcUseSize?.(true); // its rules follow the text size too
   doc.head.append(sheet);
 }
 

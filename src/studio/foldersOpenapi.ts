@@ -8,7 +8,7 @@ const item = only({ kind: { ...text, enum: ["instructions", "skill", "command", 
 const card = {
   state: { ...text, enum: ["ask", "changed", "trusted", "unreadable"] }, asks: { ...flag, description: "There is something to decide." },
   blocks: { ...flag, description: "No chat starts here before the yes, because the folder's own signed rules would count." },
-  items: { ...list({ ...item, required: ["kind", "name"] }), description: "The instruction files, skills, programs, keys and tool servers of the folder. Names only." },
+  items: { ...list({ ...item, required: ["kind", "name"] }), description: "The instruction files, skills, programs, keys and tool programs of the folder. Names only." },
   complete: { ...flag, description: "False when AMC could not list everything." }, digest, words: orNull("What a person can do when AMC cannot tell.")
 };
 const folders = list(full({ id: { ...text, pattern: "^[a-f0-9]{16}$" }, path: text, since: orNull("When a person trusted it. Null when it counts because AMC was set up in it."), here: flag,

@@ -266,6 +266,7 @@ import { registerInstructionsCommands } from "./cli-instructions-commands.js";
 import { registerToldCommands } from "./cli-told-commands.js";
 import { registerAutomationCommands } from "./cli-automation-commands.js";
 import { registerSettingsCommands } from "./cli-settings-commands.js";
+import { registerPersonCommands } from "./cli-person-commands.js";
 import { registerSpillCommands } from "./cli-spill-commands.js";
 import { registerWireCommands } from "./wire/wireCli.js";
 import { registerAcpCommands } from "./acp/acpCli.js";
@@ -730,6 +731,7 @@ import {
   adaptersVerifyCli
 } from "./adapters/adapterCli.js";
 import { loadStudioRuntimeConfig } from "./config/loadConfig.js";
+import { givenNotarySecret } from "./trust/givenNotarySecret.js";
 import { openExternalUrl } from "./utils/openExternalUrl.js";
 import { configExplainCli, configPrintCli } from "./config/configCli.js";
 import { runBootstrap } from "./bootstrap/bootstrap.js";
@@ -2384,8 +2386,10 @@ program
   .option("--json", "emit structured JSON output", false)
   .option("--strict", "require an initialized, healthy AMC workspace", false)
   .option("--live-probes", "explicitly allow notary signing and gateway model requests; provider charges may apply", false)
-  .action(async (opts: { json: boolean; strict: boolean; liveProbes: boolean }) => {
+  .option("--report", "print a text for somebody who helps, without keys and passwords", false)
+  .action(async (opts: { json: boolean; strict: boolean; liveProbes: boolean; report: boolean }) => {
     loadStudioRuntimeConfig(process.env, { workspaceDir: process.cwd() });
+    if (opts.report) { process.stdout.write(await (await import("./doctor/helpReport.js")).helpReport(process.cwd())); return; }
     try { const passphrase = vaultPassphraseFromEnv(); if (passphrase) process.env.AMC_VAULT_PASSPHRASE = passphrase; } // the doctor reports the locked vault
     catch (error) { process.stderr.write(`AMC: ${error instanceof Error ? error.message : String(error)}\n`); }
     if (opts.liveProbes && !opts.json) console.log("Live probes explicitly requested: configured notary signing and gateway model requests may run and incur provider charges.");
@@ -2408,7 +2412,7 @@ program
       process.exit(result.ok ? 0 : 1);
       return;
     }
-    process.stdout.write(fold(result.text, "") + "\n\n");
+    process.stdout.write(result.text.split("\n").map(line => line.startsWith("    ") ? line : fold(line, "")).join("\n") + "\n\n"); // a command stays in one piece
     const fmt = await import("./cliFormat.js");
     // Every failing or warning check names its own fix; print those verbatim,
     // blocking ones first, so the operator copies rather than hunts. A warning
@@ -11908,7 +11912,7 @@ trust
       baseUrl: fixed.baseUrl,
       pinPubkeyPath: fixed.pin,
       requiredAttestationLevel: required,
-      unixSocketPath: fixed.unixSocket ?? null
+      unixSocketPath: fixed.unixSocket ?? null, authSecret: givenNotarySecret(workspace)
     }, assertCurrent);
     assertCurrent();
     console.log(chalk.green("Notary trust mode enabled."));
@@ -23761,6 +23765,7 @@ registerAboutYouCommands(program);
 registerInstructionsCommands(program);
 registerToldCommands(program);
 registerSettingsCommands(program);
+registerPersonCommands(program);
 registerAutomationCommands(program, ensureInstantWorkspace);
 guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {

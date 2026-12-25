@@ -1,6 +1,7 @@
 // Lifecycle panel on agent.html (P2-23): the governed agent's state, transitions and reassessments as Studio returns them,
 // and the owner transition form. Every string from Studio goes through esc(). Studio resolves the actor from the sign-in
 // and re-checks every move (OWNER, bound approval); the form is a convenience, never the guard.
+import { exact } from "./look/dates.js";
 import { apiGet, apiPost } from "./api.js";
 import { routeTrack } from "./pageKit.js";
 import { plainCodeHtml, plainErrorText } from "./plainError.js";
@@ -9,7 +10,7 @@ export function mountLifecycle(panel, agentId, mayChange) {
 const API = `/api/v1/lifecycle/agents/${encodeURIComponent(agentId)}`;
 const esc = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;").replaceAll("'", "&#39;");
 const list = (value) => (Array.isArray(value) ? value : []);
-const when = (ts) => (typeof ts === "number" ? new Date(ts).toISOString() : "none");
+const when = (ts) => (typeof ts === "number" ? exact(ts) : "none");
 const table = (head, rows, empty) => (rows.length ? `<div class="scroll"><table><thead><tr>${head.map((cell) => `<th scope="col">${esc(cell)}</th>`).join("")}</tr></thead>
   <tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="muted">${esc(empty)}</p>`);
 

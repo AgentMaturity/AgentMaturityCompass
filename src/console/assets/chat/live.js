@@ -1,4 +1,5 @@
 // The answer of an AI while it is written: the words as AMC passes them on, and the moment when the answer is complete.
+import { isCovered } from "../look/coverRule.js";
 import { liveSlot } from "../look/parts/liveSlot.js";
 import { liveAddress, read } from "./server.js";
 
@@ -146,7 +147,8 @@ const TAIL = 26; // characters
 export function tail(place, more) {
   const old = place.querySelector(".c-tail");
   old?.replaceWith(...old.childNodes);
-  if (!more) return;
+  place.normalize();
+  if (!more || isCovered()) return; // a name in two pieces would not be found (look/cover.js)
   let end = place;
   while (end.lastChild) end = end.lastChild;
   if (end.nodeType !== Node.TEXT_NODE) return;

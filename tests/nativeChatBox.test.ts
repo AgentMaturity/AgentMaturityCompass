@@ -4,6 +4,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createChatBox, type ChatBox } from "../src/setup/nativeChatBox.js";
 import type { EditedWords } from "../src/setup/nativeChatEditor.js";
+import { FIRST_KEYS } from "../src/setup/nativeChatKeys.js";
 
 const open: { readonly terminal: Interface; readonly box: ChatBox }[] = [];
 beforeEach(() => { vi.stubEnv("TERM", "xterm-256color"); });
@@ -17,7 +18,7 @@ function chat(more: { readonly earlier?: () => string[]; readonly writing?: () =
   const tab = (words: string) => more.tab?.[words] ?? words;
   const terminal = createInterface({ input, output, terminal: true, escapeCodeTimeout: 20, completer: (words: string): [string[], string] => [[tab(words)], words] });
   if (more.withoutKeys === true) Object.assign(terminal, { _ttyWrite: undefined });
-  const box = createChatBox({ terminal, output, writing: more.writing ?? (() => "message"),
+  const box = createChatBox({ terminal, keys: () => FIRST_KEYS, output, writing: more.writing ?? (() => "message"),
     shown: on => { said.push(on ? "held" : "free"); }, kept: more.kept ?? (() => null), takeBack: () => more.waiting?.pop(), stop: () => { said.push("stop"); }, earlier: more.earlier ?? (() => []),
     search: (questions, signal) => { input.resume(); /* as the list does */ return more.search === undefined ? Promise.resolve(null) : more.search(questions, signal); }, setRaw: on => { if (on) raw += 1; },
     edit: words => { input.resume(); return Promise.resolve(more.edit === undefined ? { text: null } : more.edit(words)); }, completes: words => tab(words) !== words,

@@ -11,6 +11,7 @@ import { trackRequest } from "./actionFeedback.js";
 import { plainCode, plainErrorText } from "./plainError.js";
 import { showOwnerNotices } from "./ownerNotices.js";
 import { desktopPreview, windowsPreview } from "./a4Html.js";
+import { COVERED, refusal } from "./look/coverRule.js";
 
 // A sandbox can expose the property but throw when its getter runs.
 export async function installConsoleWorker(scope = "./") {
@@ -247,6 +248,12 @@ let writes = 0, wroteAt = -Infinity;
 export function justSaved() { return writes > 0 || Date.now() - wroteAt < 5000; }
 
 async function request(path, options) {
+  // While names are covered (look/cover.js) nobody can say yes or no: every write is refused that is not on its list.
+  const covered = refusal(path, options);
+  if (covered) {
+    globalThis.window?.dispatchEvent?.(new Event("amc-covered"));
+    throw new ConsoleApiError(covered, 428, COVERED);
+  }
   const write = (options?.method || "GET") !== "GET";
   // A change (an approval decided, a request filed) makes the kept count of open approvals stale: ask again next time.
   if (write) { forgetPendingCount(); writes += 1; }
@@ -503,11 +510,16 @@ export function forgetPendingCount() {
 }
 
 async function countPending() {
+  return (await itemsForMe())?.length ?? null;
+}
+
+/** What waits for a decision of the signed-in person. null: AMC cannot say it completely now. */
+export async function itemsForMe() {
   if (leaving || healthProbe !== undefined) return null;
   const { data } = await apiGet("/api/v1/console/waiting");
   if (!data?.person || !Array.isArray(data.items) || !data.sources ||
       Object.values(data.sources).some(status => status === "partly" || status === "unavailable")) return null;
-  return data.items.filter(item => item.you === "decide" && !item.stopped).length;
+  return data.items.filter(item => item.you === "decide" && !item.stopped);
 }
 
 export async function apiGet(path, options) {
@@ -527,7 +539,7 @@ export async function apiNativeRequest(path, options = {}) {
   const sources = (options.method === "POST" && path === "/api/v1/compliance/regulatory/check")
     || ((options.method ?? "GET") === "GET" && path === "/api/v1/compliance/regulatory/changes");
   const details = /^\/api\/v1\/agents\/[a-z0-9_-]+\/(?:details|tests-plan|score-limits)$/.test(path);
-  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|instructions|told|skills|hooks|addons|bring|account|mcp|fence|keeping|program-passes|policy\/signatures|approvals\/standing|changes|folders|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
+  if (!memoryRemoval && !ownerSetup && !((options.method ?? "GET") === "GET" && /^\/api\/v1\/policy\/allowed-ais(?:\?|$)/.test(path)) && !sources && !details && !/^\/api\/v1\/(?:native-tasks|chats|program-chats|a4|about-you|settings|instructions|told|skills|hooks|addons|bring|account|mcp|fence|keeping|program-passes|policy\/signatures|approvals\/standing|changes|folders|computer|helper-kinds|other-programs|setups|schedules)(?:[/?]|$)/.test(path)) throw new Error("Invalid native task API path");
   const method = options.method || "GET";
   if (method === "GET" && navigationPending() && !await waitForPage()) throw new DOMException("Page closed", "AbortError");
   const headers = {};

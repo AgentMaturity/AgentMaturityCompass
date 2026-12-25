@@ -15,6 +15,7 @@ import { isReviewedDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../
 import { aiRoute, declaredAiMatches, ownerAi } from "./allowedAis.js";
 import { isDeviceDestination } from "./deviceDestination.js";
 import { addressRefusal, AIS_BROKEN, AIS_UNTRUSTED, OTHER_ADDRESS, placeOf } from "../llm/workspaceAis.js";
+import { onlyAisRefusal } from "./onlyAis.js";
 import { stubProviderTransport, isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { OFFLINE_REHEARSAL, EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
@@ -186,9 +187,14 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
 export function checkEgress(input: CheckEgressInput, transport?: HttpTransport): Accepted {
   if (typeof input.workspace !== "string" || !input.workspace.trim()) return block(input, "registry_unverifiable", "workspace_scope_required");
   const call = { ...input, workspace: resolve(input.workspace) };
-  const accepted = evaluate(call, context(call, false), transport);
+  const accepted = outside(call, evaluate(call, context(call, false), transport));
   trustFor(call.url);
   return accepted;
+}
+/** A call that every other rule lets out still stays in where an owner lets AMC reach only the AIs. */
+function outside(input: CheckEgressInput, accepted: Accepted): Accepted {
+  const refusal = onlyAisRefusal(input);
+  return refusal === null ? accepted : block(input, "destination_unregistered", refusal.detail, [], undefined, refusal.cause);
 }
 /** Read-only comparison for the AI list. No transport runs and no guard event is created. */
 export function compareProvider(workspace: string, providerId: string, chatUrl?: string): boolean {
@@ -198,7 +204,7 @@ export function compareProvider(workspace: string, providerId: string, chatUrl?:
 /** Whether a page may not be opened, for "Would this run?". Read-only as well. */
 export function networkToolRefused(workspace: string, url: string): boolean {
   const input: CheckEgressInput = { workspace: resolve(workspace), channel: "network-tool", url, ...{ [heldComparison]: true } };
-  try { evaluate(input, context(input, false)); return false; } catch { return true; }
+  try { outside(input, evaluate(input, context(input, false))); return false; } catch { return true; }
 }
 
 /** Without the exact address of the chat: the one that counts here. `evaluate` refuses all of them while the file does not check out. */
@@ -233,7 +239,7 @@ export function checkScopedEgress(workspace: string | undefined, channel: Egress
   if (workspace !== undefined && (typeof workspace !== "string" || !workspace.trim())) return block({ workspace, channel, url }, "registry_unverifiable", "workspace_scope_required");
   const scoped = workspace ?? getWorkspaceScope();
   const input: CheckEgressInput = { ...details, workspace: resolve(scoped ?? process.cwd()), channel, url };
-  const accepted = evaluate(input, context(input, scoped === undefined));
+  const accepted = outside(input, evaluate(input, context(input, scoped === undefined)));
   assertProxyUsable(url);
   trustFor(url);
   return accepted;

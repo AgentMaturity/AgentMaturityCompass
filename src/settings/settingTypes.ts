@@ -16,7 +16,7 @@ export const SETTING_GROUPS = {
   tools: { title: "Tools and connections", about: "What an AI can use." },
   helpers: { title: "Helpers and schedules", about: "More AIs for one task, and work at set times." },
   records: { title: "Records and copies", about: "Keep a copy of the workspace, and decide how long things stay." },
-  computer: { title: "This computer", about: "The version of AMC, and a check of its set-up." },
+  computer: { title: "This computer", about: "The version of AMC, a check of its set-up, and the chat in a terminal." },
   workspace: { title: "The workspace", about: "What counts for everybody here. Each place says who may change it." },
   sets: { title: "Sets and moving", about: "Change many settings with one press. You see each change before it counts." }
 } as const satisfies Record<string, { readonly title: string; readonly about: string }>;

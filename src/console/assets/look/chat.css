@@ -201,7 +201,7 @@
 }
 
 .c-talk > * {
-  width: min(100%, 780px);
+  width: min(100%, var(--measure));
 }
 
 .c-head {
@@ -225,7 +225,7 @@
 
 .c-talk > .c-scroll {
   flex: 1;
-  width: min(100%, 820px);
+  width: min(100%, var(--measure) + 40px);
   min-height: 0;
   padding: 8px 20px 28px;
   overflow-y: auto;
@@ -1016,7 +1016,7 @@
 }
 .c-talk:has(.c-request) > .c-dock {
   flex: none;
-  max-height: 50vh;
+  max-height: calc(50vh / var(--z));
   overflow-y: auto;
 }
 

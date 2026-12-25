@@ -1,5 +1,6 @@
 // Local recovery when a signed A4 plan still pins an earlier source catalog.
 // Always show the exact comparison before a click. No automatic retry of writes.
+import { stamp } from "./look/dates.js";
 import { apiNativeRequest } from "./api.js";
 import { esc, referenceLink } from "./a4Html.js";
 import { API, errorText, guarded, me, notice, root } from "./a4Send.js";
@@ -112,7 +113,7 @@ function draw(view) {
     ${applied ? "" : `<p>Check each change for this workspace. AMC checks separate accounts. You need to confirm who controls them.
       If a source is wrong, decline the update. After applying, pause the agent and request a full plan review to correct it.</p>`}
     <p role="status"><strong>${esc(status)}</strong>${["PENDING", "QUORUM_MET"].includes(view.status) && view.expiresAt ?
-      ` · Review by ${esc(new Date(view.expiresAt).toLocaleString("en-GB"))}` : ""}</p>
+      ` · Review by ${esc(stamp(view.expiresAt))}` : ""}</p>
     <p>${esc(guidance(view))}</p>
     ${details(view)}
     <p role="alert" class="status-bad" hidden></p>

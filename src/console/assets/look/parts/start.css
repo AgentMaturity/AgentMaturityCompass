@@ -10,7 +10,7 @@
 .w-start .shell-state { display: block; margin-top: 12px; }
 .w-start h1 { margin-top: 20px; font-size: 34px; }
 .w-line { font-size: 18px; min-height: 27px; color: var(--ink-2); }
-.w-sun .dial { display: block; width: min(480px, 84vw, 52vh); height: auto; }
+.w-sun .dial { display: block; width: min(480px, calc(84vw / var(--z, 1)), calc(52vh / var(--z, 1))); height: auto; }
 .w-sun .tk, .w-ring .tk { stroke: var(--ink-3); stroke-width: 3; stroke-linecap: round; }
 .w-ring .tk.done { stroke: var(--mark-2); stroke-width: 4.5; }
 

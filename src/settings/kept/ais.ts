@@ -30,6 +30,14 @@ async function write(workspace: string, bytes: Buffer, stillSame: () => void, ch
   } });
 }
 
+/** When an owner signed the file; 0 while there is none, because the usual addresses count from the beginning. Null: the signature does not say it. */
+function signedTime(workspace: string): number | null {
+  const { signature } = aisPair(workspace);
+  if (signature === null) return 0;
+  const { signedTs } = JSON.parse(signature.toString("utf8")) as { readonly signedTs?: unknown };
+  return typeof signedTs === "number" ? signedTs : null;
+}
+
 /** Every company whose questions would go somewhere else than now: also back to the company itself. The owner says yes to that. */
 const moved = (before: AisFile, after: AisFile): string[] => [...new Set([...Object.keys(before.ais.addresses), ...Object.keys(after.ais.addresses)])]
   .filter(company => before.ais.addresses[company] !== after.ais.addresses[company]);
@@ -97,7 +105,7 @@ export const aisKeeper = keeper<AisFile>({
       control: { kind: "list", entries: "site", most: 50, longest: 253, default: [] }
     }
   },
-  read: readAis,
+  read: workspace => ({ ...readAis(workspace), signedAt: signedTime(workspace) }),
   parse: parseAis,
   weakenings: weaker,
   sign: (workspace, bytes, seen, { checkOwner, note }) => write(workspace, bytes, () => { if (readAis(workspace).digest !== seen) throw changedMeanwhile(); }, checkOwner, note),
@@ -111,6 +119,6 @@ export async function resetAis(workspace: string): Promise<void> {
   const bodyOf = (): string | null => { const { body } = aisPair(workspace); return body === null ? null : sha256Hex(body); }, before = bodyOf();
   await write(workspace, AIS_START, () => { if (bodyOf() !== before) throw changedMeanwhile(); }, () => undefined, () => {
     appendOpsAuditEvent({ workspace, auditType: "SETTINGS_CHANGED", severity: "HIGH",
-      payload: { ownerUserId: null, through: "terminal", file: AIS_FILE, previousDigest: before, changes: [{ id: "ai.addresses", from: null, to: {}, weaker: true }] } });
+      payload: { ownerUserId: null, through: "terminal", file: AIS_FILE, previousDigest: before ?? "", digest: sha256Hex(AIS_START), changes: [{ id: "ai.addresses", from: null, to: {}, weaker: true }] } });
   });
 }

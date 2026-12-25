@@ -2,6 +2,7 @@
 // gaps as a short list, an approval request as a card with its route and its people, the eight surfaces as tiles, the
 // Industry Pack catalog by station, and live runs as cards. Pure drawing of what Studio returned; app.js wires them.
 // A score is drawn in ink, never in the accent and never beside a tick or a badge.
+import { stamp } from "./look/dates.js";
 import { esc, moreInfo, personChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
 import { plainCode, plainCodesInTextHtml } from "./plainError.js";
@@ -128,7 +129,7 @@ export function approvalSubHtml(row, detail = null) {
   const request = detail?.request ?? row ?? {};
   const risk = row?.riskTier ? `Approval risk: ${row.riskTier}` : "";
   const ts = Number(row?.createdTs ?? request.createdTs);
-  const asked = ts > 0 ? `Asked ${new Date(ts).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.` : "";
+  const asked = ts > 0 ? `Asked ${stamp(ts)}.` : "";
   const tool = request.toolName ? `<code>${esc(request.toolName)}</code>. ` : "";
   return `<span class="appr-sub"${request.intentId ? ` title="${esc(`Intent ${request.intentId}`)}"` : ""}>${tool}${esc(asked)} `
     + `${esc([risk, row?.agentId ? `agent ${row.agentId}` : ""].filter(Boolean).join(", "))}</span>`;

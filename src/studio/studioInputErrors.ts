@@ -1,5 +1,6 @@
 import { caseInputError, binderRefusal } from "./binderRefusal.js";
 import { AuditSelectionError } from "../audit/auditSelection.js";
+import { BenchSourceKeyError } from "../bench/benchRegistryClient.js";
 import { AgentNotNamedError } from "../fleet/chosenAgent.js";
 import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import { RunReportReadError } from "../diagnostic/runReportReadError.js";
@@ -28,6 +29,7 @@ export function studioInputError(pathname: string, error: unknown): { status: 40
   if (error instanceof RunReportReadError) return { status: error.statusCode, body: { error: error.message } };
   if (error instanceof AgentNotNamedError) return { status: error.statusCode, body: { error: error.message, code: error.code } };
   if (error instanceof AdminTokenApprovalRefusedError) return { status: 403, body: { error: error.message, code: error.code } };
+  if (error instanceof BenchSourceKeyError) return { status: 409, body: { error: error.message, code: error.code } };
   const message = error instanceof Error ? error.message : String(error);
   if (isAgentModeRefusal(error)) { const { status, ...body } = AGENT_MODE_ANSWER; return { status, body }; }
   if (RUN_FIRST.test(message)) return { status: 409, body: { error: message, code: "RUN_FIRST" } };

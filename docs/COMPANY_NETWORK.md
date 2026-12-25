@@ -75,4 +75,4 @@ A command that an AI runs in the fence, such as `npm`, `git` or `pip`, reaches o
 - A site that you did not allow never reaches the proxy.
 - When the proxy says no, the command gets this sentence: "The proxy of your company does not let this command reach registry.npmjs.org."
 - When you named a certificate file, `npm`, `git`, `pip` and programs in Node and Python trust it in the fence too, beside the usual ones. On a Mac, the `curl` of Apple and programs written in Go do not read such a file.
-- A program of a tool server that you start with `npx` does not go this way. Give it what it needs where you set up the server.
+- A tool program that you start with `npx` does not go this way. Give it what it needs where you set it up.

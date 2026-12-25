@@ -17,6 +17,7 @@
 // api.state is the state, frozen. api.set({ … }) changes it and draws nothing.
 // api.draw({ … }) changes it and draws the whole page again. The focus, the place on the page and typed words stay.
 //   So empty a field yourself before you draw. An element with data-result is read aloud and comes into view.
+//   data-say on it holds other words for the voice.
 // fill(element, html`…`) from html.js draws one part. Use it for what arrives while a person reads or types.
 // api.show, ask, shut, toast, quiet, say, copy: a box, a question, close it, a note, take the note away, the voice, the clipboard (boxes.js).
 //
@@ -33,17 +34,25 @@ import { plainErrorText } from "../plainError.js";
 import { showShellNotice } from "../shell.js";
 import { BOXES, ask, bookmark, clearBoxes, copy, quiet, say, show, shut, startBoxes, toast } from "./boxes.js";
 import { openFind } from "./find.js";
+import { findActs } from "./findMore.js";
+import { helpActs } from "./help.js";
 import { fill, html } from "./html.js";
 import { ico, word } from "./icons.js";
 import { btn, face, shownAs } from "./kit.js";
+import { coverActs, coverPerson, startCover } from "./cover.js";
+import { COVERED, hide } from "./coverRule.js";
+import { markFind, openKeys, pressed, run } from "./keys.js";
 import { lightUp } from "./light.js";
 import { choicesNow, openMoreMenu, openPersonMenu } from "./menus.js";
+import { noticeActs, startNotices, tabWaits } from "./notices.js";
+import { openedByItself, rememberPage } from "./startPage.js";
 import { PLACES, workspaceName } from "./places.js";
+import { startVisits } from "./visit.js";
 
 /** When a session ends, the frame empties every page. Decision pages handle their own cleanup. */
 const EMPTY_THEMSELVES = ["approvals", "memory"];
 /** What a person without an account may use. Every other page says what will stand there and how to get it. */
-const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect", "example"];
+const WITHOUT_ACCOUNT = ["home", "chat", "settings", "toolbox", "integrations", "connect", "example", "leaves"];
 /** What the example cannot show, because it has no account and no owner. */
 const NOT_IN_PRACTICE = ["about-you", "folder-instructions", "skills", "hooks", "plugins", "bring", "old-chats", "schedules", "users", "profile", "house-rules", "ai-rules", "folders", "example"];
 
@@ -51,7 +60,7 @@ export async function start({ page, title, place = page, load = async () => ({})
   document.title = `${title} · AMC`;
   const frame = drawFrame(place, keep);
   const protectedPage = !EMPTY_THEMSELVES.includes(page);
-  let watching = false;
+  let watching = false, telling = false;
   let state = Object.freeze({});
   let me = null;
   let leave;
@@ -102,10 +111,17 @@ export async function start({ page, title, place = page, load = async () => ({})
         startStopBand(frame.main, apiGet, withBase, subscribe);
         watching = true;
       }
-      if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page)) {
-        return accountPage();
+      if (me && !telling) {
+        startNotices(me);
+        startVisits(me);
+        telling = true;
       }
-      if (me?.userId === "local-demo" && NOT_IN_PRACTICE.includes(page)) return accountPage(practiceView);
+      const byItself = openedByItself(), notHere = (view) => byItself ? location.replace("./home") : accountPage(view);
+      if (me?.thisComputer && !WITHOUT_ACCOUNT.includes(page)) return notHere();
+      if (me?.userId === "local-demo" && NOT_IN_PRACTICE.includes(page)) return notHere(practiceView);
+      // A link of the terminal or the Mac app opens a chat. It goes on to the page that the person chose, if they chose one.
+      if (me && startReady && chosen("start.page") && page === "chat" && globalThis.amcGoToStart?.("chat")) return;
+      if (me) rememberPage();
       if (me && keep) {
         await load(api);
         return;
@@ -139,17 +155,16 @@ async function linkOpened(page, keep) {
 
 /* ---- the bars around the page ---- */
 
-const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
-
 const placeLink = (now) => ({ id, name, to }) => html`<a href="${to}" data-place="${id}"${id === now && html` aria-current="page"`}>${
   ico(id)}<span>${name}</span></a>`;
 
 const topBar = (now) => html`<header class="top">
-  <div class="brand"><a href="./home" aria-label="AMC, home">${word(19)}</a><span class="space">${workspaceName()}</span></div>
+  <div class="brand"><a href="./home" aria-label="AMC, home">${word(19)}</a><span class="space">${workspaceName()}</span>
+    <button type="button" id="cover-sign" data-act="amc-uncover" hidden></button></div>
   <nav class="nav glass" aria-label="Places">${PLACES.map(placeLink(now))}</nav>
   <div class="top-end">
-    <button type="button" class="find" data-act="amc-find" aria-label="Find" aria-keyshortcuts="Meta+K Control+K">${
-      ico("search", 20)}<span>Find</span><kbd>${APPLE ? "⌘K" : "Ctrl K"}</kbd></button>
+    <button type="button" class="find" data-act="amc-find" aria-label="Find">${
+      ico("search", 20)}<span>Find</span><kbd></kbd></button>
     <button type="button" class="me" data-act="amc-person" aria-label="You and your settings">${face("")}</button>
   </div></header>`;
 
@@ -161,20 +176,23 @@ const phoneBar = (now) => html`<nav class="tabs" aria-label="Places">${PLACES.fi
 /** Puts the bars, the light and the boxes around <main>. The page itself is drawn into .page, beside shared notices. */
 function drawFrame(now, keep) {
   document.documentElement.dataset.depth = chosen("look.depth") === "pro" ? "pro" : "simple";
+  startCover();
   const main = document.querySelector("main");
   const world = document.createElement("div");
   world.className = "world";
   main.before(world);
   fill(world, html`<div class="sky" aria-hidden="true"></div><canvas class="field" aria-hidden="true"></canvas>
     ${topBar(now)}${phoneBar(now)}`);
+  markFind();
   world.querySelector(".tabs").before(main);
   main.tabIndex = -1;
   if (!keep) fill(main, html`<div class="page"></div>`);
   document.body.insertAdjacentHTML("afterbegin", String(html`<a class="skip" href="#main">Skip to main content</a>`));
   document.body.insertAdjacentHTML("beforeend", String(BOXES));
   startBoxes();
+  startCover();
   const { redraw: redrawLand } = lightUp(world);
-  new MutationObserver(redrawLand).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  new MutationObserver(redrawLand).observe(document.documentElement, { attributeFilter: ["data-theme", "data-look-accent"] });
   addEventListener("scroll", () => world.classList.toggle("scrolled", scrollY > 12), { passive: true });
   window.addEventListener("amc-requests-changed", () => {
     forgetPendingCount();
@@ -184,6 +202,7 @@ function drawFrame(now, keep) {
 }
 
 function showPerson(world, me) {
+  coverPerson(me);
   world.querySelector("#roleGateNote")?.remove();
   if (me?.userId === "local-demo") {
     world.querySelector(".page").insertAdjacentHTML("beforebegin", String(html`<aside id="roleGateNote" class="demo-strip">
@@ -199,6 +218,7 @@ function showApprovals(world) {
   const read = ++countRead;
   void pendingApprovalCount().then((count) => {
     if (read !== countRead) return;
+    tabWaits(count);
     for (const link of world.querySelectorAll('[data-place="approvals"]')) {
       link.querySelector(".count")?.remove();
       link.removeAttribute("aria-label");
@@ -226,9 +246,9 @@ function redraw(page, content) {
   for (const id of opened) document.getElementById(id)?.setAttribute("open", "");
   scrollTo(0, at);
   const result = page.querySelector("[data-result]");
-  if (result && result.textContent !== told) {
+  if (result && result.textContent !== told && hide(result.textContent) !== told) { // "told" may stand there covered
     // A live result already has its own voice, including alerts and status messages.
-    if (!result.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]')) say(result.innerText);
+    if (!result.closest('[role="alert"], [role="status"], [aria-live="polite"], [aria-live="assertive"]')) say(result.dataset.say ?? result.innerText);
     result.scrollIntoView({ block: "nearest" });
   }
   if (!focused) return;
@@ -271,7 +291,7 @@ function listen(acts, api) {
     try {
       await acts[control.dataset.act](control.dataset.val, control, api);
     } catch (error) {
-      if (api.state.signedOut) return;
+      if (api.state.signedOut || error?.code === COVERED) return; // cover.js says it, with a button
       report(error);
       if (accountNeeded(error)) {
         const button = control.querySelector('button[type="submit"], button:not([type])') ?? control;
@@ -300,17 +320,18 @@ function listen(acts, api) {
     event.preventDefault();
     if (event.target.dataset.act) void press(event.target);
   });
-  document.addEventListener("keydown", keys, true);
+  document.addEventListener("keydown", (event) => {
+    keys(event);
+    const control = pressed(event);
+    if (control) void press(control); // not click(): the focus stays, for example in the message field
+  }, true);
+  acts["amc-key"] = (id) => { const control = run(id); return control && press(control); };
 }
 
 function keys(event) {
   delete document.documentElement.dataset.pointer;
   // A key that stays down does not press again. Else one long press would answer the question that it has just opened.
   if (event.repeat && ["Enter", " "].includes(event.key) && event.target.closest?.("button, a, summary")) event.preventDefault();
-  const find = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k";
-  if (!find) return;
-  event.preventDefault();
-  if (!document.getElementById("pop").open) openFind();
 }
 
 const frameActs = (api, frame, begin) => ({
@@ -320,10 +341,15 @@ const frameActs = (api, frame, begin) => ({
       btn("Open My Workspace", { to: "./open-my-workspace", go: true }))
     : api.ask("Use AMC for real", html`Type <code>amc</code> in a terminal.`,
       btn("Copy command", { act: "amc-copy", val: "amc", icon: "copy" })),
-  "amc-find": () => openFind(),
-  "amc-tools": () => openFind({ typing: false }),
+  ...coverActs,
+  "amc-find": () => openFind({ me: api.me }),
+  "amc-keys": () => openKeys(),
+  ...noticeActs,
+  ...findActs,
+  "amc-tools": () => openFind({ me: api.me, typing: false }),
   "amc-person": () => openPersonMenu(api.me),
   "amc-more": () => openMoreMenu(api.me),
+  ...helpActs,
   "amc-shut": shut,
   "amc-quiet": quiet,
   "amc-again": begin,

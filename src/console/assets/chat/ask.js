@@ -10,6 +10,7 @@ import { address, catchUp, failOf, leave, look, now, openChat, put, stateFor } f
 import { wholeSent, withWhole } from "./forThisChat.js";
 import { firstWords } from "./list.js";
 import { writing } from "./live.js";
+import { unnote } from "../look/noted.js";
 import { pinAlong } from "./marks.js";
 import { askProgram, stopProgram } from "./program.js";
 import { confirmControl } from "./record.js";
@@ -219,6 +220,7 @@ export async function halt(api) {
   api.draw({ stopping: true, halted: chat.task.lastClientRequestId });
   try {
     const task = await act(chat.task, "cancel");
+    unnote(task.taskId);
     if (api.state.open !== chat.task.taskId || api.state.chat.task.revision !== chat.task.revision
       || !writing(api.state.chat.task)) return;
     api.draw({ chat: { ...api.state.chat, task } });

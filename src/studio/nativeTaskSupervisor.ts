@@ -37,7 +37,7 @@ interface SupervisorHooks {
   descriptors: NativeTaskDescriptors;
   active(id: string): Entry | undefined;
   assertToolPin(d: NativeTaskDescriptor): void;
-  capacity(needed?: number): void;
+  capacity(needed?: number, allowIdle?: boolean): void;
   stop(entry: Entry): Promise<void>;
   start(actor: NativeTaskActor, d: NativeTaskDescriptor, input: NativeTaskStartRequest): Promise<void>;
 }
@@ -243,7 +243,8 @@ export function superviseNativeTasks(hooks: SupervisorHooks) {
   }
   async function launch(head: QueueHead, d: NativeTaskDescriptor, cleanup = false): Promise<void> {
     const actor = actorOf(d);
-    try { hooks.capacity(); } catch { return; }
+    // A plan comes at its time: an idle chat gives way to it, as it does to a new chat. Other background work waits for a free place.
+    try { hooks.capacity(1, planned(head)); } catch { return; }
     if (head.attempt >= 3) return finish(head, d, "DEAD_LETTER", "ATTEMPTS_EXHAUSTED");
     const deferred = head.state === "INTERRUPTED" && head.reason === "START_DEFERRED";
     if (deferred) {

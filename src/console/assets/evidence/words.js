@@ -1,26 +1,21 @@
 // The words of Evidence: days and times, the chain, one record, its check. No page and no request in here, so each
 // sentence can be tested (tests/console/look/evidenceWords.test.ts).
+import { clock, day as date } from "../look/dates.js";
 import { plainCode } from "../plainError.js";
 
-const time = (options) => new Intl.DateTimeFormat("en-GB", options);
-const SHORT = time({ hour: "2-digit", minute: "2-digit" });
-const EXACT = time({ hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const DAY = time({ day: "numeric", month: "long" });
-const DAY_YEAR = time({ day: "numeric", month: "long", year: "numeric" });
-
+export { clock };
 export const midnight = (now) => new Date(now).setHours(0, 0, 0, 0);
-export const clock = (at) => SHORT.format(at);
-export const exactClock = (at) => EXACT.format(at);
-export const dayAndYear = (at) => DAY_YEAR.format(at);
+export const exactClock = (at) => clock(at, { seconds: true });
+export const dayAndYear = (at) => date(at);
 /** "Today", "22 December", and with the year when it is not this one. */
 export function day(at, now = Date.now()) {
   if (midnight(at) === midnight(now)) return "Today";
-  return (new Date(at).getFullYear() === new Date(now).getFullYear() ? DAY : DAY_YEAR).format(at);
+  return date(at, { year: new Date(at).getFullYear() !== new Date(now).getFullYear() });
 }
 /** In the middle of a sentence. */
 export const dayInside = (at, now) => day(at, now).replace("Today", "today");
 /** As it stands on a seal: 22 DEC 2026. */
-export const inked = (at) => time({ day: "numeric", month: "short", year: "numeric" }).format(at).toUpperCase();
+export const inked = (at) => date(at, { short: true }).toUpperCase();
 
 export const count = (number, one, many = `${one}s`) => `${Number(number).toLocaleString("en-US")} ${number === 1 ? one : many}`;
 /** The words on a page end without a point where they stand in a list. */

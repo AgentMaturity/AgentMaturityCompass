@@ -289,10 +289,10 @@
 .n-front .btn{white-space:normal;min-height:44px}
 .n-review section{margin-block:18px;padding:12px;border-top:1px solid var(--edge)}
 .n-review h3{margin-bottom:8px}
-.n-review .pop-in{max-height:80vh;overflow:auto}
+.n-review .pop-in{max-height:calc(80vh / var(--z));overflow:auto}
 @media(max-width:1200px){.n-room section.n-amc{position:relative;bottom:auto}.n-front{padding:14px}}
 @media(max-width:860px){.n-room .n-cols:not(.n-one),.n-stays ul{grid-template-columns:minmax(0,1fr)}.n-doors{padding-inline:0}.n-room .n-front{display:block}}
 
-.n-review{width:min(700px,100vw - 40px);margin:auto}.n-review .pop-in{padding:24px}.n-review pre{white-space:pre-wrap}
+.n-review{width:min(700px,100vw / var(--z) - 40px);margin:auto}.n-review .pop-in{padding:24px}.n-review pre{white-space:pre-wrap}
 .n-body>.n-looked{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 18px;margin:0 0 8px}
 .n-empty .actions{margin-top:8px}.n-empty .actions .btn{margin:0}

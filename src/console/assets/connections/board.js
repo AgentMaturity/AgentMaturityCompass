@@ -1,3 +1,4 @@
+import { day } from "../look/dates.js";
 import { allow } from "../look/parts/aiRules.js";
 import { emptyMonth } from "../look/parts/emptyMonth.js";
 import { chatRole } from "../self/facts.js";
@@ -14,7 +15,7 @@ import { skillBox, twoBoxes } from "./art.js";
 
 const groups = [
   ["AIs that AMC asks", "key", "An AI", "./connect?what=ai"],
-  ["Helpers that work by themselves", "terminal", "An agent I already have", "./connect?what=agent"],
+  ["Programs that work by themselves", "terminal", "An agent I already have", "./connect?what=agent"],
   ["What agents may use", "folder", "A tool for agents", "./connect?what=tool"],
   ["How AMC tells people", "bell", "Messages to people", "./integrations?view=messages"]
 ];
@@ -101,7 +102,7 @@ function nowWatching(p) {
   if (!p.h || p.problem || p.waiting) return p.text;
   if (!p.installed) return "Not watched";
   const end = p.h.installation.expiresAt;
-  return end ? "Watched until " + new Date(end).toLocaleDateString("en-GB",{day:"numeric",month:"long"}) : "Watched";
+  return end ? "Watched until " + day(end, { year: false }) : "Watched";
 }
 
 function programs(list, now, pro, connect) {

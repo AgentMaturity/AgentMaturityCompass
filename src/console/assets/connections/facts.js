@@ -1,15 +1,15 @@
+import { clock, day as dayOf } from "../look/dates.js";
 import { refused, ruled } from "../look/parts/aiRules.js";
 import { calledOf, companyOf, known as remembered, modelOf, nameOf, PLAN, PROGRAMS, SMALL } from "../chat/ais.js";
 
 export const count = (n, thing) => `${["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"][n] ?? n} ${thing}${n === 1 ? "" : "s"}`;
 export const family = id => id.replace(/-(responses|audio)$/, "");
-const time = date => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 export function when(value, now, dateOnly = false) {
   const date = new Date(value);
   if (value == null || !Number.isFinite(date.getTime())) return "Time unknown";
-  if (!dateOnly && date.toDateString() === new Date(now).toDateString()) return time(date);
-  const day = date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  return dateOnly ? day : `${day}, ${time(date)}`;
+  if (!dateOnly && date.toDateString() === new Date(now).toDateString()) return clock(date);
+  const day = dayOf(date);
+  return dateOnly ? day : `${day}, ${clock(date)}`;
 }
 
 export function amount(row) {

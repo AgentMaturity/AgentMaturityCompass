@@ -1,8 +1,7 @@
 import type { Interface } from "node:readline";
 import type { EditedWords } from "./nativeChatEditor.js";
 import { TERMINAL_CONTROLS } from "../utils/terminalEscape.js";
-
-interface Key { readonly name?: string; readonly sequence?: string; readonly ctrl?: boolean; readonly meta?: boolean }
+import { asKnown, createVimKeys, type ChatKeys, type Key } from "./nativeChatKeys.js";
 
 /**
  * Node's line editor reads its keys in one method. Node's own REPL replaces the same one. When a version of Node lacks it,
@@ -22,6 +21,8 @@ interface Editor {
   _refreshLine: () => void;
 }
 
+/** The shape of the cursor says whether letters are written or read as commands of vim. */
+const CURSOR = { writes: "\x1b[6 q", reads: "\x1b[2 q", usual: "\x1b[0 q" } as const;
 const PASTE_ON = "\x1b[?2004h", PASTE_OFF = "\x1b[?2004l";
 /** Shift+Enter, as terminals send it that tell it from Enter. */
 const SHIFT_ENTER = "\x1b[13;2u";
@@ -92,6 +93,8 @@ export interface ChatBoxOptions {
   /** Whether Tab has something to add behind these words. */
   readonly completes: (words: string) => boolean;
   readonly say: (line: string) => void;
+  /** The keys that the person chose, asked again for each message. */
+  readonly keys: () => ChatKeys;
 }
 
 /** Words that stand in the box in short, or that count as pasted. */
@@ -106,14 +109,19 @@ interface Part {
 }
 
 /** A message of several lines, pasting, and the way back to earlier questions, in the line editor that the chat has. */
-export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, completes, say }: ChatBoxOptions): ChatBox {
+export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, completes, say, keys: readKeys }: ChatBoxOptions): ChatBox {
   const editor = terminal as unknown as Editor;
   // A terminal that cannot move its cursor (TERM=dumb) cannot draw several lines either.
   const base = process.env.TERM === "dumb" ? undefined : editor._ttyWrite?.bind(terminal);
   let paste: string | null = null, lastKey = 0, lastWord = 0, folded = 0, asked = false, searching: AbortController | null = null;
   // While the AI works: whether the box stands on the screen, and what shows new text when the person pauses.
   let drawn = false, waits = false, idle: NodeJS.Timeout | undefined;
-  let pasted: Part[] = [], seen = 0, foreign = false;
+  let pasted: Part[] = [], seen = 0, foreign = false, keys = readKeys(), shape: string = CURSOR.usual;
+  const vim = createVimKeys();
+  const showCursor = () => {
+    const next = !keys.vim ? CURSOR.usual : vim.writes() ? CURSOR.writes : CURSOR.reads;
+    if (base !== undefined && next !== shape) { output.write(next); shape = next; }
+  };
   /** What was pasted in a line that went out, for when the person takes it up again. */
   const sentAs = new Map<string, readonly Part[]>();
   const again = () => { const parts = sentAs.get(editor.line); if (parts !== undefined) pasted = [...pasted.filter(one => one.folded), ...parts]; };
@@ -149,7 +157,14 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
     idle.unref();
   };
   const leave = () => { if (drawn) { drawn = false; clearInterval(idle); shown(false); } };
-  const put = (text: string) => { if (writing() === "between" && !drawn) { draw(); set(text); } else editor._insertString(text); };
+  const put = (text: string) => {
+    if (writing() === "between" && !drawn) { draw(); set(text); return; }
+    // When several keys arrive at once, Node writes the text without counting its rows, and the next drawing would stand below the old one.
+    const { isCompletionEnabled } = editor;
+    if (text.includes("\n")) editor.isCompletionEnabled = true;
+    editor._insertString(text);
+    editor.isCompletionEnabled = isCompletionEnabled;
+  };
 
   /** A pasted text and the names in it count by themselves as well, for the person may change the text before sending it. */
   const asPasted = (text: string): Part[] => [text, ...text.match(/@("[^"\n]+"|\S+)/g) ?? []].map(part => ({ shown: part, text: part, folded: false }));
@@ -210,6 +225,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   const write = async (line: string): Promise<string> => {
     const { text, problem } = await choose(() => { setRaw(false); output.write(PASTE_OFF); return edit(unfold(line)); });
     output.write(PASTE_ON);
+    if (keys.vim) { shape = ""; showCursor(); } // the editor may have changed it
     if (problem !== undefined) above(() => { say(problem); });
     if (text === null) return line;
     const before = pasted.filter(one => one.as === undefined && line.includes(one.shown)).flatMap(one => asPasted(one.text));
@@ -237,8 +253,9 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
 
   if (base !== undefined) {
     terminal.setPrompt("you> ");
-    const type = (text: string | undefined, key: Key) => {
+    const type = (text: string | undefined, pressed: Key) => {
       const before = lastKey;
+      let key = pressed;
       lastKey = Date.now();
       if (searching !== null) { if (key.name === "escape") searching.abort(); return; }
       if (key.name === "paste-start") foreign = writing() === null;
@@ -253,6 +270,21 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
         return;
       }
       if (key.name === "paste-start") { paste = ""; return; }
+      const known = asKnown(key, keys);
+      if (known === null) return;
+      if (known !== key) { key = known; text = undefined; }
+      if (keys.vim) {
+        const { words, key: next } = vim.press(text, key, editor);
+        showCursor();
+        if (words !== null) {
+          // While the AI works, an empty box does not stand on the screen.
+          if (writing() === "between" && !drawn) { if (words.line === "") return; draw(); }
+          editor.line = words.line; editor.cursor = words.cursor; editor._refreshLine(); return;
+        }
+        if (next === null) return;
+        if (next !== key) { key = next; text = undefined; }
+        if (key.name === "return" || key.name === "tab" || (key.ctrl === true && key.name === "c")) { vim.fresh(); showCursor(); }
+      }
       if (key.name === "tab" && completes(editor.line.slice(0, editor.cursor))) editor.isCompletionEnabled = true;
       if (key.name === "enter" || (key.name === "return" && key.meta === true) || key.sequence === SHIFT_ENTER) { put("\n"); return; }
       if (key.name === "return" && editor.line.slice(0, editor.cursor).endsWith("\\")) { base("", { name: "backspace" }); editor._insertString("\n"); return; }
@@ -276,7 +308,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
   }
   const listen = () => { if (base !== undefined) output.write(PASTE_ON); };
   // Also after a signal, or the shell behind the chat would get the codes of a paste.
-  const off = () => { if (base !== undefined) output.write(PASTE_OFF); };
+  const off = () => { if (base !== undefined) output.write(`${shape === CURSOR.usual ? "" : CURSOR.usual}${PASTE_OFF}`); };
   const stopped = () => { off(); process.kill(process.pid, "SIGTERM"); };
   process.once("exit", off); process.once("SIGTERM", stopped);
   listen();
@@ -285,6 +317,7 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
     choose: ask => base === undefined ? null : choose(ask),
     open: words => {
       if (base === undefined) return words.length === 0;
+      keys = readKeys(); showCursor();
       const mine = editor.line;
       leave(); editor.prevRows = 0;
       // What the person typed last stands last.

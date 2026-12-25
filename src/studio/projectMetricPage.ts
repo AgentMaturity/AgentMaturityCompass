@@ -1,4 +1,5 @@
 import { escapeReportHtml } from "../cli/reportRenderers.js";
+import { traceTable, worldTime } from "./traceShell.js";
 import type {
   MetricDefinition,
   ProjectMetricSample,
@@ -128,15 +129,21 @@ export function metricDashboard(
     esc(scope.agentId) +
     " · " +
     esc(sample.unit) +
-    "</p><p>Receipt interval [" +
+    "</p><p>From " +
+    worldTime(sample.startMs) +
+    " to " +
+    worldTime(sample.endMs) +
+    '.</p><p class="pro">Receipt interval [' +
     sample.startMs +
     ", " +
     sample.endMs +
     "). Traffic " +
     esc(definition.traffic) +
-    ".</p><table><caption>Metric measurements</caption><thead><tr><th>Group</th><th>State</th><th>Value</th><th>Spans</th><th>Measured</th><th>Unknown</th></tr></thead><tbody>" +
+    ".</p>" +
+    traceTable("Metric measurements", "<table><caption>Metric measurements</caption><thead><tr><th>Group</th><th>State</th><th>Value</th><th>Spans</th><th>Measured</th><th>Unknown</th></tr></thead><tbody>" +
     rows +
-    "</tbody></table><p>Unavailable receipts " +
+    "</tbody></table>") +
+    "<p>Unavailable receipts " +
     sample.unavailable +
     " · conflicting receipts " +
     sample.conflicts +
@@ -147,7 +154,7 @@ export function metricDashboard(
     "<p>Evidence digest <code>" +
     esc(sample.evidenceSha256) +
     "</code></p>" +
-    '<nav><a href="' +
+    '<nav class="row"><a href="' +
     address("api/v1/trace-projections/metric", scope, params) +
     '">Read this measurement as JSON</a> · <a href="' +
     address("trace-metrics", scope, { end: String(sample.endMs) }) +

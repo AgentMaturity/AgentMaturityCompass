@@ -2,7 +2,7 @@
    Colours that change with the look come from tokens.css. ways.js holds what a press does, waysView.js draws. */
 
 .ways {
-  width: min(560px, 100vw - 28px);
+  width: min(560px, 100vw / var(--z) - 28px);
   margin: auto;
 }
 
