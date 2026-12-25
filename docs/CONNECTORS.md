@@ -44,7 +44,7 @@ amc integrations add ops-snow --type servicenow --url https://company.service-no
 In AMC, open **Connections**, **Messages to people**. An owner at the computer that runs AMC chooses **Slack** or **Web address**, pastes the private address, ticks what may go there and reads the review before saving. **Send a test message** shows whether it works.
 
 - **Slack:** AMC takes the address of an incoming webhook, `https://hooks.slack.com/services/...`. The page says where Slack makes one.
-- **Web address:** AMC sends JSON to any address that begins with `https://` and is open to the internet. The field `text` holds one sentence. Beside it stand the event, the agent, the time and how it ended.
+- **Web address:** AMC sends JSON to any address that begins with `https://` and is open to the internet. The field `text` holds one sentence. Beside it stand the event, the agent, the time and how it ended. For Discord, write `/slack` at the end of the webhook address. This was not tried with Discord itself.
 
 The whole address is the secret. AMC keeps it in the key store and signs and shows only its host. With `POST /api/v1/a4/connections/channels` the change of `op` `add` takes `kind`: `slack`, `web` or `teams`.
 
@@ -57,7 +57,7 @@ amc integrations add team-slack --type slack --url https://hooks.slack.com \
 
 ### News about the work of one person
 
-Two people have to say yes before such news goes out. An owner ticks it for a place under **Messages to people**. Then each person ticks it for themselves in **Settings**, **Sounds and messages**, **Send my news to Slack or a web address**, or types `amc settings set messages.outside answers,schedules`. Both are off at first.
+Such news goes out only after two ticks. An owner ticks it for a place under **Messages to people**. Then each person ticks it for themselves in **Settings**, **Sounds and messages**, **Send my news to Slack or a web address** (Pro), or, in a terminal whose computer account has the name of their AMC account, types `amc settings set messages.outside answers schedules`. Both are off at first. It needs an account. An organisation that fixes settings on this computer can fix this one too, and the page then says so.
 
 | Event | When | The choice of the person |
 |---|---|---|
@@ -66,7 +66,7 @@ Two people have to say yes before such news goes out. An owner ticks it for a pl
 | `SCHEDULE_ENDED` | A question by plan ended | `schedules` |
 | `TEST_FAILED` | A test by plan did not pass or did not end. It goes to the owner who signed the plan | `tests` |
 
-A message holds the agent, the time, how it ended and the number of the record. It never holds the name of the person, the name of the chat or a word of it. A private chat, a trial and an answer that you stopped yourself bring no news. AMC looks once a minute while it runs, and tells nothing from before you ticked it. After a start it looks back 15 minutes at most. Quiet hours count only for the notices on your computer. Chats that a folder keeps in files or in a shared database bring no news.
+A message holds the agent, the time, how it ended and the number of the record. It never holds the name of the person, the name of the chat or a word of it. A private chat, a trial and an answer that you stopped yourself bring no news. Chats in the terminal bring none either; for one question there, use `amc ask --tell` ([Ask](ASK.md)). AMC looks once a minute while it runs. After a start it looks back 15 minutes at most. Quiet hours count only for the notices on your computer. Chats that a folder keeps in files or in a shared database bring no news.
 
 ### Microsoft Teams
 

@@ -6,7 +6,7 @@ import { browserPerson } from "../you/aboutYouPerson.js";
 import { mainAi } from "../you/aboutYouCompanies.js";
 import { readAboutYou } from "../you/aboutYouStore.js";
 import { OWN_WAY, ownWay, ownWayStaysOut } from "../you/ownWay.js";
-import type { PersonalFileOptions } from "../you/personalFile.js";
+import { THIS_COMPUTER, type PersonalFileOptions } from "../you/personalFile.js";
 import { chatChoices, type ChatAi, type ChatChoice } from "./chatSettings.js";
 import { settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { settingsSets, type SettingsSet } from "./profiles.js";
@@ -75,7 +75,9 @@ export function settingsView(person: string | null, options: PersonalFileOptions
     const setting = settingAt(id);
     return withOwnWay({ id, ...setting, value: mine.get(id), from: mine.source(id), takesEffect: TAKES_EFFECT[setting.takesEffect],
       ...(id in start && mine.source(id) !== "organisation" ? { start: start[id] } : {}), ...(id === "ai.fallback" ? mayTakeOver(person, options) : {}),
-      ...(id === "code.hidden-words" && person === null ? { note: "This needs an account. Without one, AMC hides no words in your chats." } : {}) }, words, options, ownWayStaysOut(words, options));
+      ...(id === "code.hidden-words" && person === null ? { note: "This needs an account. Without one, AMC hides no words in your chats." } : {}),
+      ...(id === "messages.outside" && person === null ? { offered: [], note: "This needs an account. Without one, AMC sends no news about your chats." } : {}),
+      ...(id === "messages.outside" && person === THIS_COMPUTER ? { note: "This changes nothing here, because no account in this folder has the name of your computer account. Sign in to AMC in the browser and choose it there in Settings." } : {}) }, words, options, ownWayStaysOut(words, options));
   });
   const groups = (Object.keys(SETTING_GROUPS) as SettingGroup[]).map(id => ({ id, ...SETTING_GROUPS[id] }));
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem, before: person === null || mine.problem !== null ? null : lastChange(person, options), sets: settingsSets(person, options) };

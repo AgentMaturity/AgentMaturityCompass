@@ -117,7 +117,7 @@ export function planChannel(workspace: string, input: unknown, reviewId: string)
       beforeSha256: row.bytes ? sha256Hex(row.bytes) : null, afterSha256: row.path === path ? edit.digest : null,
       diff: row.path === path ? JSON.stringify({ op: change.op, id: name, before, routedEvents, company,
         ...(change.op === "add" && { linkBaseUrl: change.linkBaseUrl, test }) }) : "Sign these settings." })),
-    warnings: ["People hear about it there when AMC may send again.", ...(disconnect ? ["AMC cancels waiting messages. To connect again, use a new channel ID and address."] : [])] };
+    warnings: ["When somebody stops every agent, this place hears about it after AMC may send again.", ...(disconnect ? ["AMC cancels waiting messages. To connect again, use a new channel ID and address."] : [])] };
   display.files.push({ path: join(workspace, ".amc", "connection-history", reviewId, "original"), operation: "create", beforeSha256: null, afterSha256: null, diff: "Keep encrypted copies of the old settings." });
   function current() {
     try { if (JSON.stringify(states()) !== JSON.stringify(identities) || getVaultSecret(workspace, slot) !== stored) changed(); }

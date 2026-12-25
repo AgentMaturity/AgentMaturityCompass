@@ -47,9 +47,9 @@ function preview(api,kind,change,extra = {}) {
           r.provider !== change.provider || r.mode !== change.mode || !sameFolder(change.programDir,r.programDir) || r.agentId !== change.agentId)))) {
       return {failure:"REVIEW_CHANGED"};
     }
-    // What stands behind the host is the secret, and a review never holds it.
+    // What stands behind the host is the secret, and a review never holds it. The paths of AMC's own files can look like a short one.
     const secret = kind === "channels" && change.address ? change.address.replace(/^https:\/\/[^/?]*/i, "") : "";
-    if (secret.length > 1 && JSON.stringify(r).includes(secret)) return {failure:"REVIEW_CHANGED"};
+    if (secret.length > 1 && JSON.stringify({...r,files:r.files.map(({diff}) => diff)}).includes(secret)) return {failure:"REVIEW_CHANGED"};
     if (kind === "channels" && (extra.recoveryOnly && !recovery || /\/workflows\/|[?&]sig=/i.test(JSON.stringify(r)))) return {failure:"REVIEW_CHANGED"};
     return { review:r, reviewKind:kind, ...(recovery ? {} : extra) };
   },kind,change.id);
@@ -96,7 +96,7 @@ function addChannel(_,form,api) {
   } catch { return api.draw({...clear,failure:"INPUT_INVALID"}); }
   const selected = [...form.querySelectorAll('input[name="events"]:checked')].map(box=>box.value);
   return preview(api,"channels",{op:"add",kind:form.dataset.place,id,address,events:selected,test:field(form,"test").checked},
-    {host,choice:selected.length ? selected.map(key=>events[key]).join(". ") : "No automatic messages."});
+    {host,choice:selected.length ? `${selected.map(key=>events[key]).join(". ")}.` : "No automatic messages."});
 }
 
 function channel(op,button,api) {

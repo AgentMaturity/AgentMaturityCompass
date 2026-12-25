@@ -47,7 +47,7 @@ export const MESSAGE_SETTINGS = {
     group: "messages", title: "Send my news to Slack or a web address",
     help: "Only about your own work, and only to the places that an owner opened for such news. AMC looks once a minute while it runs. A private chat brings no news.",
     careful: "Everybody who reads that place sees the name of the agent, the time and how it ended. It never holds your name, the name of the chat or a word of it.",
-    find: "slack teams webhook discord notification outside phone away message push", page: true, takesEffect: "now",
+    find: "slack teams webhook discord notification outside phone away message push", pro: true, page: true, takesEffect: "now",
     control: { kind: "list", most: 4, longest: 9, default: [], values: OUTSIDE_NEWS }
   },
   "start.tips": {

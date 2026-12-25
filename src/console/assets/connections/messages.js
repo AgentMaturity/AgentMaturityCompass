@@ -87,8 +87,8 @@ export function messages(s, { channels: list }) {
     <div class="actions">${btn("Choose my own news",{to:"./settings#messages.outside",go:!canManage(s)})}${btn("Open Approvals",{to:"./approvals"})}</div></div>
     <div class="l-scene"><div class="paper l-msg" data-lamp="1"><p>Example. Not sent.</p>
     <h2>AMC approval requested</h2><p>Time · Agent · Request · Status</p><p>Open AMC</p></div></div></div>
-    ${add(s,!chosen)}
     ${list.map(c=>routes(s,c))}
+    ${add(s,!chosen)}
     ${cmd("amc integrations verify","Check the signed list")}
     ${cmd("amc integrations test --channel teams --dry-run", "Preview a test for the destination named teams")}
     ${s.status && queue(s)}`;

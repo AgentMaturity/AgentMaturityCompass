@@ -54,6 +54,7 @@ const KINDS = {
     "Copy the webhook address and paste it above. Keep it private."] },
   web: { label: "Web address", say: "AMC sends each message there as JSON. It must begin with https:// and be open to the internet. An address in your own network does not work.", example: "My-page", steps: [
     "Many services make such an address for you, often under the name webhook. Look in their settings.",
+    "For Discord, make a webhook in the settings of the channel, copy its address and write /slack at its end.",
     "AMC sends the field text with one sentence, and beside it the event, the agent, the time and how it ended.",
     "Whoever has the address can send to it, so keep it private."] }
 };

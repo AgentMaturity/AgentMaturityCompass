@@ -19,7 +19,7 @@ export const outside = {
     const text = data === undefined ? "Looking at the places…" : data === null ? "AMC cannot check the places for messages now, so it sends nothing."
       : data.places.length > 0 ? data.places.map(({ name, news }) => `${name}: ${news.map((key) => ownNews[key]).join(". ")}.`).join(" ")
         : owner ? "None yet. You add one, and say there which news it may get." : "None yet. An owner adds one first.";
-    return [{ title: "Places that may get this news", text, find: WORDS,
+    return [{ title: "Places that may get this news", text, find: WORDS, pro: true,
       control: btn(owner && data?.places.length === 0 ? "Add a place" : "Open", { to: PAGE }) }];
   }
 };
