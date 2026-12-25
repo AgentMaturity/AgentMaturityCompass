@@ -183,7 +183,7 @@ amc_source_install() {
     printf '%s ' 'Start AMC now and open the chat in your browser? (Y/n)'
     if IFS= read -r answer </dev/tty; then
       case "$answer" in
-        ""|y|Y|yes|Yes|YES) (cd "$HOME" && "$prefix/bin/amc" </dev/tty) || say "To try again, type amc." ;;
+        ""|y|Y|yes|Yes|YES) (cd "$HOME" && "$prefix/bin/amc" up </dev/tty) || say "To try again, type amc up." ;;
       esac
     fi
   else
