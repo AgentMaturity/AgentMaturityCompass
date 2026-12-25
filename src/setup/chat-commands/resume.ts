@@ -18,7 +18,7 @@ async function find(words: string, rows: readonly NativeChatRow[], { say, pick }
 
 export const resume: ChatCommand = {
   name: "resume",
-  also: ["sessions"],
+  also: ["sessions", "continue"],
   group: "chat",
   words: "[words]",
   description: "Go on with an earlier chat",

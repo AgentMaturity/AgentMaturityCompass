@@ -3,6 +3,7 @@ import { apiNativeRequest } from "./api.js";
 import { newNumber } from "./chat/ask.js";
 import { deliver } from "./chat/send.js";
 import { read as readChat, skills } from "./chat/server.js";
+import { changesLink } from "./chat/workView.js";
 import { checkActs } from "./changes/checks.js";
 import { commitActs } from "./changes/commit.js";
 import { filesPart } from "./changes/files.js";
@@ -18,6 +19,13 @@ import { owner } from "./self/facts.js";
 const query = new URLSearchParams(location.search);
 const chat = query.get("chat") ?? "", agent = query.get("agent") || "default", answer = /^[1-9]\d{0,5}$/.test(query.get("answer") ?? "") ? query.get("answer") : null;
 const NO_CHAT = "This page shows the changes of one chat. Open the chat and press What changed.";
+/** Somebody who comes from Find or from the list behind / named no chat: the newest one that worked in a folder. */
+async function newestChat() {
+  const { tasks = [] } = await apiNativeRequest("/api/v1/native-tasks").catch(() => ({}));
+  const [newest] = tasks.filter(({ tools, sessionId }) => tools === "workspace" && sessionId).sort((one, two) => two.updatedAt - one.updatedAt);
+  if (newest) location.replace(changesLink(newest));
+  return Boolean(newest);
+}
 
 /** The list for one choice. A refusal of AMC has its own words, and the page stays. */
 async function read(scope) {
@@ -79,7 +87,7 @@ const steps = { chat, agent, reload: () => show(scopeNow) }, back = putBackActs(
 
 void start({
   page: "changes", title: "Changes", place: "chat", render: changesView,
-  load: async ({ me }) => ({ chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide(), done: null, made: null, checks: null, reading: false, scope: scopeNow, data: null, failure: "", ...await readTab(query.get("view") === "files" ? "files" : "changes") }),
+  load: async ({ me }) => (!chat && await newestChat() ? new Promise(() => undefined) : { chat, agent, answer, owner: owner(me), opens: chosen("code.editor"), side: pro() && wide(), done: null, made: null, checks: null, reading: false, scope: scopeNow, data: null, failure: "", ...await readTab(query.get("view") === "files" ? "files" : "changes") }),
   acts: {
     "h-tab": async (tab, _, api) => {
       const now = new URLSearchParams(location.search);

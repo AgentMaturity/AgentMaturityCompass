@@ -33,7 +33,7 @@ function expert(list) {
     <td data-label="State">${a.say} ${a.watched && `Watched in ${a.hooks.map(h => h.provider).join(", ")}`}</td>
     <td data-label="Step">${a.field} ${a.done !== null && `${a.done} of 32`}</td><td data-label="Last model">${a.lastModel || "Unknown"}</td>
     <td data-label="Last record">${a.last}</td><td data-label="This month">${a.price}</td><td data-label="Owner and limits">${a.owner || "Owner unknown"}
-      ${a.budget && html`<p>${a.budget.maxLlmTokensPerDay} tokens a day · ${a.budget.maxCostUsdPerDay == null ? "No dollar limit" : `$${a.budget.maxCostUsdPerDay} a day`}${a.budget.inherited && " (shared default)"}</p>`}
+      ${a.budget && html`<p>${Number(a.budget.maxLlmTokensPerDay).toLocaleString()} tokens a day · ${a.budget.maxCostUsdPerDay == null ? "No dollar limit" : `$${a.budget.maxCostUsdPerDay} a day`}${a.budget.inherited && " (shared default)"}</p>`}
       ${a.missing?.length > 0 && html`<p>Missing · ${a.missing.join(", ")}</p>`}</td></tr>`)}</tbody></table></div>
     ${cmd("amc fleet status --inventory", "List agent details")}</div>`;
 }

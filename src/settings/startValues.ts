@@ -17,12 +17,14 @@ const AS_CAREFUL: Readonly<Record<string, readonly SettingValue[]>> = {
   "list.put-away-after": ["30", "90", "365"], "chat.max-tokens": ["short", "medium"], "chat.shorten": ["early", "late"],
   "messages.needs-me": [], "chat.helpers.at-once": [], "chat.helpers.minutes": []
 };
+/** Lists that only close something: each line more is more careful. */
+const ONLY_CLOSES: readonly string[] = ["code.hidden-words", "web.never-sites", "web.only-sites"];
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** A setting that says what to know before a change, or that is about privacy or rules, takes only its own value, a smaller number, a limit where AMC has none, or a value above. */
+/** A setting that says what to know before a change, or that is about privacy or rules, takes only its own value, a smaller number, a limit where AMC has none, a list that only closes, or a value above. */
 function lessCareful(id: string, value: SettingValue): boolean {
   const { careful, control, group } = settingAt(id as Parameters<typeof settingAt>[0]);
-  if (same(value, control.default) || (careful === undefined && group !== "privacy" && group !== "rules" && !Object.hasOwn(AS_CAREFUL, id))) return false;
+  if (same(value, control.default) || ONLY_CLOSES.includes(id) || (careful === undefined && group !== "privacy" && group !== "rules" && !Object.hasOwn(AS_CAREFUL, id))) return false;
   if (control.kind === "number") return control.default !== null && Number(value) > control.default;
   return !(AS_CAREFUL[id] ?? []).some(one => same(one, value));
 }

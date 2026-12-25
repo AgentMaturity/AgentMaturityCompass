@@ -34,7 +34,7 @@ export const MODELS_SETTINGS = {
     group: "ai", title: "When my AI does not answer, go on with",
     help: "The next AI in your order answers when its company is ticked here. This works while the chat is open. Without a tick AMC asks you.",
     careful: "These companies may get the whole chat, without a question.",
-    find: "fallback backup failover down outage another ai takes over automatic", takesEffect: "now",
+    find: "fallback backup failover down outage another ai takes over automatic", pro: true, takesEffect: "now",
     control: { kind: "list", most: 20, longest: 20, default: [], values: {
       anthropic: "Claude", openai: "OpenAI", chatgpt: "ChatGPT plan", gemini: "Gemini", xai: "Grok", mistral: "Mistral", groq: "Groq", deepseek: "DeepSeek",
       together: "Together", fireworks: "Fireworks", openrouter: "OpenRouter", ollama: "Ollama", lmstudio: "LM Studio", vllm: "vLLM", llamacpp: "llama.cpp",

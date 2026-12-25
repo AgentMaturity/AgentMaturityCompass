@@ -4,13 +4,13 @@ export const TERMINAL_SETTINGS = {
   "terminal.notice": {
     group: "computer", title: "Tell me when an answer is done",
     help: "For the chat in a terminal: after a long answer, and when AMC asks you something. Some terminals show no message.",
-    find: "terminal bell sound tone notification title window", takesEffect: "chat",
+    find: "terminal bell sound tone notification title window", pro: true, takesEffect: "chat",
     control: { kind: "choice", values: { tone: "With a tone", message: "With a message", off: "Not at all" }, default: "tone" }
   },
   "terminal.screen-reader": {
     group: "computer", title: "Plain lines for a screen reader",
     help: "The chat in a terminal then writes only finished lines. No sign turns, no tone comes, and a change says added or removed.",
-    find: "terminal accessibility voiceover nvda jaws blind spinner animation", takesEffect: "chat",
+    find: "terminal accessibility voiceover nvda jaws blind spinner animation", pro: true, takesEffect: "chat",
     control: { kind: "switch", default: false }
   },
   "terminal.colour": {

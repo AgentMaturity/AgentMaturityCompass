@@ -8,7 +8,7 @@ const HOW = ["/rules shows the rules. /rules try git push says whether that woul
 /** Shows and tries. It signs nothing: a rule changes in the shell or on the page, where the person reads first what changes. */
 export const rules: ChatCommand = {
   name: "rules",
-  also: ["permissions"], // the name that people from Claude Code and Codex type
+  also: ["permissions", "sandbox"], // the name that people from Claude Code and Codex type
   group: "tools",
   words: "[try command]",
   whileWorking: true,

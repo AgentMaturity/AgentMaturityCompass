@@ -2,6 +2,7 @@ import type { ChatCommand } from "./command.js";
 
 export const remember: ChatCommand = {
   name: "remember",
+  also: ["memory"],
   group: "ai",
   words: "<words>",
   description: "Keep a sentence for every chat",

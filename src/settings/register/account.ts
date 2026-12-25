@@ -7,7 +7,7 @@ import type { Setting } from "../settingTypes.js";
 export const ACCOUNT_SETTINGS = {
   "account.sign-in-hours": {
     group: "account", title: "Stay signed in", help: "After this time AMC asks for your password again. A change counts from your next sign-in.",
-    find: "session timeout expire log out login hours", takesEffect: "now",
+    find: "session timeout expire log out login hours", pro: true, takesEffect: "now",
     control: { kind: "choice", values: { 1: "1 hour", 4: "4 hours", 8: "8 hours", 24: "1 day" }, default: "8" }
   },
   "privacy.lock-after": {
