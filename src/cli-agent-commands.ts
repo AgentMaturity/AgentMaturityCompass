@@ -143,8 +143,8 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--trust-workspace", "trust this workspace's signed configuration (key set, tools policy and presets) on this machine, recording the consent in the AMC home; otherwise a workspace this machine never trusted is refused (AMC_TRUST_WORKSPACE=1 for headless hosts)")
     .option("--web-search-searxng <origin>", WEB_SEARCH_SEARXNG_HELP)
     .option("--max-tokens <n>", "output-token limit per request (default 512)"),
-    "enabled or disabled: DeepSeek (tools-free chat requires disabled), Anthropic, Gemini (includeThoughts) and Ollama (think)")
-    .option("--max-steps <n>", "model steps per turn (default: your setting chat.steps, or 64; 2 for stub)")
+    "enabled or disabled: DeepSeek, Anthropic, Gemini (includeThoughts) and Ollama (think)")
+    .option("--max-steps <n>", `model steps per turn (your chat.steps setting or ${USUAL_STEPS}, 2 for stub)`)
     .option("--context-window <tokens>", "override the reviewed model context window for automatic compaction")
     .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95)").option("--keep-recent-steps <n>", "newest steps that automatic compaction leaves word for word (1-1024, default 2)")
     .option("--no-auto-summary", "prune old tool output only; never run a model-written summary step")
@@ -186,7 +186,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--mcp <id>", "mount a scoped server from .amc/mcp or <AMC home>/mcp by id (project:<id> or user:<id> when both exist); repeatable", collectOption)
     .option("--max-tokens <n>", "provider max_tokens for each request"),
     "enabled or disabled: DeepSeek, Anthropic (adaptive, or manual with --thinking-budget), Gemini (includeThoughts) and Ollama (think)")
-    .option("--max-steps <n>", "how many model steps one turn may take (default 64)")
+    .option("--max-steps <n>", `how many model steps one turn may take (default ${USUAL_STEPS})`)
     .option("--context-window <tokens>", "override the reviewed model context window for automatic compaction")
     .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95)").option("--keep-recent-steps <n>", "newest steps that automatic compaction leaves word for word (1-1024, default 2)")
     .option("--no-auto-summary", "prune old tool output only; never run a model-written summary step")
