@@ -393,6 +393,7 @@ function staticAssets() {
     assetPath("assets/approvals/smallChanges.js"),
     assetPath("assets/approvals/several.js"),
     assetPath("assets/approvals/earlier.js"),
+    assetPath("assets/chat/background.js"),
     assetPath("assets/chat/helpers.js"),
     assetPath("assets/chat/setup.js"),
     assetPath("assets/chat/steer.js"),

@@ -1,4 +1,5 @@
 import type { AgentSession } from "../agent/agentSession.js";
+import type { BackgroundCommand } from "../agent/nativeBackground.js";
 import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
 import { NATIVE_ORDERED_INPUT_FORMAT } from "../attachments/nativeOrderedInput.js";
 import { NATIVE_AUDIO_INPUT_FORMAT } from "../attachments/nativeAudioInput.js";
@@ -95,6 +96,9 @@ export interface PersonWait { readonly kind: "approval"; readonly approvalReques
 export type AcpAgentSession = AgentSession & { personWait?(): PersonWait | null;
   /** Ends one helper of a running answer (src/agent/readingHelpers.ts). */
   stopHelper?(helperId: string, by: SteeringOwner): "stopped" | "finished";
+  /** The commands that run on in the background, and the end of one for the person (src/agent/nativeBackground.ts). */
+  backgroundCommands?(): readonly BackgroundCommand[];
+  stopBackgroundCommand?(id: string, by: SteeringOwner): boolean;
   /** Signs the names of the servers that the editor sent and AMC did not start (src/acp/acpClientServers.ts). */
   noteServersLeftOut?(names: readonly string[]): void };
 

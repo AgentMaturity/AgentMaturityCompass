@@ -1,6 +1,6 @@
 import { callActionClass } from "../tools/builtin/applyPatchParse.js";
 import { publishNativeConnectorEvidence } from "../integrations/connectorPublication.js";
-import { composeNativeBackground } from "./nativeBackground.js";
+import { composeNativeBackground, type PersonBackground } from "./nativeBackground.js";
 import { UnverifiableToolEvidence } from "./unverifiableToolEvidence.js";
 export { UnverifiableToolEvidence };
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
@@ -217,6 +217,8 @@ export interface AgentToolset {
   readonly seam: AgentToolSeam;
   readonly registry: ToolRegistry;
   readonly pipeline: ToolPipeline;
+  /** The commands that run on in the background, for the person of the chat. */
+  readonly background: PersonBackground;
   readonly readiness: ToolsetReadiness;
   /** The tool names plan mode withheld at construction, or null when the toolset is not in plan mode. */
   readonly planModeWithheld: readonly string[] | null;
@@ -778,6 +780,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     } },
     registry,
     pipeline,
+    background: background.person,
     readiness,
     planModeWithheld,
     recordAudit,

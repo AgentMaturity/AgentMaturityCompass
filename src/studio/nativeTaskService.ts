@@ -15,7 +15,7 @@ import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError } from "../sdk/nativeAgentClient.js";
-import { bindStudioSteeringLaunch, bindStudioTurn, stopChatHelper } from "../sdk/nativeSdkLaunch.js";
+import { bindStudioSteeringLaunch, bindStudioTurn, chatBackground, stopChatHelper } from "../sdk/nativeSdkLaunch.js";
 import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
 import { whyNotFast } from "../llm/fastRules.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
@@ -675,6 +675,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         throw error;
       });
       return answerSteerWithin(answer);
+    },
+    async background(actor, taskId, stop) {
+      const { client, session, state, descriptor } = owned(actor, taskId); assertPersonal(actor, descriptor);
+      return client && session && (state === "idle" || state === "running") ? chatBackground(client, session.sessionId, stop) : null;
     },
     async stopHelper(actor, taskId, expectedRevision, helperId) {
       const { client, session, turn, descriptor } = control(actor, taskId, expectedRevision); assertPersonal(actor, descriptor);

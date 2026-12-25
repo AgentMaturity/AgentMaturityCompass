@@ -8,10 +8,30 @@ import { jobTools } from "../jobs/jobTools.js";
 import { backgroundCall, backgroundCallId } from "../jobs/backgroundCommand.js";
 import { NativeTerminalTools } from "../terminal/nativeTerminalTools.js";
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
+import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import type { SandboxOutcome } from "../sandbox/sandboxTypes.js";
 import type { ToolPipeline } from "../tools/toolPipeline.js";
 import { DefiniteFailureError, type ToolDefinition, type ToolExecution } from "../tools/toolTypes.js";
 import { findToolDefinition, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+
+/** One command that was started to run on in the background, for the person of the chat. */
+export interface BackgroundCommand {
+  readonly id: string;
+  readonly command: string;
+  /** asks: it waits for a yes. */
+  readonly state: "asks" | "runs" | "ended";
+  readonly startedAt: number;
+  readonly endedAt: number | null;
+  /** How it ended: its own end, or somebody stopped it. */
+  readonly ended: "done" | "failed" | "stopped" | null;
+  /** The end of what it printed. Keys are hidden, as for the AI. */
+  readonly output: string;
+  /** There was more than this. */
+  readonly cut: boolean;
+}
+/** What the person of a chat sees of its background commands, and the end of one. `first` runs before the stop: when it throws, nothing is stopped. */
+export interface PersonBackground { list(): readonly BackgroundCommand[]; stop(id: string, first: () => void): boolean }
+const SHOWN_COMMANDS = 12, SHOWN_BYTES = 8_000;
 
 export function composeNativeBackground(options: {
   readonly workspace: string;
@@ -29,6 +49,8 @@ export function composeNativeBackground(options: {
   // A caller may close before a model ever asks for tools. Consume failed setup until a body can report it.
   void ready.catch(() => undefined);
   const running = new Map<string, { output: (text: string) => void; began: () => void; facts?: SandboxOutcome }>();
+  /** The command behind each start, by the number of the call. */
+  const asked = new Map<string, string>();
   let closed = false;
   let shutdown: Promise<boolean> | undefined;
   const jobs = jobTools({ registry, sessionId: options.sessionId,
@@ -44,6 +66,7 @@ export function composeNativeBackground(options: {
       running.set(callId, entry);
       try {
         const { arguments: command, timeoutMs } = backgroundCall(execution.arguments);
+        asked.set(execution.callId, redactSecrets(String((command as { command?: unknown }).command ?? ""), () => "…").redacted);
         const outcome = await options.pipeline().execute({ name: "bash", agentId: execution.agentId,
           arguments: command,
           background: { timeoutMs }, requestedMode: execution.requestedMode, callId, rootCallId: execution.rootCallId,
@@ -74,8 +97,24 @@ export function composeNativeBackground(options: {
       return tool.body(execution);
     }
   }));
+  const person: PersonBackground = {
+    list: () => registry.list(options.sessionId()).slice(-SHOWN_COMMANDS).map(job => {
+      const { totalBytes } = registry.readOutput(job.id, job.ownerSession, { maxBytes: 4 }), from = Math.max(0, totalBytes - SHOWN_BYTES);
+      const { segments } = registry.readOutput(job.id, job.ownerSession, { cursor: from, maxBytes: SHOWN_BYTES + 4 });
+      return { id: job.id, command: (job.ownerStep && asked.get(job.ownerStep.callId)) || job.label,
+        state: job.outcome !== null ? "ended" as const : job.status === "waiting for a yes" ? "asks" as const : "runs" as const, startedAt: job.startedAt, endedAt: job.settledAt,
+        ended: job.outcome === null ? null : job.stopRequested ? "stopped" as const : job.outcome.ok ? "done" as const : "failed" as const, output: segments.map(({ text }) => text).join(""), cut: from > 0 };
+    }),
+    stop: (id, first) => {
+      const owner = options.sessionId();
+      if (registry.list(owner).find(job => job.id === id && job.outcome === null) === undefined) return false;
+      first();
+      registry.kill(id, owner, "stopped by the person of this chat");
+      return true;
+    }
+  };
   return {
-    tools,
+    tools, person,
     /** Whether the signed list lets the AI start a background command. */
     offered: (): boolean => signedTool(options.workspace, "job_start") !== null,
     captureShell(execution: ToolExecution, facts: SandboxOutcome): void { const entry = running.get(execution.callId); if (entry) entry.facts = facts; },

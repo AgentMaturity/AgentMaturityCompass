@@ -3,6 +3,7 @@ import type { nativeTaskForkSchema } from "./nativeTaskInput.js";
 import { STUDIO_TRIAL_PROVIDERS, type STUDIO_KEY_PROVIDERS } from "../llm/studioProviders.js";
 export { isPersonOnlyProvider, isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, STUDIO_KEY_PROVIDERS, STUDIO_LOCAL_PROVIDERS, STUDIO_NATIVE_PROVIDERS } from "../llm/studioProviders.js";
 import type { DelegationChainView } from "../agent/delegationChain.js";
+import type { BackgroundCommand } from "../agent/nativeBackground.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import type { AcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
 import type { NativeTaskWay } from "../acp/acpRuntimeContracts.js";
@@ -326,6 +327,8 @@ export interface NativeTaskService {
   turn(actor: NativeTaskActor, taskId: string, input: NativeTaskTurn): Promise<NativeTaskView>;
   steer(actor: NativeTaskActor, taskId: string, input: { readonly expectedRevision: number; readonly text: string }): Promise<NativeTaskSteerResult>;
   /** Ends one helper of the running answer. The router looks up first that this chat has it. */
+  /** The commands that run on in the background of an open chat; `stop` ends one of them. Null while the chat is not open: nothing of it runs then. */
+  background(actor: NativeTaskActor, taskId: string, stop?: string): Promise<{ readonly commands: readonly BackgroundCommand[]; readonly stopped: boolean } | null>;
   stopHelper(actor: NativeTaskActor, taskId: string, expectedRevision: number, helperId: string): Promise<"stopped" | "finished">;
   cancel(actor: NativeTaskActor, taskId: string, expectedRevision: number): NativeTaskView;
   release(actor: NativeTaskActor, taskId: string, expectedRevision: number, intent?: "end-permission"): Promise<NativeTaskView>;
