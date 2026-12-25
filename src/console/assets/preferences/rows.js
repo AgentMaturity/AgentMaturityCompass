@@ -40,7 +40,8 @@ const typedWords = (value) => Array.isArray(value) ? value.join("\n")
 /** The words for what a setting has now, for the voice of the page. */
 export const valueWords = ({ control, value }) => control.kind === "choice" ? control.values[value] : typeof value === "boolean" ? value ? "On" : "Off"
   : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? control.empty ?? "No limit"
-  : control.kind === "list" && control.values ? value.map((key) => control.values[key]).join(", ") || "Nothing ticked" : "";
+  : control.kind === "list" && control.values ? value.map((key) => control.values[key]).join(", ") || "Nothing ticked"
+  : control.kind === "list" ? value.join(", ") || "Nothing set" : "";
 
 function field(one, name, does) {
   const { control, id, value } = one, off = (one.locked || ["organisation", "ai"].includes(one.from)) && html` disabled`;

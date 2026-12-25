@@ -131,6 +131,7 @@ async function refresh(api, force = false) {
 
 const editing = () => document.querySelector("#teams-address")?.value ||
   document.querySelector("#teams-name")?.value || [...document.querySelectorAll('form[data-act="addChannel"] input[type="checkbox"]')].some(box=>box.checked !== box.defaultChecked) ||
+  [...document.querySelectorAll('form[data-act="address"] input')].some(field => field.value !== field.defaultValue) ||
   document.querySelector("#pass-name")?.value || document.querySelector("#program-folder")?.value || document.querySelector("#watch-agent")?.selectedIndex > 0;
 
 function mountReview(main, api, clean) {

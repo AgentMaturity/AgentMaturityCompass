@@ -345,6 +345,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc costs` | Track and analyze agent costs from imported observability traces (for native sessions use `amc usage`) | - | - |
 | `amc costs show` | Show cost report for an agent | `--agent <agentId>`<br>`--window <days>`<br>`--json` | - |
 | `amc credentials` | Provider credential references — list, describe, set, unset. Never prints a value | - | - |
+| `amc credentials agent` | Show or choose a key that only one agent uses, so that its bill can be told apart | `--remove`<br>`--yes` | - |
 | `amc credentials bind-search` | Bind a private search bearer to one agent and search origin in this workspace vault | `--agent <id>`<br>`--origin <origin>`<br>`--revoke`<br>`--json` | - |
 | `amc credentials describe` | Report whether a reference is configured, by which layer, and whether AMC may write it | `--json`<br>`--home <path>`<br>`--file <path>`<br>`--project-dir <path>` | - |
 | `amc credentials list` | List every reference the file-backed layers configure, plus any named explicitly | `--json`<br>`--home <path>`<br>`--file <path>`<br>`--project-dir <path>` | - |
@@ -916,6 +917,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc mode agent` | Switch to agent mode (read-only / self-check commands) | - | - |
 | `amc mode owner` | Switch to owner mode (configuration + signing allowed); from agent mode asks for the vault passphrase | - | - |
 | `amc models` | The AIs you can use, and the one that new chats begin with | - | - |
+| `amc models address` | Show or change where questions for an AI company go, for example to a server of your firm | `--key <name>`<br>`--remove`<br>`--test`<br>`--reset`<br>`--yes` | - |
 | `amc models first` | Choose the AI that new chats begin with, for example: amc models first anthropic claude-opus-5-6 | - | - |
 | `amc models list` | Show the AIs you can use, with price, size and end date. Words narrow the list, for example: amc models list opus | `--provider <company>`<br>`--protocol <protocol>`<br>`--base-url <url>`<br>`--credential <ref>`<br>`--credentials-home <dir>`<br>`--credentials-file <path>`<br>`--json` | - |
 | `amc monitor` | Continuous production monitoring — real-time scoring, drift detection, and alerting | `--runtime <name>`<br>`--stdin` | - |

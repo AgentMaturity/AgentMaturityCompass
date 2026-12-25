@@ -27,6 +27,7 @@ import { CredentialsError } from "./credentials/credentialsErrors.js";
 import type { CredentialsPathsInput } from "./credentials/credentialsPaths.js";
 import { CredentialVaultLockedError } from "./credentials/credentialsVault.js";
 import { interactiveOperator, unlockSavedForReading } from "./vault/operatorContext.js";
+import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { vaultExists, vaultStatus } from "./vault/vault.js";
 import { LocalCredentialsService } from "./credentials/localCredentialsService.js";
 import { projectEnvAdmitted, skippedProjectEnvWords } from "./security/workspaceTrust.js";
@@ -239,6 +240,18 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       } catch (error) { reportError(io, error); }
     });
 
+  credentials.command("agent [agent] [company] [reference]")
+    .description("Show or choose a key that only one agent uses, so that its bill can be told apart")
+    .option("--remove", "let this agent use the usual key of the company again")
+    .option("--yes", "change it without asking again")
+    .action(async (agent: string | undefined, company: string | undefined, reference: string | undefined, opts: { remove?: boolean; yes?: boolean }) => {
+      if (reference !== undefined && opts.yes && (await import("./cli/throughProxy.js")).ranThroughProxy(process.cwd())) return; // the key is tested at its company
+      await runWithStore(io, {}, async store => {
+        const { agentKeyAction } = await import("./cli/credentialsAgent.js");
+        for (const line of await agentKeyAction(process.cwd(), store, agent, company, reference, opts)) io.log(escapeTerminalControls(line));
+      });
+    });
+
   withStoreOptions(
     credentials
       .command("list")
@@ -365,6 +378,8 @@ export function registerCredentialsCommands(program: Command, io: CredentialsCli
       }
       // "Removed" and "was not there" are reported apart: an operator rotating a
       // key needs to know which one happened.
+      const users = removed ? (await import("./cli/credentialsAgent.js")).agentsWith(process.cwd(), ref) : null;
+      if (users !== null) io.log(chalk.yellow(`Only this key counts for ${users}. These agents cannot ask until it is saved again, or an owner names another one: amc credentials agent`));
       io.log(removed ? chalk.green(`Removed ${ref}`) : chalk.yellow(`${ref} was not in the writable layer`));
       io.log(renderRow(entry));
     }, true);

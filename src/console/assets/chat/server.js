@@ -1,8 +1,9 @@
 // Everything that the chat page asks AMC for. What AMC answers comes back as data, a refusal is thrown with its `code`.
 import { apiGet, apiNativeRequest, getCurrentUser, withBase } from "../api.js";
+import { readApi } from "../hpKit.js";
 import { owner } from "../self/facts.js";
 import { askRecord } from "../evidence/ask.js";
-import { PLAN, useNames } from "./ais.js";
+import { PLAN, useAddresses, useNames } from "./ais.js";
 import { programProblem } from "./programView.js";
 
 import { agent } from "./taskAddress.js";
@@ -21,6 +22,7 @@ export async function options() {
   if (data.agentId && data.agentId !== agent()) throw new Error("AMC returned setup for another agent.");
   proof = data.nativeCsrfToken;
   useNames(data.start?.ais);
+  useAddresses(data.providers);
   const me = getCurrentUser();
   return { ...data, owner: owner(me) && !me.isAdmin };
 }
@@ -256,6 +258,14 @@ export const toldFor = (id, question) => apiNativeRequest(`/api/v1/told?chat=${i
 /** Tells AMC which button was pressed. It can answer with one question. A press is never worth an error message. */
 /** The questions that this person keeps. They can hold private words, so they never go into the storage of this browser. */
 const QUESTIONS = "start.questions";
+/** AMC opens this page and gives its words. `most`: how many bytes fit. */
+export const openPage = (address, most) => change(`${CHATS}/open-page`, { address, agentId: agent(), ...(most && { most }) });
+/** Changes one setting that counts for everybody here. Only an owner can: AMC signs its file. `next` gets the value of now. */
+export async function signKept(id, next) {
+  const kept = await readApi("/api/v1/policy/settings"), one = kept.settings.find((row) => row.id === id), { seen, problem } = kept.files.find(({ file }) => file === one.file);
+  if (seen === null) throw new Error(problem);
+  await change("/api/v1/policy/settings", { values: { [id]: next(one.value) }, seen, confirmed: true });
+}
 export const keptQuestions = async () => (await apiNativeRequest("/api/v1/settings")).settings.find(({ id }) => id === QUESTIONS)?.value ?? [];
 export const keepQuestions = (list) => change("/api/v1/settings", { values: { [QUESTIONS]: list.length > 0 ? list : null } }, "PATCH");
 export const signal = (name, id) => maybe("about", async () => (await change(`${ABOUT}/signals`, { signal: name, chat: id })).ask, null);

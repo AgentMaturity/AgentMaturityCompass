@@ -87,11 +87,11 @@ import { loadNativeImageFiles } from "./attachments/nativeImageFiles.js";
 import { loadNativeAudioManifest } from "./attachments/nativeAudioFiles.js";
 import type { NativeAudioPart } from "./attachments/nativeAudioInput.js";
 import {
-  activeChildLimitOption, admitWorkspaceTrust, approvalGateFor, armTurnSignals, collectDelegateStop, collectMcp, collectOption, commandLimitsOf, compactionOption, defaultAgentLoopIo, importRunner, integerOption, liveTextPreviewPrinter, paramsFor, parsedApprovalMode, piAiRouteSelection, renderNotification, resetDelegateStops, routeFor, withoutMcp, withReasoningAndRouteOptions,
+  activeChildLimitOption, admitWorkspaceTrust, approvalGateFor, armTurnSignals, collectDelegateStop, collectOption, commandLimitsOf, compactionOption, defaultAgentLoopIo, importRunner, integerOption, liveTextPreviewPrinter, paramsFor, parsedApprovalMode, piAiRouteSelection, renderNotification, resetDelegateStops, routeFor, withReasoningAndRouteOptions,
   type AgentLoopCliIo, type RunOptions
 } from "./cli-agent-options.js";
 import { readHeadlessPrompt, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
-import { prepareMcpPromptForRun, reportMcpPromptRefused, withMcpPromptRunOptions } from "./cli/nativeMcpPromptOptions.js";
+import { collectMcp, prepareMcpPromptForRun, reportMcpPromptRefused, withMcpPromptRunOptions, withoutMcp } from "./cli/nativeMcpPromptOptions.js";
 import type { ContextPlugin } from "./prompt/context/contextTypes.js";
 import type { ShadowRun } from "./cli/agentShadowRun.js";
 export type { AgentLoopCliIo, RunOptions } from "./cli-agent-options.js";

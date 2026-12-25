@@ -1,5 +1,5 @@
 import { holdsPicture } from "./pictureTokens.js";
-import { searchLimit } from "../llm/web/webLimits.js";
+import { claudeSearchTool, openaiSearchTool, searchLimit, searchRules } from "../llm/web/webLimits.js";
 import { aiWords } from "../llm/aiFailures.js";
 import { reasoningItem } from "../session/openaiItemMeta.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -84,8 +84,8 @@ export function nativeUsdReservation(budget: Budget, headerJson: string, dispatc
   // Check and set aside only its fixed hosted fields. The admission transaction adds the per-search charge.
   const limit = searchLimit(header);
   if (limit) {
-    const claude = header.encoderId === "anthropic-messages";
-    const expected = claude ? [{ type: "web_search_20250305", name: "web_search", max_uses: limit }] : [{ type: "web_search" }];
+    const claude = header.encoderId === "anthropic-messages", rules = searchRules(header);
+    const expected = [claude ? claudeSearchTool(limit, rules) : openaiSearchTool(rules)];
     if (canonicalize(wire.tools) !== canonicalize(expected) || (!claude && (wire.max_tool_calls !== limit || wire.store !== false
       || canonicalize(wire.include) !== '["web_search_call.action.sources"]'))) throw new Error("USD request bound requires the exact web search settings");
     delete wire.tools;
@@ -101,7 +101,7 @@ export function nativeUsdReservation(budget: Budget, headerJson: string, dispatc
     : header.encoderId === "openai-responses" ? "max_output_tokens" : header.encoderId === "anthropic-messages" ? "max_tokens" : null;
   const structural = header.encoderId === "openai-chat" ? ["model", "messages", "tools"]
     : header.encoderId === "openai-responses" ? ["model", "input", "instructions", "tools", "store"] : ["model", "messages", "system", "tools"];
-  if (outputKey === null || wire.model !== header.model || Object.keys(header.params).some(key => !PARAMETERS.has(key) && !(limit && key === "webContinuation" && header.encoderId === "anthropic-messages"))
+  if (outputKey === null || wire.model !== header.model || Object.keys(header.params).some(key => !PARAMETERS.has(key) && !(limit && (key === "webRules" || key === "webContinuation" && header.encoderId === "anthropic-messages")))
     || Object.keys(wire).some(key => !PARAMETERS.has(key) && !structural.includes(key))) throw new Error("USD request bound does not cover this encoder or billing parameter");
   const output = wire[outputKey];
   if (typeof output !== "number" || !Number.isSafeInteger(output) || output <= 0 || output > bound.maxOutputTokens

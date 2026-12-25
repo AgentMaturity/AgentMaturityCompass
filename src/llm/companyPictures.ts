@@ -20,7 +20,8 @@ import { readBoundedResponseText } from "../utils/readBoundedResponseText.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { aiCompany } from "./aiCompanies.js";
 import { assertRulesHere, notAllowed } from "./companyKeys.js";
-import { askCompany, BrokenKeyError, companyOrigin } from "./companyRequest.js";
+import { askCompany, BrokenKeyError, keyValue, type PlacedKey } from "./companyRequest.js";
+import { hostOf, ownPlace } from "./workspaceAis.js";
 
 const COMPANY = "openai", MODEL = "gpt-image-2.6-flare", PATH = "/v1/images/generations";
 const SIZES = { square: "1024x1024", wide: "1536x1024", tall: "1024x1536" } as const;
@@ -77,13 +78,21 @@ async function refusalOf(response: Response): Promise<PictureRefused> {
 
 const isJpeg = (bytes: Buffer): boolean => bytes.length > 100 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 
+/** Only OpenAI itself makes a picture here. Throws where an owner named another address, or where AMC cannot tell. */
+export function assertPicturesGoTo(workspace: string): void {
+  let own: ReturnType<typeof ownPlace>;
+  try { own = ownPlace(workspace, COMPANY); } catch (error) { const rule = notAllowed(error, aiCompany(COMPANY).name); throw rule === null ? error : new PictureRefused(409, rule.code, rule.words); }
+  if (own !== null) throw new PictureRefused(409, "PICTURE_ADDRESS", `Questions for OpenAI go to ${hostOf(own)} in this workspace, and AMC cannot ask for a picture there yet. ${NOTHING}`);
+}
+
 /** `by`: the person who is signed in. Throws PictureRefused with a sentence for the person. */
-export async function makePicture(workspace: string, by: string, key: string, { agentId, words, shape, quality }: PictureWish): Promise<MadePicture> {
-  const { name } = aiCompany(COMPANY), url = `${companyOrigin(COMPANY)}${PATH}`, size = SIZES[shape], [width = 0, height = 0] = size.split("x").map(Number);
+export async function makePicture(workspace: string, by: string, placed: PlacedKey, { agentId, words, shape, quality }: PictureWish): Promise<MadePicture> {
+  const { name } = aiCompany(COMPANY), url = `${placed.place.baseUrl}${PATH}`, key = keyValue(placed) ?? "", size = SIZES[shape], [width = 0, height = 0] = size.split("x").map(Number);
   let intended: string | null = null;
   const row = (auditType: string, more: Record<string, unknown>): string => appendOpsAuditEvent({ workspace, auditType, subjectId: by,
     payload: { by, agentId, provider: COMPANY, model: MODEL, size, quality: QUALITIES[quality], wordsSha256: sha256Hex(words), ...more } }).eventId;
   try {
+    assertPicturesGoTo(workspace);
     assertRulesHere(workspace, name);
     assertMayMake(workspace, agentId, url);
     assertMonthHas(workspace, browserPerson(by), COMPANY, PRICES[quality][shape]);
