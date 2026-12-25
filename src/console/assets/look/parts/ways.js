@@ -9,7 +9,7 @@ import { PLAN, PROGRAMS, SMALL, known, offerOf } from "../../chat/ais.js";
 import { keys, modelsOf, plan } from "../../chat/server.js";
 import { bookmark } from "../boxes.js";
 import { fill } from "../html.js";
-import { NOTHING, draw, keyDoes, keyWords } from "./waysView.js";
+import { NOTHING, draw, keyDoes, keyWords, usualOf } from "./waysView.js";
 
 const PLAN_WAITS = 400, LOOK_EVERY = 2000; // milliseconds
 const DOTS = 18; // as many signs of a key as the drawing has room for
@@ -92,8 +92,10 @@ export async function openWays(api, { can, helpers, waiting = "", way = "", prov
   const facts = api.me && !api.me.thisComputer && !api.me.roles.includes("OWNER")
     ? { mine: false, companies: [], locked: "" } : await readKeys(), late = new Promise((wake) => setTimeout(wake, PLAN_WAITS));
   const signIn = facts.mine && plan("status").then(({ state }) => state, () => null); // an AMC without it has no such row
-  const state = await Promise.race([signIn, late]);
-  sheet = { ...facts, can, helpers, waiting, title, done, plan: state, step: "", limit: 10, days: 30 };
+  // What runs here stands in the list as soon as it opens, or not at all: a list that moves is pressed in the wrong place.
+  const near = provider || way ? [] : programsHere(can).then(found => found.filter(({ models }) => models?.length), () => []);
+  const [state, found = []] = await Promise.all([Promise.race([signIn, late]), Promise.race([near, late])]);
+  sheet = { ...facts, can, helpers, waiting, title, done, plan: state, found, step: "", limit: 10, days: 30 };
   document.getElementById("pop").addEventListener("close", closed);
   if (provider) return choose(api, provider);
   if (way && facts.mine) await open(api, way); else show(api);
@@ -189,15 +191,19 @@ const testAgain = (provider, _, api) => ask(keys("test", { provider }), ({ test,
 
 /* ---- an AI on this computer ---- */
 
-/** Asks all programs at the same time. The small AI of the Mac app needs no asking. The first one found stands in the middle. */
-function look(api) {
-  const own = sheet.can.providers.find(p => p.id === SMALL && !p.refused)?.models ?? [];
+/** Asks all programs at the same time. The small AI of the Mac app needs no asking. */
+function programsHere(can) {
+  const own = can.providers.find(p => p.id === SMALL && !p.refused)?.models ?? [];
   const small = own.slice(0, 1).map(({ id }) =>
     ({ id: SMALL, name: "Small AI", models: [{ id, name: "Small AI", leaves: false, pictures: false }], suggested: id }));
-  const asked = Object.entries(PROGRAMS).filter(([id]) => sheet.can.providers.some(p => p.id === id && !p.refused)).map(([id, name]) =>
+  const asked = Object.entries(PROGRAMS).filter(([id]) => can.providers.some(p => p.id === id && !p.refused)).map(([id, name]) =>
     modelsOf(id).then(({ models, suggested }) => ({ id, name, models, suggested }), () => ({ id, name, models: null })));
-  return ask(Promise.all(asked), (all) => {
-    const [first, second, ...rest] = [...small, ...all].sort((one, two) => rank(one) - rank(two));
+  return Promise.all(asked).then((all) => [...small, ...all].sort((one, two) => rank(one) - rank(two)));
+}
+
+/** The first one found stands in the middle. */
+function look(api) {
+  return ask(programsHere(sheet.can), ([first, second, ...rest]) => {
     return show(api, { step: "local", way: "local", programs: [second, first, ...rest].filter(Boolean), ...picked(first) }, true);
   }, (words) => api.toast(words, { stay: true }));
 }
@@ -210,6 +216,11 @@ function useLocal(_, __, api) {
   const { pick: provider, model, programs } = sheet;
   const ai = programs.find(({ id }) => id === provider).models.find(({ id }) => id === model);
   return ready(api, { provider, ...ai });
+}
+
+/** The usual AI of a program that the list named: one press, and the words that wait go out. */
+function useFound(provider, _, api) {
+  return ready(api, { provider, ...usualOf(sheet.found.find(({ id }) => id === provider)) });
 }
 
 /* ---- a yes on the page of a company ---- */
@@ -279,6 +290,7 @@ export const wayActs = {
   "way-ready": (provider, _, api) => (provider === "stub" ? ready(api, { provider }) : choose(api, provider)),
   "way-pick": (id, _, api) => change(api, picked(sheet.programs.find((program) => program.id === id))),
   "way-local": useLocal,
+  "way-found": useFound,
   "way-limit": (usd, _, api) => change(api, { limit: Number(usd) }),
   "way-days": (days, _, api) => change(api, { days: Number(days) }),
   "way-go": begin

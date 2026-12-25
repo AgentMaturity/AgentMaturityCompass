@@ -10,4 +10,6 @@ A chat in the terminal begins with four short lines: which AI answers in which f
 
 The menu of `amc` begins with **Chat here in the terminal** and names the AI that can answer, also one that runs on this computer.
 
+In the browser the sheet **Which AI should answer?** names the AIs that run on this computer at its top. One press takes one, and the words that wait go out.
+
 freeze-exception: SH-UI - `amc session check` Check the signed record of one of your chats, the newest one when you name none.

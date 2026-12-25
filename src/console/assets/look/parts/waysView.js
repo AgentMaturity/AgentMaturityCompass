@@ -21,18 +21,26 @@ const way = (icon, name, text, val, act = "way") => line(icon, name, { act, val,
 /** Under a signed list a way stands here only when it can end in an answer. */
 const leads = (can, ids) => !ruled(can) || can.providers.some(({ id, refused }) => !refused && Object.hasOwn(ids, id));
 
-function connecting({ can, plan }) {
+function connecting({ can, plan, found }) {
   const small = offerOf(can, { provider: SMALL }), signedIn = plan === "connected";
   return html`${plan && !ruled(can) && way("person", "Continue with ChatGPT", signedIn ? "You are signed in. It uses your ChatGPT plan."
     : "Uses your ChatGPT plan. OpenAI shows you what you share.", PLAN)}
     ${leads(can, COMPANIES) && way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others.", "key")}
-    ${leads(can, PROGRAMS) && here(small)}
+    ${leads(can, PROGRAMS) && here(small, found)}
     ${leads(can, { openrouter: 1 }) && way("globe", "Connect OpenRouter", "One account, many AIs. You choose a spending limit.", "openrouter")}
     ${!ruled(can) && plans(plan)}`;
 }
 
-const here = (small) => way("computer", "Use an AI on this computer",
+const here = (small, found = []) => way("computer", found.length ? "Another AI on this computer" : "Use an AI on this computer",
   `Ollama, LM Studio${small ? ", or the small AI of this Mac" : " and others"}. Free.`, "local");
+
+/** The AI of a program that stands first there. */
+export const usualOf = ({ models, suggested }) => models.find(({ id }) => id === suggested) ?? models[0];
+/** What already runs here, by its name. It answers after one press. */
+const running = (found) => found.map((program) => {
+  const usual = usualOf(program), ai = { provider: program.id, ...usual };
+  return way("computer", usual.name, ai.leaves ? goesTo(ai) : `${program.id === SMALL ? "It is part of AMC" : `${program.name} runs it`} on this computer. ${stays(ai) ? "Free, and your words stay here." : "It needs no key."}`, program.id, "way-found");
+});
 
 /** Read on the companies' own pages. AMC never signs in with a Claude or a Google plan. */
 const plans = (chatgpt) => html`<p class="u-tell">Which plans work? ${chatgpt && html`<strong>ChatGPT:</strong> yes, for a chat of words on this computer.`}
@@ -40,17 +48,17 @@ const plans = (chatgpt) => html`<p class="u-tell">Which plans work? ${chatgpt &&
   <strong>Everybody else:</strong> with a key.</p>`;
 
 /** Only an owner may save a key. Everybody else can use what an owner has connected, and what runs on this computer. */
-function asking({ can }) {
+function asking({ can, found }) {
   const saved = can.providers.filter(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   return html`${saved.map(({ id: provider }) => way("cloud", `Use ${nameOf({ provider })}`,
-    `An owner has connected ${companyOf({ provider })}.`, provider, "way-ready"))}${leads(can, PROGRAMS) && here(false)}
+    `An owner has connected ${companyOf({ provider })}.`, provider, "way-ready"))}${leads(can, PROGRAMS) && here(false, found)}
     <p class="u-tell">${saved.length ? "An owner of this workspace can connect more AIs."
     : "An owner of this workspace can connect Claude, GPT and others. Ask one of them."}</p>`;
 }
 
 const list = (sheet) => html`${
   sheet.waiting && html`<p class="u-kept"><q>${sheet.waiting}</q><small>Your words are kept.</small></p>`}${
-  sheet.helpers && html`<h3 class="c-group">AIs that AMC asks</h3>`}${unavailable(sheet.can)}${sheet.mine ? connecting(sheet) : asking(sheet)}${sheet.helpers}${
+  sheet.helpers && html`<h3 class="c-group">AIs that AMC asks</h3>`}${unavailable(sheet.can)}${running(sheet.found ?? [])}${sheet.mine ? connecting(sheet) : asking(sheet)}${sheet.helpers}${
   sheet.can.providers.some(p => p.id === "stub" && !p.refused) && html`<hr>${
     way("eye", "Look first, with made-up answers", "No AI runs. AMC makes up the answers.", "stub", "way-ready")}`}`;
 
