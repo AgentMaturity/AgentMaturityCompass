@@ -65,7 +65,7 @@ test("web dispatch holds the full search allowance until the matching response a
       const meta = JSON.parse(row.meta_json);
       return meta.maxSearches ? { ...row, meta_json: JSON.stringify({ ...meta, ...fields }) } : row;
     });
-    expect(() => projectBudgetUsage(replace({ maxSearches: 4 }), agentId, now)).toThrow("Invalid search reservation");
+    expect(() => projectBudgetUsage(replace({ maxSearches: 11 }), agentId, now)).toThrow("Invalid search reservation");
     expect(() => projectBudgetUsage(replace({ kind: "unknown" }), agentId, now)).toThrow("Unknown native budget reservation kind");
   } finally { session.close({ reason: "completed" }); }
 }, LOADED_MS);
