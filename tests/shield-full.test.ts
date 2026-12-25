@@ -173,3 +173,11 @@ describe('Shield S16 — UI Fingerprint', () => {
     expect(r).toHaveProperty('fingerprint');
   });
 });
+
+it("checks joined and normalized text for active content", () => {
+  expect(sanitize("<script>one</script >Hello").sanitized).toBe("Hello");
+  expect(sanitize("before<script>" + "</script ".repeat(30_000)).sanitized).toBe("before");
+  expect(sanitize("java<b>script:word", { stripHtml: true }).sanitized).toBe("word");
+  expect(sanitize("<div/onload='x'>Hi</div>").sanitized).not.toContain("onload");
+  expect(sanitize("<sсript>x</script>OK", { normalizeUnicode: true }).sanitized).toBe("OK");
+});
