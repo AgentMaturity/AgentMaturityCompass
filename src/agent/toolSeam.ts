@@ -25,7 +25,7 @@ import type { ToolSchema } from "../llm/request/requestSpec.js";
 import type { ToolDispatch, ToolOutcome } from "../session/sessionTypes.js";
 import type { ActionClass } from "../types.js";
 import type { BoundApprovalGate, ToolAuthority } from "../tools/toolPipeline.js";
-import type { ArgumentCoercion, ToolDenial } from "../tools/toolTypes.js";
+import type { ArgumentCoercion, ToolDenial, ToolPicture } from "../tools/toolTypes.js";
 
 /** One tool call, exactly as the model asked for it. */
 export interface ToolCallRequest {
@@ -76,6 +76,8 @@ export interface ToolCallOutcome {
    * one audit story for "something spoke to the model between steps".
    */
   readonly additionalContext?: readonly string[];
+  /** Pictures for the next step (./toolPictures.ts). They enter through the same inbox. */
+  readonly pictures?: readonly ToolPicture[];
 }
 
 /** How the loop reaches a tool registry. */

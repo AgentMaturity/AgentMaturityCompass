@@ -12,6 +12,7 @@ import { questionLines } from "./keptQuestions.js";
 import { now } from "./flow.js";
 import { controls } from "./record.js";
 import { canMove } from "./server.js";
+import { canRecap } from "./stands.js";
 import { canShorten } from "./shorten.js";
 import { SURFACES, surfaceOf } from "./surfaces/words.js";
 import { changesLink } from "./workView.js";
@@ -24,6 +25,7 @@ const HERE = {
   may: ["lock", "What the AI may use", "permissions tools web folder mcp"],
   aside: ["chat", "Ask something aside", "btw side question"],
   "find-words": ["search", "Find words in this chat", "find search"],
+  stands: ["list", "Where the work stands", "recap status summary catch up"],
   study: ["search", "Research a question", "research deep sources report"],
   picture: ["picture", "Make a picture", "image draw paint dall-e"],
   new: ["plus", "Start a new chat", "clear reset new"],
@@ -40,6 +42,7 @@ function can(act, state) {
   if (act === "study" || act === "picture") return true;
   if (act === "aside") return canAside(now(state));
   if (act === "find-words") return Boolean(chat);
+  if (act === "stands") return canRecap(state);
   if (act === "new") return open !== "new";
   if (act === "shorten") return canShorten({ readOnly }, chat?.task);
   if (act === "fork") return controls(now(state)).some(([name]) => name === act);

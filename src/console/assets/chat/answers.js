@@ -39,16 +39,6 @@ const nameNow = ({ state }) => nameOfChat(state.chat.task, state.names);
 
 /* ---- an answer ---- */
 
-const RECAP = "What happened here? In at most five short lines: what I wanted, what is done, and what is still open.";
-const OLD = 3_600_000, ENOUGH = 3; // milliseconds, questions
-/** After a break: one press asks for a recap. It never goes out by itself. */
-export function recap({ turns, task, busy, fail, two, readOnly, stale, pending }) {
-  const at = turns.at(-1)?.at;
-  return Boolean(task && at) && turns.length >= ENOUGH && Date.now() - new Date(at).getTime() > OLD && !busy && !fail && !two && !readOnly && !stale
-    && !pending && !task.helperId && !over(task) && html`<div class="c-recap">${btn("What happened here?", { act: "recap" })}
-    <span class="tiny">This asks the AI once more.</span></div>`;
-}
-
 /** Sends a wish as a question of its own, and tells AMC which button it was: after some time it offers to remember it. */
 async function wish(api, words, name) {
   api.shut();
@@ -233,7 +223,7 @@ function soFar(task, sum, events) {
 function chatMenu(_, button, api) {
   const { task } = api.state.chat, away = !task.trial && !task.archived && awayLine(api.state, task);
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
-  menu(api, button, nameNow(api), html`${soFar(task, api.state.sum, api.state.chat.events)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
+  menu(api, button, nameNow(api), html`${soFar(task, api.state.sum, api.state.chat.events)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}${line("plus", "Open in a new window", { act: "beside" })}
     ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}${canShorten(api.state, task) && line("list", "Shorten now", { act: "shorten", text: "The AI writes a short form, and you choose" })}
     ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${!task.trial && !api.state.can.demo && !isPrivate({ task }) && line("agents", "Make an agent from this chat", { act: "agent-make" })}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("search", "Find words in this chat", { act: "find-words", text: keyWords("find-words") || undefined })}${!isPrivate({ task }) && line("copy", "Copy a link to this chat", { act: "copy-link", text: "Only you can open it" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${
@@ -328,7 +318,6 @@ export const acts = {
   "say-in": (code, _, api) => wish(api, `Say it in ${LANGUAGES[code]}.`, `language.${code}`),
   "go-on": (_, __, api) => ask(api, GO_ON),
   "go-on-new": (_, __, api) => copyOn(api, "AMC copies the chat. This takes some seconds."),
-  recap: (_, __, api) => ask(api, RECAP),
   "change-question": changeQuestion, "change-leave": leaveQuestion, copy: copyAnswer, more, language, page, save, branch, print: () => print(),
   used: usedBox, forget, yes, no,
   "copy-link": (_, __, api) => { api.shut(); return api.copy(new URL(`./chat${chatLocation(rawId(api.state.open))}`, location.href).href); },

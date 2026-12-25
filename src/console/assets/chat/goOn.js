@@ -14,7 +14,7 @@ import { over } from "./turns.js";
 const OFTEN = [3, 5, 10, 20];
 
 /** How many steps are done, and how many can still be done; null when there is no list with steps. */
-function count(task) {
+export function count(task) {
   const { steps } = stepsOf(listOf(task)?.text ?? ""), of = (...words) => steps.filter(({ mark }) => words.includes(mark[1])).length;
   return steps.length > 0 ? { done: of("Done"), open: of("Now", "Open"), stuck: of("Stuck") } : null;
 }

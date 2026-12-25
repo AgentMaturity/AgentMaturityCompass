@@ -8,11 +8,12 @@ import { ico } from "../look/icons.js";
 import { openChat } from "./flow.js";
 import { nameOfChat } from "./list.js";
 import { writing } from "./live.js";
-import { changed, inBrowser, KEY, keep, shown } from "./marks.js";
+import { asksLine } from "./handed.js";
+import { changed, inBrowser, KEY, keep, marksAgain, shown } from "./marks.js";
 import { waitingLine } from "./requests.js";
 import { chats, keepMarks } from "./server.js";
 
-const LOOK_AGAIN = 5000; // milliseconds
+const LOOK_AGAIN = 5000, AWAY = 60_000; // milliseconds
 const seenIn = ({ sorted }, { taskId }) => sorted?.marks[taskId]?.seen;
 /** `unread` in the state is the open chat when the person marked it, until another one is opened. */
 export const isNew = (task, state) => seenIn(state, task) < task.revision && !writing(task) && !waitingLine(task)
@@ -37,22 +38,37 @@ export function noteNews(api) {
   else if (seen !== undefined && !document.hidden && state.unread !== task.taskId && !waitingLine(task)) note(api, { [task.taskId]: { seen: null } });
 }
 
-/** The page follows the open chat. An answer in another one shows here: the list is read again as long as one is written. */
+const waits = (task) => Boolean(waitingLine(task) || asksLine(task));
+const some = (n, one, many) => (n === 0 ? "" : n === 1 ? ` ${one}` : ` ${n} ${many}`);
+/** What came while the computer slept or the page was out of sight, once and in one line. The dots stay in the list. */
+const missed = (ready, asking) => `While you were away:${some(ready.length, "1 answer is ready.", "answers are ready.")}${some(asking.length, "1 chat waits for you.", "chats wait for you.")}`;
+
+/** The page follows the open chat. An answer in another one shows here: the list is read again as long as one is written,
+ *  and once when the person comes back. A computer that sleeps stops this clock, so a long gap says that it slept. */
 export function watchOthers(api, signal) {
-  let reading = false;
+  let reading = false, last = Date.now(), known = api.state.chats; // the list as the person left it: coming back reads it again (refresh, flow.js)
   const timer = setInterval(async () => {
     const others = (state) => state.chats.filter((task) => task.taskId !== state.open && !task.terminal && !task.helperId);
-    if (reading || document.hidden || api.state.archived || !others(api.state).some(writing)) return;
+    if (reading || document.hidden) return;
+    const away = Date.now() - last > AWAY;
+    const left = known;
+    last = Date.now();
+    known = api.state.chats;
+    if (api.state.archived || !away && !others(api.state).some(writing)) return;
     reading = true;
     try {
+      if (away) await marksAgain(api);
       const now = new Map((await chats()).map((task) => [task.taskId, task]));
       if (signal.aborted || api.state.signedOut || api.state.archived) return;
-      const before = others(api.state), moved = before.filter((task) => { const next = now.get(task.taskId); return next && (next.state !== task.state || next.revision > task.revision); });
-      if (moved.length === 0) return;
+      const before = others(away ? { ...api.state, chats: left } : api.state), moved = before.filter((task) => { const next = now.get(task.taskId); return next && (next.state !== task.state || next.revision > task.revision); });
+      const fresh = away ? [...now.values()].filter(({ taskId }) => !left.some((task) => task.taskId === taskId)) : [];
+      if (moved.length === 0 && fresh.length === 0) return;
       const ids = new Set(moved.map(({ taskId }) => taskId));
-      api.draw({ chats: api.state.chats.map((task) => (ids.has(task.taskId) ? now.get(task.taskId) : task)).sort((one, two) => two.updatedAt - one.updatedAt), fresh: false });
+      api.draw({ chats: [...api.state.chats.map((task) => (ids.has(task.taskId) ? now.get(task.taskId) : task)), ...fresh.filter(({ taskId }) => !api.state.chats.some((task) => task.taskId === taskId))].sort((one, two) => two.updatedAt - one.updatedAt), fresh: false });
       const ready = moved.filter(({ taskId }) => isNew(now.get(taskId), api.state));
-      if (ready.length > 0) api.say(`New answer: ${ready.map((task) => nameOfChat(task, api.state.names)).join(", ")}`);
+      const asking = [...moved.filter((task) => !waits(task)).map(({ taskId }) => now.get(taskId)), ...fresh].filter(waits);
+      if (away && ready.length + asking.length > 0) api.toast(missed(ready, asking), { stay: true });
+      else if (ready.length > 0) api.say(`New answer: ${ready.map((task) => nameOfChat(task, api.state.names)).join(", ")}`);
     } catch { /* the next look tells more */ } finally { reading = false; }
   }, LOOK_AGAIN);
   signal.addEventListener("abort", () => clearInterval(timer));

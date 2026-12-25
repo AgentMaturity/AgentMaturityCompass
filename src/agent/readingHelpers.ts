@@ -27,6 +27,8 @@ import { EMPTY_TOOL_SEAM } from "./toolSeam.js";
 export interface ReadingHelpers extends HelperLimits {
   /** The rules of the workspace can change while a chat is open. Asked before each helper starts. */
   readonly refusal: () => string | null;
+  /** What a request of a helper asks the AI for, when the person chose another level of thinking for helpers. */
+  readonly params?: Record<string, unknown>;
   /** The kinds of helper of the folder (agentDefinitionWriter.ts). The AI may name one, and that only takes rights away. */
   readonly definitions?: ReadonlyMap<string, AgentDefinition>;
 }
@@ -84,7 +86,7 @@ export function withReadingHelpers<S extends AgentSessionInit & { readonly sessi
         const run: SubagentRunner = child => {
           const refused = composed === undefined ? "The chat is not ready to ask a helper." : helpers.refusal();
           if (composed === undefined || refused !== null) return Promise.resolve({ ok: false, text: "", reason: `${NOT_STARTED}${refused!}` });
-          runner ??= createDriverRunner({ workspace: chat.workspace, makeLlm: chat.makeLlm, route: chat.route,
+          runner ??= createDriverRunner({ workspace: chat.workspace, makeLlm: chat.makeLlm, route: helpers.params === undefined ? chat.route : { ...chat.route, params: helpers.params },
             systemPrompt: composed.systemPrompt, hookControl: composed.hooks,
             harnessVersion: chat.harnessVersion, compositionDigest: chat.compositionDigest, policyDigest: chat.policyDigest,
             ...(chat.expectedToolsDigest === undefined ? {} : { expectedToolsDigest: chat.expectedToolsDigest }),

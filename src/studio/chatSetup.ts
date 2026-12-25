@@ -51,7 +51,7 @@ export function chatSetup(preset: AgentPreset): ChatSetup | null {
     settings: { ...limit("chat.steps", preset.maxSteps), ...(preset.effort === undefined ? {} : { "chat.effort": preset.effort }), "chat.helpers": helpers,
       // A set-up with words of its own answers as those say, like a signed persona in the terminal: no way of answering is added.
       ...(preset.persona === undefined ? {} : { "chat.style": "normal" }),
-      ...(helpers ? { "chat.helpers.may": may!, ...limit("chat.helpers.at-once", delegate.maxActiveChildren), ...limit("chat.helpers.minutes", stops.ok && stops.timeoutMs !== undefined ? stops.timeoutMs / MINUTE : undefined) } : {}) } };
+      ...(helpers ? { "chat.helpers.may": may!, "chat.helpers.effort": "chat", ...limit("chat.helpers.at-once", delegate.maxActiveChildren), ...limit("chat.helpers.minutes", stops.ok && stops.timeoutMs !== undefined ? stops.timeoutMs / MINUTE : undefined) } : {}) } };
 }
 
 /** What the set-up lets one chat choose: less than it says, never more. */

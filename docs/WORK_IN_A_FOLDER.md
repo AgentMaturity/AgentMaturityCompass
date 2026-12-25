@@ -60,6 +60,12 @@ A question can say â€œAMC only tries this out here, so the page would not open.â
 
 Putting back covers the files that the AI changed with its own file tools. It does not undo what a command did. AMC never pushes for you.
 
+## Let the AI look at a picture
+
+Name the picture that lies in the folder, for example "look at shot.png". The AI reads it with its file tool, and AMC sends the picture with the next request. A picture that a tool program gives back goes the same way.
+
+A picture can have up to 5 MB: PNG or JPEG, and WebP or GIF where the AI company takes them. An AI that cannot look at pictures is told so, and the chat goes on without it. A file that is closed to the AI stays closed.
+
 ## Tell the AI how you work here
 
 Write a file `AGENTS.md` in the folder: how to test, what to leave alone. The page **What this folder tells the AI** helps you write it. Find it with **Find** at the top. AMC also reads `CLAUDE.md`. In the terminal chat, `/instructions` shows what the AI gets. AMC reads these files only in a folder that you trust. `amc trust workspace` asks you.

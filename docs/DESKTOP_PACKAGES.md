@@ -157,7 +157,7 @@ cd ~/"Library/Application Support/Agent Maturity Compass/workspace" && ../runtim
 
 ### Work in more windows
 
-**File**, **New Window** (Shift-Command-N) opens another window with a new chat, up to eight more. Hold Command and press a link: its page opens in a new window. So two chats can answer at the same time, or a chat stands next to **Approvals**. A window of AMC is at least 1024 points wide, so on a small screen they lie on top of each other. All windows share one sign-in and one workspace.
+**File**, **New Window** (Shift-Command-N) opens another window with a new chat, up to eight more. Hold Command and press a link, or a chat in the list: it opens in a new window. So two chats can answer at the same time, or a chat stands next to **Approvals**. A window of AMC is at least 1024 points wide, so on a small screen they lie on top of each other. All windows share one sign-in and one workspace.
 
 **New Chat**, **Back**, **Bigger**, **Print**, **Reload** and **Open in Browser** mean the window in front. The size of the page and **Keep on Top** hold for every window. The red line that says that everything is stopped stands in the first window.
 

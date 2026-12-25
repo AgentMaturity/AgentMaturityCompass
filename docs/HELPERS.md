@@ -14,6 +14,8 @@ Usually helpers only read. They list, find and read files, and they have no tool
 
 Pro shows two limits: how many helpers of one chat work at the same time (3, at most 8), and how many minutes one helper has (5). A helper always has less time than the answer, so the AI can still use what the others found.
 
+**How hard helpers think** in Pro gives helpers another level than the chat: less for a simple search, more for a check. **Like the chat** is the usual one. Only the levels that this AI has stand there, and the highest level that an owner allows holds for helpers too.
+
 The limits of the chat in tokens and in dollars count its helpers too. When the chat and its helpers together reach one, all of them stop, and you can press **Go on**. A helper that you stop, or whose time is over, does not end the others. The company may still count its last question, and AMC cannot.
 
 ### Let helpers change files
@@ -276,7 +278,7 @@ In `amc chat`, type `/goal` and what should be true at the end:
 /goal all tests in src/a pass
 ```
 
-AMC asks how many rounds it may use (5, at most 50) and which files must stay as they are. Then it works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
+One line says what AMC will do: up to 5 rounds, which checks of this folder it runs after each, and your limits. **Enter** starts it. Before that you can type another number of rounds (at most 50), the files that must stay as they are, or both with a comma between them, for example `3, package.json`. `no` starts nothing. Then AMC works round by round. After each round AMC itself runs the checks. When a check fails, the next round reads what the check said. The goal is reached only when all checks passed. What the AI says about it does not count.
 
 - The limits of the chat in tokens and in dollars, and your limit for a month, count over all rounds of the goal.
 - With an AI whose price AMC does not know, a chat with a limit in dollars starts no goal, because AMC could not keep the limit.

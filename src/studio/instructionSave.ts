@@ -15,5 +15,5 @@ export async function saveInstruction(workspace: string, plan: PlannedInstructio
 }
 
 export async function saveSwitch(workspace: string, plan: PlannedSwitch, who: Who): Promise<void> {
-  if (plan.changes) await recorded(workspace, ["INSTRUCTION_FILE_SWITCHED", "INSTRUCTION_FILE_NOT_SWITCHED"], { ...who, file: plan.name, counts: plan.counts }, plan.run);
+  if (plan.changes) await recorded(workspace, ["INSTRUCTION_FILE_SWITCHED", "INSTRUCTION_FILE_NOT_SWITCHED"], { ...who, file: plan.name, counts: plan.counts, ...(plan.sha256 !== undefined && { sha256: plan.sha256 }) }, plan.run);
 }

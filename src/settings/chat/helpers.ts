@@ -1,5 +1,7 @@
+import type { Effort } from "../../llm/reasoningParams.js";
 import { settingsFrom } from "../settingsStore.js";
 import type { ChatAi, ChatOptions, Choices } from "./option.js";
+import { THINKING } from "./thinking.js";
 
 /** Why this chat has no helpers, or null. */
 const refusal = ({ tools, noHelpers }: ChatAi): string | null =>
@@ -15,11 +17,18 @@ function minutes({ answerMinutes = 60 }: ChatAi) {
   return most < 5 ? only(most, why) : { values, known: values, why };
 }
 
+/** The levels that the AI of the chat takes, and the one of the chat itself. The highest level of the owner holds for helpers too. */
+function levels(ai: ChatAi) {
+  const { values, known, why } = THINKING["chat.effort"]!.takes!(ai)!;
+  return { values: ["chat", ...values], known: ["chat", ...known], why };
+}
+
 // The program of the chat reads these from the chat's signed record (src/studio/helpersOfChat.ts). None is an option of its start.
 const nothing = (): Record<string, never> => ({});
 export const HELPERS: ChatOptions = {
   "chat.helpers": { takes: ai => { const why = refusal(ai); return why === null ? undefined : only(false, why); }, program: nothing },
   "chat.helpers.may": { takes: ai => refusal(ai) === null ? undefined : absent("read"), program: nothing },
+  "chat.helpers.effort": { takes: ai => refusal(ai) === null ? levels(ai) : absent("chat"), program: nothing },
   "chat.helpers.at-once": { takes: ai => refusal(ai) === null ? undefined : absent(3), program: nothing },
   "chat.helpers.minutes": { takes: ai => refusal(ai) === null ? minutes(ai) : absent(5), program: nothing }
 };
@@ -28,11 +37,13 @@ export interface HelperLimits {
   readonly atOnce: number; readonly minutes: number;
   /** `read`: only what reads. `chat`: what the chat itself may do, with the same questions. */
   readonly may: "read" | "chat";
+  /** How hard they think. Left out: like the chat. */
+  readonly effort?: Effort;
 }
 
 /** What the signed record of a chat says about helpers, or null when nobody switched them on. */
 export function helperLimits(recorded: Choices): HelperLimits | null {
-  const chosen = settingsFrom(recorded, {});
+  const chosen = settingsFrom(recorded, {}), effort = chosen.get("chat.helpers.effort");
   return chosen.get("chat.helpers") ? { atOnce: chosen.get("chat.helpers.at-once"), minutes: chosen.get("chat.helpers.minutes"),
-    may: chosen.get("chat.helpers.may") } : null;
+    may: chosen.get("chat.helpers.may"), ...(effort === "chat" ? {} : { effort }) } : null;
 }

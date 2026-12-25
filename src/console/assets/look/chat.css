@@ -726,6 +726,12 @@
   margin-bottom: 10px;
 }
 
+.c-recap p {
+  flex: 1 1 20em;
+  margin: 0;
+  color: var(--ink-2);
+}
+
 /* ---- a new chat: one question in the middle of the light ---- */
 
 .is-new .c-list {

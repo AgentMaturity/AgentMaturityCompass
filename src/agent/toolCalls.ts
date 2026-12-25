@@ -41,6 +41,7 @@
  * contiguous slots, so a call that finishes early waits for its predecessors
  * before its row is written. Model order is what the conversation means.
  */
+import type { ToolPicture } from "../tools/toolTypes.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { ToolOutcome } from "../session/sessionTypes.js";
 import type { ToolUseContentBlock } from "../llm/streamChunk.js";
@@ -61,6 +62,8 @@ export interface ToolCallsInput {
   readonly parentToken: string | null;
   /** Where a tool's `additionalContext` goes: the same inbox a human steer uses. */
   readonly acceptContext: (text: string) => void;
+  /** Where a tool's pictures go. Left out while a check is being repaired. */
+  readonly acceptPicture?: ((picture: ToolPicture) => void) | undefined;
   /** The model's calls, in model order. */
   readonly calls: readonly ToolUseContentBlock[];
   /** The driver's turn guards (HP-01, HP-23): may answer a repeated call itself, and counts refusals. */
@@ -403,6 +406,7 @@ class RunState {
         content: outcome.content
       });
       for (const text of outcome.additionalContext ?? []) this.input.acceptContext(text);
+      for (const picture of outcome.pictures ?? []) this.input.acceptPicture?.(picture);
       if (this.input.tools.stopOnToolFailure && outcome.outcome !== "OK") this.halted = true;
       // All-of: one concluding tool cannot end the turn over a sibling whose result the model has not yet read.
       this.concluded = (this.committed === 0 || this.concluded) && outcome.concludesTurn === true;

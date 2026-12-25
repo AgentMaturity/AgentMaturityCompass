@@ -25,6 +25,7 @@ import { fetchTransport, type HttpTransport } from "../llm/adapter/transport.js"
 import { credentialRef } from "../credentials/credentialRef.js";
 import { composeApprovalMode } from "../approvals/approvalModes.js";
 import { cliInitiator } from "../approvals/approvalEngine.js";
+import { effortFlags, type Effort } from "../llm/reasoningParams.js";
 import { nativeRouteFor, paramsFor } from "../cli-agent-options.js";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -351,12 +352,20 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     init.compaction || init.unconfinedShell || init.askUser || init.webSearchSearxng || init.mcpConfig || init.mcp?.length)) {
     throw new Error("Detached execution needs a confined Studio task under its original owner.");
   }
-  const answers = chatAnswers(init), model = route.models?.[0], plainParams = paramsFor(route.providerId, maxTokens, { ...init, model,
-    workspace: answers === null ? init.workspace : undefined }); // the runtime lowers the recorded level of a chat of Studio
-  const chatParams = answers === null || model === undefined ? plainParams : withFine(route.providerId, model, withSummary(route.providerId, model, plainParams, answers.summary), answers.fine);
-  // The limit in dollars and the owner's rule can be newer than the chat. Then it goes on at the usual speed.
-  const spedParams = answers?.fast && whyNotFast(route.providerId, model ?? "", init.workspace, init.agentId) === null ? withFast(route.providerId, chatParams) : chatParams;
-  const requestParams = webRules === undefined ? spedParams : { ...spedParams, webRules };
+  const answers = chatAnswers(init), model = route.models?.[0];
+  /** What each request asks for, with the choices of the chat. `level`: a helper that thinks more or less than the chat. */
+  const asksFor = (level?: Effort): Record<string, unknown> => {
+    const { thinking: _on, reasoningEffort: _level, thinkingBudget: _budget, ...others } = init;
+    const plainParams = paramsFor(route.providerId, maxTokens, { ...(level === undefined ? init : { ...others, ...effortFlags(route.providerId, level) }), model,
+      workspace: answers === null ? init.workspace : undefined }); // the runtime lowers the recorded level of a chat of Studio
+    // A temperature that fits an AI without thinking does not fit it with thinking, so it stays with the chat.
+    const fine = level === undefined || (level === "off") === (answers?.effort === "off") ? answers?.fine : {};
+    const chatParams = answers === null || model === undefined ? plainParams : withFine(route.providerId, model, withSummary(route.providerId, model, plainParams, answers.summary), fine ?? {});
+    // The limit in dollars and the owner's rule can be newer than the chat. Then it goes on at the usual speed.
+    const spedParams = answers?.fast && whyNotFast(route.providerId, model ?? "", init.workspace, init.agentId) === null ? withFast(route.providerId, chatParams) : chatParams;
+    return webRules === undefined ? spedParams : { ...spedParams, webRules };
+  };
+  const requestParams = asksFor();
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
   const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);
@@ -370,9 +379,9 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     actionClass: actionClass as ToolApprovalGateOptions["actionClass"], riskTier: riskTier as ToolApprovalGateOptions["riskTier"] };
   // JSON.stringify loses Set members. Preserve the exact pre-mode encoding for earlier sessions.
   // Helpers count too, and only where a person switched them on.
-  const helpers = helpersOfProgram(init);
+  const chosenHelpers = helpersOfProgram(init), helpers = chosenHelpers?.effort === undefined ? chosenHelpers : { ...chosenHelpers, params: asksFor(chosenHelpers.effort) };
   const modeIdentity = { ...(mode ? { approvalMode: mode.mode, gatesClasses: mode.gate ? [...mode.gate.gatesClasses].sort() : null } : {}),
-    ...(helpers ? { helpers: { atOnce: helpers.atOnce, minutes: helpers.minutes, ...(helpers.may === "chat" ? { may: helpers.may } : {}) } } : {}) };
+    ...(helpers ? { helpers: { atOnce: helpers.atOnce, minutes: helpers.minutes, ...(helpers.may === "chat" ? { may: helpers.may } : {}), ...(helpers.effort === undefined ? {} : { effort: helpers.effort }) } } : {}) };
   // This way asks before reading too. Its answers have the gate of `untrusted`, and both identities below keep the mode of the chat.
   const askAll = init.way === "ask-all" && mode?.gate !== undefined && !mode.gate.refuses, composed = askAll ? composeApprovalMode({ approvalMode: "untrusted" }) : mode;
   // Without a mode the gate stands before every call already. Where nothing asks, nothing starts.
