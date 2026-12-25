@@ -1,8 +1,9 @@
 /**
- * Finds dist/amc-program.cjs, AMC's program packed into one file by scripts/pack-program.mjs, for the two files that a
- * person or another program starts: dist/amc.js and dist/adapters/hookForwarder.js. It holds the same code as the other
- * files of dist, and each part loads when it is first used. Answers null where the packed file is not used: a Node before
- * 22.15 (it needs `require` for ES modules), and a folder with AMC's sources in which a part of dist was compiled later.
+ * Finds dist/amc-program.cjs, AMC's program packed into one file by scripts/pack-program.mjs, for the files that a person
+ * or another program starts: dist/amc.js, dist/adapters/hookForwarder.js and dist/adapters/codex/codexObserveForwarder.js.
+ * It holds the same code as the other files of dist, and each part loads when it is first used. Answers null where the
+ * packed file is not used: a Node before 22.15 (it needs `require` for ES modules), and a folder with AMC's sources in
+ * which a part of dist was compiled later.
  *
  * Node's compile cache (V8 bytecode, keyed by each file's own source) stays inside the package (node_modules/.cache)
  * rather than in a shared temporary folder another account could write to.
@@ -19,6 +20,8 @@ export interface PackedProgram {
   readonly cli: () => void;
   /** Loads dist/adapters/hookForward.js. */
   readonly hookForward: () => typeof import("./adapters/hookForward.js");
+  /** Loads dist/adapters/codex/codexForward.js. */
+  readonly codexForward: () => typeof import("./adapters/codex/codexForward.js");
 }
 
 /** In a folder with sources one file can be compiled alone. An installed AMC changes only as a whole, so nobody asks there. */

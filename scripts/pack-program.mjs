@@ -20,7 +20,7 @@ import ts from "typescript";
 
 const dist = resolve(process.argv[2] ?? "dist"), output = resolve(dist, "amc-program.cjs");
 /** What the packed file offers (src/packedProgram.ts names the same). */
-const PROGRAMS = { cli: "./cli.js", hookForward: "./adapters/hookForward.js" };
+const PROGRAMS = { cli: "./cli.js", hookForward: "./adapters/hookForward.js", codexForward: "./adapters/codex/codexForward.js" };
 const OWN_FILE = new Set([resolve(dist, "kernel/amcRuntime.js")]);
 const placeOf = file => relative(dist, file).split("\\").join("/");
 const staysOwnFile = file => OWN_FILE.has(file) || /\bimport\.meta\.(?!url\b)\w/.test(readFileSync(file, "utf8"));
