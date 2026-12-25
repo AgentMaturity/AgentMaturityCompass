@@ -81,6 +81,7 @@ export async function testSearch(workspace: string, { agentId, person }: { reado
 /** What went wrong, in words of AMC. What the service itself wrote is never passed on. */
 function whyNot(error: unknown, host: string): string {
   if (error instanceof NativeToolRefusal && error.kind === "inside") return `${host} leads into an own network. Then the signed rules must name its number, like http://10.0.0.12:8080.`;
+  if (error instanceof NativeToolRefusal && error.kind === "way") return error.reason;
   if ((error instanceof NativeToolRefusal && error.kind !== "unknown") || isEgressRefusal(error)) return `AMC may not ask ${host}. Look at the rules of this workspace about where data may go.`;
   const said = error instanceof Error ? error.message : "";
   if (/HTTP 403/.test(said)) return `${host} refuses. Many of these servers give no results to programs. Its owner allows it under search.formats: json.`;

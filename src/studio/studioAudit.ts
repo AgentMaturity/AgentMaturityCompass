@@ -18,6 +18,7 @@ interface StudioAuditInput {
 function humanTypeFor(auditType: string): string | null {
     if (auditType === "HUMAN_LOGIN_SUCCESS") return "HUMAN_LOGIN_SUCCESS";
     if (auditType === "HUMAN_LOGIN_FAILED") return "HUMAN_LOGIN_FAILED";
+    if (auditType === "HUMAN_LOGIN_LOCKED" || auditType === "HUMAN_LOGIN_OPENED") return auditType;
     if (auditType === "APPROVAL_DECIDED" || auditType === "CONSOLE_APPROVAL_DECIDED") return "HUMAN_APPROVAL_DECISION";
     if (auditType === "CONSOLE_TARGET_DRAFT_APPLIED") return "HUMAN_TARGET_APPLY";
     if (auditType === "POLICY_PACK_APPLIED" || auditType === "HUMAN_POLICY_PACK_APPLY") return "HUMAN_POLICY_PACK_APPLY";

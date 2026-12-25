@@ -1,17 +1,19 @@
 import { html } from "../look/html.js";
 import { btn, face } from "../look/kit.js";
 import { seal } from "../look/parts/seal.js";
+import { companyLine } from "../look/parts/company.js";
 import { dial, startView } from "../look/parts/start.js";
 import { owner } from "../self/facts.js";
 import { loginHelp } from "../loginView.js";
 import { codesAdvice } from "../ownerCheck.js";
+import { lockedView } from "./locked.js";
 import { accountName, recoveryCode, remaining, setupCommand } from "./facts.js";
 
 const error = html`<p id="ownerError" role="alert" hidden></p>`;
 const retry = btn("Reload", { act: "reload", go: true });
 const back = html`<button class="btn quiet" type="button" id="ownerCancel" data-act="cancel">Start sign-in again</button>`;
 
-function lock(title, body, name = "", lit = 0) {
+export function lock(title, body, name = "", lit = 0) {
   return html`<div class="w-lock auth-card"><div class="w-ring" data-lamp="2" aria-hidden="true">${dial(lit)}</div>
     <section class="w-lens">${face(name, 72)}<h1 tabindex="-1">${title}</h1>${body}</section></div>`;
 }
@@ -42,11 +44,11 @@ const advanced = html`<details><summary>Emergency: use admin token</summary>
       <input id="adminTokenInput" name="adminToken" type="password" autocomplete="off" required>
       <button id="adminTokenBtn" type="submit" class="btn">Use admin token</button></form></details>
   <details><summary>Pair another device (LAN mode)</summary>
-    <p>An owner turns on access on this network with <code>amc studio lan enable</code>.
+    <p>An owner lets this network in: Settings, This computer, “Open AMC from another computer”.
       Open this address on the other device and enter the pairing code.</p>
     <div id="pairQr"></div><p>Ask a signed-in owner to open their profile and choose Create pairing code.</p></details>`;
 
-function password({ step, host, demo, team }) {
+function password({ step, host, demo, team, company, companies = [], onlyCompany, refused }) {
   const command = step === "command";
   return lock(command ? "Make your account" : "Welcome back.", html`
     ${command && html`<p>Keep AMC running. In another terminal in this workspace, type <code>amc account</code>.
@@ -55,9 +57,12 @@ function password({ step, host, demo, team }) {
       <code>amc user init --username owner</code>, choose a password and run <code>amc user protect owner</code>.
       Sign in below and use the setup code when asked.</p></details>`}
     ${demo && html`<p>The local demo signs you in on this computer. If this page stays open, reload it once.</p>`}
-    ${team && html`<p>Use the account your team gave you to open a workspace.</p>`}
-    <form id="loginForm" method="post" data-act="login">${credentials(false, false, team)}</form>
-    <div class="w-help">${!command && !demo && loginHelp(host)}${!team && advanced}</div>`);
+    ${team && (onlyCompany || !companies.length) && html`<p>Use the account your ${onlyCompany ? "company" : "team"} gave you to open a workspace.</p>`}
+    ${refused && html`<p role="alert">${refused}</p>`}
+    ${companies.map(({ name, href }) => html`<a class="btn full${onlyCompany ? " go" : ""}" href="${href}">Sign in with ${name}</a>`)}
+    ${companies.length > 0 && !onlyCompany && html`<p>Or with a name and a password:</p>`}
+    ${!onlyCompany && html`<form id="loginForm" method="post" data-act="login">${credentials(false, false, team)}</form>`}
+    ${companyLine(company)}<div class="w-help">${!command && !demo && !onlyCompany && loginHelp(host)}${!team && advanced}</div>`);
 }
 
 const roleWord = role => role[0] + role.slice(1).toLowerCase();
@@ -78,7 +83,7 @@ function spaces({ me, workspaces }) {
     <div class="w-me">${face(me.username, 28)}<span>${me.username}</span>${signOut}</div></div>`;
 }
 
-function second({ step, host, prompt }) {
+function second({ step, host, prompt, company, me }) {
   const link = step === "link", recovery = step === "recovery";
   const label = link ? "Setup code" : recovery ? "Recovery code" : "Six-digit code";
   return html`<form id="ownerForm" method="post" data-act="check">
@@ -93,7 +98,7 @@ function second({ step, host, prompt }) {
         <small>Enter the six numbers your authenticator app shows for AMC.</small>`}</div>
     ${error}<button id="ownerContinue" type="submit" class="btn go">${link || step === "enroll" ? "Continue" : recovery ? "Replace authenticator" : "Sign in"}</button>
     ${!link && step !== "enroll" && html`<button type="button" class="btn quiet" id="ownerSwitch" data-act="switchCode">
-      ${recovery ? "Use my authenticator" : "Use a recovery code"}</button>`}${back}</form>`;
+      ${recovery ? "Use my authenticator" : "Use a recovery code"}</button>`}${me && !me.thisComputer ? btn("Not now", { to: "./profile", quiet: true }) : back}${companyLine(company)}</form>`;
 }
 
 function folder({ step, codes }) {
@@ -122,7 +127,7 @@ function protectForm(data) {
 function protect(data) {
   const [n, title, reason] = {
     first: [0, "Make your account", "Your name stands beside each decision. Next, add your phone."],
-    enroll: [1, data.replacing ? "Add your new phone" : "Protect your workspace", "Add your phone so AMC can check it is you."],
+    enroll: [1, data.replacing ? "Add your new phone" : data.prompt?.member ? "Add your phone" : "Protect your workspace", data.prompt?.member ? "From now on AMC asks for six numbers from it when you sign in." : "Add your phone so AMC can check it is you."],
     backup: [2, "Save your recovery codes", "One code and your password let you add a new phone."]
   }[data.step];
   return html`<div class="auth-card"><div class="w-runh">
@@ -142,6 +147,7 @@ export function view(data) {
     case "workspaces": return spaces(data);
     case "limited": case "loading": case "requestFailed": case "linkDone": case "offline": return startView(step, mac);
     case "password": case "command": return password(data);
+    case "locked": return lockedView(data.locked);
     case "first": case "enroll": case "backup": return protect(data);
     case "code": case "recovery": case "link":
       return lock(step === "link" ? "Link your authenticator" : step === "code" ? "Six numbers" : "One spare code",

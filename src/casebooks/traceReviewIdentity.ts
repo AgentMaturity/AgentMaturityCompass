@@ -3,7 +3,7 @@ import {
   localObservabilityPrincipal,
   verifyLocalObservabilityPrincipal,
 } from "../auth/observabilityPrincipal.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { signInFrom } from "../auth/authApi.js";
 
 /** Request credentials live only for the current call. Each use checks the browser policy and signed live session. */
 export class BrowserReviewSession {
@@ -13,10 +13,7 @@ export class BrowserReviewSession {
   ) {}
   current(workspace: string) {
     this.recheckAdmission();
-    const cookie = parseCookieHeader(
-      this.request.headers.cookie,
-      "amc_session"
-    );
+    const cookie = signInFrom(workspace, this.request.headers.cookie);
     if (!cookie) throw new Error("A tracked local human session is required.");
     return verifyLocalObservabilityPrincipal(workspace, cookie);
   }

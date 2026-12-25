@@ -52,6 +52,13 @@
   .s-parts a[aria-current] { outline: 2px solid Highlight; }
 }
 
+/* A line that only Pro shows stands in the same columns as the others. */
+[data-depth=pro] .y-lines li.pro { display: grid !important; }
+
+/* The rules of the organisation, one sentence each. */
+.org-rules { margin-top: 22px; }
+.org-rules li { padding: 14px 0; border-top: 1px solid var(--line); font-size: 17px; overflow-wrap: anywhere; }
+.org-rules small { display: block; font-size: 15px; color: var(--ink-2); }
 /* The form for a kind of helper. */
 .s-helper label { display: block; margin-top: 24px; font-weight: 600; }
 .s-helper .y-pick { display: flex; margin-top: 8px; font-weight: 400; }

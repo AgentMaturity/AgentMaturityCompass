@@ -18,6 +18,7 @@ import { projectOf } from "./project.js";
 import { onlyPrograms } from "./servers.js";
 import { tidyable, tidyList } from "./tidy.js";
 import { alive, clock, dayOf } from "./turns.js";
+import { asksAgain } from "./waits.js";
 
 const LONGEST = 60; // characters, as many as AMC gives to a name
 const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
@@ -46,7 +47,7 @@ function about(task, state) {
   const current = task.taskId === open;
   const wait = waitingLine(current && chat ? chat.task : task, decisions, current && stale);
   const resting = task.archived || !task.queue && ["idle", "released"].includes(task.state);
-  const time = when(task.updatedAt), status = resting ? time : withWork(task) ? taskStateLabel(task) + " · " + time : writing(task) ? "is writing" : time;
+  const time = when(task.updatedAt), status = resting ? time : withWork(task) ? taskStateLabel(task) + " · " + time : writing(task) ? asksAgain(current && chat ? chat.task : task) ? "asks again soon" : "is writing" : time;
   const who = [task.helperId && "Helper", task.terminal && "Terminal", isPrivate({ task }) && "Private", nameOf(known(task))].filter(Boolean).join(" · ");
   return { wait, lines: html`<strong>${isNew(task, state) && dot}${nameOfChat(task, names)}</strong>${status === time && !wait ? html`<small class="c-one"><span>${who}</span><span> · ${status}</span></small>` : html`<small>${who} · ${wait || status}</small>`}` };
 }

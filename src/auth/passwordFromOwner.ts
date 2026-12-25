@@ -24,6 +24,23 @@ export class PasswordRefusedError extends Error {
   constructor(readonly status: 400 | 403 | 404 | 409 | 429, message: string, readonly retryAfterSeconds = 0) { super(message); this.name = "PasswordRefusedError"; }
 }
 
+/** The six numbers from the phone of the owner who does this for somebody else, with one brake for all of these pages. */
+export async function assertOwnerCode(workspace: string, helper: { userId: string; username: string }, code: string, refused: (reason: string) => Promise<unknown>): Promise<void> {
+  const throttle = createLoginThrottle({ directory: join(workspace, ".amc") });
+  let wait = 0;
+  try {
+    await admitLoginAttempt(throttle, { username: helper.username, clientIp: COUNTED_AS, addressTrusted: true,
+      refuse: seconds => { wait = Math.max(1, seconds); }, audit: () => refused("too many wrong tries") });
+  } catch (error) { if (!wait) throw error; }
+  if (wait) throw new PasswordRefusedError(429, recoveryWords.tooMany(wait), wait);
+  if (!checkOwnerCode({ kind: "workspace", root: workspace, userId: helper.userId, username: helper.username }, code)) {
+    throttle.fail(helper.username, COUNTED_AS, true);
+    await refused("code of the owner refused");
+    throw new PasswordRefusedError(403, "AMC did not accept that code. Wait a minute, then type the next one from your phone. Nothing changed.");
+  }
+  throttle.succeed(helper.username, COUNTED_AS);
+}
+
 export async function setPasswordAsOwner(workspace: string, by: { userId: string | null; username: string | null; sessionAuthSource?: string },
   input: z.infer<typeof passwordFromOwnerSchema>, assertAuthorized: () => void, onAudit?: (id: string | null) => void): Promise<UserRecord> {
   assertAuthorized();
@@ -32,26 +49,14 @@ export async function setPasswordAsOwner(workspace: string, by: { userId: string
   const helper = { userId: by.userId ?? "", username: by.username ?? "" };
   const person = listVerifiedUsers(workspace).users.find(user => user.username.toLowerCase() === normalizeUsername(input.username).toLowerCase());
   if (!person) throw new PasswordRefusedError(404, "There is no account with that name here. Nothing changed.");
-  if (person.userId === helper.userId) throw new PasswordRefusedError(409, `This is your own account. Run amc user password ${person.username} in a terminal: it asks for the password you have now. Nothing changed.`);
+  if (person.userId === helper.userId) throw new PasswordRefusedError(409, "This is your own account. Change your password on Your profile: it asks for the one you have now. Nothing changed.");
   if (person.status !== "ACTIVE") throw new UsersAccountOffError(person.username);
   const problem = passwordPolicyProblem(input.password, person.username);
   if (problem) throw new PasswordRefusedError(400, problem);
 
   const record = (stage: "refused" | "not-saved", reason: string) => writeStudioAuditEventAsync({ workspace, auditType: "PASSWORD_RESET", severity: "HIGH",
     payload: { username: person.username, userId: person.userId, way: "owner", stage, reason, by: helper.username } });
-  const throttle = createLoginThrottle({ directory: join(workspace, ".amc") });
-  let wait = 0;
-  try {
-    await admitLoginAttempt(throttle, { username: helper.username, clientIp: COUNTED_AS, addressTrusted: true,
-      refuse: seconds => { wait = Math.max(1, seconds); }, audit: () => record("refused", "too many wrong tries") });
-  } catch (error) { if (!wait) throw error; }
-  if (wait) throw new PasswordRefusedError(429, recoveryWords.tooMany(wait), wait);
-  if (!checkOwnerCode({ kind: "workspace", root: workspace, ...helper }, input.oneTimeCode)) {
-    throttle.fail(helper.username, COUNTED_AS, true);
-    await record("refused", "code of the owner refused");
-    throw new PasswordRefusedError(403, "AMC did not accept that code. Wait a minute, then type the next one from your phone. Nothing changed.");
-  }
-  throttle.succeed(helper.username, COUNTED_AS);
+  await assertOwnerCode(workspace, helper, input.oneTimeCode, reason => record("refused", reason));
   try {
     return await setUserPasswordAsync({ workspace, username: person.username, password: input.password }, { assertAuthorized, actor: sessionActor(helper), onAudit });
   } catch (error) {

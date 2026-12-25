@@ -1,4 +1,5 @@
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
+import { noWayOut } from "../net/networkFailure.js";
 import { StepRefusal } from "../studio/localOwner.js";
 import { checkGitPluginSource, withFetchedPlugin, type FetchedPlugin, type GitPluginSource, type PickedFiles } from "./pluginGitFetch.js";
 
@@ -43,6 +44,9 @@ export function readAddress(typedUrl: string, typedVersion: string): GitAddress 
 const REASONS: readonly (readonly [RegExp, string])[] = [
   [/did not finish: ENOENT/, "AMC needs the program git for this, and this computer does not have it."],
   [/did not finish: ETIMEDOUT/, "The address did not answer in time. Try again later."],
+  [/^git fetch .*(?:from proxy after CONNECT|resolve proxy|CONNECT tunnel failed)/is, "The proxy of your company did not let this through. Ask whoever looks after your network."],
+  [/^git fetch .*certificate/is, "This computer does not trust the certificate of that address. If your company looks into encrypted traffic, name its certificate file in Settings, This computer."],
+  [/^git fetch .*(?:failed to connect|could not resolve|couldn't connect)/is, "AMC does not reach this address. Check it, and check the connection of this computer and its proxy."],
   [/^git fetch/, "AMC could not get this version from there. Check the address and the version. AMC reads repositories, not pages, and only those that everybody may read."],
   [/^the remote answered with/, "The address answered with another version."],
   [/symbolic link|link or special file/, "It holds a link, or another repository inside. AMC takes plain files only."],
@@ -60,7 +64,8 @@ export async function fetchFrom<T>(source: GitPluginSource, workspace: string, u
   try { return await withFetchedPlugin(source, resolveAmcHome(), workspace, use, { inServer: true, ...(pick && { pick }) }); }
   catch (error) {
     if (error instanceof StepRefusal) throw error;
-    const said = error instanceof Error ? error.message : "";
+    const said = error instanceof Error ? error.message : "", way = noWayOut(error);
+    if (way !== null) throw refuse("ADDON_NOT_FETCHED", way);
     throw refuse("ADDON_NOT_FETCHED", REASONS.find(([pattern]) => pattern.test(said))?.[1] ?? "AMC could not take this.");
   } finally { fetching = false; }
 }

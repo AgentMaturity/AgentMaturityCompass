@@ -220,7 +220,7 @@ You look at the entry first, then **Sign and save** puts it into the signed file
 
 The record of the chat holds the name and the fingerprint of the set-up. The audit log holds who saved or removed it. An entry that needs something that only the terminal has, for example a second AI to fall back on, works there and stands on the page in Pro.
 
-The file has two optional fields for this: `approvalMode` (`default`, `untrusted` or `plan`) and `effort` (`off`, `low`, `medium`, `high` or `max`). An entry without them keeps its fingerprint.
+The file has two optional fields for this: `approvalMode` (`default`, `untrusted` or `plan`) and `effort` (`off`, `low`, `medium`, `high`, `xhigh` or `max`). An entry without them keeps its fingerprint.
 
 ## Hear of a worse score
 

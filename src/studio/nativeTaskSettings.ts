@@ -15,7 +15,7 @@ const fitting = (ai: ChatAi, asked: Choices | undefined): Choices | undefined =>
   ai.ownInstruction === true && asked !== undefined ? Object.fromEntries(Object.entries(asked).filter(([id]) => id !== "chat.style")) : asked;
 
 function recorded(ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: Choices | undefined, tried = false): Recorded {
-  const settings = recordedChoices(chatChoices(ai, kept, fitting(ai, asked), tried));
+  const settings = recordedChoices(chatChoices({ ...ai, private: asked?.["chat.private"] === true }, kept, fitting(ai, asked), tried));
   return Object.keys(settings).length === 0 ? {} : { settings };
 }
 /** A refusal of the settings as the refusal of a chat. */
@@ -43,13 +43,15 @@ export function settingsForChat(principal: string, ai: ChatAi, asked: Choices | 
 
 /**
  * A chat that goes on from another one works as that one did, except for the new choices. A value that only the AI
- * before needed stays behind: there the person's own choice counts again. The copy of a private chat is private too.
+ * before needed stays behind: there the person's own choice counts again. A level that the person keeps for the next AI
+ * (`ai.effort`) counts there too. The copy of a private chat is private too.
  */
 export function settingsForNext(parent: Pick<NativeTaskDescriptor, "principalId" | "settings" | "provider" | "model" | "tools">, ai: ChatAi, asked: Choices | undefined): Recorded {
   const secret = isPrivate(parent);
   if (asked?.["chat.private"] === true && !secret) throw new NativeTaskServiceError("PRIVATE_NEW_ONLY", 409, "Only a new chat can be private, because the words of this one stand in another chat already.");
   const before = settingsFrom(parent.settings ?? {}), usual = settingsOf(browserPerson(parent.principalId));
-  const forced = new Set(chatChoices(parent, before).filter(({ from }) => from === "ai").map(({ id }) => id));
+  const forced = new Set<SettingId>(chatChoices(parent, before).filter(({ from }) => from === "ai").map(({ id }) => id));
+  if (parent.provider !== ai.provider || parent.model !== ai.model) forced.add("ai.effort");
   forced.add("ai.memory-size"); // the record names the AI before only
   const kept: Pick<Settings, "get" | "source"> = {
     get: <K extends SettingId>(id: K) => (forced.has(id) ? usual : before).get(id),

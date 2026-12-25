@@ -150,6 +150,10 @@ export const acts = {
     const answer = await keys("test",{ provider:family(current(api).provider) });
     api.draw({ result:answer.reason });
   },
+  way: async (ai,_,api) => {
+    const { words, opened } = await apiNativeRequest("/api/v1/account/network/try", { method:"POST", nativeCsrfToken:api.me.nativeCsrfToken, body:{ ai } });
+    api.draw({ result:opened ? `${words} ${opened}` : words });
+  },
   models: async (id,_,api) => api.draw({ models:await modelsOf(family(current(api).provider)), result:"" }),
   take: (index,_,api) => {
     const c = current(api), m = api.state.models.models[index];

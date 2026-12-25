@@ -23,8 +23,18 @@ export function studioRule(policy: ApprovalPolicy, request: ApprovalRequestRecor
   return { rolesAllowed, requireDistinctUsers: request.requireDistinctUsers || !!rule?.requireDistinctUsers };
 }
 
-export function requesterExcluded(request: ApprovalRequestRecord, reviewer: Required<Reviewer>, distinct: () => boolean): boolean {
-  return isApprovalInitiator(request, reviewer) && (request.requireDistinctUsers || distinct());
+/** `rule` is today's rule for this request: the one that also says who may answer it at all. */
+export function requesterExcluded(workspace: string, request: ApprovalRequestRecord, reviewer: Required<Reviewer>, rule: () => ReturnType<typeof studioRule>): boolean {
+  if (!isApprovalInitiator(request, reviewer)) return false;
+  if (request.requireDistinctUsers) return true;
+  const { requireDistinctUsers, rolesAllowed } = rule();
+  return requireDistinctUsers || onlyLent(workspace, reviewer.userId, rolesAllowed);
+}
+
+/** Whoever may say yes only because another person is away never says yes to an own question. */
+function onlyLent(workspace: string, userId: string, allowed: readonly UserRole[]): boolean {
+  const own = existsSync(usersConfigPath(workspace)) ? listVerifiedUsers(workspace).users.find(user => user.userId === userId)?.ownRoles : undefined;
+  return own !== undefined && !own.some(role => allowed.includes(role));
 }
 
 export function alreadyApproved(decisions: readonly ApprovalDecisionRecord[], actor: Reviewer): boolean {

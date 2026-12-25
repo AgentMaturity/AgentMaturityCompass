@@ -5,6 +5,7 @@ import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
 import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
+import { networkNames } from "../net/companyNetwork.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
@@ -73,9 +74,13 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     if (ref && provider !== "chatgpt") permitted.push(ref);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
     env.AMC_HOME = paths.amcHome; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
+    // As they are now: an owner may have saved a certificate after Studio started.
+    Object.assign(env, networkNames(process.env));
     const checkpoints = controlCheckpointRoot(environment.AMC_HOME?.trim() || environment.AMC_CONTROL_CHECKPOINT_DIR?.trim() ? environment : process.env, workspace);
     if (!env.AMC_CONTROL_CHECKPOINT_DIR?.trim() && controlCheckpointRoot(env) !== checkpoints) env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
-    return runtimeChildEnv({ ...env, ...chatProxyEnv(workspace, environment, provider) }, true);
+    // The certificate stands in `env` already, as it is now. `environment` holds the one of Studio's start.
+    const { NODE_EXTRA_CA_CERTS: _atStart, ...proxy } = chatProxyEnv(workspace, environment, provider);
+    return runtimeChildEnv({ ...env, ...proxy }, true);
   }
   /** Only each company's own environment variable stands above the key store's file, and the one of a key that an agent has for itself. */
   function keyEnvironment(): NodeJS.ProcessEnv {

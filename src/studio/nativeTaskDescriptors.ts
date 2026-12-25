@@ -36,6 +36,8 @@ export const taskDescriptorSchema = z.object({
   mcp: chatMcpSchema.optional(),
   // The settings the chat started with (src/settings/chatSettings.ts); omitted likewise.
   settings: chosenForChat.optional(),
+  // The person chose the faster way, for more money, when this chat started. A copy of the chat does not have it.
+  fast: z.literal(true).optional(),
   // What one "Go on for … more" adds to a limit of the chat (src/studio/nativeTaskStop.ts); omitted likewise.
   stopSteps: z.strictObject({ "chat.stop-usd": z.number().positive().optional(), "chat.stop-tokens": z.number().positive().optional() }).optional(),
   approvalMode: z.enum(["default", "untrusted", "plan"]).optional(),

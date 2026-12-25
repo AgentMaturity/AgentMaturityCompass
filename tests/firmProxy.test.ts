@@ -8,7 +8,8 @@ import { join, resolve } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { endedBadly, failCard } from "../src/console/assets/chat/fails.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
-import { chatProxyEnv, firmProxy, nodeTakesProxy, proxyProblem, studioProxyProblem, withFirmProxy } from "../src/studio/firmProxy.js";
+import { nodeTakesProxy } from "../src/net/companyNetwork.js";
+import { chatProxyEnv, firmProxy, proxyProblem, studioProxyProblem, withFirmProxy } from "../src/studio/firmProxy.js";
 import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
 import { initWorkspace } from "../src/workspace.js";
 import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
@@ -26,7 +27,7 @@ test("the names of the shell count, the small letters first, and a program on th
   const { env, through, problem, words } = seen({ HTTPS_PROXY: "http://old.example.org:1", https_proxy: "http://ann:secret@proxy.example.org:8080", NO_PROXY: "intranet.example.org localhost" });
   expect(env).toEqual({ HTTPS_PROXY: "http://ann:secret@proxy.example.org:8080", https_proxy: "http://ann:secret@proxy.example.org:8080",
     HTTP_PROXY: "http://ann:secret@proxy.example.org:8080", http_proxy: "http://ann:secret@proxy.example.org:8080",
-    NO_PROXY: "intranet.example.org,localhost,127.0.0.1,::1", no_proxy: "intranet.example.org,localhost,127.0.0.1,::1", NODE_USE_ENV_PROXY: "1" });
+    NO_PROXY: "intranet.example.org,localhost,127.0.0.1,::1,[::1]", no_proxy: "intranet.example.org,localhost,127.0.0.1,::1,[::1]", NODE_USE_ENV_PROXY: "1" });
   expect([through, problem, words]).toEqual(["proxy.example.org:8080", null, "Requests to AI companies go through proxy.example.org:8080, except to the names in NO_PROXY."]);
   expect(seen({ HTTP_PROXY: "proxy.example.org:3128" })).toMatchObject({ through: "proxy.example.org:3128", env: { HTTPS_PROXY: "http://proxy.example.org:3128" } });
 });
@@ -40,9 +41,9 @@ test("without a proxy nothing changes, and a certificate is named", () => {
 
 test("a proxy that AMC cannot use stops the question, and the words name no password", () => {
   for (const [address, version, words] of [
-    ["socks5://ann:secret@proxy.example.org:1080", "22.23.1", "AMC cannot use this kind of proxy."],
-    ["http://", "22.23.1", "AMC cannot read the address of the proxy"],
-    ["http://ann:secret@proxy.example.org:8080", "20.19.0", "AMC needs Node 22.21 or Node 24"]
+    ["socks5://ann:secret@proxy.example.org:1080", "22.23.1", "AMC cannot use this kind of proxy (SOCKS). Name an HTTP proxy."],
+    ["http://", "22.23.1", "HTTPS_PROXY does not hold an address that AMC can read."],
+    ["http://ann:secret@proxy.example.org:8080", "20.19.0", "The proxy of your company needs Node 22.21 or newer."]
   ] as const) {
     const proxy = seen({ HTTPS_PROXY: address }, [], version);
     expect(proxy).toMatchObject({ env: {}, through: null, problem: expect.stringMatching(/ Nothing was sent\.$/) });
@@ -123,10 +124,10 @@ test("a chat asks through the proxy, a program on this computer does not, and no
   expect(proxy.asked).toEqual([]);
 
   const { task: refused } = await ask({ HTTPS_PROXY: "socks5://ann:secret-word@127.0.0.1:1080" }, "anthropic");
-  expect(refused).toMatchObject({ state: "failed", sessionId: null, error: "AMC cannot use this kind of proxy. It takes one that begins with http:// or https://. Nothing was sent." });
+  expect(refused).toMatchObject({ state: "failed", sessionId: null, error: "AMC cannot use this kind of proxy (SOCKS). Name an HTTP proxy. Nothing was sent." });
   expect(endedBadly(refused)).toBe("proxy");
   const ai = { provider: "anthropic", model: "made-up" }, card = (fail: object) => text(failCard({ ai, ...fail } as Parameters<typeof failCard>[0]));
-  expect(card({ kind: "proxy", why: refused.error })).toContain("AMC cannot use this kind of proxy.");
+  expect(card({ kind: "proxy", why: refused.error })).toContain("AMC cannot use this kind of proxy (SOCKS).");
   expect(card({ kind: "away", through: "proxy.example.org" })).toContain("AMC asks through the proxy proxy.example.org.");
   expect(card({ kind: "away", through: "proxy.example.org", next: { name: "Ollama", online: false, sentence: "It gets your messages." } })).toMatch(/It gets your messages\..*AMC asked Anthropic through the proxy proxy\.example\.org\./su);
   expect(card({ kind: "away" })).toContain("Check the internet connection of this computer.");

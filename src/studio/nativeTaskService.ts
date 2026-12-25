@@ -8,17 +8,16 @@ import { superviseNativeTasks, type InternalTaskService } from "./nativeTaskSupe
 import { assertChosenAi, assertUsualPlace, taskConnections, placeForStart } from "./nativeTaskConnections.js";
 import { nativeTaskFork, type CopyMode } from "./nativeTaskFork.js";
 import { validateTrial, trialContext, assertContinuable, type TrialLaunch } from "./nativeTrial.js";
-import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError,
-  stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
+import { approvalUpdates, type ApprovalNotice, answerSteerWithin, assertFolderTrustedForRuntime, bindTaskWaitCheck, endedTurnState, failedTurnOutcome, keptFailureWords, lifetimeStopWords, planPassStopWords, restingError, stopOutcomeWords, workspaceToolBlockers } from "./nativeTaskGuidance.js";
 import { assertNativeTaskValidationPin, inspectNativeTaskValidation, nativeTaskValidationView } from "./nativeTaskValidation.js";
-import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, inputBytes, dispatchNativeTaskInput,
-  nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES, CHAT_MAX_TEXT_BYTES, NATIVE_MESSAGE_BYTES, wordsRefusal } from "./nativeTaskInput.js";
+import { assertNativeTaskData, assertNativeTaskInputCapability, assertQueuedInputWithinCap, inputBytes, dispatchNativeTaskInput, nativeTaskStartSchema, nativeTaskTurnSchema, prepareNativeTaskInput, type PreparedNativeTaskInput, NATIVE_TASK_MAX_PARTS_BYTES, CHAT_MAX_TEXT_BYTES, NATIVE_MESSAGE_BYTES, wordsRefusal } from "./nativeTaskInput.js";
 import { sessionSpillCap } from "../session/sessionPayloadCap.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AMCNativeClient, AMCNativeRefusedError } from "../sdk/nativeAgentClient.js";
 import { bindStudioSteeringLaunch, bindStudioTurn, stopChatHelper } from "../sdk/nativeSdkLaunch.js";
 import { CHAT_MAX_TOKENS, chatMaxTokens } from "../llm/chatOutputLimit.js";
+import { whyNotFast } from "../llm/fastRules.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { resolveAmcHome, resolveCredentialsPaths } from "../credentials/credentialsPaths.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
@@ -54,10 +53,8 @@ import { liveDoor, LiveWords } from "./nativeTaskLive.js";
 import { nativeTaskReads, SETTLE_MS, UNSETTLED } from "./nativeTaskReads.js";
 import { assertNextMessage, checkStart, startProgram, inUse, nativeTaskWake, nativeTaskPlaces } from "./nativeTaskWake.js";
 import { assertNativeStorageAdmission, nativeUpdateStartupRefusal, type Withdrawal } from "./nativeResidency.js";
-import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits,
-  type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
-const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES,
-  idleTimeoutMs: 15 * 60_000, maxEvents: MOST_EVENTS, maxEventBytes: MOST_EVENT_BYTES, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
+import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration, type NativeTaskLimits, type NativeTaskService, type NativeTaskView } from "./nativeTaskTypes.js";
+const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES, idleTimeoutMs: 15 * 60_000, maxEvents: MOST_EVENTS, maxEventBytes: MOST_EVENT_BYTES, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
 /** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
 const REQUEST_TIMEOUT_MS = 120_000;
 const SWEEP_MS = 10_000;
@@ -216,7 +213,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
       recheckFailures: entry.receipts?.recheckFailures ?? [],
       verified: entry.verification === "not-verified" ? null : entry.verification !== "failed" })
       : entry.admissionRefused ? deriveExecutionStatus({ sessionId: "", admission: "refused", turn: null, receiptStates: [], verified: null }) : null;
-    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
+    const result: NativeTaskView = { ...aiView(d), ...(p?.leftOut ? { leftOut: p.leftOut } : {}), ...(p?.hosts.length ? { hosts: [...p.hosts] } : {}), ...(running && p?.waiting ? { waiting: p.waiting } : {}), ...(d.trial ? { trial: { ...d.trial } } : {}), taskId: d.taskId, sessionId: d.sessionId, agentId: d.agentId, title: names.title(entry), ...(names.named(entry) ? { named: true as const } : {}), ...(d.forkedFrom ? { forkedFrom: d.forkedFrom.taskId } : {}), ...(d.continuedBy ? { continuedBy: d.continuedBy } : {}), ...(d.tookOver ? { tookOver: { ...d.tookOver } } : {}), ...(d.wentByItself ? { wentByItself: [...d.wentByItself] } : {}), provider: d.provider, model: d.model, tools: d.tools, toolsDigest: d.toolsDigest,
       ...(d.toolNames ? { toolNames: [...d.toolNames] } : {}),
       ...(d.mcp ? { mcp: d.mcp.map(one => entry.client && entry.mcpOut?.includes(one.id) ? { ...one, out: true as const } : one) } : {}),
       ...(pendingExampleStart(d) ? { pendingExampleStart: true } : {}),
@@ -465,7 +462,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
     },
     shellOptIn: shellOptIn ?? null,
     configuration,
-    chatAi: (ai, agentId) => chatAi(ai, agentId === undefined ? {} : { agentId }),
+    chatAi: ai => chatAi(ai, {}),
     openKeyStore, removeChatKey, describeKeys, endPlanChats: id => endPlanChats(entries.values(), id, stop),
     list(actor, includeArchived = false) {
       assertActor(actor);
@@ -526,8 +523,10 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           task.trial?.approvedPlan && task.trial.projectId === trial.binding.projectId))
           throw new NativeTaskServiceError("APPROVED_EXAMPLE_BUSY", 409, "This project is already running an example. Wait for it to finish.");
         if (tasks.length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
-        const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools };
-        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, chatAi(ai, { agentId: actor.agentId, trial, toolNames: input.toolNames, detached: input.detached }), input.settings)) : {};
+        const slow = input.fast ? whyNotFast(input.provider, input.model ?? "", workspace, actor.agentId) : null;
+        if (slow !== null) throw new NativeTaskServiceError("FAST_UNAVAILABLE", 409, slow);
+        const ai = { provider: input.provider, model: input.model ?? null, tools: input.tools, background: input.detached === true, agentId: actor.agentId };
+        const chosen = actor.pageChat ? checkedPrivate(workspace, actor.principalId, ai, settingsForChat(actor.principalId, chatAi(ai, { trial, toolNames: input.toolNames, detached: input.detached }), input.settings)) : {};
         assertPrivateInput(workspace, chosen, inputBytes(preparedInput));
         const now = Date.now();
         const mode = !trial && !source && !input.detached && input.tools === "workspace" ? folderChatMode(workspace, actor) : {};
@@ -535,11 +534,11 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           demo: actor.demo, sessionId: null, provider: input.provider, model: input.model ?? null, tools: input.tools, toolsDigest: input.toolsDigest ?? null,
           ...mode, ...setup?.record,
           ...(admittedNames ? { toolNames: admittedNames } : {}), ...(mcp ? { mcp } : {}),
-          ...chosen,
+          ...chosen, ...(input.fast ? { fast: true as const } : {}),
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
           ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
-          maxSteps: input.maxSteps ?? chosenSteps(chosen.settings) ?? (actor.pageChat ? LIMITS.steps : CAREFUL_STEPS), maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null, { length: chosen.settings?.["chat.max-tokens"] }),
+          maxSteps: input.maxSteps ?? chosenSteps(chosen.settings) ?? (actor.pageChat ? LIMITS.steps : CAREFUL_STEPS), maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null, { effort: chosen.settings?.["chat.effort"], length: chosen.settings?.["chat.max-tokens"], workspace, agentId: actor.agentId }),
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
           submissions: [{ clientRequestId: input.clientRequestId, bodyHash, revision: 1 }] };
         if (input.detached) supervisor.accept(actor.principalId, input, source);

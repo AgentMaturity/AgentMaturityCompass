@@ -101,7 +101,7 @@ If correlation ratio is low or receipts are invalid, AMC emits `TRACE_*` audits,
 - Private signing keys are stored encrypted with AES-256-GCM in vault files.
 - Vault unlock is required before signing operations.
 - Studio API binds to `127.0.0.1` by default.
-- Compass Console uses RBAC sessions (`/auth/login`, HttpOnly `amc_session`) for interactive access.
+- Compass Console uses RBAC sessions (`/auth/login`, HttpOnly session cookie) for interactive access.
 - `x-amc-admin-token` remains available for CLI/bootstrap operations.
 - Studio token is generated locally at `.amc/studio/admin.token` and is not given to evaluated agents.
 - Signed `users.yaml` controls role mappings; invalid signature forces read-only protections.

@@ -2,7 +2,9 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
 import { connect, createServer as createTcpServer, isIP, type Server as TcpServer, type Socket } from "node:net";
-import { canonicalHost, decideEgress, isNonPublicAddress, pinnedLookup } from "../../enforce/egressAllowlist.js";
+import { canonicalHost, decideEgress, isNonPublicAddress, pinnedLookup, type EgressCheck } from "../../enforce/egressAllowlist.js";
+import { checkWayOut, lookedUp, wayOut } from "../../net/outgoing.js";
+import { openTunnel } from "../../net/upstreamTunnel.js";
 import { checkEgress, isEgressRefusal } from "../../residency/checkEgress.js";
 import { siteOrGroup } from "./siteSets.js";
 import type { ShellEgressRow } from "../sandboxTypes.js";
@@ -29,6 +31,10 @@ import type { ShellEgressRow } from "../sandboxTypes.js";
  * unless that exact IP is listed), and the proxy connects only to the checked
  * addresses rather than resolving again. Every decision is recorded before it
  * takes effect; a decision that cannot be recorded is a denial.
+ *
+ * Behind the proxy of a company the checked connection goes through that proxy
+ * (net/outgoing.ts says what is checked then). The command never learns its
+ * address, its name or its password.
  *
  * `narrowings` are per-session lists (sessionEgress.ts): a destination must
  * pass the signed list AND every narrowing, so a narrowing can only remove.
@@ -160,12 +166,12 @@ export async function startShellEgressProxy(options: ShellEgressOptions): Promis
     return given.length === expected.length && timingSafeEqual(given, expected);
   };
   /** Records the decision first; a refusal is remembered in plain words for the command's error output. */
-  const decide = (host: string, port: number, decision: EgressVerdict): boolean => {
-    try { options.record({ host, port, decision: decision.allowed ? "allow" : "deny", reason: decision.reason }); }
+  const decide = (host: string, port: number, decision: EgressVerdict, check: Pick<EgressCheck, "addresses" | "throughProxy"> = { addresses: [] }): boolean => {
+    try { options.record({ host, port, decision: decision.allowed ? "allow" : "deny", reason: decision.reason, ...lookedUp(check) }); }
     catch { return false; }
     if (!decision.allowed) {
       const allow = decision.entries === undefined ? "" : ` To allow it, ${howToAllow(decision.entries)}.`;
-      refused.set(`${host}:${port}`, `amc: blocked a network connection to ${host} port ${port}: ${decision.reason}.${allow}`);
+      refused.set(`${host}:${port}`, `amc: blocked a network connection to ${host} port ${port}: ${decision.reason.replace(/\.$/, "")}.${allow}`);
     }
     return decision.allowed;
   };
@@ -179,8 +185,17 @@ export async function startShellEgressProxy(options: ShellEgressOptions): Promis
       return { allowed: false, reason: isEgressRefusal(error) ? error.message : "the egress preflight failed" };
     }
   };
-  /** The checked addresses to connect to, in order, or null when denied. `url` locates the destination for checkEgress. */
-  const admit = async (host: string, port: number, defaultPort: number, url: string, hostHeader: string | undefined): Promise<string[] | null> => {
+  /** The proxy of the company did not open the way. Its own words, its address and its password stay here. */
+  const companyRefuses = (host: string, port: number, error: unknown): string => {
+    const status = Number((error as { statusCode?: unknown } | null)?.statusCode);
+    const reason = status >= 400 && status < 500 && status !== 407 ? `The proxy of your company does not let this command reach ${host}.`
+      : `AMC did not get through the proxy of your company to ${host}. A person can look at it in Settings, This computer.`;
+    try { options.record({ host, port, decision: "deny", reason }); } catch { /* nothing went out */ }
+    refused.set(`${host}:${port}`, `amc: ${reason}`);
+    return `amc: ${reason}\n`;
+  };
+  /** The checked way to connect, or null when denied. `url` locates the destination for checkEgress. */
+  const admit = async (host: string, port: number, defaultPort: number, url: string, hostHeader: string | undefined): Promise<EgressCheck | null> => {
     // A Host header naming another site is refused. One naming a loopback address is the client naming its proxy
     // (Node's http client does that for CONNECT); the proxy never connects there on its account.
     const named = hostHeader === undefined ? null : egressTarget(hostHeader, port);
@@ -196,16 +211,17 @@ export async function startShellEgressProxy(options: ShellEgressOptions): Promis
       decide(host, port, { ...decideTarget(host, port, defaultPort, local, allowHosts, narrowings), allowed: false });
       return null;
     }
-    if (!byName.allowed || isIP(host) !== 0) return decide(host, port, preflight(url, byName)) ? [host] : null;
-    let addresses: string[] = [];
-    try { addresses = (await lookup(host, { all: true, verbatim: true })).map(entry => entry.address); } catch { /* denied below */ }
-    const decision = addresses.length === 0 ? { allowed: false, reason: `${host} did not resolve` }
-      : decideTarget(host, port, defaultPort, addresses, allowHosts, narrowings);
-    return decide(host, port, preflight(url, decision)) ? addresses : null;
+    if (!byName.allowed) { decide(host, port, byName); return null; }
+    const check = await checkWayOut(host, port, { allowHosts: entriesForPort(allowHosts, port, defaultPort) });
+    // Without an address: nobody could look it up, only the proxy can, or AMC does not hand the name to the proxy.
+    const decision = check.unresolved === true ? { allowed: false, reason: `${host} did not resolve` }
+      : check.addresses.length === 0 ? check.decision
+      : isIP(host) !== 0 ? byName : decideTarget(host, port, defaultPort, check.addresses, allowHosts, narrowings);
+    return decide(host, port, preflight(url, decision), check) ? check : null;
   };
   const refusal = (host: string, port: number): string => `${refused.get(`${host}:${port}`) ?? "amc: AMC's egress policy refused this connection."}\n`;
 
-  const sockets = new Set<Socket>();
+  const sockets = new Set<Socket>(), closing = new AbortController();
   const track = (socket: Socket): void => { sockets.add(socket); socket.once("close", () => sockets.delete(socket)); socket.on("error", () => socket.destroy()); };
   const server = createServer((request, response) => {
     void (async () => {
@@ -214,16 +230,21 @@ export async function startShellEgressProxy(options: ShellEgressOptions): Promis
       try { url = new URL(request.url ?? ""); } catch { /* refused below */ }
       const destination = url?.protocol === "http:" ? egressTarget(url.host, 80) : null;
       if (!url || !destination) { response.writeHead(400).end("amc: the egress proxy forwards absolute http:// URLs and CONNECT only\n"); return; }
-      const addresses = await admit(destination.host, destination.port, 80, url.href, request.headers.host);
-      if (addresses === null) { response.writeHead(403, { "content-type": "text/plain" }).end(refusal(destination.host, destination.port)); return; }
+      const check = await admit(destination.host, destination.port, 80, url.href, request.headers.host);
+      if (check === null) { response.writeHead(403, { "content-type": "text/plain" }).end(refusal(destination.host, destination.port)); return; }
       // The Host header names the checked destination, never another site on the same address.
       const { "proxy-authorization": _credential, "proxy-connection": _hop, ...forwarded } = request.headers;
       const headers = { ...forwarded, host: url.host };
-      const upstream = httpRequest({ host: destination.host, lookup: pinnedLookup(addresses), port: destination.port, method: request.method, path: `${url.pathname}${url.search}`, headers, setHost: false }, reply => {
+      const upstream = httpRequest({ host: destination.host, ...wayOut("http:", check), port: destination.port, method: request.method, path: `${url.pathname}${url.search}`, headers, setHost: false }, reply => {
+        if (reply.statusCode === 407 && check.throughProxy === true) { reply.destroy(); response.writeHead(502, { "content-type": "text/plain" }).end(companyRefuses(destination.host, destination.port, null)); return; }
         response.writeHead(reply.statusCode ?? 502, reply.headers);
         reply.pipe(response);
       });
-      upstream.on("error", () => { if (!response.headersSent) response.writeHead(502); response.end(); });
+      upstream.on("error", () => {
+        const words = check.throughProxy === true && !response.headersSent ? companyRefuses(destination.host, destination.port, null) : undefined;
+        if (!response.headersSent) response.writeHead(502);
+        response.end(words);
+      });
       request.pipe(upstream);
     })().catch(() => response.destroy());
   });
@@ -231,28 +252,34 @@ export async function startShellEgressProxy(options: ShellEgressOptions): Promis
   server.on("connect", (request: IncomingMessage, client: Socket, head: Buffer) => {
     track(client);
     void (async () => {
-      if (!authorized(request)) { client.end("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic\r\n\r\n"); return; }
+      // Git asks once without the token. Without "close" it would ask again on a line that is closed already.
+      if (!authorized(request)) { client.end("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"); return; }
       const destination = egressTarget(request.url ?? "", null);
       if (!destination) { client.end("HTTP/1.1 400 Bad Request\r\n\r\n"); return; }
       // As at the gateway: the HTTPS root URL is a registry locator for the opaque tunnel, not evidence of TLS.
-      const addresses = await admit(destination.host, destination.port, 443, `https://${request.url}/`, request.headers.host);
-      if (addresses === null) {
-        const body = refusal(destination.host, destination.port);
+      const check = await admit(destination.host, destination.port, 443, `https://${request.url}/`, request.headers.host);
+      const refuse = (body: string): void => {
         client.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
-        return;
-      }
-      const upstream = connect({ host: destination.host, port: destination.port, lookup: pinnedLookup(addresses) }, () => {
-        const connectedAddress = upstream.remoteAddress ?? null;
-        try { options.record({ host: destination.host, port: destination.port, decision: "allow", reason: "connected", connectedAddress }); }
+      };
+      if (check === null) { refuse(refusal(destination.host, destination.port)); return; }
+      let line: Socket | undefined;
+      try { if (check.throughProxy === true) line = await openTunnel(destination.host, destination.port, AbortSignal.any([closing.signal, AbortSignal.timeout(30_000)])); }
+      catch (error) { refuse(companyRefuses(destination.host, destination.port, error)); return; }
+      if (client.destroyed) { line?.destroy(); return; }
+      const opened = (): void => {
+        const connectedAddress = line === undefined ? upstream.remoteAddress ?? null : null;
+        try { options.record({ host: destination.host, port: destination.port, decision: "allow", reason: "connected", connectedAddress, ...lookedUp(check) }); }
         catch { upstream.destroy(); client.destroy(); return; }
         client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
         if (head.length > 0) upstream.write(head);
         upstream.pipe(client);
         client.pipe(upstream);
-      });
+      };
+      const upstream = line ?? connect({ host: destination.host, port: destination.port, lookup: pinnedLookup(check.addresses) }, opened);
       track(upstream);
       upstream.once("close", () => client.destroy());
       client.once("close", () => upstream.destroy());
+      if (line !== undefined) opened();
     })().catch(() => client.destroy());
   });
 
@@ -279,6 +306,6 @@ export async function startShellEgressProxy(options: ShellEgressOptions): Promis
   return {
     url: port === null ? null : `http://amc:${token}@127.0.0.1:${port}`, port, token,
     refusals: () => [...refused.values()],
-    close: () => { server.close(); squat?.close(); for (const socket of sockets) socket.destroy(); }
+    close: () => { closing.abort(); server.close(); squat?.close(); for (const socket of sockets) socket.destroy(); }
   };
 }

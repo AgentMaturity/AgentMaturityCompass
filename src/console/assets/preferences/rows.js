@@ -13,8 +13,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** What counts without a choice of the person: what the organisation chose to begin with, or what AMC came with. */
 export const beganWith = (one) => one.start ?? one.control.default;
 
-/** Without an account this browser holds the changes, so they stand over what the server says. */
-export const settingsNow = ({ view, here }) => view.settings.map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
+/** Without an account this browser holds the changes, so they stand over what the server says. The settings of an account are not offered then. */
+export const settingsNow = ({ me, view, here }) => view.settings.filter(({ id }) => !me.thisComputer || !id.startsWith("account.")).map((one) => one.from === "organisation" || !(one.id in here) || same(here[one.id], one.control.default)
   ? one : { ...one, value: here[one.id], from: "you" });
 
 /** The settings that count for everybody here (src/settings/keptSettings.ts), each with what AMC says about its file. */
@@ -37,24 +37,29 @@ export function typedValue({ control }, words) {
 const typedWords = (value) => Array.isArray(value) ? value.join("\n")
   : value && typeof value === "object" ? Object.entries(value).map(([name, words]) => `${name} = ${words}`).join("\n") : value ?? "";
 
+/** What an empty number means: `empty` of the setting, or no limit. */
+const emptyWords = ({ empty = "No limit" }) => empty;
+
 /** The words for what a setting has now, for the voice of the page. */
 export const valueWords = ({ control, value }) => control.kind === "choice" ? control.values[value] : typeof value === "boolean" ? value ? "On" : "Off"
-  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? control.empty ?? "No limit"
+  : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? emptyWords(control)
   : control.kind === "list" && control.values ? value.map((key) => control.values[key]).join(", ") || "Nothing ticked"
   : control.kind === "list" ? value.join(", ") || "Nothing set" : "";
 
 function field(one, name, does) {
-  const { control, id, value } = one, off = (one.locked || ["organisation", "ai"].includes(one.from)) && html` disabled`;
+  const { control, id, value } = one, fixed = control.kind === "number" && one.offered?.length === 0; // AMC decides it for this AI
+  const off = (one.locked || ["organisation", "ai"].includes(one.from) || fixed) && html` disabled`;
   const what = html`id="${name}" name="words" data-setting="${id}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}`;
   if (control.kind === "switch") return html`<button type="button" class="s-sw" role="switch" id="${name}" data-act="${does}-switch" data-val="${id}"
     aria-checked="${String(value)}" aria-labelledby="${name}-title" aria-describedby="${name}-help"${off}><i></i>${value ? "On" : "Off"}</button>`;
   if (control.kind === "choice") {
-    const choices = Object.entries(control.values).filter(([key]) => !one.offered || key === control.default || key === value || one.offered.includes(key));
+    // A browser puts numbers before words, and "AMC decides" stands first.
+    const choices = Object.entries(control.values).sort(([a], [b]) => (b === "auto") - (a === "auto")).filter(([key]) => !one.offered || key === control.default || key === value || one.offered.includes(key));
     if (choices.length <= 3 && !off) return seg(`${does}-choice`, id + NAMED + value, choices.map(([key, words]) => [id + NAMED + key, words]), one.title);
     return html`<select ${what}>${choices.map(([key, words]) => html`<option value="${key}"${key === value && html` selected`}>${words}</option>`)}</select>`;
   }
   if (control.kind === "number") return html`<span class="s-number"><input type="number" inputmode="decimal" ${what} min="${control.min}" max="${control.max}" step="${control.step ?? 1}"
-    value="${value ?? ""}" placeholder="${beganWith(one) ?? control.empty ?? "No limit"}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
+    value="${fixed ? "" : value ?? ""}" placeholder="${fixed ? "Automatic" : beganWith(one) ?? emptyWords(control)}">${control.unit && html`<span>${control.unit}</span>`}</span>`;
   if (control.kind === "list" && control.values) {
     const ticks = Object.entries(control.values).filter(([key]) => !one.offered || one.offered.includes(key) || value.includes(key));
     return html`<div class="pills" role="group" id="${name}" tabindex="-1" aria-labelledby="${name}-title" aria-describedby="${name}-help">${ticks.map(([key, words]) =>
@@ -70,7 +75,7 @@ function field(one, name, does) {
 const WIDE = ["text", "list", "map"];
 /** Where a value comes from, when the person can change it with one press or cannot change it at all. */
 const from = (one, does) => ({
-  organisation: html`<span>Your organisation set this for this computer.</span>`,
+  organisation: html`<span>Your organisation set this for this computer. <a href="./settings#rules">All its rules</a></span>`,
   default: does === "set" && one.start !== undefined && html`<span>Your organisation chose this to begin with. You can change it.</span>`,
   chat: html`<button type="button" class="s-back" data-act="${does}-back" data-val="${one.id}" aria-label="As usual: ${one.title}">As usual</button>`,
   you: does === "set" && html`<button type="button" class="s-back" data-act="set-back" data-val="${one.id}" aria-label="Put back: ${one.title}">Put back</button>`,

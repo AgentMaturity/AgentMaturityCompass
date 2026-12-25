@@ -1,4 +1,6 @@
 /** What the settings page, `amc settings` and the API show: every setting with its words, its value and where the value comes from. */
+import { whyNotFast } from "../llm/fastRules.js";
+import { fastTimes } from "../llm/providers/fastWays.js";
 import { isPersonOnlyProvider } from "../llm/studioProviders.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { mainAi } from "../you/aboutYouCompanies.js";
@@ -20,9 +22,9 @@ export interface SettingView extends Omit<Setting, "takesEffect"> {
   readonly start?: SettingValue;
   readonly takesEffect: string;
   readonly own?: OwnChoice;
-  /** The values that make sense for this person now. */
+  /** The values that make sense for this person now, or that a rule leaves. */
   readonly offered?: readonly SettingValue[];
-  /** Why there is nothing to choose yet. */
+  /** Why there is nothing to choose yet, or the sentence about that rule. */
   readonly note?: string;
 }
 /** What stands beside a choice whose words the person writes. */
@@ -78,11 +80,25 @@ export function settingsView(person: string | null, options: PersonalFileOptions
   return { groups, settings, keeps: person !== null && mine.problem === null, problem: mine.problem, before: person === null || mine.problem !== null ? null : lastChange(person, options), sets: settingsSets(person, options) };
 }
 
+/** The faster way of an AI. It is no setting, because a setting can be kept for all new chats, and this one costs more each time. */
+interface FastWay {
+  /** How many times the usual price. */
+  readonly times: number;
+  /** Why it cannot be chosen here. */
+  readonly why?: string;
+}
+function fastWay({ provider, model, tools, workspace, agentId }: ChatAi): { readonly fast?: FastWay } {
+  const times = model === null ? null : fastTimes(provider, model);
+  if (model === null || times === null) return {};
+  const why = tools === "web" ? "A chat with the web keeps the usual speed." : whyNotFast(provider, model, workspace, agentId);
+  return { fast: { times, ...(why === null ? {} : { why }) } };
+}
+
 /** What a new chat with this AI can choose, and what it starts with when nobody chooses. */
 export function chatView(person: string | null, ai: ChatAi, workspace: string): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string; readonly own?: OwnChoice })[] } {
   // Where no chat ever has a folder, a switch for helpers would only stand in the way.
-  const never = person === null || ai.tools === "web" || isPersonOnlyProvider(ai.provider);
-  return { settings: chatChoices(ai, settingsOf(person)).filter(({ id }) => !settingAt(id).once && (!never || settingAt(id).group !== "helpers") && (ai.tools === "web" || !id.startsWith("web."))).map(choice => {
+  const noFolder = person === null || ai.tools === "web" || isPersonOnlyProvider(ai.provider);
+  return { ...fastWay(ai), settings: chatChoices(ai, settingsOf(person)).filter(({ id, never }) => never !== true && !settingAt(id).once && (!noFolder || settingAt(id).group !== "helpers") && (ai.tools === "web" || !id.startsWith("web."))).map(choice => {
     const setting = settingAt(choice.id);
     return withOwnWay({ ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] }, person, {}, ownWayStaysOut(person, { workspace, ai: ai.provider }));
   }) };

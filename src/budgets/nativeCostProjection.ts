@@ -3,6 +3,7 @@ import { displayEvidenceIdentifier as displayIdentifier } from "../session/evide
 import { parseModelMetadataSnapshot, type ModelMetadataSnapshot } from "../llm/modelCatalog.js";
 import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import type { EvidenceEvent } from "../types.js";
+import { asksFast, fastTimes } from "../llm/providers/fastWays.js";
 import { budgetMeta, measuredUsage } from "./nativeBudgetUsage.js";
 
 const object = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -90,6 +91,16 @@ export function estimateNativeUsage(metadata: unknown, value: unknown): NativeCo
     missingComponents: missing, catalogDigest: snapshot.digest };
 }
 
+/** The faster way costs a multiple of the usual price, and only when the company says that it ran. Without a word about it nobody knows the price. */
+function atItsSpeed(estimate: NativeCostEstimate, header: RequestHeaderMeta, usage: unknown): NativeCostEstimate {
+  const ran = object(usage)?.speed;
+  if (ran === "standard" || (ran === undefined && !asksFast(header.params))) return estimate;
+  const times = ran === "fast" ? fastTimes(header.providerId, header.model) : null;
+  if (times === null) return { estimatedCostUsd: null, estimateComplete: false, missingComponents: ["speed-price"], catalogDigest: estimate.catalogDigest };
+  const { estimatedCostUsd: usd, estimatedRangeUsd: range } = estimate;
+  return { ...estimate, estimatedCostUsd: usd === null ? null : usd * times, ...(range === undefined ? {} : { estimatedRangeUsd: { low: range.low * times, high: range.high * times } }) };
+}
+
 interface NativeRequestCost extends NativeCostEstimate {
   readonly headerEventId: string | null;
   readonly outcomeEventId: string | null;
@@ -168,7 +179,7 @@ export function projectNativeCost(events: readonly EvidenceEvent[], sessionId: s
     if ((meta.dispatchAttempted !== undefined && typeof meta.dispatchAttempted !== "boolean") || (values && (invalidUsage(values)
       || (values.reported === true && meta.dispatchAttempted === false)
       || (values.complete === true && event.event_type !== "request/response")))) { invalid = true; continue; }
-    const estimate = estimateNativeUsage(header.modelMetadata, meta.usage);
+    const estimate = atItsSpeed(estimateNativeUsage(header.modelMetadata, meta.usage), header, meta.usage);
     const measured = measuredUsage(meta.usage, true);
     const usage = object(meta.usage);
     const final = event.event_type === "request/response" && usage?.complete === true && meta.dispatchAttempted !== false;

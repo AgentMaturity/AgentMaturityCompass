@@ -1,6 +1,6 @@
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatCommand } from "./command.js";
-import { companyName } from "./model.js";
+import { companyName } from "../../you/aboutYouCompanies.js";
 
 export const fork: ChatCommand = {
   name: "fork",

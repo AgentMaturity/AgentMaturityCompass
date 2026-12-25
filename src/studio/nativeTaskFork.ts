@@ -229,16 +229,18 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
       const now = Date.now(), sameAi = ai.provider === parent.provider && ai.model === parent.model;
-      const next = checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, hooks.chatAi(ai, { ...parent, ...tools }), parsed.data.settings)), keepsLength = sameAi && parsed.data.settings?.["chat.max-tokens"] === undefined;
       // A later copy still tells of it, as long as it holds that message.
       const tookOver = takeOver && upTo !== undefined ? { provider: parent.provider, message: upTo + 1 }
         : parent.tookOver && (words || whole) && (upTo ?? parent.tookOver.message) >= parent.tookOver.message ? parent.tookOver : undefined;
+      const next = checkedPrivate(workspace, actor.principalId, ai, settingsForNext(parent, hooks.chatAi({ ...ai, agentId: parent.agentId }, { ...parent, ...tools }), parsed.data.settings)), effort = next.settings?.["chat.effort"];
+      const keepsLength = sameAi && effort === parent.settings?.["chat.effort"] && parsed.data.settings?.["chat.max-tokens"] === undefined;
       const wentByItself = words || whole ? parent.wentByItself?.filter(message => upTo === undefined || message <= upTo) : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...(parent.mcp ? { mcp: parent.mcp } : {}), ...tools,
         ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...next,
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
-        maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model, { length: next.settings?.["chat.max-tokens"] })),
+        maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens
+          : chatMaxTokens(ai.provider, ai.model, { effort, length: next.settings?.["chat.max-tokens"], workspace, agentId: parent.agentId })),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }) }, ...(tookOver ? { tookOver } : {}), ...(wentByItself?.length ? { wentByItself } : {}),
         submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); admitted = true; return descriptor;
@@ -275,10 +277,11 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       hooks.assertUniqueSubmission(actor, taskId, clientRequestId);
       hooks.capacity(1, true); assertNativeStorageAdmission(workspace);
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
-      const now = Date.now(), usual = settingsForChat(actor.principalId, hooks.chatAi(ai, { agentId: actor.agentId, ...today }), undefined);
+      const now = Date.now(), chosen = settingsForChat(actor.principalId, hooks.chatAi({ ...ai, agentId: actor.agentId }, { ...today }), undefined);
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
         sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
-        ...usual, maxSteps: chosenSteps(usual.settings) ?? hooks.maxSteps, maxTokens: chatMaxTokens(provider, ai.model, { length: usual.settings?.["chat.max-tokens"] }),
+        ...chosen, maxSteps: chosenSteps(chosen.settings) ?? hooks.maxSteps,
+        maxTokens: chatMaxTokens(provider, ai.model, { effort: chosen.settings?.["chat.effort"], length: chosen.settings?.["chat.max-tokens"], workspace, agentId: actor.agentId }),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); return descriptor;
     });

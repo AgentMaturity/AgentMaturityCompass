@@ -64,6 +64,7 @@ import { handleMarketplaceRoute } from '../marketplace/marketplaceRouter.js';
 import { handleDomainProofRoute } from './domainProofRouter.js';
 import { chatMessageBytes, handleNativeTasksRoute, type NativeTaskApiContext } from './nativeTasksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
+import { handleAccountRoute } from './accountRouter.js';
 import { handleInstructionsRoute } from './instructionsRouter.js';
 import { handleToldRoute } from './toldRouter.js';
 import { handleSettingsRoute } from './settingsRouter.js';
@@ -247,6 +248,11 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleBringRoute
   },
   {
+    id: 'account', description: 'This computer and its people: the way out through the network of a company (docs/COMPANY_NETWORK.md), and the own password',
+    prefixes: ['/api/v1/account'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleAccountRoute
+  },
+  {
     id: 'program-passes', description: 'Passes with which a program of the owner can only read: the list, a new one, and the end of one (docs/PROGRAM_PASS.md)',
     prefixes: ['/api/v1/program-passes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleProgramPassRoute
@@ -257,12 +263,8 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleKeepingRoute
   },
   {
-    id: 'about-you',
-    description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
-    prefixes: ['/api/v1/about-you'],
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'about-you', description: "The signed-in person's own file: what they told AMC about themselves, and which AI gets it (docs/ABOUT_YOU.md)",
+    prefixes: ['/api/v1/about-you'], methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleAboutYouRoute
   },
   {
@@ -291,21 +293,13 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleExampleRoute
   },
   {
-    id: 'a4',
-    description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
-    prefixes: ['/api/v1/a4'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'a4', description: 'A4 Forge projects and gates (preview, on by default: 404 A4_PREVIEW_DISABLED under AMC_A4_PREVIEW=0)',
+    prefixes: ['/api/v1/a4'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleA4Route
   },
   {
-    id: 'operator',
-    description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
-    prefixes: ['/api/v1/operator'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'operator', description: 'Operator workflow: plan diff and activation, blocker inbox, review packets, opt-in review timing (P2-22)',
+    prefixes: ['/api/v1/operator'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleOperatorRoute
   },
   {

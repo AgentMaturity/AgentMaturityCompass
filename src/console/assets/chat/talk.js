@@ -28,6 +28,7 @@ import { later } from "./later.js";
 import { ownPicture } from "./pictures.js";
 import { tookOver } from "./takeOver.js";
 import { canChange, clock, costOf, over, tookWords } from "./turns.js";
+import { waitWords } from "./waits.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
 export const WISHES = {
@@ -142,11 +143,12 @@ function writingNow(turn, index, view) {
   const { writer: ai, task, stopping } = view;
   const step = turn.steps.at(-1);
   const searching = task?.tools === "web" && step?.status === "in_progress" && step.text === "web_search";
-  const state = stopping ? "is stopping" : waitingLine(task, view.decisions, view.stale) ||
-    (searching ? "Searching the web" : task ? "is writing" : "is getting ready");
+  const fixed = stopping ? "is stopping" : waitingLine(task, view.decisions, view.stale) || (searching && "Searching the web");
+  // Until the first reading of the chat nobody knows more than that the question is on its way.
+  const other = task && (ai.helperId || task.queue || turn.steps.length > 0) ? "is writing" : "is getting ready", state = fixed || waitWords(task) || other;
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
-  return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span>${
-    state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index), false, task)}${helpers(view, turn)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
+  return html`<div class="c-say"><p class="c-who"><span class="c-needle">${needle(22)}</span><strong>${nameOf(ai)}</strong><span${
+    !fixed && html` id="c-wait" data-other="${other}"`}>${state}</span>${madeUpNote(ai)}</p>${work(turn.steps, restOf(view, index), false, task)}${helpers(view, turn)}<div class="words c-text${ai.helperId && " c-plain"}" id="c-live"></div>
     ${note("chat", "AMC shows the answer when it is complete.", "c-complete")}
     ${note("lock", "AMC shows the rest when the answer is complete. This part may hold a password.", "c-held")}
     ${note("retry", "AMC does not answer right now. This page asks again by itself.", "c-lost")}
@@ -160,7 +162,7 @@ function answer(turn, index, now, last) {
   const ended = !task.trial && !task.queue && last && !fail, end = ended && !task.stop && cut(task, began, halted);
   // What is read aloud when it is new: the answer, and not the buttons below it.
   return html`<div class="c-say"><div${last && fresh && html` data-result`}><p class="c-who"><strong>${nameOf(ai)}</strong>${
-    madeUpNote(ai)}</p>${thinking(turn)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${last && helpers(now, turn)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
+    madeUpNote(ai)}</p>${thinking(turn, ai)}${work(turn.steps, restOf(now, index), true, task, last && !now.readOnly && !task.queue && !task.helperId && !over(task))}${last && helpers(now, turn)}${whatChanged(turn, task)}${plan || turn.say && (task.helperId ? html`<div class="words c-text c-plain"><bdi>${turn.say}</bdi></div>` : html`<div class="words c-text">${answerText(turn)}</div>`)}
     ${end && html`<p class="c-cut">${ico("stopped", 18)}<span>${end[0]}</span>${!now.readOnly && btn(end[1], { act: end[1] === "Go on" ? "go-on" : "again" })}</p>`}${ended && task.stop && stopLine(task, began, now.readOnly)}</div>
     ${last && task.leftOut > 0 && html`<p class="c-note">${ico("alert", 18)}<span>${
       nameOf(ai)} has room for a short chat only. It did not get the first ${
@@ -168,21 +170,21 @@ function answer(turn, index, now, last) {
     ${longLine(task, turn)}${last && nearLine(now.near)}${last && usedLine(used, WAYS[task.settings?.["chat.style"]])}${turn.say && !plan && foot(turn, index, now, last)}${index === 0 && folderNote(now)}${last && everyTime(ask)}${takesPlace(turn, last, now)}</div>`;
 }
 
-const paper = (ai, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${nameOf(ai)}">
-  <p class="c-from"><strong>${nameOf(ai)}</strong><span>${cost}</span></p>${inside}</article>${below}</li>`;
-const takes = (ai, which) => btn(`Take ${nameOf(ai)}'s answer`, { act: "take-one", val: which });
+const paper = (name, cost, inside, below) => html`<li><article class="paper c-paper" aria-label="The answer of ${name}">
+  <p class="c-from"><strong>${name}</strong><span>${cost}</span></p>${inside}</article>${below}</li>`;
+const takes = (ai, which, level) => btn(level ? `Take the answer with “${level}”` : `Take ${nameOf(ai)}'s answer`, { act: "take-one", val: which });
 
-/** The same question to two AIs (two.js). Each answer is a paper of its own, and the person takes one. */
-function pair(turn, { task, turns, two: { ai, busy, say, fail, cost } }) {
-  const first = known(turn), only = !busy && !say; // the second AI gave no answer
+/** The same question to two AIs, or to one AI at two levels of thinking (two.js). Each answer is a paper of its own, and the person takes one. */
+function pair(turn, { task, turns, two: { ai, busy, say, fail, cost, levels: [low, high] = [] } }) {
+  const named = (one, level) => level ? `${nameOf(one)}, ${level}` : nameOf(one), first = known(turn), only = !busy && !say; // the second AI gave no answer
   const one = html`<div class="words c-text">${answerText(turn)}</div>`;
   const two = html`<div class="words c-text"${busy && html` id="c-other"`}>${say ? asWords(say) : html`<p>${fail}</p>`}</div>`;
-  const head = only ? html`<strong>${nameOf(ai)} gave no answer</strong>`
-    : html`<strong>Two answers</strong><span>${busy ? `${nameOf(ai)} is writing` : "Take the one you like"}</span>`;
+  const head = only ? html`<strong>${named(ai, high)} gave no answer</strong>`
+    : html`<strong>Two answers</strong><span>${busy ? `${named(ai, high)} is writing` : "Take the one you like"}</span>`;
   const back = btn(`Go on with ${nameOf(first)}`, { act: "take-one", val: "first" });
   return html`<div class="c-say"><p class="c-who">${head}</p><ul class="c-two">${
-    paper(first, costOf(turn, task, turns.length), one, !only && takes(first, "first"))}${
-    paper(ai, cost, html`${two}<p class="c-note" id="c-other-complete" hidden>AMC shows the answer when it is complete.</p>`, only ? back : say && takes(ai, "other"))}</ul></div>`;
+    paper(named(first, low), costOf(turn, task, turns.length), one, !only && takes(first, "first", low))}${
+    paper(named(ai, high), cost, html`${two}<p class="c-note" id="c-other-complete" hidden>AMC shows the answer when it is complete.</p>`, only ? back : say && takes(ai, "other", high))}</ul></div>`;
 }
 
 const mark = (text) => html`<li class="c-mark"><span>${text}</span></li>`;

@@ -33,7 +33,9 @@ export function chatProgram(args: readonly string[], { interactiveApprovals, ask
   const outside = withFirmProxy(workspace, runtimeChildEnv(process.env, true));
   const command = [...(outside.NODE_USE_ENV_PROXY === "1" ? [NO_PROXY_WARNING] : []), ...process.execArgv, resolve(entry), ...(agentId === null ? [] : ["--agent", agentId]),
     ...(steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args)];
-  return { key: [...command, JSON.stringify(about), ...(needs === null ? [] : [needs])], start: (early = false) => {
+  // A program that waits for the next question took the proxy when it started, so the proxy counts among what has to be the same.
+  const key = [...command, JSON.stringify(about), JSON.stringify([outside.HTTPS_PROXY, outside.HTTP_PROXY, outside.NO_PROXY, outside.NODE_EXTRA_CA_CERTS]), ...(needs === null ? [] : [needs])];
+  return { key, start: (early = false) => {
     // The piped child follows this terminal's colour decision (chalk honours NO_COLOR, --no-color, TERM=dumb).
     const env: NodeJS.ProcessEnv = { ...outside, ...(passphrase === null ? {} : { AMC_VAULT_PASSPHRASE: passphrase }),
       ...(chalk.level > 0 ? { FORCE_COLOR: String(chalk.level) } : {}), ...(stream === true ? { [LIVE_FRAME_ENV]: "1" } : {}), ...(early ? { [CHAT_NEXT_RUN_ENV]: "1" } : {}), ...about };

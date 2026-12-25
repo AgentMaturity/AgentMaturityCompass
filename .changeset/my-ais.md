@@ -8,7 +8,7 @@ The lists of AIs say more before you choose. In a chat, "All AIs of ..." shows a
 
 The web can go on or off in a chat that already runs. Open the menu that shows what the AI may use, and press "The web" or "Only this chat". The change counts from your next message. Before the web goes on, AMC says who chooses the search words. The setting "New chats may look things up on the web" (`amc settings set ai.web on`) makes it your usual choice.
 
-AMC works behind the proxy of a firm. `amc up` takes `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS` from your shell, and chats in the browser use them. So do `amc chat`, `amc ask`, `amc review`, `amc models list`, `amc usage --left` and the test of a key. A ChatGPT plan does not work behind a proxy yet, and AMC says so before anything goes out. Programs on this computer, such as Ollama, are still asked directly. When AMC cannot use the proxy, it sends nothing and says why.
+AMC works behind the proxy of a firm. `amc up` takes `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS` from your shell, and chats in the browser use them. So do `amc chat`, `amc ask`, `amc review`, `amc models list`, `amc usage --left` and the test of a key. The sign-in with a ChatGPT plan uses the proxy too. Programs on this computer, such as Ollama, are still asked directly. When AMC cannot use the proxy, it sends nothing and says why.
 
 AMC shows what is left at OpenRouter and DeepSeek. Open the AI on Connections and press "What is left?", or type `amc usage --left`. The other companies do not tell AMC, so AMC leads to their own page and never guesses. The sheet "Which AI should answer?" says which plans work.
 

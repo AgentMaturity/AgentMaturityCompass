@@ -6,6 +6,8 @@
  * Not every AI takes every value. A kept choice that an AI lacks steps aside, with a sentence for the person. A choice
  * for this one chat is refused then, never replaced by another value.
  */
+import { ANSWERS } from "./chat/answers.js";
+import { FINE } from "./chat/fine.js";
 import { COMMANDS } from "./chat/commands.js";
 import { HELPERS } from "./chat/helpers.js";
 import type { ChatAi, ChatOptions, Choices, ProgramOptions } from "./chat/option.js";
@@ -20,7 +22,7 @@ import { inWords, type SettingValue } from "./settingTypes.js";
 export type { ChatAi, Choices } from "./chat/option.js";
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING, ...COMMANDS, ...HELPERS, ...LONG_CHATS, ...STYLE, ...WEB_SEARCH };
+const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...COMMANDS, ...HELPERS, ...FINE, ...LONG_CHATS, ...STYLE, ...WEB_SEARCH };
 
 /** One setting of one chat. */
 export interface ChatChoice {
@@ -32,6 +34,14 @@ export interface ChatChoice {
   readonly offered?: readonly SettingValue[];
   /** The ones among them that a usual choice may use without asking. */
   readonly known?: readonly SettingValue[];
+  /** The value the AI takes when nobody chooses one, where its company names it. */
+  readonly usual?: SettingValue;
+  /** The highest value allowed here. A chat that holds more goes on with this one. */
+  readonly highest?: SettingValue;
+  /** The person keeps this value for this one AI. */
+  readonly forAi?: true;
+  /** This AI never has this setting. */
+  readonly never?: true;
   /** Why a value is missing, or why the usual choice does not count here. */
   readonly note?: string;
 }
@@ -39,13 +49,18 @@ export interface ChatChoice {
 const CHAT_IDS = SETTING_IDS.filter(id => settingAt(id).chat === true);
 
 function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: SettingValue | undefined, tried: boolean): ChatChoice {
-  const { control, title } = settingAt(id), takes = OPTIONS[id]?.takes?.(ai);
+  const { control, title } = settingAt(id), option = OPTIONS[id], takes = option?.takes?.(ai);
+  // The organisation's usual value stands above a value for one AI, and that one above the person's usual value. What the
+  // organisation only gave to begin with never stands above what the person chose.
+  const own = option?.ownIn === undefined || kept.source(id) === "organisation" || kept.source(option.ownIn) === "default" && kept.source(id) === "you" ? undefined : option.own?.(ai, kept);
   const has = (value: SettingValue | null, among: readonly SettingValue[] | undefined): boolean => among === undefined || value === control.default || value !== null && among.includes(value);
   if (asked !== undefined) {
     assertValue(id, asked);
     if (!has(asked, takes?.values)) throw new SettingsError("AI_LACKS_VALUE", 409, control.kind !== "choice" ? takes!.why : `This AI cannot use "${inWords(control, asked)}" for "${title}". ${takes!.why}`);
   }
-  const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known };
+  const mine: SettingValue | null = own ?? kept.get(id), from = own === undefined ? kept.source(id) : kept.source(option!.ownIn!);
+  if (asked !== undefined && own !== undefined && from === "organisation" && asked !== own) throw new SettingsError("SET_BY_ORGANISATION", 403, `Your organisation set "${title}" for this AI.`);
+  const limits = takes === undefined ? {} : { offered: takes.values, known: takes.known, ...(takes.usual === undefined ? {} : { usual: takes.usual }), ...(takes.highest === undefined ? {} : { highest: takes.highest }), ...(takes.never === undefined ? {} : { never: takes.never }) };
   if (takes?.needs !== undefined) return { id, value: takes.needs, from: "ai", ...limits, note: takes.why };
   const narrow = OPTIONS[id]?.narrow as ((ai: ChatAi, value: SettingValue) => SettingValue | null) | undefined;
   if (narrow !== undefined) {
@@ -53,11 +68,11 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
     return part === null ? { id, value: control.default, from: "default" } : { id, value: part, from: asked === undefined ? kept.source(id) : "chat" };
   }
   if (asked !== undefined) return { id, value: asked, from: "chat", ...limits };
-  const mine: SettingValue | null = kept.get(id), from = kept.source(id);
-  if (!has(mine, tried ? takes?.values : takes?.known)) {
-    return { id, value: control.default, from: "default", ...limits, note: `${from === "you" ? "Your usual" : "Your organisation's"} choice "${inWords(control, mine)}" does not count here. ${takes!.why}` };
+  // Who names one AI has chosen for it, so the level may also be one that AMC only offers to try.
+  if (!has(mine, tried || own !== undefined ? takes?.values : takes?.known)) {
+    return { id, value: control.default, from: "default", ...limits, note: `${from === "default" || from === "organisation" ? "Your organisation's" : "Your usual"} choice "${inWords(control, mine)}" does not count here. ${takes!.why}` };
   }
-  return { id, value: mine, from, ...limits, ...(takes !== undefined && (control.kind !== "choice" || takes.known.length < Object.keys(control.values).length - 1) ? { note: takes.why } : {}) };
+  return { id, value: mine, from, ...limits, ...(own === undefined ? {} : { forAi: true }), ...(takes !== undefined && (control.kind !== "choice" || takes.known.length < Object.keys(control.values).length - 1) ? { note: takes.why } : {}) };
 }
 
 /**
@@ -66,7 +81,8 @@ function choiceFor(id: SettingId, ai: ChatAi, kept: Pick<Settings, "get" | "sour
  */
 export function chatChoices(ai: ChatAi, kept: Pick<Settings, "get" | "source">, asked: Choices = {}, tried = false): readonly ChatChoice[] {
   for (const name of Object.keys(asked)) if (settingAt(isSettingId(name) ? name : knownSetting(name)).chat !== true) throw new SettingsError("SETTING_UNKNOWN", 404, `AMC has no chat setting ${name}.`);
-  return CHAT_IDS.map(id => choiceFor(id, ai, kept, asked[id], tried));
+  const effort = ai.effort ?? String(choiceFor("chat.effort", ai, kept, asked["chat.effort"], tried).value);
+  return CHAT_IDS.map(id => choiceFor(id, { ...ai, effort }, kept, asked[id], tried));
 }
 
 /** What goes into the signed record: each choice that somebody, the organisation or the AI made, and nothing for what AMC came with. */

@@ -20,6 +20,7 @@ export function path(key, s) {
   if (key === "assessment") return `/agents/${id}/status?view=assessment`;
   if (key === "config" && (s.id === "default" || project || s.inventory?.agents?.some(a => a.agentId === s.id) ||
       s.inventory?.unregistered?.some(a => a.agentId === s.id && a.hooks?.length))) return;
+  if (key === "company") return "/auth/organisation";
   if (key === "limits" && !s.inventory?.agents?.some(a => a.agentId === s.id && a.limit?.ok === false)) return;
   if (key === "house" && !owner(s.me)) return;
   if (key === "counts" && !project?.deployedReleaseId) return;

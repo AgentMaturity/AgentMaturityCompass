@@ -15,6 +15,9 @@
  * the database engine guard (storage/nativeGuard.js); it runs here too, first, as it does for cli.js. Nothing else
  * ran for --version before commander printed it: no agent-mode, trust, vault or config check (those run in the
  * preAction hook and in command actions, which --version never reached).
+ *
+ * Where a company lets requests out only through its proxy, the command starts once more with the names that Node needs
+ * (net/companyNetwork.ts), because Node reads them only at its start. Without a proxy nothing starts twice.
  */
 import * as nodeModule from "node:module";
 import { readdirSync, realpathSync } from "node:fs";
@@ -29,6 +32,17 @@ if (args.length === 1 && (args[0] === "--version" || args[0] === "-V")) {
   process.stdout.write(`${amcVersion}\n`);
   process.exit(0);
 }
+
+// Node asks this name at every connection. Taken out here, no part of AMC and no program that it starts sees it.
+if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0") {
+  delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+  process.stderr.write("AMC checks every certificate. It ignores NODE_TLS_REJECT_UNAUTHORIZED in your shell.\n");
+}
+
+const { networkEnvironment, startAgain } = await import("./net/companyNetwork.js");
+// A command that an AI typed must not choose the way of AMC's requests.
+const network = process.env.AMC_STARTED_BY_AI ? process.env : networkEnvironment(process.env);
+if (network !== process.env) startAgain(network);
 
 // Node 20 has neither API; Node 22 and later have both.
 const { enableCompileCache, registerHooks } = nodeModule as Partial<typeof nodeModule>;

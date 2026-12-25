@@ -57,6 +57,8 @@ export interface NativeTaskStart {
   readonly setup?: { readonly name: string; readonly fingerprint: string };
   /** Choices for this chat by the name of the setting (docs/SETTINGS.md). They win over the ones the person keeps. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
+  /** The faster way of this AI, for this one chat, at a higher price (src/llm/fastRules.ts). */
+  readonly fast?: true;
 }
 /** Original bytes only. Filenames, URLs, paths and caller-supplied commitments are not authority. */
 export type NativeTaskInputPart =
@@ -185,6 +187,8 @@ export interface NativeTaskHistory {
 }
 export interface NativeTaskView {
   readonly leftOut?: number;
+  /** While an answer is being written: since when AMC waits for the AI, or when it asks again. */
+  readonly waiting?: import("./nativeTaskWaiting.js").NativeTaskWaiting;
   /** Every host that got a question of this chat, from its signed record. Absent before the first question and for made-up answers. */
   readonly hosts?: readonly string[];
   readonly failure?: import("../llm/aiFailures.js").AiFailure;
@@ -219,6 +223,7 @@ export interface NativeTaskView {
   readonly setup?: string;
   /** The settings the chat started with, except for plain defaults. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
+  readonly fast?: true;
   readonly state: NativeTaskState; readonly createdAt: number; readonly updatedAt: number;
   readonly archived: boolean;
   /** The chat that this one comes from, and the chat that goes on in place of this one. */
@@ -285,7 +290,7 @@ export interface NativeTaskService {
   readonly shellOptIn?: "cli-flag" | null;
   configuration(actor: NativeTaskActor): Promise<NativeTaskConfiguration>;
   /** The AI of a new chat in the browser, with what this workspace adds to its settings. */
-  chatAi?(ai: ChatAi, agentId?: string): ChatAi;
+  chatAi?(ai: ChatAi): ChatAi;
   /** The key store Studio's own chats read. Throws while it is locked; the caller closes it. */
   openKeyStore(): LocalCredentialsService;
   removeChatKey?(name: string, check: (current: string | null) => void): Promise<void>;

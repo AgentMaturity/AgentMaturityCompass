@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { sessionFromRequest } from "../auth/authApi.js";
 import type { SessionPayload } from "../auth/sessionTokens.js";
+import { ownNetworks } from "../pairing/ownNetworks.js";
 
 export const NATIVE_INTENT_HEADER = "x-amc-native-intent";
 export const NATIVE_INTENT_VALUE = "task-workspace-v1";
@@ -49,11 +50,11 @@ export function canonicalOrigin(value: string): string | null {
   } catch { return null; }
 }
 
-/** Trusted bind/configuration values only. Forwarded headers never add an allowed origin. */
+/** Trusted bind/configuration values only. Forwarded headers never add an allowed origin. Listening on every address means this computer and its own addresses in its networks. */
 export function nativeAllowedBrowserOrigins(host: string, port: number, extra: readonly string[] = []): readonly string[] {
   const bareHost = host.replace(/^\[|\]$/g, "").toLowerCase();
-  const hosts = ["127.0.0.1", "localhost", "::1"].includes(bareHost)
-    ? ["127.0.0.1", "localhost", "::1"] : [bareHost];
+  const here = ["127.0.0.1", "localhost", "::1"];
+  const hosts = here.includes(bareHost) ? here : bareHost === "0.0.0.0" ? [bareHost, ...here, ...ownNetworks().map(({ address }) => address)] : [bareHost];
   const candidates = [...hosts.map(value => `http://${value.includes(":") ? `[${value}]` : value}:${port}`), ...extra];
   const origins = candidates.map(canonicalOrigin);
   if (origins.some(value => value === null)) throw new Error("Native browser origins must be explicit HTTP(S) origins without credentials or URL paths.");
@@ -70,11 +71,21 @@ export function isNativeStudioPath(pathname: string): boolean {
     || pathname === "/api/v1/changes" || pathname.startsWith("/api/v1/changes/")
     || pathname === "/api/v1/folders/here"
     || pathname === "/api/v1/chats" || pathname.startsWith("/api/v1/chats/")
-    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/") || pathname.startsWith("/api/v1/fence/")
+    || pathname === "/api/v1/settings" || pathname.startsWith("/api/v1/settings/") || pathname.startsWith("/api/v1/fence/") || isOwnAccountPath(pathname)
     || pathname === "/api/v1/told" || pathname === "/api/v1/instructions" || isOwnerPath(pathname);
 }
 
-/** The skills and add-ons of this computer, the hooks of this folder, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, and which acts need a signature: Studio hands these routers the owner who signed in. */
+/** Where people change their own account, and an owner the rules for all of them: these routers get the sign-in itself. */
+export function isOwnAccountPath(pathname: string): boolean {
+  return ["/api/v1/account/password", SECOND_STEP_PATH, `${SECOND_STEP_PATH}/off`, SIGN_IN_RULES_PATH, ...OWNER_FOR_PEOPLE_PATHS].includes(pathname);
+}
+export const SECOND_STEP_PATH = "/api/v1/account/second-step";
+export const SIGN_IN_RULES_PATH = "/api/v1/account/sign-in-rules";
+export const SIGNATURE_NAME_PATH = "/api/v1/account/name-for-signatures";
+/** What an owner does for one person: when the account ends, who answers while somebody is away, and a mistake in the name for signatures. */
+export const OWNER_FOR_PEOPLE_PATHS: readonly string[] = ["/api/v1/account/ends", "/api/v1/account/lent", SIGNATURE_NAME_PATH];
+
+/** The skills and add-ons of this computer, the hooks of this folder, its way out, bringing things from another program, the steps with a tool program, copies of the workspace, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, and which acts need a signature: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
     || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
@@ -89,6 +100,7 @@ export function isOwnerPath(pathname: string): boolean {
     || pathname.startsWith("/api/v1/keeping/")
     || pathname.startsWith("/api/v1/instructions/")
     || pathname === "/api/v1/program-passes" || pathname.startsWith("/api/v1/program-passes/")
+    || pathname === "/api/v1/account/network" || pathname === "/api/v1/account/network/try" || pathname === "/api/v1/account/network/devices"
     || pathname === "/api/v1/policy/signatures";
 }
 
@@ -199,12 +211,14 @@ export const ACCOUNT_NEEDED = { ok: false, code: "ACCOUNT_NEEDED", error: "This 
 /** Exact methods and paths only. An added handler gets no access by default. */
 const THIS_COMPUTER_ROUTES = [
   // Identity, signing in, signing out and public probes.
-  /^GET \/(?:auth\/(?:me|first-owner|owner-check)|healthz?|readyz)$/,
+  /^GET \/(?:auth\/(?:me|first-owner|owner-check|organisation)|healthz?|readyz)$/,
   /^POST \/auth\/(?:start|login|logout|first-owner|owner-check)$/,
   // Home reads in app.js and the project picker.
   /^GET \/(?:agents|status|benchmarks\/stats|industry-packs\/list|onboarding\/status|api\/v1\/a4\/(?:projects|options))$/,
   // The settings with what AMC came with, and what an AI takes of them. This browser keeps the changes until there is an account.
   /^GET \/api\/v1\/settings(?:\/chat)?$/,
+  // The rules of the organisation on this computer.
+  /^GET \/api\/v1\/account\/organisation$/,
   // What the open folder brings along: names only. The yes needs an account.
   /^GET \/api\/v1\/folders\/here$/,
   // The chat list, choices, words and recorded history.

@@ -16,6 +16,13 @@ const GUIDANCE = {
   SERVER: ["The provider reported a server error.", "Inspect recorded retry attempts and settlement before continuing. A partial reply is not a completed task; the existing retry policy remains authoritative."],
   TIMEOUT: ["The provider request or stream timed out.", "Inspect this session's failed attempt, retained partial output and budget status before a deliberate resume. A timeout does not prove zero usage or that no work occurred."],
   TRANSPORT: ["The connection to the model provider failed.", "Check that the address below is right and its server is running (a local Ollama needs ollama serve and the model pulled with ollama pull), then run the task again. When the connection never opened, the budget counts the request as costing nothing."],
+  PROXY_UNREADABLE: ["AMC cannot use the proxy that this computer names, so nothing was sent.", "Run amc doctor: it says what is wrong with the address in HTTPS_PROXY."],
+  PROXY_AWAY: ["AMC does not reach the proxy that this computer names, so nothing was sent.", "Check HTTPS_PROXY in your shell, or ask whoever looks after your network. Then ask again."],
+  PROXY_SIGN_IN: ["The proxy wants a name and a password, so nothing was sent.", "Put them into HTTPS_PROXY in your own shell: http://name:password@proxy.example.org:8080. AMC does not show or store them."],
+  PROXY_REFUSES: ["The proxy does not let requests to the address below through, so nothing was sent.", "Ask whoever looks after your network to allow this address."],
+  CERTIFICATE_UNKNOWN: ["This computer does not trust the certificate of the address below, so AMC did not connect and nothing was sent.", "If your company looks into encrypted traffic, ask for its certificate file and name it in your shell: export NODE_EXTRA_CA_CERTS=/path/to/company.pem"],
+  CERTIFICATE_ENDED: ["The certificate of the address below has ended, so AMC did not connect and nothing was sent.", "Check the date of this computer, or ask whoever looks after your network."],
+  CERTIFICATE_OTHER: ["The certificate that AMC got belongs to another address, so AMC did not connect and nothing was sent.", "Ask whoever looks after your network."],
   REFUSAL: ["The provider refused the request or filtered its reply.", "Read the request and any partial reply in this session with amc session show <session-id>. The same request is likely to be refused again; change the request or the model before another deliberate run."],
   MODEL_UNAVAILABLE: ["The provider said the requested model does not exist or is not available to this account.", "Check the model name and the account's model access, then start the run with a model the provider offers (--model). For openai, openai-responses and deepseek, amc models list --provider <id> prints the models the provider reports."],
   EMPTY_RESPONSE: ["The provider returned no usable completed reply.", "Inspect the recorded failed attempt and configured retry policy. No task completion is implied by an empty response."],
@@ -48,7 +55,7 @@ export interface NativeRunDiagnostic {
   readonly turn: number | null;
   readonly step: number | null;
   readonly guidance: NativeFailureGuidance;
-  /** For TRANSPORT and TIMEOUT: the provider address the request went to (from the signed header's route), when recorded. */
+  /** For TRANSPORT, TIMEOUT and a proxy or a certificate that did not open the way: the provider address the request went to (from the signed header's route), when recorded. */
   readonly origin?: string;
   /** For AMC_NATIVE_BUDGET_REFUSED: AMC's own refusal text, which names the limit and the next step. */
   readonly budgetCause?: string;
@@ -151,7 +158,7 @@ export function projectNativeRunDiagnostics(events: readonly EvidenceEvent[], se
     const failure = own(meta, "failure"), code = own(failure, "code");
     const valid = linked && own(meta, "outcome") === "failed" && typeof code === "string"
       && (own(meta, "finishReason") === "error" || own(meta, "finishReason") === "aborted");
-    const origin = valid && (code === "TRANSPORT" || code === "TIMEOUT") ? safeOrigin(header?.physicalRoute?.baseUrl) : null;
+    const origin = valid && (code === "TRANSPORT" || code === "TIMEOUT" || /^(?:PROXY|CERTIFICATE)_/.test(code)) ? safeOrigin(header?.physicalRoute?.baseUrl) : null;
     const budgetCause = valid && code === "AMC_NATIVE_BUDGET_REFUSED" ? safeBudgetCause(own(failure, "message")) : null;
     const residency = valid && code === "AMC_RESIDENCY_EGRESS_BLOCKED" ? safeResidency(own(meta, "residency")) : null;
     rows.push({ eventId: event.id, source: "request-failure", turn, step,

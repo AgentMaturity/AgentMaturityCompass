@@ -1,7 +1,7 @@
 // No AI can answer yet, or the old one cannot any more. The sheet of look/parts/ways.js connects one, and this file goes on
 // with it: the words that waited go out at once.
 import { openWays } from "../look/parts/ways.js";
-import { remember } from "./ais.js";
+import { forNew, remember } from "./ais.js";
 import { ask, question } from "./ask.js";
 import { field } from "./bar.js";
 import { helperGroup } from "./programView.js";
@@ -34,7 +34,7 @@ async function goOn(api, chosen, { sends, then, open, fail, waiting }) {
   await lookAgain(api);
   if (api.state.open !== open || api.state.fail !== fail || (sends && field()?.value.trim() !== waiting)) return;
   // After a new key for the same company the AI that was asked answers, and not the usual one of that company.
-  const ai = fail?.ai.provider === chosen.provider && fail.ai.model ? fail.ai : remember(chosen);
+  const ai = fail?.ai.provider.replace("-responses", "") === chosen.provider && fail.ai.model ? fail.ai : remember(forNew(api.state.can, chosen, api.state.ai));
   await then(api, ai);
   return sends ? ask(api, field().value, api.state.files) : undefined;
 }

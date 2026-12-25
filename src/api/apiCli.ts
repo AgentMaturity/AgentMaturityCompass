@@ -66,7 +66,7 @@ export function registerApiCommands(program: Command): void {
       }
       console.log("");
       console.log(chalk.gray("  Base URL: http://localhost:3212"));
-      console.log(chalk.gray("  Auth:     a protected route accepts only a console session (the amc_session cookie) or the"));
+      console.log(chalk.gray("  Auth:     a protected route accepts only a console session (the cookie of the sign-in) or the"));
       console.log(chalk.gray("            x-amc-admin-token header, whose value is in .amc/studio/admin.token;"));
       console.log(chalk.gray("            some routes accept only a console session. Agent and lease credentials cannot call /api/v1,"));
       console.log(chalk.gray("            and there is no scoped service credential."));
@@ -100,7 +100,7 @@ export function registerApiCommands(program: Command): void {
       console.log("");
       console.log(chalk.bold("  Authentication:"));
       console.log("  A protected /api/v1 route accepts only a console session (sign in to the console; the session is");
-      console.log("  the amc_session cookie) or the x-amc-admin-token header, whose value is in .amc/studio/admin.token;");
+      console.log("  the cookie of the sign-in) or the x-amc-admin-token header, whose value is in .amc/studio/admin.token;");
       console.log("  some routes accept only a console session. The example reads the header from standard input so");
       console.log("  the token does not appear in curl's argument list.");
       console.log("  The admin token is the workspace's administrative credential. Keep its file private to the account");

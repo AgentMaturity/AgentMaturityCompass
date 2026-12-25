@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { recordChatLink, createTrackedSessionAsync, setSessionCookie, verifyTrackedSessionToken, revokeSessionByToken } from "../auth/authApi.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { recordChatLink, createTrackedSessionAsync, signInFrom, verifyTrackedSessionToken, revokeSessionByToken } from "../auth/authApi.js";
+import { giveSignIn, seenFrom } from "../auth/browserSignIn.js";
 import { takeStartCode } from "../auth/startCodes.js";
 import { loadLanMode, verifyLanModeSignature } from "../pairing/lanMode.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -39,12 +39,17 @@ export function sameLinuxUser(table: string, client: number, server: number, uid
   });
 }
 
+/** The caller sits at this computer and named it by its own address. No program between them says that it forwards. */
+export function fromThisComputer(req: IncomingMessage, port: number): boolean {
+  const { host } = req.headers;
+  return local.has(req.socket.remoteAddress ?? "") && local.has(req.socket.localAddress ?? "") &&
+    ["127.0.0.1","[::1]","localhost"].some(name => host === name + ":" + port) &&
+    !Object.keys(req.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-"));
+}
+
 export function directSameOrigin(req: IncomingMessage, port: number): boolean {
-  const { host, origin } = req.headers;
-  if (!local.has(req.socket.remoteAddress ?? "") || !local.has(req.socket.localAddress ?? "") ||
-    !["127.0.0.1","[::1]","localhost"].some(name => host === name + ":" + port) ||
-    Object.keys(req.headers).some(name => name === "forwarded" || name.startsWith("x-forwarded-")) ||
-    origin !== "http://" + host || req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json" ||
+  if (!fromThisComputer(req, port) || req.headers.origin !== "http://" + req.headers.host ||
+    req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json" ||
     (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin")) return false;
   if (process.platform === "linux" && req.socket.remotePort && process.getuid) {
     for (const path of ["/proc/net/tcp", "/proc/net/tcp6"]) {
@@ -63,17 +68,17 @@ export async function startLink(workspace: string, req: IncomingMessage, res: Se
     const { code } = input.parse(JSON.parse(await read()));
     const person = allowed() && takeStartCode(workspace, "chat", code, false);
     if (!person) return null;
-    const previous = parseCookieHeader(req.headers.cookie, "amc_session");
+    const previous = signInFrom(workspace, req.headers.cookie);
     if (previous && verifyTrackedSessionToken({ workspace, token: previous }).ok) return takeStartCode(workspace, "chat", code) ? { ok: true, kept: true } : null;
     const session = await createTrackedSessionAsync({ workspace, userId: person.userId, username: person.username, roles: ["OPERATOR"],
-      scope: "this_computer", authSource: "LOCAL_USER", passwordChangedTs: person.passwordChangedTs });
+      scope: "this_computer", authSource: "LOCAL_USER", passwordChangedTs: person.passwordChangedTs, seen: seenFrom(req) });
     token = session.token;
     if (!takeStartCode(workspace, "chat", code)) return null;
     if (person.namedTs !== undefined) await recordChatLink(workspace, person.userId);
     await writeStudioAuditEventAsync({ workspace, auditType: "HUMAN_LOGIN_SUCCESS", severity: "LOW",
       payload: { username: person.username, userId: person.userId, scope: "this_computer" } });
     if (!allowed() || !verifyTrackedSessionToken({ workspace, token, acceptScope: "this_computer" }).ok) return null;
-    setSessionCookie(res, token, 28800);
+    giveSignIn(workspace, req, res, token, 28800);
     token = undefined;
     return { ok: true };
   } catch { return null; }

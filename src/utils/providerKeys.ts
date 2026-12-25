@@ -1,4 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
+import { networkNames, QUIET } from "../net/companyNetwork.js";
 
 export const PROVIDER_KEY_ENV_NAMES = [
   "OPENAI_API_KEY",
@@ -130,6 +131,10 @@ export function runtimeChildEnv(parent: NodeJS.ProcessEnv, inheritAll = false): 
       if (key.startsWith("AMC_") && value !== undefined && (!isAmcSecretEnv(key) || RUNTIME_CHILD_AMC_SECRETS.includes(key))) env[key] = value;
     }
   }
+  // The way out through a company's proxy. Commands of an AI (commandEnv) get none of it.
+  Object.assign(env, networkNames(inheritAll ? env : parent));
+  if (env.NODE_USE_ENV_PROXY === "1" && !env.NODE_OPTIONS?.includes(QUIET)) env.NODE_OPTIONS = [env.NODE_OPTIONS, QUIET].filter(Boolean).join(" ");
+  if (env.NODE_TLS_REJECT_UNAUTHORIZED !== undefined) env.NODE_TLS_REJECT_UNAUTHORIZED = undefined;
   for (const key of ["HOME", "USERPROFILE", "AMC_HOME", "AMC_CONTROL_CHECKPOINT_DIR",
     "AMC_CREDENTIALS_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_VAULT_PASSPHRASE_FILE"]) {
     const path = env[key]?.trim();

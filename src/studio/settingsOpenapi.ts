@@ -23,6 +23,9 @@ const chatSetting = object({ ...words,
   from: { ...text, enum: ["default", "you", "organisation", "ai"], description: "ai: this AI works no other way in this chat." },
   offered: { ...list(value), description: "The values this AI takes, for a setting that depends on the AI." },
   known: { ...list(value), description: "The ones among them that the person's usual choice may use. Another one counts only when it is chosen for the chat." },
+  highest: { ...value, description: "The highest value that the owner or the organisation allows, when that is less than the AI can do. A chat that holds more goes on with this one." },
+  usual: { ...value, description: "The value the AI takes by itself when nobody chooses one, where its company names it." },
+  forAi: { const: true, description: "The person keeps this value for this one AI (ai.effort)." },
   note: { ...text, description: "Why a value is missing, or why the usual choice does not count here." }
 }, always);
 const view = full({ groups: list(full({ id: text, title: text, about: text })), settings: list(setting),
@@ -73,8 +76,8 @@ export function settingsOperations(): Paths {
   return protectedEndpoints("Settings", [
     { method: "GET", path: "/settings", summary: "Read the signed-in person's settings", data: view,
       description: "Every personal setting with its words, its value and where the value comes from. Without an account the answer holds the defaults." },
-    { method: "GET", path: "/settings/chat", summary: "Read what a new chat with one AI can choose", data: full({ settings: list(chatSetting) }),
-      query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] }, agentId: text }, requiredQuery: ["provider", "tools"],
+    { method: "GET", path: "/settings/chat", summary: "Read what a new chat with one AI can choose", data: object({ settings: list(chatSetting), fast: { ...object({ times: { type: "number", description: "How many times the usual price." }, why: { ...text, description: "Why it cannot be chosen here." } }, ["times"]), description: "The faster way of this AI. Send fast: true when you start the chat. Missing for an AI that has none." } }, ["settings"]),
+      query: { provider: text, model: text, tools: { ...text, enum: ["none", "workspace", "web"] }, agentId: text, effort: { ...text, description: "The level of thinking chosen for this chat. Some values count only without thinking." }, private: { ...text, enum: ["true"], description: "The chat is a private one. Some choices are not there for it." } }, requiredQuery: ["provider", "tools"],
       description: "Every chat setting with the values this AI takes, and the value that a new chat starts with. Send another one in settings when you start the chat." },
     { method: "POST", path: "/settings/commit-name", ...write, summary: "Take the person's name for commits from their own Git settings",
       description: "Reads user.name and user.email once from the Git settings of the person who runs this computer, and keeps them as the setting code.chat-name. Only for a person at the computer where AMC runs.",

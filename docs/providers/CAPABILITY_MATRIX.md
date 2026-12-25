@@ -19,22 +19,22 @@ that run. Do not edit by hand: `npm run check:capability-matrix` runs the tests 
 | Route | Protocol | Adapter | Request encoder | Request bytes built by | Live provider |
 | --- | --- | --- | --- | --- | --- |
 | `anthropic` | anthropic-messages | anthropic-messages@6 | anthropic-messages@6 | AMC | not run |
-| `openai` | openai-chat-completions | openai-chat@5 | openai-chat@6 | AMC | not run |
+| `openai` | openai-chat-completions | openai-chat@6 | openai-chat@6 | AMC | not run |
 | `openai-responses` | openai-responses | openai-responses@5 | openai-responses@5 | AMC | not run |
 | `deepseek` | deepseek-chat-completions | deepseek-chat@2 | deepseek-chat@2 | AMC | not run |
 | `gemini` | gemini-generate-content | gemini-generate-content@2 | gemini-generate-content@1 | AMC | not run |
 | `gemini-audio` | gemini-generate-content | gemini-generate-content@2 | gemini-generate-content@2 | AMC | not run |
 | `ollama` | ollama-chat | ollama-chat@1 | ollama-chat@1 | AMC | not run |
-| `groq` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |
-| `mistral` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |
-| `xai` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |
-| `openrouter` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |
-| `together` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |
-| `fireworks` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |
-| `lmstudio` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |
-| `vllm` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |
-| `llamacpp` | openai-chat-completions | openai-compatible-chat@1 | openai-chat@6 | AMC | not run |
-| `azure-openai` | openai-chat-completions | azure-openai-chat@1 | openai-chat@6 | AMC | not run |
+| `groq` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
+| `mistral` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
+| `xai` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
+| `openrouter` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
+| `together` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
+| `fireworks` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
+| `lmstudio` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
+| `vllm` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
+| `llamacpp` | openai-chat-completions | openai-compatible-chat@2 | openai-chat@6 | AMC | not run |
+| `azure-openai` | openai-chat-completions | azure-openai-chat@2 | openai-chat@6 | AMC | not run |
 | `pi-ai:groq` | pi-ai-openai-completions | pi-ai-openai-completions@1 | pi-ai:groq@1 | @earendil-works/pi-ai@1.3.0 (third-party library, pinned) | not run |
 | `pi-ai:huggingface` | pi-ai-openai-completions | pi-ai-openai-completions@1 | pi-ai:huggingface@1 | @earendil-works/pi-ai@1.3.0 (third-party library, pinned) | not run |
 | `pi-ai:together` | pi-ai-openai-completions | pi-ai-openai-completions@1 | pi-ai:together@1 | @earendil-works/pi-ai@1.3.0 (third-party library, pinned) | not run |
@@ -43,84 +43,24 @@ that run. Do not edit by hand: `npm run check:capability-matrix` runs the tests 
 
 | Feature | `anthropic` | `openai` | `openai-responses` | `deepseek` | `gemini` | `gemini-audio` | `ollama` | `groq` | `mistral` | `xai` | `openrouter` | `together` | `fireworks` | `lmstudio` | `vllm` | `llamacpp` | `azure-openai` | `pi-ai:groq` | `pi-ai:huggingface` | `pi-ai:together` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| text-input | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported |
-| text-output | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported |
+| text-input | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) |
+| text-output | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) |
 | image-input | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared unsupported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
 | image-output | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown |
 | audio-input | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared supported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown |
 | audio-output | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown |
 | video-input | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown |
-| thinking-output | unknown (declared supported) | unknown (declared unsupported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown |
+| thinking-output | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown | unknown | unknown |
 | thinking-replay | unknown (declared supported) | unknown (declared unsupported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown |
-| tool-calls | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported |
-| tool-replay | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | supported | supported | supported |
-| tool-result-error-flag | unknown (declared supported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unsupported | unsupported | unsupported |
-| tool-result-error-text | unknown (declared unsupported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unsupported | unsupported | unsupported |
-| usage | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported |
+| tool-calls | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) |
+| tool-replay | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (test failed) | unknown (test failed) | unknown (test failed) |
+| tool-result-error-flag | unknown (declared supported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (test failed) | unknown (test failed) | unknown (test failed) |
+| tool-result-error-text | unknown (declared unsupported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (test failed) | unknown (test failed) | unknown (test failed) |
+| usage | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) |
 | cache-read-usage | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown (declared supported) | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
 | cache-write-usage | unknown (declared supported) | unknown (declared unsupported) | unknown (declared supported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
 | prompt-cache-control | unknown (declared supported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown (declared unsupported) | unknown | unknown | unknown |
-| validated-output | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | supported | unknown | unknown | unknown |
+| validated-output | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown (test failed) | unknown | unknown | unknown |
 
 ## Passing tests cited
 
-- tests/nativeCapabilityContract.test.ts > anthropic: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > anthropic: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > anthropic: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > azure-openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > azure-openai: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > azure-openai: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > deepseek: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > deepseek: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > deepseek: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > fireworks: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > fireworks: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > fireworks: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > gemini-audio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > gemini-audio: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > gemini-audio: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > gemini: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > gemini: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > gemini: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > groq: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > groq: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > groq: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > llamacpp: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > llamacpp: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > llamacpp: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > lmstudio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > lmstudio: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > lmstudio: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > mistral: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > mistral: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > mistral: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > ollama: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > ollama: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > ollama: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > openai-responses: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > openai-responses: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > openai-responses: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > openai: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > openai: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > openrouter: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > openrouter: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > openrouter: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > together: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > together: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > together: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > vllm: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > vllm: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > vllm: validate a native reply and retry an invalid output once
-- tests/nativeCapabilityContract.test.ts > xai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes
-- tests/nativeCapabilityContract.test.ts > xai: a tool call decodes under the offered name
-- tests/nativeCapabilityContract.test.ts > xai: validate a native reply and retry an invalid output once
-- tests/piAi/piAiAdapterContract.test.ts > groq: a failed tool result is refused before a header, because the pinned encoding cannot carry it
-- tests/piAi/piAiAdapterContract.test.ts > groq: a streamed tool call decodes under the offered name and replays as history
-- tests/piAi/piAiAdapterContract.test.ts > groq: the fixture receives exactly the bytes the signed header commits to, and text and usage decode
-- tests/piAi/piAiAdapterContract.test.ts > huggingface: a failed tool result is refused before a header, because the pinned encoding cannot carry it
-- tests/piAi/piAiAdapterContract.test.ts > huggingface: a streamed tool call decodes under the offered name and replays as history
-- tests/piAi/piAiAdapterContract.test.ts > huggingface: the fixture receives exactly the bytes the signed header commits to, and text and usage decode
-- tests/piAi/piAiAdapterContract.test.ts > together: a failed tool result is refused before a header, because the pinned encoding cannot carry it
-- tests/piAi/piAiAdapterContract.test.ts > together: a streamed tool call decodes under the offered name and replays as history
-- tests/piAi/piAiAdapterContract.test.ts > together: the fixture receives exactly the bytes the signed header commits to, and text and usage decode

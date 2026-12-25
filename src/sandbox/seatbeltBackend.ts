@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runProcess } from "../exec/runProcess.js";
+import { commandCertificates } from "./egress/commandCertificates.js";
 import type { ShellEgressProxy } from "./egress/shellEgressProxy.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, sbplString, seatbeltNetworkRules } from "./seatbeltRules.js";
 import type { SandboxBackend, SandboxOutcome, SandboxPolicy } from "./sandboxTypes.js";
@@ -136,7 +137,7 @@ export function seatbeltBackend(): SandboxBackend {
         const outcome = await runProcess({
           argv: [SANDBOX_EXEC, "-f", profilePath, ...command],
           cwd,
-          env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? "", ...(egress && proxy?.url ? egress.proxyEnvironment(proxy.url) : {}) },
+          env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? "", ...(egress && proxy?.url ? { ...egress.proxyEnvironment(proxy.url), ...commandCertificates(profileDir) } : {}) },
           stdin: "ignore",
           stdout: "capture",
           stderr: "capture",

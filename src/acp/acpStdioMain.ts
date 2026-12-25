@@ -3,7 +3,12 @@ import { codexTrialRoute, codexTrialTransport } from "../llm/providers/codexApp.
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
 import { closedToolsRow } from "../skills/skillEvidence.js";
-import { personTask, personTransport, webAsking } from "./acpPersonChat.js";
+import { withSummary } from "../llm/thinkingSummary.js";
+import { withFine } from "../llm/fineValues.js";
+import { whyNotFast } from "../llm/fastRules.js";
+import { withFast } from "../llm/providers/fastWays.js";
+import { waitsFor } from "../llm/patience.js";
+import { chatAnswers, personTask, personTransport, webAsking } from "./acpPersonChat.js";
 import { keyForAgent, notThereYet, ownPlace } from "../llm/workspaceAis.js";
 import type { WebRules } from "../llm/web/webLimits.js";
 import { webAtOwnAddress } from "../studio/nativeWeb.js";
@@ -11,7 +16,7 @@ import { aiName } from "../you/aboutYouCompanies.js";
 import { helpersOfProgram } from "../studio/helpersOfChat.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
-import { STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
+import { isPersonOnlyProvider, STUDIO_LOCAL_PROVIDERS } from "../llm/studioProviders.js";
 import { aiWords } from "../llm/aiFailures.js";
 import { onDeviceChatEncoder } from "../llm/request/onDeviceChatEncoder.js";
 import { onDeviceModel, ON_DEVICE_ORIGIN, onDeviceTransport } from "../llm/providers/onDevice.js";
@@ -236,15 +241,18 @@ export interface AcpStdioHandle {
 export function acpRouteFor(init: AcpStdioInit): (LlmRouteConfig & { readonly webRules?: WebRules }) | { readonly error: string } {
   if (init.tools === "web" && !personTask(init)) return { error: "Choose The web in a signed Studio chat with an API key." };
   const route = providerRoute(init);
-  if ("error" in route || !init.steeringTaskId || init.trialReview || init.detachedTask) return route;
+  if ("error" in route || !init.steeringTaskId || init.trialReview) return route;
+  const { patience: minutes = null, effort, retries } = chatAnswers(init) ?? {};
+  const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId), waits = waitsFor({ minutes, effort, local });
+  if (init.detachedTask) return { ...route, ...waits };
   if (init.tools === "web") {
     let asking: ReturnType<typeof webAsking>;
     try { asking = webAsking(init); } catch (error) { return { error: error instanceof Error ? error.message : "AMC could not read the rules for the web." }; }
     const { rules: webRules, ...versions } = asking;
-    return { ...route, adapter: { ...route.adapter, ...versions }, ...(webRules === null ? {} : { webRules }), connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 };
+    return { ...route, adapter: { ...route.adapter, ...versions }, ...(webRules === null ? {} : { webRules }), ...(minutes === null ? { connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 } : waits) };
   }
-  const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId);
-  return { ...route, studioChat: true, connectTimeoutMs: local ? 300_000 : 120_000, firstByteTimeoutMs: local ? 300_000 : 180_000 };
+  // The mark asks a silent AI once more. A person who chose "never" gets one question. Where AMC itself decides, the mark stays.
+  return { ...route, ...(retries === 0 && !isPersonOnlyProvider(init.providerId) ? {} : { studioChat: true }), ...waits };
 }
 
 function providerRoute(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
@@ -337,7 +345,12 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     init.compaction || init.unconfinedShell || init.askUser || init.webSearchSearxng || init.mcpConfig || init.mcp?.length)) {
     throw new Error("Detached execution needs a confined Studio task under its original owner.");
   }
-  const requestParams = { ...paramsFor(route.providerId, maxTokens, init), ...(webRules === undefined ? {} : { webRules }) };
+  const answers = chatAnswers(init), model = route.models?.[0], plainParams = paramsFor(route.providerId, maxTokens, { ...init, model,
+    workspace: answers === null ? init.workspace : undefined }); // the runtime lowers the recorded level of a chat of Studio
+  const chatParams = answers === null || model === undefined ? plainParams : withFine(route.providerId, model, withSummary(route.providerId, model, plainParams, answers.summary), answers.fine);
+  // The limit in dollars and the owner's rule can be newer than the chat. Then it goes on at the usual speed.
+  const spedParams = answers?.fast && whyNotFast(route.providerId, model ?? "", init.workspace, init.agentId) === null ? withFast(route.providerId, chatParams) : chatParams;
+  const requestParams = webRules === undefined ? spedParams : { ...spedParams, webRules };
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
   const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);
@@ -451,7 +464,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
           : init.tools === "web" || route.providerId === "chatgpt" || route.providerId === "ondevice" ? personTransport(init, session.sessionId, transport ?? fetchTransport) : transport;
         // Every live piece signs a row, so only this chat's own answers have them, and only for a client that shows them.
         const live = agent.liveText && !init.trialReview && !init.detachedTask && session.sessionId === params.sessionId;
-        return new LlmRuntime({ session, credentials, registry, ...(guarded ? { transport: guarded } : {}),
+        return new LlmRuntime({ session, credentials, registry, levelFromRecord: answers !== null, ...(guarded ? { transport: guarded } : {}),
           ...(live ? { onLiveText: liveTextNotifier((method, notice) => agent.connection.notify(method, notice)) } : {}) });
       },
       route: {
