@@ -3,7 +3,7 @@ import { basename, extname } from "node:path";
 import type { z } from "zod";
 import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
-import { makerWords } from "./pluginIdentifiers.js";
+import { makerWords } from "./makerWords.js";
 import { listPluginRequests, loadSignedPluginRegistriesConfig, type PendingPluginAction, type PluginRequest } from "./pluginApi.js";
 import { loadInstalledPluginAssets } from "./pluginLoader.js";
 import type { pluginManifestSchema } from "./pluginManifestSchema.js";
