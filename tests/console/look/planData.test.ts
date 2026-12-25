@@ -172,3 +172,21 @@ test("one missing fact can settle many rules and only a non-strict owner gets a 
   expect(draw(false, false)).toContain("Only a project owner");
   expect(draw(false, false, false)).not.toContain("&amp;ask=");
 });
+
+test("a person alone can reread and approve a low-risk job", () => {
+  const solo = base({ members: people.slice(0, 1) }, { answers: [{ questionId: "riskTier", value: "low" }], options: { workspace: { start: { practiceAvailable: true } } } });
+  expect(headline(solo, {})).toEqual(["The questions are answered.", "Read them once more."]);
+  expect(headline({ ...solo, project: { ...solo.project, step: "understood" } }, {})[1]).toBe("You may approve it yourself.");
+  expect(headline({ ...solo, answers: [{ questionId: "riskTier", value: "high" }] }, {})[1]).toBe("Now somebody checks the answers.");
+});
+
+test.each([1, 2])("a solo reviewer needs the stated number of approvals for sign-off (%s)", required => {
+  const ctx = base({ step: "reviewed", members: people.slice(0, 1) }, { readiness: { items: [], gates: {}, selfApprovalAllowed: true, nextGate: { required } } });
+  expect(headline(ctx, {})[1]).toBe(required === 1 ? "You may sign it off yourself." : "Now other people sign it off.");
+});
+
+test.each(["ollama", "stub"])("the build with %s has no company charge", provider => {
+  const setup = base({ stage: "assemble", step: "proposed" }, { stageRevision: { spec: { session: { provider } } } });
+  expect(boxText(setup, press("build"))).toContain("This starts the AI that the plan names.");
+  expect(boxText(setup, press("build"))).not.toContain("can charge");
+});

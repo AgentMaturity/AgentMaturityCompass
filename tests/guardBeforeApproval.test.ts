@@ -129,6 +129,19 @@ describe("the approval gate over a real pipeline seam", () => {
     return { body, pipeline, request, gated, seam };
   }
 
+  test("a rule change checks the guards again before asking about a program step", async () => {
+    let closed = false;
+    const { pipeline, request, body } = compose(() => closed ? "closed by the new rule" : undefined);
+    request.mockImplementationOnce(async () => {
+      closed = true;
+      return { ...granted, proceed: false, answer: "unavailable", listChanged: true };
+    });
+    const result = await pipeline.execute({ name: "bash", agentId: "agent", arguments: {}, requestedMode: "EXECUTE", parentToken: "parent" });
+    expect(result.denied).toMatchObject({ stage: "guard", reason: "closed by the new rule" });
+    expect(request).toHaveBeenCalledOnce();
+    expect(body).not.toHaveBeenCalled();
+  });
+
   test("a Code Mode sub-call is asked through the bound gate, naming the program's call, and runs once granted", async () => {
     const { body, pipeline, request } = composeReadOnly(granted);
     const outcome = await pipeline.execute({ name: "peek", agentId: "agent", arguments: {}, requestedMode: "EXECUTE", parentToken: "program", callId: "sub-1", rootCallId: "root-7" });

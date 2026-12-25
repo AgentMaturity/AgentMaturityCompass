@@ -1,12 +1,12 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { apiNativeRequest } from "../../../src/console/assets/api.js";
 import { putBackActs } from "../../../src/console/assets/changes/putBack.js";
-import { act, read } from "../../../src/console/assets/chat/server.js";
+import { act, chats, read } from "../../../src/console/assets/chat/server.js";
 
 vi.mock("../../../src/console/assets/api.js", () => ({ apiNativeRequest: vi.fn() }));
 vi.mock("../../../src/console/assets/chat/bar.js", () => ({ keepDraft: vi.fn(), draft: () => "" }));
 vi.mock("../../../src/console/assets/chat/ask.js", () => ({ newNumber: () => "request" }));
-vi.mock("../../../src/console/assets/chat/server.js", () => ({ act: vi.fn(), canMove: () => true, chats: async () => [], read: vi.fn() }));
+vi.mock("../../../src/console/assets/chat/server.js", () => ({ act: vi.fn(), canMove: () => true, chats: vi.fn(async () => []), read: vi.fn() }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 const plan = { files: [{ path: "note<1>", what: "back", later: [3] }], head: "first", stays: [], otherSteps: 0 };
@@ -53,4 +53,15 @@ test("a changed chat needs a new list before any choice", async () => {
   await actions["h-back"]("", undefined, api);
   expect(api.show).not.toHaveBeenCalled();
   expect(api.toast).toHaveBeenCalledWith("Open it again.", { stay: true });
+});
+
+test("Put it back links to the other chat still writing here", async () => {
+  const { api, actions } = page();
+  vi.mocked(chats).mockResolvedValue([{ ...task, state: "running" }, { taskId: "second", title: "Notes", state: "running" }]);
+  vi.mocked(apiNativeRequest).mockRejectedValueOnce({ code: "CHANGES_LIVE_WRITER" });
+  await actions["h-back"]("", undefined, api);
+  expect(api.toast.mock.calls[0]![0]).toContain("“Notes” still works");
+  const link = String(api.toast.mock.calls[0]![1].button);
+  expect(link).toContain("Open that chat");
+  expect(link).toContain("./chat?chat=second");
 });

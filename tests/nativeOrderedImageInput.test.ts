@@ -1,5 +1,13 @@
 /** AUTHORED UNEXECUTED: ordered codec, immutable inbox, original projection and
  * real runtime tool/error history. No check or fixture ran during authoring. */
+import { writeFileSync } from "node:fs";
+import { projectSessionUpdates } from "../src/acp/acpProjection.js";
+import { prepareAcpHistory } from "../src/acp/acpHistoryContinuity.js";
+import { describeLiveEntries } from "../src/session/surfaceCompaction.js";
+import { prepareForkConversation } from "../src/session/forkConversation.js";
+import { ToolPictures } from "../src/agent/toolPictures.js";
+import { chat, cleanUp, folder, rows } from "./helpers/chatWithHelpers.js";
+import { textStep, toolStep } from "./helpers/agentLoopHarness.js";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { NativeImageInputError, encodeNativeImageInput, snapshotNativeImages } from "../src/attachments/nativeImageInput.js";
@@ -149,4 +157,107 @@ describe("ordered native image input (unexecuted)", () => {
       expect(orderedCold(root, writer.sessionId).map(row => row.bytes)).toEqual(sent.map(bytes => bytes.toString("base64")));
     } finally { if (!sealed) writer.disposeWithoutClosing(); await credentials.close(); }
   }, 60_000);
+});
+
+describe("pictures brought by tools", () => {
+  afterEach(cleanUp);
+  const read = (path: string) => toolStep("look", providerToolWireName("fs.read"), JSON.stringify({ path }));
+  const pixel = () => {
+    const workspace = folder();
+    writeFileSync(join(workspace, "pixel.png"), imageInput().bytes);
+    return workspace;
+  };
+
+  test("a tool picture goes to the AI without appearing as the person's attachment or moving into a copy", async () => {
+    const workspace = pixel();
+    const { session, sent } = await chat(workspace, [[read("pixel.png"), textStep("Seen")]], { pictures: true });
+    await session.prompt("Look at the file.");
+    await session.close();
+    expect(sent[1]?.body).toContain(IMAGE_PNG_BASE64);
+    expect(sent[1]?.body).toContain("A tool brought it.");
+    const events = rows(workspace, "the-chat");
+    expect(events.filter(row => row.event_type === "user/attachment")).toHaveLength(1);
+    const updates = projectSessionUpdates(workspace, events, 0, { includeUser: true }).updates;
+    expect(updates.filter(one => one.sessionUpdate === "user_message_chunk")).toMatchObject([{ content: { text: "Look at the file." } }]);
+    const copy = prepareForkConversation(workspace, events);
+    expect(copy.filter(part => part.source.event_type === "user/attachment")).toEqual([]);
+    const words = copy.filter(part => part.source.event_type === "user/message").map(part => {
+      const read = readEventPayload(workspace, part.source);
+      return read.status === "ok" ? read.bytes.toString() : null;
+    });
+    expect(words).toContain("Look at the file.");
+    expect(words.join(" ")).not.toContain("A tool brought it.");
+  });
+
+  test("another AI must take the tool pictures before it can continue the same chat", async () => {
+    const workspace = pixel();
+    const { session } = await chat(workspace, [[read("pixel.png"), textStep("Seen")]], { pictures: true });
+    await session.prompt("Read pixel.png.");
+    await session.close();
+    const history = { workspace, session, rows: rows(workspace, "the-chat"), orderedImageInput: true, audioInput: false };
+    expect(() => prepareAcpHistory(history)).toThrow("cannot continue signed image history");
+    const route = acpRouteFor({ workspace, agentId: "default", providerId: "openai", model: "fixture", systemPrompt: "Look" });
+    if ("error" in route) throw new Error(route.error);
+    const registry = new AdapterRegistry();
+    registry.register(route);
+    expect(prepareAcpHistory({ ...history, route: registry.pin({ providerId: "openai", model: "fixture" }) }).updates.length).toBeGreaterThan(0);
+  });
+
+  test("a 400 on a picture lets the answer continue without the picture", async () => {
+    const workspace = pixel();
+    const { session, sent } = await chat(workspace, [[read("pixel.png"), textStep("I could not see it.")]], { pictures: true, refuseImage: true });
+    await session.prompt("Read the file.");
+    await session.close();
+    expect(sent[1]?.body).toContain(IMAGE_PNG_BASE64);
+    expect(sent[2]?.body).not.toContain(IMAGE_PNG_BASE64);
+    expect(sent[2]?.body).toContain("This AI does not take pictures");
+    expect(sent).toHaveLength(3);
+  });
+
+  test("a closed file sends no picture", async () => {
+    const workspace = pixel();
+    writeFileSync(join(workspace, ".env"), imageInput().bytes);
+    const { session, sent } = await chat(workspace, [[read(".env"), textStep("Closed")]], { pictures: true });
+    await session.prompt("Read the file.");
+    await session.close();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.body).toContain('"is_error":true');
+    expect(sent[1]!.body).not.toContain(IMAGE_PNG_BASE64);
+    expect(rows(workspace).some(row => row.event_type === "user/attachment")).toBe(false);
+  });
+
+  test("the twenty-first picture replaces the oldest in the request while all remain recorded", async () => {
+    const workspace = pixel();
+    const { session, sent } = await chat(workspace, [[read("pixel.png"), textStep("Seen")]], { pictures: true });
+    await session.prompt("Compare the file.", Array.from({ length: 20 }, () => imageInput()));
+    await session.close();
+    expect(sent.map(request => request.body.split(IMAGE_PNG_BASE64).length - 1)).toEqual([20, 20]);
+    expect(sent[1]?.body).toContain("A tool brought it.");
+    const history = rows(workspace, "the-chat");
+    const recorded = history.filter(row => row.event_type === "user/attachment").map(row => row.id);
+    expect(recorded).toHaveLength(21);
+    const live = describeLiveEntries(history).filter(entry => entry.kind === "image").map(entry => entry.originEventId);
+    expect(live).toEqual(recorded.slice(1));
+  });
+
+  test.each([
+    ["anthropic", "png jpg gif webp"], ["openai", "png jpg gif webp"], ["openai-responses", "png jpg gif webp"],
+    ["deepseek", "png jpg gif webp"], ["gemini", "png jpg webp"], ["ollama", "png jpg webp"], ["lmstudio", "png jpg"], ["stub", ""]
+  ])("%s gets only its supported picture types", (providerId, kinds) => {
+    const workspace = orderedWorkspace(), writer = writerAt(workspace);
+    try {
+      const model = providerId === "stub" ? "amc-stub-1" : "fixture", route = acpRouteFor({ workspace, agentId: "default", providerId, model, systemPrompt: "Look" });
+      if ("error" in route) throw new Error(route.error);
+      const registry = new AdapterRegistry();
+      registry.register(route);
+      const inbox = new LoopInbox(writer, () => {});
+      const pictures = new ToolPictures(writer, inbox, { providerId, model, params: {}, pinned: registry.pin({ providerId, model }) });
+      const samples = { png: imageInput().bytes, jpg: Buffer.from("ffd8ffd9", "hex"), gif: Buffer.from("474946383961010001000000003b", "hex"),
+        webp: Buffer.from("524946460c000000574542505650384c00000000", "hex") };
+      for (const [kind, bytes] of Object.entries(samples)) pictures.accept({ name: "sample." + kind, bytes });
+      expect(inbox.nextStep).toHaveLength(4);
+      expect(inbox.nextStep.flatMap(row => row.parts?.flatMap(part => part.type === "image" ? [part.image.filename] : []) ?? []))
+        .toEqual(kinds ? kinds.split(" ").map(kind => "sample." + kind) : []);
+    } finally { writer.disposeWithoutClosing(); }
+  });
 });

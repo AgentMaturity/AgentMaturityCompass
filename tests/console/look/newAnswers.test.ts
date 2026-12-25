@@ -1,5 +1,5 @@
 import type { Browser, Page } from "@playwright/test";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { SettingsStandIn } from "./settingsStandIn.js";
 import { clinic, withChat } from "./clinic.js";
 import { BUSY_MAC, pageIsThere, picture, startBrowser } from "./standIn.js";
@@ -73,5 +73,97 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("answers that nobody h
       await page.getByRole("dialog").getByRole("button", { name: "Only new answers" }).click();
       expect(await page.locator(".c-list .c-open strong").allInnerTexts()).toEqual([expect.stringContaining(RULES)]);
     }, { chats });
+  });
+});
+
+describe("coming back to the chat list", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("document", { hidden: false, readyState: "loading", addEventListener: vi.fn(), querySelector: () => null,
+      getElementById: () => null, documentElement: { dataset: {} }, body: { dataset: {} } });
+    vi.stubGlobal("window", { addEventListener: vi.fn(), location: { pathname: "/console/chat", search: "" } });
+    vi.stubGlobal("addEventListener", vi.fn());
+    vi.stubGlobal("location", window.location);
+  });
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  async function watch(change: object = {}, read = false, signOut = false) {
+    const server = await import("../../../src/console/assets/chat/server.js");
+    const { watchOthers } = await import("../../../src/console/assets/chat/news.js");
+    const controller = new AbortController(), before = { taskId: "other", state: "running", revision: 1 };
+    const state = { open: "here", chats: [before], sorted: { marks: { other: { seen: 0 } } }, names: {}, signedOut: false };
+    const http = await import("../../../src/console/assets/api.js");
+    const me = { userId: "ana", nativeCsrfToken: "local" };
+    const session: { getCurrentUser(): typeof me | null } = http;
+    vi.spyOn(session, "getCurrentUser").mockReturnValue(me);
+    const visit = vi.spyOn(http, "apiGet").mockResolvedValue(me);
+    const api = { me, state, toast: vi.fn(), say: vi.fn(), draw: vi.fn((patch: object) => Object.assign(state, patch)) };
+    const marks = vi.spyOn(server, "chatMarks").mockResolvedValue(read ? { marks: {} } : state.sorted);
+    const list = vi.spyOn(server, "chats").mockImplementation(async () => {
+      if (signOut) state.signedOut = true;
+      return [{ ...before, state: "completed", ...change }];
+    });
+    watchOthers(api, controller.signal);
+    const tick = async (gap: number) => {
+      vi.setSystemTime(Date.now() + gap - 5000);
+      await vi.advanceTimersByTimeAsync(5000);
+    };
+    return { ...api, visit, marks, list, tick, stop: () => controller.abort() };
+  }
+
+  test("a pause under a minute uses the ordinary new answer notice", async () => {
+    const page = await watch();
+    await page.tick(59_999);
+    expect(page.visit).not.toHaveBeenCalled();
+    expect(page.marks).not.toHaveBeenCalled();
+    expect(page.say).toHaveBeenCalledOnce();
+    expect(page.toast).not.toHaveBeenCalled();
+    page.stop();
+  });
+
+  test.each([
+    ["answer", {}, "1 answer is ready."],
+    ["approval", { approvals: [{ approvalRequestId: "id" }] }, "1 chat waits for you."],
+    ["plan", { handed: { kind: "plan" } }, "1 answer is ready. 1 chat waits for you."],
+    ["question", { handed: { kind: "question" } }, "1 answer is ready. 1 chat waits for you."]
+  ] as const)("a missed %s is announced once on return", async (_, change, message) => {
+    const page = await watch(change);
+    await page.tick(60_001);
+    await page.tick(5000);
+    expect(page.visit).toHaveBeenCalledExactlyOnceWith("/auth/me");
+    expect(page.visit).toHaveBeenCalledBefore(page.marks);
+    expect(page.marks).toHaveBeenCalledBefore(page.list);
+    expect(page.toast).toHaveBeenCalledExactlyOnceWith("While you were away: " + message, { stay: true });
+    page.stop();
+  });
+
+  test("a hidden page waits until it is visible to read and announce the answer", async () => {
+    const page = await watch();
+    Object.assign(document, { hidden: true });
+    await page.tick(65_000);
+    expect(page.list).not.toHaveBeenCalled();
+    Object.assign(document, { hidden: false });
+    await page.tick(5000);
+    expect(page.toast).toHaveBeenCalledOnce();
+    page.stop();
+  });
+
+  test("an answer read elsewhere is left out after reading the marks again", async () => {
+    const page = await watch({}, true);
+    await page.tick(65_000);
+    expect(page.marks).toHaveBeenCalledOnce();
+    expect(page.state.chats[0]?.state).toBe("completed");
+    expect(page.toast).not.toHaveBeenCalled();
+    expect(page.say).not.toHaveBeenCalled();
+    page.stop();
+  });
+
+  test("signing out while the list loads leaves no message or chat on the page", async () => {
+    const page = await watch({}, false, true);
+    await page.tick(65_000);
+    expect(page.state.signedOut).toBe(true);
+    expect(page.draw).not.toHaveBeenCalled();
+    expect(page.toast).not.toHaveBeenCalled();
+    page.stop();
   });
 });

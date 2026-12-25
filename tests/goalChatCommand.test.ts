@@ -74,6 +74,16 @@ test("rounds go on until the signed check passes, and /goal shows it from the re
   expect(lastGoal(workspace, "another-agent")).toBeNull();
 }, 120_000);
 
+test("again keeps the file list and takes only a round count from the one answer", async () => {
+  await type("check the notes", ["1, notes.md"]);
+  await expect(type("again", ["other.md"])).rejects.toThrow("The last goal keeps its files.");
+  const run = vi.fn(async () => ({ stdout: JSON.stringify({ sessionId: "again", goalRounds: { rounds: 1, stoppedBy: "cancelled",
+    lastText: "", answerHashes: [], completionVerified: false } }) }));
+  const { asked } = await type("again", ["2"], { run });
+  expect(asked).toEqual(["Enter starts it. Or type another number of rounds, or no: "]);
+  expect(run).toHaveBeenCalledExactlyOnceWith(["--delegate", "--goal-rounds", "2", "--goal-hands-off", "notes.md"], "check the notes");
+}, 120_000);
+
 test("the same failure three times ends it, and /goal again takes the same words and the same files", async () => {
   sign("false");
   const first = await type("the page is green", ["4, README.md"]);
@@ -93,13 +103,16 @@ test("a file that must stay ends the goal when it changes", async () => {
 }, 120_000);
 
 test.each([
-  { reply: "", flags: [] },
-  { reply: "2.5, many", flags: ["--goal-hands-off", "2.5", "--goal-hands-off", "many"] },
-])("the chat explains a denied check after the reply '$reply'", async ({ reply, flags }) => {
+  { reply: "", rounds: "5", flags: [] },
+  { reply: "50", rounds: "50", flags: [] },
+  { reply: "2.5, many", rounds: "5", flags: ["--goal-hands-off", "2.5", "--goal-hands-off", "many"] },
+  { reply: "notes.md, 3", rounds: "3", flags: ["--goal-hands-off", "notes.md"] }
+])("the chat explains a denied check after the reply '$reply'", async ({ reply, rounds, flags }) => {
   const stdout = JSON.stringify({ sessionId: "s", goalRounds: { rounds: 1, stoppedBy: "check-unavailable", reason: "check tests could not run (execution-denied) after round 1", lastText: "", answerHashes: [], completionVerified: false } });
   const run = vi.fn(() => Promise.resolve({ stdout }));
-  const { said } = await type("it works", [reply], { run });
-  expect(run).toHaveBeenCalledExactlyOnceWith(["--delegate", "--goal-rounds", "5", ...flags], "it works");
+  const { said, asked } = await type("it works", [reply], { run });
+  expect(asked).toHaveLength(1);
+  expect(run).toHaveBeenCalledExactlyOnceWith(["--delegate", "--goal-rounds", rounds, ...flags], "it works");
   expect(said).toContain("The goal is not reached after 1 round: check tests could not run because a rule or a person did not allow it after round 1.");
 });
 
@@ -121,9 +134,12 @@ test("nothing starts without a check, a signed list, the tools or good answers",
   sign(null);
   await refused("it works", "A goal needs a check that says when it is reached.");
   expect((await type("")).said).toBe("No goal yet. Type /goal and what should be true at the end.");
-  sign("true");
-  expect((await type("it works", ["no"])).runs).toEqual([]);
-  expect((await type("it works", [null])).runs).toEqual([]); // the chat closes at the question
+});
+
+test.each(["no", null])("the answer %s cancels the goal", async answer => {
+  const { runs, said } = await type("it works", [answer]);
+  expect(runs).toEqual([]);
+  expect(said).toContain("Nothing was started.");
 }, 120_000);
 
 test("the words of an AI are never taken for a goal, whatever name it gives its helper", async () => {

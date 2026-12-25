@@ -95,6 +95,24 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the way of an agent t
     await picture(page, `release-receipt-${name}-1440-dark`);
   }));
 
+  test("finishing Setup opens the next part automatically", async () => {
+    let completed = false;
+    const next = inWorld(worlds.rules!);
+    await open("finishSetup", async ({ page }) => {
+      const navigation = page.waitForEvent("framenavigated", frame => completed && frame === page.mainFrame());
+      await box(page).getByRole("button", { name: /^Finish / }).click();
+      await navigation;
+      expect(new URL(page.url()).searchParams.get("project")).toBe(worlds.rules!.id);
+      expect(new URL(page.url()).searchParams.has("stage")).toBe(false);
+    }, {}, (path, method) => {
+      if (method === "POST" && path.endsWith("/stages/assemble/complete")) {
+        completed = true;
+        return { status: 200, body: { ok: true, data: {} } };
+      }
+      return completed && next(path, method);
+    });
+  });
+
   test("after the sign-off of Setup, the owner asks the same people once more", () => open("setupAsk", async ({ page }) => {
     const sent = posts(page);
     await says(page, "The work is signed off. It needs one more yes.");

@@ -92,6 +92,7 @@ export async function releaseWorlds(): Promise<Worlds> {
   worlds.setupWait = await look(way, "alice");
   worlds.setupVote = await look(way, "bob");
   for (const who of [t.bob, t.owner]) await way.engineDecide(who, await asked());
+  worlds.finishSetup = await look(way, "alice");
   await way.complete("assemble", signed);
   worlds.rules = await look(way, "alice");
   await way.stage("adapt", { audiences: ["support staff"], languages: ["en"] });

@@ -43,6 +43,12 @@ test("the run asks the person as the chat does, and cannot be steered", async ()
   expect(said).toContain("AMC works on it now, 3 rounds at most. Ctrl+C stops it.");
 }, 60_000);
 
+test("Enter starts five rounds and leaves the next line for the chat", async () => {
+  const { runs, questions } = await chat(["/goal it works", "", "Hello"]);
+  expect(questions).toEqual(["it works", "Hello"]);
+  expect(runs[0]!.join(" ")).toContain("--goal-rounds 5 -- -");
+}, 60_000);
+
 test("a chat that runs no checks has no goal, and /help all names the command", async () => {
   const { runs, problems, said } = await chat(["/goal the page is green", "/help all"], { verifyOnStop: false });
   expect(runs).toEqual([]);

@@ -4,7 +4,9 @@ vi.mock("../../src/managed/managedPaths.js", async () => (await import("../helpe
 import { withSummary } from "../../src/llm/thinkingSummary.js";
 import { answersOf } from "../../src/settings/chat/answers.js";
 import { webRulesFor } from "../../src/llm/web/webRequestRules.js";
-import { commitNames } from "../../src/sandbox/commitName.js";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { commitNames, commitWithoutName } from "../../src/sandbox/commitName.js";
 import { helperLimits } from "../../src/settings/chat/helpers.js";
 import { chatChoices, programOptions, recordedChoices, type Choices } from "../../src/settings/chatSettings.js";
 import { changeSettings, settingsFrom } from "../../src/settings/settingsStore.js";
@@ -84,3 +86,20 @@ test("the four sampling choices reach the answer with their numbers intact", () 
   const kept = settingsFrom({ "chat.temperature": 0.7, "chat.top-p": 0.8, "chat.top-k": 25, "chat.seed": 42 }, {});
   expect(answersOf(recordedChoices(chatChoices(local, kept))).fine).toEqual({ temperature: 0.7, topP: 0.8, topK: 25, seed: 42 });
 });
+
+test.each(["git commit -m notes", "git -C docs commit -m notes"])("the step asks for a missing Git identity with %s", command => {
+  expect(commitWithoutName(at.project, THIS_COMPUTER, command)).toBe(true);
+  changeSettings(THIS_COMPUTER, { "code.chat-name": "Sam Fox <sam@example.org>" });
+  expect(commitWithoutName(at.project, THIS_COMPUTER, command)).toBe(false);
+});
+
+test("a name in the Git folder takes precedence over the personal setting", () => {
+  mkdirSync(join(at.project, ".git"));
+  writeFileSync(join(at.project, ".git/config"), "[user]\n name = Ada\n email = ada@example.org\n");
+  expect(commitWithoutName(at.project, THIS_COMPUTER, "git commit")).toBe(false);
+  changeSettings(THIS_COMPUTER, { "code.chat-name": "Sam Fox <sam@example.org>" });
+  expect(commitNames(at.project)).toEqual({});
+});
+
+test.each(["git -c user.name=Ada -c user.email=ada@example.org commit", "GIT_AUTHOR_NAME=Ada GIT_AUTHOR_EMAIL=ada@example.org git commit"])(
+  "the command names its author with %s", command => expect(commitWithoutName(at.project, THIS_COMPUTER, command)).toBe(false));

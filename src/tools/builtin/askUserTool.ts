@@ -192,6 +192,8 @@ export interface AskUserToolOptions {
   readonly timeoutMs?: number;
   /** What the AI may name instead of a question, because it is closed in this folder. */
   readonly needs?: readonly Need[];
+  /** False when this chat left web_fetch out of the folder’s tools. */
+  readonly hasWeb?: boolean;
 }
 
 /** Both forms of the tool take these arguments. */
@@ -246,7 +248,7 @@ export function askUserTool(options: AskUserToolOptions): ToolDefinition {
     parameters: askParameters(needs),
     body: receiptedBody("NATIVE_ASK_USER", options.record, async (execution, allow) => {
       const questions = askedItems(execution.arguments, needs);
-      const stays = await staysClosed(execution.workspace, questions[0]!, true);
+      const stays = await staysClosed(execution.workspace, questions[0]!, options.hasWeb ?? true);
       if (stays !== null) throw new NativeToolRefusal("ask_user", `AMC did not ask. ${stays}`);
       if (onlySimulated(execution)) return { ok: true, output: "[amc: SIMULATE ask_user; no question asked]" };
       const answerer = options.answerer;

@@ -110,3 +110,9 @@ describe("the open changes of a Git folder", () => {
   }, 60_000);
 });
 vi.setConfig({ testTimeout: 60_000 });
+
+it("lists public project changes and omits AMC state and sealed project files", async () => {
+  for (const dir of [".amc", "a4-projects/agent/private"]) mkdirSync(join(root, dir), { recursive: true });
+  for (const file of [".amc/state", "a4-projects/agent/private/key", "a4-projects/agent/private/job", "a4-projects/agent/brief", ".amc-notes"]) put(file, "changed");
+  expect((await list()).files.map(file => file.path).sort()).toEqual([".amc-notes", "a4-projects/agent/brief"]);
+});

@@ -106,3 +106,61 @@ test("kept questions come from the account", async () => {
   expect(await keptQuestions()).toEqual(["What changed?"]);
   expect(apiNativeRequest).toHaveBeenCalledWith("/api/v1/settings");
 });
+
+const recapView = (age: number, size = 3) => ({
+  task: { taskId: "notes", revision: 3 },
+  turns: Array.from({ length: size }, (_, i) => ({ at: new Date(Date.now() - age).toISOString(), you: "Question " + (i + 1) }))
+});
+const away = 3 * 3_600_000 + 1;
+
+test("on return the recap shows the last question and offers to ask for more", async () => {
+  const { stands } = await import("../../../src/console/assets/chat/stands.js");
+  expect(stands(recapView(away - 2))).toBe("");
+  expect(stands(recapView(away, 2))).toBe("");
+  const view = recapView(away);
+  const text = String(stands({ ...view, touched: { of: "notes 3", count: 2 } }));
+  for (const phrase of ["Question 3", "2 files changed", "Ask the AI for more"]) expect(text).toContain(phrase);
+  expect(text).not.toContain("Question 2");
+});
+
+test("a viewer sees the recap without a button or a guessed count for an unreadable folder", async () => {
+  const { stands } = await import("../../../src/console/assets/chat/stands.js");
+  const text = String(stands({ ...recapView(away), readOnly: true, touched: { of: "notes 3", failed: true, count: 0 } }));
+  expect(text).toContain("Question 3");
+  expect(text).not.toMatch(/file changed|Ask the AI/);
+});
+
+test.each([
+  [{ approvals: [{ approvalRequestId: "id" }] }, "waits for a yes"],
+  [{ handed: { kind: "plan" } }, "has a plan for you"],
+  [{ handed: { kind: "question" } }, "asks you something"]
+] as const)("even a short chat says when it %s", async (waiting, words) => {
+  const { stands } = await import("../../../src/console/assets/chat/stands.js");
+  const view = recapView(away, 1);
+  expect(String(stands({ ...view, task: { ...view.task, ...waiting } }))).toContain(words);
+});
+
+test.each(["Cmd", "Ctrl", "middle", "plain", "menu"])("%s opens the chosen chat in the right window", async press => {
+  const { acts, hearBeside } = await import("../../../src/console/assets/chat/beside.js");
+  const link = { click: vi.fn(), remove: vi.fn() }, shut = vi.fn(), append = vi.fn();
+  const surface = Object.assign(new EventTarget(), { createElement: () => link, body: { append },
+    closest: (selector: string) => selector === ".c-open[data-val]" ? { dataset: { val: "program:notes" } } : null });
+  vi.stubGlobal("document", surface);
+  const controller = new AbortController();
+  hearBeside(controller.signal);
+  if (press === "menu") {
+    acts.beside(null, null, { shut, state: { open: "program:notes" } });
+    expect(shut).toHaveBeenCalledOnce();
+  } else {
+    const event = Object.assign(new Event(press === "middle" ? "auxclick" : "click", { cancelable: true }),
+      { metaKey: press === "Cmd", ctrlKey: press === "Ctrl", button: press === "middle" ? 1 : 0 });
+    surface.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(press !== "plain");
+  }
+  controller.abort();
+  expect(link.click).toHaveBeenCalledTimes(press === "plain" ? 0 : 1);
+  if (press !== "plain") {
+    expect(append).toHaveBeenCalledWith(expect.objectContaining({ href: "./chat?chat=notes", target: "_blank", rel: "noopener" }));
+    expect(link.remove).toHaveBeenCalledOnce();
+  }
+});

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
+import { approvalCallField } from "../src/evidence/sessionAudit.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
@@ -76,6 +77,17 @@ const step = (args: { command: string; description?: string; workdir?: string; t
 const begin = (args = TEST) => step(args, { person: request => answer(request, "chat") });
 
 describe("a yes for the whole chat", () => {
+  it("only the person whose chat asks to commit sees the offer to set a name", async () => {
+    const owner = "3f0c2a52-6d1f-4c0a-9a53-0f3c5f1d2b77";
+    const { asked } = await step({ command: "git commit -m notes" }, { person: request => {
+      const view = (userId: string) => approvalCallField(workspace, { ...request, initiator: "session:LOCAL_USER:" + owner }, "PENDING",
+        { isAdmin: false, roles: ["OWNER"], userId, sessionAuthSource: "LOCAL_USER" });
+      expect(view(owner).needsName).toBe(true);
+      expect(view("another").needsName).toBeUndefined();
+      return no(request);
+    } });
+    expect(asked).toBe(1);
+  });
   it("runs the same command again without a question, and every record names the yes it stands on", async () => {
     const first = await begin();
     expect(first.asked).toBe(1);
@@ -254,3 +266,18 @@ describe("a yes for the whole chat", () => {
     expect(resolveApiRolePolicy(END, "POST").roles).toContain("VIEWER");
   }, 120_000);
 });
+
+it("a signed change to the House rules asks about the same command again", async () => {
+  const { initActionPolicy, loadActionPolicy } = await import("../src/governor/actionPolicyEngine.js");
+  const ids: string[] = [];
+  const result = await step(TEST, { person: request => {
+    ids.push(request.approvalRequestId);
+    if (ids.length > 1) return no(request);
+    const policy = loadActionPolicy(workspace);
+    initActionPolicy(workspace, { ...policy, actions: policy.actions.map(rule =>
+      rule.actionClass === "READ_ONLY" ? { ...rule, sensitive: !rule.sensitive } : rule) });
+  } });
+  expect(result.asked).toBe(2);
+  expect(new Set(ids).size).toBe(2);
+  expect(ran).toHaveLength(0);
+}, 60_000);

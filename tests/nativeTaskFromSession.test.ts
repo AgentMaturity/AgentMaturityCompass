@@ -80,6 +80,7 @@ describe("chats of the terminal on the page", { timeout: 420_000 }, () => {
       const copy = (more: object) => at.request(at.taskPath(task.taskId, "fork"), { body: { clientRequestId: randomUUID(), expectedRevision: 2, whole: true, ...more } });
       expect(await copy({})).toMatchObject({ status: 409, body: { code: "NATIVE_SCOPE_CHANGED" } });
       expect(await copy({ upTo: 1 })).toMatchObject({ status: 400 });
+      expect(await copy({ newTools: true, asked: true })).toMatchObject({ status: 409, body: { code: "NATIVE_NOTHING_ASKED" } });
       const next = await copy({ newTools: true, replaces: true });
       expect(next.status, JSON.stringify(next.body)).toBe(202);
       const child = new NativeTaskDescriptors(at.workspace).read(next.body.data.taskId as string)!;
@@ -112,4 +113,42 @@ describe("chats of the terminal on the page", { timeout: 420_000 }, () => {
     expect(JSON.stringify((await at.request(`${TERMINAL}/${id}${AGENT}`)).body)).not.toContain("long file");
     expect(new NativeTaskDescriptors(at.workspace).list(true)).toEqual([]);
   });
+});
+
+test.each([false, true])("a command question keeps the tools of the folder or signed setup (setup %s)", async fixed => {
+  const at = await start({ alone: true });
+  const { initToolsConfig } = await import("../src/toolhub/toolhubValidators.js");
+  const { startingToolsConfig } = await import("../src/setup/startingRules.js");
+  const { readPresets, savePresets, presetCompositionDigest } = await import("../src/presets/agentPresets.js");
+  initToolsConfig(at.workspace, startingToolsConfig());
+  const toolsDigest = loadVerifiedToolsConfigSnapshot(at.workspace).digestSha256!;
+  const name = "reader", toolNames = ["ask_user", "fs.read"];
+  savePresets(at.workspace, [{ id: name, description: "Read notes", providerId: "stub", model: "stub", tools: "workspace", toolMode: "native", approveTools: "WRITE_HIGH", toolNames, toolsDigest }]);
+  const list = readPresets(at.workspace);
+  if (!list.ok) throw new Error("Expected signed presets");
+  const setup = { name, fingerprint: presetCompositionDigest(list.presets[0]!) };
+  const prompt = JSON.stringify({ tool: "ask_user", arguments: { command: "make check", question: "Check the folder" } });
+  const made = await at.request("/api/v1/native-tasks", { body: { ...at.input(prompt), tools: "workspace", toolsDigest, ...(fixed ? { setup } : {}) } });
+  expect(made.status, JSON.stringify(made.body)).toBe(202);
+  const parent = await at.settle(made.body.data.taskId as string);
+  expect(parent).toMatchObject({ state: "idle", handed: { kind: "question", questions: [{ command: "make check" }] } });
+  const copy = await at.request(at.taskPath(parent.taskId, "fork"), { body: { clientRequestId: randomUUID(), expectedRevision: parent.revision,
+    whole: true, newTools: true, asked: true } });
+  expect(copy).toMatchObject({ status: 409, body: { code: fixed ? "NATIVE_SETUP_TOOLS_CHANGED" : "NATIVE_STILL_CLOSED" } });
+}, 120_000);
+
+test("a signed setup keeps helpers at the level of the chat", async () => {
+  const at = await start({ alone: true });
+  const { readPresets, savePresets, presetCompositionDigest } = await import("../src/presets/agentPresets.js");
+  const name = "team";
+  savePresets(at.workspace, [{ id: name, description: "Read with helpers", providerId: "stub", model: "stub",
+    tools: "workspace", toolMode: "native", approvalMode: "default", delegate: { enabled: true } }]);
+  const list = readPresets(at.workspace);
+  if (!list.ok) throw new Error("Expected signed presets");
+  const setup = { name, fingerprint: presetCompositionDigest(list.presets[0]!) };
+  const result = await at.request("/api/v1/native-tasks", { body: { ...at.input("Compare the notes"), setup,
+    tools: "workspace", toolsDigest: loadVerifiedToolsConfigSnapshot(at.workspace).digestSha256!, settings: { "chat.helpers.effort": "high" } } });
+  expect(result).toMatchObject({ status: 409, body: { code: "NATIVE_SETUP_LOOSER" } });
+  expect(JSON.stringify(result.body)).toContain("How hard helpers think");
+  expect(new NativeTaskDescriptors(at.workspace).list(true)).toEqual([]);
 });

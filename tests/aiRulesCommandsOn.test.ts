@@ -1,12 +1,21 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import YAML from "yaml";
 import { fence } from "./helpers/mockFence.js";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { defaultActionPolicy, initActionPolicy, loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { EventEmitter } from "node:events";
+import type { ChildProcess } from "node:child_process";
+import { handOver } from "../src/agent/handOver.js";
+import { askUserTool, type AskUserAnswerer } from "../src/tools/builtin/askUserTool.js";
+import { createNativeInteractiveAskUser } from "../src/setup/nativeInteractiveAskUser.js";
+import * as rulesCli from "../src/rules/rulesCli.js";
+import * as listChanges from "../src/rules/listChange.js";
+import * as egress from "../src/residency/checkEgress.js";
+import YAML from "yaml";
 import { PASSWORD, everything, folder, listText, press, refused, removeFolders, sign, view } from "./helpers/aiRules.js";
 import { loadVerifiedApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import * as policyFile from "../src/approvals/approvalPolicyEngine.js";
 import { addUser, initUsersConfig } from "../src/auth/authApi.js";
 import * as managed from "../src/managed/managedFloor.js";
-import { fencedCommandTool, startingToolsConfig } from "../src/setup/startingRules.js";
+import { fencedCommandTool, startingToolsConfig, withWorkingYes } from "../src/setup/startingRules.js";
 import type { ToolsConfig, ToolDefinition } from "../src/toolhub/toolsSchema.js";
 
 const NEVER = ["(^|\\s)rm\\s+-rf(\\s|$)", "(^|\\s)sudo(\\s|$)", "(^|\\s)curl(\\s|$)", "(^|\\s)wget(\\s|$)"];
@@ -58,7 +67,7 @@ test("AMC says why it does not switch them on, and writes nothing", async () => 
   expect(refused(await press(dir, { commands: true, ownYes: true }))).toEqual([409, "NOT_POSSIBLE", "Make your account first. Then AMC knows whose yes it is."]);
   owner(dir);
   second(dir);
-  await view(dir);
+  await view(dir); // sign in before comparing the files
   const before = everything(dir), two = "Two people work here, so two have to say yes.";
   expect((await view(dir)).commands!.ownYes.refusal).toBe(two);
   expect(refused(await press(dir, { commands: true, ownYes: true }))).toEqual([409, "NOT_POSSIBLE", two]);
@@ -106,3 +115,146 @@ test("commands that come back have their last limits, inside the fence and witho
   expect(bashOf(dir)).toMatchObject({ deny: { argvRegexDenylist: ["(^|\\s)make(\\s|$)"] }, nativeSandbox: { readDeny: ["private"] } });
   expect(bashOf(dir)!.nativeSandbox).not.toHaveProperty("egress");
 }, 60_000);
+
+const pages = "example.org";
+const paper = { pages, ownYesWeb: true };
+
+test.each(Array.from({ length: 8 }, (_, mask) => ({ addSite: !!(mask & 1), allowNetwork: !!(mask & 2), ownYesWeb: !!(mask & 4) })))(
+  "the page signs just the selected changes %j", async ({ addSite, allowNetwork, ownYesWeb }) => {
+    const dir = folder();
+    owner(dir);
+    if (!addSite) await sign(dir, { site: { name: pages, on: true, for: "pages" } });
+    if (!allowNetwork) initActionPolicy(dir, withWorkingYes(defaultActionPolicy(), ["NETWORK_EXTERNAL"]));
+    const change = { pages, ownYesWeb };
+    if (!addSite && !allowNetwork && !ownYesWeb) {
+      expect((await press(dir, change)).code).toBe("NOTHING_TO_CHANGE");
+      return;
+    }
+    const signed = await sign(dir, change);
+    expect(Boolean(signed.password)).toBe(ownYesWeb);
+    expect(signed.weaker.some(point => point.includes("reaching the network counts for real"))).toBe(allowNetwork);
+    expect((await view(dir)).sites).toMatchObject({ pages: expect.arrayContaining([pages]), ownYes: { on: ownYesWeb } });
+    expect(loadActionPolicy(dir).actions.find(rule => rule.actionClass === "NETWORK_EXTERNAL")).toMatchObject({ allowExecute: true, executeOnApproval: true });
+  }, 60_000);
+
+test.each(["stale list", "wrong password", "missing confirmation"])("no site opens with %s", async reason => {
+  const dir = folder();
+  owner(dir);
+  const seen = (await press(dir, paper)).data!;
+  if (reason === "stale list") await sign(dir, { names: ["grep"], on: false });
+  const before = listText(dir);
+  const response = await press(dir, paper, { approve: seen.digest, password: reason === "wrong password" ? "not the password" : PASSWORD,
+    confirmed: reason === "missing confirmation" ? seen.weaker.slice(1) : seen.weaker });
+  expect(response.code).toBe(reason === "stale list" ? "RULES_CHANGED" : reason === "wrong password" ? "PASSWORD_WRONG" : "CONFIRM_WEAKER");
+  expect(listText(dir)).toBe(before);
+  expect((await view(dir)).sites?.ownYes.on).toBe(false);
+}, 60_000);
+
+test("when signing stops after adding the site the other approvals still count", async () => {
+  const dir = folder();
+  owner(dir);
+  const seen = (await press(dir, paper)).data!;
+  vi.spyOn(policyFile, "captureApprovalPolicyPublication").mockImplementation(() => { throw new Error("write stopped"); });
+  const response = await press(dir, paper, { approve: seen.digest, confirmed: seen.weaker, password: PASSWORD });
+  expect(response.code).toBe("CHANGE_STOPPED");
+  expect((await view(dir)).sites).toMatchObject({ pages: expect.arrayContaining([pages]), ownYes: { on: false } });
+}, 60_000);
+
+const execution = (workspace: string, args: Record<string, unknown>) => ({
+  token: "t", callId: "c", rootCallId: "c", name: "ask_user", agentId: "default", workspace,
+  actionClass: "READ_ONLY" as const, requestedMode: "EXECUTE" as const, effectiveMode: "EXECUTE" as const, arguments: args, parentToken: null
+});
+async function onPage(dir: string, args: Record<string, unknown>, web = true) {
+  const record = vi.fn();
+  const result = await handOver(["command", "page"], web).tool(record).body(execution(dir, args));
+  return { result, record };
+}
+
+test.each([{ question: "Which file?" }, { command: "make check" }, { page: "https://example.org/start" }])("the page records the exact question %j", async args => {
+  const { record, result } = await onPage(folder(), args);
+  expect(result.ok).toBe(true);
+  const row = record.mock.calls[0]![0];
+  expect(JSON.parse(row.payload).questions).toMatchObject([args]);
+  expect(row.meta.need).toBe(args.command ? "command" : args.page ? "page" : undefined);
+});
+
+test.each(["organisation", "plan", "fence"])("the page leaves commands closed under the %s restriction", async kind => {
+  const dir = folder();
+  if (kind === "organisation") vi.spyOn(managed, "managedFloorDenial").mockReturnValue("closed" as never);
+  if (kind === "plan") vi.spyOn(listChanges, "planFixesList").mockReturnValue(true);
+  if (kind === "fence") fence.there = false;
+  const { result, record } = await onPage(dir, { command: "make check" });
+  expect(result.ok).toBe(false);
+  expect(result.output).toContain(kind === "organisation" ? "organisation" : kind === "plan" ? "signed plan" : "fence");
+  expect(record).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["http://example.org/", "only the name"], ["https://me:pw@example.org/", "password"], ["https://example.org:8443/", "only the name"],
+  ["https://example.org/open", "open already"], ["https://example.org/closed", "where data may go"], ["https://example.org/narrow", "began without web pages"]
+])("the AI gets the reason before anyone is asked about %s", async (page, reason) => {
+  const dir = folder();
+  if (page.endsWith("open") || page.endsWith("narrow")) await sign(dir, { site: { name: pages, for: "pages", on: true } });
+  if (page.endsWith("closed")) vi.spyOn(egress, "networkToolRefused").mockReturnValue(true);
+  const { result, record } = await onPage(dir, { page }, !page.endsWith("narrow"));
+  expect(result).toMatchObject({ ok: false, output: expect.stringContaining(reason) });
+  expect(record).not.toHaveBeenCalled();
+});
+
+test.each(["two people", "command", "page", "question"])("the terminal answers ask_user under the rule for %s", async kind => {
+  const workspace = folder(), prompts: string[] = [], lines: string[] = [], opened = vi.fn();
+  vi.spyOn(rulesCli, "personRefusal").mockReturnValue(null);
+  if (kind === "command" || kind === "page") {
+    const { approvalPolicy } = policyFile.defaultApprovalPolicy(), classes = approvalPolicy.actionClasses;
+    const key = kind === "command" ? "WRITE_HIGH" : "NETWORK_EXTERNAL";
+    policyFile.initApprovalPolicy(workspace, { approvalPolicy: { ...approvalPolicy, actionClasses: { ...classes,
+      [key]: { ...classes[key], requiredApprovals: 1, requireDistinctUsers: false } } } });
+  }
+  const child = Object.assign(new EventEmitter(), { connected: true, send: vi.fn() }) as unknown as ChildProcess;
+  const bridge = createNativeInteractiveAskUser({ child, workspace, opened, question: async prompt => {
+    prompts.push(prompt);
+    return kind === "question" ? "notes" : prompts.length === 1 ? "f" : "yes";
+  }, log: line => lines.push(line), error: line => lines.push(line) });
+  const answerer: AskUserAnswerer = q => new Promise(resolve => {
+    child.send = message => { resolve((message as { answer: never }).answer); return true; };
+    child.emit("message", { type: "amc/native-ask-user", v: 1, sessionId: q.sessionId, questionId: q.questionId });
+  });
+  try {
+    const args = kind === "page" ? { page: "https://example.org/start" } : kind === "question" ? { question: "Which file?" } : { command: "make check" };
+    const result = await askUserTool({ sessionId: "ask", record: () => undefined, needs: ["command", "page"], answerer }).body(execution(workspace, args));
+    if (kind === "two people") {
+      expect(prompts).toEqual([]);
+      expect(result.output).toContain("Two people have to say yes");
+      expect(bashOf(workspace)).toBeUndefined();
+    } else if (kind === "question") expect(result.output).toContain("notes");
+    else {
+      expect(prompts).toEqual([expect.stringMatching(/^f /), expect.stringContaining("Sign this")]);
+      expect(opened, lines.join(" ")).toHaveBeenCalledOnce();
+      if (kind === "page") expect((await view(workspace)).sites?.pages).toContain(pages);
+      else expect(bashOf(workspace)).toBeDefined();
+    }
+  } finally { bridge.close(); }
+}, 60_000);
+
+test.each([false, true])("the terminal offers to add a site only when the chat has the folder web tool (included %s)", async included => {
+  const workspace = folder(), askUser = vi.fn(async () => null);
+  await sign(workspace, { site: { name: pages, for: "pages", on: true } });
+  const { agentToolset } = await import("../src/agent/agentToolset.js");
+  const { loadVerifiedToolsConfigSnapshot } = await import("../src/toolhub/toolhubValidators.js");
+  const { SessionService } = await import("../src/session/sessionService.js");
+  const recorder = new SessionService(workspace);
+  recorder.open({ sessionId: "narrow", agentId: "default", harnessVersion: "fixture", policyDigest: "test", compositionDigest: "test" });
+  recorder.startTurn({ trigger: "user" });
+  recorder.startStep();
+  const tools = agentToolset({ workspace, recorder, agentId: "default", sessionId: "narrow", toolNames: included ? ["ask_user", "web_fetch"] : ["ask_user"], askUser,
+    expectedToolsDigest: loadVerifiedToolsConfigSnapshot(workspace).digestSha256! });
+  try {
+    const result = await tools.seam.execute({ callId: "page", toolName: "ask_user", sessionId: "narrow", turn: 1, step: 1, parentToken: null,
+      rawArguments: JSON.stringify({ page: "https://another.example.org/start" }), dispatch: "native", signal: new AbortController().signal });
+    if (included) expect(askUser).toHaveBeenCalledOnce();
+    else {
+      expect(result.content).toContain("This chat began without web pages.");
+      expect(askUser).not.toHaveBeenCalled();
+    }
+  } finally { tools.close(); recorder.disposeWithoutClosing(); }
+});

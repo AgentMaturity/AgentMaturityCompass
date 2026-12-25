@@ -22,7 +22,7 @@ const canMove = (page: Page) => page.evaluate(() => {
 });
 
 test("the command that the page shows for the terminal is a command of AMC", () => {
-  const [, command] = /cmd\("amc ([^"]+)"/.exec(readFileSync("src/console/assets/chat.js", "utf8"))!;
+  const [, command] = /cmd\(agent === "default" \? "amc ([^"]+)"/.exec(readFileSync("src/console/assets/chat.js", "utf8"))!;
   const { commands } = JSON.parse(readFileSync("src/surface.json", "utf8")) as { commands: Record<string, string[]> };
   expect(Object.values(commands).flat()).toContain(command);
 });
@@ -142,6 +142,14 @@ if (process.env.AMC_PUBLIC_TASK_BROWSER === "1") describe("the start of a chat",
     expect(await height()).toBeLessThanOrEqual(200);
     const send = (await page.getByRole("button", { name: "Send" }).boundingBox())!;
     expect(send.y + send.height).toBeLessThanOrEqual(900);
+  }));
+
+  test("the terminal command opens the agent of this chat", () => open(async ({ page, console: at }) => {
+    await page.evaluate(() => localStorage.setItem("amc-depth", "pro"));
+    await page.goto(at + "/chat?agent=reader&chat=new");
+    const command = page.locator(".cmd.pro");
+    await command.waitFor();
+    expect(await command.innerText()).toContain("amc chat --agent reader");
   }));
 
   test("with Pro the command for the terminal stands below, and it is one that AMC has", () => open(async ({ page }) => {

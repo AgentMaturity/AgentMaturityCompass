@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import "../../../src/workspace.js";
 import { answerGaps } from "../../../src/a4/spec/assemble.js";
 import { catalogTerms } from "../../../src/a4/spec/adapt.js";
 import { answerGaps as liveGaps } from "../../../src/a4/spec/activate.js";
@@ -97,4 +98,18 @@ test("custom numbers and both routes are checked before writing", () => {
   expect(problem(live, "budgetRequestsPerMinute", live.values)).toBe("");
   expect(problem(live, "budgetRequestsPerMinute", { ...live.values, budgetTokensPerMinute: "10.5" })).toContain("whole numbers");
   expect(problem(live, "modelAllowlist", { ...live.values, productionRoutes: [] })).toContain("route");
+});
+
+test("Setup selects the usual chat AI first and leaves the custom model field closed", () => {
+  const start = { ais: [{ provider: "ollama", model: "mine" }, { provider: "openai", model: "sample" }] };
+  const state = { ...setup, start, providers: [...setup.providers, { id: "ollama", local: true }], part: "setup", name: "Reader",
+    project: { agentId: "reader" }, owner: true, mayChange: true, history: [], current: "providers" };
+  const ai = partQuestions(state).find(q => q.id === "providers")!;
+  expect(ai).toMatchObject({ initial: "ollama:mine" });
+  expect(ai.choices.map(c => c.value)).toEqual(["ollama:mine", "openai:sample", "ollama:", "stub"]);
+  const show = (providers: string) => String(renderPart({ ...state, edits: { providers: { providers } } }));
+  expect(show("ollama:mine")).toContain('data-val="ollama:mine" aria-pressed="true"');
+  expect(show("ollama:mine")).not.toContain("Model name");
+  expect(show("ollama:custom")).toContain('data-val="ollama:" aria-pressed="true"');
+  expect(show("ollama:custom")).toContain('value="custom"');
 });
