@@ -14,6 +14,7 @@ import { resolveLatestSession } from "../src/session/latestSession.js";
 import { runNativeInteractiveSession, type NativeChatOptions } from "../src/setup/nativeInteractiveSession.js";
 import { listChats } from "../src/setup/nativeInteractiveNavigation.js";
 import { initWorkspace } from "../src/workspace.js";
+import { withUnsupportedHistory } from "./helpers/refuseChatCopy.js";
 import { seedChat } from "./helpers/recordedChat.js";
 import { amcEnds, amcPrints, asTerminal, flagIn, talk } from "./helpers/terminalChat.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
@@ -58,18 +59,26 @@ test("the answer stands between two lines, the chat gets no row, and the next qu
   expect(listChats(at.project, "default").map(one => one.chat.sessionId)).toEqual(["old"]);
 }, 60_000);
 
-test("a chat with steps goes along whole and without tools; with DeepSeek, and when nothing comes back, the chat goes on as it was", async () => {
+test("a side question takes the whole chat without tools or just the words for DeepSeek", async () => {
   seedChat(at.project, "old", "The March invoice", "It is twelve net.", { result: "12" });
   const whole = await chat(["/btw What does net mean?"]);
   expect(whole.side).not.toContain("--fork-words");
   expect(whole.side![whole.side!.indexOf("--tools") + 1]).toBe("none");
   const deepseek = await chat(["/btw What does net mean?"], { provider: "deepseek", model: "deepseek-chat" });
-  expect(deepseek.side).toBeUndefined();
-  expect(deepseek.problems).toEqual(["AMC cannot copy this chat yet, so a side question would not know what was said.", "failed"]);
+  expect(deepseek.side).toEqual(expect.arrayContaining(["--fork-from", "old", "--fork-words", "--leave-steps", "--tools", "none", "--provider", "deepseek"]));
+  expect(deepseek.said).toContain("what you both wrote, not the steps");
+  expect(deepseek.problems).toEqual([]);
   amcEnds(argv => isSide(argv) ? 1 : undefined);
   const failed = await chat(["/btw What does net mean?", "Go on"]);
   expect(failed.problems).toEqual(["The side question got no answer. This chat goes on as it was.", "failed"]);
   expect(failed.questions.at(-1)).toBe("Go on");
+}, 60_000);
+
+test("a side question stays here when the answer cannot be copied", async () => {
+  seedChat(at.project, "old", "Read it", "x".repeat(40_000));
+  const refused = await withUnsupportedHistory(() => chat(["/btw Which part?"]));
+  expect(refused.side).toBeUndefined();
+  expect(refused.problems).toEqual(["AMC cannot copy this chat yet, so a side question would not know what was said. Ask it in the chat itself, or in a new one (/new).", "failed"]);
 }, 60_000);
 
 test("an older answer in the copy never stands in for the answer that did not come", async () => {
