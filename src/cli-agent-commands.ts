@@ -44,7 +44,7 @@ import { fallbackRoutesFor } from "./cli/agentFallbackRoutes.js";
 import { echoToolSeam } from "./agent/echoTool.js";
 import { MAX_ACTIVE_CHILDREN_HELP, NO_DELEGATE_STOP_HELP, VALIDATION_REPAIR_HELP, VERIFY_ON_STOP_OFF_HELP, WEB_SEARCH_SEARXNG_HELP, resolveBreadthRun, withBreadthRunOptions } from "./cli/agentLoopBreadthOptions.js";
 import { leaseFileToken, withLeaseFileOption } from "./cli/agentLoopLeaseFile.js";
-import { continuedSession, reportContinueRefusal, reportEvidenceIntegrityRefusal, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
+import { answerDespiteCleanup, continuedSession, reportContinueRefusal, reportEvidenceIntegrityRefusal, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
 import { agentToolset, toolsetConfinementNotice, type AgentToolset } from "./agent/agentToolset.js";
 import { runLease } from "./leases/runLease.js";
 import { NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools } from "./agent/nativeToolCapabilities.js";
@@ -267,6 +267,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // SH-SANDBOX-07: before anything the workspace signed is read (presets, extensions, skills, the tools policy).
       const trust = admitWorkspaceTrust(io, opts, process.cwd());
       if (trust === undefined) return;
+      await (await import("./cli-session-list-commands.js")).openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true);
       // Verify the signed preset before applying invocation flags.
       const explicitCompositionOptions = explicitPresetCompositionOptions(command);
       const explicitGate = opts.approveTools !== undefined;
@@ -653,8 +654,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           if (chosenMcp === null) { io.fail(); return; }
           mcpStatus.push(...chosenMcp.mounted.map(({ mount }) => bindNativeMcpResourceStatus(mount, workspaceToolset!.registry, agentId)));
         }
-        let priorTurnEndings = 0;
-        let outcome: Awaited<ReturnType<typeof runner.runComposedTurn>>;
+        let outcome: Awaited<ReturnType<typeof runner.runComposedTurn>>, priorTurnEndings = 0, cleanupUnconfirmed = false;
         try { outcome = await runner.runComposedTurn({
           sessionId: turnSessionId,
           ...(opts.session === undefined ? {} : { resume: { claimant, ...(opts.takeoverExpiredWriter === undefined ? {} : { takeover: { reason: opts.takeoverExpiredWriter } }) } }),
@@ -766,10 +766,10 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         }); } catch (error) {
           if (reportMcpPromptRefused(io, error) || reportContinueRefusal(io, error, continuity.continued ? opts.session : undefined)
             || reportEvidenceIntegrityRefusal(io, error, opts.json)) return;
-          throw error;
+          const answered = answerDespiteCleanup<typeof outcome>(io, error); if (answered === null) throw error; outcome = answered; cleanupUnconfirmed = true;
         }
 
-        breadth.reportRun(outcome, priorTurnEndings, validation !== undefined);
+        breadth.reportRun(outcome, priorTurnEndings, validation !== undefined, cleanupUnconfirmed);
       } finally {
         for (const timer of timers) clearTimeout(timer);
         disarmSignals();

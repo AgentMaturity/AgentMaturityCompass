@@ -97,19 +97,26 @@ function hooksHere(workspace: string) {
   const load = loadNativeCommandHooks(workspace);
   return load.status === "absent" ? load.paused : load.status === "invalid" ? undefined : load;
 }
-/** The signed row about trust. These two commands ask for no passphrase, so a locked vault does not stop them; the person is told that the row is missing. */
+/** The signed row about trust. */
 function writeDecision(auditType: "HOOKS_DECIDED" | "HOOKS_DECISION_FAILED", decision: "trust" | "untrust"): void {
   const workspace = process.cwd(), known = hooksHere(workspace);
-  try {
-    if (!existsSync(join(workspace, ".amc", "evidence.sqlite"))) throw new Error("no records here"); // opening them would make them
-    appendOpsAuditEvent({ workspace, auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, decision, mark: known?.mark ?? null,
-      files: known === undefined ? [] : [{ path: NATIVE_COMMAND_HOOKS_REL, sha256: known.sha256 }, ...known.references.map(one => ({ path: one.rel, sha256: one.sha256 }))] } });
-  } catch { console.error("There is no signed record of this decision, because AMC cannot write one here now. That needs a folder that AMC set up, and an open vault: amc vault unlock"); }
+  appendOpsAuditEvent({ workspace, auditType, severity: "MEDIUM", payload: { by: "terminal", username: null, decision, mark: known?.mark ?? null,
+    files: known === undefined ? [] : [{ path: NATIVE_COMMAND_HOOKS_REL, sha256: known.sha256 }, ...known.references.map(one => ({ path: one.rel, sha256: one.sha256 }))] } });
 }
+/** The row comes first, and without it nothing changes. A person at a terminal was asked for the key before (askToUnlockForSigning). */
 function decided<T>(decision: "trust" | "untrust", applies: boolean, run: () => T): T {
   if (!applies) return run(); // it refuses, or there is nothing to do
-  writeDecision("HOOKS_DECIDED", decision);
-  try { return run(); } catch (error) { writeDecision("HOOKS_DECISION_FAILED", decision); throw error; }
+  if (!existsSync(join(process.cwd(), ".amc", "evidence.sqlite"))) { // opening the records would make them
+    console.error("There is no signed record of this decision, because AMC did not set up this folder.");
+    return run();
+  }
+  try { writeDecision("HOOKS_DECIDED", decision); }
+  catch { throw new NativeCommandHookError("HOOKS_NOT_RECORDED", "AMC cannot sign this decision here now, so nothing was changed. That needs an open vault. Type the command again at a terminal, or set AMC_VAULT_PASSPHRASE_FILE."); }
+  try { return run(); }
+  catch (error) {
+    try { writeDecision("HOOKS_DECISION_FAILED", decision); } catch { console.error("AMC could not write a signed record that this did not work."); }
+    throw error;
+  }
 }
 
 /** `hooks off|on [hook]`: both ways ask the person, as the page Hooks does. */

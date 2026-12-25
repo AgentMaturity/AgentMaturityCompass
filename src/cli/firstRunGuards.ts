@@ -2,15 +2,37 @@
  * Small first-run guards and lines for bare `amc`, `amc score` and `amc doctor`, kept out of cli.ts (under a line cap).
  */
 import chalk from "chalk";
-import { agentExists } from "../fleet/paths.js";
+import { agentExists, normalizeAgentId } from "../fleet/paths.js";
+import { listAgents } from "../fleet/registry.js";
+import { openLedger } from "../ledger/ledger.js";
 import type { DiagnosticReport, QuestionScore } from "../types.js";
+
+/** A program that AMC watched leaves records under its name before anybody adds it here as an agent. */
+function hasRecords(workspace: string, agentId: string): boolean {
+  try {
+    const ledger = openLedger(workspace, { readonly: true });
+    try { return ledger.db.prepare("SELECT 1 FROM evidence_events WHERE json_valid(meta_json) AND json_extract(meta_json, '$.agentId') = ? LIMIT 1").get(agentId) !== undefined; }
+    finally { ledger.close(); }
+  } catch { return false; } // no records that can be read
+}
 
 /** A score for an agent nobody added describes nothing, and scoring it used to create its folder as a side effect (CLI-17). */
 export function refuseUnknownAgent(workspace: string, agentId: string): void {
-  if (agentExists(workspace, agentId)) return;
+  if (agentExists(workspace, agentId) || hasRecords(workspace, normalizeAgentId(agentId))) return;
+  const names = ["default (this folder's own)", ...listAgents(workspace).map((agent) => agent.id).filter((id) => id !== "default")];
   console.error(chalk.red(`There is no agent named '${agentId}' in this folder.`));
-  console.error("List the agents here with: amc agent list. Add one with: amc agent add. Leave --agent out to use this folder's own agent.");
+  console.error(`The agents here: ${names.slice(0, 12).join(", ")}${names.length > 12 ? ` and ${names.length - 12} more` : ""}. To see more about them: amc agent list. To add one: amc agent add. Leave --agent out to use this folder's own agent.`);
   process.exit(1);
+}
+
+/** These begin something for a name that is new here, or need no agent at all. */
+const NEW_NAMES = /^(a4|acp|adapters|agent|bootstrap|completion|connect|demo|doctor|down|fleet|guide|host|imports?|ingest|init|integrate|login|mcp|monitor|quickstart|setup|supervise|up|wire|wrap)( |$)/;
+const WORKS_AS_AGENT = /^(ask|chat|run|agent-loop (chat|run))$/;
+
+/** A person who mistypes `--agent` reads which agents there are. A program keeps the name that it gives: it may be the first record of it. */
+export function refuseMistypedAgent(workspace: string, command: string, agentId: string, global: boolean): void {
+  if (command === "" || process.stdin.isTTY !== true) return; // bare amc asks for itself
+  if (WORKS_AS_AGENT.test(command) || (global && !NEW_NAMES.test(command))) refuseUnknownAgent(workspace, agentId);
 }
 
 /** No terminal means nobody saw a question, so bare amc sets up a new folder only on an explicit --yes (L-03). */

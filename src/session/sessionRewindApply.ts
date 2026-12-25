@@ -200,7 +200,7 @@ export async function executeSessionRewindBesideOthers(plan: RewindPlan, owner?:
 }
 
 /** Refuses where the folder that receives a change cannot be pinned (a worker thread, Windows). `platform` is for tests. */
-export function assertRewindCanRun(platform?: NodeJS.Platform): void {
+export function assertRewindCanRun(platform?: NodeJS.Platform, more = ""): void {
   const refusal = pinnedDirectoryRefusal(platform);
-  if (refusal !== null) throw new SessionRewindRefused("PLATFORM", `This version of AMC cannot rewind files here (${refusal}): it cannot check safely that each file is changed only in its own folder. Nothing was changed. --dry-run still shows the plan.`);
+  if (refusal !== null) throw new SessionRewindRefused("PLATFORM", `This version of AMC cannot rewind files here (${refusal}): it cannot check safely that each file is changed only in its own folder. Nothing was changed.${more}`);
 }

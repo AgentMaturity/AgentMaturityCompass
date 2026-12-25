@@ -37,7 +37,7 @@ The command must use one of two forms:
 
 The trust value binds the hooks.json digest to the digest of every regular file under `.amc/hooks/`, including local imports. When the tree is empty the trust value is the hooks.json digest. Symlinks, hard links, special files and files over 4 MiB are refused. The tree may hold at most 256 files.
 
-**Review before you accept.** `hooks inspect` shows the handlers, each bound file and its digest, and the trust value. Before each spawn, AMC checks the bound tree again. If a file changed, the refusal names it and gives the new value to review and accept. The acceptance record under `$AMC_HOME/state/hooks-trusted/` helps new processes name a changed file. The trust value determines acceptance.
+**Review before you accept.** `hooks inspect` shows the handlers, each bound file and its digest, and the trust value. Before each spawn, AMC checks the bound tree again. If a file changed, the refusal names it and gives the new value to review and accept. The acceptance record under `$AMC_HOME/state/hooks-trusted/` helps new processes name a changed file. The trust value determines acceptance. In a folder that AMC set up, `hooks trust` and `hooks untrust` first write the signed row `HOOKS_DECIDED`. At a terminal AMC asks for the key when the vault is closed. When it stays closed, nothing changes.
 
 **On a page.** Open **Hooks** in the console, under **All tools**. Only an owner who signed in at this computer sees it. It says each hook as a sentence, such as "Before the AI writes a file, AMC runs guard.js. It may refuse.", and shows every bound file whole. After a change it shows the lines that are different.
 

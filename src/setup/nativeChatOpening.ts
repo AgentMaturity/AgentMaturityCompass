@@ -1,0 +1,66 @@
+/** What an earlier chat was begun with, so that `amc chat --session` and /resume go on with it as it is. */
+import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
+import { ChangesRefused, chatHistory } from "../session/sessionRewindChanges.js";
+import { programOptions } from "../settings/chatSettings.js";
+import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../studio/nativeTaskDescriptors.js";
+import { isPrivate } from "../studio/nativeTaskPrivate.js";
+import { loadChatSettings, type ChatSettings } from "./nativeChatInput.js";
+import type { NativeChatOptions } from "./nativeInteractiveSession.js";
+
+export const BROWSER_COPY = "This chat was begun in the browser. It goes on here in a copy. The chat in the browser stays as it is.";
+
+/** `id`: the number of the chat in the record, or the one in the address of its page. */
+function browserChat(workspace: string, id: string): NativeTaskDescriptor | undefined {
+  try { return [...new NativeTaskDescriptors(workspace).scan()].find(chat => chat.sessionId !== null && (chat.sessionId === id || chat.taskId === id)); }
+  catch { return undefined; } // Without the list of the browser's chats the check of the settings still refuses a chat of another program.
+}
+
+function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings, mcp }: NativeTaskDescriptor): ChatSettings {
+  const { stop, autoCompact, ...rest } = programOptions(provider, settings ?? {});
+  return {
+    provider, ...(provider === "stub" || model === null ? {} : { model }), tools: tools === "workspace" ? "workspace" : "none", maxSteps: String(maxSteps), maxTokens: String(maxTokens),
+    ...Object.fromEntries(Object.entries(rest).flatMap(([key, value]) => value === undefined ? [] : [[key, String(value)]])),
+    ...(autoCompact === false ? { autoCompact } : {}), ...(stop === undefined ? {} : { stop: stop.join(" ") }),
+    ...(mcp === undefined ? {} : { servers: mcp.map(({ id, sha256 }) => ({ name: id, sha256 })) })
+  };
+}
+
+/** The AI that was asked last, and that it had no tools. The signed record names nothing else in a readable form. */
+function choicesInRecord(workspace: string, sessionId: string): ChatSettings | null {
+  try {
+    const header = chatHistory(workspace, sessionId).filter(row => row.event_type === "request/header").at(-1);
+    const asked = header === undefined ? null : parseRequestHeaderMeta(header.meta_json);
+    return asked === null ? null : { provider: asked.providerId, ...(asked.providerId === "stub" ? {} : { model: asked.model, ...(asked.toolSchemaEventId === null ? { tools: "none" } : {}) }) };
+  } catch (error) {
+    if (error instanceof ChangesRefused && error.code === "UNKNOWN") throw error;
+    return null; // The chat's own start reads the same record and says what is wrong with it.
+  }
+}
+
+/** `browser`: another program wrote it, so it goes on in a copy only. Throws when it may not go on here at all. */
+export function chatBegun(workspace: string, id: string): { readonly settings: ChatSettings | null; readonly browser: boolean; readonly sessionId: string } {
+  const chat = browserChat(workspace, id), sessionId = chat?.sessionId ?? id;
+  if (isPrivate(chat)) throw new Error("This is a private chat. It goes on only in the browser, where its words go when you end it.");
+  return { settings: chat === undefined ? loadChatSettings(workspace, sessionId) ?? choicesInRecord(workspace, sessionId) : choicesInBrowser(chat), browser: chat !== undefined, sessionId };
+}
+
+export interface ChatOpening {
+  readonly options: NativeChatOptions;
+  /** What the earlier chat brings along where the person typed nothing. */
+  readonly saved: ChatSettings | null;
+  /** `--session` named a chat of the browser: its copy is chosen when the AI is known. */
+  readonly copy: boolean;
+  readonly words: string | null;
+}
+
+/** The choices for a chat that the person named at the start. Read only after the folder is trusted. */
+export function openingOf(options: NativeChatOptions, workspace: string): ChatOpening {
+  const id = options.session ?? options.forkFrom;
+  if (id === undefined) return { options, saved: null, copy: false, words: null };
+  const { settings, browser, sessionId } = chatBegun(workspace, id);
+  if (!browser) return options.session === undefined ? { options, saved: null, copy: false, words: null }
+    : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing chat ${id} with its original settings.` };
+  // What was chosen for the AI of one company says nothing about another's.
+  const same = options.provider === undefined || options.provider === settings!.provider;
+  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop, servers: settings!.servers }, copy: options.session !== undefined, words: BROWSER_COPY };
+}

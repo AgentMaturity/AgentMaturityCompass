@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { recordedToolNamesSchema } from "../agent/nativeToolSelection.js";
 import { chatMcpSchema } from "../mcp/chatMcpRecord.js";
+import { appendOpsAuditEvent } from "../ops/audit.js";
 import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -60,6 +61,8 @@ export const taskDescriptorSchema = z.object({
   forkedFrom: z.object({ taskId: z.string().regex(/^[a-f0-9]{64}$/), sessionId: z.string().min(1).max(200), toolsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict().optional(),
   // Another AI answered this message without a question, because the person allowed it in the settings; omitted likewise.
   tookOver: z.strictObject({ provider: z.enum(STUDIO_TRIAL_PROVIDERS), message: revision }).optional(),
+  // The messages (their numbers in the chat) that waited until the AI was free and then went out by themselves; omitted likewise.
+  wentByItself: z.array(revision).min(1).max(NATIVE_TASK_MAX_MESSAGES).optional(),
   // The chat that goes on in place of this one (src/studio/nativeTaskFork.ts); omitted likewise.
   continuedBy: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   // Why the turn of a revision was refused (fixed codes, so its words survive a Studio restart); omitted likewise.
@@ -101,6 +104,15 @@ export function pendingExampleStart(task: NativeTaskDescriptor): boolean {
 /** The same record with another sealed name, or with none. A name is no part of the work: no message number and no time changes with it. */
 export function withName({ name: _before, ...rest }: NativeTaskDescriptor, name: string | undefined): NativeTaskDescriptor {
   return name === undefined ? rest : { ...rest, name };
+}
+/** The chat with the numbers of the messages that went out by themselves. `message`: the number of the next one, null when AMC cannot tell it. */
+export function withByItself({ wentByItself = [], ...rest }: NativeTaskDescriptor, message: number | null, byItself: boolean): NativeTaskDescriptor {
+  const all = message === null ? wentByItself : [...wentByItself.filter(number => number < message), ...(byItself ? [message] : [])];
+  return all.length === 0 ? rest : { ...rest, wentByItself: all };
+}
+/** The signed row beside the question in the record, which itself says only who asked and when. Without it the question does not go out. */
+export function recordWentByItself(workspace: string, { taskId, sessionId, agentId }: NativeTaskDescriptor, message: number | null, clientRequestId: string): void {
+  appendOpsAuditEvent({ workspace, auditType: "CHAT_MESSAGE_WENT_BY_ITSELF", agentId, ...(sessionId === null ? {} : { subjectId: sessionId }), payload: { chat: taskId, message, clientRequestId, byItself: true } });
 }
 /** A person sees only their own tasks. The session of this computer sees plain chats, and the demo its made-up ones. */
 export function visible(actor: NativeTaskActor, d: NativeTaskDescriptor): boolean {

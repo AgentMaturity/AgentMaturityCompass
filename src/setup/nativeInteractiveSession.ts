@@ -26,7 +26,8 @@ import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
 import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
 import type { ChatAiChange } from "./chat-commands/own.js";
-import { chatCopyFor, nothingWasSent, recordGone, type ChatCopy } from "./nativeChatCopies.js";
+import { chatCopyFor, nothingWasSent, recordGone, refusedInWords, type ChatCopy } from "./nativeChatCopies.js";
+import { BROWSER_COPY, chatBegun, openingOf, type ChatOpening } from "./nativeChatOpening.js";
 import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
 import { hasAnswer } from "./chat-commands/copy.js";
@@ -145,8 +146,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   if (trust === undefined) return;
   // Only after trust: a resumed session's saved choices fill in what the person did not pass (nativeChatInput.ts). Address,
   // credential and approval settings are never among them; the person's own flags for those go on the resume line.
-  const saved = options.session === undefined ? null : loadChatSettings(resolve(options.workspace), options.session);
-  const { stop, maxSteps } = options;
+  let opening: ChatOpening;
+  try { ({ options } = opening = openingOf(options, resolve(options.workspace))); } catch (error) { io.error((error as Error).message); io.fail(); return; }
+  const { saved } = opening, { stop, maxSteps } = options;
   if (saved !== null) options = withChatSettings(options, saved);
   const begun = options;
   let profile: ReturnType<typeof resolveNativeChatProfile>;
@@ -364,11 +366,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     const toldOf = (goesOn: string | null): ChatTold => toldInChat(cwd, guide.agentId, goesOn, profile.presetSnapshot?.persona !== undefined, goesOn === null || goesOn === options.forkFrom ? options.set : undefined);
     try {
       told = toldOf(sessionId ?? forkFrom);
-      route = readChatRoute({ workspace: cwd, options: typed, guide, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null ? undefined : saved === null ? null : saved.servers ?? null });
+      route = readChatRoute({ workspace: cwd, options: typed, guide, savedTools: saved?.tools, explicitApproval, validation, fixedTools, servers: sessionId === null && !opening.copy ? undefined : saved?.servers ?? null });
+      if (opening.copy) forkCopy = chatCopyFor(cwd, forkFrom!, { provider: route.provider, tools: route.tools }, "Go on with it in the browser.");
       const thinking = [options.effort, options.thinking, options.reasoningEffort, options.thinkingBudget].some(given => given !== undefined);
       assertForOneStart(options.set, { ...(options.session === undefined ? {} : { session: options.session }), thinking }, { ...route, model: guide.model, ownInstruction: told.style === null });
-    }
-    catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
+    } catch (error) { io.error(error instanceof Error ? error.message : "Invalid reasoning or route options."); io.fail(); return; }
     route.notes.forEach(io.log);
     mcpNow = () => route.mcp;
     // A chat is bound to the programs that it began with.
@@ -405,14 +407,14 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       plan: planMode ? planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON : null, month: monthLine(cwd, terminalPerson(cwd), route), sessionId, forkFrom });
     scopeLines().forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
     route.mcp.says.forEach(say);
-    if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
+    if (opening.words !== null) say(opening.words);
+    else if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
     say(chalk.dim(process.env.TERM === "dumb"
       ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
       : "Type /help for commands. Tab completes them. Ctrl+J starts a new line. The up arrow brings earlier questions. Ctrl+C stops the AI, empties the box or leaves."));
     say(chalk.dim("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it."));
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
     startNotes(cwd, route.tools, told).forEach(say);
-    if (saved !== null && sessionId !== null) say(`Continuing chat ${sessionId} with its original settings.`);
     const old = options.session ?? options.forkFrom;
     if (old !== undefined) showEnd(old);
     say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
@@ -442,10 +444,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (found.status !== "ready") throw new Error(found.message);
       return found;
     };
-    const openChat = async ({ chat, ai }: NativeChatRow, copy: boolean): Promise<void> => {
+    const openChat = async ({ chat }: NativeChatRow, asked: boolean): Promise<void> => {
+      const { settings: kept, browser } = chatBegun(cwd, chat.sessionId), copy = asked || browser, now = here(), was = forkFrom !== null && before !== null ? before : now;
       if (!copy) assertNativeInteractiveSelection(cwd, guide.agentId, chat);
-      const now = here(), was = forkFrom !== null && before !== null ? before : now;
-      const kept = loadChatSettings(cwd, chat.sessionId) ?? (ai === null ? null : { provider: ai.provider, ...(ai.provider === "stub" ? {} : { model: ai.model }) });
+      if (browser) say(BROWSER_COPY);
       const choices = { ...(kept === null ? typed : withChatSettings({ ...withoutChatSettings(typed), stop: own.stop }, kept)), ...(copy ? { session: undefined, forkFrom: chat.sessionId } : { session: chat.sessionId, forkFrom: undefined, approvalMode: options.approvalMode }) };
       const found = await guideFor(choices);
       const tools = kept?.tools ?? route.tools, how = copy ? chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }) : null;
@@ -612,28 +614,25 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const priorSession = sessionId, pendingFork = forkFrom, asked = Date.now();
       notice?.works();
       const outcome = await execute(args, { ...runDisplay(), stdin: named ? prompt : typedCommands.goAlong(prompt) }).finally(() => { notice?.ends(); });
-      if (before !== null && outcome.code !== 0 && !outcome.vaultLocked && nothingWasSent(cwd, asked, pendingFork === null ? priorSession : null)) {
+      if (outcome.code !== 0 && !outcome.vaultLocked && (before !== null || outcome.stdout.trim() === "") && nothingWasSent(cwd, asked, pendingFork === null ? priorSession : null, chatDisplay.failure())) {
         if (!outcome.cancelRequested) {
-          const how = pendingFork === null ? "with this chat" : typeof forkCopy === "object" ? "from the short form" : "in a copy";
-          back();
-          io.error(`AMC could not go on ${how}. Nothing was sent to an AI. ${sessionId === null && forkFrom === null ? "Your next question starts a new chat" : "The chat before it goes on"} with ${aiNow()}.`);
-          if (pendingFork === null) { say("The old chat was perhaps begun with another address of the AI, another way of asking or other settings. A copy of it can go on:"); io.log(`  ${renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat", "--fork-from", priorSession!] })}`); }
+          const other = before !== null, why = refusedInWords(cwd, pendingFork ?? priorSession, chatDisplay.failure(), other || pendingFork !== null);
+          if (other) back();
+          io.error(ownSentence(other ? `${why} ${sessionId === null && forkFrom === null ? "Your next question starts a new chat" : "The chat before it goes on"} with ${aiNow()}.` : why));
+          if (!other) io.fail();
+          else if (pendingFork === null) { say("A copy of the old chat can go on:"); io.log(`  ${renderNativeGuideCommand({ cwd, argv: ["amc", "agent-loop", "chat", "--fork-from", priorSession!] })}`); }
         }
         returned = [...returned, sent.back()]; return;
       }
       const result = parseNativeChatResult({ stdout: outcome.stdout, truncated: outcome.truncated,
         requestedSessionId: priorSession, forkFrom: pendingFork, previousSummary, childVaultLocked: outcome.vaultLocked });
       if (!result.ok) {
-        const old = pendingFork ?? priorSession, noOutput = outcome.code !== 0 && outcome.stdout.trim() === "" && result.code === "RESULT_INVALID";
-        const gone = noOutput && old !== null ? recordGone(cwd, old) : null;
+        const old = pendingFork ?? priorSession, gone = old !== null && outcome.code !== 0 && outcome.stdout.trim() === "" && result.code === "RESULT_INVALID" ? recordGone(cwd, old) : null;
         // The program could not begin: there is nothing to guess about, and the words are not lost.
         if (gone !== null) { if (before !== null) back(); io.error(ownSentence(gone)); returned = [...returned, sent.back()]; return; }
-        unresolvedOutcome = true;
-        if (result.code === "VAULT_LOCKED") { io.error(result.message); io.fail(); leaving = true; return; }
-        // The line above names the server and the way on. The question was not sent.
-        if (outcome.serverNeeded) { io.fail(); leaving = true; return; }
-        io.error(`${result.code}: ${result.message} Chat has stopped without guessing a session ID or retrying the task. Inspect AMC's session evidence before continuing.`);
-        io.fail(); leaving = true; return;
+        unresolvedOutcome = true; leaving = true; io.fail();
+        if (!outcome.serverNeeded) io.error(result.code === "VAULT_LOCKED" ? result.message : ownSentence(`${result.message} This chat stops here, and AMC asks nothing again by itself. What AMC recorded: amc sessions list (${result.code})`));
+        return; // For a tool program that is needed, the line above names it and the way on.
       }
       const summary = result.summary;
       const previous = pendingFork === null && previousSummary?.sessionId === summary.sessionId ? previousSummary : null;
@@ -666,7 +665,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // HP-04: an unchecked or failed-check turn's status sits right under the reply, in plain words.
       for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row)) {
         say(chalk.yellow(describeTurnCheck(row))); // Each message is a program of its own, and its end stops what ran on in the background.
-        if (row.reason === "background-work-running") say("What still ran in the background was stopped when this answer was done.");
+        if (row.reason === "background-work-running" && outcome.code !== 6) say("What still ran in the background was stopped when this answer was done.");
       }
       say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.

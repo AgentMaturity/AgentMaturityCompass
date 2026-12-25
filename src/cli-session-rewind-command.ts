@@ -53,7 +53,7 @@ export function registerSessionRewindCommand(session: Command, readLine?: (promp
         if (!opts.dryRun) {
           const operator = interactiveOperator({ workspace: process.cwd() });
           if (!operator.ok) throw new SessionRewindRefused("PERSON", `A rewind changes files, so a person at an interactive terminal runs it, and ${operatorRefusalText(operator)}. Nothing was changed. --dry-run shows the plan.`);
-          assertRewindCanRun(platform); // before planning and the confirmation question, not after the person typed it
+          assertRewindCanRun(platform, " --dry-run still shows the plan."); // before planning and the confirmation question, not after the person typed it
         }
         const chosen = opts.file.length > 0;
         const plan = planSessionRewind(process.cwd(), id, Number(opts.toTurn), chosen ? null : unfinishedRewindOf(process.cwd(), id), chosen ? opts.file : undefined);
