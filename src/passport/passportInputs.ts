@@ -81,6 +81,7 @@ export function capturePassportCollection(params: { workspace: string; scopeType
   const roots = inputNamespaceRoots(input.workspace, agentPaths);
   const physicalSelection = capturePhysicalInputs([...knownInputPaths, ...authorityPaths, ...roots]);
   const physicalInputs = physicalSelection.paths, assertPhysicalInputs = physicalSelection.assertCurrent;
+  let finalCheck = false;
   let physicalOutputs: ReadonlyMap<string, string> | null = null;
   const assertCurrent = () => {
     assertPhysicalInputs();
@@ -91,11 +92,11 @@ export function capturePassportCollection(params: { workspace: string; scopeType
     // `raw` holds the approval policy itself. Its signing event stands in the log that this passport writes its own entry into, and
     // nobody can check that event while the entry is half written. So the verdict from the beginning counts until the end.
     const sameApprovals = { ...now, passport: { ...now.passport, governanceSummary: { ...governanceSummary, approvals: local.passport.governanceSummary.approvals } } };
-    if (canonicalize(sameApprovals) !== original) throw new Error("passport consumed collection changed while signing");
+    if (canonicalize(finalCheck ? now : sameApprovals) !== original) throw new Error("passport consumed collection changed while signing");
     assertOrgPairsCurrent(raw);
   };
   assertCurrent(); assertTransparencyStateCurrent(proofState);
-  return { local, proofState, assertCurrent, checkRecordAgain: record.again, assertProofCurrent() { assertTransparencyStateCurrent(proofState); }, assertNoOutputAliases(outputs: readonly string[]) {
+  return { local, proofState, assertCurrent, checkRecordAgain() { finalCheck = true; record.again(); }, assertProofCurrent() { assertTransparencyStateCurrent(proofState); }, assertNoOutputAliases(outputs: readonly string[]) {
     assertPhysicalInputs();
     if (new Set(outputs.map(path => resolve(path))).size !== outputs.length) throw new Error("passport destinations alias one another");
     if (physicalOutputs === null) physicalOutputs = new Map(outputs.map(path => [path, physicalPathWithMissingSuffix(path)]));
