@@ -1,4 +1,5 @@
 import { assertNativeTaskData, messageNumber, NATIVE_MESSAGE_BYTES, NATIVE_REQUEST_BYTES, wordsRefusal, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
+import { listedCosts } from "../llm/modelFacts.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -112,7 +113,10 @@ export async function handleNativeTasksRoute(
       const configuration = await native.service.configuration(actorFor(context.workspace, native, params.get("agentId")));
       // Studio's only opt-in is the service's, from its operator environment at start; `shell.reason` is the banner text (P0-06).
       const refused = refusedChatRoutes(context.workspace, configuration.providers.map(row => row.id));
-      const providers = configuration.providers.map(row => refused.has(row.id) ? { ...row, refused: "rules" } : row);
+      const providers = configuration.providers.map(row => {
+        const costs = row.address === undefined ? listedCosts(row.id) : {}; // another address has its own prices
+        return { ...row, ...(refused.has(row.id) && { refused: "rules" }), ...(Object.keys(costs).length > 0 && { costs }) };
+      });
       apiSuccess(res, { ...configuration, providers, nativeCsrfToken: native.nativeCsrfToken, executionBlocked: !native.executionAllowed(),
         pages: pageAccess(context.workspace, actorFor(context.workspace, native, params.get("agentId"))), shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined) });
       return true;

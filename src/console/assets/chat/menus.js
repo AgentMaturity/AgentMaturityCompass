@@ -17,7 +17,7 @@ import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
 import { OFFICE, isOffice, readOfficeFile } from "./officeFile.js";
 import { helperGroup, scope } from "./programView.js";
 import { everything } from "./slash.js";
-import { factsLine, pricesNote } from "./aiFacts.js";
+import { costOf, factsLine, pricesNote } from "./aiFacts.js";
 import { acts as usualActs, usualLine } from "./usual.js";
 import { audio, checkWeb, folderOptions, inKB, usualWeb, webAccess, webFor, workingRules } from "./setup.js";
 import { setupLines, startWith } from "./setups.js";
@@ -72,7 +72,7 @@ export function choices({ can, ai: now }, { without, pick = take } = {}) {
   const ais = [...known, ...own].filter((ai) => !without || !same(ai, without));
   const more = can.providers.filter(p => !p.refused).filter(({ id, credential }) => id === PLAN || ((Object.hasOwn(COMPANIES, id) || id === "openai-responses") && credential?.configured)
     || (Object.hasOwn(PROGRAMS, id) && ais.some(({ provider }) => provider === id)));
-  return html`${unavailable(can)}${ais.map((ai) => offer(ai, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
+  return html`${unavailable(can)}${ais.map((ai) => offer({ ...ai, cost: ai.cost ?? costOf(can, ai) }, without ? null : now))}${more.length > 0 && html`<hr>`}${more.map(({ id }) =>
     line("list", id === "openai-responses" ? "OpenAI Responses" : `All AIs of ${houseOf(id)}`, { act: "models", val: id }))}`;
 }
 

@@ -14,4 +14,6 @@ In the browser the sheet **Which AI should answer?** names the AIs that run on t
 
 A page that waits for a step offers the step. An owner can confirm the key that signs the records of a folder in the browser, on the pages Schedules, Home, Score and Folders, with the fingerprint on the screen and the password. Hooks, Skills and Chat offer the button that trusts the folder. `GET` and `POST /api/v1/folders/key` answer only an owner who signed in at this computer. `amc trust pin-monitor` and `amc trust workspace` do the same in a terminal.
 
+The page says what an answer costs before you ask: under the message bar of a new chat and in the list of who can answer. AMC names an amount only for an AI in its own dated price list.
+
 freeze-exception: SH-UI - `amc session check` Check the signed record of one of your chats, the newest one when you name none.

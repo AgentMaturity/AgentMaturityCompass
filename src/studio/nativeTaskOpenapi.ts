@@ -365,7 +365,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
         { type: "null" }, object({ ref: string, configured: bool, source: { type: ["string", "null"], enum: ["env", "file", null] },
           problem: { ...string, description: "Why this agent cannot use the key that an owner gave it alone." } }, ["ref", "configured", "source"])
       ] }, input: ref("NativeTaskInputCapabilities"),
-        address: { ...string, description: "The host that an owner of this workspace named for this AI. Absent: the usual one." } }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
+        address: { ...string, description: "The host that an owner of this workspace named for this AI. Absent: the usual one." },
+        costs: { type: "object", additionalProperties: true, description: "What AMC's own dated price list says about the AIs of this company, by model. Absent: AMC knows none." } }, ["id", "local", "model", "credential"]) }, scope: ref("NativeTaskToolScope"), validation: ref("NativeTaskValidationConfiguration"),
       limits: object(Object.fromEntries(["maxActive", "maxMessages", "maxSteps", "steps", "maxTokens", "turnTimeoutMs", "idleTimeoutMs", "lifetimeMs", "maxEvents", "maxEventBytes", "maxPromptBytes"].map(key => [key, integer]))),
       boundary: string, nativeCsrfToken: nullableString, executionBlocked: bool, shell: ref("NativeTaskShell"), detachedAvailable: bool,
       start: { ...object({ ais: { type: "array", items: object({ provider: string, model: string, called: string }, ["provider", "model"]) }, work: object(Object.fromEntries(WORK_KINDS.map(kind => [kind, object({ provider: string, model: string })])), []),

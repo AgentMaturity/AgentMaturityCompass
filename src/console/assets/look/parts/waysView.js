@@ -25,7 +25,7 @@ function connecting({ can, plan, found }) {
   const small = offerOf(can, { provider: SMALL }), signedIn = plan === "connected";
   return html`${plan && !ruled(can) && way("person", "Continue with ChatGPT", signedIn ? "You are signed in. It uses your ChatGPT plan."
     : "Uses your ChatGPT plan. OpenAI shows you what you share.", PLAN)}
-    ${leads(can, COMPANIES) && way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others.", "key")}
+    ${leads(can, COMPANIES) && way("key", "Paste a key", "Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral and others. You pay that company for what you use.", "key")}
     ${leads(can, PROGRAMS) && here(small, found)}
     ${leads(can, { openrouter: 1 }) && way("globe", "Connect OpenRouter", "One account, many AIs. You choose a spending limit.", "openrouter")}
     ${!ruled(can) && plans(plan)}`;
@@ -51,7 +51,7 @@ const plans = (chatgpt) => html`<p class="u-tell">Which plans work? ${chatgpt &&
 function asking({ can, found }) {
   const saved = can.providers.filter(({ id, credential, refused }) => !refused && credential?.configured && Object.hasOwn(COMPANIES, id));
   return html`${saved.map(({ id: provider }) => way("cloud", `Use ${nameOf({ provider })}`,
-    `An owner has connected ${companyOf({ provider })}.`, provider, "way-ready"))}${leads(can, PROGRAMS) && here(false, found)}
+    `An owner has connected ${companyOf({ provider })}. Each answer can cost money.`, provider, "way-ready"))}${leads(can, PROGRAMS) && here(false, found)}
     <p class="u-tell">${saved.length ? "An owner of this workspace can connect more AIs."
     : "An owner of this workspace can connect Claude, GPT and others. Ask one of them."}</p>`;
 }
