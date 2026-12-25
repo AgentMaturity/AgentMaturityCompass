@@ -16,6 +16,7 @@ import { loadNativeMcpConfiguration } from "../src/setup/nativeMcpConfig.js";
 import {
   assertPrivateFile, listScopedMcpConfigs, mergeScopedMcpSelection, removeScopedMcpConfig, resolveScopedMcpSelection, scopedMcpDirs, scopedProjectSignatureValid, writeScopedMcpConfig
 } from "../src/mcp/mcpScopes.js";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 
 /** SH-EXT-02: user and project MCP config scopes, `amc mcp add|remove|list|get|sign`, and `--mcp <id>`. */
@@ -168,6 +169,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 describe("real surfaces", () => {
   it("amc mcp add --yes reviews, allows and signs in one step; sign reads AMC_VAULT_PASSPHRASE_FILE (H-07)", async () => {
     const { workspace, home, dirs } = fixture();
+    clearAgentMarkersForTest();
     const controls = temp("amc-mcp-scopes-controls-");
     vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", controls); vi.stubEnv("AMC_VAULT_PASSPHRASE", "mcp-scopes-fixture");
     initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
