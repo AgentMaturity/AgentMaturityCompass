@@ -23,7 +23,7 @@ export type NativeReceiptRecorder = (execution: ToolExecution, receipt: NativeRe
  * Every change after it is decided by the rules as before. A dry run that a person asked for stays dry. This is the
  * whole list: no other tool may go by `requestedMode`.
  */
-const RECORD_ONLY_TOOLS = Object.freeze(["todo", "plan", "ask_user", "skill.load"] as const);
+const RECORD_ONLY_TOOLS = Object.freeze(["todo", "plan", "ask_user", "skill.load", "tool_search"] as const);
 
 /** Whether this call keeps nothing: a record-only tool goes by the mode that was asked for, every other one by what the rules left of it. */
 export const onlySimulated = (execution: Pick<ToolExecution, "name" | "requestedMode" | "effectiveMode">): boolean =>

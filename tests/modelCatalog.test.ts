@@ -94,7 +94,7 @@ describe("provider-aware model metadata catalog", () => {
 
   it("lists only matching provider/protocol catalog entries for discovery", () => {
     const snapshots = listModelMetadata("openai-responses", "openai-responses");
-    expect(snapshots.map((snapshot) => snapshot.model)).toEqual(["gpt-4o", "gpt-4o-mini", "gpt-5.4-mini"]);
+    expect(snapshots.map((snapshot) => snapshot.model)).toEqual(["gpt-4o", "gpt-4o-mini", "gpt-5.4-mini", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]);
     expect(snapshots.every((snapshot) => snapshot.providerId === "openai-responses"
       && snapshot.protocol === "openai-responses")).toBe(true);
     expect(listModelMetadata("unknown-compatible", "openai-chat-completions")).toEqual([]);

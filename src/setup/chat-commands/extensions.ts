@@ -7,8 +7,10 @@ export const extensions: ChatCommand = {
   also: ["plugins", "plugin"],
   group: "tools",
   pro: true,
-  description: "List the add-ons of this chat",
-  async run(_, { say, error, own }) {
+  description: "List the add-ons of this chat and your plugins",
+  async run(_, { say, error, own, amc }) {
+    const plugins = await amc(["skills", "plugins"]);
+    if (plugins.code === 0) for (const line of plugins.stdout.trimEnd().split("\n")) say(line);
     try {
       const loaded = own.extensions.inspect(), commands = own.extensions.listCommands();
       if (loaded.length === 0) { say("This chat has no add-on. /load takes a signed one from a file."); return; }
