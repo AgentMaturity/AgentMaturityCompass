@@ -4,12 +4,18 @@ import { z } from "zod";
 import { AGENT_MODE_ANSWER, getMode } from "../mode/mode.js";
 import { editClosedNames } from "../rules/closedNames.js";
 import { editCommandRule, letLookAround } from "../rules/commandRules.js";
+import { editCommandServers } from "../rules/commandServers.js";
+import { aboutSites, editCommandSites, SET_IDS } from "../rules/commandSites.js";
 import { changeOwnYes, letCommandsRun, rulesNow } from "../rules/commandsOn.js";
 import { earlierRules, putBack } from "../rules/earlierRules.js";
 import { lastWeek, weekOf } from "../rules/lastWeek.js";
 import { changeList, ListRefusal } from "../rules/listChange.js";
+import { aboutChecks } from "../rules/checkWords.js";
+import { editFenceLimits, editKeysInFiles } from "../rules/fenceLimits.js";
+import { CHECK_KINDS, editMyChecks, findChecks } from "../rules/myChecks.js";
 import { broughtChange, rulesInFile } from "../rules/ruleImport.js";
 import { rulesView } from "../rules/listView.js";
+import { editFolders } from "../rules/openFolders.js";
 import { keepOwnYes, keptWords } from "../rules/ownYes.js";
 import { ruleSentences, sentenceChange } from "../rules/proposalChange.js";
 import { editSite, siteName } from "../rules/siteRules.js";
@@ -24,11 +30,19 @@ import { answerRefusal } from "./ownerRoute.js";
 import { signedInOwner } from "./rulesRouter.js";
 
 const chosen = { file: z.string().min(1).max(1024), text: z.string().max(1_000_000) }, brought = z.strictObject(chosen);
-const change = z.union([z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() }),
-  z.strictObject({ commands: z.literal(true), ownYes: z.boolean(), ownYesWeb: z.boolean().optional() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]), for: z.enum(["commands", "web"]).default("commands") }),
+const checkId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+const checks = z.union([z.strictObject({ keep: z.array(z.strictObject({ command: z.string().max(4096), title: z.string().max(1024).optional(), kind: z.enum(CHECK_KINDS).optional(), minutes: z.number().int().min(1).max(10).optional(), fix: z.string().max(4096).optional() })).min(1).max(8), instead: checkId.optional() }),
+  z.strictObject({ remove: checkId }), z.strictObject({ before: z.boolean() }), z.strictObject({ tests: z.boolean() }), z.strictObject({ watch: z.strictObject({ name: z.string().max(4096), on: z.boolean() }) })]);
+const minutes = z.number().int().min(1).max(10);
+const change = z.union([z.strictObject({ checks }), z.strictObject({ keys: z.boolean() }),
+  z.strictObject({ limits: z.union([z.strictObject({ home: z.enum(["closed", "open"]) }), z.strictObject({ afterWeb: z.strictObject({ asks: z.boolean(), closes: z.boolean() }) }), z.strictObject({ numbers: z.strictObject({ usual: minutes, longest: minutes, programs: z.number().int().min(1).max(4096) }) })]) }), z.strictObject({ names: z.array(z.string().min(1).max(128)).min(1).max(16), on: z.boolean() }),
+  z.strictObject({ commands: z.literal(true), ownYes: z.boolean(), ownYesWeb: z.boolean().optional(), sets: z.array(z.enum(SET_IDS)).max(16).optional() }), z.strictObject({ ownYes: z.enum(["on", "two", "keep"]), for: z.enum(["commands", "web"]).default("commands") }),
   z.strictObject({ rule: z.strictObject({ list: z.enum(["never", "always", "skip", "starts", "exact"]), text: z.string().max(4096), on: z.boolean() }) }), z.strictObject({ looking: z.literal(true) }),
   z.strictObject({ closed: z.union([z.strictObject({ name: z.string().max(4096), on: z.boolean() }), z.strictObject({ all: z.enum(["usual", "same"]) }), z.strictObject({ commands: z.boolean() })]) }),
   z.strictObject({ site: z.strictObject({ name: z.string().max(4096), on: z.boolean(), for: z.enum(["pages", "search"]) }) }),
+  z.strictObject({ reach: z.strictObject({ sets: z.array(z.enum(SET_IDS)).max(16).optional(), name: z.string().max(4096).optional(), on: z.boolean() }) }),
+  z.strictObject({ servers: z.strictObject({ on: z.boolean(), port: z.number().int().min(1).max(65_535).optional() }) }),
+  z.strictObject({ folder: z.strictObject({ path: z.string().min(1).max(4096), agent: z.string().min(1).max(128), on: z.boolean() }) }),
   z.strictObject({ sentences: z.array(z.strictObject({ id: z.string().regex(/^r_[a-f0-9]{12}$/), sha256: z.string().regex(/^[a-f0-9]{64}$/) })).min(1).max(12) }),
   z.strictObject({ bring: z.strictObject({ ...chosen, rules: z.array(z.string().min(1).max(300)).min(1).max(200) }) }),
   z.strictObject({ back: z.string().regex(/^[a-f0-9]{64}$/) })]);
@@ -55,6 +69,12 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
     catch (error) { apiRequestError(res, error, "AMC could not read AGENTS.md and CLAUDE.md now. Try again.", 409); }
     return true;
   }
+  if (pathname === "/api/v1/policy/ai-rules/checks" && method === "GET") {
+    res.setHeader("cache-control", "no-store");
+    try { apiSuccess(res, findChecks(workspace)); }
+    catch (error) { apiRequestError(res, error, "AMC could not look for the checks of this project now. Try again.", 409); }
+    return true;
+  }
   if (pathname === "/api/v1/policy/ai-rules/try" && method === "POST") {
     res.setHeader("cache-control", "no-store");
     try { apiSuccess(res, tryCall(workspace, await bodyWithoutQuery(req, tried))); }
@@ -79,10 +99,16 @@ export async function handleAiRulesRoute(pathname: string, method: string, req: 
         : "looking" in asked ? await changeList({ ...input, edit: letLookAround(workspace) })
         : "closed" in asked ? await changeList({ ...input, ...("name" in asked.closed ? about("file", asked.closed.name.trim()) : {}), edit: editClosedNames(workspace, asked.closed) })
         : "site" in asked ? await changeList({ ...input, ...(asked.site.on && asked.site.for === "pages" ? { tried: (_before: ToolsConfig, after: ToolsConfig) => siteTried(workspace, siteName(asked.site.name), after) } : {}), edit: editSite(workspace, asked.site) })
+        : "reach" in asked ? await changeList({ ...input, tried: aboutSites, edit: editCommandSites(workspace, { ...asked.reach, names: asked.reach.name === undefined ? [] : [asked.reach.name] }) })
+        : "servers" in asked ? await changeList({ ...input, edit: editCommandServers(workspace, asked.servers) })
+        : "folder" in asked ? await changeList({ ...input, edit: editFolders(workspace, asked.folder) })
+        : "checks" in asked ? await changeList({ ...input, tried: aboutChecks, edit: editMyChecks(workspace, asked.checks) })
+        : "limits" in asked ? await changeList({ ...input, edit: editFenceLimits(workspace, asked.limits) })
+        : "keys" in asked ? await changeList({ ...input, edit: editKeysInFiles(asked.keys) })
         : "sentences" in asked ? await changeList({ ...input, ...sentenceChange(workspace, asked.sentences) })
         : "bring" in asked ? await changeList({ ...input, ...broughtChange(workspace, [rulesInFile(workspace, asked.bring.file, asked.bring.text)], asked.bring.rules) })
         : "back" in asked ? await changeList({ ...input, edit: putBack(workspace, asked.back) })
-        : "commands" in asked ? await letCommandsRun(input, [...(asked.ownYes ? ["commands"] as const : []), ...(asked.ownYesWeb ? ["web"] as const : [])])
+        : "commands" in asked ? await letCommandsRun(input, [...(asked.ownYes ? ["commands"] as const : []), ...(asked.ownYesWeb ? ["web"] as const : [])], asked.sets)
           : asked.ownYes !== "keep" ? await changeOwnYes(input, asked.for, asked.ownYes === "on")
             : { signed: true, words: [keptWords(asked.for)], weaker: [], also: [], eventId: keepOwnYes(input, rulesNow(workspace), asked.for) };
       apiSuccess(res, result, result.signed ? 201 : 200);

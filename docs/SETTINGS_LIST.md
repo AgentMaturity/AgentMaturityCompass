@@ -626,6 +626,17 @@ A chat without a new message for so long leaves the list on the page and stands 
 - Without your choice: never (Never)
 - Counts: at once
 
+### Words that an AI does not see
+
+Write names, places or numbers, one on each line. When a file, a web page or a command in your chats holds one, the AI sees a placeholder there.
+
+What you write or attach yourself goes to the AI as it is, and so does the name of the folder. This counts for the chats of AMC, not for Claude Code or another program. An AI cannot rewrite a line in which it sees a placeholder.
+
+- Name: `code.hidden-words`
+- Can be: up to 50 entries
+- Without your choice: nothing set
+- Counts: at once
+
 ## What an AI may do
 
 Where AMC asks you first, and what it refuses.
@@ -750,6 +761,17 @@ Everybody who can read the commit sees the number, but not the chat.
 - Name: `code.commit-record`
 - Can be: on or off
 - Without your choice: off
+- Counts: at once
+
+### Your name in commits of an AI
+
+The commands of an AI in your chats do not know your name, so Git refuses their commits. Write Sam Fox <sam@example.org>, and they carry your name. Empty means no name. A folder that has a name of its own keeps that one.
+
+The commands of your chats can read this name and this address.
+
+- Name: `code.chat-name`
+- Can be: up to 300 characters
+- Without your choice: nothing set
 - Counts: at once
 
 ## Helpers and schedules

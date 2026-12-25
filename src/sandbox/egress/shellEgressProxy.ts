@@ -6,6 +6,7 @@ import { canonicalHost, decideEgress, isNonPublicAddress, pinnedLookup, type Egr
 import { checkWayOut, lookedUp, wayOut } from "../../net/outgoing.js";
 import { openTunnel } from "../../net/upstreamTunnel.js";
 import { checkEgress, isEgressRefusal } from "../../residency/checkEgress.js";
+import { siteOrGroup } from "./siteSets.js";
 import type { ShellEgressRow } from "../sandboxTypes.js";
 
 /**
@@ -108,9 +109,10 @@ export function quoteEntries(entries: readonly string[]): string {
   return quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
 }
 
-/** What to do so that a command of this folder may reach them. */
-export const allowInSignedRules = (entries: readonly string[]): string =>
-  `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign`;
+/** What to do so that a command of this folder may reach them. An address inside the own network can only be written by hand. */
+export const allowInSignedRules = (entries: readonly string[]): string => entries.every(entry => /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*(?::\d+)?$/.test(entry))
+  ? `an owner opens What an AI may do, or types in a terminal of their own: amc sandbox sites add ${[...new Set(entries.map(siteOrGroup))].join(" ")}`
+  : `add ${quoteEntries(entries)} under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign`;
 
 /** The allow-list decision on a target and the addresses it will connect to (empty before DNS). */
 export function decideTarget(host: string, port: number, defaultPort: number, addresses: readonly string[],
@@ -133,6 +135,7 @@ export function decideTarget(host: string, port: number, defaultPort: number, ad
     return { allowed: false, entries, reason: `${signed.reason}${resolvesInward}` };
   }
   for (const list of narrowings) {
+    if (list.length === 0) return { allowed: false, reason: "web sites are closed for commands since this chat read something from the web or from another program, and a new chat reaches them again" };
     if (!decideEgress(host, addresses, { allowHosts: entriesForPort(list, port, defaultPort) }).allowed) {
       return { allowed: false, reason: `${host} is outside the narrower list this session set, so it stays blocked until the session ends (a new session uses the signed list)` };
     }

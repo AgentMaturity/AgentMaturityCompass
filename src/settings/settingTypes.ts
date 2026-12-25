@@ -32,9 +32,9 @@ export type SettingControl =
   /** `null` as the default means that AMC or the AI chooses. */
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly default: number | null;
       /** What an empty field means, in a word or two. Left out: no limit. */ readonly empty?: string }
-  | { readonly kind: "text"; readonly longest: number; readonly lines?: true; /** Shown as a name: nothing in it may turn the direction of the words around it. */ readonly name?: true; readonly default: string }
+  | { readonly kind: "text"; readonly longest: number; readonly lines?: true; /** Shown as a name: nothing in it may turn the direction of the words around it. */ readonly name?: true; /** The form of the words, and one that has it. */ readonly like?: string; readonly example?: string; readonly default: string }
   /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. `line`: how each entry looks, as a pattern, and one that fits. `entries`: each one is the name of a site. */
-  | { readonly kind: "list"; readonly entries?: "site"; readonly most: number; readonly longest: number; readonly values?: Readonly<Record<string, string>>;
+  | { readonly kind: "list"; readonly entries?: "site"; readonly most: number; readonly longest: number; readonly shortest?: number; readonly values?: Readonly<Record<string, string>>;
       readonly line?: { readonly shape: string; readonly example: string }; readonly default: readonly string[] }
   /** One word for each name, for example the keys of an action. `between`: the word is a whole number in these limits. */
   | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly between?: readonly [number, number]; readonly default: Readonly<Record<string, string>> };
@@ -97,6 +97,8 @@ export type ControlValue<C extends SettingControl> =
 const NO_CONTROLS = /^[^\p{Cc}\p{Zl}\p{Zp}]*$/u;
 const NO_CONTROLS_NOR_TURNS = /^[^\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]*$/u;
 const NO_CONTROLS_BUT_LINES = /^(?:[^\p{Cc}\p{Zl}\p{Zp}]|\n)*$/u;
+/** The length without blanks and signs that nobody sees at both ends, so that three blanks are no word. */
+const visibleLength = (word: string): number => word.replace(/^[\s\p{Cf}]+|[\s\p{Cf}]+$/gu, "").length;
 
 /** What the control accepts from a person. */
 export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
@@ -108,8 +110,8 @@ export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
       // Steps of 0.1 are not exact in binary, so the distance to the next step counts, not the remainder.
       return z.number().min(min).max(max).refine(value => Math.abs((value - min) / step - Math.round((value - min) / step)) < 1e-6);
     }
-    case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : control.name ? NO_CONTROLS_NOR_TURNS : NO_CONTROLS);
-    case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS)).max(control.most)
+    case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : control.name ? NO_CONTROLS_NOR_TURNS : NO_CONTROLS).regex(new RegExp(control.like ?? "", "u"));
+    case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS).refine((word) => visibleLength(word) >= (control.shortest ?? 0))).max(control.most)
       .refine(items => new Set(items).size === items.length && (control.values === undefined || items.every(one => Object.hasOwn(control.values!, one)))
         && (control.line === undefined || items.every(item => new RegExp(control.line!.shape, "u").test(item)))
         && (control.entries !== "site" || items.every(one => siteName(one) !== null)));

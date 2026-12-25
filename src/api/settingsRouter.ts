@@ -14,6 +14,8 @@ import { MOST_FILE_CHARACTERS, settingsFile } from "../settings/transfer.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
 import type { ChatAi } from "../settings/chatSettings.js";
 import { chatView, NOBODY, settingsView, type SettingsView } from "../settings/settingsView.js";
+import { directChatPerson } from "../studio/chatDraft.js";
+import { nameFromGit } from "../toolhub/personCommit.js";
 import { personMonth } from "../studio/personMonth.js";
 import { browserPerson } from "../you/aboutYouPerson.js";
 import { apiError, apiSuccess, bodyJsonSchema, isRequestBodyError } from "./apiHelpers.js";
@@ -69,6 +71,18 @@ export async function handleSettingsRoute(
     else if (pathname === `${PREFIX}/month` && method === "GET") {
       nothingAsked();
       apiSuccess(res, { month: person === null ? null : personMonth(context.workspace, person) });
+    }
+    else if (pathname === `${PREFIX}/commit-name` && method === "POST") {
+      nothingAsked();
+      if (person === null) throw new SettingsError("NO_PERSON", 403, NOBODY);
+      // Git's settings belong to whoever runs this computer, so nobody from another one gets them.
+      if (!directChatPerson(req, context.nativeTasks)) throw new SettingsError("NOT_HERE", 403, "AMC reads your Git settings only for a person at the computer where it runs. Write your name into the field instead.");
+      await bodyJsonSchema(req, z.strictObject({}));
+      const found = await nameFromGit(context.workspace);
+      if (found === null) throw new SettingsError("NO_NAME", 409, "Git has no name and address of yours on this computer. Write them into the field instead.");
+      if (context.revalidateAuthority?.() === false) return true;
+      changeSettings(person, { "code.chat-name": `${found.name} <${found.address}>` });
+      apiSuccess(res, view());
     }
     else if (pathname === PREFIX && method === "PATCH") await change(changes, (own, input) => { if (account) assertHoursAllowed(context.workspace, input.values); changeSettings(own, input.values); });
     else if (pathname === PREFIX && method === "DELETE") await change(yes, own => resetSettings(own));

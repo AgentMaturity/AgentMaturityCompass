@@ -2,7 +2,7 @@ import { patternWords } from "../aiRules/patternWords.js";
 
 // Native calls carry a name. A result is output, never a replacement name or an argument list.
 export const toolWords = {
-  "fs.read": ["read", "Read", "a file"], "fs.write": ["change", "Changed", "a file"],
+  "fs.read": ["read", "Read", "a file"], folder_read: ["read in another folder", "Read in another folder"], "fs.write": ["change", "Changed", "a file"],
   "fs.edit": ["change", "Changed", "a file"], apply_patch: ["apply changes", "Applied changes"],
   ls: ["list files", "Listed files"], glob: ["find files", "Looked for files"], grep: ["search files", "Searched files"],
   tool_search: ["find a tool", "Looked for a tool"], memory_search: ["search notes", "Searched notes"],
@@ -55,6 +55,9 @@ export const outsideList = (step) => step.refused?.by === "rule" && /^\[amc\] gu
 
 /** Whether a step wanted a file that the rules keep closed. */
 export const closedFile = (step) => step.refused?.by === "rule" && /^\[amc\] guard denied: [^\n]*?path '[^\n]*' blocked by denylist/.test(step.output || "");
+
+/** Whether AMC's filter kept a command from a web site. The command could print these words itself, so they lead to a page and name nothing. */
+export const siteClosed = (step) => /^bash(?:\s|$)/.test(step.text) && /^amc: blocked a network connection to /m.test(step.output || "");
 
 /** The signed rule in whose place nobody was asked before a command, or "". The engine writes it first and lets no output begin that way. */
 export const byRule = (step) => /^\[amc\] Ran without a question\. Rule: ([^\n]{1,1024})\.(?:\n|$)/.exec(step.output || "")?.[1] ?? "";

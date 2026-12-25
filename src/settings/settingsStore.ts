@@ -102,10 +102,10 @@ function accepts({ control }: { readonly control: SettingControl }): string {
     case "switch": return "It can be on or off.";
     case "choice": return `It can be ${Object.keys(control.values).join(", ")}.`;
     case "number": return `It can be a number from ${control.min} to ${control.max}${control.step === undefined || control.step === 1 ? "" : ` in steps of ${control.step}`}.`;
-    case "text": return `It can have ${control.longest} characters${control.name ? " and no hidden marks" : ""}.`;
+    case "text": return control.example === undefined ? `It can have ${control.longest} characters${control.name ? " and no hidden marks" : ""}.` : `Write it like this: ${control.example}`;
     case "list": return control.values !== undefined ? `It can have any of ${Object.keys(control.values).join(", ")}.`
       : control.entries === "site" ? `Write only the name of each site, like example.org, and at most ${control.most}.`
-      : `It can have ${control.most} different entries of ${control.longest} characters.${control.line === undefined ? "" : ` Each one looks like "${control.line.example}".`}`;
+      : `It can have ${control.most} different entries of ${control.longest} characters.${control.line === undefined ? "" : ` Each one looks like "${control.line.example}".`}${control.shortest === undefined ? "" : ` Each needs ${control.shortest} characters or more, without the blanks around it.`}`;
     case "map": return control.between ? `Choose a number from ${control.between.map(number => number.toLocaleString("en-US")).join(" to ")}, for example qwen3:8b = 32000.` : `It can have ${control.most} entries of ${control.longest} characters.`;
   }
 }

@@ -917,7 +917,7 @@ describe("HL-09 record changes to what the checks test", () => {
     const status = rows.findIndex(row => meta(row).kind === "native-turn-verification");
     expect(rows.findIndex(row => row.id === changed[0]!.id)).toBe(status - 1);
     expect(checks(f).map(row => [row.status, row.verificationChanged])).toEqual([["changed-and-checked-pass", 1]]);
-    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change files; the configured check ran afterwards and passed. The turn also changed files listed under afterEdits.watch.");
+    expect(describeTurnCheck(checks(f)[0]!)).toBe("Turn 1 ran 1 action that can change files; the configured check ran afterwards and passed. It also changed files that you asked AMC to watch, for example tests.");
     expect(turnVerificationErrors(rows)).toEqual([]);
     expect(turnVerificationErrors(editedStatus(rows, m => { delete m.verificationChanged; }))).toEqual([expect.stringContaining("does not match")]);
     expect(turnVerificationErrors(editedStatus(rows, m => { m.verificationChanged = 2; }))).toEqual([expect.stringContaining("does not match")]);

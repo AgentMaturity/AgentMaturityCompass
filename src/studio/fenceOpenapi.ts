@@ -8,7 +8,7 @@ const downloads = object({ bytes: integer, sentence: text }, ["bytes", "sentence
 
 const reached = { site: text, port: integer, by: { ...text, enum: ["command", "web-tool", "person"] }, letThrough: integer, stopped: integer, firstAt: integer, lastAt: integer, what: text };
 const reachedList = { checked: { ...flag, description: "False: a row was changed or is missing. The list is only what stands there now." }, sentence: text,
-  gaps: { type: "array", items: text, description: "What the list cannot say." }, sites: { type: "array", items: object(reached, Object.keys(reached)) },
+  gaps: { type: "array", items: text, description: "What the list cannot say." }, wanted: { type: "array", items: text, description: "The sites that commands wanted to reach and that the signed rules still close. AMC leaves out addresses inside the own network." }, sites: { type: "array", items: object(reached, Object.keys(reached)) },
   more: { ...integer, description: "How many more there are than the 200 in the list." }, allowed: { type: "array", items: object({ since: integer, sites: { type: "array", items: text } }, ["since", "sites"]) } };
 
 export function fenceOperations(): Paths {

@@ -13,6 +13,7 @@
 //           needs early: true, so that AMC reads the data before it draws the page
 //   acts    what its buttons do (look/frame.js). note(api, id, patch) puts what an act found out beside the data
 import { code } from "./parts/code.js";
+import { commitName } from "./parts/commitName.js";
 import { copies } from "./parts/copies.js";
 import { devices } from "./parts/devices.js";
 import { fence } from "./parts/fence.js";
@@ -31,7 +32,7 @@ import { sets } from "./parts/sets.js";
 import { stranger } from "./parts/stranger.js";
 import { told } from "./parts/told.js";
 
-export const PARTS = [told, rules, fence, stranger, organisation, copies, helpers, programs, mac, here, network, devices, models, month, code, places, sets, moving];
+export const PARTS = [told, rules, fence, stranger, organisation, copies, helpers, programs, mac, here, network, devices, models, month, commitName, code, places, sets, moving];
 /** The parts that a person sees now. */
 export const partsFor = ({ me, data }) => PARTS.filter((part) => (!me.thisComputer || part.everybody) && (!part.here || part.here(data?.[part.id])));
 /** What the page has to know before it can say which parts there are. */

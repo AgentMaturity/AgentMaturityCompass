@@ -12,6 +12,7 @@ import { closedHomes, homeNote, openInHome } from "./homeReading.js";
 import { realOrLiteral } from "./seatbeltBackend.js";
 import { LEFTOVERS_LIMITATION, LEFTOVERS_NOT_LOOKED, endLeftovers } from "./seatbeltLeftovers.js";
 import { SEATBELT_NO_OUTSIDE_HELPERS, sbplString, seatbeltNetworkRules, seatbeltOwnSocketRules, seatbeltSocketFileRules } from "./seatbeltRules.js";
+import { DIRECT, localServers, mayNotListen, portsStayClosed, RULES_UNSURE, runningGroups } from "./localPorts.js";
 import { shellSecretPaths } from "./shellSecretPaths.js";
 import { homeForRecord } from "./toolHomes.js";
 import { NON_INTERACTIVE_ENV } from "../utils/providerKeys.js";
@@ -27,7 +28,8 @@ import { FenceStop, WRITE_GRANT_LIMITATION, closedForRecord, closedNote, outermo
  * over the filesystem, so a read allowlist is not a boundary worth claiming.
  * All networking is denied, Unix sockets included, except socket files in the
  * per-call TMPDIR, through which tools such as tsx talk to themselves. With a
- * signed egress allowlist AMC's per-call proxy port on localhost is open too.
+ * signed egress allowlist AMC's per-call proxy port on localhost is open too, and
+ * with signed `localServers` the servers of commands (localPorts.ts).
  *
  * `(allow default)` would also let the command ask launchd, LaunchServices or
  * another app to start a process outside the profile, so Mach lookups are
@@ -69,6 +71,8 @@ export interface SeatbeltShellProfileInput {
   readonly home?: string | undefined;
   readonly denied: readonly string[];
   readonly proxyPort: number | null;
+  /** The ports that stay closed when the command may start servers (localPorts.ts); null, it may not. */
+  readonly closedPorts?: readonly number[] | null | undefined;
   /** What AMC found in the writable roots (writeGrant.ts); left out, nothing was found. */
   readonly grant?: WriteGrant;
   /** What a command may read and not change (closedPlaces.ts), and names that it may do neither with (hiddenNames.ts). */
@@ -115,7 +119,7 @@ export function buildSeatbeltShellProfile(input: SeatbeltShellProfileInput): str
     ]),
     ";; A hard link in a writable root to an outside file would write through to it.",
     "(deny file-link)",
-    ...seatbeltNetworkRules(input.proxyPort),
+    ...seatbeltNetworkRules(input.proxyPort, input.closedPorts),
     ...seatbeltOwnSocketRules(input.privateTmp),
     ...SEATBELT_NO_OUTSIDE_HELPERS.slice(0, 6),
     "(deny signal (target others))",
@@ -143,6 +147,8 @@ const LIMITATIONS = [
   LEFTOVERS_LIMITATION,
   "A successful command does not establish a count of denied operations."
 ];
+
+const SERVERS_LIMITATION = "The command may start servers on this Mac and reach servers of other commands that still run. A program outside that began to listen after this command started can be reached too, and a server that listens on every address of this Mac may be reached from the network.";
 
 export function seatbeltNativeShell(): SandboxBackend {
   return {
@@ -190,42 +196,56 @@ export function seatbeltNativeShell(): SandboxBackend {
         try { proxy = await startPolicyEgress(policy) ?? undefined; }
         catch (error) { return declined(error instanceof EgressUnavailable ? error.message : "AMC's network filter could not start; nothing was run."); }
         if (proxy?.url) Object.assign(env, proxyEnvironment(proxy.url), commandCertificates(launcher));
+        let servers = await localServers(workspace, policy.localServers);
         const homeReading = policy.homeReading === undefined ? undefined : { closed: closedHomes(), open: openInHome({ workspace, writable: writableRoots, also: policy.readAlso }) };
         const profilePath = join(launcher, "profile.sb");
-        writeFileSync(profilePath, buildSeatbeltShellProfile({ workspace, writableRoots, privateTmp, home: policy.home, denied, proxyPort: proxy?.port ?? null, grant, places: closed.places, names: closed.names, homeReading }), { mode: 0o600 });
+        const writeProfile = (closedPorts: readonly number[] | null): void => writeFileSync(profilePath, buildSeatbeltShellProfile({ workspace, writableRoots, privateTmp, home: policy.home, denied,
+          proxyPort: proxy?.port ?? null, closedPorts, grant, places: closed.places, names: closed.names, homeReading }), { mode: 0o600 });
+        writeProfile(servers.closed);
+        if (servers.closed !== null && !await portsStayClosed(profilePath, servers.closed, proxy?.port ?? null)) {
+          servers = { closed: null, note: RULES_UNSURE };
+          writeProfile(null);
+        }
+        if (servers.closed !== null) Object.assign(env, DIRECT);
         // The kernel exempts root from RLIMIT_NPROC, so a root shell gets no cap and no calibration (which would find none).
         const capped = policy.maxProcesses === undefined || process.geteuid?.() === 0 ? null : processLimit(policy.maxProcesses);
         const probe = join(launcher, "probe");
         const marker = join(privateTmp, MARKER);
+        // The preparation above takes a moment. A person who stopped meanwhile leaves nothing to settle.
+        if (policy.signal?.aborted) return { ...declined("The shell was cancelled before launch."), cancelled: true };
         launched = true;
         const startedAt = Date.now();
-        const outcome = await runProcess({
+        const running = runProcess({
           argv: [SANDBOX_EXEC, "-f", profilePath, "/bin/sh", "-c", PROBE_WRAPPER, "amc-seatbelt-probe", probe, marker,
             ...(capped === null ? command : withProcessLimit(capped, command))],
           cwd: workspace, env, stdin: "ignore", stdout: "capture", stderr: "capture", maxCaptureBytes: policy.outputBytes ?? 64_000,
           scrubValues: [...(policy.scrubValues ?? []), ...(proxy ? [proxy.token] : [])], graceMs: 2_000, timeoutMs: policy.timeoutMs, reapOnExit: true,
           ...(policy.onOutput ? { onOutput: policy.onOutput } : {}),
           ...(policy.signal ? { signal: policy.signal } : {})
-        }).done;
+        });
+        if (running.pid !== null && servers.closed !== null) runningGroups.set(running.pid, workspace);
+        const outcome = await running.done.finally(() => { if (running.pid !== null) runningGroups.delete(running.pid); });
         leftoverCleanup = outcome.leftoverCleanup;
         const left = await endLeftovers({ startedAt, privateTmp, folders: [workspace, privateTmp, ...(policy.home ? [policy.home] : [])] });
         // A profile sandbox-exec refused never reaches the wrapper, so no marker covers that case too.
         const applied = existsSync(marker) && !existsSync(probe), failed = outcome.exitCode !== 0, looked = await lookAfter(this, closed, workspace, policy, false);
+        const serverNote = servers.note !== null ? `amc: ${servers.note}\n` : servers.closed === null && failed ? mayNotListen(`${outcome.stdout.text}\n${outcome.stderr.text}`) : "";
         const after = { ...looked, notes: [...left.notes, ...looked.notes] };
         return {
           confined: applied, backend: "seatbelt",
           failure: !applied ? { kind: "runner-failure", reason: "Seatbelt did not confirm the profile before the command; the command did not run under it and no unconfined fallback was attempted." }
             : !outcome.treeExitProven ? { kind: "runner-failure", reason: "The launcher exited but process-group cleanup could not be confirmed." } : null,
           exitCode: applied ? outcome.exitCode : null, timedOut: outcome.terminatedBy === "timeout", cancelled: outcome.terminatedBy === "cancel",
-          stdout: outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, withRefusals(homeReading === undefined ? outcome.stderr.text : homeNote(failed, outcome.stderr.text), proxy ?? null)), after), writableRoots: applied ? writableRoots : [],
+          stdout: outcome.stdout.text, stderr: placesNote(closed, workspace, failed, closedNote(grant, workspace, failed, withRefusals(homeReading === undefined ? outcome.stderr.text : homeNote(failed, outcome.stderr.text), proxy ?? null)), after) + serverNote, writableRoots: applied ? writableRoots : [],
           // Not a failure: the command itself ran and ended as the outcome says.
           treeExitProven: outcome.treeExitProven && left.clear, leftoverCleanup, droppedBytes: outcome.stdout.droppedBytes + outcome.stderr.droppedBytes,
           ...(applied ? { enforcement: {
             boundary: "macos-seatbelt" as const, hostWrites: "declared-roots-only" as const, reads: homeReading === undefined ? "open-except-denylist" as const : "home-closed" as const,
             network: proxy ? "proxy-allowlist" as const : "denied" as const, allowHosts: [...(policy.allowHosts ?? [])],
+            ...(servers.closed === null ? {} : { localServers: { closedPorts: servers.closed.length } }),
             processLimit: capped === null ? null : { mechanism: "rlimit-nproc" as const, max: capped },
             ...closedForRecord(grant, workspace), ...placesForRecord(closed, after), ...homeForRecord(policy), readonlyRoots: ["/"], privateWritableRoots: [privateTmp, ...(policy.home ? [policy.home] : []), "/dev/null"], launcherStatus: "command-exited" as const,
-            sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [homeReading === undefined ? READS_OPEN : READS_HOME_CLOSED, ...LIMITATIONS, ...(left.looked ? [] : [LEFTOVERS_NOT_LOOKED]), ...(policy.maxProcesses === undefined ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
+            sourcePolicySha256: policy.sourcePolicySha256 ?? null, limitations: [homeReading === undefined ? READS_OPEN : READS_HOME_CLOSED, ...LIMITATIONS, ...(servers.closed === null ? [] : [SERVERS_LIMITATION]), ...(left.looked ? [] : [LEFTOVERS_NOT_LOOKED]), ...(policy.maxProcesses === undefined ? [] : [capped !== null ? PROCESS_LIMIT_LIMITATION : ROOT_PROCESS_LIMIT_LIMITATION])]
           } } : {})
         };
       } catch (error) {
