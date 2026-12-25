@@ -71,7 +71,7 @@ export async function handleInstructionsRoute(pathname: string, method: string, 
       return true;
     }
     if (pathname === "/api/v1/instructions/counts" && method === "PUT") {
-      const saved = await changed(req, context, choice, ({ name, counts, sha256 }, who) => switched(workspace, planSwitch(workspace, name, counts, sha256), who));
+      const saved = await changed(req, context, choice, ({ name, counts, sha256 }, who) => switched(workspace, planSwitch(workspace, name, counts, sha256 ?? null), who));
       if (saved !== null) apiSuccess(res, saved);
       return true;
     }

@@ -21,7 +21,7 @@ const above = full({
 const view = {
   organisation: orNull("The words that the organisation gives every AI on this computer, before these files. Nobody can change them here."),
   trusted: { ...flag, description: "Whether a person trusted this folder on this computer. Until then no AI gets one of these files." }, why: orNull("Why the files do not count yet."),
-  switchesBroken: { ...flag, description: "Files were left out, and the signature of that list is not good. So every file counts." },
+  switchesBroken: { ...flag, description: "The signature is invalid. Local exclusions are ignored and files above the folder stay off." },
   above: { ...list(above), description: "Files above this folder, up to the top of its Git repository. Each is off until an owner switches it on, and off again when its text changes." },
   files: { ...list(file), description: "Weakest first, as an AI gets them." }, findings: { ...stringList, description: "What amc harness audit says about these files together." },
   searched: stringList, limits: full({ fileBytes: integer, allBytes: integer }), first: { ...stringList, description: "Files that do not exist yet and can be written here." }
@@ -45,7 +45,7 @@ export function instructionsOperations(): Paths {
       description: "The line goes to the end of the file, and AMC makes the file when there is none. It is checked and recorded like a whole file.",
       body: only({ text }), data: full({ ...view, file: opened }), responses: { ...refused, "409": { description: "The file would be too long, or the line holds what looks like a key." } } },
     { method: "PUT", path: "/instructions/counts", sessionOnly: true, nativeIntent: true, summary: "Leave one instruction file out, or let it count again",
-      description: "The choice holds for everybody in this folder, from the next step on. AMC signs the list of files that are left out. Without a good signature every file counts.",
-      body: { ...only({ name, counts: flag, sha256: { type: "string", pattern: "^[a-f0-9]{64}$", description: "For a file above this folder: the checksum of the text that the person read." } }), required: ["name", "counts"] }, data: full(view), responses: { ...refused, "409": { description: "AMC's own rules stand in this file, it only leads to another one, or its text changed since the person read it." } } }
+      description: "The choice holds for everybody in this folder, from the next step on. AMC signs the list of files that are left out. Without a good signature local exclusions are ignored and files above the folder stay off.",
+      body: { ...only({ name, counts: flag, sha256: { type: "string", pattern: "^[a-f0-9]{64}$", description: "Required to enable a file above this folder. Supply the checksum of the text that the owner opened." } }), required: ["name", "counts"] }, data: full(view), responses: { ...refused, "409": { description: "AMC's own rules stand in this file, it only leads to another one, or its text changed since the person read it." } } }
   ]);
 }

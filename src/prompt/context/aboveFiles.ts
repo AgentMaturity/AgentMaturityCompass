@@ -56,9 +56,9 @@ export function aboveFiles(workspace: string): readonly AboveFile[] {
       // `CLAUDE.md` is often a link to the `AGENTS.md` beside it, and that one stands in this list already.
       if (stat === undefined || (stat.isSymbolicLink() && FOLDER_FILE_NAMES.includes(readlinkSync(at)))) return [];
       const one = { name: `${up}${fileName}`, fileName, folder: posix.basename(path), bytes: stat.size, sha256: null, content: "", notes: [] };
-      if (!stat.isFile()) return [{ ...one, state: "unreadable" }];
+      if (!stat.isFile() || stat.nlink !== 1) return [{ ...one, state: "unreadable" }];
       const read = readBoundedInstructionText(path, fileName, DEFAULT_MAX_INSTRUCTION_FILE_BYTES);
-      if (read === null) return [{ ...one, state: "unreadable" }];
+      if (read === null || read.links !== 1) return [{ ...one, state: "unreadable" }];
       if (read.bytes > DEFAULT_MAX_INSTRUCTION_FILE_BYTES) return [{ ...one, bytes: read.bytes, state: "too-long" }];
       const sha256 = sha256Hex(read.content), said = above.get(one.name), findings = scanUntrustedText(read.content, "context-file");
       return [{ ...one, bytes: read.bytes, sha256, content: read.content, state: said === undefined ? "new" : !said.counts ? "off" : said.sha256 === sha256 ? "counts" : "changed",
