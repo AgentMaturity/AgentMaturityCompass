@@ -1,3 +1,4 @@
+import { pickTeam } from "./pickOne.js";
 import { confirmPress, esc } from "./pageKit.js";
 import { applyRoleGates, getCurrentUser } from "./api.js";
 import { renderRequestCard } from "./components/requestCard.js";
@@ -102,6 +103,7 @@ export async function renderAuditRequestsPage(params, saved = null) {
     const id = event.target.value;
     root.querySelector("#controlChoice").textContent = id ? titles.get(id) + " · " + id : "";
   });
+  if (auditor) void pickTeam(root.querySelector("#auditReqNode"));
   root.querySelector("#auditReqScope")?.addEventListener("change", event => {
     root.querySelector("#auditAgentChoice").hidden = event.target.value !== "AGENT";
     root.querySelector("#auditNodeChoice").hidden = event.target.value !== "NODE";

@@ -90,6 +90,7 @@ function staticAssets() {
     assetPath("assets/look/connections.css"),
     assetPath("assets/look/connect.css"),
     assetPath("assets/connections/program.js"),
+    assetPath("assets/pickOne.js"),
     assetPath("assets/connections/actions.js"),
     assetPath("assets/connections/change.js"),
     assetPath("assets/connections/review.js"),

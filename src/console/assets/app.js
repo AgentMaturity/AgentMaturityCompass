@@ -25,6 +25,7 @@ import { fleetInventoryHtml, wireFleetInventory } from "./fleetInventory.js";
 import { showOwnerCheck } from "./ownerCheck.js";
 import { passwordSavedText } from "./ownerNotices.js";
 import { apiGet, apiPost, applyRoleGates, checkOwner, firstOwnerStatus, forgetPendingCount, getAdminToken, getCurrentUser, installConsoleWorker, login, logout, navigationPending, onClaims, pendingApprovalCount, setAdminToken, waitForPage, whoami } from "./api.js";
+import { pickOne } from "./pickOne.js";
 import { stamp } from "./home/facts.js";
 import { count } from "./evidence/words.js";
 import { CLAIM_PAGES, installClaimStrip, uncheckedAssessment } from "./components/claimBadge.js";
@@ -4032,10 +4033,12 @@ async function renderPage() {
 
         <h3>End a pass early</h3>
         <label>Pass ID <input id="leaseRevokeId" data-roles="OWNER" autocomplete="off" maxlength="38"></label>
-        <p>Enter the ID only. Keep the token private.</p>
+        <p class="pro">Enter the ID only. Keep the token private.</p>
         <button class="danger" id="revokeLeaseBtn" data-roles="OWNER">End this pass</button>
       `);
       const revokeId = document.getElementById("leaseRevokeId");
+      const passes = await apiGet("/leases").catch(() => null);
+      if (passes?.leases) pickOne(revokeId, "Which pass?", passes.leases.filter(({ revoked }) => !revoked).map(({ leaseId, agentId, scopes, expiresTs }) => ({ value: leaseId, when: "until", at: expiresTs, name: `${agentId}, ${scopes.length} ${scopes.length === 1 ? "right" : "rights"}` })), "No pass is open");
       const revokeButton = document.getElementById("revokeLeaseBtn");
       let confirmedId;
       onAction(revokeButton, "click", async () => {
@@ -4068,6 +4071,7 @@ async function renderPage() {
 
         const field = document.getElementById("leaseToken");
         revokeId.value = issued.leaseId;
+        revokeId.showPick?.();
         field.value = issued.lease;
         onAction(document.getElementById("leaseHide"), "click", clearLeaseToken);
 
