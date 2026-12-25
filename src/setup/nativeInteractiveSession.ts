@@ -62,6 +62,8 @@ import { lastThoughts, thoughtLines } from "./nativeChatSteps.js";
 import { createChatClipboard } from "./nativeChatClipboard.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
+import { appendOpsAuditEvent } from "../ops/audit.js";
+import { createChatEvery } from "./nativeChatEvery.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
 import { earlierQuestions, searchList, searchQuestions, searchQuestionsInLines } from "./nativeChatHistory.js";
 import { editWords } from "./nativeChatEditor.js";
@@ -177,6 +179,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       catch { io.log("AMC could not check the record of this folder, so only the questions of this chat come back."); return []; }
     } });
   above = box.above;
+  const repeats = createChatEvery(terminal, line => { wrapLine(line, process.stdout.columns ?? null).forEach(io.log); }, print => { above(print); });
   const thinkingKey = (): string => inWords(keysFor("thinking", readChatKeys(cwd)));
   const toggleThoughts = (): void => {
     chatDisplay.aside(() => {
@@ -535,7 +538,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       },
       later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
-        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
+        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, every: repeats, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, small: { get waits() { return smallAhead !== null; }, wait: give => { smallAhead = give; } }, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
         until: async (label, work) => {
           const held = cancelActiveCommand;
           if (plain) say(`${label}.`); else chatDisplay.busy(label);
@@ -663,6 +666,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const ending = freshEndings.at(-1), cancelled = outcome.cancelRequested || ending?.reason === "cancelled", plan = planMode && !cancelled ? planReady(cwd, sessionId, ending) : null;
       // Also when a question for a yes ended the answer: after a stop nothing goes out by itself.
       if (cancelled) stopping = true;
+      repeats.answered(ending?.reason === "complete" && !outcome.truncated && !noAnswer);
       // HP-04: a failed check, or one that could not run, sits right under the reply, in plain words. Without any check set up, the line under the answer says so.
       for (const row of summary.turnChecks ?? []) if (row.turn === ending?.turn && needsCheckWarning(row) && !onlyUnchecked(row)) {
         say(chalk.yellow(describeTurnCheck(row))); // Each message is a program of its own, and its end stops what ran on in the background.
@@ -766,13 +770,22 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (!plain) io.log("");
       const next = waiting.next();
       if (next !== undefined) { io.log(`you> ${escapeTerminalControls(next.line)}`); await hear(next.typed, next); continue; }
+      const again = repeats.due();
+      if (again !== null) { io.log(`you> ${escapeTerminalControls(again)}`); 
+        try { appendOpsAuditEvent({ workspace: cwd, auditType: "CHAT_MESSAGE_WENT_BY_ITSELF", agentId: guide.agentId, ...(sessionId === null ? {} : { subjectId: sessionId }), payload: { chat: sessionId, byItself: true } }); }
+        catch (error) { repeats.stop(); refuse(error); continue; } // without the row the question does not go out
+        await ask(again, false); continue;
+      }
+      const comes = repeats.line(), bell = repeats.bell();
+      if (comes !== null) say(chalk.dim(comes));
       try { const { key, start } = programFor(runArgs(), runDisplay()); nextRun.prepare(key, () => start(true)); } catch { /* the question says why */ }
       asksMessage = true;
-      const asked = question("you> ");
+      const asked = question("you> ", bell.signal);
       if (!box.open(returned)) for (const line of notSent(returned.map(words => firstWords(plainMessage(words))))) io.log(line);
       returned = [];
       const line = await asked;
       asksMessage = false;
+      if (bell.shut()) { io.log(""); continue; }
       if (line === null) break;
       await turning;
       const sent = box.read(line);

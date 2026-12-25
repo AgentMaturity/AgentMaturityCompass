@@ -91,6 +91,8 @@ function staticAssets() {
     assetPath("assets/look/connect.css"),
     assetPath("assets/connections/program.js"),
     assetPath("assets/pickOne.js"),
+    assetPath("assets/chat/every.js"),
+    assetPath("assets/chat/everyWords.js"),
     assetPath("assets/connections/actions.js"),
     assetPath("assets/connections/change.js"),
     assetPath("assets/connections/review.js"),

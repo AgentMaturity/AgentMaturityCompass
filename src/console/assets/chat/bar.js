@@ -1,4 +1,5 @@
 // The message bar: the field, what goes along with the words, who answers, and one line that says where the words go.
+import { everyLine } from "./every.js";
 import { allow, refused } from "../look/parts/aiRules.js";
 import { getCurrentUser } from "../api.js";
 import { chosen } from "../choices.js";
@@ -126,7 +127,7 @@ export const bar = (view, big) => {
     ?.input?.[file.type === "image" ? "imageMimeTypes" : "audioMimeTypes"]?.includes(file.mimeType));
   const queues = busy && !ai?.helperId && !view.readOnly;
   return html`<form class="c-bar pane" data-act="send"${
-  big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}${changing(view)}
+  big && html` data-lamp="1.15"`}>${!ai?.helperId && waitingList(view)}${everyLine(view)}${changing(view)}
   <label class="sr" for="c-in">Your message</label>
   <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai, !busy && view.way === "plan" && plansOpen(view))}"${spelling()}>${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}

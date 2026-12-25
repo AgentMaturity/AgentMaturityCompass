@@ -24,6 +24,7 @@ const HERE = {
   may: ["lock", "What the AI may use", "permissions tools web folder mcp"],
   aside: ["chat", "Ask something aside", "btw side question"],
   "find-words": ["search", "Find words in this chat", "find search"],
+  every: ["retry", "Ask the same again and again", "every loop repeat"],
   study: ["search", "Research a question", "research deep sources report"],
   picture: ["picture", "Make a picture", "image draw paint dall-e"],
   new: ["plus", "Start a new chat", "clear reset new"],
@@ -37,6 +38,7 @@ const inBar = (act) => document.querySelector(`.c-bar [data-act="${act}"]`);
 function can(act, state) {
   const { chat, open, readOnly } = state;
   if (["who", "way", "tune", "may"].includes(act)) return Boolean(inBar(act));
+  if (act === "every") return Boolean(state.ai) && !state.ai.helperId && !state.readOnly;
   if (act === "study" || act === "picture") return true;
   if (act === "aside") return canAside(now(state));
   if (act === "find-words") return Boolean(chat);

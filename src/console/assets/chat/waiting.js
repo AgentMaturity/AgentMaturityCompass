@@ -11,6 +11,7 @@ import { ask, clean, pack, refuse, tooLong } from "./ask.js";
 import { field, keepDraft, windowKey, write } from "./bar.js";
 import { now } from "./flow.js";
 import { questionIn } from "./forThisChat.js";
+import { moveEvery } from "./every.js";
 import { mayGo } from "./menus.js";
 import { notice } from "./remember.js";
 import { steer } from "./steer.js";
@@ -55,6 +56,7 @@ export const dropList = (open) => keep(open, { items: [], after: null });
 /** The person goes on in another chat: a new one got its number, another AI took over, or the old one is closed. The list goes
  *  along. Messages that wait there already come first, and then the person says when they go out. */
 export function moveList(from, to) {
+  moveEvery(from, to);
   const list = listOf(from), there = listOf(to).items;
   if (from === to || !list.items.length) return;
   keep(from, { items: [], after: null });
