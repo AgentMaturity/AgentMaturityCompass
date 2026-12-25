@@ -295,6 +295,8 @@ type NativeTaskFork = z.infer<typeof nativeTaskForkSchema>;
 export interface NativeTaskKeys {
   readonly closed: { readonly words: string; readonly exposed?: Error } | null;
   readonly keys: readonly { readonly id: typeof STUDIO_KEY_PROVIDERS[number]; readonly ref: string; readonly configured: boolean | null; readonly source: "env" | "file" | null; readonly address?: string;
+    /** The password program that AMC asks for this key. AMC keeps none then. */
+    readonly asks?: string;
     /** Why the key that one agent has for itself is missing or does not count any more. */
     readonly problem?: string }[];
 }

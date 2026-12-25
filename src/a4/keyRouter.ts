@@ -10,6 +10,7 @@ import { apiSuccess } from "../api/apiHelpers.js";
 import { credentialRef } from "../credentials/credentialRef.js";
 import { ShadowedWriteError } from "../credentials/credentialsErrors.js";
 import { CredentialVaultLockedError, keyStoreWords } from "../credentials/credentialsVault.js";
+import { askAgain, KeyProgramError } from "../credentials/keyProgram.js";
 import type { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { beginOpenRouterSignIn, KEY_DAYS, KEY_LIMITS_USD, openRouterSignIn } from "../identity/openRouterSignIn.js";
 import { AI_COMPANIES, AI_COMPANY_IDS, aiCompany, companyKeyName, type AiCompanyId } from "../llm/aiCompanies.js";
@@ -56,6 +57,7 @@ function inWords(error: unknown): A4StoreError {
   if (error instanceof ShadowedWriteError) return a4Fail(409, "A4_KEY_FROM_ENVIRONMENT", `This key comes from the environment variable ${error.ref}, which AMC was started with. `
     + "It is used first and cannot be changed here. To change it, set or remove that variable where AMC is started, then start AMC again.");
   if (error instanceof CompanyKeyRefused) return a4Fail(error.status, error.code, error.message);
+  if (error instanceof KeyProgramError) return a4Fail(409, "A4_KEY_PROGRAM", error.message);
   if (error instanceof AisRefused) return a4Fail(422, "A4_KEY_NAME", error.message);
   return error instanceof CredentialVaultLockedError ? a4Fail(423, "A4_KEY_STORE_LOCKED", error.words) : a4Fail(409, "A4_KEY_STORE_UNUSABLE", keyStoreWords(error));
 }
@@ -76,9 +78,9 @@ async function status(route: A4Route, agentId?: string) {
   try { own = ownAddresses(route.workspace); mine = agentKeys(route.workspace).filter(one => one.agentId === agentId); } catch { /* `closed` says it */ }
   const ofAgent = mine.length === 0 ? [] : (await localPerson(route).native.service.describeKeys(agentId)).keys;
   return { ...(closed === null ? { store: "open" } : { store: "locked", reason: closed.words }), search: searchHere(route.workspace), companies: AI_COMPANIES.map((company) => {
-    const at = own.find(({ provider: id }) => id === company.id), { ref, configured, source } = keys.find((key) => key.id === company.id)!;
+    const at = own.find(({ provider: id }) => id === company.id), { ref, configured, source, asks } = keys.find((key) => key.id === company.id)!;
     const alone = mine.find(one => one.provider === company.id), now = ofAgent.find(key => key.id === company.id);
-    return { ...company, saved: configured, ...(alone === undefined ? {} : { agentKey: { name: alone.keyName, saved: now?.configured ?? null, ...(now?.problem === undefined ? {} : { problem: now.problem }) } }), ...(agentId === undefined ? {} : { agentKeyName: proposedAgentKey(company.id, agentId, at !== undefined) }), from: source, ...(source === "env" ? { variable: ref } : {}), canList: companyListFor(company.id) !== null,
+    return { ...company, saved: configured, ...(asks === undefined ? {} : { asks }), ...(alone === undefined ? {} : { agentKey: { name: alone.keyName, saved: now?.configured ?? null, ...(now?.problem === undefined ? {} : { problem: now.problem }) } }), ...(agentId === undefined ? {} : { agentKeyName: proposedAgentKey(company.id, agentId, at !== undefined) }), from: source, ...(source === "env" ? { variable: ref } : {}), canList: companyListFor(company.id) !== null,
       ...(at === undefined ? {} : { address: at.address, host: at.host, keyName: at.keyName, tellsLeft: false }),
       // "connected" goes with its key: not after the person removed it.
       ...(company.id === "openrouter" && signIn !== null && (signIn.state !== "connected" || configured === true) ? { signIn } : {}) };
@@ -102,7 +104,7 @@ function change(route: A4Route, id: AiCompanyId, current: string | null, confirm
 const save = (route: A4Route, id: AiCompanyId, key: string, confirmed = false, address?: string) => withStore(route, async store => {
   const { keyName: name } = keyPlaceFor(route.workspace, id, address), ref = credentialRef(name), what = address === undefined ? undefined : `The key ${name}`;
   assertKeyCanBeKept(store, id, name);
-  change(route, id, store.resolve(ref), confirmed, false, what);
+  change(route, id, store.stored(ref), confirmed, false, what);
   const tested = await keepCompanyKey(store, route.workspace, id, key, async value => {
     const remember = await store.modify(ref, async current => ({ value, result: change(route, id, current, confirmed, false, what) }));
     remember(value);
@@ -161,7 +163,7 @@ const remove = (route: A4Route, id: AiCompanyId) => withStore(route, async (stor
 
 async function begin(route: A4Route, wish: Parameters<typeof beginOpenRouterSignIn>[1]) {
   const scope = ownerScope(route, localPerson(route));
-  await withStore(route, (store) => { assertKeyCanBeKept(store, "openrouter"); change(route, "openrouter", store.resolve(credentialRef(companyKeyName("openrouter"))), !!wish.confirmed); }); // said before the person goes to OpenRouter's page
+  await withStore(route, (store) => { assertKeyCanBeKept(store, "openrouter"); change(route, "openrouter", store.stored(credentialRef(companyKeyName("openrouter"))), !!wish.confirmed); }); // said before the person goes to OpenRouter's page
   return beginOpenRouterSignIn(scope, wish).catch((error: unknown) => {
     const rule = notAllowed(error, aiCompany("openrouter").name);
     throw rule === null ? error : a4Fail(403, rule.code, rule.words);
@@ -173,7 +175,7 @@ async function answer(route: A4Route, body: z.output<typeof keyBody>): Promise<u
     case "status": return status(route, body.agent);
     case "agent-key": return agentKey(route, body);
     case "save": return save(route, body.provider, body.key, body.confirmed, body.address);
-    case "test": return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
+    case "test": await withStore(route, store => { const program = store.program(credentialRef(ownPlace(route.workspace, body.provider)?.keyName ?? companyKeyName(body.provider))); if (program !== null) askAgain(program); }); return testCompanyKey(route.workspace, body.provider, await savedKey(route, body.provider));
     case "search-test": return searchTest(route);
     case "left": return companyLeft(route.workspace, body.provider, await savedKey(route, body.provider));
     case "models": return modelsOf(route, body.provider, isCompany(body.provider) ? await savedKey(route, body.provider, localChatPerson) : null);

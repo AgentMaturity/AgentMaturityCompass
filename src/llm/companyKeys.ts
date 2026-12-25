@@ -163,7 +163,7 @@ export async function keepAgentKey(store: LocalCredentialsService, workspace: st
   if (place.keyName === keyName) throw new AisRefused(`${keyName} is the key that every agent uses already. Give this one a name of its own.`);
   const taken = [...ownAddresses(workspace).map(one => ({ keyName: one.keyName, baseUrl: one.address })), ...agentKeys(workspace)].find(one => one.keyName === keyName && one.baseUrl !== place.baseUrl);
   if (taken !== undefined) throw new AisRefused(`The key ${keyName} belongs to ${new URL(taken.baseUrl).host} already. Give this one a name of its own.`);
-  const saved = store.resolve(ref), key = typed?.trim() ?? saved;
+  const saved = store.stored(ref), key = typed?.trim() ?? store.resolve(ref);
   if (key === null) throw new CompanyKeyRefused(422, "A4_KEY_MISSING", `The key ${keyName} is not saved yet. Paste it, or save it in the terminal: amc credentials set ${keyName}`);
   if (typed !== null) {
     assertKeyCanBeKept(store, id, keyName);

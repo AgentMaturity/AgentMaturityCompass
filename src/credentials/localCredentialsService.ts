@@ -19,6 +19,7 @@ import { describeCredentialLayers, resolveCredentialLayers } from "./credentialR
 import type { CredentialDescription, CredentialSource } from "./credentialSources.js";
 import { assertSettableCredentialValue } from "./credentialValue.js";
 import { assertUnshadowedWrite } from "./credentialsErrors.js";
+import { askAgain, asStored, isProgramText, keyFrom, KeyProgramError, programIn, type KeyProgram } from "./keyProgram.js";
 import { patchCredentialsFile } from "./credentialsFileFormat.js";
 import { ensureCredentialsDirectory } from "./credentialsFileWriter.js";
 import {
@@ -57,6 +58,13 @@ function lockTurn(root: string): SerialWriteQueue {
   let turn = lockTurns.get(root);
   if (!turn) { turn = new SerialWriteQueue(); lockTurns.set(root, turn); }
   return turn;
+}
+
+/** A key that somebody pastes never names a program: `setProgram` does that. */
+function assertKey(ref: CredentialRef, value: string): string {
+  const normalized = assertSettableCredentialValue(ref, value);
+  if (isProgramText(normalized)) throw new KeyProgramError("This is not a key.");
+  return normalized;
 }
 
 /** Why the in-memory snapshot changed. Carries no values, by construction. */
@@ -189,8 +197,30 @@ export class LocalCredentialsService implements CredentialsService {
     return this.reloadError;
   }
 
+  /** Throws `KeyProgramError` when the key stands in the person's password program and that program gives none. */
   resolve(ref: CredentialRef): string | null {
+    const program = this.program(ref);
+    return program === null ? this.stored(ref) : keyFrom(program);
+  }
+
+  /** What stands there, without asking a password program. For looking whether something changed, never for a request. */
+  stored(ref: CredentialRef): string | null {
     return resolveCredentialLayers(this.layersFor(credentialRefName(ref))).value;
+  }
+
+  /** The password program that AMC asks for this key, or null. Only the encrypted key store can name one. */
+  program(ref: CredentialRef): KeyProgram | null {
+    const { value, source } = resolveCredentialLayers(this.layersFor(credentialRefName(ref)));
+    return value !== null && source === "file" ? programIn(value) : null;
+  }
+
+  /** From now on AMC asks this program for the key and keeps none. */
+  async setProgram(ref: CredentialRef, program: KeyProgram): Promise<void> {
+    const name = credentialRefName(ref);
+    if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
+    assertUnshadowedWrite(ref, this.sourceOf(name));
+    askAgain(program);
+    await this.queue.run(() => this.writeUnderLock(ref, name, asStored(program)));
   }
 
   describe(ref: CredentialRef): CredentialDescription {
@@ -227,7 +257,7 @@ export class LocalCredentialsService implements CredentialsService {
   }
 
   async set(ref: CredentialRef, value: string): Promise<void> {
-    const normalized = assertSettableCredentialValue(ref, value);
+    const normalized = assertKey(ref, value);
     const name = credentialRefName(ref);
     if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
     // Refused at the door as well as at the write, so the common case fails
@@ -265,9 +295,9 @@ export class LocalCredentialsService implements CredentialsService {
       operation: async () => {
         this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));
-        const { value, result } = await compute(plan ? this.snapshot.file.get(name) ?? null : this.resolve(ref));
+        const { value, result } = await compute(plan ? this.snapshot.file.get(name) ?? null : this.stored(ref));
         if (value === undefined) return result;
-        const normalized = value === null ? null : assertSettableCredentialValue(ref, value);
+        const normalized = value === null ? null : assertKey(ref, value);
         // Re-judged after the awaited work, as in writeUnderLock.
         this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));

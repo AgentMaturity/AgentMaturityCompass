@@ -43,6 +43,8 @@ import { MANAGED_MODEL_REFUSED, MANAGED_MODEL_REFUSED_AUDIT, ManagedModelRefused
 import { loadManagedState } from "../../managed/managedPolicy.js";
 import type { CredentialsService } from "../../credentials/credentialsService.js";
 import { credentialRef, credentialRefName } from "../../credentials/credentialRef.js";
+import { aiWords } from "../aiFailures.js";
+import { KeyProgramError } from "../../credentials/keyProgram.js";
 import type { RecordedCredential, RecordedResidency } from "../../session/requestOutcomeMeta.js";
 import type { PreparedRequest, SessionService } from "../../session/sessionService.js";
 import { LLM_FAILURE_CODE, LlmError, isLlmError, normalizeLlmFailure } from "../llmFailure.js";
@@ -349,7 +351,9 @@ export class LlmRuntime {
   ): AsyncIterable<StreamChunk> {
     // Resolved HERE, per request, and never hoisted: a key rotated between two
     // steps of the same turn applies to the second one.
-    const secret = route.credentialRef === null ? null : this.init.credentials.resolve(route.credentialRef);
+    let secret: string | null = null, noKey: string | null = null;
+    try { if (route.credentialRef !== null) secret = this.init.credentials.resolve(route.credentialRef); }
+    catch (error) { if (!(error instanceof KeyProgramError)) throw error; noKey = error.message; } // the person's password program gave none
     let dispatchAttempted = false;
     const recorder = new StreamRecorder({
       session: this.init.session,
@@ -388,7 +392,7 @@ export class LlmRuntime {
     if (route.credentialRef !== null && secret === null) {
       throw settle(
         recorder.fail({
-          failure: missingCredentialFailure(route),
+          failure: noKey === null ? missingCredentialFailure(route) : { message: `${aiWords({ code: "KEY_PROGRAM" }, false)} ${noKey}`, code: LLM_FAILURE_CODE.MISSING_CREDENTIAL },
           kind: "error",
           httpStatus: null,
           cause: "credential_missing"

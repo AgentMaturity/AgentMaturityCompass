@@ -419,7 +419,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
   // A locked key file stops only a chat whose key may be in it: not the stand-in, a model on this computer or a key from the environment.
   const key = keyForAgent(init.workspace, init.agentId, route);
-  if (credentials.locked !== null && key !== null && credentials.resolve(credentialRef(key)) === null) throw credentials.locked;
+  if (credentials.locked !== null && key !== null && !credentials.describe(credentialRef(key)).configured) throw credentials.locked;
 
   // The stub route answers in-process and has no server behind its base URL, so
   // it needs its own transport. Without one the default fetch transport tries to

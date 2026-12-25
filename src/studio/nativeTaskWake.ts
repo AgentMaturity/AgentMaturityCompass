@@ -101,7 +101,7 @@ const WHY: Readonly<Record<string, string>> = {
   SEALED: "It was closed in the meantime. Start a new chat to go on.",
   TAMPERED: BAD_RECORD, ROLLBACK_DETECTED: BAD_RECORD, FORK_DETECTED: BAD_RECORD, MISSING: BAD_RECORD, UNRECOVERED: BAD_RECORD,
   UNRESOLVED_CHILD: "An agent that it started has not finished. Wait for that agent, then try again.",
-  NATIVE_CREDENTIAL_MISSING: "AMC has no key for the AI company of this chat. Add the key, then try again.",
+  NATIVE_CREDENTIAL_MISSING: "AMC has no key for the AI company of this chat. Add the key, or unlock the password program that holds it, then try again.",
   NATIVE_SCOPE_CHANGED: "The tools that this agent may use have changed since the chat began. Start a new chat to go on."
 };
 export function whyNot(error: unknown, workspace: string): string {

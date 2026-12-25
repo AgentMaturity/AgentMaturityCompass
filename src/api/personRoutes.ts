@@ -2,6 +2,7 @@
  * The addresses behind the pages where a person sets AMC up: skills, helpers, hooks, add-ons, folders, this computer, their own
  * settings, what leaves. A part of API_ROUTE_REGISTRY (index.ts), in a file of its own because that list is long.
  */
+import { handleKeyProgramRoute } from './keyProgramRouter.js';
 import type { ApiRouteDefinition } from './index.js';
 import { handleHooksRoute } from '../extensions/hooksRouter.js';
 import { handleAboutYouRoute } from './aboutYouRouter.js';
@@ -72,6 +73,11 @@ export const PERSON_ROUTES: readonly ApiRouteDefinition[] = [
     id: 'hooks', description: "The hooks of this folder: what runs and when, the programs, the owner's trust in exactly this version, and a try (docs/NATIVE_HOOKS.md)",
     prefixes: ['/api/v1/hooks'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleHooksRoute
+  },
+  {
+    id: 'key-program', description: "The password program of the owner that AMC asks for a key, in the place of keeping one (docs/KEY_PROGRAM.md)",
+    prefixes: ['/api/v1/key-program'], methods: ['POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleKeyProgramRoute
   },
   {
     id: 'addons', description: "The add-ons an owner looks after: which plugins of Claude Code are here, one from an address, off, on and away (docs/PLUGINS.md)",

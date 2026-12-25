@@ -9,6 +9,7 @@ import { networkNames } from "../net/companyNetwork.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { credentialRef } from "../credentials/credentialRef.js";
+import { KeyProgramError, programName } from "../credentials/keyProgram.js";
 import { patchCredentialsFile } from "../credentials/credentialsFileFormat.js";
 import { CredentialsFilePermissionsError } from "../credentials/credentialsStoreErrors.js";
 import { keyStoreWords, openCredentialDocument, writeCredentialDocument } from "../credentials/credentialsVault.js";
@@ -68,6 +69,8 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     const env: NodeJS.ProcessEnv = Object.fromEntries(Object.keys(process.env).map(key => [key, undefined]));
     const permitted = ["HOME", "USERPROFILE", "SystemRoot", "WINDIR", "PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
       "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_CONTROL_CHECKPOINT_DIR",
+      // What a password program needs to find the person's own store and to be open (src/credentials/keyProgram.ts). No command of an AI gets them.
+      "BW_SESSION", "BITWARDENCLI_APPDATA_DIR", "OP_ACCOUNT", "PASSWORD_STORE_DIR", "GNUPGHOME",
       // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the AMC home below.
       TRUST_WORKSPACE_ENV];
     const ref = operatorRef(workspace, provider, agentId);
@@ -123,9 +126,14 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
         // Its own key is gone. The usual one does not take its place, so the words say which key and where it goes in.
         const gone = configured === false && agentId !== undefined && ref !== operatorRef(workspace, id)
           ? { problem: `This agent has a key of its own, ${ref}, and it is not saved any more. An owner puts it in again on the page of the agent. The usual key is not used.` } : {};
-        return { id, ref, configured, source: source === "env" || source === "file" ? source : null, ...gone, ...at };
+        return { id, ref, configured, source: source === "env" || source === "file" ? source : null, ...asked(store, ref), ...gone, ...at };
       }) };
     } finally { await store?.close(); }
+  }
+  /** Which password program holds this key, by its name. */
+  function asked(store: LocalCredentialsService | null, ref: string): { asks?: string } {
+    try { const program = store?.program(credentialRef(ref)) ?? null; return program === null ? {} : { asks: programName(program) }; }
+    catch (error) { if (error instanceof KeyProgramError) return { asks: "a password program" }; throw error; }
   }
   /** Why a chat cannot have its key: none is saved, or this workspace cannot open the store. */
   async function keyRefusal({ provider, agentId }: Pick<NativeTaskDescriptor, "provider" | "agentId">): Promise<NativeTaskServiceError> {
