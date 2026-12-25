@@ -67,7 +67,7 @@ test("the AI finds the tool, loads it, a person says y, and the program gets the
   expect(readApprovalAnswer).toHaveBeenCalledTimes(1);
   expect(last.at(-1)).toContain("the note is saved");
   const screen = vi.mocked(process.stderr.write).mock.calls.map(([part]) => String(part)).join("").replace(/\s+/g, " ");
-  expect(screen).toContain("db did not start. Last words of the program: Error: the file with the notes is gone. Look closer: amc mcp test db");
+  expect(screen).toContain("db did not start. Last words of the program: Error: the file with the notes is gone. Look closer: /mcp test db");
   // The record knows both and holds no word of the program. Every program that was started has ended.
   const { rows, text } = f.rows(folder);
   expect(rows.filter(row => row.status === "left-out").map(row => [row.serverId, row.reason])).toEqual([["db", "did not start"], ["db", "did not start"]]);
@@ -76,20 +76,20 @@ test("the AI finds the tool, loads it, a person says y, and the program gets the
 
   // Back into it from a new chat, after the list changed: it gets its own servers again, or its record would refuse the answer.
   await f.amc(folder, "off", "db");
-  const back = await chat(["/resume", "1", "resume", "hello again"]);
+  const back = await chat(["/resume", "1", "hello again"]);
   expect(back.problems, back.said).toEqual([]);
-  expect(back.said).toContain("Session selected:");
+  expect(back.said).toContain("This chat goes on with small (Ollama) and the tools for this folder.");
 
   // Now the other way round: what started then fails now, and the chat goes on all the same.
   rmSync(join(folder, "db.broken")); writeFileSync(join(folder, "notes.broken"), "");
-  const session = /--session (\S+)/.exec(first.said)![1]!;
+  const session = /Session ([0-9a-f-]{36}) ·/.exec((await chat(["/sessions all"])).said)![1]!;
   const on = await chat(["hello again", "/plan", "and a plan"], { session });
   expect(on.problems, on.said).toEqual([]);
   expect(on.said).toContain(`Continuing chat ${session}`);
 
   await f.amc(folder, "on", "notes", "--must");
   const stopped = await chat(["hello"]);
-  expect(stopped.problems).toEqual(["failed"]);
+  expect(stopped.problems).toEqual(["AMC could not begin this chat. Nothing was sent to an AI.", "failed"]);
 }, 240_000);
 
 test("a tool of the kind Reading only is loaded, and the answer says why the program was not called", async () => {
@@ -112,7 +112,7 @@ test("/mcp off goes on in a real copy, and a chat that cannot be copied keeps it
   expect(said.said).toContain("This chat keeps its tool programs. To change them, AMC goes on in a copy");
   expect(said.said).toContain("No MCP mount receipt has been received");
   // The first chat still goes on with the two that it began with.
-  const ids = (await chat(["/sessions"])).said.match(/[0-9a-f]{8}-[0-9a-f-]{27}/g)!, copied = ids.find((id, at) => ids.indexOf(id) !== at)!; // named as the first of its copy too
+  const ids = (await chat(["/sessions all"])).said.match(/[0-9a-f]{8}-[0-9a-f-]{27}/g)!, copied = ids.find((id, at) => ids.indexOf(id) !== at)!; // named as the first of its copy too
   const first = await chat(["hello"], { session: copied });
   expect(first.problems, first.said).toEqual([]);
   expect(first.said).toContain("Tool programs in this chat: db, notes.");
