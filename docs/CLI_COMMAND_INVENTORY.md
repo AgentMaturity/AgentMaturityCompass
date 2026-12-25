@@ -1334,7 +1334,7 @@ Generated from the live Commander command registry. Use this as the source of tr
 | `amc settings reset` | Put one setting back, or all of your own | `--all`<br>`--yes` | - |
 | `amc settings set` | Change one setting | `--yes` | - |
 | `amc settings sets` | Show the ready sets of settings and your own | `--keep <name>`<br>`--remove <name>` | - |
-| `amc settings undo` | Take back the last change of your own settings | - | - |
+| `amc settings undo` | Take back the last change of your own settings | `--yes` | - |
 | `amc settings use` | Show what a set of settings changes, and use it | `--yes` | - |
 | `amc setup` | Setup wizard for the full-score path and Studio gateway | `--provider <name>`<br>`--auto`<br>`--non-interactive`<br>`--demo` | - |
 | `amc shell` | Interactive AMC session — natural language + commands | `--agent <id>`<br>`--no-color` | - |

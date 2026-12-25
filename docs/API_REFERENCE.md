@@ -12505,6 +12505,15 @@ Show the ready sets of settings and your own
 | `--keep <name>` | - |
 | `--remove <name>` | - |
 
+#### `amc settings undo`
+
+Take back the last change of your own settings
+
+
+| Option | Description |
+|--------|-------------|
+| `--yes` | - |
+
 #### `amc settings use`
 
 Show what a set of settings changes, and use it
