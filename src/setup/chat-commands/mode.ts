@@ -17,8 +17,10 @@ const MODES = [
 /** The ways that Shift+Tab goes through. The stricter one comes first, so one press too many gives no yes. */
 const RING = ["usual", "plan", "small", "everything"] as const;
 type Way = typeof MODES[number];
-/** The chat that Shift+Tab would copy for "everything". Going on takes that copy back, for nothing was asked in it. */
+/** What was chosen when Shift+Tab made a copy for "everything". While that still counts, going on takes that copy back, for nothing was asked in it. */
 let copiedByKey: string | null = null;
+/** Everything that a person can choose for the next question. Equal words mean that nothing was chosen in between. */
+const chosenNow = ({ sessionId, switches, style, aboutMe, servers }: ChatCommandView): string => JSON.stringify([sessionId, switches(), style, aboutMe, servers.now]);
 
 /** The signed yes for this chat, before the AI asks. Null when it counts, else why not. */
 async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, own, say }: ChatCommandView): Promise<string | null> {
@@ -41,33 +43,41 @@ function wayNow(view: ChatCommandView): Way["word"] | undefined {
 
 /** Changes the way. Gives back why it stays as it is, "" when the person knows already, or null when the new one counts. `agree` hears whether the steps would stay behind in a copy. */
 async function take(way: Way, view: ChatCommandView, agree: (stepsStay: boolean) => Promise<boolean>): Promise<string | null> {
-  const { workspace, sessionId, change, own } = view;
+  const { workspace, sessionId, change, own, say } = view;
+  // The yes ends before anything can be refused.
+  const ended = way.word !== "plan" && way.word !== "small" && smallNow(view), kept = (why: string): string => { if (ended) say("Small changes to files ask you again."); return why; };
+  if (ended) await endYesesOfChat(workspace, sessionId!, cliInitiator(), "small-changes");
   if (way.word === "small") {
     const why = await letSmallChangesRun(view);
     if (why === null && own.plan.on) change({ plan: false });
     return why;
   }
   const refusal = way.mode === null ? own.plan.refusal : way.mode === own.asking.mode ? null : own.asking.refusal;
-  if (refusal !== null) return refusal;
-  const small = smallNow(view);
+  if (refusal !== null) return kept(refusal);
   if (way.mode !== null && way.mode !== own.asking.mode) {
     let why = "";
-    if (!await turned(own, { approvalMode: way.mode }, line => { why = line; }, agree)) return why;
+    if (!await turned(own, { approvalMode: way.mode }, line => { why = line; }, agree)) return kept(why);
   }
-  if (small && way.word !== "plan") await endYesesOfChat(workspace, sessionId!, cliInitiator(), "small-changes");
   change({ plan: way.word === "plan" });
   return null;
 }
 
-/** Shift+Tab: the next way that counts here. One that AMC does not allow in this chat is passed over. */
+/** Shift+Tab: the next way that counts here. One that AMC does not allow in this chat is passed over, and the press then gives no yes for small changes. */
 async function goOn(view: ChatCommandView): Promise<void> {
-  const { say, change, copyWaits, sessionId } = view, now = wayNow(view), from = RING.findIndex(one => one === now);
+  const { say, change, copyWaits } = view, now = wayNow(view), from = RING.findIndex(one => one === now);
   const done = (way: Way): void => { say(`${way.name}, from your next question on. Shift+Tab goes on to the next way.`); };
-  if (now === "everything" && copyWaits && copiedByKey === sessionId) { copiedByKey = null; change({ copy: false }); change({ plan: false }); done(MODES[0]); return; }
+  if (now === "everything" && copyWaits && copiedByKey === chosenNow(view)) {
+    copiedByKey = null;
+    change({ copy: false }); change({ plan: false });
+    done(MODES.find(one => one.word === wayNow(view)) ?? MODES[0]);
+    return;
+  }
+  let passedOver = false;
   for (let step = 1; step < RING.length; step += 1) {
     const way = MODES.find(one => one.word === RING[(from + step) % RING.length])!;
-    if (await take(way, view, async stepsStay => !stepsStay) !== null) continue;
-    if (way.word === "everything" && !copyWaits && view.copyWaits) copiedByKey = sessionId;
+    if (way.word === "small" && passedOver) continue;
+    if (await take(way, view, async stepsStay => !stepsStay) !== null) { passedOver = true; continue; }
+    if (way.word === "everything" && !copyWaits && view.copyWaits) copiedByKey = chosenNow(view);
     if (way.word !== "small") done(way);
     return;
   }
