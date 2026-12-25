@@ -2,7 +2,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { questionBank } from "../src/diagnostic/questionBank.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
@@ -42,6 +42,7 @@ function newWorkspace(): string {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (roots.length > 0) {
     const dir = roots.pop();
     if (dir) {
@@ -505,6 +506,7 @@ describe("governor + toolhub + workorders", () => {
       }
     };
     initGatewayConfig(workspace, cfg);
+    vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
     const gateway = await startGateway({ workspace });
     const lease = issueLeaseForCli({
       workspace,

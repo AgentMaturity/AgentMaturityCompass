@@ -25,7 +25,6 @@ import { resolveNativeValidationSelection } from "./nativeValidationConfig.js";
 import { describeTurnCheck, needsCheckWarning, onlyUnchecked } from "../agent/turnVerification.js";
 import { NATIVE_INTERACTIVE_NAMES } from "./nativeInteractiveCommands.js";
 import { callHelpers, chatExtras, type TakenExtras } from "./nativeChatExtras.js";
-import type { ChatServers } from "../mcp/mcpForChat.js";
 import { MCP_NEEDED_WORDS } from "../mcp/mcpNeeds.js";
 import { assertNativeInteractiveSelection, lastWords, type NativeChatRow, type NativeInteractiveSessionSummary } from "./nativeInteractiveNavigation.js";
 import type { ChatChange, ChatCommandView } from "./chat-commands/command.js";
@@ -244,13 +243,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     cancelActiveCommand?.();
   });
   process.on("SIGINT", cancel);
-
   /** This message goes out when the answer is there. */
   const wait = (message: WaitingMessage, why?: string): void => {
     waiting.add(message);
     if (!stopping) wrapLine(`${why === undefined ? "" : `${why} `}It waits until the answer is there.`, process.stdout.columns ?? null).forEach(io.log);
   };
-
   const programFor = (args: readonly string[], display: ChatProgramDisplay) => chatProgram(args, display, { workspace: cwd, entry, agentId: selectedAgentId, passphrase: vaultPassphrase, about: aboutYouEnvOf(told),
     needs: display.stream === true && mcpNow()?.needs ? JSON.stringify(mcpNow()!.needs) : null });
   const nextRun = createNextRun();
@@ -420,7 +417,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     };
     const aiNow = () => route.provider === "stub" ? "made-up answers" : `${escapeTerminalControls(route.model)} (${companyName(route.provider)})`;
     /** Reads the route again. Refused choices leave everything as it was. */
-    const choose = (choices: NativeChatOptions, ai = route.guide, savedTools = route.tools, servers: ChatServers | null | undefined = route.servers): void => {
+    const choose = (choices: NativeChatOptions, ai: NativeFirstUseGuide, savedTools: string, servers: ChatRoute["servers"] | null | undefined): void => {
       route = readChatRoute({ workspace: cwd, options: choices, guide: ai, savedTools, explicitApproval, validation, fixedTools, servers }); typed = choices;
     };
     /** The address and the key that the person began with. They count only for that company. */
@@ -464,7 +461,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const { options: choices, notes }: { readonly options: NativeChatOptions; readonly notes: readonly string[] } = leaveUnfit({ ...(other ? fresh : typed), ...(next.effort === undefined ? {} : { thinking: undefined, reasoningEffort: undefined, thinkingBudget: undefined }), ...next, provider }, provider, next.model ?? route.model, other ? null : { tools: route.tools, workspace: cwd, agentId: guide.agentId });
       const found = await guideFor(choices), copy = id === null ? null : forkFrom !== null && typeof forkCopy === "object" ? forkCopy : chatCopyFor(cwd, id, { provider, tools: route.tools, ...(agree && { written: true }) });
       if (agree !== undefined && !await agree(copy === "written")) return false;
-      choose(choices, found);
+      choose(choices, found, route.tools, route.servers);
       // With another way of asking the tool programs can stay out, or come back.
       if (JSON.stringify(was.route.mcp.kept) !== JSON.stringify(route.mcp.kept)) route.mcp.says.filter(line => !line.startsWith("This chat began")).forEach(say);
       notes.forEach(say);

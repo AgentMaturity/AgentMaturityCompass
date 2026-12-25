@@ -24,13 +24,20 @@ const MACH_ALLOW = /^\(allow mach-lookup \(global-name( "[a-z._]+")+\)\)$/;
 /** Added on purpose: tools such as tsx talk to themselves through a socket file in the per-call temporary folder. */
 const OWN_SOCKETS = ["bind (local", "inbound (local", "outbound (remote"].map(way => `(allow network-${way} unix-socket (subpath "/nonexistent/launch/tmp")))`);
 
+const TERMINAL = `;; A terminal of the person holds what the person types. Only one that the command made itself is open.
+(deny file-read-data (regex #"^/dev/(tty|pty)"))
+(allow file-read-data (require-all (regex #"^/dev/(tty|pty)") (extension "com.apple.sandbox.pty")))
+`;
+
 function expectNoLooser(before: string, after: string, proxyPort: number | null): void {
   const old = rules(before), now = rules(after);
   for (const rule of old.filter(rule => rule.startsWith("(deny"))) expect(now, `kept: ${rule}`).toContain(rule);
   // Every allow is one that was there before, or a narrowing exception, or the one proxy port.
   for (const rule of now.filter(rule => rule.startsWith("(allow") && !old.includes(rule))) {
     const narrowing = MACH_ALLOW.test(rule) && now.indexOf("(deny mach-lookup)") >= 0 && now.indexOf("(deny mach-lookup)") < now.indexOf(rule);
-    expect(narrowing || OWN_SOCKETS.includes(rule) || (proxyPort !== null && rule === PROXY_ALLOW(proxyPort)), `new allow rule: ${rule}`).toBe(true);
+    const [, deny, allow] = TERMINAL.split("\n");
+    const ownTerminal = rule === allow && now[now.indexOf(rule) - 1] === deny;
+    expect(narrowing || ownTerminal || OWN_SOCKETS.includes(rule) || (proxyPort !== null && rule === PROXY_ALLOW(proxyPort)), `new allow rule: ${rule}`).toBe(true);
   }
   // The write grants are exactly the old ones, in the old order.
   const writes = (list: string[]) => list.filter(rule => rule.includes("file-write"));
@@ -55,7 +62,7 @@ describe("Seatbelt profiles are never looser than at 5551af1dc", () => {
   test("native shell profile, with and without a proxy, is the old one with exactly these rules more", () => {
     // Closed by kind: socket files and pipes in the write grant. Open: socket files in the folder of this one command.
     const more = (profile: string, network: string): string => profile
-      .replace(/(?=\(deny file-write-unlink|;; A hard link)/, '(deny file-write* (require-all (subpath "/nonexistent/amc-ws/build") (vnode-type SOCKET)))\n(deny file-read* file-write* (require-all (subpath "/nonexistent/amc-ws/build") (vnode-type FIFO)))\n')
+      .replace(/(?=\(deny file-write-unlink|;; A hard link)/, TERMINAL + '(deny file-write* (require-all (subpath "/nonexistent/amc-ws/build") (vnode-type SOCKET)))\n(deny file-read* file-write* (require-all (subpath "/nonexistent/amc-ws/build") (vnode-type FIFO)))\n')
       .replace(network, `${network}\n${OWN_SOCKETS.join("\n")}`);
     const input = { workspace: "/nonexistent/amc-ws", writableRoots: ["/nonexistent/amc-ws/build"], privateTmp: "/nonexistent/launch/tmp" };
     const native = buildSeatbeltShellProfile({ ...input, denied: ["/nonexistent/home/.ssh", "/nonexistent/amc-ws/build/secret"], proxyPort: null });
@@ -63,6 +70,7 @@ describe("Seatbelt profiles are never looser than at 5551af1dc", () => {
     expect(native).toBe(more(baseline.native, "(deny network*)"));
     expect(proxied).toBe(more(baseline.nativeProxy, PROXY_ALLOW(49152)));
     expectNoLooser(baseline.native, native, null);
+    expectNoLooser(baseline.nativeProxy, proxied, 49152);
   });
 
   test("the comparison itself catches a looser profile", () => {

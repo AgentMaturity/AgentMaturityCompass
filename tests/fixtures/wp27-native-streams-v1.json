@@ -14,7 +14,7 @@
     {
       "key": "openai-chat",
       "adapterId": "openai-chat",
-      "adapterVersion": 5,
+      "adapterVersion": 6,
       "encoderId": "openai-chat",
       "encoderVersion": 6,
       "model": "fixture-model",
@@ -353,7 +353,7 @@
       "adapterId": "deepseek-chat",
       "adapterVersion": 2,
       "encoderId": "deepseek-chat",
-      "encoderVersion": 2,
+      "encoderVersion": 3,
       "model": "fixture-model",
       "modelSupport": "not-probed",
       "protocol": "DeepSeek Chat SSE; usage on final single-choice finish frame",
