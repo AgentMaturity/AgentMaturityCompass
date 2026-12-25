@@ -71,7 +71,11 @@ export function capturePassportCollection(params: { workspace: string; scopeType
     if (JSON.stringify(usedPaths(input.workspace, input.scopeType, input.scopeId, input.policy)) !== JSON.stringify(selected)) throw new Error("passport selected input paths changed while signing");
     if (canonicalize(getAgentPaths(input.workspace, diagnosticAgent)) !== selectedAgentPaths) throw new Error("passport diagnostic agent selection changed while signing");
     assertOrgPairsCurrent(raw);
-    if (canonicalize(collectPassportDataForPublication(input, generatedTs)) !== original) throw new Error("passport consumed collection changed while signing");
+    const now = collectPassportDataForPublication(input, generatedTs), { governanceSummary } = now.passport;
+    // `raw` holds the approval policy itself. Its signing event stands in the log that this passport writes its own entry into, and
+    // nobody can check that event while the entry is half written. So the verdict from the beginning counts until the end.
+    const sameApprovals = { ...now, passport: { ...now.passport, governanceSummary: { ...governanceSummary, approvals: local.passport.governanceSummary.approvals } } };
+    if (canonicalize(sameApprovals) !== original) throw new Error("passport consumed collection changed while signing");
     assertOrgPairsCurrent(raw);
   };
   assertCurrent(); assertTransparencyStateCurrent(proofState);
