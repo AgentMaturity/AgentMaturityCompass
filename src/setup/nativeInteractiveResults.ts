@@ -114,7 +114,8 @@ export function renderNativeInteractiveToolResults(workspace: string, sessionId:
       if (outcome === "OK" && simulated.has(String(meta.toolCallId))) return `  ${chalk.yellow("○")} ${head} · simulated, not run: ${short(simulatedReason(text), 240)}`;
       if (outcome === "OK") return `  ${chalk.green("✓")} ${head} · ${exit}${firstLine(text)}${spill}`;
       // A refusal is shown whole (UX-03): its reason, a hook's own words included, is what a person acts on.
-      if (outcome === "DENIED") return `  ${chalk.red("✗")} ${head} · denied: ${short(redactSecrets(text.replace(/^\[amc\] /, ""), (type) => `[REDACTED:${type}]`).redacted, 2000)}`;
+      if (outcome === "DENIED") return `  ${chalk.red("✗")} ${head} · denied: ${short(redactSecrets(text.replace(/^\[amc\] /, ""), (type) => `[REDACTED:${type}]`).redacted, 2000)}${
+        /^\[amc\] guard denied: daily tool budget exhausted for /.test(text) ? ". amc budgets status shows the numbers for a day. An owner can change them." : ""}`;
       const word = outcome === "CANCELLED" ? "cancelled" : outcome === "ERROR" ? "failed" : "outcome unknown";
       return `  ${chalk.red("✗")} ${head} · ${word}: ${exit}${firstLine(text)}${spill}`;
     });
