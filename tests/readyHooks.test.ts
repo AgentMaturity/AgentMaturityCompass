@@ -1,6 +1,6 @@
 /** The two hooks that AMC writes itself, run by a real `sh`. */
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,6 +50,24 @@ describe.skipIf(process.platform === "win32")("putting files in order", () => {
     writeFileSync(join(inside, "ruff"), "#!/bin/sh\n"); chmodSync(join(inside, "ruff"), 0o755);
     vi.stubEnv("PATH", `${inside}:${programs}:/usr/bin:/bin`);
     expect(formattersHere(folder).filter(({ path }) => path.startsWith(base)).map(({ name }) => name)).toEqual(["shfmt"]);
+  });
+
+  it("takes plain Prettier values and leaves plugins out, also in overrides", () => {
+    vi.stubEnv("PATH", `${resolve("node_modules/.bin")}:${process.env.PATH}`);
+    writeFileSync(at(".prettierrc"), JSON.stringify({ semi: false, plugins: ["./unused.js"],
+      overrides: [{ files: "*.js", options: { singleQuote: true, plugins: ["./unused.js"] } }] }));
+    writeFileSync(at("a.js"), 'const  a = "one";');
+    expect(run(formatHook(found("prettier"), folder), ["a.js"])).toMatchObject({ status: 0 });
+    expect(readFileSync(at("a.js"), "utf8")).toBe("const a = 'one'\n");
+  });
+
+  it("leaves a file alone when its Prettier settings are linked", () => {
+    vi.stubEnv("PATH", `${resolve("node_modules/.bin")}:${process.env.PATH}`);
+    writeFileSync(join(base, "settings"), '{"semi":false}');
+    symlinkSync(join(base, "settings"), at(".prettierrc"));
+    writeFileSync(at("a.js"), "const  a = 1;");
+    expect(run(formatHook(found("prettier"), folder), ["a.js"])).toMatchObject({ status: 1, stderr: expect.stringContaining("cannot use") });
+    expect(readFileSync(at("a.js"), "utf8")).toBe("const  a = 1;");
   });
 
   it("does not run a prettier.config.js of the folder, and leaves the files as they are", () => {
