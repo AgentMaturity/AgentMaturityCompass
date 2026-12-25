@@ -31,7 +31,7 @@ describe("fallbackRoutesFor", () => {
     await expect(fallbackRoutesFor(input({ missingCredential: async route => route.providerId === "anthropic" ? "MISSING_CREDENTIAL: not configured" : null })))
       .rejects.toThrow(/Fallback route anthropic\/claude-x in preset "local": MISSING_CREDENTIAL/);
     // The run's reasoning flags apply to every route; one that cannot take them refuses the run before it starts.
-    await expect(fallbackRoutesFor(input({ options: { thinking: "enabled" } }))).rejects.toThrow(/Fallback route vllm\/llama in preset "local": --thinking/);
+    await expect(fallbackRoutesFor(input({ options: { thinking: "enabled" } }))).rejects.toThrow(/Fallback route vllm\/llama in preset "local": vllm has no switch that turns thinking on; choose a level with --reasoning-effort\./);
   });
 });
 
