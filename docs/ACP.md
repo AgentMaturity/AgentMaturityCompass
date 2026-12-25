@@ -17,7 +17,7 @@ is validated. Outbound frames are checked against the same schema in tests.
 | `authenticate` | implemented | a no-op, honestly |
 | `session/new` | implemented | `cwd` must be the launch workspace; servers of the editor in `mcpServers` are left out, never started (see [Servers of the editor](#servers-of-the-editor)); `additionalDirectories` unsupported |
 | `session/load` | implemented | verified resume; history replayed as `user_message_chunk` / `agent_message_chunk` / tool updates |
-| `session/fork` | implemented when the runtime can inherit verified context (`sessionCapabilities.fork`) | `_amc/session/fork` is the lineage-only CLI fork. With `words: {upTo?}` in `_meta["dev.agentmaturity.amc"]` it copies the messages and the finished answers as plain text, which any AI can read; a server that can do this advertises `forkWords: "amc-fork-words-v1"` |
+| `session/fork` | implemented when the runtime can inherit verified context (`sessionCapabilities.fork`) | `_amc/session/fork` is the lineage-only CLI fork. With `words: {upTo?, stepsStay?}` in `_meta["dev.agentmaturity.amc"]` it copies the messages and the finished answers as plain text, which any AI can read. A chat that holds steps or pictures needs `stepsStay: true`; those then stay in the old chat; a server that can do this advertises `forkWords: "amc-fork-words-v1"` |
 | `session/prompt` | implemented | text, images and audio as the route supports; `stopReason` per the ACP table plus `_meta["dev.agentmaturity.amc"]` with the execution phases |
 | `session/cancel` | implemented | a signed `loop/cancel` with cause `user` |
 | `session/request_permission` (agent → client) | implemented | see below |

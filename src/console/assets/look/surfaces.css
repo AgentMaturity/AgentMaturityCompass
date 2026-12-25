@@ -95,7 +95,8 @@ main:has(> .s-pane) .s-dock {
 }
 
 .menu.s-list .pop-in > button {
-  min-height: 46px;
+  min-height: 40px;
+  padding-block: 4px;
 }
 
 .menu.s-list button > span:not(.face) {

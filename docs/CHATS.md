@@ -61,11 +61,11 @@ A chat that worked with a folder can go on in a copy that has everything: your w
 
 - On the page: open the menu of the chat and choose **New chat from here**.
 - When an owner changed which tools an AI may use in this folder, a chat that began before cannot go on. **Go on under the new rules** stands in its message bar then. The copy keeps the tools that the old chat had and that the rules still allow, and takes its place in the list. To use a new tool, start a new chat. The signed record of the copy names both lists of tools.
-- In the terminal: `/fork` in a chat, `amc chat --fork-from <number>`, or `amc session open <number>` for a chat of the browser.
+- In the terminal: `/fork` in a chat, `amc chat --fork-from <number>`, or `amc session open <number>` for a chat of the browser. `amc session open` alone shows a list, and so does `amc -r`.
 
 When a step had a very long result, the AI saw its beginning and its end. The copy holds the same. The whole text stays in the old chat. When the AI of the copy asks for it, AMC says so. When you delete the words of the old chat, the whole text goes too.
 
-AMC cannot copy a chat with sound, a chat with pictures that you sent on the page, a chat in which Gemini or Ollama used tools, and a chat whose last answer did not end. The page then offers a new chat. A chat that holds only words goes on as words with every AI.
+A chat that holds only words goes on as words with every AI. Two kinds of chats cannot be copied with everything: those with pictures or sound that you sent on the page, and those in which Gemini or Ollama used tools. Another AI can go on with them all the same. AMC asks you first. Then it copies what you both wrote, with the text of the files that you added. The steps, the pictures and the sound stay in the old chat, and that chat stays in the list. The same happens when a chat with steps goes on with Ollama. In the terminal, `/model` does it and asks in the same way.
 
 ## Save a chat
 
