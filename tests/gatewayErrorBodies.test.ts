@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { trustWorkspace } from "../src/security/workspaceTrust.js";
 
 // One upstream call can be made to fail with an error that names a URL with a key in its query (some providers take
 // the key as a query parameter); everything else passes through.
@@ -63,7 +64,7 @@ async function setup() {
     ]
   }));
   const lines: string[] = [];
-  vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
+  trustWorkspace(workspace, "command");
   const gateway = await startGateway({ workspace, logger: { log: () => undefined, error: (line: string) => { lines.push(String(line)); } } });
   const lease = issueLeaseForCli({ workspace, agentId: "default", ttl: "60m", scopes: "gateway:llm", routes: "/keyed,/unresolved,/plain,/broken",
     models: "*", rpm: 1000, tpm: 1_000_000, maxCostUsdPerDay: null }).token;
