@@ -116,8 +116,9 @@ async function addressBackYes(provider, _, api) {
   const { name } = companyAt(api, provider);
   api.shut();
   await changeAddress(provider, null);
-  const now = await again();
-  if (api.me) api.draw({ ...now, result: `Questions go to ${name} itself again.${now.keys.companies.find((one) => one.id === provider).saved === true ? "" : ` AMC has no key from ${name}.`}` });
+  const now = await again(), saved = now.keys.companies.find((one) => one.id === provider).saved === true;
+  // Without a key from the company this AI has no page any more.
+  if (api.me) api.draw({ ...now, ...(!saved && api.state.open && { removed: `Questions go to ${name} itself again.` }), result: `Questions go to ${name} itself again.${saved ? "" : ` AMC has no key from ${name}.`}` });
 }
 
 /* ---- a search service for every AI that uses tools ---- */

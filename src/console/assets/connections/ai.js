@@ -122,7 +122,7 @@ export function aiDetails(s, c) {
       ${!plan && s.usage?.known && html`<p>${c.price ? amount(c.price) + " this month." : "No question yet this month."}
         ${pairs.length > 0 && count(pairs.length, "agent") + " used it this month."}</p>`}
       <div class="actions">${buttons}</div>
-      ${s.me?.roles?.includes("OWNER") && c.kind === "key" && c.provider !== SMALL && html`<div class="pro"><p>AMC can look whether somebody opens the traffic to ${c.name} on its way. It sends no key and no words.</p>
+      ${s.me?.roles?.includes("OWNER") && c.kind === "key" && c.provider !== SMALL && !c.address?.startsWith("http:") && html`<div class="pro"><p>AMC can look whether somebody opens the traffic to ${c.host || c.name} on its way. It sends no key and no words.</p>
         ${btn("Look who opens the traffic", { act: "way", val: family(c.provider) })}</div>`}</section>${left(s,c)}
       ${inMenu(s, c, editable(s) && canChoose(c), can && !c.blocked && btn("Use in a new chat", { act: "model", val: c.id }))}${notes(s,c)}</div>${anotherAddress(s, c)}
       <div class="pro block">${info([["Exact model", c.model || "Not chosen"], (c.variable || c.keyName) && ["Key name", c.variable || c.keyName], c.address && ["Address", c.address],
