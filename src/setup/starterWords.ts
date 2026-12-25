@@ -39,11 +39,14 @@ export function answersWhere(workspace: string, { provider, guide }: Pick<ChatRo
 /** Which AI, in the words that a person uses. */
 export const aiInWords = ({ provider, model }: Pick<ChatRoute, "provider" | "model">): string => provider === "stub" ? "Made-up answers" : `${model} (${companyName(provider)})`;
 
+/** How Ollama names an AI that it runs in its own cloud. */
+const IN_ITS_CLOUD = /[-:]cloud$/;
+
 /** Who gets the words, and who sends a bill. */
 export function whoGetsWords({ workspace, route }: Pick<ChatFacts, "workspace" | "route">): string {
   if (route.provider === "stub") return "No AI runs. AMC repeats your words, so that you can look around.";
   const { here, host, otherAddress } = answersWhere(workspace, route), company = companyName(route.provider);
-  if (here) return "This AI runs on this computer. It costs nothing.";
+  if (here) return `Your words go to ${company} on this computer. ${IN_ITS_CLOUD.test(route.model) ? `${company} sends them on into its cloud, which can cost money.` : "An AI that runs here costs nothing."}`;
   return otherAddress ? `Your words go to ${host}. It can cost money there.` : `Your words go to ${company}, and ${company} may charge you.`;
 }
 
@@ -69,7 +72,7 @@ function simpleLines(facts: ChatFacts): string[] {
   const month = monthLine(workspace, terminalPerson(workspace), route);
   return [
     `${aiInWords(route)} · folder ${basename(workspace)}${agentId === "default" ? "" : ` · agent ${agentId}`}`,
-    whoGetsWords(facts), plan ?? whoSaysYes(route),
+    whoGetsWords(facts), ...(plan !== null ? [plan] : route.provider === "stub" ? [] : [whoSaysYes(route)]),
     ...(unconfined ? [UNCONFINED] : []),
     ...(preset === null ? [] : [`This chat follows the signed set-up ${preset}.`]),
     ...(facts.delegate ? ["The AI may give parts of the work to helpers."] : []),

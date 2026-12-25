@@ -1,7 +1,7 @@
 /**
  * Chat's setup questions, asked before its line editor exists (a readline left on stdin would also take the keys of a
- * masked question into its line and history): the provider (the one whose API key is in the environment offered as
- * the default), the model (with the family the workspace model taxonomy expects), and a missing credential, stored the
+ * masked question into its line and history): a list of the AIs that can answer now, and for somebody who types names the
+ * provider (the one whose API key is in the environment offered as the default), the model (with the family the workspace model taxonomy expects), and a missing credential, stored the
  * way `amc credentials set` stores it, behind a masked prompt. Nothing here prints or logs a key value.
  */
 import { defaultModelTaxonomy, modelTaxonomyPath, readSignedModelTaxonomy } from "../bridge/modelTaxonomy.js";
@@ -22,6 +22,8 @@ export interface ChatSetupDeps {
   readonly modelFamilies: (workspace: string, provider: string) => readonly string[];
   /** The AIs that this person put in order, first one first (docs/ABOUT_YOU.md). `refused`: the rules here do not allow it. */
   readonly usual?: (workspace: string) => Promise<readonly UsualAi[]>;
+  /** A list of what can answer now (starterAi.ts), of one company when the person named it. `type`: ask for the names instead. */
+  readonly choose?: (options: NativeFirstUseOptions) => Promise<{ readonly provider: string; readonly model?: string } | "type" | null>;
 }
 export interface UsualAi { readonly provider: string; readonly model: string; readonly name: string; readonly refused?: boolean }
 
@@ -77,7 +79,12 @@ export async function resolveChatSetup(options: NativeFirstUseOptions & { readon
     const usual = await usualSetup(options, deps);
     if (usual !== null) return usual;
   }
-  let provider = options.provider;
+  let provider = options.provider, model = options.model;
+  if (deps.choose !== undefined && provider !== "stub" && !model?.trim() && options.baseUrl === undefined) {
+    const chosen = await deps.choose(options);
+    if (chosen === null) return null;
+    if (chosen !== "type") ({ provider, model } = { model, ...chosen });
+  }
   if (provider === undefined) {
     const keyed = providerWithKeyInEnv(deps.env);
     deps.log(`Choose ${NATIVE_FIRST_USE_PROVIDER_LIST.replace(/, or stub$/, "")} for a real answer. Type stub for made-up answers. No AI runs.`);
@@ -85,7 +92,6 @@ export async function resolveChatSetup(options: NativeFirstUseOptions & { readon
     if (answer === null) return null;
     provider = answer.trim() || keyed?.provider || "";
   }
-  let model = options.model;
   if (provider !== "stub" && !model?.trim()) {
     const families = deps.modelFamilies(options.workspace, provider);
     const answer = await deps.ask(`Model name${families.length > 0 ? ` (this folder expects ${families.join(" or ")} for ${provider})` : ""}: `);
