@@ -234,7 +234,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         copy = wholeCopy(workspace, rows);
         // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
         if (newTools && parent.tools === "workspace") {
-          // `ask_user` refuses to ask for what is open in the folder, so nobody kept it from this chat alone.
+          // `ask_user` asks only for a tool that the folder did not have (or that this chat has), so nobody kept it from this chat alone.
           const need = asked ? lastNeed(rows) : undefined;
           if (asked && need === undefined) throw new NativeTaskServiceError("NOTHING_ASKED", 409, "This chat did not ask for more. Start a new chat to use other tools.");
           tools = toolsToday(actor, parent.toolNames ?? offeredTools(workspace, rows), need === undefined ? [] : NEEDED_TOOLS[need]);

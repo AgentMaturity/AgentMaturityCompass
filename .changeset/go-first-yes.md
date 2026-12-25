@@ -10,6 +10,6 @@ When the AI needs a web page of a closed site, it shows the whole address. **Ope
 
 At the first commit, **Commit under your name…** offers the name and the address from your own Git settings and keeps them as **Your name in commits of an AI**.
 
-In the terminal chat, `f` opens commands or a site where one yes is enough, and `c` takes your name from Git.
+In the terminal chat, `f` lets commands run where one yes is enough, and `c` takes your name from Git.
 
 New in the API: `GET /api/v1/settings/commit-name`, the change `pages` of `POST /api/v1/policy/ai-rules`, `asked` for `fork`, and `needsName` in the answer about one request. `docs/WORK_IN_A_FOLDER.md` describes all of it.

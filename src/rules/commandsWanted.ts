@@ -30,7 +30,10 @@ async function pageStays(workspace: string, page: string, hasTool: boolean): Pro
   let site: string;
   try { const url = new URL(page); if (url.username !== "" || url.password !== "") return "Leave the name and the password out of the address."; site = siteName(url.origin); }
   catch (error) { return error instanceof ListRefusal ? error.message : "AMC opens only a whole address that begins with https://."; }
-  if (hasTool && siteOpen(signedList(workspace), site)) return "This site is open already. Call web_fetch with this address.";
+  const list = signedList(workspace);
+  // The folder has pages and this chat does not: a plan or a set-up can have kept them from it, so a copy may not get them either.
+  if (!hasTool && list?.tools.allowedTools.some(({ name }) => name === "web_fetch") === true) return "This chat began without web pages. The person can start a new chat for them.";
+  if (siteOpen(list, site)) return "This site is open already. Call web_fetch with this address.";
   if (networkToolRefused(workspace, page)) return "The rules about where data may go do not allow this site.";
   return planFixesList(workspace) ? "A signed plan fixes the tools of this folder." : null;
 }
