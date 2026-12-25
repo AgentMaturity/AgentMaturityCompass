@@ -62,7 +62,7 @@ import { createAcpPermissionHandler } from "./acpPermission.js";
 import { readNativeApprovalActor } from "../setup/nativeApprovalIdentity.js";
 import { governedSkillCatalog } from "../skills/skillTiers.js";
 import { workspaceSkillRoots } from "../skills/skillTurn.js";
-import type { AcpForkSessionFactory, AcpForkSessionParams } from "./acpRuntimeContracts.js";
+import type { AcpForkSessionFactory, AcpForkSessionParams, NativeTaskWay } from "./acpRuntimeContracts.js";
 import { forkSession } from "../session/sessionResume.js";
 import { nativeStartNotice } from "../session/nativeSessionService.js";
 import { redactingSessionFor } from "../dataflow/redactingSession.js";
@@ -170,6 +170,8 @@ export interface AcpStdioInit {
   readonly trustWorkspace?: boolean;
   /** `--ask-user`: ask_user goes to the client as `_amc/ask_user`, answers signed host-side (WP40). Workspace tools only. */
   readonly askUser?: boolean;
+  /** How the answers of this program work. In no digest: the next program of the same session may work as usual. */
+  readonly way?: NativeTaskWay;
   /** `--web-search-searxng`: the opt-in web_search provider origin (WP40). Workspace tools only. */
   readonly webSearchSearxng?: string;
   readonly expectedToolsDigest?: string;
@@ -367,6 +369,10 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   const helpers = helpersOfProgram(init);
   const modeIdentity = { ...(mode ? { approvalMode: mode.mode, gatesClasses: mode.gate ? [...mode.gate.gatesClasses].sort() : null } : {}),
     ...(helpers ? { helpers: { atOnce: helpers.atOnce, minutes: helpers.minutes, ...(helpers.may === "chat" ? { may: helpers.may } : {}) } } : {}) };
+  // This way asks before reading too. Its answers have the gate of `untrusted`, and both identities below keep the mode of the chat.
+  const askAll = init.way === "ask-all" && mode?.gate !== undefined && !mode.gate.refuses, composed = askAll ? composeApprovalMode({ approvalMode: "untrusted" }) : mode;
+  // Without a mode the gate stands before every call already. Where nothing asks, nothing starts.
+  if (init.way === "ask-all" && !askAll && actionClass === undefined) throw new Error("This chat cannot ask before every step, so AMC did not start it.");
   init = mergeScopedMcpSelection(init, init.workspace);
   if (init.mcpConfigSha256 !== undefined && init.mcpConfig === undefined) throw new NativeMcpConfigError("ACP MCP digest pin requires an explicit config path.", "mcp-config-unpaired");
   if (init.mcpConfig !== undefined && (tools !== "workspace" || !approval)) throw new Error("ACP MCP requires --tools workspace and a signed approval gate.");
@@ -482,8 +488,11 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
       policyDigest: sha256Hex(JSON.stringify({ tools: init.tools ?? tools, signedTools: tools === "workspace" ? loadVerifiedToolsConfigSnapshot(params.workspace).digestSha256 : null, approval, ...modeIdentity, mcp: mcpIdentity,
         ...(validation === undefined ? {} : { validation }),
         ...toolScope })),
-      ...(mode ? { composedApproval: mode } : {}),
+      ...(composed ? { composedApproval: composed } : {}), ...(init.way === "plan" ? { planMode: true as const } : init.way === "read" ? { planMode: "read" as const } : {}),
+      ...(init.steeringTaskId !== undefined && init.askUser !== true && init.toolNames?.includes("ask_user") ? { questionsEndAnswer: true as const } : {}),
       tools, maxSteps: steps, ...shellOptIn, commandLimits: init.commandLimits, ...trustOptIn, ...(compaction === undefined ? {} : { compaction }), ...toolScope,
+      // A chat with tool programs and without the folder changes no file here, so the checks of the folder stay out.
+      ...(mcp.length > 0 && toolNames?.length === 1 && toolNames[0] === "tool_search" ? { verifyOnStop: false as const } : {}),
       ...(validation === undefined ? {} : { validation }), ...lease,
       // `agent` exists by the time any session is composed; its connection carries the client request.
       ...(init.askUser === true ? { askUser: acpAskUserAnswerer({ workspace: params.workspace, request: (method, body, signal) => agent.connection.request(method, body, signal) }) } : {}),
@@ -504,7 +513,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     return prepareAcpNativeSession({
     // The original signed identity pins this recovery rule. A replacement writer can only summarize prior work.
     session: resumed && init.detachedTask ? recoveryOnly(session) : session, signal, ...(resumed ? { claimant } : {}),
-    ...(approval && !(resumed && init.detachedTask) ? { approval } : {}), ...(helpers ? { helpers } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
+    ...(approval && !(resumed && init.detachedTask) ? { approval: askAll ? composed!.gate! : approval } : {}), ...(helpers ? { helpers } : {}), ...(mcp.length ? { mcp: mcp.map(entry => entry.config) } : {}),
     ...(init.credentialsHome === undefined ? {} : { credentialsHome: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { credentialsFile: init.credentialsFile }),
     initiator: init.initiator ?? cliInitiator(),

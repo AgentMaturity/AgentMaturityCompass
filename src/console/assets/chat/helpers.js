@@ -6,7 +6,7 @@ import { fill, html } from "../look/html.js";
 import { now } from "./flow.js";
 import { act } from "./server.js";
 import { agent } from "./taskAddress.js";
-import { turnsOf } from "./turns.js";
+import { sentHelpers, turnsOf } from "./turns.js";
 import { stepLine } from "./workFacts.js";
 import { steps } from "./workView.js";
 
@@ -15,7 +15,6 @@ const nothing = of => ({ of, list: null, open: false, done: false, steps: new Ma
 let last = nothing(""), timer = 0, asking = false;
 
 const keyOf = task => `${task.taskId} ${task.revision}`;
-const sentHelpers = turn => turn?.steps.some(({ text }) => text.split(" ")[0] === "delegate") ?? false;
 
 const minutes = ({ startedAt, endedAt }) => {
   const n = Math.floor(((endedAt ?? Date.now()) - startedAt) / 60_000);

@@ -103,6 +103,8 @@ A few things need more than one owner, or have a page that explains them better.
 
 ## In a chat
 
+**New chats begin with my folder** and **Way of working in new chats** press the two buttons of the message box for you when a chat begins. You can take both back in the chat. When the folder is not ready, or the AI cannot use one, the chat begins without it and says why. The rules of the folder stay as they are. When new chats may also look things up on the web, the folder goes first, because one chat has the folder or the web. In a terminal: `amc settings set start.way plan`. `amc chat` takes **Plan first** and **Ask before everything** from there. **Only read** counts in the browser alone.
+
 The button with the sliders in the message bar shows the settings of this chat. A change there counts for this chat only. **Use for all new chats** makes it your usual choice.
 
 **Always with GPT** (or the AI that answers in this chat) keeps only the level of "How hard the AI thinks", and only for this AI. AMC writes it into the list `ai.effort`, one line for each AI: company, `/`, model, a space and the level, for example `openai/gpt-6.3-astra high`. Both ways of OpenAI count as one company. In a new chat this level counts before your usual one, also when a chat goes on with that AI. What your organisation set stands above both. `amc chat` reads the list too:

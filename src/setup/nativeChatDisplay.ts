@@ -196,7 +196,7 @@ export function createChatDisplay(options: {
     if (refused) { clear(); failure = refused[1]!; return; }
     const context = /^step \d+\.\d+ context: prompt (\d+|unmeasured) tokens(?: of (\d+))?/.exec(text.trim());
     if (context) { reading = { promptTokens: context[1] === "unmeasured" ? null : Number(context[1]), windowTokens: context[2] === undefined ? null : Number(context[2]) }; return; }
-    if (/^turn \d+ ended: (complete|error)$/.test(text)) { clear(); return; }
+    if (/^turn \d+ ended: (complete|error|blocked)$/.test(text)) { clear(); return; }
     if (isSetupLine(text)) return;
     if (text.startsWith("plan mode: only ")) { clear(); wrapLine("Plan first: the AI only reads for this answer. /mode usual lets it work again.", options.columns()).forEach(part => { out(`${chalk.dim(part)}\n`); }); return; }
     clear();

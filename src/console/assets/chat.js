@@ -19,6 +19,7 @@ import { earlierActs } from "./chat/earlier.js";
 import { stopWaiting } from "./chat/later.js";
 import { enterLooks, finderActs } from "./chat/finder.js";
 import { aiFor, followOpen, learnMore, leave, look, now, openChat, refresh, stateFor, whyNot } from "./chat/flow.js";
+import { goOnActs, goOnLine, goOnOffer, goOnWithList } from "./chat/goOn.js";
 import { acts as helpActs, suggest } from "./chat/help.js";
 import { followHelpers, helperActs } from "./chat/helpers.js";
 import { forgetQuestions, nextBlank, questionActs } from "./chat/keptQuestions.js";
@@ -45,19 +46,23 @@ import { reading, readingActs, readingButtons, silence, startReading } from "./c
 import { saveActs } from "./chat/save.js";
 import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, taskSetup } from "./chat/setup.js";
 import { allsmall, decide, readRequests } from "./chat/requests.js";
+import { keptNote, planActs, planBefore, planCard, steps } from "./chat/plan.js";
+import { planEditActs } from "./chat/planEdit.js";
+import { handedQuestionActs, questionCard } from "./chat/question.js";
 import { whynot } from "./chat/no.js";
 import { again } from "./chat/again.js";
 import { allowedHere, endHere, loadAllowed } from "./chat/allowed.js";
 import { followMade, madeActs, shutMade } from "./chat/made.js";
 import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
-import { plans } from "./chat/workView.js";
 import { notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { keepChoices, keptChoices } from "./chat/kept.js";
 import { talk } from "./chat/talk.js";
 import { fromAddress } from "./chat/setups.js";
 import { onTick, tidyActs } from "./chat/tidy.js";
 import { showLevel, tuneActs } from "./chat/tune.js";
+import { wayMenuActs } from "./chat/ways.js";
+import { everyChatActs } from "./chat/always.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
@@ -110,8 +115,8 @@ async function load() {
     if (!chat && start.notice) history.replaceState(history.state, "", chatLocation("new")); // the person chooses the folder again
     const named = id === "new" && !can.demo && (params.get("setup") ?? keptChoices().setup), setup = named && await fromAddress({ ...state, ...start }, named);
     if (id === "new" && params.has("setup")) history.replaceState(history.state, "", chatLocation("new")); // from here on this window keeps it (kept.js)
-    return { ...state, ...start, ...(id === "codex" && { ai: helper }),
-      work: folder || start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(folder && { web: false }), ...(chosen && !start.notice && { folder: chosen }), ...setup,
+    return { ...state, ...start, ...(id === "codex" && { ai: helper, folder: null, work: false, without: false, notice: "" }),
+      work: folder || id !== "codex" && start.work || Boolean(chat && params.has("agent") && !chat.task.terminal), ...(folder && { web: false }), ...(chosen && !start.notice && { folder: chosen }), ...setup,
       ...(folder && !chosen && { notice: can.scope?.message || "A folder is unavailable. Only this chat is selected." }),
       ...(chat && { names: { [id]: firstName(chat) } }) };
   } catch (error) {
@@ -164,12 +169,12 @@ const menuButton = (work, { helperId }) => html`<button type="button" class="c-r
   ico("more", 22)}</button>`;
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>
-  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk(view)}${!view.pending && record(view)}</div>
+  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || questionCard(view) || keptNote(view) })}${!view.pending && record(view)}</div>
   ${readingButtons()}<div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
     ${view.role ? roleNote(view.role) : html`${retryBox(view)}${view.stale && html`<button class="btn" id="nativeTaskReconnect" data-act="recheck">Reconnect and refresh status</button>`}
-    ${!view.stale && allowedHere(view)}${!view.stale && plans(view.task)}${view.task?.trial || view.task?.queue ? html`
+    ${!view.stale && allowedHere(view)}${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task, goOnOffer(view))}${goOnLine(view)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
       <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
@@ -231,6 +236,7 @@ function mount(main, api) {
   if (state.open === "new" && !state.chat) keepChoices(state, aiFor(state.can, state.chats?.[0]));
   if (state.fresh) showQuestion();
   if (state.fresh) queueMicrotask(() => { sendNext(api); goOnStudy(api); }); // one drawing must not start inside another
+  goOnWithList(api); // after both: a waiting message of the person goes first, then the next part of a research
   if (!first) return;
   first = false;
   // With a mouse the person can write at once. On a phone the keyboard would jump over the page.
@@ -276,9 +282,16 @@ function mount(main, api) {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined);
   }, { signal });
+  // Another chat waits now, or a request changed. While this chat works, its list comes with its own answer.
+  addEventListener("amc-requests-changed", () => {
+    if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);
+  }, { signal });
   document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); }, { signal });
   document.addEventListener("keydown", stepThrough, { signal });
-  document.addEventListener("toggle", (event) => { void readThoughts(event, api); }, { signal, capture: true }); // it does not bubble
+  document.addEventListener("toggle", (event) => { // it does not bubble
+    void readThoughts(event, api);
+    if (event.target.id === "c-kept" && event.target.open) event.target.scrollIntoView({ block: "nearest" }); // it is the last thing of the chat
+  }, { signal, capture: true });
   document.addEventListener("keydown", (event) => {
     enterLooks(event, api);
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
@@ -385,6 +398,11 @@ const acts = {
   ...projectActs,
   ...wayActs,
   ...rememberActs,
+  ...planActs,
+  ...planEditActs,
+  ...wayMenuActs, ...everyChatActs,
+  ...handedQuestionActs,
+  ...goOnActs,
   ...waitingActs,
   ...atActs,
   ...madeActs,

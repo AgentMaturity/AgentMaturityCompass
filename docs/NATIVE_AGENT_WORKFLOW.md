@@ -89,7 +89,7 @@ Write `@path` in a task to attach a text file from this folder (up to 100 KB a f
 | `/model` | Shows the AI and a list to choose another one: those of each company whose key AMC has, and those of the programs that run on this computer, the ones you used last first. AMC asks the companies only when you open the list. `/model NAME` takes another AI of the same company, `/model mistral mistral-large-latest` one of another company. |
 | `/effort` | Offers the levels of thinking that this AI has. `/effort high` takes one at once. |
 | `/mode` | Says how often AMC asks you. "Ask as usual" (`/mode usual`), "Plan first, change nothing" (`/mode plan`) and "Ask before everything" (`/mode everything`) come on top of the signed rules of the folder, which stay as they are. |
-| `/plan` | Switches planning on or off: the AI only reads and hands you a plan. |
+| `/plan` | Switches planning on or off: the AI only reads and hands you a plan. `/plan tidy the notes` switches it on and sends the words. When the plan is there, AMC asks: 1 Do it, 2 Change it, 3 Keep it and do nothing. |
 | `/steer MESSAGE` | Says something while the AI works, the same as Enter. |
 | `/edit` | Opens your own editor (`VISUAL`, `EDITOR`, or `nano`). What you save stands in the box, and Enter sends it. Ctrl+G does the same with the words that stand in the box. |
 | `/research QUESTION` | A longer search in the files of this folder. The AI writes a plan, you change it line by line, and Enter starts. AMC asks one part after the other and then for a report with numbered sources. `/research` alone goes on after a stop. The page Chat shows the same search. |

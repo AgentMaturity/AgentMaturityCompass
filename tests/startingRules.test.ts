@@ -45,9 +45,9 @@ describe("amc init --coding and --regulated sign what they always signed", () =>
   // The digests of the three files as commit cca8ffe2e wrote them, before the starting rules had a place of their own.
   // The coding tool list has ls, glob and grep since; tests/workingRules.test.ts holds the list before that, row by row. Both lists close
   // nine more usual names of secret files since (src/toolhub/closedPaths.ts) and hold skill.load.
-  // AMC refuses to write a key into a file, and the coding list has commands in the background.
+  // AMC refuses to write a key into a file, and the coding list has commands in the background, the to-do list, the plan and the questions of the AI.
   it.each([
-    ["coding", { "tools.yaml": "723497ea647871f25a0764732ce2582da6d5a9e623b53a6e0bf37a78c42aa5d0",
+    ["coding", { "tools.yaml": "88baca2cf912fa536a46969b3d8ba68c0e196eb9c4c72e670bdf3d3033bbfe94",
       "action-policy.yaml": "65ad938c8614d1e6a0ed21cc5bc5bac7f4ecc3557d83f55532c724755d7ff80d",
       "approval-policy.yaml": "c0dc1c25be964d9726e1887ffa8522ea135f62b5abc163e816c85f6a57c98134" }],
     ["regulated", { "tools.yaml": "f50ac3ca69a5a052eaa90f2f99377787ce2e46280f1d529a5ce5a10db0488a23",

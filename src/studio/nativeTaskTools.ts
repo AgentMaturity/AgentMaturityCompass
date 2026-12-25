@@ -8,9 +8,10 @@ import type { ChatAi } from "../settings/chatSettings.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { searchState } from "../tools/webSearchService.js";
 import { withSetupWords } from "./chatSetup.js";
+import { namesForNewChat, pinnable } from "./chatToolNames.js";
 import { helpersRefusal } from "./helpersOfChat.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
-import { NativeTaskServiceError } from "./nativeTaskTypes.js";
+import { NativeTaskServiceError, type NativeTaskActor } from "./nativeTaskTypes.js";
 import { assertNativeTaskValidationPin } from "./nativeTaskValidation.js";
 
 /** What is known of the chat when its settings are read. */
@@ -36,8 +37,9 @@ export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validatio
     ...(ai.tools !== "workspace" ? {} : { answerMinutes: Math.floor(turnTimeoutMs / 60_000),
       noHelpers: helpersRefusal(workspace, chat, offeredTools(loadVerifiedToolsConfigSnapshot(workspace)).map(tool => tool.name)
         .filter(name => name !== "web_search" || !chat.toolNames || chat.toolNames.includes(name))) }) });
-  function toolsNow(): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> {
-    const snapshot = loadVerifiedToolsConfigSnapshot(workspace), names = snapshot.signatureValid ? offeredTools(snapshot).map(tool => tool.name).sort() : [];
+  function toolsNow(actor: NativeTaskActor): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> {
+    const snapshot = loadVerifiedToolsConfigSnapshot(workspace), offered = snapshot.signatureValid ? offeredTools(snapshot).map(tool => tool.name) : [];
+    const names = offered.length ? namesForNewChat(workspace, { ...actor, pageChat: true }, offered, selectSupportedNativeTools(snapshot), false) : [];
     if (!names.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");
     return { toolsDigest: snapshot.digestSha256, toolNames: names };
   }
@@ -48,7 +50,7 @@ export function nativeTaskTools({ workspace, amcHome, unconfinedShell, validatio
     if (d.tools === "workspace") {
       const snapshot = loadVerifiedToolsConfigSnapshot(workspace);
       const names = d.toolNames;
-      const available = new Set(names || needed ? offeredTools(snapshot).map(tool => tool.name) : []);
+      const available = names || needed ? pinnable(offeredTools(snapshot), selectSupportedNativeTools(snapshot)) : new Set<string>();
       if (!snapshot.signatureValid || snapshot.digestSha256 !== d.toolsDigest || names?.some(name => !available.has(name)) ||
           needed?.some(name => !available.has(name) || (names && !names.includes(name)))) throw new NativeTaskServiceError("SCOPE_CHANGED", 409, "The tools have changed. Check them and start a new chat.");
     }

@@ -104,7 +104,7 @@ export function rulesView(workspace: string): RulesView {
         : { ...row, sentence: `${row.sentence} A command can change no file here.`, action: letRun("Let commands change files here") }), programRow(list, now)],
     tools: [...list.tools.allowedTools.map((tool): ToolRow => ({ ...named(tool.name, tool), on: true, now: now(tool), details: limitWords(tool),
       ...(isServerTool(tool) ? { action: { page: "integrations", label: IN_CONNECTIONS } as const, why: null }
-        : { action: change([tool.name], false), why: OWN_TOOLS.has(tool.name) ? null : "Only for programs that work through ToolHub." }) })),
+        : { action: change([tool.name], false), why: OWN_TOOLS.has(tool.name) || tool.name === "plan_exit" ? null : "Only for programs that work through ToolHub." }) })),
     ...[...OWN_TOOLS.values()].filter(({ name }) => !had.has(name)).map((tool): ToolRow => {
       if (tool.name === "bash") return { ...named(tool.name, tool), on: false, now: "No. This tool is off.", action: letRun("Let agents run commands"), why: commands.refusal, details: [] };
       const line = lineFor(tool.name, list, earlier), why = typeof line === "string" ? line : null;

@@ -12,6 +12,8 @@ import { readAndVerifyArtifactFileSignature } from "../../lifecycle/artifactSign
 import { loadInstructionFiles } from "../../prompt/context/instructionFiles.js";
 import { INSTRUCTION_FILE_NAMES, LOCAL_OVERLAY_FILE_NAMES } from "../../prompt/context/instructionPrecedence.js";
 import { INSTRUCTION_FILES } from "../../shield/agentConfigScanner.js";
+import { PROGRAM_PLACES } from "../../sandbox/closedPlaces.js";
+import { isClosedPath } from "../../toolhub/closedPaths.js";
 import { foldName } from "../../toolhub/protectedPaths.js";
 import { pathExists } from "../../utils/fs.js";
 import type { ApprovalRequestRecord } from "../approvalSchemas.js";
@@ -20,11 +22,11 @@ import { endStandingYes, permissionId, standingDir, standingYesEnded } from "./r
 /** AMC's own tools for files. A tool of a server asks each time, whatever kind of action it names. */
 const FILE_TOOLS = new Set(["fs.write", "fs.edit", "apply_patch"]);
 
-/** Folders and files that decide what programs start, or what an AI is told. Compared without capital letters. */
-const FOLDERS = new Set([".github", ".gitlab", ".circleci", ".buildkite", ".githooks", ".husky", ".vscode", ".idea", ".devcontainer", ".cargo", ".mvn", ".yarn",
-  ".agents", ".claude", ".codex", ".cursor", ".gemini", ".windsurf", ".clinerules", ".pi", ".opencode", "amc-control-plans"]);
+/** Folders and files that decide what programs start, or what an AI is told, on top of the places that no command may change (closedPlaces.ts). Compared without capital letters. */
+const FOLDERS = new Set([...PROGRAM_PLACES, ".github", ".gitlab", ".circleci", ".buildkite", ".githooks", ".devcontainer", ".cargo", ".mvn", ".yarn",
+  ".agents", ".windsurf", ".clinerules", ".opencode", "amc-control-plans"]);
 const FILES = new Set([...INSTRUCTION_FILES, ...[...INSTRUCTION_FILE_NAMES, ...LOCAL_OVERLAY_FILE_NAMES].map(foldName), "skill.md",
-  "amcconfig.yaml", "amc-bom.json", ".mcp.json", "mcp.json", ".gitattributes", ".gitmodules",
+  "amcconfig.yaml", "amc-bom.json", "mcp.json", ".gitattributes", ".gitmodules",
   ".gitlab-ci.yml", ".travis.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "jenkinsfile", ".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml",
   "package.json", "npm-shrinkwrap.json", "pnpm-workspace.yaml", "deno.json", "deno.jsonc", "bunfig.toml", "nodemon.json",
   "pyproject.toml", "setup.py", "setup.cfg", "tox.ini", "pytest.ini", "conftest.py", "noxfile.py", "pipfile",
@@ -35,7 +37,7 @@ const NAMES = [/^\.env(\.|$)/, /^\..*rc(\.|$)/, /^\.pnpmfile\./, /[.-]lock(b|fil
 /** `path` stands in the signed question: inside this folder, with every link and `..` followed. */
 export function asksEachTime(path: string): boolean {
   const parts = path.split("/").map(foldName), name = parts.at(-1)!;
-  return parts.some((part) => FOLDERS.has(part)) || FILES.has(name) || NAMES.some((pattern) => pattern.test(name));
+  return isClosedPath(path) || parts.some((part) => FOLDERS.has(part)) || FILES.has(name) || NAMES.some((pattern) => pattern.test(name));
 }
 
 /** A new or changed file of AMC's own tools. Deleting and moving ask, and so does every file of the lists above. */

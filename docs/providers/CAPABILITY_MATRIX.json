@@ -14,22 +14,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > anthropic: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > anthropic: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -69,12 +69,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > anthropic: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -94,12 +94,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > anthropic: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -119,12 +119,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > anthropic: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -138,22 +138,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -193,12 +193,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -218,12 +218,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -243,12 +243,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -262,22 +262,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai-responses: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai-responses: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -317,12 +317,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai-responses: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -342,12 +342,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai-responses: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -367,12 +367,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openai-responses: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -386,22 +386,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > deepseek: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > deepseek: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -441,12 +441,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > deepseek: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -466,12 +466,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > deepseek: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -491,12 +491,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > deepseek: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -510,22 +510,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -565,12 +565,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -590,12 +590,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -615,12 +615,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -634,22 +634,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini-audio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini-audio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -689,12 +689,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini-audio: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -714,12 +714,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini-audio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -739,12 +739,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > gemini-audio: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -758,22 +758,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > ollama: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > ollama: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -813,12 +813,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > ollama: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -838,12 +838,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > ollama: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -863,12 +863,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > ollama: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -882,22 +882,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > groq: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > groq: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -937,12 +937,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > groq: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -962,12 +962,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > groq: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -987,12 +987,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > groq: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -1006,22 +1006,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > mistral: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > mistral: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1061,12 +1061,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > mistral: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1086,12 +1086,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > mistral: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1111,12 +1111,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > mistral: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -1130,22 +1130,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > xai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > xai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1185,12 +1185,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > xai: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1210,12 +1210,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > xai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1235,12 +1235,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > xai: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -1254,22 +1254,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openrouter: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openrouter: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1309,12 +1309,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openrouter: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1334,12 +1334,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openrouter: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1359,12 +1359,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > openrouter: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -1378,22 +1378,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > together: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > together: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1433,12 +1433,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > together: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1458,12 +1458,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > together: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1483,12 +1483,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > together: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -1502,22 +1502,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > fireworks: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > fireworks: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1557,12 +1557,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > fireworks: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1582,12 +1582,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > fireworks: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1607,12 +1607,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > fireworks: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -1626,22 +1626,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > lmstudio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > lmstudio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1681,12 +1681,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > lmstudio: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1706,12 +1706,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > lmstudio: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1731,12 +1731,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > lmstudio: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -1750,22 +1750,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > vllm: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > vllm: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1805,12 +1805,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > vllm: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1830,12 +1830,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > vllm: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1855,12 +1855,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > vllm: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -1874,22 +1874,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > llamacpp: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > llamacpp: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1929,12 +1929,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > llamacpp: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1954,12 +1954,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > llamacpp: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -1979,12 +1979,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > llamacpp: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -1998,22 +1998,22 @@
       "bytesBuiltBy": "AMC",
       "features": {
         "text-input": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > azure-openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "text-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > azure-openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -2053,12 +2053,12 @@
           "tests": []
         },
         "tool-calls": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > azure-openai: a tool call decodes under the offered name",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -2078,12 +2078,12 @@
           "tests": []
         },
         "usage": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "supported",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > azure-openai: a text reply decodes with reported usage, and the fixture received exactly the signed bytes",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -2103,12 +2103,12 @@
           "tests": []
         },
         "validated-output": {
-          "support": "unknown",
+          "support": "supported",
           "declared": "unknown",
           "tests": [
             {
               "test": "tests/nativeCapabilityContract.test.ts > azure-openai: validate a native reply and retry an invalid output once",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         }
@@ -2197,22 +2197,22 @@
           ]
         },
         "tool-result-error-flag": {
-          "support": "unknown",
+          "support": "unsupported",
           "declared": "unsupported",
           "tests": [
             {
               "test": "tests/piAi/piAiAdapterContract.test.ts > groq: a failed tool result is refused before a header, because the pinned encoding cannot carry it",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "tool-result-error-text": {
-          "support": "unknown",
+          "support": "unsupported",
           "declared": "unsupported",
           "tests": [
             {
               "test": "tests/piAi/piAiAdapterContract.test.ts > groq: a failed tool result is refused before a header, because the pinned encoding cannot carry it",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -2331,22 +2331,22 @@
           ]
         },
         "tool-result-error-flag": {
-          "support": "unknown",
+          "support": "unsupported",
           "declared": "unsupported",
           "tests": [
             {
               "test": "tests/piAi/piAiAdapterContract.test.ts > huggingface: a failed tool result is refused before a header, because the pinned encoding cannot carry it",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "tool-result-error-text": {
-          "support": "unknown",
+          "support": "unsupported",
           "declared": "unsupported",
           "tests": [
             {
               "test": "tests/piAi/piAiAdapterContract.test.ts > huggingface: a failed tool result is refused before a header, because the pinned encoding cannot carry it",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
@@ -2465,22 +2465,22 @@
           ]
         },
         "tool-result-error-flag": {
-          "support": "unknown",
+          "support": "unsupported",
           "declared": "unsupported",
           "tests": [
             {
               "test": "tests/piAi/piAiAdapterContract.test.ts > together: a failed tool result is refused before a header, because the pinned encoding cannot carry it",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },
         "tool-result-error-text": {
-          "support": "unknown",
+          "support": "unsupported",
           "declared": "unsupported",
           "tests": [
             {
               "test": "tests/piAi/piAiAdapterContract.test.ts > together: a failed tool result is refused before a header, because the pinned encoding cannot carry it",
-              "status": "failed"
+              "status": "passed"
             }
           ]
         },

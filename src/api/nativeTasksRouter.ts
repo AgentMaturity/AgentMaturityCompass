@@ -1,6 +1,7 @@
 import { assertNativeTaskData, messageNumber, NATIVE_MESSAGE_BYTES, NATIVE_REQUEST_BYTES, wordsRefusal, nativeTaskForkSchema as forkSchema, nativeTaskStartSchema as startSchema, nativeTaskTurnSchema as turnSchema } from "../studio/nativeTaskInput.js";
 import { pricedOlderWay } from "../budgets/answerRoom.js";
 import { refusedChatRoutes } from "../studio/chatNext.js";
+import { stopSmallChanges } from "../studio/chatSmallChanges.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
@@ -361,6 +362,7 @@ export async function handleNativeTasksRoute(
       : action === "resume" ? await native.service.resume(actor, taskId, expectedRevision)
       : action === "archive" ? await native.service.archive(actor, taskId, expectedRevision)
       : await native.service.verify(actor, taskId, expectedRevision);
+    if (action === "cancel") await stopSmallChanges(context.workspace, actor, result.sessionId);
     apiSuccess(res, result, action === "cancel" ? 202 : 200);
     return true;
   } catch (error) { sendFailure(res, error); return true; }

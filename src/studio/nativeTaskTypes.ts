@@ -5,6 +5,7 @@ export { isPersonOnlyProvider, isTrialOnlyProvider, STUDIO_TRIAL_PROVIDERS, STUD
 import type { DelegationChainView } from "../agent/delegationChain.js";
 import type { NativeValidationResult } from "../agent/nativeValidation.js";
 import type { AcpSessionUpdatePage } from "../acp/acpSessionUpdatePage.js";
+import type { NativeTaskWay } from "../acp/acpRuntimeContracts.js";
 import type { ExecutionStatus } from "../execution/executionContract.js";
 import type { SessionResumeNotice } from "../session/sessionOrphanDisposition.js";
 import type { TrialLaunch } from "./nativeTrial.js";
@@ -50,6 +51,12 @@ export interface NativeTaskStart {
   /** Tool programs by name, such as "user:notes" (src/mcp/chatServers.ts). Only the page may name them. */
   readonly mcp?: readonly string[];
   readonly validation?: NativeTaskValidationSelection;
+  /** How the AI works for this one message (src/studio/chatWay.ts). */
+  readonly way?: NativeTaskWay;
+  /** Beside "plan": the person had chosen to be asked before every step, so the work after the plan asks again. */
+  readonly wayBefore?: "ask-all";
+  /** A person lets small changes run without a question from the first message on (src/studio/chatSmallChanges.ts). */
+  readonly smallChanges?: true;
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
@@ -75,7 +82,7 @@ export type NativeTaskPrompt =
 /** Keep the historical text-only NativeTaskStart type available to existing callers. */
 export type NativeTaskStartRequest = Omit<NativeTaskStart, "prompt"> & NativeTaskPrompt;
 /** `byItself`: the message waited until the AI was free, and the open page sent it without another press. */
-export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number; readonly byItself?: true };
+export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number; readonly way?: NativeTaskWay; readonly wayBefore?: "ask-all"; readonly byItself?: true };
 export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
   readonly imageMimeTypes: readonly string[]; readonly audioMimeTypes: readonly string[];
@@ -109,6 +116,12 @@ export interface NativeTaskToolScope {
     readonly nativeSandbox: { readonly kind: "linux-bwrap" | "os-native"; readonly writableDirectories: readonly string[];
       readonly egress?: { readonly allowHosts: readonly string[] }; readonly readDeny?: readonly string[]; readonly hiddenNames?: readonly string[]; readonly maxProcesses?: number } | null }[];
   readonly message: string;
+  /** The ways that a message here may have (src/studio/chatWay.ts), and whether the AI may ask the person questions in a new chat. */
+  readonly ways?: readonly NativeTaskWay[]; readonly questions?: true;
+  /** Whether this person can let small changes run without a question before the AI asks, or why not (src/studio/chatSmallChanges.ts). */
+  readonly smallChanges?: true; readonly noSmallChanges?: string;
+  /** Every tool that a new chat of the page has here. A chat with fewer tools names the ones that it keeps (`toolNames`). */
+  readonly chatTools?: readonly string[];
 }
 export interface NativeTaskConfiguration {
   readonly detachedAvailable?: boolean;
@@ -215,12 +228,18 @@ export interface NativeTaskView {
   readonly validationOutputs: readonly NativeTaskValidationOutput[];
   /** Latest authenticated standing lists, separate from historical transcript and approvals. */
   readonly plans?: readonly NativeTaskPlan[];
+  /** The way of the last message, and what its answer handed to the person (src/studio/handedOver.ts). A row of the list only has the kind. */
+  readonly way?: NativeTaskWay; readonly wayBefore?: "ask-all"; readonly handed?: import("./handedOver.js").HandedOver | Pick<import("./handedOver.js").HandedOver, "kind">;
+  /** Which changed files the plan of this chat had named (src/studio/keptToPlan.ts). */
+  readonly kept?: import("./keptToPlan.js").KeptView;
   readonly usage?: NativeTaskUsage;
   /** How full the memory of the AI is, in tokens, and where a short form took the place of an older part. */
   readonly memory?: import("../session/memoryParts.js").ChatMemory;
   readonly maxSteps: number; readonly maxTokens: number;
   /** The name of the set-up the chat started with. */
   readonly setup?: string;
+  /** The set-up asks before every step (untrusted), or only reads and plans. Left out: it asks as every chat does. */
+  readonly asking?: "untrusted" | "plan";
   /** The settings the chat started with, except for plain defaults. */
   readonly settings?: Readonly<Record<string, SettingValue>>;
   readonly fast?: true;

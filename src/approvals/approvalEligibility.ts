@@ -55,7 +55,8 @@ export function cliInitiator(): string {
 }
 
 /** Recheck a signed-in tool reviewer's recorded roles before counting the vote. Keep denials and terminal votes intact. */
-export function currentToolVotes(workspace: string, request: ApprovalRequestRecord, rows: ApprovalDecisionRecord[]): ApprovalDecisionRecord[] {
+export function currentToolVotes<Vote extends Pick<ApprovalDecisionRecord, "decision" | "authentication" | "userId" | "roles">>(workspace: string,
+  request: Pick<ApprovalRequestRecord, "intentId" | "rolesAllowed">, rows: Vote[]): Vote[] {
   if (!/^(apr_|hook-|intent_)/.test(request.intentId)) return rows;
   let local: ReturnType<typeof listVerifiedUsers>["users"] | undefined;
   return rows.flatMap(row => {

@@ -27,7 +27,7 @@ import { rememberCard } from "./remember.js";
 import { later } from "./later.js";
 import { ownPicture } from "./pictures.js";
 import { tookOver } from "./takeOver.js";
-import { canChange, clock, costOf, over, tookWords } from "./turns.js";
+import { canChange, clock, costOf, over, sentHelpers, tookWords } from "./turns.js";
 import { waitWords } from "./waits.js";
 
 /** What a press on a button under the last answer asks for. The words stand in the chat, so nothing happens in secret. */
@@ -106,7 +106,7 @@ function foot(turn, index, view, last) {
     <button type="button" class="c-act" data-act="more" data-val="${index}" aria-label="More for answer ${n}">${
     ico("more", 18)}<span>More</span></button></div>
     <p class="c-meta"><span>${modelOf(known(turn))}</span>${at && html`<span>${clock(at)}</span>`}${typeof turn.took === "number" && html`<span class="c-took" title="From your question to the end, with the time that AMC waited for you.">${tookWords(turn.took)}</span>`}${
-      cost && html`<span class="c-cost">${cost}</span>`}${
+      cost && html`<span class="c-cost">${cost}${sentHelpers(turn) && " without its helpers"}</span>`}${
       (task.helperId ? turn.record : task.history?.status === "authenticated") && html`<a href="${recordOf(turn, task.agentId)}">${ico("evidence", 16)}Recorded</a>`}</p></div>
     ${offer && html`<a class="c-act" href="${offer}">${ico("agents", 18)}Let an agent do this</a>`}
     <p class="c-pro mono pro">${turn.helperId || turn.provider}${turn.model && ` · ${turn.model}`} · chat ${task.taskId.replace(/^program:/, "").slice(0, 12)}</p>
@@ -143,7 +143,8 @@ function writingNow(turn, index, view) {
   const { writer: ai, task, stopping } = view;
   const step = turn.steps.at(-1);
   const searching = task?.tools === "web" && step?.status === "in_progress" && step.text === "web_search";
-  const fixed = stopping ? "is stopping" : waitingLine(task, view.decisions, view.stale) || (searching && "Searching the web");
+  const fixed = stopping ? "is stopping" : waitingLine(task, view.decisions, view.stale) ||
+    (searching ? "Searching the web" : view.waits && view.sent.newWay && !view.sent.there && `is getting ready to ${{ plan: "plan", read: "read" }[view.sent.way] ?? "work"}`);
   // Until the first reading of the chat nobody knows more than that the question is on its way.
   const other = task && (ai.helperId || task.queue || turn.steps.length > 0) ? "is writing" : "is getting ready", state = fixed || waitWords(task) || other;
   const note = (icon, text, id) => html`<p class="c-note"${id && html` id="${id}" hidden`}>${ico(icon, 18)}<span>${text}</span></p>`;
@@ -215,12 +216,12 @@ function turnOf(turn, index, now) {
       btn("Go on with Codex", { act: "resume-helper" })}</p>`}${
     last && now.task?.helperId && now.task.state === "closed" && html`<p class="c-cut">This chat is closed. ${
       btn("Start a new chat", { act: "new-helper" })}</p>`}${
-    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail, later(now))}</li>`;
+    last && !waits && requests(now)}${last && !waits && checks(now.task)}${last && now.fail && failCard(now.fail, later(now))}${last && now.card}</li>`;
 }
 
 /**
  * The whole conversation.
- * @param {object} now what flow.js makes of the state: { turns, task, writer, busy, stopping, fail, used, ask, fresh, next, … }
+ * @param {object} now what flow.js makes of the state, and `card`, what waits for the person under the last answer: { turns, task, writer, busy, stopping, fail, used, ask, fresh, next, … }
  */
 export const talk = (now) => html`<ol class="c-turns" id="nativeTaskTranscript">${
   beginning(now)}${

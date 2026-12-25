@@ -41,6 +41,8 @@ import type { AuthorizationIntentResult } from "../actions/authorize.js";
 import { saidSentence } from "../approvals/seam/denialWords.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
+import { RECORD_TOOL_NAMES } from "../setup/startingRules.js";
+import type { ApprovalMode } from "../approvals/approvalModes.js";
 import type { ActionClass } from "../types.js";
 import type {
   ApprovalAsk,
@@ -87,6 +89,11 @@ export interface ToolApprovalGateOptions {
   /** Tools never asked about even when their class is gated (a mode's `ask_user`). */
   readonly exemptToolNames?: readonly string[];
   /**
+   * `untrusted` asks before every step (`beforeEveryStep`): for one message, in a set-up and in the terminal alike. A person
+   * answers each question, also one about reading: no signed exception and no yes for the chat answers it, and one yes is the least.
+   */
+  readonly mode?: ApprovalMode;
+  /**
    * HP-28 (review M4): a person can answer a question this gate would not have asked, such as a PermissionRequest hook's
    * "ask" (a terminal or the chat approval channel). Absent: such an "ask" is refused at once instead of waiting.
    */
@@ -97,6 +104,9 @@ export interface ToolApprovalGateOptions {
   readonly signedRule?: NonNullable<BoundApprovalGate["signedRule"]>;
 }
 
+/** A chat that asks before every step. */
+const beforeEveryStep = ({ mode }: ToolApprovalGateOptions): boolean => mode === "untrusted";
+
 /** Whether this call must be approved. Omitting both lists gates everything; a class nobody can name is gated; a class the organisation floor requires is always gated. */
 export function isGated(options: ToolApprovalGateOptions, toolName: string, actionClass: ActionClass | null): boolean {
   // HP-22: a class the organisation floor requires approval for is always asked, whatever the gate narrows.
@@ -104,6 +114,8 @@ export function isGated(options: ToolApprovalGateOptions, toolName: string, acti
   // One question for one start: the command inside job_start is asked about as bash, when this gate asks about bash.
   if (toolName === "job_start" && isGated(options, "bash", actionClass)) return false;
   if (options.exemptToolNames?.includes(toolName)) return false;
+  // The tools that only write into the record of the chat change nothing that a yes could be about.
+  if (beforeEveryStep(options) && actionClass === "READ_ONLY" && RECORD_TOOL_NAMES.includes(toolName)) return false;
   if (options.toolNames !== undefined && !options.toolNames.includes(toolName)) return false;
   return options.gatesClasses === undefined || actionClass === null || options.gatesClasses.has(actionClass);
 }
@@ -120,6 +132,8 @@ function refusalText(decision: ApprovalDecision, toolName: string): string {
 /** One question: about the authorization intent when the call has one, else about the raw call as before. */
 async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions, call: {
   readonly callId: string; readonly toolName: string; readonly where: string; readonly signal?: AbortSignal;
+  /** Only a chat that asks before every step asks about this call, and it only reads: then the rule for reading counts. */
+  readonly onlyReads: boolean;
   readonly intent: AuthorizationIntentResult | null; readonly legacyPayload: Record<string, unknown>;
   readonly display: ApprovalAskDisplay; readonly mayStand?: boolean; readonly argumentCoercions?: ToolCallRequest["argumentCoercions"];
 }): Promise<ApprovalDecision> {
@@ -130,8 +144,8 @@ async function ask(approval: ToolApprovalSeam, options: ToolApprovalGateOptions,
     toolCallId: call.callId,
     toolName: call.toolName,
     // An authorized class is approved under its own signed rule; a grant under another class never matches it.
-    actionClass: intent?.payload.actionClass ?? reviewedClass ?? options.actionClass,
-    ...(options.detached ? { classFloor: options.actionClass, humanRequired: true as const } : {}),
+    actionClass: intent?.payload.actionClass ?? reviewedClass ?? (call.onlyReads ? "READ_ONLY" : options.actionClass),
+    ...(options.detached ? { classFloor: options.actionClass, humanRequired: true as const } : beforeEveryStep(options) ? { humanRequired: true as const } : {}),
     riskTier: options.riskTier,
     question: intent === null ? `The agent wants to call "${call.toolName}" ${call.where}.` : `${intent.question} ${call.where}.${intent.afterWeb === undefined ? "" : ` ${AFTER_WEB}`}`,
     // Hashed into the engine request's `intentHash`, so the grant is bound to THESE facts and a later call with
@@ -166,12 +180,16 @@ export function gateToolCallsOnApproval(
     return reviewed && Object.hasOwn(reviewed, toolName) ? reviewed[toolName]! : inner.actionClassOf?.(toolName, rawArguments) ?? null;
   };
   const asks = (toolName: string, actionClass: ActionClass | null): boolean => isGated(options, toolName, actionClass) || (inner.needsPerson?.(toolName) ?? null) !== null;
+  // A read that somebody else wants a person for (the organisation, the rules of the agent, a hook) keeps the stricter rule.
+  const onlyReads = (toolName: string, actionClass: ActionClass | null): boolean => beforeEveryStep(options) && actionClass === "READ_ONLY"
+    && (inner.needsPerson?.(toolName) ?? null) === null && managedApprovalRequirement(loadManagedState(), toolName, null, actionClass) === null
+    && inner.extensionHooks?.handles?.("PermissionRequest", toolName) !== true;
   inner.bindApprovalGate?.({
     gates: (call) => asks(call.name, call.actionClass),
     ...(options.forcedQuestions === true ? { forcedQuestions: true } : {}),
     ...(options.signedRule === undefined || options.gatesClasses?.has("READ_ONLY") !== false ? {} : { signedRule: options.signedRule }),
     ask: async (execution, intent) => {
-      const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, intent,
+      const decision = await ask(approval, options, { callId: execution.callId, toolName: execution.name, onlyReads: onlyReads(execution.name, execution.actionClass), intent,
         where: execution.background === undefined ? `from inside the program of call ${execution.rootCallId}`
           : `in the background, for up to ${Math.ceil(execution.background.timeoutMs / 60_000)} minutes`, signal: execution.signal,
         legacyPayload: { toolName: execution.name, arguments: execution.arguments }, display: { arguments: execution.arguments,
@@ -221,7 +239,7 @@ export function gateToolCallsOnApproval(
         return inner.execute({ ...request, refusedBeforeApproval: early,
           beforeEffect: () => `not run: the automatic checks refused it before anyone was asked (${early.reason})` });
       }
-      const decision = await ask(approval, options, { callId: request.callId, toolName: request.toolName, intent,
+      const decision = await ask(approval, options, { callId: request.callId, toolName: request.toolName, onlyReads: onlyReads(request.toolName, classOf(request.toolName, request.rawArguments)), intent,
         where: `during turn ${request.turn}, step ${request.step}`, signal: request.signal,
         // Without an intent, the model's own arguments, verbatim.
         legacyPayload: { toolName: request.toolName, rawArguments: request.rawArguments }, display: { rawArguments: request.rawArguments },

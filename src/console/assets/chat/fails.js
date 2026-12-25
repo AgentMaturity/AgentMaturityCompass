@@ -122,6 +122,7 @@ const FAILS = {
   untrusted: () => ["This computer does not trust this folder yet.",
     html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
     AGAIN],
+  way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
@@ -136,6 +137,7 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
+  NATIVE_WAY_REFUSED: "way", SMALL_CHANGES_REFUSED: "way",
   NATIVE_MCP_NOT_READY: "programs", NATIVE_MCP_TWICE: "programs", NATIVE_MCP_TOO_MANY: "programs", NATIVE_MCP_NEEDED: "programs",
   NATIVE_MCP_OWNER: "programs", NATIVE_MCP_WATCHED: "programs", NATIVE_MCP_CHANGED: "programsChanged",
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
@@ -201,7 +203,7 @@ export function endedBadly(task, turn) {
   }
   if (task.stop) return null; // the line under the answer says it (stopAt.js)
   if (state === "failed" && typeof error === "string" && error.startsWith("AMC could not check the rules of this agent, so nothing runs for it.")) return "agentRules";
-  if (end === "blocked") return "rule";
+  if (end === "blocked") return task.handed && !task.handed.answered ? null : "rule"; // an answer that hands something over ends in the same way
   if (end === "interrupted" || (end === "cancelled" && error)) return "restarted"; // an error: AMC itself broke off
   if (state === "failed" && history?.status === "not-started") {
     return NEVER_BEGAN.find(([words]) => words.test(error))?.[1] ?? "unstarted";

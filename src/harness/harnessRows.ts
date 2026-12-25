@@ -53,6 +53,9 @@ export function harnessRowsOf(events: readonly Row[]): HarnessRow[] {
   });
 }
 
+/** Whether a chat of the terminal asked a person before every step at its end. */
+export const askedBeforeAll = (events: readonly Row[]): boolean => harnessRowsOf(events).at(-1)?.record?.run?.settings.approvalMode === "untrusted";
+
 /** The distinct harness digests a session recorded, for `amc agent-loop verify`; empty for a session from before HP-35. */
 export function harnessDigestsRecorded(events: readonly Row[]): string[] {
   return [...new Set(harnessRowsOf(events).map(row => row.harnessDigest !== null ? row.harnessDigest : `unreadable (${row.problem ?? "no digest"})`))];

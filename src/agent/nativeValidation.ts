@@ -184,7 +184,8 @@ export class NativeValidationTurn {
       const knownExit = typeof outcome.exitCode === "number" && Number.isInteger(outcome.exitCode);
       const status = cancelled || outcome.denied || outcome.timedOut || !knownExit || outcome.outcome === "TOOL_OUTCOME_UNKNOWN"
         ? "unavailable" : outcome.exitCode !== 0 ? "failed" : outcome.outcome === "OK" ? "passed" : "unavailable";
-      const reason = cancelled ? "cancelled" : outcome.denied ? "execution-denied" : outcome.timedOut ? "deadline-exceeded"
+      const dayLimit = outcome.denied && String(outcome.content).includes("daily tool budget exhausted"); // dailyToolBudgetRefusal
+      const reason = cancelled ? "cancelled" : dayLimit ? "day-limit" : outcome.denied ? "execution-denied" : outcome.timedOut ? "deadline-exceeded"
         : !knownExit || outcome.outcome === "TOOL_OUTCOME_UNKNOWN" ? "execution-unavailable" : status === "failed" ? "nonzero-exit" : status === "passed" ? null : "execution-unavailable";
       const result: NativeValidationCheckResult = { id: check.id, title: check.title, status, callId,
         exitCode: knownExit ? outcome.exitCode : null, timedOut: outcome.timedOut, reason, outputEventId: null };

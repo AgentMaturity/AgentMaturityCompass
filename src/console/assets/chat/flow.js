@@ -12,7 +12,9 @@ import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
 import { onlyPrograms, programsOf } from "./servers.js";
 import { onWeb, searchRules, usualWeb, webFor, withWork, workingRules } from "./setup.js";
+import { startWith } from "./start.js";
 import { chatLocation } from "./taskAddress.js";
+import { isPrivate } from "./private.js";
 import { along } from "./reading.js";
 import { unreadBack } from "./steer.js";
 import { alive, endsAt, joined, turnsOf } from "./turns.js";
@@ -121,11 +123,14 @@ const RULES_CHANGED = "The rules of the folder changed. Choose the folder again.
 function begun({ can, chats }) {
   const kept = can.demo ? {} : keptChoices();
   const ai = [!can.demo && forNew(can, takeNext()), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0]), own = !kept.ai || ai && same(ai, kept.ai);
-  const folder = kept.folder && kept.folder === can.scope?.digest && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null;
+  const first = startWith({ can }, ai), old = Boolean(kept.folder) && kept.folder !== can.scope?.digest;
+  const without = kept.plain || kept.web || old || isPrivate({ tune: kept.tune }); // what the person chose here, before the usual start
+  const chosen = kept.folder && !old && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null, folder = chosen ?? (without ? null : first.folder);
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
   return {
-    ai, folder, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings), servers: Array.isArray(kept.servers) ? kept.servers : null,
-    tune: own ? kept.tune ?? {} : {}, notice: kept.folder && kept.folder !== can.scope?.digest ? RULES_CHANGED : ""
+    ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) || kept.way === "small" && can.scope?.smallChanges ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
+    servers: Array.isArray(kept.servers) ? kept.servers : null,
+    tune: own ? kept.tune ?? {} : {}, notice: old ? RULES_CHANGED : without ? "" : first.notice
   };
 }
 
@@ -137,7 +142,8 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, servers: null, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: onWeb(chat?.task), folder: null, setup: null, two: null, halted: null, shortLeft: null, near: null, ...start
+    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: onWeb(chat?.task), folder: null, setup: null, way: chat?.task.way, beforePlan: chat?.task.wayBefore,
+    without: false, declined: null, picks: null, goOn: null, goOnEnd: null, two: null, halted: null, shortLeft: null, near: null, ...start
   };
 }
 

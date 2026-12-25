@@ -17,11 +17,14 @@ import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
 import type { EvidenceEvent } from "../types.js";
+import { waysHere } from "./chatWay.js";
+import { pinnable } from "./chatToolNames.js";
 import { folderChatMode } from "./folderChatApproval.js";
 import { assertChosenAi } from "./nativeTaskConnections.js";
 import { nativeTaskId, taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { assertNativeTaskData, nativeTaskForkSchema } from "./nativeTaskInput.js";
+import { askedBeforeAll } from "../harness/harnessRows.js";
 import type { ChatAi } from "../settings/chatSettings.js";
 import { checkedPrivate } from "./nativeTaskPrivate.js";
 import { chosenSteps, settingsForChat, settingsForNext } from "./nativeTaskSettings.js";
@@ -53,11 +56,13 @@ function wholeCopy(workspace: string, rows: readonly EvidenceEvent[]): Pick<Copy
   }
 }
 
-/** The tools that the AI was offered with the last question that had any. A chat's record says no more about a list that somebody chose for it. */
+/** The tools that the AI was offered in this chat. An answer that only planned had fewer of them. A chat's record says no more about a list that somebody chose for it. */
 function offeredTools(workspace: string, rows: readonly EvidenceEvent[]): readonly string[] {
-  const cited = rows.flatMap(row => row.event_type === "request/header" ? parseRequestHeaderMeta(row.meta_json)?.toolSchemaEventId ?? [] : []).at(-1);
-  const row = rows.find(({ id }) => id === cited), read = row && readEventPayload(workspace, row);
-  return (read?.status === "ok" ? parseToolSchemas(read.bytes) ?? [] : []).map(tool => tool.name);
+  const cited = new Set(rows.flatMap(row => row.event_type === "request/header" ? parseRequestHeaderMeta(row.meta_json)?.toolSchemaEventId ?? [] : []));
+  return [...new Set(rows.filter(({ id }) => cited.has(id)).flatMap(row => {
+    const read = readEventPayload(workspace, row);
+    return (read.status === "ok" ? parseToolSchemas(read.bytes) ?? [] : []).map(tool => tool.name);
+  }))];
 }
 
 export interface ForkHooks {
@@ -72,7 +77,7 @@ export interface ForkHooks {
   assertOffered(actor: NativeTaskActor, ai: Pick<NativeTaskDescriptor, "provider" | "model" | "tools">): Promise<NativeTaskConfiguration>;
   assertToolPin(d: NativeTaskDescriptor): void;
   /** The signed list of tools of today, for a new chat with a folder. */
-  toolsNow(): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames">;
+  toolsNow(actor: NativeTaskActor): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames">;
   capacity(needed: number, allowIdle: boolean): void;
   remember(d: NativeTaskDescriptor): Entry;
   prepare(actor: NativeTaskActor, entry: Entry, mode: CopyMode): Promise<void>;
@@ -96,10 +101,10 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
    * Today's signed list for a copy, with only the tools that the old chat had. A plan or a signed set-up can have given it
    * fewer than the folder allows, and the record cannot tell that from a full list. So a copy never gets more.
    */
-  function toolsToday(had: readonly string[]): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
-    const { toolsDigest, toolNames = [] } = hooks.toolsNow();
+  function toolsToday(actor: NativeTaskActor, had: readonly string[]): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
+    const { toolsDigest, toolNames = [] } = hooks.toolsNow(actor);
     // A tool that needs another one goes with it. The shell was looked at already in `toolsNow`.
-    const kept = eligibleStudioTools(toolNames.filter(name => had.includes(name)).map(name => ({ name })), "confined", true).map(({ name }) => name);
+    const same = toolNames.filter(name => had.includes(name)).map(name => ({ name })), kept = [...pinnable(eligibleStudioTools(same, "confined", true), same)].sort();
     return kept.length > 0 ? { toolsDigest, toolNames: kept } : null;
   }
 
@@ -211,7 +216,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         copy = wholeCopy(workspace, rows);
         // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
         if (newTools && parent.tools === "workspace") {
-          tools = toolsToday(parent.toolNames ?? offeredTools(workspace, rows));
+          tools = toolsToday(actor, parent.toolNames ?? offeredTools(workspace, rows));
           if (tools === null) throw new NativeTaskServiceError("TOOLS_GONE", 409, "The rules of this folder allow none of the tools that this chat had, so it cannot go on. Start a new chat.");
         }
       }
@@ -237,7 +242,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       const wentByItself = words || whole ? parent.wentByItself?.filter(message => upTo === undefined || message <= upTo) : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...(parent.mcp ? { mcp: parent.mcp } : {}), ...tools,
-        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...next,
+        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...(parent.way === "ask-all" || parent.wayBefore ? { way: "ask-all" as const } : {}), ...next,
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens
           : chatMaxTokens(ai.provider, ai.model, { effort, length: next.settings?.["chat.max-tokens"], workspace, agentId: parent.agentId })),
@@ -268,7 +273,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     const rows = await recordOf(sessionId, actor.agentId), copy = wholeCopy(workspace, rows);
     const asked = parseRequestHeaderMeta(rows.filter(row => row.event_type === "request/header").at(-1)?.meta_json ?? "{}");
     const worked = rows.some(row => row.event_type === "tool/call");
-    const today = asked?.toolSchemaEventId != null || worked ? toolsToday(offeredTools(workspace, rows)) : null, folder = today !== null;
+    const today = asked?.toolSchemaEventId != null || worked ? toolsToday(actor, offeredTools(workspace, rows)) : null, folder = today !== null;
     if (worked && !folder) throw new NativeTaskServiceError("TOOLS_GONE", 409, "This chat used tools, and the page can use none of them in this folder now. Go on with it in the terminal.");
     const ai = { provider, model: provider === "stub" ? null : used!.model, tools: folder ? "workspace" as const : "none" as const };
     assertChosenAi(actor, { ...ai, model: ai.model ?? undefined }); assertPersonal(actor, ai); admit(ai);
@@ -279,7 +284,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
       const now = Date.now(), chosen = settingsForChat(actor.principalId, hooks.chatAi({ ...ai, agentId: actor.agentId }, { ...today }), undefined);
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
-        sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
+        sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }), ...(askedBeforeAll(rows) && waysHere(workspace, actor.agentId).includes("ask-all") ? { way: "ask-all" as const } : {}) } : {}),
         ...chosen, maxSteps: chosenSteps(chosen.settings) ?? hooks.maxSteps,
         maxTokens: chatMaxTokens(provider, ai.model, { effort: chosen.settings?.["chat.effort"], length: chosen.settings?.["chat.max-tokens"], workspace, agentId: actor.agentId }),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash, revision: 1 }] };

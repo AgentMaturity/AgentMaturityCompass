@@ -54,6 +54,7 @@ const WORDS: Readonly<Record<string, readonly [string, string, string]>> = {
   apply_patch: ["Changes files", "Changed files", "change files"], bash: ["Runs", "Ran", "run"], job_start: ["Starts", "Started", "start"],
   web_fetch: ["Opens", "Opened", "open"], web_search: ["Searches the web for", "Searched the web for", "search the web for"],
   todo: ["Writes its to-do list", "Wrote its to-do list", "write its to-do list"], plan: ["Writes its plan", "Wrote its plan", "write its plan"],
+  plan_exit: ["Shows you its plan", "Showed you its plan", "show you its plan"],
   delegate: ["Gives work to a helper", "Gave work to a helper", "give work to a helper"], ask_user: ["Asks you", "Asked you", "ask you"],
   "skill.load": ["Loads the skill", "Loaded the skill", "load the skill"]
 };
@@ -172,8 +173,8 @@ export function stepLines(step: StepFrame, columns: number | null): string[] {
     return [`  ${chalk.bold(title)}${done === 0 ? "" : chalk.dim(` · ${done} done`)}`,
       ...open.map(one => `    ${one.status === "in_progress" ? chalk.cyan("▸") : one.status === "blocked" ? chalk.red("✗") : "○"} ${escapeTerminalControls(one.text.replace(/\s+/g, " "))}`)];
   }
-  // The list itself comes right after it.
-  if (step.ending === "done" && (step.tool === "todo" || step.tool === "plan")) return [];
+  // The list, or the plan with its question, comes right after it.
+  if (step.ending === "done" && ["todo", "plan", "plan_exit"].includes(step.tool)) return [];
   const width = columns === null || columns < 21 ? MAX_LINE : columns - 5, more = step.all - step.lines.length;
   const seen = step.lines.length > 0 ? 0 : step.said === "" ? 0 : 1;
   const rest = more - seen <= 0 || step.ending === "refused" || step.ending === "refused-by-person" || step.ending === "simulated" ? ""

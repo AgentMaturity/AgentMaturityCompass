@@ -433,7 +433,7 @@ describe("run limits: cost and stricter-only guard forms", () => {
     for (const extra of [{ goalRounds: "3" }, { workflowPlan: "plan.json" }]) {
       const errors: string[] = [];
       const io = { log: () => undefined, error: (line: string) => { errors.push(line); }, fail: () => undefined };
-      const run = resolveContinuityRun(io, { stop: ["denials:2"], ...extra } as never, { workspace: "/w", agentId: "a", wantsDelegation: false, toolMode: "workspace" });
+      const run = resolveContinuityRun(io, { stop: ["denials:2"], ...extra } as never, { workspace: "/w", agentId: "a", wantsDelegation: false, toolMode: "workspace", namedByPreset: false, checks: undefined });
       expect(run).toBeNull();
       expect(errors.join(" ")).toMatch(/make the root turn's guards stricter.*runs no root turn.*keeps the default guards/);
     }

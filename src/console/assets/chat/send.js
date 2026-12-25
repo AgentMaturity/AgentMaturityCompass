@@ -58,11 +58,11 @@ function tuned(tune) {
 export const webMoves = (web, task) => typeof web === "boolean" && task.tools !== "workspace" && web !== (task.tools === "web");
 
 /** The settings of folder work do not apply to searches. `search`: the search service of the workspace finds the pages (setup.js).
- *  @param {{ web?: boolean, search?: string | null, folder?: string | null, settings?: object, tune?: Record<string, unknown>, mcp?: { names: string[], digest?: string }, setup?: { name: string, fingerprint: string } | null }} sent */
-export function startOptions({ web = false, search = null, folder, settings = {}, tune = undefined, mcp = undefined, setup = null }) {
+ *  @param {{ web?: boolean, search?: string | null, folder?: string | null, settings?: object, tune?: Record<string, unknown>, way?: string, wayBefore?: string, mcp?: { names: string[], digest?: string }, setup?: { name: string, fingerprint: string } | null }} sent */
+export function startOptions({ web = false, search = null, folder, settings = {}, tune = undefined, way = undefined, wayBefore = undefined, mcp = undefined, setup = null }) {
   // Tool programs without a folder: the AI gets the search that finds their tools, and nothing for files.
   const along = mcp?.names.length > 0 && { ...(!folder && { tools: "workspace", toolsDigest: mcp.digest, toolNames: ["tool_search"] }), mcp: mcp.names };
-  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...along, ...settings, ...tuned(tune), ...(tune?.fast && !settings.detached && { fast: true }) };
+  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...along, ...((folder || along) && way && (way === "small" ? { smallChanges: true } : { way, ...(wayBefore && { wayBefore }) })), ...settings, ...tuned(tune), ...(tune?.fast && !settings.detached && { fast: true }) };
   return search ? { tools: "workspace", toolsDigest: search, toolNames: ["web_search"], ...tuned(tune) } : { tools: "web", ...tuned(tune) };
 }
 
@@ -81,9 +81,9 @@ export function startOptions({ web = false, search = null, folder, settings = {}
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
-export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, search, mcp, setup, takeOver, byItself }, task) {
+export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, search, mcp, setup, takeOver, way, wayBefore, byItself }, task) {
   if (!task) {
-    const body = { ...startOptions({ folder, settings, tune, web, search, mcp, setup }),
+    const body = { ...startOptions({ folder, settings, tune, web, search, way, wayBefore, mcp, setup }),
       clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
       ...words
     };
@@ -97,7 +97,7 @@ export async function deliver({ id, copy, upTo, beside, words, ai, folder, setti
   now = ours ?? now;
   if (now.lastClientRequestId === id) return now; // it had arrived, only the answer of AMC was lost
   if (!ours && now.revision !== task.revision) throw movedOn();
-  return turn(ours || (upTo === undefined && same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, tune, web, takeOver }), { clientRequestId: id, ...(byItself && { byItself: true }), ...words });
+  return turn(ours || (upTo === undefined && same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, tune, web, takeOver }), { clientRequestId: id, ...(way && { way }), ...(wayBefore && { wayBefore }), ...(byItself && { byItself: true }), ...words });
 }
 
 const wait = (time) => new Promise((done) => setTimeout(done, time));

@@ -192,3 +192,11 @@ export function chatApprovalMode(options: Pick<NativeChatOptions, "tools" | "app
   const tools = options.tools ?? defaults.tools;
   return (options.tools === undefined && tools === "workspace") || (tools === "workspace" && defaults.asksBeforeEffects) ? "default" : undefined;
 }
+
+/** "Ask before everything" as the usual start (`start.way`), for a new chat with the tools of the folder: the same as
+ *  `--approval-mode untrusted`. What the person typed about asking, and a preset, count instead. */
+export function askAllAtStart(options: NativeChatOptions): NativeChatOptions {
+  if ([options.session, options.forkFrom, options.approvalMode, options.approveTools, options.preset, options.plan].some(given => given !== undefined)
+    || settingsOf(terminalPerson(options.workspace), { workspace: options.workspace }).get("start.way") !== "ask-all") return options;
+  return (options.tools ?? chatDefaults(options.workspace, "", null).tools) === "workspace" ? { ...options, approvalMode: "untrusted" } : options;
+}
