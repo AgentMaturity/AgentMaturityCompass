@@ -101,8 +101,7 @@ const FAILS = {
   moved: () => ["An owner gave this AI another address.", `${KEPT} Nothing went to the old address. Send them again: AMC then uses the new one.`, AGAIN],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
   untrusted: () => ["This computer does not trust this folder yet.",
-    html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
-    AGAIN],
+    `${KEPT} Its settings may come from somebody else. Look at them first. Then send your words again.`, ["Look at it and decide…", { act: "fo-trust" }]],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
   webBlocked: () => ["Web search is off here.", "Ask without the web or check with an owner.", PLAIN],
@@ -200,5 +199,5 @@ export function failCard(fail, more = "") {
       ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p>
       ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${fail.kind === "choice" && btn(...AGAIN)}</div>${more}</div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}</div>${more}</div></div>`;
 }

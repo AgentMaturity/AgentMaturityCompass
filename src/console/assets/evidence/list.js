@@ -71,7 +71,7 @@ const chainPart = ({ chain, total }) => {
   const label = { whole: "Whole seal", broken: "Broken seal", grey: "Grey seal" }[state];
   return html`<div class="e-chain">${seal({ size: 64, state, label })}<div><strong>${title}</strong>${lines.map((line) => html`<p>${line}</p>`)}
     ${first && html`<a class="link" href="${recordLink(first)}">Open the first record that does not fit</a>`}
-    ${chain?.keyPinned === false && html`<p class="pro">To check with a key that you keep elsewhere: <code>amc trust pin-monitor</code></p>`}</div></div>`;
+    ${chain?.keyPinned === false && html`<p class="pro">Nobody confirmed the key for these records on this computer. <a class="link" href="./folders#key">Confirm it</a></p>`}</div></div>`;
 };
 
 export const listPart = (state, now = Date.now()) => {
