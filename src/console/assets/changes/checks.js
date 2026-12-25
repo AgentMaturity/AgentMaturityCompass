@@ -1,7 +1,7 @@
 // "Run my checks" on the page Changes: the signed checks of the folder, one after the other, and "Find checks for this project" (src/studio/folderChecks.ts).
 import { apiNativeRequest } from "../api.js";
 import { html } from "../look/html.js";
-import { btn, cmd } from "../look/kit.js";
+import { btn } from "../look/kit.js";
 import { wordsOf } from "./putBack.js";
 
 const PATH = "/api/v1/changes/checks", MOMENT = 120_000;
@@ -26,13 +26,13 @@ function summary({ list, running }) {
 export const checksView = (checks) => checks && html`<section class="h-gone h-checks" aria-label="Checks"><h2>${summary(checks)}</h2>
   <p class="soft">They ran on the files as they were at that moment, inside the fence of AMC and without the internet.</p>
   <ul role="list">${checks.list.map(row)}</ul>
+  ${!checks.running && html`<p><a class="link" href="./ai-rules#checks">Change these checks</a></p>`}
   ${checks.running && html`<div class="actions">${btn("Stop the checks", { act: "h-checks-stop" })}</div>`}</section>`;
 
 function findView({ found, problem }) {
   if (problem || found.length === 0) return html`<h2 tabindex="-1">${problem ? "No check can run here" : "This folder has no checks"}</h2>
     <p>${problem || "AMC looked for the tests and checks of this project and found none that it may start here."}</p>
-    ${!problem && html`<p class="pro">You can write your own under tools, afterEdits, checks in .amc/tools.yaml. Then sign the file.</p>${cmd("amc tools sign", "Sign the rules")}`}
-    <div class="actions">${btn("Close", { act: "amc-shut", go: true })}</div>`;
+    <div class="actions">${!problem && btn("Add a check", { to: "./ai-rules#checks" })}${btn("Close", { act: "amc-shut", go: true })}</div>`;
   return html`<h2 tabindex="-1">Use these checks?</h2>
     <p>AMC found them in this project. It runs them when you press "Run my checks", and after each answer that changed files.</p>
     <form data-act="h-checks-add"><fieldset class="h-pick"><legend>Checks of this folder</legend><ul role="list">${found.map(({ id, command, script, from }) => html`<li><label><input type="checkbox" name="check" value="${id}" checked>

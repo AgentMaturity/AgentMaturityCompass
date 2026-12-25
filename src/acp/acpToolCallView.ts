@@ -15,7 +15,7 @@ import { insideWorkspace } from "../tools/builtin/fsTools.js";
 export type AcpToolKind = "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "other";
 
 const KINDS: Readonly<Record<string, AcpToolKind>> = Object.freeze({
-  "fs.read": "read", "fs.edit": "edit", "fs.write": "edit", "fs.list": "read",
+  "fs.read": "read", folder_read: "read", "fs.edit": "edit", "fs.write": "edit", "fs.list": "read",
   bash: "execute", glob: "search", grep: "search", tool_search: "search",
   web_fetch: "fetch", web_search: "fetch", todo: "think", plan: "think", ask_user: "other", delegate: "other"
 });

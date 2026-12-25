@@ -13,7 +13,7 @@ import { sha256Hex } from "../../utils/hash.js";
 const DAYS = 7, MOST = 200;
 /** Who opened the connection: a command of an AI, a web tool of an AI, or a command that a person typed. */
 type ReachedBy = "command" | "web-tool" | "person";
-interface ReachedSite {
+export interface ReachedSite {
   readonly site: string; readonly port: number; readonly by: ReachedBy;
   /** How often AMC let a connection through, and how often it stopped one. */
   readonly letThrough: number; readonly stopped: number;

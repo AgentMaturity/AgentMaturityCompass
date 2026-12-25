@@ -5,7 +5,7 @@ import { UnverifiableToolEvidence } from "./unverifiableToolEvidence.js";
 export { UnverifiableToolEvidence };
 import type { NativeTerminalHostOptions } from "../terminal/nativeTerminal.js";
 import { runCodeTool } from "../codemode/runCodeTool.js";
-import { ruleTargetLog } from "../rules/ruleTargetLog.js";
+import { ruleTargetLog } from "../rules/ruleTargetLog.js"; import { chatCare } from "../enforce/ownChatInput.js";
 import { loadVerifiedToolsConfigSnapshot, type VerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { createNativeSandboxBash } from "../sandbox/nativeSandboxBinding.js";
 import type { CommandLimits } from "./commandLimits.js";
@@ -32,6 +32,7 @@ import { askUserTool, type AskUserAnswerer } from "../tools/builtin/askUserTool.
 import { todoTool } from "../tools/builtin/todoTool.js";
 import { goalTool } from "../autonomy/goalTool.js";
 import { memorySearchTool } from "../learning/nativeMemory.js";
+import { folderTools } from "../tools/builtin/folderReadTool.js";
 import { planTool } from "../tools/builtin/planTool.js";
 import { fileCheckpoints, type FileCheckpointWriter } from "../tools/builtin/fileCheckpoint.js";
 import { fullCaptures, type FullCaptureWriter } from "../tools/builtin/fullCapture.js";
@@ -52,7 +53,7 @@ import {
 } from "../tools/guards/policyGuards.js";
 import { actionPolicyGuard, actionPolicyMode, executeOnApprovalClasses, simulationNotice } from "../tools/guards/actionPolicyGuard.js";
 import { approvalModeGatedClasses, approvalModeNarrowing, type ApprovalMode } from "../approvals/approvalModes.js";
-import { redactionCountsFor, secretRedactionFilter } from "../shield/redaction/toolOutputRedaction.js";
+import { chatOutputFilter, hiddenInOutput } from "../shield/redaction/ownWords.js";
 import { compiledApprovalClasses, compiledPolicyFacts, compiledPolicyGuard, compiledPolicyShows, planRequiresAgentLease } from "../tools/guards/compiledPolicyGuard.js";
 import { agentRulesGuard, managedApprovalFor, managedFloorGuard } from "../tools/guards/managedFloorGuard.js";
 import { managedFloorEvidence, managedUnconfinedShellRefusal } from "../managed/managedFloor.js";
@@ -305,8 +306,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const nativeIdentities = new Map([...NATIVE_BUILTIN_CAPABILITIES, ...NATIVE_DELEGATION_CAPABILITIES]
     .map(capability => [capability.name, capability]));
 
-  const ledger = new ReadBeforeEditLedger();
-  const recorder = options.recorder;
+  const ledger = new ReadBeforeEditLedger(), recorder = options.recorder, care = chatCare(workspace, () => recorder?.readEvents?.() ?? null);
   let stepScope: { turn: number; step: number; signal: AbortSignal;
     offer?: { canonicalNames: ReadonlySet<string>; wireNames: ReadonlySet<string>; digest: string } } | undefined;
   const stepEvidence = (owner: { sessionId: string; turn: number; step: number; callId: string }, toolName: string, offered: boolean) => {
@@ -485,7 +485,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const fullCapture = fullCaptures({ workspace, sessionId: () => options.sessionId, skip: execution => background.ownsShell(execution), writer: () => recorder?.retainOversizeInput === undefined ? null : recorder as FullCaptureWriter });
   if (shell.decision === "confined") registry.define(createNativeSandboxBash({
     workspace,
-    scrubValues, fullCapture, hasJobs: background.offered, limits: options.commandLimits,
+    scrubValues, fullCapture, hasJobs: background.offered, limits: options.commandLimits, closesSites: care.closesSites,
     onRun: onShellRun,
     // The per-call refusal stays: availability at composition is a prerequisite, not proof.
     onOutput: (execution, _stream, text) => background.outputShell(execution, text),
@@ -551,7 +551,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(acpDelegatePermissionTool());
   registry.define(skills.tool);
   registry.define(goalTool(options.getGoal));
-  registry.define(memorySearchTool(workspace, agentId));
+  for (const tool of [memorySearchTool(workspace, agentId), ...folderTools(workspace, agentId)]) registry.define(tool);
   for (const tool of background.tools) registry.define(tool);
   // Kept-open delegates (SH-ORCH-05) belong to this toolset: shutdown releases them before the session is sealed.
   // `keepOpen` is admitted only while the model is offered `delegate_continue`, by the checks `schemas()` applies.
@@ -644,8 +644,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
     ...(options.fileBoundary === undefined ? {} : { fileBoundary: options.fileBoundary }),
     ...(options.mode ? { mode: options.mode } : {}),
     journal: () => (journal ??= openActionJournal(workspace)),
-    // Redact secrets and tell callers when policy downgraded execution to simulation.
-    filters: [secretRedactionFilter, simulationNotice(workspace, options.approvalMode === undefined ? null : `approval mode ${options.approvalMode} runs it as SIMULATE`)],
+    // Redact secrets and the person's own words, and tell callers when policy downgraded execution to simulation.
+    filters: [chatOutputFilter, simulationNotice(workspace, options.approvalMode === undefined ? null : `approval mode ${options.approvalMode} runs it as SIMULATE`)],
     narrowMode: composeNarrowing(actionPolicyMode(workspace), options.approvalMode === undefined ? null : approvalModeNarrowing(options.approvalMode)),
     // Under a compiled policy every call is bound to a record, and its approval classes need a signed approval.
     ...(compiled ? { authorizeClasses: new Set<string>(ACTION_CLASSES), boundApprovalRequiredFor: compiledApprovalClasses(compiled) }
@@ -653,7 +653,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       : { authorizeClasses: () => new Set<string>([...(options.journalAllCalls ? ACTION_CLASSES : DEFAULT_AUTHORIZE_CLASSES), ...executeOnApprovalClasses(workspace),
         ...(options.approvalMode !== undefined && ["default", "untrusted", "refuse"].includes(options.approvalMode) ? ["WRITE_LOW"] : [])]) }),
     // Read per call: the CLI binds its session writer after composing.
-    managedApproval: managedApprovalFor(workspace),
+    managedApproval: managedApprovalFor(workspace), asksAgain: care.asksAgain,
     authorizationContext: () => {
       let evidenceRefs: string[] = [];
       try {
@@ -697,7 +697,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
       if (outcome.denied?.stage === "guard") publishNativeConnectorEvidence(workspace, execution.agentId, "GUARD_DENIED", committed,
         { actionClass: execution.actionClass, status: "DENIED" });
       // Counts by type only, never the text; written through the same latching path as the call's own rows.
-      const redacted = redactionCountsFor(execution);
+      const redacted = hiddenInOutput(execution);
       if (redacted !== null) {
         recordAudit({ schemaVersion: "2026-11-07", auditType: "TOOL_OUTPUT_REDACTED", tool: execution.name, actionClass: execution.actionClass,
           counts: redacted, sessionId: options.sessionId, agentId: execution.agentId, callId: execution.callId, rootCallId: execution.rootCallId, token: execution.token });

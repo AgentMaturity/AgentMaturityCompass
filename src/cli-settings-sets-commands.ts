@@ -87,7 +87,7 @@ export function registerSettingsSetsCommands(settings: Command, { answer, row }:
     }
   }));
   settings.command("path").description("Show the file with your settings").action(() => answer(person => `${settingsPath(person)}\n${existsSync(settingsPath(person)) ? "" : "It is not there yet, because you changed nothing. "}AMC writes this file itself. Change your settings with: amc settings edit`));
-  settings.command("export [file]").description("Save your settings in a file, or show them").option("--about-me", "also take your lines of About you")
+  settings.command("export [file]").description("Save your settings in a file, or show them").option("--about-me", "also take your lines of About you, your name for commits and the words that an AI does not see")
     .action((path: string | undefined, { aboutMe = false }: { aboutMe?: boolean }) => answer(person => {
       const text = settingsFile(person, aboutMe);
       if (path === undefined) return text.trimEnd();
