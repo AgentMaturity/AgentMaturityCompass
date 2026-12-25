@@ -33,6 +33,7 @@ import {
 } from "./assembly/promptTypes.js";
 import { PromptAssemblyRegistry, type PromptRegistryOptions } from "./assembly/promptRegistry.js";
 import type { ContextPlugin } from "./context/contextTypes.js";
+import { organisationContext } from "./context/organisationContext.js";
 import { createInstructionsContextPlugin } from "./context/instructionsContext.js";
 import type { InstructionLoad } from "./context/instructionFiles.js";
 import { createTimeContextPlugin } from "./context/timeContext.js";
@@ -95,7 +96,7 @@ export interface AgentPromptProfileOptions {
   readonly persona?: string;
   /**
    * HP-36 fourth review: the persona is the WHOLE system text, sent byte for byte: no harness identity, no governance,
-   * no context, no variable expansion (the eval judge, whose calibration approved exactly that text).
+   * no context but `extraContextPlugins`, no variable expansion (the eval judge, whose calibration approved exactly that text).
    */
   readonly literalSystemText?: boolean;
   /** Replaces the default harness identity without giving up its order. */
@@ -195,6 +196,7 @@ function folderGated(workspace: string, plugin: ContextPlugin, quiet = false): C
 /** The default runtime context of a native run: what the workspace says, and when it is. */
 function defaultContextPlugins(options: AgentPromptProfileOptions): readonly ContextPlugin[] {
   return [
+    ...(options.instructionFiles === false ? [] : organisationContext()),
     ...(options.instructionFiles === false ? [] : [folderGated(options.workspace, createInstructionsContextPlugin({
       workspace: options.workspace,
       workspaceOnly: true,
@@ -233,7 +235,7 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
  */
 export function agentPromptProfile(options: AgentPromptProfileOptions): AgentPromptProfile {
   if (options.literalSystemText === true) {
-    return { registry: { includeHarnessIdentity: false }, variables: {}, contextPlugins: [],
+    return { registry: { includeHarnessIdentity: false }, variables: {}, contextPlugins: options.extraContextPlugins ?? [],
       sections: [{ name: PERSONA_SECTION, order: PERSONA_ORDER, text: options.persona ?? "", literal: true }] };
   }
   const contextPlugins = [

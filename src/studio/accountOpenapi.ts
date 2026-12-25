@@ -51,6 +51,7 @@ export function accountOperations(): Paths {
       responses: { ...refused, "409": { description: "SETTINGS_CHANGED: read it again. PORT_IN_USE: another program has this port. Nothing changed." }, "423": { description: "VAULT_LOCKED: AMC cannot sign now. Unlock its key store, then try again." }, "429": { description: "TOO_MANY_TRIES. Nothing changed." } } },
     { method: "GET", path: "/account/organisation", sessionOnly: true, summary: "Read the rules of the organisation on this computer in plain sentences",
       data: full({ state: { ...text, enum: ["none", "active", "refused"] }, problem: orNull(text, "What to do when AMC cannot use the rules."), message: organisationLine,
+        text: { ...flag, description: "The organisation has a text for every AI. GET /instructions gives its words." },
         rules: list(full({ setting: text, words: text, note: orNull(text, "What the rule rests on.") })),
         policy: { ...orNull({ type: "object" }, "Which rules, from when to when, and the keys that signed them."), properties: { label: text, issuedAt: text, expiresAt: orNull(text, "Null: no end."), signers: stringList } } }) }
   ]), ...protectedEndpoints("Your account", [

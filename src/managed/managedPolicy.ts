@@ -19,6 +19,7 @@ import { isoTimeSchema } from "../contracts/v1/common.js";
 import { verifyWithKey } from "../keys/algorithmPolicy.js";
 import { rootOwnedDirectories } from "../sandbox/rootOwnedPath.js";
 import { boundedRead } from "../standard/externalEvidenceFiles.js";
+import { KEY_SHAPED_SECRET_TYPES, lineFinder, secretRegions } from "../shield/redaction/redactSecrets.js";
 import { ed25519KeyId, parseTrustJson, trustSignatureRowSchema } from "../trust/trustList.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
 import { settingIdShape, storedValue } from "../settings/settingTypes.js";
@@ -57,6 +58,12 @@ const originSchema = z.string().max(512).refine(value => {
 const plainLine = (longest: number) => z.string().max(longest).regex(/^(?=.*\S)[^\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]+$/u,
   "must be one line of plain words, without control characters and without marks that hide something or turn the direction of writing");
 
+/** The longest text of the organisation for every AI. It goes out with every chat, so each word of it costs something each time. */
+export const ORGANISATION_TEXT_LONGEST = 8_000;
+/** Several lines, with the same care for marks that nobody sees: a person has to be able to read what the AI reads. */
+const plainText = (longest: number) => z.string().max(longest).regex(/^(?=[^]*\S)(?:[^\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]|[\n\t])+$/u,
+  "must be plain words in one or more lines, without control characters and without marks that hide something or turn the direction of writing");
+
 const managedFloorSchema = z.strictObject({
   // Shown on the sign-in page too, so everybody who reaches it can read it. Always as text, never as a link.
   message: z.strictObject({ text: plainLine(500), contact: plainLine(200).optional() }).optional(),
@@ -89,7 +96,9 @@ const managedFloorSchema = z.strictObject({
   // What a person tells AMC about themselves (src/you/): false keeps it from every AI on this machine, true also lets a
   // regulated project use it, where it is off otherwise. `settings` fixes personal settings (src/settings/) for everybody here;
   // `startSettings` is only what they begin with, and a person may change it (src/settings/startValues.ts).
-  person: z.strictObject({ aboutYou: z.boolean().optional(), settings: z.record(settingIdShape, storedValue).optional(), startSettings: z.record(settingIdShape, storedValue).optional() }).optional(),
+  // `textForEveryAi` goes to every AI on this machine, before the files of a folder (src/prompt/context/organisationContext.ts).
+  person: z.strictObject({ aboutYou: z.boolean().optional(), settings: z.record(settingIdShape, storedValue).optional(), startSettings: z.record(settingIdShape, storedValue).optional(),
+    textForEveryAi: plainText(ORGANISATION_TEXT_LONGEST).optional() }).optional(),
   signing: z.strictObject({ required: z.boolean() }).optional(),
   folderTrust: z.strictObject({ requirePersonConsent: z.boolean() }).optional(),
   // HP-40: selectors that need an electronic signature whether or not the workspace esign policy names them; only adds.
@@ -176,9 +185,16 @@ export function managedSigningBytes(policy: ManagedPolicy): Buffer {
   return Buffer.concat([Buffer.from(DOMAIN_TAG, "ascii"), Buffer.from([0]), Buffer.from(sha256Hex(canonicalize(policy)), "hex")]);
 }
 
+/** Why nobody should sign this text for every AI, or null. Asked before signing only, so that a new pattern never makes an installed policy unusable. */
+export function organisationTextProblem(text: string | undefined): string | null {
+  const [key] = text === undefined ? [] : secretRegions(text, KEY_SHAPED_SECRET_TYPES);
+  return key === undefined ? null : `Line ${lineFinder(text!)(key.start)} of the text for every AI holds what looks like a key. Every AI company would read it. Take it out first.`;
+}
+
 /** Sign a policy with one organisation Ed25519 key; add a second key's row with `addTo` for a rotation. */
 export function signManagedPolicy(policy: unknown, privateKeyPem: string, addTo?: ManagedEnvelope): ManagedEnvelope {
-  const parsed = parseManagedPolicy(policy);
+  const parsed = parseManagedPolicy(policy), problem = organisationTextProblem(parsed.floor.person?.textForEveryAi);
+  if (problem !== null) throw new Error(problem);
   const publicKeyPem = createPublicPem(privateKeyPem);
   const keyId = ed25519KeyId(publicKeyPem);
   if (keyId === null) throw new Error("the organisation key must be an Ed25519 private key (PEM)");

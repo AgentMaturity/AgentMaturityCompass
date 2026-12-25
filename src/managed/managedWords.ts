@@ -4,6 +4,7 @@
  * the settings themselves. Every setting of the floor has its line here, keyed as in managedReport.ts.
  */
 import { AI_COMPANY_IDS, aiCompany } from "../llm/aiCompanies.js";
+import { EFFORT_WORDS } from "../llm/highestEffort.js";
 import { isSettingId, SETTINGS } from "../settings/register.js";
 import type { ActionClass } from "../types.js";
 import type { ManagedFloor } from "./managedPolicy.js";
@@ -68,6 +69,7 @@ const MANAGED_WORDS: Readonly<Record<string, Sentence>> = {
   "models.allow": say(ais),
   "models.nonModelPaths": say<string[]>((paths) => paths.length === 0 ? "Programs may ask these AI companies only for answers." : `Beside answers, programs may ask these AI companies only for: ${paths.join(", ")}.`),
   "models.proxyTraffic": say<NonNullable<Section<"models">["proxyTraffic"]>>((mode) => mode === "refuse-all" ? "Programs may not use the web through AMC." : "Programs may not reach AI companies past these rules through AMC."),
+  "thinking.highest": say<Section<"thinking">["highest"]>((level) => `No AI is asked to think harder than "${EFFORT_WORDS[level]}".`),
   "shell.allowUnconfined": whether("Who starts AMC may let commands run outside the fence.", "Commands run only inside the fence."),
   "extensions.workspaceCommandHooks": whether("A folder may bring its own programs that check the work of an AI.", "Programs that a folder brings to check the work of an AI do not run."),
   "extensions.workspaceMcpServers": whether("An AI may use tools from other programs (MCP).", "An AI gets no tools from other programs (MCP)."),
@@ -83,6 +85,9 @@ const MANAGED_WORDS: Readonly<Record<string, Sentence>> = {
   "person.aboutYou": whether("What you told AMC about yourself may also go to an AI in a project under strict rules.", "No AI is told what you told AMC about yourself."),
   "person.settings": say<Record<string, unknown>>((values) => { const titles = Object.keys(values).flatMap((id) => isSettingId(id) ? [SETTINGS[id].title] : []);
     return titles.length === 0 ? "No setting of yours is fixed." : `Nobody here can change: ${and(titles)}.`; }),
+  "person.startSettings": say<Record<string, unknown>>((values) => { const titles = Object.keys(values).flatMap((id) => isSettingId(id) ? [SETTINGS[id].title] : []);
+    return titles.length === 0 ? "The organisation chose no setting to begin with." : `The organisation chose what these settings begin with, and you can change them: ${and(titles)}.`; }),
+  "person.textForEveryAi": say<string>(() => "Every AI here gets a text of your organisation before anything else. You can read it on the page \"What this folder tells the AI\"."),
   requiredHooks: say<string[]>((hooks) => `These programs of your organisation check what an AI wants to do, and can refuse it: ${and([...new Set(hooks.map((hook) => hook.replace(/^\w+: /, "")))])}.`),
   "issuance.requireHeadAnchor": whether("Reports for others are made only when AMC can compare the end of the records with a copy kept elsewhere.", "Reports for others need no copy of the end of the records."),
   "issuance.requireSealCheck": whether("Reports for others are made only when the seals of the records were checked.", "Reports for others need no check of the seals."),

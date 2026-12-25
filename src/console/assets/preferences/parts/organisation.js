@@ -2,7 +2,7 @@
 // when there are any. Everything of the company is text: an address in it is never a link.
 import { apiGet } from "../../api.js";
 import { html } from "../../look/html.js";
-import { cmd } from "../../look/kit.js";
+import { btn, cmd } from "../../look/kit.js";
 import { companyLine } from "../../look/parts/company.js";
 import { table } from "../../look/parts/table.js";
 
@@ -15,7 +15,7 @@ export const organisation = {
   load: () => apiGet("/api/v1/account/organisation").then(({ data }) => data),
   here: (data) => data?.state !== "none",
   lines: (data) => [{ title: "Rules of your organisation", find: "managed policy company administrator locked fixed floor contact",
-    text: !data ? "AMC could not read whether there are any. Open the settings again." : data.policy ? count(data) : "AMC cannot use them now." }],
+    control: data?.text && btn("Read the text for every AI", { to: "./folder-instructions" }), text: !data ? "AMC could not read whether there are any. Open the settings again." : data.policy ? count(data) : "AMC cannot use them now." }],
   more: (data) => !data ? "" : data.state === "refused" ? html`<p class="s-problem" role="alert">${data.problem}</p>${cmd("amc managed show", "Says what is wrong.")}` : html`<div class="block">
     ${companyLine(data.message)}
     <ul class="org-rules">${data.rules.map(({ setting, words, note }) => html`<li>${words}${note && html` <small>${note}</small>`} <code class="pro">${setting}</code></li>`)}</ul>

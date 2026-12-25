@@ -78,6 +78,7 @@ function settingRows(floor: ManagedFloor, view: WorkspaceView | null): ManagedSe
     row("person.aboutYou", floor.person?.aboutYou, undefined, false),
     row("person.settings", floor.person?.settings, undefined, false),
     row("person.startSettings", floor.person?.startSettings, undefined, false),
+    row("person.textForEveryAi", floor.person?.textForEveryAi, undefined, false),
     row("requiredHooks", floor.requiredHooks === undefined ? undefined : Object.entries(floor.requiredHooks).flatMap(([event, hooks]) => (hooks ?? []).map(hook => `${event}: ${hook.command}`)), undefined, false),
     honest(row("actionPolicy", floor.actionPolicy, undefined, false)),
     honest(row("approvalQuorum", floor.approvalQuorum, undefined, false)),
@@ -98,6 +99,7 @@ export function managedFloorReport(workspace?: string): ManagedFloorReport {
 
 function words(value: unknown): string {
   if (value === null) return "not set";
+  if (typeof value === "string" && value.includes("\n")) return JSON.stringify(value);
   if (!Array.isArray(value)) return typeof value === "object" ? JSON.stringify(value) : String(value);
   if (value.length === 0) return "none";
   return value.map(entry => typeof entry === "object" && entry !== null && "provider" in entry

@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { agentPromptProfile, type AgentPromptProfile } from "../prompt/agentPromptProfile.js";
 import { ABOUT_YOU_CONTEXT } from "../prompt/context/aboutYouContext.js";
+import { ORGANISATION_CONTEXT } from "../prompt/context/organisationContext.js";
 import { SKILL_CONTEXT_PREFIX } from "../skills/skillPrompt.js";
 import { amcVersion } from "../version.js";
 import { credentialsServices } from "./services/credentialsServices.js";
@@ -61,7 +62,8 @@ export function promptProfileFor(options: ComposedTurnOptions): AgentPromptProfi
  */
 export function compositionDigestOf(options: ComposedTurnOptions, profile: AgentPromptProfile, legacySkills?: readonly string[]): string {
   // What a person told AMC about themselves is left out as a skill is: a chat goes on when they change it.
-  const names = profile.contextPlugins.map((plugin) => plugin.name).filter((name) => !name.startsWith(SKILL_CONTEXT_PREFIX) && name !== ABOUT_YOU_CONTEXT);
+  // So is the text of the organisation: a chat goes on when the administrator installs one.
+  const names = profile.contextPlugins.map((plugin) => plugin.name).filter((name) => !name.startsWith(SKILL_CONTEXT_PREFIX) && name !== ABOUT_YOU_CONTEXT && name !== ORGANISATION_CONTEXT);
   // The form before UX-02, for resuming a session a skill turn opened then: skills sat after the defaults and mission
   // context and before the extensions' contexts (agentPromptProfile's extraContextPlugins, skills first).
   const extension = (name: string): boolean => name.startsWith("native-extension:");

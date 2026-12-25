@@ -87,6 +87,7 @@ What each setting does:
 | `person.aboutYou` | What a person told AMC about themselves ([About you](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/ABOUT_YOU.md)). `false` keeps it from every AI on this machine. `true` also lets a regulated project use it, where it is off otherwise. Absent, an ordinary project uses it and a regulated project does not. A person can still read and delete their lines. An older AMC that does not know this setting refuses the whole floor. |
 | `person.settings` | Fixes personal settings for everybody on this machine, by name: `{"chat.effort": "low"}` ([list of settings](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SETTINGS_LIST.md)). Nobody can change a fixed setting on the page, in the terminal or for one chat. A name or a value that this AMC does not know has no effect. An older AMC that does not know this section refuses the whole floor. |
 | `person.startSettings` | What the same settings begin with for everybody on this machine who has an account or works in a terminal: `{"chat.effort": "high", "limit.month-usd": 50}`. A person can change each one, and **Put back** goes to your value again. A new chat records the value it began with, so a later change of this file changes no chat that is open. `person.settings` wins over it. A start value never makes AMC less careful than AMC is by itself: a switch that sends words to a company, a larger number of steps or a longer sign-in does not count. AMC leaves such a value out, and also one that it does not know. `amc doctor` names them. An older AMC that does not know this section refuses the whole floor, so update AMC everywhere before you use it. |
+| `person.textForEveryAi` | One text for every AI on this machine, up to 8,000 characters in as many lines as you like. See "A text for every AI" below. An older AMC that does not know this setting refuses the whole floor, so update AMC everywhere before you use it. |
 | `signing.required: true` | A native session cannot start with `AMC_NO_SIGN=1`. |
 | `folderTrust.requirePersonConsent: true` | Keys made on this machine no longer trust a folder by themselves. A person must trust it with `amc trust workspace` or `--trust-workspace`. `AMC_TRUST_WORKSPACE=1` does not count, and neither does a process that carries an AI-agent marker or a workspace in agent mode. |
 | `tools.shellEgressHosts` | The native shell may reach only these network hosts. A host the workspace's signed `bash` entry grants is kept only when this list names it in exactly the same spelling; the rest are dropped, and with none left the shell has no network. The unconfined-shell opt-in is refused while this list is set. |
@@ -210,6 +211,26 @@ appear. When AMC cannot use the floor, the part says so and names `amc managed s
   direction of writing refuse the floor, and `amc managed sign` refuses to sign them.
 - It comes from the signed floor only. When AMC cannot use the floor, no line is shown.
 - An older AMC does not know `message` and refuses the whole floor, so no AI works there. Update AMC on every computer first.
+
+### A text for every AI
+
+`person.textForEveryAi` is what every AI on this machine should know about your organisation and its work:
+
+```json
+"person": { "textForEveryAi": "You work for Example Company.\nWrite in British English.\nNever name a customer in a commit message." }
+```
+
+- An AI of AMC gets it before the files of a folder and before what a person wrote about themselves: in a chat on the page or
+  in the terminal, in a task that goes on after a person left, in a schedule, with `amc agent-loop run`, and as a helper.
+  Nobody can pause it, leave it out or change it, and it goes along in a regulated project too.
+- It is a text, not a rule. An AI can miss what it says. What must not happen belongs in `tools`, `execute` or `approvals`.
+  The text never allows an action.
+- Everybody with an account reads it word for word on "What this folder tells the AI", in `amc instructions`, and in "What was
+  this AI told?" under each answer. It goes to the AI company that answers, and its words count toward the cost of every chat.
+  Put nothing secret in it: `amc managed sign` refuses a text in which something looks like a key.
+- A changed text counts from the next step of an AI on, in open chats too. The text of a floor that AMC cannot use goes to no AI.
+- It does not reach: tests of AMC with a fixed text (evals, trials, the AI that grades), a request that AMC makes by itself such
+  as the short form of a long chat, and other programs such as Claude Code or Codex.
 
 ## Installing it (a person or MDM)
 
