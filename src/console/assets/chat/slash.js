@@ -1,4 +1,4 @@
-// `/` in an empty message: what this chat can do, the questions that the person keeps, the skills, what the tool programs offer,
+// `/` in an empty message: what this chat can do, the eight products of AMC and A4, the questions that the person keeps, the skills, what the tool programs offer,
 // and the places of AMC that do what other programs do behind such a sign. Every line of the first part is a press that also
 // stands on the page.
 import { openFind } from "../look/find.js";
@@ -12,6 +12,7 @@ import { now } from "./flow.js";
 import { controls } from "./record.js";
 import { canMove } from "./server.js";
 import { canShorten } from "./shorten.js";
+import { SURFACES, surfaceOf } from "./surfaces/words.js";
 import { changesLink } from "./workView.js";
 
 /** The icon, the words, and what other programs call it. */
@@ -47,13 +48,16 @@ const part = (title, lines) => lines.length > 0 && html`<section class="pop-line
 export const everything = (state, questions, skills, programs) => html`${
   part("In this chat", Object.keys(HERE).filter((act) => can(act, state)).map((act) =>
     line(HERE[act][0], act === "who" && !state.ai ? "Choose an AI" : HERE[act][1], { act: "slash", val: act, cls: "c-offer" })))}${
+  part("AMC", SURFACES.map(({ id, icon, name, asks }) => line(icon, name, { act: "surface", val: id, text: asks, cls: "c-offer" })))}${
   part("Your questions", questionLines(questions))}${part("Skills", skills)}${part("From your tool programs", programs)}${
   part("Elsewhere in AMC", OTHER_NAMES.map(({ icon, name, text }, at) => line(icon, name, { act: "elsewhere", val: at, text, cls: "c-offer" })))}
   <p class="tiny" id="c-none" hidden>Nothing here has this name. Press Enter to go back to your words.</p>`;
 
-const others = ({ dataset: { act, val } }) => act === "slash" ? HERE[val][2] : act === "elsewhere" ? `${OTHER_NAMES[val].also} ${OTHER_NAMES[val].slash ?? ""}` : "";
+const others = ({ dataset: { act, val } }) => act === "slash" ? HERE[val][2] : act === "surface" ? val : act === "elsewhere" ? `${OTHER_NAMES[val].also} ${OTHER_NAMES[val].slash ?? ""}` : "";
+/** Words that find a product and do not take Enter from a line that is called exactly so. */
+const near = ({ dataset: { act, val } }) => act === "surface" ? surfaceOf(val).also : "";
 /** The words under which a line is found: its own, and those of other programs. */
-export const wordsOf = (offered) => `${offered.textContent} ${others(offered)}`.toLowerCase();
+export const wordsOf = (offered) => `${offered.textContent} ${others(offered)} ${near(offered)}`.toLowerCase();
 /** The line that Enter takes: a skill with this name, then what another program calls exactly this, then a skill that begins so. */
 export const bestOf = (offered, wanted) => {
   const skill = (fits) => offered.find(({ dataset: { act, val } }) => act === "skill" && fits(val));

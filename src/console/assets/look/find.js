@@ -7,6 +7,7 @@ import { ico } from "./icons.js";
 import { address } from "./kit.js";
 import { isCalled, withOtherNames } from "./otherNames.js";
 import { sections } from "./places.js";
+import { SURFACES } from "../chat/surfaces/words.js";
 
 const MOST = 8, OF_A_KIND = 3; // so many chats or settings that the pages keep some room
 const wordsOf = (text) => String(text ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -30,9 +31,9 @@ const group = ([title, pages]) => html`<div role="group" aria-label="${title}"><
 
 /** `typing`: the person wants to write at once. Without it a phone keeps its keyboard down and shows the whole list. */
 export function openFind({ me, typing = true } = {}) {
-  const doing = actions(me), [places, ...others] = sections();
-  const all = typing ? [places, ["Do", doing], ...others] : [places, ...others];
-  const kinds = { doing, chats: [], agents: [], settings: [], pages: withOtherNames([places, ...others].flatMap(([, own]) => own)) };
+  const doing = actions(me), [places, ...others] = sections(), own = surfaces();
+  const all = typing ? [places, ["Do", doing], ["AMC beside the chat", own], ...others] : [places, ...others];
+  const kinds = { doing, surfaces: own, chats: [], agents: [], settings: [], pages: withOtherNames([places, ...others].flatMap(([, own]) => own)) };
   show(html`<label class="find-in">${ico("search", 24)}<input id="find-in" type="text" role="combobox" enterkeyhint="go" autocomplete="off"
       autocapitalize="off" spellcheck="false" aria-label="Find" aria-expanded="true" aria-controls="found" aria-autocomplete="list"
       placeholder="What do you want to do or find?" ${typing && html`autofocus`}></label>
@@ -60,6 +61,10 @@ function hitsOf(typed, { doing, pages, ...lists }) {
   const few = Object.values(lists).flatMap((rows) => search(typed, rows, OF_A_KIND));
   return search(typed, [...doing, ...few, ...pages.filter(({ to }) => !doing.some((one) => one.to === to))]);
 }
+
+/** The eight products and A4, each as a card beside the chat. */
+const surfaces = () => SURFACES.map(({ id, icon, name, asks, also }) => ({ id: `surface-${id}`, icon, name, text: asks, words: also, also: id,
+  ...(document.body.dataset.page === "chat" ? { act: "surface", val: id } : { to: `./chat?surface=${id}` }) }));
 
 let tell = 0;
 /** Draws what fits the typed words, marks the first hit, and says how many there are when the person stops typing. */
