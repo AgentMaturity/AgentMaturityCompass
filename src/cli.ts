@@ -2160,7 +2160,7 @@ let inHomeFolder = false;
 const opensFrontDoor = (workspace: string): boolean => shouldShowFrontDoor({ args: process.argv.slice(2), env: process.env,
   stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true, operatorOk: interactiveOperator({ workspace }).ok });
 program.hook("preAction", async (_thisCommand, actionCommand) => {
-  if (!await questionHasCome(commandPath(actionCommand))) process.exit(1); // the chat loaded this program early; nothing of the folder is read before its question
+  if (!await questionHasCome(commandPath(actionCommand))) process.exit(1); // the chat loaded this program early; nothing that counts for the answer is read before its question
   const command = commandPath(actionCommand);
   // Bare amc moves to a folder of its own only for a person at a terminal. A pipe or an agent reads the folder it is in.
   const folder = command !== "" || opensFrontDoor(process.cwd()) ? homeFolder(command) : null;
