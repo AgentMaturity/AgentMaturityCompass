@@ -9,7 +9,7 @@ import { html } from "../look/html.js";
 import { btn } from "../look/kit.js";
 import { owner } from "../self/facts.js";
 import { close } from "../self/parts.js";
-import { look } from "./always.js";
+import { look, sameTurn } from "./always.js";
 import { ask } from "./ask.js";
 import { now } from "./flow.js";
 import { act } from "./server.js";
@@ -44,47 +44,58 @@ async function goOn(api) {
 
 /** The form for one address, also at a question whose yes would only try the page out. */
 async function openForm(api, page) {
+  const current = sameTurn(api);
   const { sites } = await readApi("/api/v1/policy/ai-rules");
-  api.set({ needs: page });
+  if (!current()) return;
+  api.set({ needs: page, needCurrent: current });
   api.show(pagesForm(new URL(page).hostname, sites?.ownYes), { label: "Open web pages here", look: "ask" });
 }
 
 /** One press, one try: what goes wrong stands in a note. */
 const press = (work) => async (value, button, api) => {
   button.disabled = true;
-  try { await work(value, api); }
-  catch (error) { api.toast(why(error), { stay: true }); }
+  const current = sameTurn(api);
+  try { if (current()) await work(value, api, current); }
+  catch (error) { if (current()) api.toast(why(error), { stay: true }); }
   finally { button.disabled = false; }
 };
 
 export const neededActs = {
-  "needed-open": press(async (_, api) => {
+  "needed-open": press(async (_, api, current) => {
     const need = wanted(api.state.chat?.task);
     if (need?.kind === "page") return openForm(api, need.text);
+    if (!need) return;
     const { commands, sites, reach } = await readApi("/api/v1/policy/ai-rules");
+    if (!current()) return;
+    api.set({ needCurrent: current });
     if (commands.refusal !== null) return api.toast(commands.refusal, { stay: true });
     api.show(commandsForm(commands, sites?.ownYes, reach?.sets), { label: "Let agents run commands", look: "ask" });
   }),
   "pages-open": press((page, api) => openForm(api, page)),
   askCommands(_, form, api) {
+    if (!api.state.needCurrent?.()) return;
     const fields = new FormData(form);
     return look({ commands: true, ownYes: fields.has("ownYes"), ownYesWeb: fields.has("ownYesWeb"), sets: fields.getAll("sets") }, "Once you sign, the chat goes on and the AI can ask you for its command.", api, { then: goOn });
   },
   askPages(_, form, api) {
+    if (!api.state.needCurrent?.()) return;
     const change = { pages: new URL(api.state.needs).hostname, ownYesWeb: new FormData(form).has("ownYesWeb") };
     return wanted(api.state.chat?.task) ? look(change, "Once you sign, the chat goes on and the AI can ask you for this page.", api, { then: goOn })
       : look(change, "Once you sign, a yes really opens the page. AMC may ask you about this step again, because it can do more than before.", api);
   },
   /** The name that the person's own Git settings hold, shown before it counts as their setting. */
-  "commit-name": press(async (_, api) => {
+  "commit-name": press(async (_, api, current) => {
     const { name } = await readApi("/api/v1/settings/commit-name");
-    api.set({ needs: name });
+    if (!current()) return;
+    api.set({ needs: name, needCurrent: current });
     api.show(html`<form class="y-invite" data-act="commitAs"><h2 tabindex="-1">Commit as <bdi>${name}</bdi>?</h2>
       <p>This is the name from your own Git settings. Commits that an AI makes in your chats then carry it. You change it in Settings, under “Your name in commits of an AI”.</p>
       <div class="actions"><button class="btn go" type="submit">Use this name</button>${close("Cancel")}</div></form>`, { label: "Your name in commits", look: "ask" });
   }),
-  commitAs: press(async (_, api) => {
+  commitAs: press(async (_, api, current) => {
+    if (!api.state.needCurrent?.()) return;
     await apiNativeRequest("/api/v1/settings/commit-name", { method: "POST", nativeCsrfToken: api.me.nativeCsrfToken, body: { name: api.state.needs } });
+    if (!current()) return;
     api.shut();
     api.draw({ decisions: Object.fromEntries(Object.entries(api.state.decisions ?? {}).map(([id, slot]) =>
       [id, slot.screen ? { ...slot, screen: { ...slot.screen, record: { ...slot.screen.record, needsName: undefined } } } : slot])) });

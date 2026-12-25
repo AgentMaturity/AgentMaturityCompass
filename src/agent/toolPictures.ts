@@ -4,7 +4,7 @@
  * So every request form stays as it is. No page shows it as a message of the person.
  */
 import { extname, posix } from "node:path";
-import { nativeImageMediaType, type NativeImageMediaType } from "../attachments/nativeImageInput.js";
+import { MAX_NATIVE_IMAGES, nativeImageMediaType, type NativeImageMediaType } from "../attachments/nativeImageInput.js";
 import { acpSupportsImageInput } from "../acp/acpPromptInput.js";
 import { isLlmError, LLM_FAILURE_CODE } from "../llm/llmFailure.js";
 import { openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
@@ -44,6 +44,11 @@ export class ToolPictures {
   readonly accept = (picture: ToolPicture): void => {
     const type = nativeImageMediaType(picture.bytes), name = JSON.stringify(oneLineText(picture.name, 300));
     if (this.blind || type === null || !takes(this.route, type)) return this.say(`${name}: ${NO_EYES}`);
+    if (this.inbox.nextStep.filter(ofTool).length >= MAX_NATIVE_IMAGES) {
+      const limit = `AMC gives the AI up to ${MAX_NATIVE_IMAGES} pictures in one step. Ask for the others in another step.`;
+      if (!this.inbox.nextStep.some(message => message.origin === "tool" && message.text === limit)) this.say(limit);
+      return;
+    }
     const stem = posix.basename(picture.name.replaceAll("\\", "/"), extname(picture.name)).replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 200) || "picture";
     try {
       this.inbox.insert("next-step", "", "tool", { wake: false, demotedFrom: null, parts: [

@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { findDeniedCommand, readShellCommand } from "../enforce/shellCommandJudge.js";
 import { settingsOf } from "../settings/settingsStore.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 
@@ -30,7 +31,8 @@ export function commitNames(workspace: string): Readonly<Record<string, string>>
 
 /** Whether this command makes a commit and Git would not know whose it is. A command that names somebody itself is left alone. */
 export function commitWithoutName(workspace: string, person: string, command: string): boolean {
-  if (!/\bgit\b[^\n;&|]*\scommit\b/u.test(command) || /user\.email|GIT_(?:AUTHOR|COMMITTER)_/iu.test(command)) return false;
+  if (!command.includes("commit") || /user\.email|GIT_(?:AUTHOR|COMMITTER)_/iu.test(command)) return false;
+  if (!findDeniedCommand(/^git commit(?: |$)/u, readShellCommand(command))) return false;
   try { return !WRITTEN.test(settingsOf(person, { workspace }).get("code.chat-name").trim()) && !namedHere(workspace); } catch { return false; }
 }
 

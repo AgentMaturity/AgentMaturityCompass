@@ -45,12 +45,12 @@ export function stands(view) {
 export async function countFiles(api) {
   const view = now(api.state), { task } = view;
   if (!wanted(view) || task.tools !== "workspace" || view.touched?.of === key(task)) return;
-  const of = key(task);
+  const of = key(task), { me } = api;
   api.set({ touched: { of, count: 0, other: false, failed: true } });
   const found = await apiNativeRequest(`/api/v1/changes?${new URLSearchParams({ chat: task.taskId, ...(task.agentId && task.agentId !== "default" && { agentId: task.agentId }) })}`,
     { signal: AbortSignal.timeout(60_000) }).catch(() => null);
   const { state } = api;
-  if (found && !state.signedOut && state.touched?.of === of) api.draw({ touched: { of, count: found.files.length, other: found.otherSteps > 0 }, fresh: false });
+  if (found && !state.signedOut && me === api.me && state.chat && key(state.chat.task) === of && state.touched?.of === of) api.draw({ touched: { of, count: found.files.length, other: found.otherSteps > 0 }, fresh: false });
 }
 
 export const acts = {

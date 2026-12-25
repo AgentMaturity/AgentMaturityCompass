@@ -495,6 +495,19 @@ describe("P3.3 — a genuine quorum grant survives the seam", () => {
     fixture.finish();
   });
 
+  test("a change to House rules alone ends a waiting question", async () => {
+    const fixture = newFixture(), { workspace, session } = fixture;
+    const seam = new ApprovalSeam({ session, workspace, agentId: "default", runtime: decidingRuntime(workspace, () => {
+      const policy = loadActionPolicy(workspace);
+      initActionPolicy(workspace, { ...policy, actions: policy.actions.map(rule =>
+        rule.actionClass === "READ_ONLY" ? { ...rule, sensitive: !rule.sensitive } : rule) });
+    }) });
+    const answer = await seam.request(ASK);
+    expect(answer).toMatchObject({ proceed: false, answer: "unavailable", listChanged: true });
+    expect(listApprovalRequests({ workspace, agentId: "default" })).toMatchObject([{ status: "CANCELLED", approvalRequestId: answer.approvalRequestId }]);
+    fixture.finish();
+  });
+
   test("a replacement list withdraws the waiting request and asks the gate to start again", async () => {
     const fixture = newFixture(), { workspace, session } = fixture;
     const seam = new ApprovalSeam({ session, workspace, agentId: "default",

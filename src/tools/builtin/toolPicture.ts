@@ -10,6 +10,15 @@ export function pictureOf(name: string, bytes: number, read: () => Buffer): { re
 }
 
 /** The pictures among what a tool program gave back. */
-export const picturesIn = (tool: string, content: unknown): readonly ToolPicture[] => (Array.isArray(content) ? content as { type?: unknown; data?: unknown }[] : [])
-  .flatMap(({ type, data }) => type === "image" && typeof data === "string" ? [Buffer.from(data, "base64")] : [])
-  .filter(bytes => bytes.length <= MAX_NATIVE_IMAGE_BYTES).slice(0, MAX_NATIVE_IMAGES).map((bytes, at) => ({ name: `${tool} ${at + 1}`, bytes }));
+export function picturesIn(tool: string, content: unknown): readonly ToolPicture[] {
+  const pictures: ToolPicture[] = [];
+  if (!Array.isArray(content)) return pictures;
+  for (const item of content as unknown[]) {
+    if (!item || typeof item !== "object" || !("type" in item) || item.type !== "image" || !("data" in item) || typeof item.data !== "string") continue;
+    if (item.data.length > 4 * Math.ceil(MAX_NATIVE_IMAGE_BYTES / 3)) continue;
+    const bytes = Buffer.from(item.data, "base64");
+    if (bytes.length <= MAX_NATIVE_IMAGE_BYTES && nativeImageMediaType(bytes) !== null) pictures.push({ name: `${tool} ${pictures.length + 1}`, bytes });
+    if (pictures.length === MAX_NATIVE_IMAGES) break;
+  }
+  return pictures;
+}

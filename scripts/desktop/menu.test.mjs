@@ -113,9 +113,12 @@ async function news({lists = {},ends = "complete",status = {},before = null,want
   return {...JSON.parse(JSON.stringify(result)),calls};
 }
 test("an answer is told once, and never at the first reading",async () => {
+  const began = Date.now();
   const first = await news({lists:{default:[chat("chat-one","running"),chat("chat-two","idle")]}});
   assert.deepEqual(first.news,[]);
-  assert.deepEqual(first.seen,{who:"owner",busy:[{id:"chat-one",agent:"default",answers:true}],asked:[]});
+  const since = first.seen.busy[0].since;
+  assert.ok(since >= began && since <= Date.now());
+  assert.deepEqual(first.seen,{who:"owner",busy:[{id:"chat-one",agent:"default",answers:true,since,told:0}],asked:[],held:0});
   const done = {lists:{default:[chat("chat-one","idle"),chat("chat-two","idle")]},status:{agents:[]}};
   const second = await news({...done,before:first.seen});
   assert.deepEqual(second.news,[{id:"chat-one",page:"chat?chat=chat-one",title:"",text:"Your answer is ready."}]);

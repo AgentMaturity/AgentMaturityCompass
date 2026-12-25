@@ -5,6 +5,7 @@ import { ask, why } from "../aiRules/ownYes.js";
 import { review } from "../aiRules/view.js";
 import { html } from "../look/html.js";
 import { owner } from "../self/facts.js";
+import { over } from "./turns.js";
 import { options } from "./server.js";
 
 const CHANGE = { always: "skip", never: "never" };
@@ -40,13 +41,24 @@ const paper = (seen, change, words, api) => {
     { label: "Read what changes", look: "ask" });
 };
 
-/** `then`: what comes after the signature, when the step that waits does not go on by itself. */
-export async function look(change, words, api, { lastWeek = false, then } = {}) {
+/** A form belongs to the person and the turn that opened it. Approvals has no open chat. */
+export function sameTurn(api) {
+  const { me, state: { open, chat } } = api, revision = chat?.task.revision;
+  return () => api.me === me && !api.state.signedOut && api.state.open === open && api.state.chat?.task.revision === revision && !over(api.state.chat?.task);
+}
+
+/** `then`: what comes after the signature, when the step that waits does not go on by itself.
+ * @param {{ lastWeek?: boolean, then?: Function }} [options] */
+export async function look(change, words, api, options = {}) {
+  const { lastWeek = false, then } = options;
+  const current = sameTurn(api);
+  if (!current()) return;
   try {
     const seen = await ask(api, { change, ...(lastWeek && { lastWeek: true }) });
-    api.set({ ruled: { change, seen, words, then } });
+    if (!current()) return;
+    api.set({ ruled: { change, seen, words, then, current } });
     paper(seen, change, words, api);
-  } catch (error) { api.shut(); api.toast(why(error), { stay: true }); }
+  } catch (error) { if (!current()) return; api.shut(); api.toast(why(error), { stay: true }); }
 }
 
 const open = (list) => (id, _button, api) => {
@@ -57,16 +69,20 @@ const open = (list) => (id, _button, api) => {
 
 /** `after`: what the page says and shows once the rule is signed. */
 const signing = (after) => ({
-  week: (_, __, api) => look(api.state.ruled.change, api.state.ruled.words, api, { ...api.state.ruled, lastWeek: true }),
+  week: (_, __, api) => api.state.ruled.current() && look(api.state.ruled.change, api.state.ruled.words, api, { ...api.state.ruled, lastWeek: true }),
   async sign(_, form, api) {
-    const { change, seen } = api.state.ruled, ticked = new FormData(form).getAll("weaker");
+    const { ruled } = api.state, current = () => ruled === api.state.ruled && ruled.current();
+    if (!current()) return;
+    const { change, seen } = ruled, ticked = new FormData(form).getAll("weaker");
     if (!seen.weaker.every((__, i) => ticked.includes(String(i)))) return api.toast("Confirm each point first.");
     const field = seen.password && form.elements.password;
     try {
       await ask(api, { change, approve: seen.digest, confirmed: seen.weaker, ...(field && { password: field.value }) });
+      if (!current()) return;
       api.shut();
-      await after(api);
+      await after(api, current);
     } catch (error) {
+      if (!current()) return;
       if (field && error.code === "PASSWORD_WRONG") { field.value = ""; field.focus(); return api.toast(error.message); }
       api.shut(); api.toast(why(error), { stay: true });
     }
@@ -77,8 +93,10 @@ export const everyChatActs = {
   "rule-always": open("always"),
   "rule-never": open("never"),
   "rule-sites": (id, _button, api) => look({ reach: { sets: [id], on: true } }, "Once you sign, commands in this folder can reach these web sites. AMC then asks you about the step again, because it can do more than before.", api),
-  ...signing(async (api) => {
-    api.draw({ can: await options() });
+  ...signing(async (api, current) => {
+    const can = await options();
+    if (!current()) return;
+    api.draw({ can });
     if (api.state.ruled.then) return api.state.ruled.then(api);
     api.toast(api.state.ruled.change.reach || api.state.ruled.change.pages ? "AMC signed the change and asks about the step again." : "AMC signed the rule. The AI goes on.");
   })
