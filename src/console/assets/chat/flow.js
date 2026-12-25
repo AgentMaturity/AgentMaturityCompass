@@ -116,8 +116,10 @@ function begun({ can, chats }) {
   const ai = [!can.demo && takeNext(), kept.ai].find((one) => one && available(can, one)) ?? aiFor(can, chats?.[0]), own = !kept.ai || ai && same(ai, kept.ai);
   const folder = kept.folder && kept.folder === can.scope?.digest && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null;
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
+  const { validation, ...settings } = staying(kept.settings, folder);
   return {
-    ai, folder, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
+    ai, folder, work: Boolean(folder), web: !folder && web,
+    settings: { ...settings, ...(validation && validation.configSha256 === can.validation?.configSha256 && { validation }) },
     tune: own ? kept.tune ?? {} : {}, notice: kept.folder && kept.folder !== can.scope?.digest ? RULES_CHANGED : ""
   };
 }

@@ -19,9 +19,10 @@ export function keepChoices({ open, chat, can, ai, web, folder, settings, tune, 
   if (!id || open !== "new" || chat || can?.demo || ai?.helperId) return;
   // web: null stands for "wanted, and this AI cannot search". It is a choice only when it is not what this person usually wants.
   const wanted = web !== false, choseWeb = !folder && wanted !== (usualWeb(can, ai) !== false);
+  const { detached, ...stays } = staying(settings, folder); // work after leaving is asked for each time
   const kept = {
     ...(ai && (filled(tune) || !usual || !same(ai, usual)) && { ai }), ...(choseWeb && { web: wanted }), ...(folder && { folder }),
-    ...(filled(staying(settings)) && { settings: staying(settings) }), ...(filled(tune) && { tune }), ...(setup && { setup: setup.name })
+    ...(filled(stays) && { settings: stays }), ...(filled(tune) && { tune }), ...(setup && { setup: setup.name })
   };
   try {
     if (filled(kept)) sessionStorage.setItem(id, JSON.stringify(kept));

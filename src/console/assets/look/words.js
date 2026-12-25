@@ -273,6 +273,10 @@ export function madeKind(language, text) {
   return ["md", "markdown"].includes(name) ? "document" : "";
 }
 
+/** The ticks of "Wrap" that a person changed on this page, by the beginning of the code: an answer that still arrives grows at its end. */
+const wraps = new Map();
+export const keepWrap = (box) => wraps.set(box.closest(".w-code").querySelector("code").textContent.slice(0, 80), box.checked);
+
 function fence(lines, from, { live, found }) {
   const [, sign, about] = FENCE.exec(lines[from]);
   const margin = indentOf(lines[from]);
@@ -285,7 +289,7 @@ function fence(lines, from, { live, found }) {
   const kind = !live && end < lines.length && text.trim() ? madeKind(language, text) : "";
   if (kind) found?.push({ kind, text });
   return [html`<div class="w-code"><div class="w-head"><span>${language}</span>${kind && html`<button type="button" class="w-show" data-act="made" data-val="${kind}" aria-label="Show it: a ${kind}">Show it</button>`}<label class="w-wrap"><input type="checkbox"${
-    chosen("look.code-wrap") === true && html` checked`}>Wrap</label>${copyButton(text, "Copy the code")}</div><pre tabindex="0"><code>${
+    (wraps.get(text.slice(0, 80)) ?? chosen("look.code-wrap") === true) && html` checked`}>Wrap</label>${copyButton(text, "Copy the code")}</div><pre tabindex="0"><code>${
     whole ? coloured(text, language) : text}</code></pre></div>`, end + 1];
 }
 

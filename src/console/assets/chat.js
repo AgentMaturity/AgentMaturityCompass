@@ -52,7 +52,7 @@ import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { plans } from "./chat/workView.js";
 import { notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { keepChoices, keptChoices } from "./chat/kept.js";
-import { talk } from "./chat/talk.js";
+import { keepTick, talk } from "./chat/talk.js";
 import { fromAddress } from "./chat/setups.js";
 import { onTick, tidyActs } from "./chat/tidy.js";
 import { tuneActs } from "./chat/tune.js";
@@ -271,7 +271,7 @@ function mount(main, api) {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void checkVisit().then(() => refresh(api)).then(() => marksAgain(api)).then(() => noteNews(api)).catch(() => undefined);
   }, { signal });
-  document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); }, { signal });
+  document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); if (target.matches(".w-wrap input")) keepTick(target); }, { signal });
   document.addEventListener("keydown", stepThrough, { signal });
   document.addEventListener("toggle", (event) => { void readThoughts(event, api); }, { signal, capture: true }); // it does not bubble
   document.addEventListener("keydown", (event) => {

@@ -13,7 +13,7 @@ import { checks, whatChanged } from "./workView.js";
 import { html } from "../look/html.js";
 import { ico, needle } from "../look/icons.js";
 import { btn } from "../look/kit.js";
-import { words } from "../look/words.js";
+import { keepWrap, words } from "../look/words.js";
 import { answeredBy } from "./aiFacts.js";
 import { companyOf, known, madeUp, modelOf, nameOf, onThisComputer, PDF } from "./ais.js";
 import { beginning } from "./earlier.js";
@@ -56,6 +56,8 @@ export function asWords(text) {
   if (!drawn.has(text)) drawn.set(text, words(text));
   return drawn.get(text);
 }
+/** A tick at "Wrap" stays at the next drawing. */
+export const keepTick = (box) => { keepWrap(box); drawn.clear(); };
 
 export const answerText = turn => isReport(turn.you) ? reportText(turn) : turn.web ? webAnswer(turn, asWords) : asWords(turn.say);
 
