@@ -12,6 +12,10 @@ import { loadScopedSessionEventHistory } from "../../session/sessionEventHistory
 import { delegateNotSigned } from "../../studio/helpersOfChat.js";
 import { loadVerifiedToolsConfigSnapshot } from "../../toolhub/toolhubValidators.js";
 import { escapeTerminalControls } from "../../tools/builtin/askUserTool.js";
+import { terminalApproverAllowed } from "../../approvals/approvalQuorum.js";
+import { loadApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
+import { approvalRuleForCall } from "../../rules/callRule.js";
+import { knowsPrice } from "../../settings/chat/limits.js";
 import type { ChatCommand, ChatCommandView } from "./command.js";
 
 const USUAL_ROUNDS = 5, MOST_ROUNDS = 50;
@@ -69,6 +73,15 @@ const plain = (reason: string): string => reason
   .replace(/^the limit max-tokens:(\d+)(.*) was reached$/, (_, tokens: string, unknown: string) => unknown ? "the AI did not say how many tokens it used, so AMC cannot hold your limit" : `your limit of ${tokens} tokens is reached`)
  .replace("(execution-denied)", "because a rule or a person did not allow it").replace(SAME_FAILURE_REASON, SAME_FAILURE)
   .replace(/^hands-off path "(.*)" changed in round (\d+)$/, "$1 changed in round $2, and it had to stay as it was");
+/** What the rules say about a check, before the first round costs anything. */
+const whoSaysYes = (workspace: string): string => terminalApproverAllowed(approvalRuleForCall(loadApprovalPolicy(workspace), { toolName: "bash", actionClass: "WRITE_HIGH" }))
+  ? "AMC asks you before it runs a check. With a, that check then runs after every round without a question."
+  : "The rules of this folder ask other people before a command, so each check waits for them on Approvals. An owner can change that in House rules.";
+/** A limit in dollars that AMC could not hold: the goal would end after the first request. */
+function noPrice({ provider, model, switches }: ChatCommandView): string | null {
+  const dollars = switches().map(one => /^max-cost-usd:([\d.]+)$/.exec(one)?.[1]).find(Boolean);
+  return dollars === undefined || knowsPrice({ provider, model: model ?? "" }) ? null : `AMC knows no price for this AI, so it cannot keep the limit of ${dollars} dollars. Nothing was started. Choose another AI with /model, or start the chat without that limit.`;
+}
 const rounds = (count: number): string => count === 1 ? "1 round" : `${count} rounds`;
 
 function show({ say }: ChatCommandView, goal: LastGoal): void {
@@ -120,7 +133,7 @@ async function work(chat: ChatCommandView, text: string, before: Readonly<Record
   }
   const took = await taken(chat, before ?? {});
   if (took === null) return;
-  say(`AMC works on it now, ${rounds(most)} at most. After each round it runs the checks: ${chat.checks()!.checks.map(({ title }) => title).join(", ")}. Ctrl+C stops it.`);
+  say(`AMC works on it now, ${rounds(most)} at most. After each round it runs the checks: ${chat.checks()!.checks.map(({ title }) => title).join(", ")}. ${whoSaysYes(workspace)} Ctrl+C stops it.`);
   const run = await chat.run(["--delegate", "--goal-rounds", String(most), ...handsOff.flatMap(file => ["--goal-hands-off", file]), ...took], text);
   let result: { readonly sessionId: string; readonly goalRounds: GoalRoundsResult };
   try { result = JSON.parse(run.stdout) as typeof result; if (!result.goalRounds) throw new Error(); }
@@ -151,7 +164,7 @@ export const goal: ChatCommand = {
     if (chat.checks() === null) throw new Error(NO_CHECK);
     // Without this a goal would pay for a round first and then hear that no check can run.
     if (!loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.some(({ name }) => name === "bash")) throw new Error(NO_COMMANDS);
-    const unsigned = delegateNotSigned(workspace);
+    const unsigned = delegateNotSigned(workspace) ?? noPrice(chat);
     if (unsigned !== null) throw new Error(unsigned);
     if (text !== "again") return work(chat, text, null);
     const last = lastGoal(workspace, agentId);
