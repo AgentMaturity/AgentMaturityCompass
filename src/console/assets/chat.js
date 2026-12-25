@@ -60,6 +60,7 @@ import { fromAddress } from "./chat/setups.js";
 import { onTick, tidyActs } from "./chat/tidy.js";
 import { tuneActs } from "./chat/tune.js";
 import { wayMenuActs } from "./chat/ways.js";
+import { everyChatActs } from "./chat/always.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
@@ -393,7 +394,7 @@ const acts = {
   ...rememberActs,
   ...planActs,
   ...planEditActs,
-  ...wayMenuActs,
+  ...wayMenuActs, ...everyChatActs,
   ...handedQuestionActs,
   ...goOnActs,
   ...waitingActs,

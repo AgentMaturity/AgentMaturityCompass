@@ -356,6 +356,7 @@ function staticAssets() {
     assetPath("assets/chat/requests.js"),
     assetPath("assets/chat/no.js"),
     assetPath("assets/chat/allowed.js"),
+    assetPath("assets/chat/always.js"),
     assetPath("assets/chat/again.js"),
     assetPath("assets/approvals/smallChanges.js"),
     assetPath("assets/approvals/several.js"),

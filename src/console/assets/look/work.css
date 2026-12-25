@@ -136,6 +136,17 @@ ol.c-work { padding-inline-start: 0; }
 .c-small { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .c-small p { flex: 1 1 16rem; margin: 0; }
 .c-paper { display: grid; gap: 14px; margin-top: 14px; }
+.c-every { margin-top: 12px; }
+.c-every summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 5px; }
+.c-rule h3 { margin-top: 24px; }
+.c-rule p, .c-rule ul { margin: 14px 0 0; }
+.c-rule > .c-why { margin: 0 0 20px; }
+.c-rule ul { display: grid; gap: 8px; padding: 0; list-style: none; color: var(--ink-2); }
+.c-rule .btn.quiet[data-act="week"] { margin: 10px 0 0 -22px; }
+.c-rule .y-warning { display: block; margin-top: 20px; color: var(--wait); padding: 14px; border: 1px solid currentColor; border-radius: var(--r-ctl); cursor: pointer; }
+.c-rule .y-warning span { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.c-rule .y-warning input { width: 20px; height: 20px; }
+.c-rule .actions { margin-top: 24px; }
 .c-paper .y-warning { padding: 14px; border: 1px solid var(--wait); border-radius: var(--r-ctl); }
 .c-paper .y-warning span { display: flex; gap: 10px; align-items: center; min-height: 44px; }
 .c-paper .y-warning input { width: 20px; height: 20px; }
