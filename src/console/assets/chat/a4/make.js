@@ -9,12 +9,13 @@ import { brought } from "../../make/askWhy.js";
 import { field, keepDraft, write } from "../bar.js";
 import { now } from "../flow.js";
 import { takeFiles } from "../menus.js";
+import { isPrivate } from "../private.js";
 import { chatDraft } from "../server.js";
 import { buildLink } from "../talk.js";
 import { showPlan } from "./plan.js";
 
 const MOST = 2000; // letters of a job, as the page of the five questions has it
-let kept = {}, busy = false; // `kept`: what a try without an answer has sent (sendJob)
+let kept = {}, busy = false, origin = null; // `kept`: what a try without an answer has sent (sendJob)
 
 /** Only the person's own words: no answer of an AI, no file that was attached. */
 function jobOf(turns) {
@@ -25,7 +26,12 @@ function jobOf(turns) {
 /** @param {string | undefined} index the answer that it is made from; without one the whole chat counts */
 function open(index, _, api) {
   if (!account(api.me)) return showAccount("Make an agent", api.me, undefined, "AMC builds the agent with you: its job, what it may use, its rules and its tests. It needs an account, so that AMC knows who decided.");
-  const { turns } = now(api.state), { job, cut } = jobOf(index === undefined ? turns : turns.slice(0, Number(index) + 1));
+  const view = now(api.state), turns = isPrivate(view) ? [] : view.turns;
+  const chosen = index === undefined ? turns : turns.slice(0, Number(index) + 1);
+  const { job, cut } = jobOf(chosen);
+  // The draft route can only attest the final answer at this revision.
+  origin = chosen.length && chosen.length === turns.length && api.state.canCopyChat && buildLink(view, turns.at(-1), true)
+    ? { taskId: view.task.taskId, revision: view.task.revision } : null;
   kept = {};
   return api.show(html`<h2 tabindex="-1">${job ? "Make an agent from this chat" : "Make an agent"}</h2>
     <p>${job ? "This is what you wrote here. Change it until it says the job." : "Describe the job in your own words. One sentence is enough."}</p>
@@ -41,11 +47,11 @@ function open(index, _, api) {
 }
 
 /** The finished answer that the job comes from, so that the plan can say so. A plan without it is as good. */
-async function sourceOf({ state }) {
-  const view = now(state), last = view.turns.at(-1);
-  if (!state.canCopyChat || !buildLink(view, last, true)) return undefined;
-  const { taskId } = view.task;
-  return chatDraft(taskId).then(({ revision, answerSha256 }) => ({ taskId, revision, answerSha256 }), () => undefined);
+async function sourceOf() {
+  if (!origin) return undefined;
+  const { taskId, revision } = origin;
+  const draft = await chatDraft(taskId).catch(() => null);
+  return draft?.revision === revision ? { taskId, revision, answerSha256: draft.answerSha256 } : undefined;
 }
 
 async function save(_, form, api) {
@@ -55,7 +61,7 @@ async function save(_, form, api) {
   busy = true;
   wrong.textContent = "";
   try {
-    const { projectId, error, changed, kept: sent } = await sendJob(api.me, { name, job, source: kept.create || kept.projectId ? undefined : await sourceOf(api) }, kept);
+    const { projectId, error, changed, kept: sent } = await sendJob(api.me, { name, job, source: kept.create || kept.projectId ? undefined : await sourceOf() }, kept);
     if (error) {
       kept = sent;
       if (error.status === 401) throw error;
