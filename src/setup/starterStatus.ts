@@ -6,6 +6,7 @@ import { resolveLatestSession } from "../session/latestSession.js";
 import { monthLine } from "../studio/personMonth.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import type { ChatContextReading } from "./nativeChatDisplay.js";
+import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeChatChildSummary } from "./nativeChatResult.js";
 import { usageInWords } from "./nativeChatSummary.js";
 import { renderNativeGuideCommand } from "./nativeFirstUseGuide.js";
@@ -21,6 +22,26 @@ export function shortCommands(workspace: string, agentId: string, sessionId: str
   const newest = inTry(() => listChats(workspace, agentId).rows.find(row => row.sessionId !== null)?.sessionId, null) === sessionId;
   const line = (...argv: readonly string[]): string => renderNativeGuideCommand({ cwd: workspace, argv: ["amc", ...argv] });
   return { resume: line("chat", ...agent, ...flags, ...(goesOn ? ["--continue"] : ["--session", sessionId])), check: line("session", "check", ...(newest ? [] : [sessionId]), ...agent) };
+}
+
+/** Switches that the next start works out in the same way as this one, when the person did not type them. */
+const WORKED_OUT = new Set(["--agent", "--credentials-file", "--base-url", "--credential", "--approval-mode", "--no-delegate"]);
+
+/**
+ * Whether a short command begins the same chat again: each switch of this start stands in the command, is kept with the chat with
+ * the same value, or is worked out in the same way. A switch that this function does not know needs the long command.
+ */
+export function comesBackByItself(argv: readonly string[], typed: readonly string[], saved: ChatSettings | null): boolean {
+  if (saved === null) return false;
+  const kept = saved as Readonly<Record<string, string | false | undefined>>, inCommand = new Set(typed);
+  return argv.every((word, at) => {
+    if (!word.startsWith("--")) return true;
+    if (inCommand.has(word) || WORKED_OUT.has(word)) return true;
+    const off = word.startsWith("--no-"), key = word.slice(off ? 5 : 2).replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()), value = argv[at + 1];
+    if (off) return kept[key] === false;
+    if (key === "stop") return typeof kept.stop === "string" && value !== undefined && kept.stop.split(" ").includes(value);
+    return kept[key] === value && value !== undefined || (key === "model" && kept.provider === "stub");
+  });
 }
 
 function filled(reading: ChatContextReading | null): string {

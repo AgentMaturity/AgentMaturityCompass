@@ -59,7 +59,7 @@ import { createChatNotice, type ChatNotice } from "./nativeChatNotice.js";
 import { receiptOf } from "./nativeChatReceipt.js";
 import { chatOwnCommands } from "./nativeChatOwnCommand.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines, toolsetNotes } from "./nativeChatSummary.js";
-import { shortCommands, shortEnd, shortStatus, type StatusLine } from "./starterStatus.js";
+import { comesBackByItself, shortCommands, shortEnd, shortStatus, type StatusLine } from "./starterStatus.js";
 import { costsNothing, factLines, fenceMatters, keyLines, type ChatFacts } from "./starterWords.js";
 import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
@@ -382,12 +382,11 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(full ? route.args : ["--agent", guide.agentId, ...passedFlags(), ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
         ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]), ...route.mcpArgs, ...route.validationArgs]),
       ...chatProfileArgs, ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions), "--session", id] });
-    /** Short when AMC keeps everything that this chat needs, else with every switch. */
+    /** Short when the next start finds every choice of this one by itself, else with every switch. */
     const commandsFor = (id: string): ReturnType<typeof shortCommands> => {
-      const short = shortCommands(cwd, guide.agentId, id, [...passedFlags(), ...(planMode ? ["--plan"] : [])]);
-      const kept = profile.presetId === null && options.delegate !== true && options.trustWorkspace !== true && options.unsafeUnconfinedShell !== true && options.webSearchSearxng === undefined
-        && route.mcpArgs.length + route.validationArgs.length + extensions.list().length === 0, saved = loadChatSettings(cwd, id) !== null;
-      return kept && saved ? short : { ...short, resume: resumeCommand(id, !saved) };
+      const typedNow = [...passedFlags(), ...(planMode ? ["--plan"] : [])], short = shortCommands(cwd, guide.agentId, id, typedNow);
+      const comesBack = !options.set?.length && comesBackByItself([...route.args, ...chatProfileArgs, ...nativeExtensionRunArgv(extensions)], typedNow, loadChatSettings(cwd, id));
+      return comesBack ? short : { ...short, resume: resumeCommand(id, true) };
     };
     const toolsetNow = () => checkToolsetReadiness(cwd, options.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" } : {});
     let confinementShown = false, endShown = "";
