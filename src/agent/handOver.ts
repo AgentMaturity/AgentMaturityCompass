@@ -7,8 +7,8 @@
  *
  * Like `plan_exit` it only writes into the record, so it does the same where the signed rules only simulate reads.
  */
-import { commandsStay } from "../rules/commandsWanted.js";
-import { ASK_USER_PARAMETERS, askedItems, COMMANDS_OFF_PARAMETERS, COMMANDS_OFF_WORDS } from "../tools/builtin/askUserTool.js";
+import { staysClosed } from "../rules/commandsWanted.js";
+import { askedItems, askParameters, needOf, needWords, type Need } from "../tools/builtin/askUserTool.js";
 import type { PlanReadyRecorder } from "../tools/builtin/planExitTool.js";
 import { defineTool } from "../tools/toolRegistry.js";
 import type { ToolDefinition } from "../tools/toolTypes.js";
@@ -25,26 +25,26 @@ export interface HandOver {
 }
 
 /** One per session object. The mark lives in memory, because reading the whole record before each step gets slow in a long chat.
- *  `commandsOff`: commands are off in this folder, so the AI may name the one that it needs, and the page offers the switch. */
-export function handOver(commandsOff = false): HandOver {
+ *  `needs`: what the AI may name instead of a question, because it is closed in this folder. The page then offers to open it. `hasWeb`: this chat has web_fetch. */
+export function handOver(needs: readonly Need[] = [], hasWeb = false): HandOver {
   let asked = false;
   return {
     tool: (record) => defineTool({
       name: "ask_user",
       actionClass: "READ_ONLY",
-      parameters: commandsOff ? COMMANDS_OFF_PARAMETERS : ASK_USER_PARAMETERS,
+      parameters: askParameters(needs),
       description: "Ask the person up to four questions, with choices where they help. This answer ends after the call, "
-        + "and the reply comes as the next message. A reply is not a permission. Never ask for passwords or keys." + (commandsOff ? COMMANDS_OFF_WORDS : ""),
+        + "and the reply comes as the next message. A reply is not a permission. Never ask for passwords or keys." + needWords(needs),
       body: async (execution) => {
-        const questions = askedItems(execution.arguments, commandsOff), needs = questions[0]!.command !== undefined;
-        const stays = needs ? await commandsStay(execution.workspace) : null;
-        if (stays !== null) return { ok: false, output: `Commands stay off here: ${stays} Go on without them, and tell the person what they can run themselves.` };
+        const questions = askedItems(execution.arguments, needs), need = needOf(questions[0]!);
+        const stays = await staysClosed(execution.workspace, questions[0]!, hasWeb);
+        if (stays !== null) return { ok: false, output: `AMC did not ask the person. ${stays}` };
         if (asked) return { ok: false, output: "Your question already stands in front of the person. Ask everything in one call." };
         const text = JSON.stringify(questions);
         record({ eventType: "audit", payload: JSON.stringify({ questions }),
-          meta: { auditType: QUESTION_READY_AUDIT, v: 1, callId: execution.callId, questionsSha256: sha256Hex(text), count: questions.length, ...(needs ? { needs: "commands" } : {}) } });
+          meta: { auditType: QUESTION_READY_AUDIT, v: 1, callId: execution.callId, questionsSha256: sha256Hex(text), count: questions.length, ...(need === undefined ? {} : { need }) } });
         asked = true;
-        return { ok: true, output: needs ? "The person was asked whether commands may run here. This answer ends here. Their choice comes as the next message." : "Your question stands in front of the person. This answer ends here. The reply comes as the next message." };
+        return { ok: true, output: need !== undefined ? "The person was asked whether to open this here. This answer ends here. Their choice comes as the next message." : "Your question stands in front of the person. This answer ends here. The reply comes as the next message." };
       }
     }),
     preStep: (inner) => (input, next) => {

@@ -1,4 +1,5 @@
 /** "Always, in this folder" at a question in the terminal: the same signed rule as on the page "What an AI may do", for exactly this command, or for all commands that only look when it is one of them. */
+import type { Need } from "../tools/builtin/askUserTool.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import { THIS_COMPUTER } from "../you/personalFile.js";
 import { askRefusal, CLOSE_NAMES_FIRST, keepsQuestion } from "./commandQuestions.js";
@@ -8,6 +9,7 @@ import { closingFirst, editCommandRule, entryFor, letLookAround } from "./comman
 import { LOOKING } from "./keptNames.js";
 import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
 import { oneIsEnough } from "./ownYes.js";
+import { letPagesOpen } from "./pagesOn.js";
 import { personRefusal } from "./rulesCli.js";
 
 type Say = (line: string) => void;
@@ -32,19 +34,18 @@ export const canOpenSites = (workspace: string): boolean => personRefusal(worksp
 /** The same for a group of web sites that a command needs. */
 export const signSites = (workspace: string, id: SetId, say: Say, confirm: Confirm): Promise<boolean> => signHere(workspace, editCommandSites(workspace, { sets: [id], on: true }), say, confirm, aboutSites);
 
-/** Why the person at this terminal cannot let commands run in this folder now, or null. Where two people have to say yes, a signature here would lead to a question that nobody can answer alone. */
-export function commandsStayOff(workspace: string): string | null {
-  const refusal = commandsRefusal(workspace);
+/** Why the person at this terminal cannot open commands or a web page in this folder now, or null. Where two people have to say yes, a signature here would lead to a question that nobody can answer alone. */
+export function staysOffHere(workspace: string, need: Need): string | null {
+  const refusal = need === "command" ? commandsRefusal(workspace) : null;
   if (refusal !== null) return refusal;
-  if (!canOpenSites(workspace)) return "An owner switches them on in AMC, on the page What an AI may do.";
-  const { approvals } = rulesNow(workspace);
-  return oneIsEnough(approvals, "commands") ? null
-    : "Two people have to say yes to a command here. When you work alone, your own yes can be enough: make your account with amc account, then open the page What an AI may do and switch commands on there.";
+  if (!canOpenSites(workspace)) return "An owner opens this in AMC, on the page What an AI may do.";
+  return oneIsEnough(rulesNow(workspace).approvals, need === "command" ? "commands" : "web") ? null
+    : `Two people have to say yes to ${need === "command" ? "a command" : "a web page"} here. When you work alone, your own yes can be enough: make your account with amc account, then open the page What an AI may do and ${need === "command" ? "switch commands on" : "add the site"} there.`;
 }
-/** Commands inside the fence of this folder, each with a question, as the page signs it (./commandsOn.ts). True: they are on now. */
-export async function signCommands(workspace: string, say: Say, confirm: Confirm): Promise<boolean> {
+/** Commands inside the fence of this folder, or the pages of one site, each with a question, as the page signs it (./commandsOn.ts, ./pagesOn.ts). True: it is open now. */
+export async function signNeed(workspace: string, { page }: { readonly page?: string }, say: Say, confirm: Confirm): Promise<boolean> {
   const input = { workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")) };
-  return await shownAndSigned((more) => letCommandsRun({ ...input, ...more }, []), say, confirm, () => true);
+  return await shownAndSigned((more) => page === undefined ? letCommandsRun({ ...input, ...more }, []) : letPagesOpen({ ...input, ...more }, new URL(page).hostname, false), say, confirm, () => true);
 }
 
 const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); };

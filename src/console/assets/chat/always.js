@@ -21,6 +21,12 @@ export const alwaysButton = (screen) => mayRule(screen) && html`<button type="bu
 /** Before the answers: a command that loads packages fails while its web sites are closed. */
 export const sitesLine = ({ record, me }) => record.needsSites && html`<p class="c-sites"><span>This command needs the web sites for ${record.needsSites.title}. They are closed, so it would fail.</span> ${owner(me)
   ? html`<button type="button" class="btn quiet" data-act="rule-sites" data-val="${record.needsSites.id}">Open these sites</button>` : "An owner opens them under What an AI may do."}</p>`;
+/** Before the answers: this yes would open no page, because AMC only tries out the network here. */
+export const pagesLine = ({ record, me }) => {
+  const paper = [record.call?.paper ?? []].flat()[0];
+  return record.request.toolName === "web_fetch" && record.afterYes === "simulated" && paper?.kind === "web" && html`<p class="c-sites"><span>AMC only tries this out here, so the page would not open.</span> ${owner(me)
+    ? html`<button type="button" class="btn quiet" data-act="pages-open" data-val="${paper.address}">Open web pages here…</button>` : "An owner changes this under What an AI may do."}</p>`;
+};
 export const neverLine = (screen) => mayRule(screen) && html`<details class="c-every"><summary>Never run this command here</summary><p>This makes a rule for this command. AMC shows it to you before you sign.</p>
     <div class="actions"><button type="button" class="btn quiet" data-act="rule-never" data-val="${screen.record.request.approvalRequestId}">Never, in this folder</button></div></details>`;
 
@@ -71,7 +77,7 @@ export const everyChatActs = {
   ...signing(async (api) => {
     api.draw({ can: await options() });
     if (api.state.ruled.then) return api.state.ruled.then(api);
-    api.toast(api.state.ruled.change.reach ? "AMC signed the change and asks about the step again." : "AMC signed the rule. The AI goes on.");
+    api.toast(api.state.ruled.change.reach || api.state.ruled.change.pages ? "AMC signed the change and asks about the step again." : "AMC signed the rule. The AI goes on.");
   })
 };
 

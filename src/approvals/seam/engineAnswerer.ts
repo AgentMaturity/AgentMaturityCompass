@@ -32,6 +32,7 @@
  * how long a question may stay open; this module obeys it.
  */
 import { readFileSync } from "node:fs";
+import { actionPolicyPath, verifiedActionPolicy } from "../../governor/actionPolicyStore.js";
 import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../../toolhub/toolhubValidators.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { ownYesCounts } from "../../rules/callRule.js";
@@ -125,10 +126,14 @@ function withdraw(workspace: string, agentId: string, approvalRequestId: string)
   }
 }
 
-/** The question is bound to the list of tools that it was asked under. Only a list that verifies counts as another one. */
-function listChangedSince(workspace: string, { boundHashes }: ApprovalRequestRecord): boolean {
+/** The question is bound to the list of tools and the House rules that it was asked under. Only files that verify count as other ones. */
+function rulesChangedSince(workspace: string, { boundHashes }: ApprovalRequestRecord): boolean {
   try {
-    if (sha256Hex(readFileSync(toolsConfigPath(workspace))) === boundHashes.toolsHash) return false;
+    if (sha256Hex(readFileSync(toolsConfigPath(workspace))) === boundHashes.toolsHash) {
+      if (sha256Hex(readFileSync(actionPolicyPath(workspace))) === boundHashes.policyHash) return false;
+      const house = verifiedActionPolicy(workspace);
+      return house !== null && house.digest !== boundHashes.policyHash;
+    }
     const { signatureValid, digestSha256 } = loadVerifiedToolsConfigSnapshot(workspace);
     return signatureValid && digestSha256 !== boundHashes.toolsHash;
   } catch { return false; } // half written: the next look tells
@@ -238,7 +243,7 @@ export async function decideThroughApprovalsEngine(input: EngineApprovalInput): 
       };
     }
 
-    if (status === "PENDING" && listChangedSince(workspace, raised.request)) {
+    if (status === "PENDING" && rulesChangedSince(workspace, raised.request)) {
       withdraw(workspace, agentId, approvalRequestId);
       return { answer: "unavailable", approvalRequestId, listChanged: true, reason: "the signed rules changed while the question waited, so AMC looks at this step again" };
     }

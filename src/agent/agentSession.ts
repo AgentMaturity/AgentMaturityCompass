@@ -326,7 +326,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
     // so a run that actually called a tool left rows referencing a session with no
     // row of its own, and `amc verify` reported "references missing session". Tool
     // evidence also simply belongs to the session whose turn caused it.
-    const questions = init.questionsEndAnswer ? handOver(commandsOff(workspace)) : undefined;
+    const questions = init.questionsEndAnswer ? handOver([...(commandsOff(workspace) ? ["command"] as const : []), "page"], init.toolNames?.includes("web_fetch") === true) : undefined;
     const makeToolset = () => agentToolset({
       workspace,
       agentId: init.agentId,

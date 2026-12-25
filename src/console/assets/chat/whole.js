@@ -60,12 +60,19 @@ export const forkWhole = (api) => copyWhole(api, (clientRequestId) => act(api.st
 const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && task?.tools === "workspace" && turns.length > 0
   && canMove(task) && Boolean(task.sessionId) && !over(task) && !can.demo && can.scope.ready && task.toolsDigest !== can.scope.digest;
 
-/** The command that the AI asked for with its last answer, while commands were off in the folder (src/agent/handOver.ts), or "". */
-export const wanted = ({ handed } = {}) => (handed?.kind === "question" && !handed.answered && handed.questions?.[0]?.command) || "";
-export const runHere = ({ scope } = {}) => Boolean(scope?.tools?.some(({ name }) => name === "bash"));
+/** What the AI needed at the end of its last answer while it was closed in the folder (src/agent/handOver.ts): a command, or a web page. Null: nothing. */
+export const wanted = ({ handed } = {}) => {
+  const { command, page, question: reason } = (handed?.kind === "question" && !handed.answered && handed.questions?.[0]) || {};
+  return command ? { kind: "command", text: command, reason } : page ? { kind: "page", text: page, reason } : null;
+};
+/** Whether that is open in the folder now. This chat gets it in a copy. */
+export const openNow = ({ task, can }) => {
+  const need = wanted(task ?? undefined), tool = (name) => can?.scope?.tools?.find((one) => one.name === name);
+  return need?.kind === "command" ? Boolean(tool("bash")) : need?.kind === "page" && Boolean(tool("web_fetch")?.hosts?.includes(new URL(need.text).hostname));
+};
 
-/** Stands in the message bar in place of the reason why nothing can be sent. Where the AI asked for commands, its paper says how the chat goes on (./commandsAsk.js). */
-export const newRules = (view) => !(wanted(view.task ?? undefined) && runHere(view.can)) && rulesChanged(view) && (stepsStay(view) ? html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began,
+/** Stands in the message bar in place of the reason why nothing can be sent. Where the AI needed something that is open now, its paper says how the chat goes on (./needed.js). */
+export const newRules = (view) => !openNow(view) && rulesChanged(view) && (stepsStay(view) ? html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began,
   so it cannot go on. ${STEPS_STAY} You can still read this chat.</p><div class="actions">${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
   It can go on in a copy with all its steps. The copy takes its place in the list. It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
   <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`);

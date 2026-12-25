@@ -18,6 +18,7 @@ import { BACKGROUND_TOOLS } from "../setup/startingRules.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
+import type { Need } from "../tools/builtin/askUserTool.js";
 import type { EvidenceEvent } from "../types.js";
 import { waysHere } from "./chatWay.js";
 import { pinnable } from "./chatToolNames.js";
@@ -96,11 +97,12 @@ const unfinished = (): never => { throw new NativeTaskServiceError("TURN_BUSY", 
 /** An answer of this chat is being written, or its message is about to be sent. */
 const answering = (entry: Entry): boolean => !!entry.turn || !!entry.work || ["starting", "running", "cancel-requested"].includes(entry.state);
 
-const COMMAND_TOOLS = ["bash", ...BACKGROUND_TOOLS.map(({ name }) => name)];
-/** Whether the last thing that the AI put in front of the person was its wish for a command (src/agent/handOver.ts). */
-const askedForCommands = (rows: readonly EvidenceEvent[]): boolean => {
+const NEEDED_TOOLS: Readonly<Record<Need, readonly string[]>> = { command: ["bash", ...BACKGROUND_TOOLS.map(({ name }) => name)], page: ["web_fetch"] };
+/** What the AI needed, when the last thing that it put in front of the person was such a wish (src/agent/handOver.ts). */
+const lastNeed = (rows: readonly EvidenceEvent[]): Need | undefined => {
   const asked = rows.filter(({ event_type: type, meta_json: meta }) => type === "audit" && meta.includes(QUESTION_READY_AUDIT)).at(-1);
-  return asked !== undefined && (JSON.parse(asked.meta_json) as { auditType?: unknown; needs?: unknown }).needs === "commands";
+  const need = asked === undefined ? undefined : (JSON.parse(asked.meta_json) as { need?: unknown }).need;
+  return need === "command" || need === "page" ? need : undefined;
 };
 
 export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork" | "fromTerminal"> {
@@ -109,7 +111,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
   /**
    * Today's signed list for a copy, with only the tools that the old chat had. A plan or a signed set-up can have given it
    * fewer than the folder allows, and the record cannot tell that from a full list. So a copy never gets more.
-   * `more`: the one exception, commands that the AI asked for while the folder had none.
+   * `more`: the one exception, commands or web pages that the AI asked for while the folder had none.
    */
   function toolsToday(actor: NativeTaskActor, had: readonly string[], more: readonly string[] = []): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
     const { toolsDigest, toolNames = [] } = hooks.toolsNow(actor);
@@ -205,7 +207,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
     assertNativeTaskData(input);
     const parsed = nativeTaskForkSchema.safeParse(input);
     if (!parsed.success) throw new NativeTaskServiceError("INPUT_INVALID", 400, "AMC could not tell what to copy. Open the chat again.");
-    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools, commands, stepsStay } = parsed.data;
+    const { clientRequestId, expectedRevision, upTo, provider, model, maxTokens, replaces, tools: web, takeOver, whole, newTools, asked, stepsStay } = parsed.data;
     const old = hooks.control(actor, taskId, expectedRevision), parent = old.descriptor, sessionId = parent.sessionId;
     assertContinuable(parent); assertPersonal(actor, parent);
     if (!sessionId) throw new NativeTaskServiceError("NO_SESSION", 409, "This chat never started, so there is nothing to go on with. Start a new chat.");
@@ -232,10 +234,11 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
         copy = wholeCopy(workspace, rows);
         // The person pressed "Go on under the new rules": the signed record of the copy names the old list and the one of today.
         if (newTools && parent.tools === "workspace") {
-          // Only while the folder had no commands is `ask_user` able to ask for them, so nobody kept them from this chat alone.
-          if (commands && !askedForCommands(rows)) throw new NativeTaskServiceError("NO_COMMANDS_ASKED", 409, "This chat did not ask for commands. Start a new chat to use them.");
-          tools = toolsToday(actor, parent.toolNames ?? offeredTools(workspace, rows), commands ? COMMAND_TOOLS : []);
-          if (commands && !tools?.toolNames?.includes("bash")) throw new NativeTaskServiceError("COMMANDS_OFF", 409, "Commands are still off in this folder. An owner switches them on first.");
+          // `ask_user` refuses to ask for what is open in the folder, so nobody kept it from this chat alone.
+          const need = asked ? lastNeed(rows) : undefined;
+          if (asked && need === undefined) throw new NativeTaskServiceError("NOTHING_ASKED", 409, "This chat did not ask for more. Start a new chat to use other tools.");
+          tools = toolsToday(actor, parent.toolNames ?? offeredTools(workspace, rows), need === undefined ? [] : NEEDED_TOOLS[need]);
+          if (need !== undefined && !tools?.toolNames?.includes(NEEDED_TOOLS[need][0]!)) throw new NativeTaskServiceError("STILL_CLOSED", 409, need === "command" ? "Commands are still off in this folder. An owner switches them on first." : "Web pages are still closed in this folder. An owner opens them first.");
           if (tools === null) throw new NativeTaskServiceError("TOOLS_GONE", 409, "The rules of this folder allow none of the tools that this chat had, so it cannot go on. Start a new chat.");
         }
       }

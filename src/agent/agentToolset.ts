@@ -547,7 +547,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(webFetchTool({ record: recordNative }));
   const webSearchProvider = options.webSearchProvider ?? searchForAgents(workspace);
   registry.define(webSearchTool({ record: recordNative, ...(webSearchProvider ? { provider: webSearchProvider } : {}) }));
-  registry.define(options.questions && recorder ? options.questions(row => recorder.recordProjectedEvidence(row)) : askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser && commandsOff(workspace) ? { commandsOff: true } : {}), ...(options.askUser ? { answerer: options.askUser } : {}) }));
+  registry.define(options.questions && recorder ? options.questions(row => recorder.recordProjectedEvidence(row)) : askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { needs: [...(commandsOff(workspace) ? ["command"] as const : []), "page"] as const } : {}), ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
   // HP-26: denied until the signed tools policy lists them; the agent's requests are sub-calls through this pipeline.

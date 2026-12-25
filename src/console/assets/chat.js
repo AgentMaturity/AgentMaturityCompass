@@ -50,7 +50,7 @@ import { bindSetup, fileReview, readAgents, setupActs, startTitle, suggestions, 
 import { allsmall, decide, readRequests } from "./chat/requests.js";
 import { keptNote, planActs, planBefore, planCard, steps } from "./chat/plan.js";
 import { planEditActs } from "./chat/planEdit.js";
-import { commandsAskActs, commandsPaper } from "./chat/commandsAsk.js";
+import { neededActs, neededPaper } from "./chat/needed.js";
 import { bringQuestion, handedQuestionActs, questionCard } from "./chat/question.js";
 import { tellit, whynot } from "./chat/no.js";
 import { again } from "./chat/again.js";
@@ -183,7 +183,7 @@ const menuButton = (work, { helperId }) => html`<button type="button" class="c-r
   ico("more", 22)}</button>`;
 const titleOf = view => view.task ? nameOfChat(view.task, view.names) : firstWords(view.turns[0].you);
 const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${agentLabel(view.agent, view.agents, titleOf(view))}${titleOf(view)}</h1>${!view.readOnly && view.task && menuButton(view.work, view.task)}${projectLink(view)}</header>${findField(view)}
-  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || commandsPaper({ ...view, me }) || questionCard(view) || keptNote(view) })}${!view.pending && record(view)}</div>
+  <div class="c-scroll" tabindex="0" role="region" aria-label="Conversation">${promise(view)}${!view.stale && talk({ ...view, card: planCard(view) || neededPaper({ ...view, me }) || questionCard(view) || keptNote(view) })}${!view.pending && record(view)}</div>
   ${readingButtons()}<div class="c-dock">${view.notice && html`<p id="nativeTaskNotice" role="status">${view.notice}</p>`}
     ${view.task?.pendingExampleStart && !view.task.sessionId && !view.readOnly && html`<button type="button" class="btn"
       id="nativeTaskCancel" data-act="cancel-start">Cancel pending start</button>`}
@@ -429,7 +429,7 @@ const acts = {
   ...rememberActs,
   ...planActs,
   ...planEditActs,
-  ...wayMenuActs, ...everyChatActs, ...commandsAskActs,
+  ...wayMenuActs, ...everyChatActs, ...neededActs,
   ...handedQuestionActs,
   ...goOnActs,
   ...waitingActs,
