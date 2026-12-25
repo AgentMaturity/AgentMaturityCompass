@@ -39,24 +39,26 @@ test("a pick from /skills goes to the AI as /name with the words behind it, and 
 }, 60_000);
 
 test("/skills waiting names the skill, its reason and the command, and decides nothing", async () => {
-  const { said, questions, problems } = await chat("/skills waiting", "/skills nothing-like-this", "/help");
+  const { said, questions, problems } = await chat("/skills waiting", "/skills nothing-like-this", "/help all");
   expect(said).toMatch(/minutes: .+ {3}amc skills review minutes/);
   expect(said).toContain(`Decide on the page Skills, or with amc skills review in another terminal. ${SKILLS_COUNT}`);
   expect(said).toContain("No skill fits this word.");
-  for (const name of ["/skills", "/hooks"]) expect(said).toContain(`${name} — `);
+  expect(said).toMatch(/\/skills \[word\] +Show your skills and start one/);
+  expect(said).toMatch(/\/hooks +Show the hooks of this folder/);
   expect([questions, problems]).toEqual([[], []]);
 }, 60_000);
 
-test("/skills names at most 30, and says so when nothing waits or nothing works", async () => {
+test("/skills names at most 30, and lists the four built-in skills when none wait", async () => {
   rmSync(join(at.home, "skills"), { recursive: true }); rmSync(join(at.project, ".amc/skills"), { recursive: true });
   const nothing = (await chat("/skills waiting", "/skills")).said;
-  expect([nothing.includes("No skill waits for you."), nothing.includes("No skill works here yet.")]).toEqual([true, true]);
+  expect(nothing).toContain("No skill waits for you.");
+  for (const name of ["init", "review", "security-review", "simplify"]) expect(nothing).toContain(`/${name}  `);
   for (let n = 1; n <= 31; n += 1) {
     put(join(at.project, `.amc/skills/note-${n}/SKILL.md`), skill(`note-${n}`, "A note."));
     put(join(at.home, `skills/plan-${n}/SKILL.md`), skill(`plan-${n}`, "A plan."));
   }
   const { said } = await chat("/skills", "", "/skills waiting");
-  expect(said).toContain("1 more. Type /skills and a word to find one.");
+  expect(said).toContain("5 more. Type /skills and a word to find one.");
   expect(said).toContain("1 more on the page Skills.");
 }, 60_000);
 

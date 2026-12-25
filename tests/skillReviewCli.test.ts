@@ -234,7 +234,7 @@ describe("plugins", () => {
     const root = plugin("tools", { hooks: { PreToolUse: [] }, mcpServers: { a: {}, b: {} } });
     skill(join(root, "skills"), "fmt", "Format code", "Run prettier.");
     const said = await amc("skills", "add-plugin", root);
-    expect(said).toMatch(/Not activated: 2 mcpServers entries/);
+    expect(said).toContain("AMC does not start the 1 hook and 2 tool programs in it.");
     expect(held()).toEqual([expect.objectContaining({ name: "tools:fmt", state: "unreviewed", governance: expect.objectContaining({ scope: "plugin", origin: "plugin" }) })]);
     writeFileSync(join(root, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "tools", skills: ["skills", "more"] }));
     expect(held()).toEqual([]);
