@@ -50,6 +50,7 @@ import { applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from
 import { activeSkillGuard } from "../skills/skillSessionGuard.js";
 import type { GovernedSkill } from "../skills/skillTiers.js";
 import type { ContextPlugin } from "../prompt/context/contextTypes.js";
+import { organisationContext } from "../prompt/context/organisationContext.js";
 import { handOver } from "./handOver.js";
 import { planModePreStep } from "./planMode.js";
 import { SKILL_CONTEXT_ORDER } from "../skills/skillPrompt.js";
@@ -96,6 +97,8 @@ export interface AgentSessionInit {
   readonly fileBoundary?: FileBoundary;
   /** HP-36 third/fourth review: the system prompt is the whole context, sent literally: no identity, no runtime context, no variables (the eval judge). */
   readonly fixedContext?: boolean;
+  /** With `fixedContext`: the text of the organisation goes along all the same, because a person gave this work, and no test. */
+  readonly organisationText?: true;
   /** Minted when absent, so a caller that has no id of its own need not invent one. */
   readonly sessionId?: string;
   readonly acceptedWork?: SessionOpenParams["acceptedWork"];
@@ -417,7 +420,7 @@ function composeAgentSession(init: AgentSessionInit, claimant?: RecoveryClaimant
         ...(trial.switches === undefined || trial.switches.length === 0 ? {} : { switches: trial.switches }),
         ...(init.missionContext === true ? { missionContext: true } : {}), ...(trial.instructionFiles === false ? { instructionFiles: false as const } : {}),
         ...(init.fixedContext === true ? { contextPlugins: [], literalSystemText: true } : {}),
-        extraContextPlugins: init.fixedContext === true ? [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
+        extraContextPlugins: init.fixedContext === true ? init.organisationText === true ? organisationContext() : [] : [{ name: "context:operator-skill", order: SKILL_CONTEXT_ORDER,
           collect: async (context) => activeSkill === undefined ? "" : activeSkill.collect(context),
           findings: () => [...(activeSkill?.findings?.() ?? []), ...(init.untrustedFindings?.() ?? [])] },
         ...(init.aboutYou?.part === undefined ? [] : [init.aboutYou.part])] });

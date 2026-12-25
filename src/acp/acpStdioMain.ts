@@ -482,7 +482,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
         params: requestParams
       },
       systemPrompt: init.systemPrompt,
-      ...(init.trialReview || init.detachedTask ? { fixedContext: true }
+      ...(init.trialReview || init.detachedTask ? { fixedContext: true, ...(init.detachedTask ? { organisationText: true as const } : {}) }
         : { aboutYou: personIn(browserAboutYou({ ...params, principal: init.initiator, ais: [route], amcHome: init.credentialsHome })) }),
       ...(init.trialReview ? { rowStamp: { reviewedExample: true } } : {}),
       ...(init.detachedTask === undefined ? {} : { journalAllCalls: true }),
