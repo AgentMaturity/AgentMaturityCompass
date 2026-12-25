@@ -90,3 +90,69 @@
 .c-whose a {
   color: var(--ink-2);
 }
+
+/* one short question about the agent, under its plan */
+.c-forge-ask {
+  display: grid;
+  gap: 8px;
+  padding: 14px 8px 0;
+  border-top: 1px solid var(--line-2);
+}
+
+.c-forge-ask h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.c-forge-ask > p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.c-forge-ask .pill {
+  position: relative;
+  cursor: pointer;
+}
+
+.c-forge-ask .pill input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.c-forge-ask .pill:has(:checked) {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.c-forge-ask .pill:has(:focus-visible) {
+  outline: 3px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.c-forge-ask input[type="text"] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-ctl);
+  background: var(--btn);
+  color: var(--ink);
+  font: inherit;
+}
+
+.c-forge-ask .c-wrong:empty {
+  display: none;
+}
+
+.c-forge-ask .actions {
+  align-items: center;
+}
+
+.c-forge-ask .actions .tiny {
+  margin: 0;
+}

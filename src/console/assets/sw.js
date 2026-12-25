@@ -479,6 +479,7 @@ function staticAssets() {
     assetPath("assets/chat/a4/make.js"),
     assetPath("assets/chat/a4/plan.js"),
     assetPath("assets/chat/a4/yours.js"),
+    assetPath("assets/chat/a4/questions.js"),
     assetPath("assets/chat/workSeen.js"),
     assetPath("assets/chat/keptQuestions.js"),
     assetPath("assets/chat/slash.js"),
