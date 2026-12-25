@@ -56,6 +56,7 @@ const WORDS: Readonly<Record<string, readonly [string, string, string]>> = {
   todo: ["Writes its to-do list", "Wrote its to-do list", "write its to-do list"], plan: ["Writes its plan", "Wrote its plan", "write its plan"],
   plan_exit: ["Shows you its plan", "Showed you its plan", "show you its plan"],
   delegate: ["Gives work to a helper", "Gave work to a helper", "give work to a helper"], ask_user: ["Asks you", "Asked you", "ask you"],
+  amc_look: ["Looks at what AMC knows", "Looked at what AMC knows", "look at what AMC knows"],
   "skill.load": ["Loads the skill", "Loaded the skill", "load the skill"]
 };
 /** Tools whose words are the lines of a file, so they get colours. */

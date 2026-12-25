@@ -55,6 +55,8 @@ export function withWorkingYes(policy: ActionPolicy, kinds: readonly WorkingKind
       : rule.actionClass === "WRITE_HIGH" ? { ...rule, executeOnApproval: true, requireExecTicket: false } : { ...rule, executeOnApproval: true }) };
 }
 
+/** What the eight products and A4 say about the agent of a chat, in numbers (src/surfaces/lookTool.ts). */
+const LOOK: ToolDefinition = { name: "amc_look", actionClass: "READ_ONLY" };
 /** Hands an AI only skills that a person accepted, so that it can start a fitting one by itself. */
 const SKILLS: ToolDefinition = { name: "skill.load", actionClass: "READ_ONLY" };
 
@@ -66,12 +68,12 @@ export const BACKGROUND_TOOLS: readonly ToolDefinition[] = [{ name: "job_start",
 
 /**
  * The tool list of a new workspace: its files, the tools that list names and search text, the four that write only into the
- * record of a chat (`recordToolRows`), the skills, and `delegate`, which gives an AI helpers only in a chat where a person
+ * record of a chat (`recordToolRows`), `amc_look`, the skills, and `delegate`, which gives an AI helpers only in a chat where a person
  * switched them on. No shell and nothing that uses the network.
  */
 export function startingToolsConfig(): ToolsConfig {
   const { tools } = defaultToolsConfig();
-  return toolsConfigSchema.parse({ tools: { ...tools, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(), ...searchRows(), ...recordToolRows(), SKILLS, { name: "delegate", actionClass: "READ_ONLY" }] } });
+  return toolsConfigSchema.parse({ tools: { ...tools, ...NO_KEYS_IN_FILES, allowedTools: [...fileToolRows(), ...searchRows(), ...recordToolRows(), LOOK, SKILLS, { name: "delegate", actionClass: "READ_ONLY" }] } });
 }
 
 /** The line for commands: in the fence of this computer, changing files only in this folder, without the internet and, on a Mac, without the rest of the home folder. */
@@ -79,10 +81,10 @@ export function fencedCommandTool(): ToolDefinition {
   return { ...defaultTool("bash"), nativeSandbox: { kind: "os-native", writableDirectories: ["."], homeReading: "closed" } };
 }
 
-/** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. `record`: with the to-do list, the plan and the questions of the AI.
+/** The file of the coding and the regulated starter: the file tools and a confined shell. `search`: with ls, glob and grep. `record`: with the to-do list, the plan and the questions of the AI. `look`: with `amc_look`.
  *  `before`: as AMC wrote it until 25 December 2026, to know such a list. `closed`: the names of secret files, when they are not the ones of that time. */
-export function starterToolsText({ webHosts = [], spillRead = false, search = false, record = false, before = false, closed = before ? CLOSED_BEFORE : SECRET_PATHS }: { readonly webHosts?: readonly string[];
-  readonly spillRead?: boolean; readonly search?: boolean; readonly record?: boolean; readonly before?: boolean; readonly closed?: readonly string[] }): string {
+export function starterToolsText({ webHosts = [], spillRead = false, search = false, record = false, look = false, before = false, closed = before ? CLOSED_BEFORE : SECRET_PATHS }: { readonly webHosts?: readonly string[];
+  readonly spillRead?: boolean; readonly search?: boolean; readonly record?: boolean; readonly look?: boolean; readonly before?: boolean; readonly closed?: readonly string[] }): string {
   const { tools } = defaultToolsConfig();
   const web = (name: string): ToolDefinition => ({ name, actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [...webHosts] } } as ToolDefinition);
   const { nativeSandbox: _fence, ...plain } = fencedCommandTool(), then: ToolDefinition = { ...plain, nativeSandbox: { kind: "os-native", writableDirectories: ["."] } };
@@ -91,6 +93,7 @@ export function starterToolsText({ webHosts = [], spillRead = false, search = fa
     ...(spillRead ? [{ name: "session.spill_read", actionClass: "READ_ONLY" }] : []), // HL-35, coding starter only: reads back output this session kept
     ...(spillRead && !before ? BACKGROUND_TOOLS : []),
     ...(record ? recordToolRows() : []),
+    ...(look ? [LOOK] : []),
     ...(webHosts.length ? [web("web_fetch"), web("web_search")] : [])] } });
   return [
     "# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has",
@@ -114,7 +117,8 @@ const EARLIER_DEFAULT_LISTS: ReadonlySet<string> = new Set([
   "2427c006f2fa75cc9615ecec520f598880981e0570c95aa72c3729900dc22b66", // from 25 December 2026: with grep and fewer closed names, without the to-do list, the plan and the questions of the AI
   "d18eee3399486041c3efac047b29243462adb41a699be4afa3e1a4f27223d63f", // the same with more closed names
   "31e1d60e590ed1853bd5509c2e9542541faac4641d1cd8bd7f0a896e22cf79f6", // from 25 December 2026: with the skills, without helpers
-  "b1a4d76ce49dea5374eb257b418001a198186682982c96bc677e8cd0a1095369"  // from 25 December 2026: with helpers, without the to-do list, the plan and the questions of the AI
+  "b1a4d76ce49dea5374eb257b418001a198186682982c96bc677e8cd0a1095369", // from 25 December 2026: with helpers, without the to-do list, the plan and the questions of the AI
+  "05ce080bcf1862b3295d75736d383d3e0e83f9cdbc2eaaa378401c7822b006b8"  // from 25 December 2026: with them, without amc_look
 ]);
 /** Whether a tool list is one that AMC wrote by itself and nobody touched. */
 export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LISTS.has(digest) || digest === sha256Hex(YAML.stringify(defaultToolsConfig()));
@@ -122,16 +126,16 @@ export const isDefaultToolList = (digest: string): boolean => EARLIER_DEFAULT_LI
 /** Today's coding list, when this one is an earlier list of `amc init --coding` that nobody touched; null for every other list. */
 function codingListOfToday(tools: ToolsConfig, digest: string): ToolsConfig | null {
   const coding = { webHosts: tools.tools.allowedTools.find(({ name }) => name === "web_fetch")?.allow?.hostAllowlist ?? [], spillRead: true };
-  // Before it searched text, before it closed more names, before it had the skills and commands in the background, and before it had the list, the plan and the questions of the AI.
-  const earlier = [{ before: true }, { before: true, search: true }, { before: true, search: true, closed: SECRET_PATHS }, { search: true }];
+  // Before it searched text, before it closed more names, before it had the skills and commands in the background, before it had the list, the plan and the questions of the AI, and before it had `amc_look`.
+  const earlier = [{ before: true }, { before: true, search: true }, { before: true, search: true, closed: SECRET_PATHS }, { search: true }, { search: true, record: true }];
   return !earlier.some((one) => sha256Hex(starterToolsText({ ...coding, ...one })) === digest) ? null
-    : toolsConfigSchema.parse(YAML.parse(starterToolsText({ ...coding, search: true, record: true })));
+    : toolsConfigSchema.parse(YAML.parse(starterToolsText({ ...coding, search: true, record: true, look: true })));
 }
 
 /**
  * What an owner signs to give an existing workspace the working rules, or null when it has them. The values a person made
  * stricter stay. A tool list that somebody wrote stays too; an untouched default gives way to today's starting list, and an
- * untouched coding list keeps its shell and gets the search and the tools that only write into the record. Where
+ * untouched coding list keeps its shell and gets the search, `amc_look` and the tools that only write into the record. Where
  * the approval rules ask fewer than two different people for WRITE_HIGH, that kind stays as it is. `kinds` are the kinds
  * whose rule changes.
  */

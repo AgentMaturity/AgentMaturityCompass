@@ -9,7 +9,7 @@ const DOES: Readonly<Record<string, string>> = {
   "fs.read": "reads a file", folder_read: "reads in another folder", "fs.write": "writes a file", "fs.edit": "changes a file", apply_patch: "changes files with a patch",
   ls: "lists a folder", glob: "looks for files", grep: "searches in files", bash: "runs a command", job_start: "starts a command in the background",
   terminal_open: "opens a terminal", terminal_send: "types into a terminal",
-  web_fetch: "opens a web page", web_search: "searches the web", ask_user: "asks you something", "skill.load": "starts a skill",
+  web_fetch: "opens a web page", web_search: "searches the web", ask_user: "asks you something", "skill.load": "starts a skill", amc_look: "looks at what AMC knows about its agent",
   delegate: "gives work to a helper", workflow: "gives work to several helpers", acp_delegate: "gives work to another program"
 };
 const tokensOf = (matcher: string): readonly string[] => matcher.split("|").map(token => token.trim()).filter(token => token !== "" && token !== "*");

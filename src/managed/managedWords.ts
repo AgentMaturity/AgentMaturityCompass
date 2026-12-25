@@ -23,7 +23,7 @@ const doings = (kinds: readonly string[]): string => and(kinds.map(doing));
 export const TOOL: Readonly<Record<string, string>> = { "fs.read": "reading files", "fs.write": "writing files", "fs.edit": "changing files", apply_patch: "changing files by a patch",
   ls: "listing files", glob: "finding files", grep: "searching in files", bash: "running commands", web_fetch: "opening web pages", web_search: "searching the web",
   ask_user: "asking you a question", todo: "keeping a list of its steps", plan: "writing a plan", plan_exit: "handing over a plan", "skill.load": "reading a skill",
-  tool_search: "looking for a tool", memory_search: "searching what AMC remembers", folder_read: "reading another folder", job_start: "running commands in the background", terminal_open: "opening a terminal",
+  tool_search: "looking for a tool", memory_search: "searching what AMC remembers", amc_look: "looking at what AMC knows about the agent", folder_read: "reading another folder", job_start: "running commands in the background", terminal_open: "opening a terminal",
   delegate: "handing work to helpers", workflow: "running several helpers" };
 /** A tool in words, and its name where AMC has no words for it. */
 export const toolWords = (names: readonly string[]): string => and(names.map((name) => TOOL[name] ?? name.replace(/^mcp:([^/]+)\/(.+)$/, "$2 from $1").replace(/^toolhub:/, "")));

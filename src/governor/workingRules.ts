@@ -166,6 +166,7 @@ function describe(set: RulesSet, now: RulesInForce, then: RulesInForce, opened: 
       ...(set === "working" && added.includes("skill.load") ? ["An AI may then start a skill by itself, among those that a person accepted."] : []),
       ...(set === "working" ? stricterList(now.tools, then.tools, added) : []),
       ...(set === "working" && added.includes("todo") ? ["New in the list: the to-do list of the AI, its plan and its questions. They change no file."] : []),
+      ...(set === "working" && added.includes("amc_look") ? ["New in the list: an AI may look at what AMC knows about its agent, in numbers. It changes nothing there."] : []),
       "A chat that is open now may have to be started again, because the list of tools changes.");
   }
   if (typeof set === "object" && set.forReal && !forReal(ruleOf(now, set.kind))) words.push(...otherServices(now, set.kind));

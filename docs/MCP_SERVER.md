@@ -146,6 +146,7 @@ The same fields are in `structuredContent`: `{ claimKind, statusDimensions, clai
 | `amc_score_sector_pack`, `amc_score_industry_pack` | The regulated self-assessment envelope: self-reported, never a pass, at most level 1 |
 | `amc_list_industry_packs`, `amc_get_industry_pack`, `amc_industry_station_summary` | Catalog data, not a result about an agent: not evaluated |
 | `amc_list_agents`, `amc_list_evidence` | The listing itself is not evaluated; each agent shows its latest run's claim kind, and each evidence event shows the kind of its effective trust tier |
+| `amc_look` | A reading of the workspace at this moment. The cards themselves are not evaluated |
 | `amc_incident_clocks` | A regulated listing that is not evaluated: deadlines run from operator-recorded trigger and notice times, and applicability is unresolved |
 | `amc_a4_project`, `amc_a4_readiness` (A4 preview) | The readiness evaluator's own envelope (`claim` of `amc.a4-readiness/v1`), never one composed by the tool; it is evaluated in the MCP process, where `signing.available` reads `WAITING` (see A4 Forge tools) |
 | `amc_a4_conformance` (A4 preview) | The stage's conformance statement as the API answers it: the statement's own claim envelope, built from Adapt's verified control results (counts, never a percentage); a stage without a reviewed plan is not evaluated |
@@ -274,6 +275,21 @@ amc_score_industry_pack       { packId: string, responses: Record<questionId, in
 amc_industry_station_summary  { station: string }
 amc_test_industry_pack        { packId: string, agentId: string, executedAttempts?: 1 | 25 }
 ```
+
+---
+
+### `amc_look`
+Read what AMC knows about an agent right now: the cards of the eight products and A4, in plain words and numbers. Looking changes nothing.
+
+```
+Input:  { about?: string, agentId?: string, workspace?: string }
+        about: all (default) | score | shield | enforce | vault | watch | comply | fleet | passport | a4
+Output: For each card: its question, one or two sentences, up to six facts, and what a person can do next
+```
+
+The answer holds no names of people, no addresses, no keys and no words of a chat. An AI in a chat of AMC has the same tool under the same name.
+
+**Example prompt:** *"What may this agent do without asking me?"*
 
 ---
 

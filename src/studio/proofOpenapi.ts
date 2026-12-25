@@ -2,6 +2,7 @@
  * What a person can check for themselves, in Studio's API description: what leaves this computer, who changed a setting and which
  * keys sign. Each route has a router of its name in src/api and a page in docs.
  */
+import { surfacesOperations } from "./surfacesOpenapi.js";
 import { flag, full, integer, list, object, protectedEndpoints, stringList, text, type Paths } from "./protectedOpenapi.js";
 
 const way = object({ id: text, title: text, state: { ...text, enum: ["closed", "open", "asked", "unknown"], description: "asked: only when a person presses or types it." }, text,
@@ -55,4 +56,4 @@ function takeOutOperations(): Paths {
   ]);
 }
 
-export const proofOperations = (): Paths => ({ ...takeOutOperations(), ...leavesOperations(), ...settingChangesOperations(), ...signingKeysOperations(), ...daysSummaryOperations() });
+export const proofOperations = (): Paths => ({ ...takeOutOperations(), ...leavesOperations(), ...settingChangesOperations(), ...signingKeysOperations(), ...daysSummaryOperations(), ...surfacesOperations() });

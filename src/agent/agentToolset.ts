@@ -29,6 +29,7 @@ import { acpDelegatePermissionTool, acpDelegateTool } from "../tools/builtin/acp
 import { searchForAgents } from "../tools/webSearchService.js";
 import { webSearchTool, type WebSearchProvider } from "../tools/builtin/webSearchTool.js";
 import { askUserTool, type AskUserAnswerer } from "../tools/builtin/askUserTool.js";
+import { lookTool } from "../surfaces/lookTool.js";
 import { todoTool } from "../tools/builtin/todoTool.js";
 import { goalTool } from "../autonomy/goalTool.js";
 import { memorySearchTool } from "../learning/nativeMemory.js";
@@ -550,7 +551,7 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   registry.define(acpDelegatePermissionTool());
   registry.define(skills.tool);
   registry.define(goalTool(options.getGoal));
-  for (const tool of [memorySearchTool(workspace, agentId), ...folderTools(workspace, agentId)]) registry.define(tool);
+  for (const tool of [memorySearchTool(workspace, agentId), lookTool(workspace, agentId), ...folderTools(workspace, agentId)]) registry.define(tool);
   for (const tool of background.tools) registry.define(tool);
   // Kept-open delegates (SH-ORCH-05) belong to this toolset: shutdown releases them before the session is sealed.
   // `keepOpen` is admitted only while the model is offered `delegate_continue`, by the checks `schemas()` applies.

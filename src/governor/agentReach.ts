@@ -11,7 +11,7 @@ import { stopOf, type AgentRulesState } from "./agentRules.js";
 /** Each names every file or folder it opens in `path`. */
 const FILE_TOOLS: ReadonlySet<string> = new Set(["fs.read", "fs.write", "fs.edit", "apply_patch", "ls", "glob", "grep"]);
 /** These open no file, and give out nothing that was in one. */
-const WITHOUT_FILES: ReadonlySet<string> = new Set(["ask_user", "todo", "plan", "plan_exit", "get_goal", "tool_search", "web_fetch", "web_search", "http.fetch"]);
+const WITHOUT_FILES: ReadonlySet<string> = new Set(["ask_user", "todo", "plan", "plan_exit", "get_goal", "amc_look", "tool_search", "web_fetch", "web_search", "http.fetch"]);
 /** These start a program that can do things AMC does not see one by one. A command is a kind of action, so an owner can say never to it. */
 const PROGRAMS: ReadonlySet<string> = new Set(["run_code", "acp_delegate"]);
 

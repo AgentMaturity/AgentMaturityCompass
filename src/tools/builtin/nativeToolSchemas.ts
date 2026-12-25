@@ -22,6 +22,7 @@ import { ReadBeforeEditLedger } from "./readBeforeEdit.js";
 import { searchTools } from "./searchTools.js";
 import { sessionSpillReadTool } from "./sessionSpillReadTool.js";
 import { sessionSpillQueryTools } from "./sessionSpillQueryTools.js";
+import { lookTool } from "../../surfaces/lookTool.js";
 import { todoTool } from "./todoTool.js";
 import { toolSearchTool } from "./toolSearchTool.js";
 import { webFetchTool } from "./webFetchTool.js";
@@ -64,7 +65,7 @@ function inertDefinitions(workspace: string): ToolDefinition[] {
     ...fsTools({ ledger }), applyPatchTool({ ledger }), lsTool(), folderReadTool(["none in this listing"]), ...searchTools(), bashTool(),
     toolSearchTool({ catalog: () => [] }), sessionSpillReadTool({ workspace, agentId: "schema-listing", sessionId }),
     ...sessionSpillQueryTools({ workspace, agentId: "schema-listing", sessionId }),
-    memorySearchTool(workspace, "schema-listing"),
+    memorySearchTool(workspace, "schema-listing"), lookTool(workspace, "schema-listing"),
     webFetchTool({ record: never }), webSearchTool({ record: never }), askUserTool({ sessionId, record: never }),
     todoTool({ sessionId, record: never }), planTool({ sessionId, record: never }), planExitTool(() => { throw new Error("schema listing never runs a tool body"); }), skillLoadTool({ roots: [], record: never }), goalTool(),
     ...jobTools({ registry: new JobRegistry(), sessionId, ownerStep: () => undefined, run: () => { throw new Error("never runs"); } }),

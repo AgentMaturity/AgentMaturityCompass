@@ -48,7 +48,7 @@ export const labelFor = term => term.includes(".") ? term.split(".").map(words).
 const toolLabels = {
   "fs.read": "Read files", folder_read: "Read in other folders", "fs.write": "Write files", "fs.edit": "Edit files", apply_patch: "Apply file changes",
   ls: "List a folder", glob: "Find files by name", grep: "Search text in files", bash: "Run a command",
-  tool_search: "Find tools", memory_search: "Search memory", ask_user: "Ask you a question",
+  tool_search: "Find tools", memory_search: "Search memory", amc_look: "Look at what AMC knows about the agent", ask_user: "Ask you a question",
   web_fetch: "Read a web page", web_search: "Search the web", todo: "Track tasks", plan: "Plan work",
   plan_exit: "Ask to finish planning", "skill.load": "Read a skill", get_goal: "Read the current goal",
   job_start: "Start a job", job_list: "List jobs", job_output: "Read job output", job_kill: "Stop a job",

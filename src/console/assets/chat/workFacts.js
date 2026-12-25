@@ -13,6 +13,7 @@ export const toolWords = {
   bash: ["run", "Ran", "a command"], web_fetch: ["open", "Opened", "a web page"], web_search: ["search the web", "Searched the web"],
   ask_user: ["ask a question", "Asked a question"], todo: ["update the list", "Updated the list"],
   plan: ["update the plan", "Updated the plan"], plan_exit: ["finish planning", "Finished planning"],
+  amc_look: ["look at what AMC knows", "Looked at what AMC knows"],
   "skill.load": ["read a skill", "Read a skill"], get_goal: ["check the goal", "Checked the goal"],
   job_start: ["start a job", "Started a job"], job_list: ["list jobs", "Listed jobs"],
   job_output: ["read a job’s output", "Read a job’s output"], job_kill: ["stop a job", "Stopped a job"],

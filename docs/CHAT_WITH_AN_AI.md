@@ -85,6 +85,30 @@ Each one shows a card: one sentence, a few facts and what you can do next. Choos
 
 Without a chat, `amc shield` prints the same card, and so do the other words. `amc look` prints all nine, and `amc look score` prints the card of the score, because `amc score` has its own commands.
 
+## AMC's eight products and A4 in the chat
+
+AMC watches over the agent that you chat with. Nine cards answer the usual questions about it. Each card holds one or two sentences, a few numbers and what you can do next.
+
+| Card | It answers | You type |
+| --- | --- | --- |
+| Score | How far is this agent? | `/score` |
+| Shield | Does it hold when somebody tries to trick it? | `/shield` |
+| Enforce | What may it do, and what does it ask first? | `/enforce` |
+| Vault | Where are the keys, and what stays closed? | `/vault` |
+| Watch | What did it do? | `/watch` |
+| Comply | Which rules of the law are answered? | `/comply` |
+| Fleet | What are all my agents doing? | `/fleet` |
+| Passport | What can I show to somebody else? | `/passport` |
+| A4 | Can AMC build an agent for this job? | `/a4` |
+
+On the page, the button **AMC** at the message box opens the same cards beside your chat. Reading a card measures nothing and changes nothing. When nothing was measured yet, the card says so and names the first step.
+
+Only owners and auditors see the last thing that an agent did and the web sites that it may open. Everybody else sees numbers and names of agents.
+
+You can also ask in your own words, for example "What may you do here without asking me?". In a chat that works in a folder, the AI can read the same cards with the tool `amc_look`. It gets numbers and names of agents, and no names of people, no keys and no words of other chats. It reads without a question, unless the chat asks before every step. A new folder has the tool. In an older folder, an owner switches it on: open **What an AI may do** and find "Look at what AMC knows about the agent" in the list of tools.
+
+Another program gets the cards through [`amc mcp serve`](MCP_SERVER.md) or from `GET /api/v1/surfaces`.
+
 ## You come from Claude Code, Codex or pi
 
 Type the names you know. On the page, `/` in an empty message opens a list, and what you type after it finds the place. The terminal chat knows most of these names too.
