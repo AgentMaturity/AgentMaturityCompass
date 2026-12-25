@@ -69,7 +69,7 @@ export function lastChatName(workspace: string, agentId: string): string | null 
 
 const DAY = 86_400_000;
 /** `today 16:20`, `yesterday 16:20`, `3 Dec 16:20`, and the year when it is another one. */
-function when(at: number, now: number): string {
+export function when(at: number, now: number): string {
   const day = new Date(at), midnight = new Date(now).setHours(0, 0, 0, 0), time = day.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   if (at >= midnight) return `today ${time}`;
   if (new Date(at).setHours(0, 0, 0, 0) === new Date(midnight - DAY / 2).setHours(0, 0, 0, 0)) return `yesterday ${time}`;

@@ -82,7 +82,7 @@ export interface ChatCommand {
   /** Other names that people know it by, without the slash. */
   readonly also?: readonly string[];
   /** Where it stands in /help; "tools" when left out. */
-  readonly group?: "chat" | "ai" | "files" | "see" | "tools";
+  readonly group?: "chat" | "ai" | "files" | "see" | "tools" | "amc";
   /** What may stand behind the name, for /help: `[words]`, `<level>`. */
   readonly words?: string;
   /** For /help, at most 41 letters, so that a line fits 60. */

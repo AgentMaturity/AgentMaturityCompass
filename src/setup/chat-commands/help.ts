@@ -3,7 +3,7 @@ import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import { FIRST_KEYS, inWords, keysFor, readChatKeys, type ChatKeys } from "../nativeChatKeys.js";
 import type { ChatCommand } from "./command.js";
 
-const GROUPS = { chat: "Your chats", ai: "The AI", files: "Your files", see: "Look and check", tools: "Tools and add-ons" } as const;
+const GROUPS = { chat: "Your chats", ai: "The AI", files: "Your files", see: "Look and check", amc: "AMC", tools: "Tools and add-ons" } as const;
 const keyLines = (now: ChatKeys): readonly string[] => [`Enter sends. ${inWords(keysFor("line", now))} starts a new line.`, `Up brings back earlier questions, ${inWords(keysFor("search", now))} searches them.`, "Tab completes a command, and a file name after @.", `${inWords(keysFor("editor", now))} opens your editor. Drop a picture to add it.`,
   "While the AI works: Enter tells the AI now, Tab waits,",
   "Up takes a waiting message back, Esc stops the work.",
@@ -29,7 +29,7 @@ export const help: ChatCommand = {
   whileWorking: true,
   description: "Show the commands and the keys",
   async run(words, { workspace, say, log, own }) {
-    for (const line of helpLines(own.commands, words === "all", readChatKeys(workspace))) if (line.startsWith("  ")) log(line); else say(/^[A-Z][a-z -]+$/.test(line) ? chalk.bold(line) : line);
+    for (const line of helpLines(own.commands, words === "all", readChatKeys(workspace))) if (line.startsWith("  ")) log(line); else say(/^[A-Z][A-Za-z -]+$/.test(line) ? chalk.bold(line) : line);
     const addOns = own.extensions.prepareTurn().commands.map(one => `/${one.name}`), skills = own.skills().map(name => `/${escapeTerminalControls(name)}`);
     if (addOns.length) say(`Commands of your add-ons: ${addOns.join(", ")}`);
     if (skills.length) say(`Your skills: ${skills.join(", ")}`);

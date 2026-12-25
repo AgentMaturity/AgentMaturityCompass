@@ -105,7 +105,7 @@ export const compact: ChatCommand = {
   group: "chat",
   pro: true,
   needsChat: true,
-  words: "[what has to stay]",
+  words: "[keep]",
   description: "Make a long chat short",
   changes: true,
   async run(words, chat) {

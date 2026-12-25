@@ -1,0 +1,91 @@
+/** `/score` … `/a4`: the card of one AMC product in the chat, and `/amc` for all nine. The same cards stand on the page (src/surfaces/card.ts). */
+import chalk from "chalk";
+import { runningStudioBridgeBase } from "../../studio/studioBridge.js";
+import { SURFACE_WORDS, SURFACES, surfaceText, type Surface, type SurfaceCard, type SurfaceStep } from "../../surfaces/card.js";
+import { surfaceCard, surfaceCards } from "../../surfaces/surfaceCards.js";
+import { openExternalUrl } from "../../utils/openExternalUrl.js";
+import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import { when } from "../nativeInteractiveNavigation.js";
+import type { ChatCommand, ChatCommandView } from "./command.js";
+
+const FIRST_QUESTION = "What does this mean for me, and what should I do first?";
+
+/** The card for the screen, without its steps. The first line is the heading. */
+export function cardLines({ surface, says, facts, at }: SurfaceCard): string[] {
+  const { name, asks } = SURFACE_WORDS[surface], wide = Math.max(0, ...facts.map(({ label }) => label.length));
+  return [`${name} · ${asks}`, says, ...facts.map(({ label, value }) => `  ${label.padEnd(wide)}  ${value}`),
+    ...(at === null ? [] : [`Measured ${when(at, Date.now())}.`])].map(line => escapeTerminalControls(line));
+}
+
+/** The words for the AI. It gets numbers and the names of agents, as whenever an AI looks at AMC. */
+async function forTheAi({ workspace }: ChatCommandView, { surface, agentId }: SurfaceCard, asked: string): Promise<string> {
+  // The question stands first, because the first words name the chat. A line that begins with / would be a command.
+  return `${asked.startsWith("/") ? `My question: ${asked}` : asked}\n\n${surfaceText(await surfaceCard(surface, { workspace, agentId, sees: "counts" }))}`;
+}
+
+function openPage({ workspace, say, log }: ChatCommandView, page: string): void {
+  const origin = runningStudioBridgeBase(workspace); // an address of this computer, or null
+  if (origin === null) { say("AMC does not run in this folder yet. Type this in another terminal window, then choose the step again:"); log("  amc up"); return; }
+  const url = new URL(page, `${origin}/console/`).href;
+  say(openExternalUrl(url) ? "The page opens in your browser. If nothing opens, use this address:" : "Open this address in your browser:");
+  log(`  ${escapeTerminalControls(url)}`);
+}
+
+/** Runs what stands behind `amc` for this step and shows what it says. True when it ended well. */
+async function runStep({ amc, say, log }: ChatCommandView, command: string, quiet: boolean): Promise<boolean> {
+  const { code, stdout, cancelRequested } = await amc(command.trim().split(/\s+/)), lines = escapeTerminalControls(stdout).trimEnd().split("\n");
+  if (cancelRequested) { say("Stopped."); return false; }
+  if (!quiet || code !== 0) {
+    lines.slice(0, 40).forEach(line => { log(line); });
+    if (lines.length > 40) say(`${lines.length - 40} more lines. All of it: amc ${escapeTerminalControls(command)}`);
+  }
+  if (code !== 0) say(`AMC could not do this here. The same in another window: amc ${escapeTerminalControls(command)}`);
+  return code === 0;
+}
+
+/** A step with a word such as <name> in it needs something that only the person knows. */
+const runsHere = (command: string): boolean => !/[<>"'[\]]/.test(command);
+
+async function show(chat: ChatCommandView, surface: Surface): Promise<string | void> {
+  const { workspace, agentId, say, log, pick } = chat;
+  for (;;) {
+    const card = await surfaceCard(surface, { workspace, agentId, sees: "all" });
+    cardLines(card).forEach((line, at) => { if (line.startsWith("  ")) log(line); else say(at === 0 ? chalk.bold(line) : line); });
+    type Choice = SurfaceStep | "ask" | null;
+    const taken = await pick<Choice>("What next?", [...card.steps.map(step => ({ name: step.label, value: step })), { name: "Ask the AI about this", value: "ask" as const }, { name: "Nothing", value: null }]);
+    if (taken === null) return;
+    if (taken === "ask") {
+      const asked = await chat.question(`Your question (Enter asks: ${FIRST_QUESTION}): `);
+      return asked === null ? undefined : forTheAi(chat, card, asked.trim() || FIRST_QUESTION);
+    }
+    const { command } = taken;
+    if (command !== undefined && runsHere(command)) {
+      if (!await runStep(chat, command, taken.run !== undefined) || taken.run === undefined) return;
+      continue; // the same card with its new facts
+    }
+    if (command !== undefined) { say("Type this in another terminal window:"); log(`  amc ${escapeTerminalControls(command)}`); return; }
+    if (taken.page !== undefined) openPage(chat, taken.page);
+    return;
+  }
+}
+
+const one = (surface: Surface): ChatCommand => ({
+  name: surface,
+  group: "amc",
+  description: SURFACE_WORDS[surface].short,
+  // `/score why so low?` asks the AI at once.
+  run: async (words, chat) => words === "" ? show(chat, surface) : forTheAi(chat, await surfaceCard(surface, { workspace: chat.workspace, agentId: chat.agentId, sees: "counts" }), words)
+});
+
+const all: ChatCommand = {
+  name: "amc",
+  group: "amc",
+  description: "All nine at a glance",
+  async run(_words, chat) {
+    const cards = await surfaceCards({ workspace: chat.workspace, agentId: chat.agentId, sees: "all" });
+    const taken = await chat.pick<Surface | null>("Look at which one?", [...cards.map(({ surface, brief }) => ({ name: `/${surface} · ${SURFACE_WORDS[surface].short} · ${brief}`, value: surface })), { name: "Nothing", value: null }]);
+    return taken === null ? undefined : show(chat, taken);
+  }
+};
+
+export const surfaces: readonly ChatCommand[] = [all, ...SURFACES.map(one)];

@@ -10,7 +10,7 @@ export const rules: ChatCommand = {
   name: "rules",
   also: ["permissions", "sandbox"], // the name that people from Claude Code and Codex type
   group: "tools",
-  words: "[try command]",
+  words: "[try …]",
   whileWorking: true,
   description: "Show or try what an AI may do here",
   async run(words, { workspace, agentId, say, log: print }) {

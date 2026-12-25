@@ -10,7 +10,7 @@ const waits = ({ state }: SkillCard): boolean => state === "waiting" || state ==
 export const skills: ChatCommand = {
   name: "skills",
   group: "tools",
-  words: "[word | waiting]",
+  words: "[word]",
   description: "Show your skills and start one",
   async run(words, chat) {
     const { skills: all, notes } = listSkills(chat.workspace);
