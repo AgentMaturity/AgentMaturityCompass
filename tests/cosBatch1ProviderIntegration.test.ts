@@ -41,8 +41,11 @@ describe("P01 native CLI/ACP selectors", () => {
     const cli = routeFor(output, providerId, extra, model);
     const acp = acpRouteFor(acpOptions({ providerId, model, ...extra }));
     expect(cli).not.toBeNull();
-    expect(acp).toEqual(cli === null ? cli : viaAcp(cli));
     if (cli === null || "error" in acp) throw new Error("Expected a native route");
+    const { connectTimeoutMs, firstByteTimeoutMs, streamIdleTimeoutMs, ...base } = cli;
+    const wait = ["ollama", "lmstudio", "vllm", "llamacpp"].includes(providerId) ? 900_000 : 300_000;
+    expect([connectTimeoutMs, firstByteTimeoutMs, streamIdleTimeoutMs]).toEqual([wait, wait, wait]);
+    expect(acp).toEqual(viaAcp(base));
     const registry = new AdapterRegistry(); registry.register(cli);
     const described = discoverNativeProviders(providerId).providers[0]!;
     const registered = registry.describe()[0]!;
@@ -132,12 +135,15 @@ describe("P01 native CLI/ACP selectors", () => {
     expect(() => paramsFor("ollama", limit)).toThrow();
   });
 
-  // SH-PROVIDERS-02: Ollama now has its own `think` mapping; the provider without a decoded reasoning wire is OpenAI, which
-  // is refused with the limit named instead of silently reinterpreting the flag.
-  it.each([{ thinking: "enabled" }, { reasoningEffort: "high" }])("does not silently reinterpret reasoning controls for a provider without a reasoning wire: %j", options => {
-    expect(() => paramsFor("openai", 32, options)).toThrow(/not admitted for provider "openai"/);
+  it("passes an OpenAI reasoning level through to the request", () => {
+    expect(paramsFor("openai", 32, { reasoningEffort: "high" })).toEqual({ max_completion_tokens: 32, reasoning_effort: "high" });
+  });
+
+  it.each([{ thinking: "enabled" }, { reasoningEffort: "max" }])("refuses unsupported OpenAI controls before launch: %j", options => {
+    const reason = options.thinking ? /openai has no switch that turns thinking on/ : /--reasoning-effort for openai must be one of/;
+    expect(() => paramsFor("openai", 32, options)).toThrow(reason);
     // Startup rejects before a credential store, session, transport or stdio listener is created.
-    expect(() => startAcpStdio({ ...acpOptions(options), providerId: "openai", model: "fixture-model", credential: "OPENAI_API_KEY" })).toThrow(/not admitted for provider "openai"/);
+    expect(() => startAcpStdio({ ...acpOptions(options), providerId: "openai", model: "fixture-model", credential: "OPENAI_API_KEY" })).toThrow(reason);
   });
 
   it("retains the existing provider-specific parameter shapes", () => {

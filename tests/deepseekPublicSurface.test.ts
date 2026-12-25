@@ -207,7 +207,7 @@ describe("native DeepSeek actual public source surfaces (authored, unexecuted)",
   ])("actual ACP startup refuses invalid native options before binding stdio: %j", options => {
     const input = new PassThrough(), outputStream = new PassThrough();
     const init = acpInit(workspace(), { ...options, stdin: input, stdout: outputStream, stderr: outputStream });
-    expect(() => startAcpStdio(init)).toThrow(/DeepSeek|deepseek|positive integer/);
+    expect(() => startAcpStdio(init)).toThrow(options.providerId === "openai" ? /openai has no switch that turns thinking on/ : /DeepSeek|deepseek|positive integer/);
     expect(input.listenerCount("data")).toBe(0);
     expect(input.listenerCount("end")).toBe(0);
     expect(spawn).not.toHaveBeenCalled();
@@ -270,7 +270,7 @@ describe("native DeepSeek actual public source surfaces (authored, unexecuted)",
   ])("invalid SDK flags fail before ANY child exists, including untyped callers: %j", async invalid => {
     const options = { workspace: workspace(), provider: "deepseek", model: "fixture-model",
       command: ["fixture-node"], ...invalid } as unknown as native.AMCNativeClientOptions;
-    await expect(native.AMCNativeClient.start(options)).rejects.toThrow(/DeepSeek|deepseek|positive/);
+    await expect(native.AMCNativeClient.start(options)).rejects.toThrow(invalid.provider === "openai" ? /openai has no switch that turns thinking on/ : /DeepSeek|deepseek|positive/);
     expect(spawn).not.toHaveBeenCalled();
   });
 });
