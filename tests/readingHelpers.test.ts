@@ -1,9 +1,16 @@
 /** Helpers of a chat with a folder: which chats may have them, what the AI then sees, and what a helper can do. */
+import { EventEmitter } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { agentToolset } from "../src/agent/agentToolset.js";
 import { NATIVE_DELEGATION_CAPABILITIES } from "../src/agent/nativeToolCapabilities.js";
+import * as native from "../src/acp/acpNativeSession.js";
+import { startAcpStdio } from "../src/acp/acpStdioMain.js";
+import { loadOpsPolicy, opsPolicyPath, signOpsPolicy } from "../src/ops/policy.js";
+import { chatChoices } from "../src/settings/chatSettings.js";
+import { settingsFrom } from "../src/settings/settingsStore.js";
+import { sha256Hex } from "../src/utils/hash.js";
 import { activateKillSwitch } from "../src/runtime/killSwitch.js";
 import { helpersOfProgram, helpersRefusal } from "../src/studio/helpersOfChat.js";
 import { nativeTaskId, NativeTaskDescriptors } from "../src/studio/nativeTaskDescriptors.js";
@@ -134,18 +141,75 @@ describe("which chats can have helpers", () => {
   });
 });
 
-test("the program of a chat learns about helpers only from the signed record of that chat", () => {
+function signedChat(provider: "stub" | "ollama" = "stub", model: string | null = null) {
   const principalId = "session:LOCAL_USER:me", clientRequestId = "3f0c2a52-6d1f-4c0a-9a53-0f3c5f1d2b77";
   const workspace = folder(), taskId = nativeTaskId(principalId, clientRequestId), now = Date.now(), store = new NativeTaskDescriptors(workspace);
   mkdirSync(store.directory, { recursive: true });
   const program = { workspace, steeringTaskId: taskId, tools: "workspace", approvalMode: "default" };
   const write = (settings: Record<string, boolean | number | string>) => store.write({ kind: "amc/studio-native-task/v1", taskId, principalId, agentId: "default", demo: false,
-    sessionId: null, provider: "stub", model: null, tools: "workspace", toolsDigest: "b".repeat(64), approvalMode: "default", settings, maxSteps: 4, maxTokens: 256, createdAt: now, updatedAt: now,
+    sessionId: null, provider, model, tools: "workspace", toolsDigest: "b".repeat(64), approvalMode: "default", settings, maxSteps: 4, maxTokens: 256, createdAt: now, updatedAt: now,
     revision: 1, pendingTurn: true, closed: false, submissions: [{ clientRequestId, bodyHash: "c".repeat(64), revision: 1 }] });
+  return { write, program, taskId };
+}
+
+test("the program of a chat learns about helpers only from the signed record of that chat", () => {
+  const { write, program, taskId } = signedChat();
   write({ "chat.effort": "high" });
   expect(helpersOfProgram(program)).toBeNull();
   write({ "chat.helpers": true, "chat.helpers.at-once": 2 });
   expect(helpersOfProgram(program)).toMatchObject({ atOnce: 2, minutes: 5 });
   expect(helpersOfProgram(program)!.refusal()).toBeNull();
   for (const other of [{ steeringTaskId: undefined }, { tools: "none" }, { trialReview: "a" }, { detachedTask: taskId }]) expect(helpersOfProgram({ ...program, ...other })).toBeNull();
+});
+
+test("the owner's signed highest level applies to a helper too", () => {
+  const workspace = folder(), policy = loadOpsPolicy(workspace);
+  writeFileSync(opsPolicyPath(workspace), JSON.stringify({ ...policy, opsPolicy: { ...policy.opsPolicy, ais: { highestThinking: "low" } } }));
+  signOpsPolicy(workspace);
+  const here = { workspace, provider: "anthropic", model: "claude-opus-5", tools: "workspace" };
+  const options = (level: string) => chatChoices(here, settingsFrom({ "chat.helpers": true }, {}), { "chat.helpers.effort": level });
+  expect(options("low").find(row => row.id === "chat.helpers.effort")).toMatchObject({ offered: ["chat", "off", "low"], value: "low" });
+  expect(() => options("medium")).toThrow('The owner of this workspace allows at most "A little"');
+});
+
+/** Open through ACP and inspect what goes into the session before any model request. */
+async function openChat(level?: string) {
+  const model = "gpt-oss:20b", { write, program } = signedChat("ollama", model);
+  write({ "chat.helpers": true, "chat.effort": "off", "chat.temperature": 0.7, ...(level ? { "chat.helpers.effort": level } : {}) });
+  const stdin = new EventEmitter(), frames: { id: number; error?: unknown }[] = [];
+  const handle = startAcpStdio({ workspace: program.workspace, steeringTaskId: program.steeringTaskId, sdkSteering: "denied",
+    agentId: "default", providerId: "ollama", model, systemPrompt: "Read", tools: "workspace", maxTokens: 256, maxSteps: 4, thinking: "disabled",
+    credentialsMode: "operator-only", credentialsHome: program.workspace, stdin, stderr: { write: () => true },
+    stdout: { write: bytes => { frames.push(JSON.parse(bytes.toString()) as typeof frames[number]); return true; } } });
+  const start = vi.spyOn(native, "prepareAcpNativeSession");
+  const call = async (id: number, method: string, params: object) => {
+    stdin.emit("data", Buffer.from(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"));
+    await vi.waitFor(() => expect(frames.some(frame => frame.id === id)).toBe(true), { timeout: 15_000 });
+    expect(frames.find(frame => frame.id === id)?.error).toBeUndefined();
+  };
+  try {
+    await call(1, "initialize", { protocolVersion: 1, clientCapabilities: {} });
+    await call(2, "session/new", { cwd: program.workspace, mcpServers: [] });
+    expect(start).toHaveBeenCalledOnce();
+    return start.mock.calls[0]![0];
+  } finally { start.mockRestore(); await handle.close(); }
+}
+
+test("an older chat without a helper level keeps its composition and policy fingerprints", async () => {
+  const { session, helpers } = await openChat();
+  const limits = { atOnce: 3, minutes: 5 };
+  expect(helpers).toMatchObject(limits);
+  expect(helpers?.params).toBeUndefined();
+  expect(session.compositionDigest).toBe(sha256Hex(JSON.stringify({ surface: "acp-native", provider: "ollama", model: "gpt-oss:20b",
+    tools: "workspace", maxTokens: 256, maxSteps: 4, helpers: limits, mcp: null })));
+  expect(session.policyDigest).toBe(sha256Hex(JSON.stringify({ tools: "workspace",
+    signedTools: loadVerifiedToolsConfigSnapshot(session.workspace).digestSha256, helpers: limits, mcp: null })));
+});
+
+test.each(["high", "off"])("a helper at %s takes the chat temperature only when both think alike", async level => {
+  const { session, helpers } = await openChat(level);
+  expect(session.route.params).toMatchObject({ think: false, options: { temperature: 0.7 } });
+  expect(helpers?.params?.think).toBe(level === "off" ? false : "high");
+  if (level === "off") expect(helpers?.params).toMatchObject({ options: { temperature: 0.7 } });
+  else expect(helpers?.params).not.toHaveProperty("options.temperature");
 });

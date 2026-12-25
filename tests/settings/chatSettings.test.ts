@@ -137,7 +137,7 @@ describe("helpers", () => {
   const rows = (to: ChatAi, kept = usual(), asked?: Choices) => chatChoices(to, kept, asked).filter(({ id }) => id.startsWith("chat.helpers"));
 
   test("a chat with a folder has the choice, and its record holds only what differs", () => {
-    expect(rows(folder)).toMatchObject([{ id: "chat.helpers", value: false, from: "default" }, { id: "chat.helpers.may", value: "read" }, { id: "chat.helpers.at-once", value: 3 }, { id: "chat.helpers.minutes", value: 5 }]);
+    expect(rows(folder)).toMatchObject([{ id: "chat.helpers", value: false, from: "default" }, { id: "chat.helpers.may", value: "read" }, { id: "chat.helpers.effort", value: "chat" }, { id: "chat.helpers.at-once", value: 3 }, { id: "chat.helpers.minutes", value: 5 }]);
     expect(recordedChoices(rows(folder))).toEqual({});
     expect(recordedChoices(rows(folder, on, { "chat.helpers.at-once": 8 }))).toEqual({ "chat.helpers": true, "chat.helpers.at-once": 8 });
     expect(helperLimits({ "chat.helpers": true, "chat.helpers.at-once": 8 })).toEqual({ atOnce: 8, minutes: 5, may: "read" });
@@ -152,11 +152,26 @@ describe("helpers", () => {
     expect(refusal(() => rows({ ...folder, noHelpers: "The reason of the folder." }, usual(), { "chat.helpers": true }))).toEqual(["AI_LACKS_VALUE", 409, "The reason of the folder."]);
   });
 
+  test.each([
+    [CLAUDE, ALL, ALL], [OPENAI, ["low", "medium", "high"], []],
+    [DEEPSEEK, ["off", "low", "high", "max"], ["off", "low", "high", "max"]],
+    [GEMINI, ["off", "low", "medium", "high"], ["low", "high"]],
+    [OLLAMA, ["off", "low", "medium", "high", "max"], []], [ai("stub", null), [], []]
+  ] as const)("helpers can follow the chat or use the levels of %j", (provider, offered, known) => {
+    const here = { ...provider, tools: "workspace" };
+    expect(rows(here, on).find(row => row.id === "chat.helpers.effort")).toMatchObject({
+      value: "chat", offered: ["chat", ...offered], known: ["chat", ...known]
+    });
+    const choose = () => recordedChoices(rows(here, on, { "chat.helpers.effort": "high" }));
+    if (!offered.length) expect(refusal(choose).slice(0, 2)).toEqual(["AI_LACKS_VALUE", 409]);
+    else expect(helperLimits(choose())).toMatchObject({ effort: "high" });
+  });
+
   test("a helper has less time than the answer", () => {
     const why = "One answer may take 10 minutes here, so a helper gets at most 9.";
-    expect(rows(folder, usual(), { "chat.helpers.minutes": 9 })[3]).toMatchObject({ value: 9, from: "chat" });
+    expect(rows(folder, usual(), { "chat.helpers.minutes": 9 })[4]).toMatchObject({ value: 9, from: "chat" });
     expect(refusal(() => rows(folder, usual(), { "chat.helpers.minutes": 10 }))).toEqual(["AI_LACKS_VALUE", 409, why]);
-    expect(rows(folder, settingsFrom({ "chat.helpers.minutes": 30 }, {}))[3]).toMatchObject({ value: 5, note: `Your usual choice "30 minutes" does not count here. ${why}` });
-    expect(rows({ ...folder, answerMinutes: 3 })[3]).toMatchObject({ value: 2, from: "ai" });
+    expect(rows(folder, settingsFrom({ "chat.helpers.minutes": 30 }, {}))[4]).toMatchObject({ value: 5, note: `Your usual choice "30 minutes" does not count here. ${why}` });
+    expect(rows({ ...folder, answerMinutes: 3 })[4]).toMatchObject({ value: 2, from: "ai" });
   });
 });
