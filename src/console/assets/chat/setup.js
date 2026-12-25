@@ -124,7 +124,8 @@ function permissions({ scope, limits, shell }, folder, task, tune, setup) {
     ${limits.turnTimeoutMs && `The AI has ${limits.turnTimeoutMs / 60000} minutes to work, excluding time waiting for permission.`}</p>`;
 }
 
-export function folderOptions({ can, task, setup = null, settings = {}, tune = undefined, ai, files, web = false, folder = !web }) {
+/** @param {{ tune?: Record<string, unknown>, [more: string]: any }} view `tune`: what the person chose for this chat, undefined while nothing was. */
+export function folderOptions({ can, task, setup = null, settings = {}, tune, ai, files, web = false, folder = !web }) {
   const { scope, validation: checks, limits } = can, pin = task?.validationSelection ?? settings.validation;
   const tools = scope.tools.filter(t => !task?.toolNames || task.toolNames.includes(t.name));
   return html`<form data-act="settings" data-config="${checks?.configSha256}" class="c-work c-settings">
