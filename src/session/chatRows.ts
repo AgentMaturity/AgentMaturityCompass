@@ -115,6 +115,13 @@ function goneOn(history: SessionEventHistory, browser: readonly NativeTaskDescri
     ? [(JSON.parse(row.meta_json) as { parentSession?: { sessionId?: unknown } }).parentSession?.sessionId] : []));
 }
 
+/** The copies that begin where a chat was closed for good. `amc ask --continue` goes on in one, so it is no side question. */
+function goOnAfterTheEnd(history: SessionEventHistory): ReadonlySet<string> {
+  const ends = new Set<unknown>(history.events.flatMap(row => row.event_type === "session/close" ? [row.event_hash] : []));
+  return new Set(history.events.flatMap(row => row.event_type === "session/open"
+    && ends.has((JSON.parse(row.meta_json) as { parentSession?: { finalEventHash?: unknown } }).parentSession?.finalEventHash) ? [row.session_id] : []));
+}
+
 /** A question beside a chat (/btw), or a short form of one: a closed copy with one answer. */
 export const besideAnother = ({ state, parentSessionId, turns }: NativeSessionSummary): boolean => state === "sealed" && parentSessionId !== null && turns === 1;
 
@@ -133,7 +140,7 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
   const descriptors = new NativeTaskDescriptors(workspace);
   let kept: NativeTaskDescriptor[] | null = null;
   try { kept = [...descriptors.scan()]; } catch { notes.push(NO_BROWSER); }
-  const ofBrowser = new Set(kept?.map(chat => chat.sessionId)), help = helpers(history), deleted = deletedChats(history), moved = goneOn(history, kept);
+  const ofBrowser = new Set(kept?.map(chat => chat.sessionId)), help = helpers(history), deleted = deletedChats(history), moved = goneOn(history, kept), later = goOnAfterTheEnd(history);
   const sessions = new Map(summarizeNativeSessions(workspace, agentId, history).map(session => [session.sessionId, session]));
 
   const mine = (kept ?? []).filter(chat => here.person !== null && browserPerson(chat.principalId) === here.person && chat.agentId === agentId
@@ -151,7 +158,7 @@ export function listChats(workspace: string, agentId: string, options: ChatRowOp
   // Without the records of the browser chats AMC cannot leave them out here, and one of them can be somebody else's.
   const terminal = [...sessions.values()].filter(session => session.source === "native" && session.agentId === agentId
     && !ofBrowser.has(session.sessionId) && !help.has(session.sessionId) && !deleted.has(session.sessionId) && !moved.has(session.sessionId)
-    && !(besideAnother(session) && marks[session.sessionId]?.name === undefined));
+    && (later.has(session.sessionId) || !besideAnother(session) || marks[session.sessionId]?.name !== undefined));
   const shown = here.seesTerminal && (kept !== null || here.alone) ? terminal : [];
   if (terminal.length > 0 && !here.seesTerminal && here.note === undefined) notes.push(options.signedIn === undefined ? OWNER_ONLY : SEVERAL);
   const rows = new Map<string, EvidenceEvent[]>(shown.map(session => [session.sessionId, []]));
