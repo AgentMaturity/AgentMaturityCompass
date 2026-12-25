@@ -19,6 +19,7 @@ import { sha256Hex } from "../../src/utils/hash.js";
 import { initWorkspace } from "../../src/workspace.js";
 import { THIS_COMPUTER } from "../../src/you/personalFile.js";
 import { installLayer } from "../helpers/managedLayer.js";
+import { seedChat } from "../helpers/recordedChat.js";
 import { asTerminal, flagIn, talk } from "../helpers/terminalChat.js";
 import { trustFolderForTest } from "../helpers/trustFolder.js";
 import { at, ownHome } from "./home.js";
@@ -45,11 +46,11 @@ describe("how hard the AI thinks in a new chat of the terminal", () => {
     }
   });
 
-  test("does not change a chat that goes on, which still gets what the AI needs", () => {
+  test("keeps the thinking of a chat that goes on", () => {
     changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
     for (const typed of [{ session: "a-chat" }, { forkFrom: "a-chat" }]) {
       expect(usual(typed), JSON.stringify(typed)).toEqual({ flags: {} });
-      expect(usual(typed, DEEPSEEK), JSON.stringify(typed)).toEqual({ flags: { effort: "off" }, note: FOLDER });
+      expect(usual(typed, DEEPSEEK), JSON.stringify(typed)).toEqual({ flags: {} });
     }
   });
 
@@ -61,10 +62,10 @@ describe("how hard the AI thinks in a new chat of the terminal", () => {
     expect(usual()).toEqual({ flags: { effort: "max" } });
   });
 
-  test("is off with DeepSeek without tools, whatever the person usually wants", () => {
-    expect(usual({}, DEEPSEEK)).toEqual({ flags: { effort: "off" }, note: FOLDER });
+  test("works with DeepSeek with or without tools", () => {
+    expect(usual({}, DEEPSEEK)).toEqual({ flags: {} });
     changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
-    expect(usual({}, DEEPSEEK)).toEqual({ flags: { effort: "off" }, note: FOLDER });
+    expect(usual({}, DEEPSEEK)).toEqual({ flags: { effort: "high" } });
     expect(usual({}, { ...DEEPSEEK, tools: "workspace" })).toEqual({ flags: { effort: "high" } });
   });
 
@@ -72,7 +73,7 @@ describe("how hard the AI thinks in a new chat of the terminal", () => {
     changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
     initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
     const { userId } = initUsersConfig({ workspace: at.project, username: userInfo().username, password: randomUUID() }).owner;
-    expect(usual()).toEqual({ flags: {} });
+    expect(usual()).toEqual({ flags: { effort: "high" } });
     changeSettings(userId, { "chat.effort": "low" });
     expect(usual()).toEqual({ flags: { effort: "low" } });
     writeFileSync(usersConfigPath(at.project), "v: 1\nupdatedTs: 1\nusers: []\n");
@@ -90,9 +91,9 @@ test("a new chat in the terminal takes the usual numbers, a typed one wins, and 
   expect(chatCommandLimits(at.project, { session: "one" }, { commandMinutes: "2" })).toEqual({ commandMinutes: "2" });
 });
 
-test("the steps for one answer are 64, what the person usually wants, what a chat began with, or what is typed", () => {
+test("the steps for one answer are 128, what the person usually wants, what a chat began with, or what is typed", () => {
   const steps = (typed: Parameters<typeof usualSteps>[1] = {}, provider = "anthropic") => usualSteps(at.project, typed, provider);
-  expect([steps(), steps({}, "stub"), steps({ maxSteps: "5" })]).toEqual(["64", "2", "5"]);
+  expect([steps(), steps({}, "stub"), steps({ maxSteps: "5" })]).toEqual(["128", "2", "5"]);
   changeSettings(THIS_COMPUTER, { "chat.steps": 20 });
   expect([steps(), steps({}, "stub"), steps({ maxSteps: "5" })]).toEqual(["20", "2", "5"]);
   initWorkspace({ workspacePath: at.project, trustBoundaryMode: "isolated" });
@@ -140,33 +141,29 @@ describe("amc chat", () => {
 
   test("leaves a chat that is taken up again as it was, and thinks as usual in the next new one", async () => {
     changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
-    const earlier = new SessionService(at.project);
-    earlier.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
-    earlier.releaseWithoutClosing();
-    const { levels } = await chat(["Hello", "/resume", "1", "resume", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
+    seedChat(at.project, "earlier", "Before?", "Yes.");
+    const { levels } = await chat(["Hello", "/resume", "1", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
     expect(levels).toEqual(["high", undefined, "high"]);
   }, 60_000);
 
   test("hands on the usual numbers for commands, and a chat that is taken up again keeps its own", async () => {
     changeSettings(THIS_COMPUTER, { "chat.command-time": 5, "chat.command-output": "16" });
-    const earlier = new SessionService(at.project);
-    earlier.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
-    earlier.releaseWithoutClosing();
-    const talked = await talk(runNativeInteractiveSession, at, ["Hello", "/resume", "1", "resume", "Again", "/clear", "Something new"], CLAUDE);
+    seedChat(at.project, "earlier", "Before?", "Yes.");
+    const talked = await talk(runNativeInteractiveSession, at, ["Hello", "/resume", "1", "Again", "/clear", "Something new"], CLAUDE);
     expect(["--command-minutes", "--command-output-kb"].map(flag => flagIn(talked, flag))).toEqual([["5", undefined, "5"], ["16", undefined, "16"]]);
   }, 60_000);
 
-  test("gives an answer 64 steps, and a chat that is taken up again its own number", async () => {
-    const earlier = new SessionService(at.project);
-    earlier.open({ agentId: "default", harnessVersion: "test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex(JSON.stringify({ maxStepsPerTurn: 8 })) });
-    earlier.releaseWithoutClosing();
-    const talked = await talk(runNativeInteractiveSession, at, ["Hello", "/resume", "1", "resume", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
-    expect(flagIn(talked, "--max-steps")).toEqual(["64", "8", "64"]);
-    expect(talked.said).toContain("Limits per question: 64 steps.");
+  test("gives an answer 128 steps, and a chat that is taken up again its own number", async () => {
+    changeSettings(THIS_COMPUTER, { "look.depth": "pro" });
+    seedChat(at.project, "earlier", "Before?", "Yes.");
+    const talked = await talk(runNativeInteractiveSession, at, ["Hello", "/resume", "1", "Again", "/clear", "Something new"], { provider: "anthropic", model: "claude-opus-5" });
+    expect(flagIn(talked, "--max-steps")).toEqual(["128", "8", "128"]);
+    expect(talked.said).toContain("Limits per question: 128 steps.");
   }, 60_000);
 
-  test("tells the person before the first message why the AI does not think", async () => {
+  test("sends the chosen level to DeepSeek without a folder", async () => {
+    changeSettings(THIS_COMPUTER, { "chat.effort": "high" });
     const { levels, said } = await chat(["Hello"], { provider: "deepseek", model: "deepseek-chat" });
-    expect([levels, said.includes(FOLDER)]).toEqual([["off"], true]);
+    expect([levels, said.includes(FOLDER)]).toEqual([["high"], false]);
   }, 60_000);
 });

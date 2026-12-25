@@ -182,10 +182,16 @@ describe("Studio, hosted workspaces and the versioned API", () => {
 
   test("keeps a guard or a reason for every Studio and host route", () => {
     expect(compareAccess(inventory, reviewedAccess)).toEqual([]);
+  });
+
+  test("includes delegated routes with the methods accepted by their handlers", () => {
     expect(routes).toEqual(expect.arrayContaining([
+      "POST /auth/here", "POST /auth/lock", "POST /auth/unlock", "GET /auth/organisation",
+      "POST /api/v1/mcp/servers/place", "POST /api/v1/mcp/servers/place/sign",
       "GET /bridge/health", "POST /bridge/lease/verify", "POST /bridge/hooks/acs/v0.1", "POST /bridge/hooks/codex/v1",
       "POST /bridge/hooks/aep/0.1/events", "POST /bridge/gemini/v1beta/models/{}:generateContent", "POST /bridge/openai/v1/batches",
       "GET /host/events", "GET /host/healthz", "GET /host/readyz",
+      "GET /api/v1/native-tasks/{}/background", "POST /api/v1/native-tasks/{}/background/stop",
       "GET /api/v1/native-tasks/files", "GET /api/v1/native-tasks/{}/draft", "GET /api/v1/native-tasks/{}/next", "GET /api/v1/native-tasks/{}/output",
       "POST /api/v1/a4/examples", "GET /api/v1/a4/examples/{}", "DELETE /api/v1/a4/examples/{}",
       "POST /api/v1/a4/examples/{}/continue", "GET /api/v1/a4/examples/{}/file",

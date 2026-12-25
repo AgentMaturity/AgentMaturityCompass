@@ -17,7 +17,7 @@ test("private links require an operator with a terminal on both ends", () => {
     expect(linkTerminal(dir, { [marker]: "1" }, tty, tty), marker).toBe(false);
 });
 
-test.skipIf(process.platform === "win32").each(["bare", "up"])("%s start, up, account and down use one home workspace over SSH", async first => {
+test.skipIf(process.platform === "win32").each(["open", "up"])("%s start, up, account and down use one home workspace over SSH", async first => {
   const home = mkdtempSync(join(tmpdir(), "terminal-"));
   const env = { PATH: process.env.PATH, HOME: home, AMC_HOME: join(home, ".amc"), TMPDIR: tmpdir(),
     AMC_CREDENTIALS_FILE: join(home, ".credentials.yaml"), FIRST_UP: first === "up" ? "1" : "", AMC_VAULT_REMEMBER_FILE: join(home, "remember.json"), AMC_NO_AUTO_REBUILD: "1",

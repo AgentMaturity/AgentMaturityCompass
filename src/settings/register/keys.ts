@@ -15,13 +15,13 @@ export const KEY_SETTINGS = {
   },
   "keys.spelling": {
     group: "keys", title: "Mark spelling mistakes",
-    help: "In the message field of a chat. Your browser makes the marks. Some browsers can send text away to check it. That is a choice in the browser.",
+    help: "Your browser marks spelling in the message field. Some browsers can send text away to check it. Your browser settings control this.",
     find: "spell check spellcheck spelling red line underline typo correct", page: true, takesEffect: "now", pro: true,
     control: { kind: "choice", values: { computer: "Like your browser", on: "On", off: "Off" }, default: "computer" }
   },
   "keys.own": {
     group: "keys", title: "Shortcuts",
-    help: "Give an action other keys, or none. A terminal writes all your own keys at once, for example with: amc settings set keys.own new-chat=mod+shift+y",
+    help: "Choose other keys for an action or leave it without keys. Set all your keys at once in the terminal with a command like amc settings set keys.own new-chat=mod+shift+y.",
     find: "shortcut hotkey keybinding key binding keyboard change remap", page: true, takesEffect: "now", pro: true,
     control: { kind: "map", most: 40, longest: 40, default: {} }
   }

@@ -69,7 +69,7 @@ describe("the question", () => {
     const ask = await pressIn(2, "answers.shorter");
     const { data } = await say(ask.id, { answer: "yes" });
     expect(data.lines).toEqual([{ id: data.added[0], number: 1, kind: "answers", text: "Short answers first.", on: true, from: "asked",
-      because: "You pressed Shorter in two chats and said yes.", assistant: null, at: expect.any(String) }]);
+      because: "You pressed Shorter in two chats and said yes.", assistant: null, checked: null, at: expect.any(String) }]);
     expect(data.noticed).toEqual([]);
     expect(await pressIn(3, "answers.shorter")).toBeNull();
     expect((await send("GET")).data.noticed).toEqual([]);

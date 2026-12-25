@@ -24,7 +24,7 @@ const dirs: string[] = [];
 /** Call it from `afterEach`. */
 export function cleanUp(): void { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); vi.unstubAllEnvs(); }
 
-export function folder(extra: ReturnType<typeof startingToolsConfig>["tools"]["allowedTools"] = [{ name: "grep", actionClass: "READ_ONLY" }]): string {
+export function folder(extra: ReturnType<typeof startingToolsConfig>["tools"]["allowedTools"] = []): string {
   clearAgentMarkersForTest();
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "reading-helpers-fixture");
   vi.stubEnv("AMC_TRUST_WORKSPACE", "1");

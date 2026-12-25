@@ -17,6 +17,7 @@ import { openLedger } from "../../src/ledger/ledger.js";
 import { readSignedAgentContextPlugin } from "../../src/prompt/agentContextPluginFile.js";
 import { buildPromptPackForApi } from "../../src/prompt/promptPackApi.js";
 import { promptLatestPackPath } from "../../src/prompt/promptPolicyStore.js";
+import { memoryOf } from "../../src/session/memoryParts.js";
 import { AMCNativeClient } from "../../src/sdk/nativeAgentClient.js";
 import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "../../src/studio/nativeTaskContext.js";
 import * as projection from "../../src/studio/nativeTaskProjection.js";
@@ -118,7 +119,7 @@ describe("Studio's native task start hands the composed prompt to the child (P2-
   function doubleChild() {
     vi.spyOn(projection, "readNativeTaskProjection").mockImplementation(() => ({ history: { status: "authenticated", backend: "sqlite", headEventHash: "a".repeat(64),
       eventCount: 1, message: "synthetic" }, storeHeadEventHash: "a".repeat(64), validation: { status: "not-requested", turn: null, configSha256: null, checks: [] },
-      validationOutputs: [], events: [], nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, closed: false, approvals: [], approvalError: null }) as never);
+      hosts: [], memory: memoryOf([]), validationOutputs: [], events: [], nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, closed: false, approvals: [], approvalError: null }) as never);
     const session = { sessionId: "p237-synthetic-session", prompt: vi.fn(() => ({ result: Promise.resolve(), cancel: vi.fn() })), release: vi.fn(async () => {}) };
     return vi.spyOn(AMCNativeClient, "start").mockImplementation(async () => ({ capabilities: {}, processClosed: false, session,
       newSession: vi.fn(async () => session), close: vi.fn(async () => {}) }) as unknown as AMCNativeClient);

@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { OWNER_FOR_PEOPLE_PATHS, SIGNATURE_NAME_PATH } from "../../src/studio/nativeAdmission.js";
 import { USER_ROLES } from "../../src/auth/roles.js";
 import { CLI_BRIDGE_ROLES } from "../../src/studio/cliBridge.js";
 import { defaultGatewayConfig } from "../../src/gateway/config.js";
@@ -84,6 +86,7 @@ function literal(expr: ts.Expression, values: Bindings, depth = 0): string {
   if (depth > 5) throw new Error("cyclic route binding");
   const node = unwrap(expr);
   if (ts.isStringLiteralLike(node) || ts.isRegularExpressionLiteral(node)) return node.text;
+  if (ts.isIdentifier(node) && node.text === "SIGNATURE_NAME_PATH" && !values.has(node.text)) return SIGNATURE_NAME_PATH;
   if (ts.isIdentifier(node) && values.has(node.text)) return literal(values.get(node.text)!, values, depth + 1);
   if (ts.isTemplateExpression(node)) {
     return node.head.text + node.templateSpans.map(span => literal(span.expression, values, depth + 1) + span.literal.text).join("");
@@ -112,6 +115,7 @@ function usesMatcher(expr: ts.Node, ctx: Context, seen = new Set<string>()): boo
 }
 
 function includesRoutes(expr: ts.CallExpression): Pattern[] {
+  if (expr.getText() === "OWNER_FOR_PEOPLE_PATHS.includes(pathname)") return OWNER_FOR_PEOPLE_PATHS.map(path => ({ path }));
   if (!ts.isPropertyAccessExpression(expr.expression) || !ts.isArrayLiteralExpression(expr.expression.expression)) {
     throw new Error("unrecognized dispatch list");
   }
@@ -169,6 +173,15 @@ function intersect(first: Pattern[], second: Pattern[]): Pattern[] {
 
 function patterns(expression: ts.Expression, ctx: Context, seen = new Set<string>()): Pattern[] {
   const node = unwrap(expression);
+  if (ctx.surface === "api") {
+    if (node.getText() === 'new URL(req.url ?? pathname, "http://amc.invalid").search !== ""') return [];
+    if (ts.isPropertyAccessExpression(node) && node.questionDotToken && ts.isCallExpression(node.expression) &&
+        node.expression.expression.getText() === "pathParam") return patterns(node.expression, ctx, seen);
+    if (node.getText() === "pathname === ROOT ? null : pathname.slice(ROOT.length + 1)") {
+      const root = literal(ctx.values.get("ROOT")!, ctx.values);
+      return [{ path: root }, { path: root + "/{}" }];
+    }
+  }
   if (ts.isIdentifier(node)) {
     if (Object.hasOwn(ctx.roots, node.text)) return [];
     const binding = ctx.values.get(node.text);
@@ -176,6 +189,8 @@ function patterns(expression: ts.Expression, ctx: Context, seen = new Set<string
         binding.right.getText() === '"/auth/owner-check"') return [];
     // A second refusal on the A4 part of the computer list does not register an A4 handler.
     if (ctx.surface === "studio" && node.text === "accountOnly" && binding?.getText() === 'pathname.startsWith("/api/v1/a4/")') return [];
+    if (ctx.surface === "studio" && node.text === "locked" && binding?.getText() ===
+        'secretEquals(req.headers["x-amc-admin-token"], options.token) ? null : await lockedAnswer(options.workspace, req, pathname)') return [];
     if (node.text === "refusal" && binding && ts.isConditionalExpression(binding) &&
         binding.condition.getText() === 'pathname === "/cli/batch"' && binding.whenTrue.getText() === "cliBatchRefusal(parsed, access)" &&
         binding.whenFalse.getText() === "cliExecRefusal(parsed, access)") return [];
@@ -186,6 +201,12 @@ function patterns(expression: ts.Expression, ctx: Context, seen = new Set<string
     // A router refusing other families does not add a handler.
     if (ctx.surface === "studio" && node.operand.getText() === "isThisComputerRoute(pathname, method, req.url)") return [];
     if (ctx.surface === "studio" && node.operand.getText() === "recoveryRoute(pathname, method)") return [];
+    // placeRoute splits the two POST handlers already matched by its caller.
+    if (ctx.surface === "api" && node.operand.getText() === 'pathname.endsWith("/sign")' &&
+        node.getSourceFile().fileName === "src/api/mcpServerStepsRouter.ts" &&
+        node.getSourceFile().text.includes('if ((pathname === "/api/v1/mcp/servers/place" || pathname === "/api/v1/mcp/servers/place/sign") && method === "POST")')) return [];
+    if (ctx.surface === "api" && ts.isParenthesizedExpression(node.operand) && ts.isIfStatement(node.parent)
+        && node.parent.thenStatement.getText() === "return false;") return patterns(node.operand, ctx, seen);
     if (ts.isIdentifier(node.operand) && Object.hasOwn(ctx.roots, node.operand.text)) return [];
     if (ts.isCallExpression(node.operand) && node.operand.expression.getText().endsWith(".startsWith")) return [];
     if (!hasPath(node, ctx)) return [];
@@ -396,7 +417,7 @@ function preparation(node: ts.IfStatement): boolean {
   return (node.expression.getText() === '(req.method === "GET" && (pathname === "/audit/policy" || pathname === "/audit/map/active")) || (req.method === "POST" && (pathname === "/audit/policy/apply" || pathname === "/audit/map/apply"))' &&
         /^policyMapReadiness = captureAuditPolicyMapReadiness\(/.test(body))
     || (match !== null && body.trimStart().startsWith("{") && body.includes("const gate = " + match[1] + "ReadinessGate(options.workspace);"))
-    || (node.expression.getText() === 'pathname === "/auth/start" || pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check"'
+    || (node.expression.getText() === 'pathname === "/auth/start" || pathname === "/auth/login" || pathname === "/auth/first-owner" || pathname === "/auth/owner-check" || pathname === "/auth/unlock"'
       && /^\{\s*if \(!authLimiter\(/.test(body) && ts.isBlock(node.thenStatement) && node.thenStatement.statements.length === 1);
 }
 
@@ -436,6 +457,25 @@ export function scanDispatch(surface: Surface, file: string, text: string,
       }
       negativeRoutes(node.expression);
     }
+    if (ts.isIfStatement(node) && surface === "api") {
+      const guard = node.expression.getText();
+      const single = /^pathname !== "(\/api\/v1\/[^"]+)" \|\| method !== "([A-Z]+)"$/.exec(guard);
+      if (single && node.thenStatement.getText().includes("return true;")) apiPath({ path: single[1], method: single[2] });
+      if (node.thenStatement.getText() === "return false;" && /^!\w+(?: && !\w+)+$/.test(guard)) {
+        for (const name of guard.split(" && ")) {
+          const binding = ctx.values.get(name.slice(1));
+          if (binding && ts.isBinaryExpression(binding) && binding.getText().startsWith("pathname === "))
+            for (const pattern of patterns(binding, ctx)) apiPath(pattern);
+        }
+      }
+      if (node.thenStatement.getText() === "return false;" && guard.endsWith(' || (method !== "GET" && method !== "POST")')) {
+        const match = ctx.values.get("agentId");
+        if (match && guard.includes("agentId === undefined")) {
+          const selector = ts.isConditionalExpression(match) ? match.whenFalse : match;
+          for (const pattern of patterns(selector, ctx)) for (const method of ["GET", "POST"]) apiPath({ ...pattern, method });
+        }
+      }
+    }
     if (ts.isSwitchStatement(node) && hasPath(node.expression, ctx)) {
       const root = ctx.roots[node.expression.getText()];
       if (root === undefined || surface !== "api") result.problems.push(where(node) + " unclassified route switch");
@@ -463,6 +503,23 @@ export function scanDispatch(surface: Surface, file: string, text: string,
     }
     if (ts.isIfStatement(node) && !preparation(node)) {
       try {
+        if (surface === "api" && node.expression.getText() === "method === \"POST\" && await handleSkillsCarry(pathname, req, res, context)" && stops(node.thenStatement)) {
+          const carry = scanDispatch("api", "src/api/skillsCarry.ts", readFileSync("src/api/skillsCarry.ts", "utf8"), { roots: { pathname: "" }, method: "POST" });
+          result.routes.push(...carry.routes);
+          result.problems.push(...carry.problems);
+          return;
+        }
+        if (surface === "studio" && node.expression.getText().startsWith("await answerLockRoute({ workspace: options.workspace, req, res, pathname,") && stops(node.thenStatement)) {
+          const lock = readFileSync("src/auth/lock.ts", "utf8");
+          const paths = /const LOCK_ROUTES = (\[[^\]]+\]);/.exec(lock);
+          if (!paths || !lock.includes('if (req.method !== "POST" || !LOCK_ROUTES.includes(pathname)) return false;') ||
+              !lock.includes("token ? verifyTrackedSessionToken({ workspace, token })") || !lock.includes("if (!token || !payload || !(ok || locked)) answer(401,") ||
+              !lock.includes("!origins.includes(req.headers.origin)")) throw new Error("Review sign-in lock admission");
+          for (const path of JSON.parse(paths[1]!) as string[]) {
+            result.routes.push({ path, method: "POST", where: where(node), access: "guarded", checks: ["verifyTrackedSessionToken"] });
+          }
+          return;
+        }
         for (const branch of patterns(node.expression, ctx)) {
           if (!branch.path) continue;
           let path = branch.path;
@@ -472,6 +529,12 @@ export function scanDispatch(surface: Surface, file: string, text: string,
               node.thenStatement.getText().includes("leasePresentForRequest(req, url)")) continue;
           const guardedRoles: string[] = [];
           const checks = surface === "api" ? [] : accessCalls(node.thenStatement, surface, pathShape(path), guardedRoles);
+          const owner = ctx.values.get("ownerMayWrite");
+          if (surface === "studio" && ts.isBlock(node.thenStatement) && node.thenStatement.statements[0]?.getText() === "if (!ownerMayWrite()) return;" &&
+              owner && ts.isArrowFunction(owner) && ts.isBlock(owner.body) && owner.body.statements[0]?.getText() === 'if (!requireRouteRoles(["OWNER"])) return false;') {
+            checks.push("requireRouteRoles");
+            guardedRoles.push("OWNER");
+          }
           if (path === "/cli/validate" && ts.isBlock(node.parent) && ts.isIfStatement(node.parent.parent) &&
               node.parent.parent.expression.getText().includes('"POST /cli/validate"') &&
               accessCalls(node.parent.statements[0]!, surface, path).includes("requireRoles")) continue;

@@ -92,7 +92,7 @@ test.runIf(process.platform === "darwin").each(cases)("Darwin $surface public va
   const status = mode === "success" ? "passed" : mode === "nonzero" ? "failed" : "unavailable";
   expect(summary.endings.at(-1)?.reason).toBe("complete");
   expect(summary.validation).toMatchObject({ status, configSha256: f.sha256, turn: 1, checks: [{ id: "public", status,
-    exitCode: mode === "success" ? 0 : mode === "nonzero" ? 7 : null, reason: mode === "success" ? null : mode === "nonzero" ? "nonzero-exit" : "execution-denied" }] });
+    exitCode: mode === "success" ? 0 : mode === "nonzero" ? 7 : null, reason: mode === "success" ? null : mode === "nonzero" ? "nonzero-exit" : mode === "budget" ? "day-limit" : "execution-denied" }] });
   expect(summary.toolCalls).toBe(1);
   expect(f.effect()).toBe(mode === "success" || mode === "nonzero" ? "validation-outcome" : null);
   expect(f.escaped()).toBe(false);

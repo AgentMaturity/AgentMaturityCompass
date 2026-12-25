@@ -12,7 +12,7 @@ type Listener = (event: Record<string, unknown>) => void;
 function load(visibilityState = "visible", reduced = false) {
   const listeners = new Map<string, Listener>();
   const context = {
-    DOMException, document: { visibilityState, documentElement: { dataset: {} } }, matchMedia: () => ({ matches: reduced, addEventListener: () => {} }),
+    location: { pathname: "/console/home" }, DOMException, document: { visibilityState, documentElement: { dataset: {}, style: { removeProperty: () => {} } } }, matchMedia: () => ({ matches: reduced, addEventListener: () => {} }),
     addEventListener: (type: string, listener: Listener) => listeners.set(type, listener)
   };
   runInNewContext(readFileSync("src/console/assets/pageTransition.js", "utf8"), context);
@@ -56,4 +56,12 @@ describe("page transitions", () => {
     }
     expect(readFileSync("src/console/assets/motion.css", "utf8")).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*@view-transition/);
   });
+});
+
+test.each([["last-chat", "chat"], ["approvals", "approvals"], ["new-chat", "chat?chat=new"], ["left", "agents"]])("start on %s", (page, expected) => {
+  const visited: string[] = [];
+  const location = { pathname: "/console/", replace: (url: string) => visited.push(url) };
+  const localStorage = { getItem: (key: string) => key === "amc-settings" ? JSON.stringify({ "start.page": page }) : key === "amc-left" ? "agents" : null };
+  runInNewContext(readFileSync("src/console/assets/pageTransition.js", "utf8"), { location, localStorage, matchMedia: () => ({ matches: false, addEventListener: () => {} }), document: { documentElement: { dataset: {}, style: { removeProperty: () => {} } } }, addEventListener: () => {} });
+  expect(visited).toEqual([`./${expected}`]);
 });

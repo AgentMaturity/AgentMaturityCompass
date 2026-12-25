@@ -153,7 +153,7 @@ describe("first score state", () => {
 
     const unverified = served({ ...fresh, ledgerUnpinnedOnly: undefined });
     const red = await renderAgentPage(unverified, { runId: run.runId, status: "INVALID", trustLabel: String(fresh.trustLabel), sealVerified: true }, forecast);
-    expect(red).toContain("Do not rely on this run: its status is INVALID");
+    expect(red).toContain('Do not rely on this run: its status is “<span class="code-word" title="Code: INVALID">Does not check out</span>”');
     expect(red).not.toContain("Not yet scored.");
 
     const dial = await renderAgentPage(scoredReport, latestRun, forecast, assessment);
@@ -167,7 +167,7 @@ describe("first score state", () => {
     const sealBroken = await renderAgentPage(null, { runId: "", status: "VALID", sealVerified: false }, null);
     expect(sealBroken).toContain("it does not pass its seal check");
     const invalid = await renderAgentPage(null, { runId: "", status: "INVALID", trustLabel: "UNRELIABLE — DO NOT USE FOR CLAIMS", sealVerified: true }, null);
-    expect(invalid).toContain("Do not rely on this run: its status is INVALID");
+    expect(invalid).toContain('Do not rely on this run: its status is “<span class="code-word" title="Code: INVALID">Does not check out</span>”');
     const none = await renderAgentPage(null, null, null);
     expect(none).toContain("<p>Not yet scored.</p>");
     expect(none).not.toContain("Do not rely on this run");

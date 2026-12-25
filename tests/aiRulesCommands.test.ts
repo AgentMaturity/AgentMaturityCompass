@@ -12,7 +12,7 @@ const rule = (list: "never" | "starts" | "exact", text: string, on = true) => ({
 /** A folder with commands on. `more` stands in the line for commands. */
 const withCommands = (more: Partial<ToolDefinition> = {}): string => {
   const list = startingToolsConfig();
-  return folder({ tools: { ...list.tools, version: 2, allowedTools: [...list.tools.allowedTools, { ...fencedCommandTool(), ...more } as ToolDefinition] } });
+  return folder({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools, { ...fencedCommandTool(), ...more } as ToolDefinition] } });
 };
 const line = (dir: string): ToolDefinition => (YAML.parse(listText(dir)) as ToolsConfig).tools.allowedTools.find(({ name }) => name === "bash")!;
 /** What the signed line says about a command. The fence is judged elsewhere. */
@@ -43,7 +43,7 @@ test("never git push stops the usual ways to write it, and the refused step name
   for (const command of ["git status", "git pull"]) expect(runs(dir, command), command).toBe(true);
   const call = await agentCall({ workspace: dir, tool: "bash", args: { command: "cd x && git push" }, voters: [OWNER_ONE, OWNER_TWO] });
   expect(fence.commands).toEqual([]);
-  expect(stopped({ output: call.content })).toBe("A rule of this workspace does not allow it. Never: git push.");
+  expect(stopped({ refused: { by: "rule" }, output: call.content })).toBe("A rule of this workspace does not allow it. Never: git push.");
 }, 60_000);
 
 test("only these commands: the first entry is stricter, and taking the last one away is not", async () => {
@@ -52,7 +52,7 @@ test("only these commands: the first entry is stricter, and taking the last one 
   expect(first.weaker).toEqual([]);
   expect([runs(dir, "npm test -- one"), runs(dir, "git status")]).toEqual([true, false]);
   const call = await agentCall({ workspace: dir, tool: "bash", args: { command: "git status" }, voters: [OWNER_ONE, OWNER_TWO] });
-  expect([fence.commands, stopped({ output: call.content })]).toEqual([[], "Only some commands may run in this folder, and this one is not on the list."]);
+  expect([fence.commands, stopped({ refused: { by: "rule" }, output: call.content })]).toEqual([[], "Only some commands may run in this folder, and this one is not on the list."]);
   const second = await sign(dir, rule("exact", "git status"));
   expect(second.weaker).toEqual(["Run a command: it may run exactly more: git status."]);
   expect([runs(dir, "git status"), runs(dir, "git status --short")]).toEqual([true, false]);
@@ -91,7 +91,8 @@ test("AMC refuses what is not one plain command, and never repeats a key", async
 }, 60_000);
 
 test("the refused step shows no pattern that somebody wrote by hand", () => {
-  const step = (pattern: string) => stopped({ output: `[amc] guard denied: argv blocked by deny pattern: ${pattern}` });
+  expect(stopped({ output: "[amc] guard denied: argv blocked by deny pattern: git" })).toBe("");
+  const step = (pattern: string) => stopped({ refused: { by: "rule" }, output: `[amc] guard denied: argv blocked by deny pattern: ${pattern}` });
   expect([step("^git\\s+(push|fetch)\\b"), step("^git\\s+push(\\s|$)")]).toEqual(["A rule of this workspace does not allow it.", "A rule of this workspace does not allow it. Never: git push."]);
 });
 

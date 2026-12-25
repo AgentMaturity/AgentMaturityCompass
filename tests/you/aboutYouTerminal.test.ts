@@ -1,5 +1,5 @@
 /** The terminal: the lines go along with a message of `amc agent-loop chat`, and with nothing else that runs there. */
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -17,7 +17,7 @@ import { nativeRouteDefaults } from "../../src/llm/nativeRouteDefaults.js";
 import { savePresets } from "../../src/presets/agentPresets.js";
 import { changeAboutYou, removeAboutYou, type AboutYou } from "../../src/you/aboutYouStore.js";
 import { THIS_COMPUTER } from "../../src/you/personalFile.js";
-import { chatProject, givenMessages, rowText, tellAmc } from "../helpers/aboutYouChat.js";
+import { chatProject, givenMessages, PERSON, rowText, tellAmc } from "../helpers/aboutYouChat.js";
 import { clearAgentMarkersForTest } from "../helpers/agentMarkers.js";
 
 const cwd = process.cwd();
@@ -60,12 +60,22 @@ describe("a message of the terminal chat", () => {
     expect(got(await message("hello", { chat: false }))).toEqual([]);
   });
 
+  test("a sole account without its own lines shares the lines of this computer", async () => {
+    tellAmc(home, THIS_COMPUTER, [{ kind: "answers", text: "Short answers first." }]);
+    initUsersConfig({ workspace: project, username: userInfo().username, password: "correct-horse-battery-staple" });
+    expect(got(await message("hello"))).toEqual(["Short answers first."]);
+  });
+
   test("gets the lines of the account with the name of the computer account, and never both", async () => {
     tellAmc(home, THIS_COMPUTER, [{ kind: "answers", text: "Short answers first." }]);
     const { userId } = initUsersConfig({ workspace: project, username: userInfo().username, password: "correct-horse-battery-staple" }).owner;
-    expect(got(await message("hello"))).toEqual([]);
-    tellAmc(home, userId, [{ kind: "answers", text: "Long answers." }]);
-    expect(got(await message("hello"))).toEqual(["Long answers."]);
+    // An account that already has a file keeps it when the computer has its own lines.
+    tellAmc(home, PERSON, [{ kind: "answers", text: "Long answers." }]);
+    const file = (id: string) => join(home, "state", "about-you", id + ".json");
+    renameSync(file(PERSON), file(userId));
+    const session = await message("hello");
+    expect(got(session)).toEqual(["Long answers."]);
+    expect(givenMessages(project, session).join("\n")).not.toContain("Short answers first.");
   });
 
   test("a chat goes on after the person wrote a first line and after they deleted everything", async () => {

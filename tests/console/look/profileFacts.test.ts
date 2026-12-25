@@ -31,7 +31,9 @@ test("the badge, role links and sign-in help use account data", () => {
   expect(page).toContain("&lt;b&gt;Jo");
   expect(page).toContain("How to use another phone");
   expect(page).not.toContain("Sign out everywhere");
-  expect(String(view({ me: { ...person, roles: ["OPERATOR"] }, ais: [] }))).not.toContain("phone");
+  const operator = String(view({ me: { ...person, roles: ["OPERATOR"] }, ais: [] }));
+  expect(operator).toContain("Add a second step");
+  expect(operator).not.toContain("How to use another phone");
   expect(String(view({ me: person, ais: null }))).toContain("cannot read");
 });
 

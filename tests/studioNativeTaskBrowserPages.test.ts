@@ -1,5 +1,8 @@
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { nativeTaskPollRetryDelay, validateNativeTaskPoll } from "../src/console/assets/nativeTasks.js";
+
+beforeEach(() => { vi.stubGlobal("document", { getElementById: () => null, documentElement: { dataset: {} } }); });
+afterEach(() => vi.unstubAllGlobals());
 
 const task = { taskId: "task_12345678", sessionId: "session-page-id", agentId: "default", revision: 1, state: "released", provider: "stub",
   nextCursor: 2, firstCursor: 1, droppedEvents: 0, canResume: false, resumeBlockedReason: null, archived: false,
@@ -62,7 +65,8 @@ test("Chat keeps the composer first, setup folded and the exact text file previe
   expect(setup).toContain('value="clinic"');
   expect(setup).toContain('id="nativeTaskProvider"');
   const rules = String(folderOptions({ ...view, task: null }));
-  for (const text of ["Signed rules", "Check the work with", "Maximum output tokens"]) expect(rules).toContain(text);
+  for (const text of ["Signed rules", "Check the work with"]) expect(rules).toContain(text);
+  expect(rules).not.toContain("Maximum output tokens");
   const preview = String(fileReview({ ...view, chat: null, settings: {}, files: [{ name: "memo.txt", text: "Notes", bytes: 5 }] }));
   for (const text of ["Up to 20 text files.", "nativeTaskDraftBytes", "nativeTaskSubmittedText", "Notes", "Hello"]) expect(preview).toContain(text);
   expect(setup + rules + preview).not.toMatch(/<details[^>]*\\sopen/);

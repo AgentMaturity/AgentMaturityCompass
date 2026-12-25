@@ -145,12 +145,12 @@ describe("the small words under the name of an AI in a list", () => {
     expect(String(pricesNote([{ cost: null }, { cost }]))).toContain("AMC checked the prices on 14 December 2026 at example.org.");
     expect(pricesNote([{ cost: null }, { cost: "old" }])).toBeFalsy();
     expect(words({ cost: { ...cost, longAnswer: 0.07 }, ends: "2020-03-01" })).toMatch(/^Less than 1 cent for a long answer, ended on 1 March 2020</);
-    expect(words({ cost: null, ends: true })).toMatch(/^Its company will switch it off</);
+    expect(words({ cost: null, ends: true })).toMatch(/^You pay for each answer, its company will switch it off</);
   });
 
   test("a price that AMC does not know or that is too old is no price, and an AI on this computer needs none", () => {
-    expect(words({ cost: null, ends: null })).toBe('<span class="pro">AMC does not know the price.</span>');
-    expect(words({ cost: "old", ends: null })).toBe('<span class="pro">AMC checked this price more than 90 days ago, so it shows none.</span>');
+    expect(words({ cost: null, ends: null })).toBe('You pay for each answer<span class="pro">AMC does not know the price.</span>');
+    expect(words({ cost: "old", ends: null })).toBe('You pay for each answer<span class="pro">AMC checked this price more than 90 days ago, so it shows none.</span>');
     expect(String(factsLine(ai("ollama", { cost: null, ends: null })))).toBe("");
     expect(String(factsLine(ai("anthropic")))).toBe("");
   });

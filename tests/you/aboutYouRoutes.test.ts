@@ -55,15 +55,15 @@ describe("the page", () => {
     const { status, headers, data } = await send("GET");
     expect(status).toBe(200);
     expect(headers["cache-control"]).toBe("no-store");
-    expect(data).toEqual({ on: true, allowed: true, reason: null, damaged: false, lines: [], goesAlong: null, noticed: [], order: [], work: {}, hiddenFrom: [],
-      companies: expect.any(Array), limits: { lines: 24, lineCharacters: 160, onCharacters: 1500 } });
+    expect(data).toEqual({ on: true, everywhere: false, allowed: true, reason: null, damaged: false, lines: [], always: null, way: null, notice: true, goesAlong: null, noticed: [], order: [], work: {}, hiddenFrom: [],
+      companies: expect.any(Array), limits: { lines: 24, lineCharacters: 160, onCharacters: 1500, textCharacters: 4000, wayCharacters: 1000, wayNameCharacters: 40 } });
     expect(existsSync(file())).toBe(false);
   });
 
   test("shows a line as soon as the person wrote it, and only to them", async () => {
     const { status, data } = await send("POST", "/lines", { kind: "work", text: "  I run a bakery.  " });
     expect(status).toBe(200);
-    expect(data.lines).toEqual([{ id: data.added[0], number: 1, kind: "work", text: "I run a bakery.", on: true, from: "you", because: null, assistant: null, at: expect.stringMatching(/^20\d\d-/) }]);
+    expect(data.lines).toEqual([{ id: data.added[0], number: 1, kind: "work", text: "I run a bakery.", on: true, from: "you", because: null, assistant: null, checked: null, at: expect.stringMatching(/^20\d\d-/) }]);
     expect((await send("GET")).data.lines).toEqual(data.lines);
     expect((await send("GET", "", undefined, SOMEBODY)).data.lines).toEqual([]);
   });

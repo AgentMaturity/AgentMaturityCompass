@@ -746,9 +746,9 @@ test("archive frees a current-history slot while retaining sealed evidence and a
   const store = new NativeTaskDescriptors(root), original = store.read(task.taskId)!;
   const recorded = rows(task.sessionId);
   // Capacity is exercised with signed control metadata; only the real task above
-  // supplies native runtime/evidence acceptance. These are not 255 executed tasks.
+  // supplies native runtime/evidence acceptance. These are not 1,999 executed tasks.
   store.lock(() => {
-    for (let index = 0; index < 255; index++) {
+    for (let index = 0; index < 1_999; index++) {
       const requestId = randomUUID();
       store.write({ ...original, taskId: nativeTaskId(actor.principalId, requestId), revision: 1,
         submissions: [{ clientRequestId: requestId, bodyHash: original.submissions[0]!.bodyHash, revision: 1 }] });
@@ -760,7 +760,7 @@ test("archive frees a current-history slot while retaining sealed evidence and a
   expect(archived).toMatchObject({ taskId: task.taskId, sessionId: task.sessionId, revision: task.revision,
     state: "closed", archived: true, canResume: false, clientRequestId: request.clientRequestId, lastClientRequestId: turn.clientRequestId });
   expect(rows(task.sessionId)).toEqual(recorded);
-  expect(store.list()).toHaveLength(255); expect(store.list(true)).toHaveLength(256);
+  expect(store.list()).toHaveLength(1_999); expect(store.list(true)).toHaveLength(2_000);
   expect(store.read(task.taskId)?.submissions).toEqual(original.submissions);
   const descriptorPath = join(store.directory, `${task.taskId}.json`), archiveBytes = readFileSync(descriptorPath);
   expect(s.archive(actor, task.taskId, task.revision).archived).toBe(true);
@@ -778,7 +778,7 @@ test("archive frees a current-history slot while retaining sealed evidence and a
   await expect(restarted.resume(actor, task.taskId, task.revision)).rejects.toMatchObject({ code: "NATIVE_TASK_ARCHIVED" });
   const admitted = await restarted.start(actor, next); await idle(restarted, admitted.taskId);
   expect(admitted.taskId).not.toBe(task.taskId);
-  expect(store.list()).toHaveLength(256);
+  expect(store.list()).toHaveLength(2_000);
   expect(rows(task.sessionId)).toEqual(recorded);
   await restarted.release(actor, admitted.taskId, admitted.revision);
 }, 90_000);

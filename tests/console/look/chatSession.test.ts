@@ -141,9 +141,12 @@ test("a reload keeps what the person chose for a new chat, and never work after 
   const usual = aiFor(can, null), gpt = { provider: "openai", model: "m" }, state = { can, chats: [] };
   const keep = (more: object) => keepChoices({ ...stateFor(state, null), can, ...more }, usual);
   expect(usual).not.toMatchObject(gpt);
-  keep({ ai: gpt, folder: digest, settings: { maxSteps: 5, maxTokens: 900, detached: true, validation: { checkIds: ["a"] } }, tune: { thinking: "high" } });
+  const validation = { configSha256: "a".repeat(64), checkIds: ["a"] };
+  keep({ ai: gpt, folder: digest, settings: { maxSteps: 5, maxTokens: 900, detached: true, validation }, tune: { thinking: "high" } });
   expect(stateFor(state, null)).toMatchObject({ ai: gpt, folder: digest, work: true, web: false, settings: { maxSteps: 5, maxTokens: 900 }, tune: { thinking: "high" }, notice: "" });
   expect(stateFor(state, null).settings).toEqual({ maxSteps: 5, maxTokens: 900 });
+  const matching = { ...can, validation: { ready: true, configSha256: validation.configSha256 } };
+  expect(stateFor({ ...state, can: matching }, null).settings).toEqual({ maxSteps: 5, maxTokens: 900, validation });
   // The rules of the folder changed meanwhile: the person chooses it again.
   const changed = stateFor({ ...state, can: { ...can, scope: { ready: true, digest: "e".repeat(64) } } }, null);
   expect(changed).toMatchObject({ folder: null, notice: "The rules of the folder changed. Choose the folder again." });
@@ -151,8 +154,9 @@ test("a reload keeps what the person chose for a new chat, and never work after 
   expect(stateFor({ ...state, can: { ...can, providers: [can.providers[0]] } }, null)).toMatchObject({ tune: {}, settings: { maxSteps: 5 } });
   keep({ ai: gpt, web: true, folder: null });
   expect(stateFor(state, null)).toMatchObject({ web: true, folder: null });
-  expect(stateFor({ ...state, can: { ...can, providers: [can.providers[2]] } }, null).web).toBe(false);
-  keep({ ai: usual }); // nothing chosen: a later usual AI counts
+  expect(stateFor({ ...state, can: { ...can, providers: [can.providers[2]] } }, null).web).toBeNull();
+  expect(stateFor(state, null).web).toBe(true);
+  keep({ ai: usual, web: false, settings: {}, tune: {} }); // nothing chosen: a later usual AI counts
   expect(keptChoices()).toEqual({});
   keep({ ai: gpt });
   dropChoices();

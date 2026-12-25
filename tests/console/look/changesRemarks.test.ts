@@ -27,7 +27,9 @@ describe("the words for the AI", () => {
 test("each line has one button, one of them stands in the tab order, and text stays text", () => {
   for (const side of [false, true]) {
     const page = String(changesView({ ...state, side }));
-    expect(page.match(/tabindex="0" aria-label="[^"]*write a remark"/g)?.length).toBe(side ? 4 : 2); // two columns show a line that stayed on both sides
+    expect(page.match(/tabindex="0" aria-label="[^"]*write a remark"/g)?.length).toBe(2);
+    expect(page.match(/data-val="\d+:now:3" tabindex="0"/g)).toHaveLength(2);
+    expect(page).not.toContain(':old:3"');
     expect(page).toContain('data-val="0:now:4" tabindex="-1" aria-label="Line 4, write a remark"');
     expect(page).toContain('data-val="1:old:4" tabindex="-1" aria-label="Old line 4, write a remark"');
   }

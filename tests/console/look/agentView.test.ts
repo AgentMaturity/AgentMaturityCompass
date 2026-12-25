@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import { view } from "../../../src/console/assets/agentPage/view.js";
 import { stopActs, resultOfStop } from "../../../src/console/assets/agentPage/actions.js";
+import { detailsActs } from "../../../src/console/assets/agentPage/details.js";
 import { scoreActs } from "../../../src/console/assets/agentPage/scoreActions.js";
 import { checkPage, states } from "./pageStates.js";
 
 test("overview, role gates and partial inventory", () => {
-  for (const s of states()) checkPage(String(view(s)), { ...stopActs, ...scoreActs });
+  for (const s of states()) checkPage(String(view(s)), { ...stopActs, ...scoreActs, ...detailsActs });
   expect(String(view(states()[0]))).toContain('id="agentRunScore"');
   for (const i of [3, 4, 5]) expect(String(view(states()[i]))).not.toMatch(/data-act="(?:pause|runScore)"/);
   const page = String(view({ ...states()[0], inventory: { agents: [{ agentId: "agent0", hooks: [{ provider: "Codex", controlVerified: false }] }] } }));

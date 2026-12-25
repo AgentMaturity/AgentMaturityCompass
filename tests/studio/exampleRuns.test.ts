@@ -62,7 +62,7 @@ test("only the starting owner can approve the exact North Clinic letter and remo
     const id = String(initial.json?.data.id), run = prefix + "/" + id;
     const root = join(home, "examples", id), letter = join(root, "clinic", "letter.txt");
     expect(await start()).toMatchObject({ status: 200, json: { data: { id, revision: 1 } } });
-    expect((await request("POST", prefix, { ...body, clientRequestId: randomUUID() })).status).toBe(409);
+    expect(await request("POST", prefix, { ...body, clientRequestId: randomUUID() })).toMatchObject({ status: 200, json: { data: { id, revision: 1, state: "stopped" } } });
     expect((await request("GET", run, undefined, alice.userId)).status).toBe(403);
     expect(await request("GET", run + "/file")).toMatchObject({ status: 409, json: { code: "NOT_SEALED" } });
     const resume = { expectedRevision: 1, clientRequestId: randomUUID(), reason: "Reviewed the appointment." };

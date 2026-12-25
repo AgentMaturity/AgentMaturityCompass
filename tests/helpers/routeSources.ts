@@ -37,6 +37,7 @@ export const reviewedAccess: Exceptions = {
   "before GET /auth/sessions": "Requires an active cookie and lists only the caller's sign-ins",
   "before POST /auth/logout": "Ends only the caller's sign-ins after matching the active cookie",
   "before GET /auth/me": "Returns the caller's current identity",
+  "before GET /auth/organisation": "The organisation's own contact text for people who cannot sign in",
   "before POST /feedback/ingest": "Checks the operator session or webhook signature",
   "before POST /outcomes/ingest": "Checks the operator session or webhook signature",
   "before POST /value/ingest/webhook": "Authenticates the webhook at ingestion",

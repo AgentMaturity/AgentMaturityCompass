@@ -20,7 +20,8 @@ const verify = (state: object): string => {
   for (const [, name] of text.matchAll(/data-act="([^"]+)"/g)) if (!name!.startsWith("amc-")) expect(Object.hasOwn(acts, name!), name).toBe(true);
   for (const [, path] of text.matchAll(/href="\.\/([\w-]+)/g)) expect(existsSync(`src/console/pages/${path}.html`), path).toBe(true);
   for (const [field] of text.matchAll(/<(?:input|select|textarea)\b[^>]*>/g)) {
-    expect(field).toContain('id="');
+    if (field.includes('type="hidden"')) expect(field).toMatch(/^<input type="hidden" (?:name="company" value="[a-z0-9-]+"|id="watch-agent" name="agentId" value="clinic")>$/);
+    else expect(field).toContain('id="');
     expect(field).toContain('name="');
   }
   return text;
@@ -270,11 +271,11 @@ test("the two template paths and an empty month do not inflate the board", () =>
   expect(verify(full)).not.toMatch(/No verified event|No qualified/);
 });
 
-test("Teams starts with four switches and exposes thirteen more, including on saved channels", () => {
+test("Teams starts with four switches and exposes sixteen more, including on saved channels", () => {
   const page = verify({...full,view:"messages"});
   expect(page).toContain("Where do I get this address?");
   expect(page.match(/name="events"[^>]* checked/g)).toHaveLength(4);
-  expect(page.match(/name="events"/g)).toHaveLength(17);
+  expect(page.match(/name="events"/g)).toHaveLength(20);
   expect(page.match(/<summary>More<\/summary>/g)).toHaveLength(2);
   expect(page.indexOf("teams-address")).toBeLessThan(page.indexOf("event-PROJECT_WAITING"));
 });

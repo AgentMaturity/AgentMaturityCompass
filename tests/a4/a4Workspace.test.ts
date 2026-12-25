@@ -37,7 +37,7 @@ test("earlier runs with the same timestamp keep distinct names and point back to
     const link = html.split("&amp;task=" + row.taskId + '"')[1]?.split("</a>")[0];
     expect(link).toContain("Run " + row.taskId.slice(0, 8));
     expect(link).toContain("Sample reply");
-    expect(link).toContain(new Date(row.createdAt).toLocaleString("en-GB"));
+    expect(link).toContain(new Date(row.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }));
   }
   expect(html.split('id="trialResult"')[1]).toContain("Run eeeeeeee");
   expect(html.split('id="trialResult"')[1]).not.toContain("Run aaaaaaaa");
@@ -250,10 +250,10 @@ test("project tools keep testing, tuning, scoring and deployment scoped to the c
   const unpinned = { state: "untrusted", reason: "MONITOR_UNPINNED", agentId: "clinic" };
   const message = scorePanel(ctx, unpinned);
   expect(message).toContain("No maturity level");
-  expect(message).toContain("amc trust pin-monitor");
+  expect(message).toContain('href="./folders#key">Confirm the key</a>');
   expect(message).toContain("Check history");
   expect(message).not.toContain("Run assessment");
-  expect(scorePanel(ctx, { ...unpinned, agentId: "other" })).not.toContain("pin-monitor");
+  expect(scorePanel(ctx, { ...unpinned, agentId: "other" })).not.toContain("Confirm the key");
   const menu = { sets: [{ version: "main", title: "Default", questionCount: 2, default: true }], version: "main", title: "Default", description: "" };
   expect(scorePanel(ctx, { state: "empty", agentId: "clinic" }, "14d", menu)).toContain("Run assessment");
   for (const blocked of [{ project: { ...ctx.project, hold: true } }, { project: { ...ctx.project, stage: "retired" } },

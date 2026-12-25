@@ -70,7 +70,7 @@ describe("amc api names credentials that Studio accepts", () => {
     expect(out).not.toContain("user token");
     expect(out).not.toContain("Bearer");
     expect(out).toContain("x-amc-admin-token");
-    expect(out).toContain("amc_session");
+    expect(out).toContain("the cookie of the sign-in");
     expect(out).toContain(".amc/studio/admin.token");
     expect(out).toMatch(/accepts only a console session[\s\S]*some routes accept only a console session/);
     expect(printedCommands(out)).toEqual(["api docs"]);
@@ -82,7 +82,7 @@ describe("amc api names credentials that Studio accepts", () => {
     expect(out).not.toContain("user token");
     expect(out).not.toContain("Bearer");
     expect(out).toContain("x-amc-admin-token");
-    expect(out).toContain("amc_session");
+    expect(out).toContain("the cookie of the sign-in");
     expect(out).toContain(".amc/studio/admin.token");
     expect(out).toMatch(/no scoped service credential/);
     // Studio does not re-check the mode of a token file it reuses, so the help instructs rather than asserts privacy.

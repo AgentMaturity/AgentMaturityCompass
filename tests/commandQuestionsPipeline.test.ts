@@ -77,7 +77,10 @@ test("every other command asks, also when it holds the covered one", async () =>
     expect(await chat(dir, command), command).toMatchObject({ asked: ["bash"] });
     expect(fence.commands, command).toEqual([]);
   }
-  expect((await chat(dir, "npm start", { voters: [STARTED_IT] })).content).toBe('[amc] With the yes, the person wrote: "test answer" Take it into account.\nit ran');
+  const approved = await chat(dir, "npm start", { voters: [STARTED_IT] });
+  expect(approved).toMatchObject({ outcome: "OK", asked: ["bash"],
+    content: '[amc] With the yes, the person wrote: "test answer" Take it into account.\nit ran' });
+  expect(fence.commands).toHaveLength(1);
 }, 60_000);
 
 test("a chat that asks before everything, a program without a chat and a folder without the fence ask as before", async () => {

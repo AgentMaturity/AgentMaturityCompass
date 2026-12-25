@@ -13,14 +13,14 @@ describe("a turn that waits on a person", () => {
     expect(taskStateLabel({ state: "running", approvals: [] })).toBe("Running");
     const expiresTs = new Date(2026, 10, 26, 3, 12, 24).getTime();
     expect(approvalWaitWords({ rolesAllowed: ["APPROVER", "OWNER"], expiresTs }, null))
-      .toBe(`Waiting for approval from an approver or the owner, expires ${new Date(expiresTs).toLocaleString("en-GB")}.`);
+      .toBe(`Waiting for approval from an approver or the owner, expires ${new Date(expiresTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`);
   });
 
   test("when the runtime's lifetime ends first, the card says so", () => {
     const expiresTs = 2_000_000_000_000, stops = expiresTs - 60_000;
-    expect(approvalWaitWords({ rolesAllowed: ["AUDITOR"], expiresTs }, stops)).toBe(`Waiting for approval from an auditor, expires ${new Date(expiresTs).toLocaleString("en-GB")}.`
-      + ` This task's runtime stops at ${new Date(stops).toLocaleString("en-GB")} (its one-hour lifetime), which withdraws the request if nobody has decided by then.`);
-    expect(approvalWaitWords({ rolesAllowed: [], expiresTs }, expiresTs + 1)).toBe(`Waiting for approval from a reviewer, expires ${new Date(expiresTs).toLocaleString("en-GB")}.`);
+    expect(approvalWaitWords({ rolesAllowed: ["AUDITOR"], expiresTs }, stops)).toBe(`Waiting for approval from an auditor, expires ${new Date(expiresTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`
+      + ` This task's runtime stops at ${new Date(stops).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} (its one-hour lifetime), which withdraws the request if nobody has decided by then.`);
+    expect(approvalWaitWords({ rolesAllowed: [], expiresTs }, expiresTs + 1)).toBe(`Waiting for approval from a reviewer, expires ${new Date(expiresTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`);
   });
 });
 

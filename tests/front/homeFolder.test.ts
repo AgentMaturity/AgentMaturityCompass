@@ -18,7 +18,8 @@ test("only the home commands move, only starters make folders, down finds the sa
   expect(homeFolder("", tmpdir())).toBeNull();
   for (const name of ["account","status","down"]) expect(() => homeFolder(name,root)).toThrow(/folder/);
   expect(existsSync(path)).toBe(false);
-  expect(homeFolder("",root)).toBe(path);
+  expect(homeFolder("",root)).toBeNull();
+  expect(homeFolder("menu",root)).toBe(path);
   expect(lstatSync(path).mode & 0o777).toBe(0o700);
   mkdirSync(join(path,".amc"));
   writeFileSync(join(path,".amc/amc.config.yaml"),"");
@@ -55,7 +56,7 @@ test("bare amc without a person at a terminal makes no folder in the home", () =
 test("the folder of the example is known again, and a real workspace comes first", () => {
   const root = home(), path = join(root, "AMC"), other = join(root, "AMC-workspace");
   mkdirSync(join(path, ".amc/studio-demo-host"), { recursive: true });
-  for (const command of ["up", "", "status", "down"]) expect(homeFolder(command, root), command).toBe(path);
+  for (const command of ["up", "chat", "menu", "status", "down"]) expect(homeFolder(command, root), command).toBe(path);
   mkdirSync(join(other, ".amc"), { recursive: true });
   writeFileSync(join(other, ".amc/amc.config.yaml"), "");
   expect(homeFolder("up", root)).toBe(other);

@@ -434,7 +434,7 @@ describe("P10 native task media lifecycle", () => {
     expect(options.providers.find(provider => provider.id === "gemini")?.input?.audioMimeTypes).toEqual([]);
     // The providers the CLI/ACP already route are offered here with honest credential and model semantics; none is probed.
     expect(options.providers.find(provider => provider.id === "deepseek")).toMatchObject({ local: false, model: "required",
-      credential: { ref: "DEEPSEEK_API_KEY" }, input: expect.objectContaining({ formats: ["text"] }) });
+      credential: { ref: "DEEPSEEK_API_KEY" }, input: expect.objectContaining({ formats: ["text", "amc-image-input@2"], audioMimeTypes: [] }) });
     expect(options.providers.find(provider => provider.id === "ollama")).toMatchObject({ local: true, model: "required", credential: null,
       input: expect.objectContaining({ formats: ["text", "amc-image-input@2"], audioMimeTypes: [] }) });
     expect(options.providers.find(provider => provider.id === "stub")).toMatchObject({ local: true, model: "fixed", credential: null });
@@ -464,9 +464,9 @@ describe("P10 native task media lifecycle", () => {
     const s = service();
     const ask = (provider: NativeTaskStartRequest["provider"], extra: { model?: string; maxTokens?: number } = {}): NativeTaskStartRequest =>
       ({ clientRequestId: randomUUID(), agentId: "default", provider, tools: "none", prompt: "hello", ...extra });
-    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 64, maxTokens: 64_000, turnTimeoutMs: 3_600_000, lifetimeMs: 10_800_000 });
-    await expect(s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 64_001 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
-    expect((await s.start(actor, ask("openai", { model: "gpt-4o-mini", maxTokens: 64_000 }))).maxTokens).toBe(64_000);
+    expect((await s.configuration(actor)).limits).toMatchObject({ maxSteps: 256, steps: 128, maxTokens: 64_000, turnTimeoutMs: 3_600_000, lifetimeMs: 10_800_000 });
+    await expect(s.start(actor, ask("openai", { model: "gpt-5.5", maxTokens: 64_001 }))).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+    expect((await s.start(actor, ask("openai", { model: "gpt-5.5", maxTokens: 64_000 }))).maxTokens).toBe(64_000);
     for (const [provider, model] of [["openai", "gpt-4o-mini"], ["openai", "a-model-the-catalog-does-not-know"], ["stub", undefined]] as const) {
       const task = await s.start(actor, ask(provider, model === undefined ? {} : { model }));
       expect(task).toMatchObject({ state: "running", maxTokens: Number(chatDefaults(root, provider, model ?? null).maxTokens) });

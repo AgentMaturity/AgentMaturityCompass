@@ -22,14 +22,14 @@ const refusal = (run: () => unknown): [string, number, string] => {
   try { run(); } catch (error) { if (error instanceof SettingsError) return [error.code, error.statusCode, error.message]; throw error; }
   throw new Error("expected a refusal");
 };
-const ALL = ["off", "low", "medium", "high", "max"];
+const ALL = ["off", "low", "medium", "high", "xhigh", "max"];
 const UNKNOWN = "AMC does not know which levels this model has. Choose one for this chat to try it.", NOT_EVERY = "This AI does not have every level.",
-  NOT_YET = "AMC cannot set this for this AI yet. The AI decides by itself.", FOLDER = "DeepSeek can think only in a chat that uses a folder.";
+  NOT_YET = "AMC cannot set this for this AI yet. The AI decides by itself.";
 
 describe("whose choice counts", () => {
   test("the one for this chat, then the person's usual one, then what AMC came with", () => {
-    expect(effort(CLAUDE)).toEqual({ id: "chat.effort", value: "auto", from: "default", offered: ALL, known: ALL });
-    expect(effort(CLAUDE, usual("high"))).toEqual({ id: "chat.effort", value: "high", from: "you", offered: ALL, known: ALL });
+    expect(effort(CLAUDE)).toEqual({ id: "chat.effort", value: "auto", from: "default", offered: ALL, known: ALL, usual: "high" });
+    expect(effort(CLAUDE, usual("high"))).toEqual({ id: "chat.effort", value: "high", from: "you", offered: ALL, known: ALL, usual: "high" });
     expect(effort(CLAUDE, usual("high"), { "chat.effort": "low" })).toMatchObject({ value: "low", from: "chat" });
     expect(effort(CLAUDE, usual("high"), { "chat.effort": "auto" })).toMatchObject({ value: "auto", from: "chat" });
   });
@@ -45,46 +45,49 @@ describe("whose choice counts", () => {
     expect(refusal(() => effort(CLAUDE, usual(), { "chat.gone": 1 }))).toEqual(["SETTING_UNKNOWN", 404, "AMC has no setting chat.gone."]);
     expect(refusal(() => effort(CLAUDE, usual(), { "look.theme": "dark" }))).toEqual(["SETTING_UNKNOWN", 404, "AMC has no chat setting look.theme."]);
     expect(refusal(() => effort(CLAUDE, usual(), { "chat.effort": "hardest" })))
-      .toEqual(["VALUE_REFUSED", 400, 'AMC cannot use this value for "How hard the AI thinks". It can be auto, off, low, medium, high, max.']);
+      .toEqual(["VALUE_REFUSED", 400, 'AMC cannot use this value for "How hard the AI thinks". It can be auto, off, low, medium, high, xhigh, max.']);
   });
 });
 
 describe("what an AI cannot do", () => {
   test.each<[string, ChatAi, string, string]>([
-    ["DeepSeek without a folder does not think", DEEPSEEK, "high", `This AI cannot use "Hard" for "How hard the AI thinks". ${FOLDER}`],
+    ["DeepSeek without a folder has no medium", DEEPSEEK, "medium", `This AI cannot use "Medium" for "How hard the AI thinks". ${NOT_EVERY}`],
     ["DeepSeek has no medium", DEEPSEEK_FOLDER, "medium", `This AI cannot use "Medium" for "How hard the AI thinks". ${NOT_EVERY}`],
     ["a Claude model that always thinks", ALWAYS, "off", `This AI cannot use "No thinking" for "How hard the AI thinks". ${NOT_EVERY}`],
-    ["OpenAI takes no level yet", OPENAI, "low", `This AI cannot use "A little" for "How hard the AI thinks". ${NOT_YET}`]
+    ["the sample takes no level", ai("stub", null), "low", `This AI cannot use "A little" for "How hard the AI thinks". ${NOT_YET}`]
   ])("a choice for this chat is refused: %s", (_name, to, asked, words) => {
     expect(refusal(() => effort(to, usual(), { "chat.effort": asked }))).toEqual(["AI_LACKS_VALUE", 409, words]);
   });
 
   test("the person's usual choice steps aside, and AMC says why", () => {
-    expect(effort(OPENAI, usual("high"))).toEqual({ id: "chat.effort", value: "auto", from: "default", offered: [], known: [], note: `Your usual choice "Hard" does not count here. ${NOT_YET}` });
+    expect(effort(OPENAI, usual("high"))).toEqual({ id: "chat.effort", value: "auto", from: "default", offered: ["low", "medium", "high"], known: [], note: `Your usual choice "Hard" does not count here. ${UNKNOWN}` });
     expect(effort(DEEPSEEK_FOLDER, usual("medium"))).toMatchObject({ value: "auto", from: "default", note: `Your usual choice "Medium" does not count here. ${NOT_EVERY}` });
     expect(effort(GEMINI, usual("medium"))).toMatchObject({ value: "auto", from: "default", offered: ["off", "low", "medium", "high"], known: ["low", "high"], note: `Your usual choice "Medium" does not count here. ${UNKNOWN}` });
     expect(effort(GEMINI, usual("high"))).toMatchObject({ value: "high", from: "you" });
   });
 
   test("the organisation's choice steps aside in the same way", () => {
-    expect(effort(OPENAI, settingsFrom({}, { "chat.effort": "low" }))).toMatchObject({ value: "auto", from: "default", note: `Your organisation's choice "A little" does not count here. ${NOT_YET}` });
+    expect(effort(OPENAI, settingsFrom({}, { "chat.effort": "low" }))).toMatchObject({ value: "auto", from: "default", note: `Your organisation's choice "A little" does not count here. ${UNKNOWN}` });
   });
 
   test("a level for a model that AMC does not know counts only when somebody chose it for the chat, or tried it before", () => {
-    expect(effort(OLLAMA, usual("high"))).toMatchObject({ value: "auto", from: "default", offered: ALL, known: [], note: `Your usual choice "Hard" does not count here. ${UNKNOWN}` });
+    expect(effort(OLLAMA, usual("high"))).toMatchObject({ value: "auto", from: "default", offered: ["off", "low", "medium", "high", "max"], known: [], note: `Your usual choice "Hard" does not count here. ${UNKNOWN}` });
     expect(effort(OLLAMA, usual("high"), { "chat.effort": "high" })).toMatchObject({ value: "high", from: "chat" });
     expect(effort(OLLAMA, usual("high"), {}, true)).toMatchObject({ value: "high", from: "you" });
     expect(effort(DEEPSEEK_FOLDER, usual("medium"), {}, true)).toMatchObject({ value: "auto", from: "default" }); // trying does not give an AI a level it lacks
   });
 
   test("a person who chose nothing also reads what is missing, and nothing where every level is there", () => {
-    expect([CLAUDE, ALWAYS, OLLAMA, OPENAI, DEEPSEEK, DEEPSEEK_FOLDER, GEMINI].map(to => effort(to).note)).toEqual([undefined, NOT_EVERY, UNKNOWN, NOT_YET, FOLDER, NOT_EVERY, UNKNOWN]);
+    expect([CLAUDE, ALWAYS, OLLAMA, OPENAI, DEEPSEEK, DEEPSEEK_FOLDER, GEMINI].map(to => effort(to).note)).toEqual([undefined, NOT_EVERY, UNKNOWN, UNKNOWN, NOT_EVERY, NOT_EVERY, UNKNOWN]);
   });
 
-  test("DeepSeek without a folder has its thinking off, whatever anybody chose", () => {
-    const off = { id: "chat.effort", value: "off", from: "ai", offered: ["off"], known: ["off"], note: FOLDER };
-    for (const kept of [usual(), usual("high"), usual("off"), settingsFrom({}, { "chat.effort": "max" })]) expect(effort(DEEPSEEK, kept)).toEqual(off);
-    for (const asked of ["off", "auto"]) expect(effort(DEEPSEEK, usual("high"), { "chat.effort": asked })).toEqual(off);
+  test("DeepSeek accepts the same choices with and without a folder", () => {
+    for (const to of [DEEPSEEK, DEEPSEEK_FOLDER]) {
+      expect(effort(to)).toMatchObject({ value: "auto", from: "default", offered: ["off", "low", "high", "max"] });
+      for (const value of ["high", "off"]) expect(effort(to, usual(value))).toMatchObject({ value, from: "you" });
+      expect(effort(to, settingsFrom({}, { "chat.effort": "max" }))).toMatchObject({ value: "max", from: "organisation" });
+      for (const value of ["off", "auto"]) expect(effort(to, usual("high"), { "chat.effort": value })).toMatchObject({ value, from: "chat" });
+    }
   });
 });
 
@@ -94,18 +97,20 @@ test("the record holds each choice that somebody or the AI made, and nothing for
   expect(recorded(CLAUDE, usual("high"))).toEqual({ "chat.effort": "high" });
   expect(recorded(CLAUDE, usual("high"), { "chat.effort": "auto" })).toEqual({ "chat.effort": "auto" }); // a later chat must not take the usual one again
   expect(recorded(CLAUDE, settingsFrom({}, { "chat.effort": "low" }))).toEqual({ "chat.effort": "low" });
-  expect(recorded(DEEPSEEK)).toEqual({ "chat.effort": "off" });
+  expect(recorded(DEEPSEEK)).toEqual({});
+  expect(recorded(OPENAI, usual(), { "chat.effort": "low" })).toEqual({ "chat.effort": "low" });
   expect(recorded(OPENAI, usual("high"))).toEqual({});
   expect(recordedChoices([{ id: "chat.effort", value: null, from: "you" }])).toEqual({});
 });
 
 test("the program of the chat gets the recorded choices, also after the organisation decided otherwise", () => {
   installLayer({ person: { settings: { "chat.effort": "low" } } });
-  expect(programOptions("anthropic", { "chat.effort": "high" })).toEqual({ reasoningEffort: "high" });
-  expect(programOptions("gemini", { "chat.effort": "high" })).toEqual({ reasoningEffort: "HIGH" });
-  expect(programOptions("deepseek", { "chat.effort": "off" })).toEqual({ thinking: "disabled" });
+  const retries = { maxRetries: 5, retryMaxProviderDelayMs: 60_000 };
+  expect(programOptions("anthropic", { "chat.effort": "high" })).toEqual({ ...retries, reasoningEffort: "high" });
+  expect(programOptions("gemini", { "chat.effort": "high" })).toEqual({ ...retries, reasoningEffort: "HIGH" });
+  expect(programOptions("deepseek", { "chat.effort": "off" })).toEqual({ ...retries, thinking: "disabled" });
   const nothings: readonly Choices[] = [{}, { "chat.effort": "auto" }, { "chat.effort": "gone" }, { "chat.gone": 1 }];
-  for (const nothing of nothings) expect(programOptions("anthropic", nothing)).toEqual({});
+  for (const nothing of nothings) expect(programOptions("anthropic", nothing)).toEqual(retries);
 });
 
 describe("the second message to DeepSeek without a folder", () => {
@@ -117,7 +122,7 @@ describe("the second message to DeepSeek without a folder", () => {
   const body = (request: EncodableRequest) => JSON.parse(deepseekChatEncoderV2.encode(request).toString("utf8")) as { thinking: object; messages: unknown[] };
 
   test("goes out, because the chat asked for no thinking from its first message on", () => {
-    const recorded = recordedChoices(chatChoices(DEEPSEEK, usual("high")));
+    const recorded = recordedChoices(chatChoices(DEEPSEEK, usual("high"), { "chat.effort": "off" }));
     expect(body(second(recorded, [said]))).toMatchObject({ thinking: { type: "disabled" }, messages: [{ role: "user" }, { role: "assistant", content: "Hello." }, { role: "user" }] });
   });
 

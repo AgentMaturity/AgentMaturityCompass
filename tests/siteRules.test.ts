@@ -31,7 +31,7 @@ test("the first site switches the tool on, for exactly this name and nothing bel
   expect(seen.also, JSON.stringify(seen.also)).toContain(`A page on ${SITE}: ${TRIED}`);
   await sign(dir, site(` HTTPS://Docs.Python.org./ `));
   expect(lineOf(dir)).toEqual({ name: "web_fetch", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: [SITE] } });
-  expect((await view(dir)).sites).toEqual({ pages: [SITE], search: [], broad: [] });
+  expect((await view(dir)).sites).toEqual({ ownYes: { ask: false, on: false, refusal: "Make your account first. Then AMC knows whose yes it is." }, pages: [SITE], search: [], broad: [] });
   expect([await opens(dir, `https://${SITE}/3/`), await opens(dir, `https://evil.${SITE}/`), await opens(dir, `https://${SITE}.evil.example/`), await opens(dir, `http://${SITE}/`)]).toEqual([true, false, false, false]);
   for (const other of [`https://evil.${SITE}/`, `https://${SITE}.evil.example/`, `http://${SITE}/`]) expect(tryCall(dir, { text: other }).rows[0]!.sentence).toBe("This site is not on the list.");
 }, 60_000);
@@ -75,6 +75,6 @@ test("a service to search with has its own list, and the names of other programs
   const list = startingToolsConfig(), dir = folder({ tools: { ...list.tools, allowedTools: [...list.tools.allowedTools, { name: "http.fetch", actionClass: "NETWORK_EXTERNAL", allow: { hostAllowlist: ["api.example.org"] } }] } });
   const signed = await sign(dir, site("search.example.org", true, "search"));
   expect(signed.words[0]).toBe("Switched on: Search the web. Only tried out in this folder, also after a yes. Agents may search with: search.example.org.");
-  expect((await view(dir)).sites).toEqual({ pages: [], search: ["search.example.org"], broad: ["api.example.org"] });
+  expect((await view(dir)).sites).toEqual({ ownYes: { ask: false, on: false, refusal: "Make your account first. Then AMC knows whose yes it is." }, pages: [], search: ["search.example.org"], broad: ["api.example.org"] });
   expect([lineOf(dir), lineOf(dir, "http.fetch")!.allow]).toEqual([undefined, { hostAllowlist: ["api.example.org"] }]);
 }, 60_000);
