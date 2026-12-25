@@ -75,7 +75,9 @@ export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "s
   Pick<NativeChatOptions, "contextWindow" | "compactThreshold" | "keepRecentSteps" | "autoCompact" | "stop"> {
   const { contextWindow, compactThreshold, keepRecentSteps, autoCompact } = typed, goesOn = typed.session !== undefined || typed.forkFrom !== undefined;
   const mine = goesOn ? settingsFrom({}) : settingsOf(terminalPerson(workspace), { workspace });
-  const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, mine, typed.session === undefined ? forOneStart(typed.set) : {})));
+  // How hard the AI thinks is no limit: usualThinking takes it along, or says that another AI cannot.
+  const { "chat.effort": _level, ...asked } = typed.session === undefined ? forOneStart(typed.set) : {};
+  const usual = programOptions(ai.provider, recordedChoices(chatChoices(ai, mine, asked)));
   const kept = typed.session === undefined ? undefined : loadChatSettings(workspace, typed.session)?.stop?.split(" ");
   const stop = joinStops(typed.stop, joinStops(usual.stop, kept));
   if (contextWindow !== undefined || compactThreshold !== undefined || keepRecentSteps !== undefined || autoCompact === false || typed.autoSummary === false) return { contextWindow, compactThreshold, keepRecentSteps, autoCompact, stop };
@@ -86,9 +88,11 @@ export function usualLimits(workspace: string, typed: Pick<NativeChatOptions, "s
 export function usualSteps(workspace: string, { maxSteps, session, set }: Pick<NativeChatOptions, "maxSteps" | "session" | "set">, provider: string): string {
   const asked = maxSteps ?? (session === undefined ? forOneStart(set)["chat.steps"] : undefined);
   if (asked !== undefined) return String(asked);
+  const began = session === undefined ? undefined : loadChatSettings(workspace, session)?.maxSteps;
+  if (began !== undefined) return began;
   if (provider === "stub") return "2";
   if (session === undefined) return String(settingsOf(terminalPerson(workspace), { workspace }).get("chat.steps"));
-  return loadChatSettings(workspace, session)?.maxSteps ?? String(recordedLoopSteps(workspace, session) ?? CAREFUL_STEPS);
+  return String(recordedLoopSteps(workspace, session) ?? CAREFUL_STEPS);
 }
 
 /** What the AI of a chat is told besides the person's words. */
