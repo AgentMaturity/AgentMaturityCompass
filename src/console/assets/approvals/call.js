@@ -161,12 +161,12 @@ export function callPaper(s, facts, fold = false) {
   const exact = html`<article class="paper"><header class="d-to"><h2>${!fold && shown && call.complete && !facts.missing && "The exact call · "}${r.toolName || "Requested action"}</h2>
       <span>${plainCode(r.actionClass)}</span><span class="pro">Approval risk · ${r.riskTier || "unknown"}</span></header>
       ${shown && html`<p>${call.folder === "." ? "It works in the folder of this workspace." : html`Working folder <code class="approval-folder">${call.folder}</code>`}</p>
-        ${call.adjusted && html`<p>${call.adjusted}</p>`}
         <pre class="approval-call-lines"><code>${call.lines.join("\n")}</code></pre>`}
       ${facts.missing && html`<p>${facts.missing}</p>`}
     </article>`;
   return html`<div class="approval-call d-letters">
     ${shown && inWords(call)}
+    ${shown && call.adjusted && html`<p>${call.adjusted}</p>`}
     ${hasText(s.record.earlierNo?.by) && html`<p><strong>${s.record.earlierNo.by === s.me?.username ? "You" : s.record.earlierNo.by} said no to this same step at ${clock(s.record.earlierNo.at)}.</strong></p>`}
     ${hasText(s.earlier) && html`<p>${s.earlier}</p>`}
     ${papers.length > 1 && html`<p>Read all ${papers.length} parts before you answer.</p>`}

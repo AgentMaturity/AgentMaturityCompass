@@ -14,7 +14,7 @@ export function keysInFiles(s, one, may) {
     <p>AMC looks at what an AI writes with its file tools. It does not look at what a command writes.</p></details>`;
 }
 
-const number = (id, label, value, min, max) => html`<label for="limit-${id}">${label}<input id="limit-${id}" name="${id}" type="number" required min="${min}" max="${max}" value="${value}"></label>`;
+const number = (id, label, value, min, max) => html`<label class="i-wide" for="limit-${id}">${label}<input id="limit-${id}" name="${id}" type="number" required min="${min}" max="${max}" value="${value}"></label>`;
 /** What commands may read outside this folder, on a Mac, and for Pro how long they run. */
 export function commandLimits(s, one, may) {
   const { limits, commands } = s.rules;

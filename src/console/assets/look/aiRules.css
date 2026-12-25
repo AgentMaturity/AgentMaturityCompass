@@ -29,6 +29,7 @@
 .y-invite > .btn.quiet { margin: 10px 0 0 -22px; }
 .i-list { list-style: none; margin: 0; padding: 0; }
 .i-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+[data-depth=pro] .i-list li.pro { display: flex !important; }
 .i-list code { overflow-wrap: anywhere; }
 .i-sets li { padding: 8px 0; color: var(--ink-2); }
 .i-sets strong { color: var(--ink); }

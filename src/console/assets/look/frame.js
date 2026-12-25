@@ -234,15 +234,16 @@ function redraw(page, content) {
 
 function typedWords(page) {
   return [...page.querySelectorAll("input[id], textarea[id]")]
-    .filter((field) => field.type !== "file" && field.value !== field.defaultValue)
-    .map(({ id, value, selectionStart, selectionEnd }) => ({ id, value, selectionStart, selectionEnd }));
+    .filter((field) => field.type !== "file" && (field.value !== field.defaultValue || field === document.activeElement))
+    .map(({ id, value, defaultValue, selectionStart, selectionEnd }) => ({ id, value, typed: value !== defaultValue, selectionStart, selectionEnd }));
 }
 
-function putBack({ id, value, selectionStart, selectionEnd }) {
+function putBack({ id, value, typed, selectionStart, selectionEnd }) {
   const field = document.getElementById(id);
   if (!field) return;
-  field.value = value;
-  if (selectionStart !== null) field.setSelectionRange(selectionStart, selectionEnd);
+  if (typed) field.value = value;
+  // A field that the page drew with its words again keeps the caret where the person types.
+  if (selectionStart !== null && field.value === value) field.setSelectionRange(selectionStart, selectionEnd);
 }
 
 /** The shared notice "You are signed out." stands there already (api.js), so nothing else needs to say it. */
