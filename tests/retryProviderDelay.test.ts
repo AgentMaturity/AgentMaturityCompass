@@ -31,9 +31,9 @@ describe("SH-PROVIDERS-04 provider-driven retry delays", () => {
   test("only Studio chats wait longer and make a second request after silence", async () => {
     const chat = { workspace: "/unused", agentId: "default", systemPrompt: "Hello", steeringTaskId: "a".repeat(64), model: "fixture" };
     const company = acpRouteFor({ ...chat, providerId: "openai" });
-    expect(company).toMatchObject({ studioChat: true, connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 });
+    expect(company).toMatchObject({ studioChat: true, connectTimeoutMs: 300_000, firstByteTimeoutMs: 300_000, streamIdleTimeoutMs: 300_000 });
     const local = acpRouteFor({ ...chat, providerId: "lmstudio" });
-    expect(local).toMatchObject({ studioChat: true, connectTimeoutMs: 300_000, firstByteTimeoutMs: 300_000 });
+    expect(local).toMatchObject({ studioChat: true, connectTimeoutMs: 900_000, firstByteTimeoutMs: 900_000, streamIdleTimeoutMs: 900_000 });
     expect(acpRouteFor({ ...chat, providerId: "lmstudio", steeringTaskId: undefined })).not.toHaveProperty("studioChat");
     const registry = new AdapterRegistry();
     if ("error" in local) throw new Error(local.error);
