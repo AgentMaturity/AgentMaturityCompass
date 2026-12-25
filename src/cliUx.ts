@@ -323,6 +323,7 @@ export function renderGroupedHelp(program: Command): string {
     logo(["Agent Maturity Compass", "Chat with an AI or give an agent a job."]),
     "", "Usage: amc [command] [options]", "", "Start here:", ...rows, "",
     "More:", "  amc help <command>               Help for one command.",
+    "  amc explain <word>               What a word of AMC means.",
     "  amc --help --all                 All commands and options."
   ].join("\n");
 }

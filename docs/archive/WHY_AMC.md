@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # WHY_AMC.md — Why AMC exists
 
 AMC exists because AI agents are too often judged by what they claim instead of what they actually do.

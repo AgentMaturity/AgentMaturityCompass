@@ -16,20 +16,29 @@
 
 Start with a question, give an agent a job or check a signed record. Historical guides and audit notes live in `docs/archive/`.
 
-## Start Here
+## What Do You Want To Do?
 
-- **New to AMC? Type `amc` and follow along** → [Your First Five Minutes](FIRST_FIVE_MINUTES.md) (it ends with a short glossary)
-- **Build an agent for your industry** → [A4 Forge](A4_FORGE.md) and [Industry Packs](DOMAIN_PACKS.md)
-- **Install AMC and get the first full score** → [Start Here](START_HERE.md)
-- **Watch Claude Code or Codex with their own sign-in** → [Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md)
-- **Choose a verified installation path** → [Install](INSTALL.md)
-- **Understand what to do after the first score** → [After First Score](AFTER_FIRST_SCORE.md)
+| Job | Guide |
+| --- | --- |
+| **Start** | [Your first five minutes](FIRST_FIVE_MINUTES.md), or [one answer and its record](START_HERE.md) |
+| **Chat with an AI** | [Ask, get a better answer, find your chats again](CHAT_WITH_AN_AI.md) |
+| **Let an AI work in a folder** | [See each change and take it back](WORK_IN_A_FOLDER.md) |
+| **Connect AIs and tools** | [An AI on your computer, a plan, a key, then tools and skills](CONNECT_AIS_AND_TOOLS.md) |
+| **Give an AI rules** | [What it may do, what it asks first, what it never does](GIVE_RULES.md) |
+| **Build an agent** | [One job, its own rules, and people who agree to it](BUILD_AN_AGENT.md) |
+| **Show an auditor** | [Check the records and hand over one file](SHOW_AN_AUDITOR.md) |
+| **Run AMC for a firm** | [Accounts, common rules, copies, a server of your own](RUN_AMC_FOR_A_FIRM.md) |
+
+Looking for one thing?
+
+- **Install AMC** → [Install](INSTALL.md)
+- **Find a command** → [Commands by job](COMMANDS_BY_JOB.md) and the [CLI Command Inventory](CLI_COMMAND_INVENTORY.md)
+- **Repair something** → [Troubleshooting](TROUBLESHOOTING.md) and [Doctor](DOCTOR.md)
+- **Compare AMC with Claude, Codex, pi and DeepSeek Harness** → [38 questions in one table](HOW_AMC_COMPARES.md)
+- **Understand a score** → [After the first score](AFTER_FIRST_SCORE.md)
 - **Interpret `VALID`, readiness, and claim eligibility** → [Evidence Trust](EVIDENCE_TRUST.md)
-- **Check a fresh install or initialized workspace** → [Doctor](DOCTOR.md)
 - **Find a reference** → [Commands, APIs, libraries, controls and deployment](#reference)
-- **Find a command** → [CLI Command Inventory](CLI_COMMAND_INVENTORY.md)
-- **Navigate the source by structure, not grep** → [Code Graph](CODE_GRAPH.md)
-- **Troubleshoot a blocked workflow** → [Troubleshooting](TROUBLESHOOTING.md)
+- **Find your way in the source code** → [Code Graph](CODE_GRAPH.md)
 
 ## Reference
 
@@ -48,9 +57,9 @@ Start with a question, give an agent a job or check a signed record. Historical 
 
 | You are | Start with | Continue with |
 | --- | --- | --- |
-| Solo builder or OSS maintainer | [Solo Developer Quickstart](SOLO_DEV_QUICKSTART.md) | [Solo Developer Path](SOLO_DEV_PATH.md) |
-| Platform or engineering team | [Platform Engineer Quickstart](PLATFORM_ENGINEER_QUICKSTART.md) | [Platform Path](PLATFORM_PATH.md) |
-| Security, compliance, or governance | [Security and Compliance Quickstart](SECURITY_COMPLIANCE_QUICKSTART.md) | [Security Path](SECURITY_PATH.md) |
+| Solo builder or OSS maintainer | [Solo Developer Quickstart](SOLO_DEV_QUICKSTART.md) | [Build an agent](BUILD_AN_AGENT.md) |
+| Platform or engineering team | [Platform Engineer Quickstart](PLATFORM_ENGINEER_QUICKSTART.md) | [Run AMC for a firm](RUN_AMC_FOR_A_FIRM.md) |
+| Security, compliance, or governance | [Security and Compliance Quickstart](SECURITY_COMPLIANCE_QUICKSTART.md) | [Show an auditor](SHOW_AN_AUDITOR.md) |
 | Executive or buyer | [Executive Overview](EXECUTIVE_OVERVIEW.md) | [Buyer Packages](BUYER_PACKAGES.md) |
 
 ## Eight AMC Surfaces
@@ -135,6 +144,32 @@ Start with a question, give an agent a job or check a signed record. Historical 
 - [Eval Suites Against The Native Agent](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVAL_SUITES.md)
 - [The Evaluator: Criteria, Timing, Ranking And Calibrated Judges](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/EVALUATOR.md)
 - [Agent Evolution: Persona Changes Measured On Held-Out Cases](AGENT_EVOLUTION.md)
+
+## More guides
+
+- [Agent Guide](AGENT_GUIDE.md)
+- [Community Demo Kit](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/COMMUNITY_DEMO_KIT.md)
+- [Why AMC One-Pager](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/WHY_AMC_ONE_PAGER.md)
+- [Architecture](ARCHITECTURE_MAP.md)
+- [Install Packages](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/INSTALL_PACKAGES.md)
+- [Support Policy](SUPPORT_POLICY.md)
+- [Release Cadence](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/RELEASE_CADENCE.md)
+- [Community](COMMUNITY.md)
+- [Domain Packs](SECTOR_PACKS.md)
+- [EU AI Act Compliance](EU_AI_ACT_COMPLIANCE.md)
+- [Multi-Agent Trust](MULTI_AGENT_TRUST.md)
+- [Desktop Packages](DESKTOP_PACKAGES.md)
+- [Board L3 Risk Memo](BOARD_RISK_L3_MEMO.md)
+- [Role-based guides](PERSONAS.md)
+- [Extended recipes](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/RECIPES.md)
+- [Product editions](PRODUCT_EDITIONS.md)
+- [Services and support](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SERVICES_AND_SUPPORT.md)
+- [Community showcase](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/COMMUNITY_SHOWCASE.md)
+- [Release highlights](RELEASE_HIGHLIGHTS.md)
+- [Benchmark gallery](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/BENCHMARK_GALLERY.md)
+- [Sponsorship](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/SPONSORING.md)
+- [Community and support](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/COMMUNITY_SUPPORT.md)
+- [White paper](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/whitepaper/AMC_WHITEPAPER_v1.md) · [Example projects](https://github.com/AgentMaturity/AgentMaturityCompass/tree/main/examples) · [Playground](https://agentmaturity.co/playground.html)
 
 ## Understand The Proof
 

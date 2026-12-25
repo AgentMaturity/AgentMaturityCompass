@@ -39,4 +39,5 @@ source, and publishes the output to GitHub Pages. GitHub Pages serves `404.html`
   `npm run gen-website-packs`. Do not edit them by hand.
 - `changelog.html` gets each release's notes from `CHANGELOG.md`: `npm run gen:changelog-page`.
 - `og-card.png` is rendered from `scripts/brand/og-card.html`: `npm run brand:render`.
-- Console pictures in `img/` are taken by `npm run capture:site-shots`.
+- Console pictures in `img/` are taken by `npm run capture:site-shots`. The head of
+  that script says how. They show made-up people and a stand-in AI, and README.md uses the same files.

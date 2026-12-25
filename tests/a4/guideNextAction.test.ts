@@ -194,7 +194,7 @@ describe("A-4: who may decide; the members hint", () => {
     expect(login).toEqual(expect.arrayContaining(["--username", "--token-file"]));
     const ws = oneOwner();
     const p = await A4Project.create(ws.workspace, ws.owner);
-    const docLines = (needle: string) => ["README.md", "docs/A4_FORGE.md"]
+    const docLines = (needle: string) => ["docs/COMMANDS_BY_JOB.md", "docs/A4_FORGE.md"]
       .flatMap((file) => readFileSync(file, "utf8").split("\n").filter((line) => line.includes(needle)));
     const memberLines = [itemOf(await readiness(p, ws.owner), "members.candidates").nextAction!.command!, ...docLines("amc a4 members ")];
     const loginLines = docLines("amc approvals login --");

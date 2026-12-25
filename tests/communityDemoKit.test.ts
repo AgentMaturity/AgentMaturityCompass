@@ -31,10 +31,10 @@ describe("community demo kit", () => {
   });
 
   test("public docs and audit expose the community demo kit", () => {
-    const readme = read("README.md");
+    const index = read("docs/INDEX.md");
     const audit = read("docs/archive/AUDIT_50_AGENTS_BATCH5.md");
 
-    expect(readme).toContain("[Community Demo Kit](docs/COMMUNITY_DEMO_KIT.md)");
+    expect(index).toContain("[Community Demo Kit](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/COMMUNITY_DEMO_KIT.md)");
     expect(audit).toContain("Community demo kit — ✅ Resolved 2026-06-16");
     expect(audit).toContain("GitHub Docs attaching-files guidance");
     expect(audit).not.toContain("No single \"why AMC\" pitch deck or community-shareable asset.");

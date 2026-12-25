@@ -2,7 +2,7 @@
 /* AMC design tokens. Black, white and one green. Five materials: paper, glass, land, light, seal.
    --lume is the one bright green. It marks your next step and nothing else. */
 :root{
-  --font:"Urbanist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:64px;--s9:96px;
   --r-paper:6px;--r-ctl:12px;--r-card:22px;--r-sheet:28px;--r-pill:999px;

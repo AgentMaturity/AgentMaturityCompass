@@ -186,6 +186,7 @@ Open **Settings**, choose **Privacy and history**, then **Save my things**. AMC 
 - the sentences that AMC keeps [about you](ABOUT_YOU.md), your text for every AI and your own way of answering, and the settings that you chose, with your name for commits and the words that you hide from an AI. Another AMC takes them with [Bring settings from a file](SETTINGS.md)
 
 The file is not locked, so whoever gets it can read it. AMC puts no key and no password in it. When you typed one into a chat, AMC hid it where it recognized it. What agents recorded belongs to the workspace and stays there. `read-me.txt` in the zip names what is not in it, for example a chat whose record did not pass its checks, or your old chats from other programs. A private chat is left out, because a copy would stay when you end it. In a folder with several accounts the chats of the terminal are left out, because their records do not say who wrote them. A folder whose rules keep the record encrypted gives no words.
+
 ## Old chats from other programs
 
 The page **Old chats** takes chats that you had in Claude Code, Codex or pi, and in ChatGPT or Claude on the web. You find it under **Bring your things**, and with **Find**.

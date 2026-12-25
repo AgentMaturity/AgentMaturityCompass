@@ -5,12 +5,14 @@ import { show } from "./boxes.js";
 import { html } from "./html.js";
 import { btn, line } from "./kit.js";
 import { openNews } from "./news.js";
+import { guideFor } from "./pageGuide.js";
 
 /** Who has an account here. The page Settings has a part for this computer only then. */
 const account = (me) => Boolean(me) && !me.thisComputer && me.userId !== "local-demo";
 
 function openHelp(me) {
-  show(html`${line("book", "How AMC works", { to: "./home?guide=1", text: "In three steps" })}
+  show(html`${line("book", "Guide to this page", { to: guideFor(document.body.dataset.page), text: "Opens the website of AMC" })}
+    ${line("book", "How AMC works", { to: "./home?guide=1", text: "In three steps" })}
     ${line("list", "Keyboard shortcuts", { act: "amc-keys", text: "And how to choose your own" })}
     ${line("list", "Words in AMC", { act: "help-words", text: "What evidence, lease and the others mean" })}
     ${line("file", "What is new", { act: "help-news", text: "What each version brought" })}

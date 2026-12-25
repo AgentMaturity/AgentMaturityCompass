@@ -290,7 +290,7 @@ amc mcp review notes    # starts it once, shows its tools and asks
 - When the server offers the same tools, the saved file is not touched. AMC adds a signature of this folder (`<name>.json.<folder key>.sig`) and puts the tools into the signed tool policy of this folder. Your yes in other folders goes on counting. The one signature that earlier versions wrote (`<name>.json.sig`) counts too, as long as the folder has none of its own.
 - When you say yes to other tools or settings, the file changes. Then every folder asks once more, because its yes was for something else.
 - To allow other tools in one folder only, add the server there under another name.
-- The program and its start file are saved with their full place, and AMC shows them before you say yes: `node server.mjs` becomes `/opt/homebrew/bin/node /Users/you/notes/server.mjs`. So the same files start in every folder. All other arguments stay as you typed them. A package runner such as `npx` keeps its name.
+- The program and its start file are saved with their full place, and AMC shows them before you say yes: `node server.mjs` becomes `/opt/homebrew/bin/node /home/you/notes/server.mjs`. So the same files start in every folder. All other arguments stay as you typed them. A package runner such as `npx` keeps its name.
 - `amc mcp list` says for each server: allowed in this folder, not allowed in this folder yet, or changed since your yes.
 - Without a terminal, `review` needs `--yes`, which allows the tools unseen.
 

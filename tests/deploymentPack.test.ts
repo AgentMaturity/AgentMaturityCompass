@@ -222,7 +222,7 @@ describe("deployment pack assets", () => {
   });
 
   it("does not advertise unverified GHCR quickstart images as published", () => {
-    const readme = read("README.md");
+    const readme = read("README.md") + read("docs/COMMANDS_BY_JOB.md");
     const publishing = read("docs/PUBLISHING.md");
     const audit = read("docs/archive/AUDIT_50_AGENTS_BATCH5.md");
 

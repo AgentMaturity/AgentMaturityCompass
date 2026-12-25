@@ -121,12 +121,12 @@ After the answer comes one line:
 Record 1f2e3d4c, Ollama (llama3.2). Check it: amc session check 1f2e3d4c
 ```
 
-The check says in words whether the record is whole. It also has to know which key may sign in this folder, so it stays
-half finished until you confirm that key once: `amc trust pin-monitor`. [What the check says](EVIDENCE_TRUST.md).
+Type that command. At first AMC says **Half checked**: it needs your yes to the key of the folder. Give it once with
+`amc trust pin-monitor`, and check again. [Check the records](CHECK_RECORDS.md) explains the answers.
 
-A program finds the command with every detail in the field `check` of `--json`. That command wants the fingerprint of the
-key from a place outside the folder: note it on the day the folder is set up (`shasum -a 256
-.amc/keys/monitor_ed25519.pub`), and put it into `AMC_EXPECTED_MONITOR_FINGERPRINT`.
+For a program, `--json` gives the command `amc agent-loop verify` with the whole number of the record. It wants the fingerprint
+of the key from a place outside the folder: `shasum -a 256 .amc/keys/monitor_ed25519.pub` shows it. Put it into
+`AMC_EXPECTED_MONITOR_FINGERPRINT`, and the command works without it.
 
 `--quiet` leaves the line out. The record is written all the same.
 

@@ -84,7 +84,7 @@ describe("AMC first-party typography artifact", () => {
       const source = readFileSync(resolve(root, path), "utf8");
       expect(source, path).toContain('look/tokens.css');
       expect(source, path).toContain('look/base.css');
-      expect(look).toContain('--font:"Urbanist",ui-sans-serif,system-ui');
+      expect(look).toContain('--font:ui-sans-serif,system-ui');
       expect(look).toContain('--mono:"JetBrains Mono",ui-monospace');
     }
   });

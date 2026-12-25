@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # COMPARE_AMC.md — How AMC compares to alternatives
 
 AMC is strongest when compared honestly.

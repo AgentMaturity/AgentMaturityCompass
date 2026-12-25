@@ -21,6 +21,7 @@ import { vaultPassphraseFromEnv } from "./vault/passphraseFile.js";
 import { unlockVault, vaultExists, vaultOpensWith, vaultStatus } from "./vault/vault.js";
 
 const NO_CHAT = "There is no chat in this folder yet. Begin one with amc chat.";
+const REVIEW_CASEBOOK = '"casebookId":"eval-judge:change-review"'; // runJudgeSession with the label of src/review/reviewChange.ts
 const NOT_SHOWN = "Such a check does not show whether an answer is right.";
 
 type Report = Pick<AgentRunVerification, "integrityOk" | "trustRoot" | "status" | "payloadsNotEvaluated" | "erasedReferences" | "restoredAfterErasure" | "unanchoredErasureRecords" | "quarantinedSessions"
@@ -42,8 +43,8 @@ function faults(report: Report): string[] {
 }
 
 /** What the check found. `code` is the verdict of the technical check. A fault comes before everything else, also when something is locked, deleted or set aside. */
-function checkWords(name: string, id: string, report: Report, seals: Seals, code: number, locked: boolean, admission: Admission): CheckWords {
-  const more = `Every detail: amc agent-loop verify ${id}`, chat = `the chat “${oneLineText(name, 80)}”`;
+function checkWords(chat: string, id: string, report: Report, seals: Seals, code: number, locked: boolean, admission: Admission): CheckWords {
+  const more = `Every detail: amc agent-loop verify ${id}`;
   // The newest entries can only be missed by a computer that kept where the record ended.
   const end = report.headAnchor?.checked === true && (seals.legacySeals === 0 || seals.sealDowngradeChecked) ? [] : ["AMC cannot tell whether somebody took away the newest entries."];
   const open = (...lines: readonly string[]): CheckWords => ({ found: "open", lines: [...lines, ...end, more] });
@@ -73,6 +74,13 @@ function checkWords(name: string, id: string, report: Report, seals: Seals, code
   return { found: "fault", lines: [`This record does not check out. Do not rely on ${chat} until you know why.`, more] };
 }
 
+/** `amc review` names its record below the remarks. A review is no chat, so it stands in no list and is found by its number only. */
+function reviewBy(history: ReturnType<typeof listChats>["history"], typed: string | undefined): string | undefined {
+  if (typed === undefined || !/^[0-9a-f][0-9a-f-]{7,}$/i.test(typed.trim())) return undefined;
+  const found = history.events.filter(row => row.event_type === "session/open" && row.session_id.startsWith(typed.trim().toLowerCase()) && row.meta_json.includes(REVIEW_CASEBOOK));
+  return found.length === 1 ? found[0]!.session_id : undefined;
+}
+
 const COLOURS = { good: chalk.green, open: chalk.yellow, fault: chalk.red } as const;
 
 export function registerSessionCheckCommand(session: Command): void {
@@ -87,16 +95,17 @@ export function registerSessionCheckCommand(session: Command): void {
         // A chat gives its passphrase to this check in the environment. The checks open the words with it one by one; opened once, the verdict knows it too.
         const given = vaultExists(workspace) && !vaultStatus(workspace).unlocked ? vaultPassphraseFromEnv() : null;
         if (given !== null && vaultOpensWith(workspace, given)) unlockVault(workspace, given);
-        const { rows } = listChats(workspace, resolveAgentId(workspace, agent)), row = typed === undefined ? rows.find(one => one.sessionId !== null) : chatBy(rows, typed);
+        const { rows, history } = listChats(workspace, resolveAgentId(workspace, agent)), review = reviewBy(history, typed);
+        const row = review !== undefined ? { sessionId: review } : typed === undefined ? rows.find(one => one.sessionId !== null) : chatBy(rows, typed);
         if (row === undefined) throw new Error(NO_CHAT);
-        const id = row.sessionId;
+        const id = row.sessionId, what = "name" in row ? `the chat “${oneLineText(row.name, 80)}”` : "the review";
         if (id === null) throw new Error("Nothing was said in this chat yet, so there is nothing to check.");
         const trust = trustFromFlags({}, ["ledger-row"]);
         const { result: report, sealStatus } = await captureSessionSealStatus(workspace, id, () => verifyAgentRun(workspace, id, trust, { allowQuarantinedSessions: true, reportSubjectErasures: true }));
         const seals = sealStatus ?? { legacySeals: 0, sealDowngradeChecked: false }, code = agentRunExitCode({ ...report, ...seals }, trust);
         let admission: ReturnType<typeof monitorPinStatus>["admission"] = null;
         try { ({ admission } = monitorPinStatus(workspace)); } catch { /* then the key is not one that a person can confirm here */ }
-        const { found, lines: [verdict = "", ...rest] } = checkWords(row.name, id, report, seals, code, vaultExists(workspace) && !vaultStatus(workspace).unlocked, admission);
+        const { found, lines: [verdict = "", ...rest] } = checkWords(what, id, report, seals, code, vaultExists(workspace) && !vaultStatus(workspace).unlocked, admission);
         console.log(COLOURS[found](ownSentence(verdict)));
         for (const line of rest) console.log(ownSentence(line));
         process.exitCode = code;

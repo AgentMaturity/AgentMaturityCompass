@@ -1,3 +1,5 @@
+> **Archived — historical, not current behaviour.** It may describe removed commands, simulated personas or unmeasured numbers. Do not cite it as evidence.
+
 # USE_CASES.md — Common ways to use AMC
 
 AMC is easiest to understand when mapped to concrete jobs.

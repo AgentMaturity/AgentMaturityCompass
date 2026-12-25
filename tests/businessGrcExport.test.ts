@@ -145,7 +145,7 @@ describe("business GRC treatment-plan export", () => {
     expect(read("src/cli-business-commands.ts")).toContain('.command("grc-export")');
     expect(read("docs/CLI_COMMAND_INVENTORY.md")).toContain("| `amc business grc-export` |");
     expect(read("docs/API_REFERENCE.md")).toContain("#### `amc business grc-export`");
-    expect(read("README.md")).toContain("amc business grc-export --portfolio risk-portfolio.json --out grc-treatment-plan.csv");
+    expect(read("docs/COMMANDS_BY_JOB.md")).toContain("amc business grc-export --portfolio risk-portfolio.json --out grc-treatment-plan.csv");
     expect(read("docs/GETTING_STARTED.md")).toContain("Export a GRC treatment-plan register");
     expect(read("docs/QUICKSTART.md")).toContain("Export a GRC treatment plan");
     expect(read("docs/archive/AUDIT_50_AGENTS_BATCH5.md")).toContain("GRC treatment-plan export — ✅ Resolved 2026-06-16");

@@ -127,13 +127,10 @@ describe("AMC public Docs graph", () => {
       "EXECUTIVE_OVERVIEW",
       "KEY_HISTORY",
       "PLATFORM_ENGINEER_QUICKSTART",
-      "PLATFORM_PATH",
       "QUESTION_BANK",
       "SCORING_METHODOLOGY",
       "source-reviews/TRACE_EVALUATION_ARCHIVE",
       "SECURITY_COMPLIANCE_QUICKSTART",
-      "SECURITY_PATH",
-      "SOLO_DEV_PATH",
       "SOLO_DEV_QUICKSTART",
     ];
 
