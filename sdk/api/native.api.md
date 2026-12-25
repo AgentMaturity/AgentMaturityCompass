@@ -447,6 +447,11 @@ export interface AgentSessionInit {
     readonly trustWorkspace?: boolean | TrustConsentSource;
     readonly leaseToken?: string;
     readonly additionalCapabilities?: readonly NativeToolCapability[];
+    readonly chosenBesideList?: readonly string[];
+    readonly onComposed?: (composed: {
+        readonly systemPrompt: string;
+        readonly hooks: LoopHookControl;
+    }) => void;
     readonly askUser?: AgentToolsetOptions["askUser"];
     readonly webSearchProvider?: AgentToolsetOptions["webSearchProvider"];
     readonly nativeTerminal?: AgentToolsetOptions["nativeTerminal"];
