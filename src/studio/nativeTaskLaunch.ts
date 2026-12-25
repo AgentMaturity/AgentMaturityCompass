@@ -35,7 +35,7 @@ function instructionOf(workspace: string, d: NativeTaskDescriptor, systemPrompt:
 }
 
 export function chatProgram({ task: d, environment, systemPrompt, unconfinedShell, monthUsd, validationConfig, leaseToken, way, ...setup }: ChatProgram): AMCNativeClientOptions {
-  const credential = operatorRef(d.provider), usual = programOptions(d.provider, d.settings ?? {}), instruction = instructionOf(setup.workspace, d, systemPrompt), stop = withMonth(usual.stop, monthUsd);
+  const credential = operatorRef(setup.workspace, d.provider), usual = programOptions(d.provider, d.settings ?? {}), instruction = instructionOf(setup.workspace, d, systemPrompt), stop = withMonth(usual.stop, monthUsd);
   return {
     ...setup, ...(leaseToken === undefined ? {} : { leaseToken }), env: { ...environment,
       ...(instruction === null ? {} : { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: instruction }),

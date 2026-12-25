@@ -4515,6 +4515,16 @@ Show cost report for an agent
 | `--window <days>` | - |
 | `--json` | - |
 
+#### `amc credentials agent`
+
+Show or choose a key that only one agent uses, so that its bill can be told apart
+
+
+| Option | Description |
+|--------|-------------|
+| `--remove` | - |
+| `--yes` | - |
+
 #### `amc credentials bind-search`
 
 Bind a private search bearer to one agent and search origin in this workspace vault
@@ -8985,6 +8995,19 @@ Find governance breaking points for a scenario
 | Option | Description |
 |--------|-------------|
 | `--seed <n>` | - |
+
+#### `amc models address`
+
+Show or change where questions for an AI company go, for example to a server of your firm
+
+
+| Option | Description |
+|--------|-------------|
+| `--key <name>` | - |
+| `--remove` | - |
+| `--test` | - |
+| `--reset` | - |
+| `--yes` | - |
 
 #### `amc models list`
 

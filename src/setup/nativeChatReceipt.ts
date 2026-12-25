@@ -1,5 +1,6 @@
 import { projectTurnChecks } from "../agent/turnVerification.js";
 import { personAnswered } from "../evidence/recordStrength.js";
+import { askedHosts } from "../session/askedHosts.js";
 import { ON_CHAT_YES } from "../session/approvalEventMeta.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
@@ -62,7 +63,7 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
     if (changed?.length === 0 && meta.auditType === "TOOL_CALL_ALLOWED" && !["bash", "job_start", "delegate"].includes(String(meta.toolName))) others += 1;
   }
   if (steps + yes + no + unanswered + notAsked === 0) return null;
-  const names = [...files].slice(0, NAMES).map(escapeTerminalControls);
+  const hosts = askedHosts(events), names = [...files].slice(0, NAMES).map(escapeTerminalControls);
   return [files.size === 0 ? "no file changed by the file tools" : `${count(files.size, "file")} changed: ${names.join(", ")}${files.size > NAMES ? ` and ${files.size - NAMES} more` : ""}`,
     ...(unread === 0 ? [] : [`AMC could not read what ${count(unread, "step")} changed`]),
     ...(commands === 0 ? [] : [`${count(commands, "command")} ran, and commands can change files too`]),
@@ -77,6 +78,7 @@ function chatReceipt(workspace: string, sessionId: string, leaving: boolean): st
     ...(failed === 0 ? [] : [`${count(failed, "step")} failed`]),
     ...(brokeOff === 0 ? [] : [`${count(brokeOff, "answer")} broke off`]),
     ...[lastCheck(events)].filter(line => line !== null),
+    ...(hosts.length === 0 ? [] : [`the questions went to ${hosts.map(escapeTerminalControls).join(", ")}`]),
     ...(leaving ? [] : ["/export makes a page that anybody with AMC can check"])].join(" · ");
 }
 

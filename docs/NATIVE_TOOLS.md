@@ -68,10 +68,11 @@ To grant a tool, an operator adds its entry and runs `amc tools sign`:
 A web entry with an empty `hostAllowlist` grants no origin. `ask_user` also
 needs an answerer and `web_search` a provider, which the composing caller passes
 to `agentToolset` as `askUser` and `webSearchProvider`. With `amc acp --tools workspace`, the terminal can opt into `--ask-user` or
-`--web-search-searxng <origin>`. The signed tool policy must allow that origin.
+`--web-search-searxng <origin>`. Without that option, every native run takes the service that an owner named in the signed `.amc/ais.yaml`
+([A search service for every AI](STUDIO.md#a-search-service-for-every-ai)). The signed tool policy must allow that origin.
 
-Studio's **The web** choice runs search at the AI company. It gives the model
-no native tools, shell, folder or SearXNG access. An address in a message cannot
+Studio's **The web** choice runs search at the AI company for Claude and OpenAI. It gives the model
+no native tools, shell, folder or SearXNG access. For every other AI it is a chat with `web_search` alone and the service of the workspace. An address in a message cannot
 tell AMC to fetch a page. Search limits, sources and charges are described in
 [Native provider routes](NATIVE_PROVIDERS.md#search-in-a-studio-chat).
 

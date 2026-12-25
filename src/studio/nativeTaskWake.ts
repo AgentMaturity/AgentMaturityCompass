@@ -3,6 +3,7 @@
  * with AMC starts that process again, through the same checks as the resume route. Four processes run at a time. When
  * one more is needed, the person’s own idle chats give way first, oldest first.
  */
+import { placeStamp } from "./nativeTaskConnections.js";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { endYesesOfChat } from "../approvals/standing/grant.js";
@@ -219,7 +220,7 @@ export function nativeTaskWake(hooks: WakeHooks): {
     entry.wayWanted = way ?? "usual";
     const { sessionId } = entry.descriptor;
     if (way === "ask-all" && sessionId) await endYesesOfChat(hooks.workspace, sessionId, activeUserRecord(hooks.workspace, browserPerson(actor.principalId) ?? "")?.username ?? actor.principalId);
-    if (entry.client && entry.state === "idle" && entry.wayRunning === entry.wayWanted && lasts(entry)) return entry.startupAbort.signal;
+    if (entry.client && entry.state === "idle" && entry.wayRunning === entry.wayWanted && lasts(entry) && entry.place === placeStamp(hooks.workspace, entry.descriptor)) return entry.startupAbort.signal;
     if (entry.client) await hooks.stop(entry);
     const signal = await startAgain(actor, entry);
     if (entry.state === "failed") throw new NativeTaskServiceError("RESUME_REFUSED", 409, `${entry.error} Your message was not sent.`);

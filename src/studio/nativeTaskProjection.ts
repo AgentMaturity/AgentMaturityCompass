@@ -1,3 +1,4 @@
+import { askedHosts } from "../session/askedHosts.js";
 import { webAnswers, type WebRecord } from "../llm/web/webEvidence.js";
 import { readSessionWriter } from "../session/sessionOwnership.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
@@ -142,6 +143,8 @@ export interface NativeTaskProjection {
   readonly messages: ReadonlyMap<string, number | null>;
   readonly droppedEvents: number; readonly ending: string | null; readonly closed: boolean;
   readonly leftOut?: number;
+  /** Every host that got a question of this chat. */
+  readonly hosts: readonly string[];
   readonly endingId: string | null;
   readonly endingTurn: number | null;
   /** The limit that ended the last answer, or that kept the next one from beginning. */
@@ -296,7 +299,7 @@ export function readNativeTaskProjection(workspace: string, sessionId: string, a
     history: { status: "authenticated", backend: history.backend, headEventHash: history.headEventHash,
       eventCount: rows.length, message: "Persisted session metadata authenticated. Displayed payloads are checked separately; full run verification remains a separate action." },
     storeHeadEventHash: history.storeHeadEventHash, validation, spentUsd: spent.status === "complete" ? spent.attributedSubtotalUsd : null, usage: { ...usage, issueCount: issues.length, ...(apiCost ? { apiCost } : {}) }, plans, validationOutputs,
-    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), ...(handed ? { handed } : {}), ...(kept ? { kept } : {}), events, messages, web, writers, answers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
+    memory: memoryOf(rows, messages), ...(leftOut ? { leftOut } : {}), hosts: askedHosts(rows), ...(handed ? { handed } : {}), ...(kept ? { kept } : {}), events, messages, web, writers, answers, skills, nextCursor: cursor, firstCursor: events[0]?.cursor ?? cursor + 1, droppedEvents, ending, endingId, endingTurn, ...(stopCause ? { stopCause } : {}),
     lastCheck: finalTurnCheck(projectTurnChecks(rows)), closed, approvals, approvalError };
 }
 

@@ -15,7 +15,7 @@ import { withWork } from "./setup.js";
 import { agent } from "./taskAddress.js";
 import { wordsOnly } from "./turns.js";
 
-const toolsOf = ({ web, folder }) => (web ? "web" : folder ? "workspace" : "none");
+const toolsOf = ({ web, search = null, folder }) => (search ? "workspace" : web ? "web" : folder ? "workspace" : "none");
 const withoutAccount = () => getCurrentUser()?.settings === undefined;
 const keptHere = () => Object.keys(chosenHere()).some((id) => id.startsWith("chat."));
 
@@ -31,16 +31,16 @@ async function rowsFor(ai, tools) {
 }
 
 /** What goes out with a new chat: the choices for this chat, over the usual ones that only this browser keeps. */
-export async function chosenFor({ tune = {}, web, folder, setup }, ai) {
+export async function chosenFor({ tune = {}, web, search, folder, setup }, ai) {
   if (!withoutAccount() || !keptHere()) return tune;
-  const usual = (await rowsFor(ai, toolsOf({ web, folder }))).filter(({ from, id }) => from === "you" && !(id in (setup?.settings ?? {}))).map(({ id, value }) => [id, value]);
+  const usual = (await rowsFor(ai, toolsOf({ web, search, folder }))).filter(({ from, id }) => from === "you" && !(id in (setup?.settings ?? {}))).map(({ id, value }) => [id, value]);
   return { ...Object.fromEntries(usual), ...tune };
 }
 
 /** Whether the person has a limit for a month and AMC cannot add up this AI. Nobody pays by use for one on this computer or in a plan. */
-export async function uncounted({ web, folder }, ai) {
+export async function uncounted({ web, search, folder }, ai) {
   if (typeof chosen("limit.month-usd") !== "number" || ai.provider === PLAN || onThisComputer(ai)) return false;
-  return (await rowsFor(ai, toolsOf({ web, folder }))).find(({ id }) => id === "chat.stop-usd")?.offered?.length === 0;
+  return (await rowsFor(ai, toolsOf({ web, search, folder }))).find(({ id }) => id === "chat.stop-usd")?.offered?.length === 0;
 }
 
 /** Another AI takes over. A choice that it does not have goes, and the person hears it. */

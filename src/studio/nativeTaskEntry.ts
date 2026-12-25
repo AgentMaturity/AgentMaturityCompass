@@ -15,6 +15,8 @@ export interface Entry {
   client?: AMCNativeClient; session?: AMCNativeSession; turn?: AMCNativeTurn; work?: Promise<void>;
   /** The way that the next start of the program has to have, and the one that the running program was started with. */
   wayWanted?: ChatWay | "usual"; wayRunning?: ChatWay | "usual";
+  /** Address and name of the key that its program began with. */
+  place?: string;
   planStopsAt?: number; forgetPlan?: () => void;
   silence?: string; near?: import("./nativeTaskNear.js").NativeTaskNear;
   writerAtDispatch?: NativeTaskProjection["writer"];

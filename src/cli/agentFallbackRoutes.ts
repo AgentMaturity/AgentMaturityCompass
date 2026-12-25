@@ -59,7 +59,7 @@ export async function fallbackRoutesFor(input: FallbackInput): Promise<FallbackS
     let route: LlmRouteConfig, params: Record<string, unknown>;
     try {
       route = nativeRouteFor(fallback.providerId, { ...retry, ...(fallback.baseUrl === undefined ? {} : { baseUrl: fallback.baseUrl }),
-        ...(fallback.credential === undefined ? {} : { credential: fallback.credential }) }, fallback.model);
+        ...(fallback.credential === undefined ? {} : { credential: fallback.credential }) }, fallback.model, process.cwd());
       params = paramsFor(fallback.providerId, input.maxTokens, { ...input.options, baseUrl: route.baseUrl });
     } catch (error) { throw new Error(`${where}: ${error instanceof Error ? error.message : "it cannot be built"}`); }
     const missing = route.credentialRef === null ? null : await input.missingCredential(fallback);

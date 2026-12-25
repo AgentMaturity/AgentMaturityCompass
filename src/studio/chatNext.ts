@@ -28,16 +28,16 @@ interface Suggestion {
 const NO_ANSWER: readonly string[] = ["NO_CONTACT", "AI_BUSY", "QUOTA", "PLAN_USED_UP"];
 
 /** The setting "ai.fallback". Once for each message, and never the first way out of this computer. */
-export function mayTakeOver(chat: Pick<NativeTaskDescriptor, "provider" | "model" | "tookOver">, code: string, person: string, next: Suggestion, message: number): boolean {
+export function mayTakeOver(chat: Pick<NativeTaskDescriptor, "provider" | "model" | "tookOver">, code: string, person: string, next: Suggestion, message: number, workspace?: string): boolean {
   if (!NO_ANSWER.includes(code) || chat.tookOver?.message === message || !settingsOf(person).get("ai.fallback").includes(mainAi(next.provider))) return false;
-  return !next.online || chat.provider !== "ondevice" && !credentialOptionalOrigin(destination(chat.provider, chat.model ?? ""));
+  return !next.online || chat.provider !== "ondevice" && !credentialOptionalOrigin(destination(chat.provider, chat.model ?? "", workspace));
 }
 
 // Use the same fixed Studio endpoints as ACP. Constructing an envelope sends nothing.
-function destination(provider: NativeTaskProvider, model: string): string {
+function destination(provider: NativeTaskProvider, model: string, workspace: string | undefined): string {
   if (provider === "ondevice") return ON_DEVICE_ORIGIN + ON_DEVICE_PATH;
   const { adapter, baseUrl } = provider === "chatgpt" ? { adapter: chatgptAdapter, baseUrl: "https://api.openai.com" }
-    : nativeRouteFor(provider, {}, model);
+    : nativeRouteFor(provider, {}, model, workspace);
   return adapter.envelope({ baseUrl, model, credential: null, body: Buffer.alloc(0), extraHeaders: {} }).url;
 }
 
@@ -45,7 +45,7 @@ function destination(provider: NativeTaskProvider, model: string): string {
 export function refusedChatRoutes(workspace: string, ids: readonly NativeTaskProvider[]): Set<string> {
   return refusedProviders(workspace, ids.map(providerId => {
     if (["stub", "ondevice", "codex", "chatgpt"].includes(providerId)) return { providerId };
-    try { return { providerId, chatUrl: destination(providerId, "model") }; }
+    try { return { providerId, chatUrl: destination(providerId, "model", workspace) }; }
     catch { return { providerId }; }
   }));
 }
@@ -55,7 +55,7 @@ export function wordsDestination(workspace: string, chat: NativeTaskDescriptor, 
   provider: NativeTaskProvider, model: string): { online: boolean } | null {
   try {
     if (!chat.sessionId) return null;
-    const url = destination(provider, model);
+    const url = destination(provider, model, workspace);
     if (managedModelRefusal(loadManagedState(), provider, model, url)) return null;
     checkEgress({ workspace, channel: "provider", providerId: provider, url, agentId: chat.agentId },
       provider === "ondevice" ? onDeviceTransport : undefined);
@@ -82,7 +82,7 @@ export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: Nat
   const current = prefs.order.findIndex(choice => choice.provider === chat.provider && choice.model === chat.model);
   for (const choice of prefs.order.slice(current + 1)) {
     const offered = config.providers.find(p => p.id === choice.provider), model = choice.model;
-    if (!offered || offered.id === "stub" || offered.credential?.configured === false || (chat.tools === "web" && !offered.web?.available)
+    if (!offered || offered.id === "stub" || offered.credential?.configured === false || (chat.tools === "web" && (!offered.web?.available || offered.web.service))
       || (offered.models && !offered.models.some(m => m.id === model)) || mainAi(offered.id) === mainAi(chat.provider)) continue; // the same company has the same trouble
     const provider = offered.id;
     try {
@@ -94,7 +94,7 @@ export function nextAi(workspace: string, chat: NativeTaskDescriptor, actor: Nat
     const sentence = "It gets your messages and the finished answers of this chat.";
     const next: Suggestion = { provider, model, name: aiName(provider), online: target.online,
       sentence: target.online ? sentence + " Your words will leave this computer." : sentence };
-    return mayTakeOver(chat, failure.code, person, next, copy.messages) ? { ...next, takesOver: copy.messages } : next;
+    return mayTakeOver(chat, failure.code, person, next, copy.messages, workspace) ? { ...next, takesOver: copy.messages } : next;
   }
   return null;
 }

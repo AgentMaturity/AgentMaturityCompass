@@ -85,7 +85,11 @@ export function lastAiFailure(workspace: string, entry: Entry, previousEnding: s
       if (row.id === previousEnding || row.event_type === "turn/start" || row.event_type === "request/response") break;
       if (row.event_type !== "request/failure") continue;
       const { providerId, failure, residency, httpStatus } = JSON.parse(row.meta_json);
-      if (providerId !== d.provider || !failure || residency) return null;
+      if (providerId !== d.provider || !failure) return null;
+      if (residency) { // the check of where words may go stopped it. Only the two reasons about the own address of an AI have words of their own
+        const code = recordedAiFailure(false, failure.code, failure.message);
+        return code === null ? null : { kind: "ai", revision, code };
+      }
       if (failure.code === "TIMEOUT") {
         const duration = /^model stream (?:connect|first-byte|idle) timeout after (120000|180000|300000)ms$/.exec(failure.message);
         if (duration) {

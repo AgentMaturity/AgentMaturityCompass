@@ -1,5 +1,4 @@
 import { broken, count, object, type Json, type WebReply } from "./claudeSearch.js";
-import { SEARCH_LIMIT } from "./webLimits.js";
 
 /** Called only after the Responses decoder has matched item IDs, positions and streamed words to both snapshots. */
 export function openaiSources(reply: WebReply, response: Json, done: ReadonlyMap<number, Json>): void {
@@ -7,13 +6,13 @@ export function openaiSources(reply: WebReply, response: Json, done: ReadonlyMap
   const usage = object(object(response.tool_usage ?? {}).web_search ?? {}).num_requests;
   if (usage !== undefined) {
     reply.searches = count(usage);
-    if (reply.searches > SEARCH_LIMIT) return broken();
+    if (reply.searches > reply.limit) return broken();
   }
   for (const [index, item] of (response.output as Json[]).entries()) {
     const snapshot = done.get(index);
     if (!snapshot) return broken();
     if (item.type === "web_search_call") {
-      if (++calls > SEARCH_LIMIT || snapshot.status !== item.status) return broken();
+      if (++calls > reply.limit || snapshot.status !== item.status) return broken();
       if (item.status !== "completed") { reply.failed = true; continue; }
       reply.searched = true;
       const action = object(item.action ?? snapshot.action ?? {});

@@ -10,7 +10,7 @@ import { follow, pour, tail, writing } from "./live.js";
 import { tellOnce } from "./near.js";
 import { programProblem } from "./programView.js";
 import { allChats, rawId, read, recordedAt, rows, used } from "./server.js";
-import { usualWeb, webFor, withWork, workingRules } from "./setup.js";
+import { onWeb, searchRules, usualWeb, webFor, withWork, workingRules } from "./setup.js";
 import { startWith } from "./start.js";
 import { chatLocation } from "./taskAddress.js";
 import { isPrivate } from "./private.js";
@@ -48,7 +48,8 @@ export function now(state) {
     notice: state.notice && state.notice === state.can?.scope?.message ? workingRules(state) || state.notice : state.notice,
     stopping: Boolean(state.stopping || (waits && sent.stop)) || task?.state === "cancel-requested",
     web: Boolean(state.web), // in a chat that runs: what counts from the next message on (web.js)
-    folder: task ? task.tools === "workspace" : state.folder
+    folder: task ? task.tools === "workspace" && !onWeb(task) : state.folder,
+    search: task ? onWeb(task) && task.tools === "workspace" : searchRules(state.can, state.ai, state.web)
   };
 }
 
@@ -134,7 +135,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: chat?.task.tools === "web", folder: null, setup: null, way: chat?.task.way, beforePlan: chat?.task.wayBefore,
+    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: onWeb(chat?.task), folder: null, setup: null, way: chat?.task.way, beforePlan: chat?.task.wayBefore,
     without: false, declined: null, picks: null, goOn: null, goOnEnd: null, two: null, halted: null, shortLeft: null, near: null, ...start
   };
 }

@@ -4,7 +4,7 @@ import { ico } from "../look/icons.js";
 import { line } from "../look/kit.js";
 import { completionWords, queueActive, queueWords, taskRouteSteps, taskStateLabel, waitingForPin, usageFacts } from "../nativeTasksView.js";
 import { evidence } from "../run/trials.js";
-import { setupProblem, withWork } from "./setup.js";
+import { onWeb, setupProblem, withWork } from "./setup.js";
 import { writing } from "./live.js";
 import { act, options, read } from "./server.js";
 import { leave, learnMore, put } from "./flow.js";
@@ -46,6 +46,7 @@ function detail(t) {
   return html`<details class="c-work pro"><summary>Record details</summary>
     ${taskRouteSteps(t).map(s => html`<p>${s.label} · ${s.state} ${s.hint}</p>`)}
     <p>${t.agentId} · ${t.provider} ${t.model} · Chat ${t.taskId} · Revision ${t.revision}</p>
+    ${t.hosts?.length > 0 && html`<p>Your questions went to ${t.hosts.join(", ")}</p>`}
     <p>Session ${t.sessionId || "None"} · ${date(t.createdAt)} to ${date(t.updatedAt)}</p>
     <p>Limits · ${t.maxSteps} steps · ${t.maxTokens} output tokens</p>
     <p>Tools · ${t.toolNames?.join(", ") || t.tools} · ${t.toolsDigest}</p>
@@ -142,7 +143,7 @@ const ICONS = { verify: "evidence", archive: "close", resume: "retry", retire: "
 export const recordMenu = view => html`${view.task.tools === "workspace" && view.turns.some(turn => changedFiles(turn.steps)) && html`${
   line("file", "What changed", { to: changesLink(view.task), text: "In the files of this folder" })}${
   line("retry", "Put my files back", { to: changesLink(view.task, null, true), text: "To the state before this chat" })}`}${
-  view.task.tools === "workspace" && line("folder", "Files of this folder", { to: filesLink(view.task), text: "Look, read and ask about one" })}${controls(view).map(([name, label]) =>
+  view.task.tools === "workspace" && !onWeb(view.task) && line("folder", "Files of this folder", { to: filesLink(view.task), text: "Look, read and ask about one" })}${controls(view).map(([name, label]) =>
   html`<button type="button" data-act="control" data-val="${name}" id="nativeTask${name[0].toUpperCase() + name.slice(1)}">${ico(ICONS[name])}<span><strong>${label}</strong></span></button>`)}
   ${view.archived ? line("back", "Back to your chats", { act: "history-list" }) : line("folder", "Open “Put away”", { act: "history-list" })}
   ${view.task.resumeBlockedReason && html`<p>${view.task.resumeBlockedReason}</p>`}`;

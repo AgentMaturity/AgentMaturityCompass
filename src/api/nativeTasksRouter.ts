@@ -4,11 +4,13 @@ import { stopSmallChanges } from "../studio/chatSmallChanges.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
-import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskService } from "../studio/nativeTaskTypes.js";
+import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskPrompt, type NativeTaskService } from "../studio/nativeTaskTypes.js";
 import { assertNativeExecutionIdentity, NativeAdmissionError, type NativeAdmissionActor } from "../studio/nativeAdmission.js";
 import type { LocalOwner } from "../studio/localOwner.js";
 import { apiError, apiInternalError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
+import { openPage, openPageSchema, pageAccess } from "../studio/openPage.js";
+import { assertSkillStarts } from "../studio/nativeTaskSkill.js";
 import { streamLiveWords } from "./nativeTaskLiveStream.js";
 
 /** Supplied only by Studio's authenticated, origin-checked delegation boundary. */
@@ -113,7 +115,15 @@ export async function handleNativeTasksRoute(
       const refused = refusedChatRoutes(context.workspace, configuration.providers.map(row => row.id));
       const providers = configuration.providers.map(row => refused.has(row.id) ? { ...row, refused: "rules" } : row);
       apiSuccess(res, { ...configuration, providers, nativeCsrfToken: native.nativeCsrfToken, executionBlocked: !native.executionAllowed(),
-        shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined) });
+        pages: pageAccess(context.workspace, actorFor(context.workspace, native, params.get("agentId"))), shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined) });
+      return true;
+    }
+    if (pathname === `${prefix}/open-page` && method === "POST") {
+      assertQuery(params, []);
+      const asked = await bodyJsonSchema(req, openPageSchema);
+      if (context.revalidateAuthority?.() === false) return true;
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only, so AMC opens no page. Ask the owner to check its signatures.");
+      apiSuccess(res, await openPage(context.workspace, actorFor(context.workspace, native, asked.agentId), asked));
       return true;
     }
     if (pathname === `${prefix}/files` && method === "GET") {
@@ -147,6 +157,7 @@ export async function handleNativeTasksRoute(
       }
       const actor = actorFor(context.workspace, native, input.agentId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: input.provider, tools: input.tools, detached: input.detached });
+      if (!input.detached) assertSkillStarts(context.workspace, input as NativeTaskPrompt);
       apiSuccess(res, await native.service.start({ ...actor, pageChat: true }, input), 202);
       return true;
     }
@@ -284,6 +295,7 @@ export async function handleNativeTasksRoute(
       if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only. Your message was not sent. Ask the owner to check its signatures.");
       const current = await native.service.poll(actor, taskId);
       assertNativeExecutionIdentity({ actor: native.admissionActor, provider: current.task.provider, tools: current.task.tools });
+      assertSkillStarts(context.workspace, input as NativeTaskPrompt);
       apiSuccess(res, await native.service.turn(actor, taskId, input), 202);
       return true;
     }

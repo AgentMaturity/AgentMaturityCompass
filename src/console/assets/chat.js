@@ -39,6 +39,7 @@ import { memoryActs } from "./chat/memory.js";
 import { shortenActs, showQuestion } from "./chat/shorten.js";
 import { stopActs } from "./chat/stopAt.js";
 import { observe, loadReviews, projectLink, record, recordActs } from "./chat/record.js";
+import { pageActs, pageTyped } from "./chat/pages.js";
 import { forgetResults, resultActs } from "./chat/longResult.js";
 import { reading, readingActs, readingButtons, silence, startReading } from "./chat/reading.js";
 import { saveActs } from "./chat/save.js";
@@ -318,6 +319,7 @@ function typed(box, api, event) {
   keepDraft(state.open, [!state.sent?.there && state.sent?.text, box.value].filter(Boolean).join("\n\n"));
   if (box.value === "/" && !state.ai?.helperId && !event.inputType?.startsWith("delete")) document.querySelector('[data-act="add"]').click();
   atSign(event, box, api);
+  pageTyped(event, api);
 }
 
 const offeredLines = (seek) => [...seek.parentElement.querySelectorAll('.c-offer, [data-act="take"], [data-act="skill"], [data-act="at-take"]')];
@@ -358,7 +360,7 @@ function seek(target, api) {
 /* ---- the presses ---- */
 
 const acts = {
-  ...kindActs,
+  ...kindActs, ...pageActs,
   async decide(step, button, api) {
     await decide(step, button, api);
     await look();

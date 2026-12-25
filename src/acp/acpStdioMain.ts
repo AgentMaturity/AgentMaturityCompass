@@ -3,7 +3,11 @@ import { codexTrialRoute, codexTrialTransport } from "../llm/providers/codexApp.
 import { CODEX_MODEL } from "../llm/providers/codexTrialAdapter.js";
 import { chatgptAdapter } from "../llm/providers/chatgptAdapter.js";
 import { closedToolsRow } from "../skills/skillEvidence.js";
-import { personTask, personTransport } from "./acpPersonChat.js";
+import { personTask, personTransport, webAsking } from "./acpPersonChat.js";
+import { keyForAgent, notThereYet, ownPlace } from "../llm/workspaceAis.js";
+import type { WebRules } from "../llm/web/webLimits.js";
+import { webAtOwnAddress } from "../studio/nativeWeb.js";
+import { aiName } from "../you/aboutYouCompanies.js";
 import { helpersOfProgram } from "../studio/helpersOfChat.js";
 import { chatgptTrialAdapter, CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { checkedResponse } from "../llm/checkedResponse.js";
@@ -230,13 +234,15 @@ export interface AcpStdioHandle {
  * after 120 s, Studio after ten minutes), and 5 retries of the CLI's 60 s ceiling
  * outlive the SDKs'.
  */
-export function acpRouteFor(init: AcpStdioInit): LlmRouteConfig | { readonly error: string } {
+export function acpRouteFor(init: AcpStdioInit): (LlmRouteConfig & { readonly webRules?: WebRules }) | { readonly error: string } {
   if (init.tools === "web" && !personTask(init)) return { error: "Choose The web in a signed Studio chat with an API key." };
   const route = providerRoute(init);
   if ("error" in route || !init.steeringTaskId || init.trialReview || init.detachedTask) return route;
   if (init.tools === "web") {
-    const claude = route.providerId === "anthropic";
-    return { ...route, adapter: { ...route.adapter, encoderVersion: claude ? 8 : 7, version: claude ? 7 : 6 }, connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 };
+    let asking: ReturnType<typeof webAsking>;
+    try { asking = webAsking(init); } catch (error) { return { error: error instanceof Error ? error.message : "AMC could not read the rules for the web." }; }
+    const { rules: webRules, ...versions } = asking;
+    return { ...route, adapter: { ...route.adapter, ...versions }, ...(webRules === null ? {} : { webRules }), connectTimeoutMs: 120_000, firstByteTimeoutMs: 180_000 };
   }
   const local = init.providerId === "ondevice" || STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId);
   return { ...route, studioChat: true, connectTimeoutMs: local ? 300_000 : 120_000, firstByteTimeoutMs: local ? 300_000 : 180_000 };
@@ -278,7 +284,10 @@ function providerRoute(init: AcpStdioInit): LlmRouteConfig | { readonly error: s
   }
   const retryMaxProviderDelay = init.retryMaxProviderDelay ?? init.retryMaxDelay ?? String(DEFAULT_MAX_DELAY_MS);
   try {
-    const route = nativeRouteFor(init.providerId, { ...init, retryMaxProviderDelay }, init.model);
+    const route = nativeRouteFor(init.providerId, { ...init, retryMaxProviderDelay }, init.model, init.workspace);
+    const own = init.providerId === "stub" ? null : ownPlace(init.workspace, init.providerId);
+    if (own !== null && init.trialReview) return { error: notThereYet(aiName(init.providerId), own) };
+    if (own !== null && init.tools === "web") return { error: webAtOwnAddress(init.providerId) };
     if (init.trialReview && STUDIO_LOCAL_PROVIDERS.some(id => id === init.providerId)) {
       if (!init.model) return { error: "A local trial requires the exact model name." };
       return { ...route, adapter: checkedResponse(route.adapter, init.model) };
@@ -299,8 +308,9 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
   // Capture the operator's bytes once. Wire prompts cannot select commands or widen this plan.
   const validation = resolveNativeValidationSelection(init);
   if (init.credentialsMode !== undefined && init.credentialsMode !== "layered" && init.credentialsMode !== "operator-only") throw new Error("ACP credentials mode must be layered or operator-only.");
-  const route = acpRouteFor(init);
-  if ("error" in route) throw new Error(route.error);
+  const asked = acpRouteFor(init);
+  if ("error" in asked) throw new Error(asked.error);
+  const { webRules, ...route } = asked;
   const tools = init.tools === "web" ? "none" : init.tools ?? "none";
   if (tools !== "none" && tools !== "workspace") throw new Error("ACP --tools must be none or workspace.");
   if (init.expectedToolsDigest !== undefined && (tools !== "workspace" || !/^[a-f0-9]{64}$/.test(init.expectedToolsDigest))) throw new Error("A tool policy pin requires workspace tools and an exact SHA-256 digest.");
@@ -328,7 +338,7 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     init.compaction || init.unconfinedShell || init.askUser || init.webSearchSearxng || init.mcpConfig || init.mcp?.length)) {
     throw new Error("Detached execution needs a confined Studio task under its original owner.");
   }
-  const requestParams = paramsFor(route.providerId, maxTokens, init);
+  const requestParams = { ...paramsFor(route.providerId, maxTokens, init), ...(webRules === undefined ? {} : { webRules }) };
   if (init.compaction !== undefined) resolveCompactionConfig(init.compaction);
   const compaction = init.compaction;
   const mode = init.approvalMode === undefined ? undefined : composeApprovalMode(init);
@@ -390,7 +400,8 @@ export function startAcpStdio(init: AcpStdioInit): AcpStdioHandle {
     ...(init.credentialsHome === undefined ? {} : { homeDir: init.credentialsHome }),
     ...(init.credentialsFile === undefined ? {} : { path: init.credentialsFile }) });
   // A locked key file stops only a chat whose key may be in it: not the stand-in, a model on this computer or a key from the environment.
-  if (credentials.locked !== null && route.credentialRef !== null && credentials.resolve(route.credentialRef) === null) throw credentials.locked;
+  const key = keyForAgent(init.workspace, init.agentId, route);
+  if (credentials.locked !== null && key !== null && credentials.resolve(credentialRef(key)) === null) throw credentials.locked;
 
   // The stub route answers in-process and has no server behind its base URL, so
   // it needs its own transport. Without one the default fetch transport tries to

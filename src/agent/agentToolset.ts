@@ -26,6 +26,7 @@ import { sessionSpillReadTool } from "../tools/builtin/sessionSpillReadTool.js";
 import { sessionSpillQueryTools } from "../tools/builtin/sessionSpillQueryTools.js";
 import { webFetchTool } from "../tools/builtin/webFetchTool.js";
 import { acpDelegatePermissionTool, acpDelegateTool } from "../tools/builtin/acpDelegateTool.js";
+import { searchForAgents } from "../tools/webSearchService.js";
 import { webSearchTool, type WebSearchProvider } from "../tools/builtin/webSearchTool.js";
 import { askUserTool, type AskUserAnswerer } from "../tools/builtin/askUserTool.js";
 import { todoTool } from "../tools/builtin/todoTool.js";
@@ -166,7 +167,7 @@ export interface AgentToolsetOptions {
   readonly questions?: HandOver["tool"];
   /** Current goal progress supplied by the owning scheduled run. Absent means unavailable. */
   readonly getGoal?: () => unknown;
-  /** Search provider for `web_search` (P1-43). Absent: every web_search call is denied; there is no default. */
+  /** Search provider for `web_search` (P1-43). Absent: the service of the signed .amc/ais.yaml, and without one every call is denied. */
   readonly webSearchProvider?: WebSearchProvider;
   /** Skill roots `skill.load` advertises and loads from. Defaults to the workspace's own `.amc/skills`. */
   readonly skillRoots?: readonly string[];
@@ -540,7 +541,8 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   const currentSessionId = (): string => options.sessionId;
   for (const tool of [sessionSpillReadTool({ workspace, agentId, sessionId: currentSessionId }), ...sessionSpillQueryTools({ workspace, agentId, sessionId: currentSessionId })]) registry.define(tool);
   registry.define(webFetchTool({ record: recordNative }));
-  registry.define(webSearchTool({ record: recordNative, ...(options.webSearchProvider ? { provider: options.webSearchProvider } : {}) }));
+  const webSearchProvider = options.webSearchProvider ?? searchForAgents(workspace);
+  registry.define(webSearchTool({ record: recordNative, ...(webSearchProvider ? { provider: webSearchProvider } : {}) }));
   registry.define(options.questions && recorder ? options.questions(row => recorder.recordProjectedEvidence(row)) : askUserTool({ sessionId: currentSessionId, record: recordNative, ...(options.askUser ? { answerer: options.askUser } : {}) }));
   registry.define(todoTool({ sessionId: currentSessionId, record: recordNative }));
   registry.define(planTool({ sessionId: currentSessionId, record: recordNative }));
@@ -610,11 +612,9 @@ export function agentToolset(options: AgentToolsetOptions): AgentToolset {
   // budgets guard, so an exhausted budget is named by it; its SIMULATE downgrade is applied at entry (narrowMode).
   registry.guard("action-policy", actionPolicyGuard(workspace));
   if (extensionHooks) registry.guard("native-extensions", extensionHooks.guard);
-  // web_search's destination is its composed provider's declared origin, never
-  // a url the model passes; both host checks read that. Unconfigured, it names
-  // no url and network-egress denies it.
+  // Both host checks read the declared origin of the search provider, never a url the model passes. Without one, network-egress denies it.
   const governedArguments = (execution: ToolExecution): Readonly<Record<string, unknown>> =>
-    execution.name === "web_search" ? { ...execution.arguments, url: options.webSearchProvider?.origin } : governedToolArguments(execution);
+    execution.name === "web_search" ? { ...execution.arguments, url: webSearchProvider?.origin } : governedToolArguments(execution);
   registry.guard("network-egress", networkEgressGuard(workspace, governedArguments, toolsThisPass));
   registry.guard("tool-allowlist", toolhubAllowlistGuard(workspace, execution => registry.visible(execution.agentId).get(execution.name),
     options.expectedToolsDigest, governedArguments, toolsThisPass));

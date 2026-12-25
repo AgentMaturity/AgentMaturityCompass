@@ -48,6 +48,13 @@ export interface GovernedResponse {
   readonly body: Buffer;
 }
 
+/** A redirect that AMC did not follow. `location`: where the server pointed, as it said it. */
+export class MovedRefusal extends NativeToolRefusal {
+  constructor(tool: string, status: number, readonly location: string) {
+    super(tool, `redirect (${status}) not followed; fetch the target explicitly if its origin is allowlisted`);
+  }
+}
+
 /** One egress decision, recorded before it takes effect (the web tools' `NATIVE_SHELL_EGRESS`). */
 export interface WebEgressDecision {
   readonly host: string;
@@ -89,7 +96,7 @@ export function admitUrl(tool: string, raw: string, policy: OriginPolicy): URL {
     throw new NativeToolRefusal(tool, `scheme ${url.protocol} is not fetchable`);
   }
   if (url.username || url.password || redactSecrets(raw, () => "").findings.length > 0) {
-    throw new NativeToolRefusal(tool, "the url carries credentials or a secret-looking value");
+    throw new NativeToolRefusal(tool, "the url carries credentials or a secret-looking value", "secret");
   }
   if (!policy.origins.has(url.origin)) {
     throw new NativeToolRefusal(tool, policy.origins.size === 0
@@ -105,11 +112,12 @@ async function admitEgress(input: GovernedGetInput, url: URL): Promise<string> {
   const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
   const policy = { allowHosts: input.policy.hosts };
   let decision = decideEgress(host, [], policy);
-  let address: string | null = isIP(host) === 0 ? null : host;
+  let address: string | null = isIP(host) === 0 ? null : host, found = true;
   if (decision.allowed && address === null) {
     let addresses: readonly string[] = [];
     try { addresses = await (input.resolve ?? resolveAll)(host); } catch { /* denied below */ }
-    decision = addresses.length === 0 ? { allowed: false, reason: `${host} did not resolve` } : decideEgress(host, addresses, policy);
+    found = addresses.length > 0;
+    decision = !found ? { allowed: false, reason: `${host} did not resolve` } : decideEgress(host, addresses, policy);
     address = addresses[0] ?? null;
   }
   const allowed = decision.allowed && address !== null;
@@ -118,7 +126,7 @@ async function admitEgress(input: GovernedGetInput, url: URL): Promise<string> {
   } catch (error: unknown) {
     throw new NativeToolRefusal(input.tool, `egress allowlist: the decision could not be recorded (${error instanceof Error ? error.message : String(error)})`);
   }
-  if (!allowed || address === null) throw new NativeToolRefusal(input.tool, `egress allowlist: ${decision.reason}`);
+  if (!allowed || address === null) throw new NativeToolRefusal(input.tool, `egress allowlist: ${decision.reason}`, found ? "inside" : "unknown");
   return address;
 }
 
@@ -135,7 +143,7 @@ async function readCapped(tool: string, response: IncomingMessage, maxBytes: num
     total += chunk.byteLength;
     // Refuse, do not truncate: a clipped document read as complete is a
     // claim about the source nobody checked. Leaving the loop destroys the stream.
-    if (total > maxBytes) throw new NativeToolRefusal(tool, `response exceeds the ${maxBytes}-byte cap`);
+    if (total > maxBytes) throw new NativeToolRefusal(tool, `response exceeds the ${maxBytes}-byte cap`, "size");
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -156,7 +164,7 @@ function pinnedGet(tool: string, url: URL, address: string, maxBytes: number, si
       const status = response.statusCode ?? 0;
       if (status >= 300 && status < 400) {
         response.destroy();
-        reject(new NativeToolRefusal(tool, `redirect (${status}) not followed; fetch the target explicitly if its origin is allowlisted`));
+        reject(new MovedRefusal(tool, status, response.headers.location ?? ""));
         return;
       }
       readCapped(tool, response, maxBytes)

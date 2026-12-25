@@ -9,7 +9,7 @@ test("only bounded company URLs count, with cited pages first and a fingerprint 
   const invalid = ["file:///etc/passwd", "javascript:alert(1)", "https://name:pass@example.org/", "https://example.org/" + "x".repeat(2000),
     "https://example.org/\u0000", "http://a\u202eb.test", "https://name@example.org"];
   const page = { ...sources.at(-1)!.page, title: "\u202e\n" + "🌍".repeat(201) };
-  const web = webRecord("OpenAI", { sources: [...sources, ...invalid.map(url => ({ page: { url } })),
+  const web = webRecord("OpenAI", { limit: 3, sources: [...sources, ...invalid.map(url => ({ page: { url } })),
     { page, citation: { block: 0, start: 0, end: 2 } }], failed: false, searches: 1 }, 3);
   expect(web.pages).toHaveLength(40);
   expect(web.pages[0]).toMatchObject({ title: "🌍".repeat(200), url: page.url, cited: true });
@@ -37,7 +37,7 @@ test("Claude carries a pending search across a pause and stops at the limit or a
       { type: "message_stop" }
     ];
     async function* body() { for (const event of frames) yield frameBytes(event); }
-    const reply: import("../src/llm/web/claudeSearch.js").WebReply = { failed: false, sources: [] };
+    const reply: import("../src/llm/web/claudeSearch.js").WebReply = { limit: 3, failed: false, sources: [] };
     for await (const _ of claudeSearch(body(), reply, { blocks, attempt, counted: 1, remaining: 2 }, secret)) { /* read the stream */ }
     return reply;
   };
@@ -47,7 +47,7 @@ test("Claude carries a pending search across a pause and stops at the limit or a
 });
 
 test("a search with no pages differs from a skipped search", () => {
-  const reply = { failed: false, sources: [] };
+  const reply = { limit: 3, failed: false, sources: [] };
   expect(webRecord("OpenAI", reply, 3).status).toBe("unused");
   expect(webRecord("OpenAI", { ...reply, searched: true }, 3)).toMatchObject({ status: "searched", searches: 3, estimated: true });
 });

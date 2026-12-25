@@ -52,13 +52,13 @@ export function stripAmcSecrets(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !isAmcSecretEnv(key) || AGENT_FACING_AMC_ENV.includes(key)));
 }
 
+/** The keys that an owner of a workspace names (src/llm/workspaceAis.ts): one agent's own, `AGENT_SHOP_ANTHROPIC_API_KEY`, and the one of a server of the firm, `FIRM_AI_API_KEY`. */
+export const isAiKeyName = (name: string): boolean =>
+  /^FIRM_AI_(?:\w+_)?API_KEY$/.test(name) || PROVIDER_KEY_ENV_NAMES.some(known => name === known || name.endsWith(`_${known}`) || name.startsWith(`${known}_`));
+
 /** The parent environment minus the provider keys AMC holds and AMC's own secrets: for launched agents and probes. */
 export function stripProviderKeys(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const next = stripAmcSecrets(env);
-  for (const key of PROVIDER_KEY_ENV_NAMES) {
-    delete next[key];
-  }
-  return next;
+  return Object.fromEntries(Object.entries(stripAmcSecrets(env)).filter(([key]) => !isAiKeyName(key)));
 }
 
 /**
