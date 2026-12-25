@@ -322,7 +322,7 @@ describe("deployment pack assets", () => {
   it("persists <AMC home>/state, where anti-rollback marks live, in compose and the Helm chart (P1-08 review M4)", () => {
     const statePath = "/home/amc/.config/amc/state";
     for (const file of ["docker/docker-compose.yml", "deploy/compose/docker-compose.yml", "deploy/compose/docker-compose.tls.yml", "deploy/compose/docker-compose.studio-api.yml"]) {
-      expect(read(file), file).toMatch(new RegExp(`- [a-z_-]+:${statePath.replace(/\//g, "\\/")}`));
+      expect(read(file), file).toMatch(/- [a-z_-]+:\/home\/amc\/\.config\/amc\/state\b/);
     }
     expect(read("Dockerfile")).toContain(statePath);
     const values = read("deploy/helm/amc/values.yaml");

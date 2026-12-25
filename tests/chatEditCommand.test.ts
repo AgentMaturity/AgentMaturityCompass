@@ -76,7 +76,7 @@ test("a name with blanks attaches, a folder gives its names, and a picture goes 
 
 test("a dropped picture is known by its path, also with blanks, and any other path stays a text", () => {
   const path = join(root, "my photo.png"); writeFileSync(path, Buffer.from(IMAGE_PNG_BASE64, "base64")); writeFileSync(join(root, "a.txt"), "x");
-  for (const text of [`${path.replace(/ /g, "\\ ")} `, `'${path}'`, `"${path}"`]) if (process.platform !== "win32") expect(droppedPicture(text), text).toEqual({ path, name: "my photo.png" });
+  for (const text of [`${path.replaceAll(" ", "\\ ")} `, `'${path}'`, `"${path}"`]) if (process.platform !== "win32") expect(droppedPicture(text), text).toEqual({ path, name: "my photo.png" });
   for (const text of ["my photo.png", join(root, "a.txt"), join(root, "gone.png"), `${path}\n${path}`, "see /tmp/a.png"]) expect(droppedPicture(text), text).toBeNull();
   symlinkSync(path, join(root, "link.png"));
   expect(droppedPicture(join(root, "link.png"))).toBeNull();
@@ -89,6 +89,7 @@ test("AMC says before anything is sent when a picture cannot go along", () => {
   expect(picturesRefusal([good], true)).toBeNull();
   expect(picturesRefusal([good], false)).toContain("This AI cannot look at pictures. Nothing was sent.");
   expect(picturesRefusal([good, bad], true)).toContain("AMC cannot use one of these pictures. It takes PNG, JPEG, GIF and WebP up to");
-  expect(picturesRefusal(Array.from({ length: 9 }, () => good), true)).toContain("Up to 8 pictures");
+  expect(picturesRefusal(Array.from({ length: 20 }, () => good), true)).toBeNull();
+  expect(picturesRefusal(Array.from({ length: 21 }, () => good), true)).toContain("Up to 20 pictures");
   expect(statSync(good).isFile()).toBe(true);
 });

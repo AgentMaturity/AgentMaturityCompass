@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 /** A folder in which the made-up AI changes files on the real path: composed turns, the real file tools, a yes for each change, signed rows. */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +52,7 @@ export function filesFolder(): FilesFolder {
   return { workspace, out: (name) => join(workspace, "workspace", "output", name),
     async chat(steps, from) {
       let writer: ComposedToolSession | undefined;
-      const sessionId = `files-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const sessionId = `files-${Date.now()}-${randomUUID()}`;
       const toolset = agentToolset({ workspace, agentId: "default", get sessionId() { return writer?.sessionId ?? sessionId; },
         recorder: { recordProjectedEvidence: (row) => writer!.recordProjectedEvidence(row), assertWritable: () => writer!.assertWritable(),
           retainFileCheckpoint: (bytes, callId, cap) => writer!.retainFileCheckpoint(bytes, callId, cap) } });
