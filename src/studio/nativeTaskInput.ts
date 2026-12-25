@@ -97,7 +97,7 @@ export const nativeTaskForkSchema = z.object({ clientRequestId: z.string().uuid(
   .strict().refine(({ clientRequestId: _id, expectedRevision: _revision, words, whole, newTools, replaces: _replaces, ...rest }) => words ? !whole && !newTools
     : Object.keys(rest).length === 0 && (whole || (!newTools && !_replaces)), "The other fields need words: true or whole: true.");
 export const nativeTaskTurnSchema = z.object({ clientRequestId: z.string().uuid(),
-  expectedRevision: messageNumber, way: chatWaySchema.optional(), ...payload
+  expectedRevision: messageNumber, way: chatWaySchema.optional(), byItself: z.literal(true).optional(), ...payload
 }).strict().superRefine(exactlyOne).transform(value => value as NativeTaskTurn);
 
 /** Any request to the chats, and the ones that carry a message with its pictures. */

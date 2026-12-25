@@ -100,13 +100,13 @@ export const whileBusy = (api, other) => {
 };
 
 /** Sends the first message of the list. When AMC refuses it, it stands there again. */
-async function sendFirst(api) {
+async function sendFirst(api, byItself = false) {
   const { open } = api.state, { items: [first, ...items] } = listOf(open);
   if (!first) return;
   if (first.lost.length) return void change(0, null, api);
   keep(open, { items, after: NEXT });
   notice(api, first.text);
-  if (await ask(api, first.text, first.files)) return;
+  if (await ask(api, first.text, first.files, undefined, false, byItself)) return;
   keep(open, { items: [first, ...listOf(open).items], after: null });
   if (api.state.open === open) api.draw({});
 }
@@ -119,7 +119,7 @@ export function sendNext(api) {
   if (!first || first.lost.length || over(task) || now(state).busy) return;
   if (task.handed && !task.handed.answered) return; // written before the plan or the question was there, so it is no answer to it
   // The answer can be complete in the moment when the person presses Stop. Then nothing goes by itself either.
-  if (task.turnEndReason === "complete" && task.lastClientRequestId === after && halted !== after) void sendFirst(api);
+  if (task.turnEndReason === "complete" && task.lastClientRequestId === after && halted !== after) void sendFirst(api, true);
 }
 
 /* ---- drawing ---- */

@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import YAML from "yaml";
 import { fence } from "./helpers/mockFence.js";
-import { names } from "./helpers/hiddenNames.js";
 import { agentCall, STARTED_IT, type Voter } from "./helpers/agentCall.js";
 import { everything, folder, listText, press, refused, removeFolders, sign, type Answer } from "./helpers/aiRules.js";
 import { callRoute } from "./helpers/routeCall.js";
@@ -32,7 +31,7 @@ async function ruled(): Promise<string> {
 }
 const is = (dir: string, text: string, tools?: ToolsConfig) => tryCall(dir, { text, ...(tools === undefined ? {} : { tools }) }).rows.map((row) => row.is);
 
-beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "try-call"); Object.assign(fence, { there: true, commands: [], end: {} }); names.hides = true; });
+beforeEach(() => { vi.stubEnv("AMC_VAULT_PASSPHRASE", "try-call"); Object.assign(fence, { there: true, commands: [], end: {} }); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); removeFolders(); });
 
 test("the answer is what a real call of a chat gets", async () => {

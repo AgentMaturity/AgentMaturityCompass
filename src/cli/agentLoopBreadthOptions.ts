@@ -71,7 +71,7 @@ export interface BreadthRun {
    * Report the run from its signed log: the summary (text, JSON, or the stream's `result` event), goal rounds, the
    * verified todo/plan and the verify command; then the exit code of the run table (src/cli/agentLoopOutputOptions.ts).
    */
-  reportRun(outcome: RunOutcome, priorTurnEndings: number, validationRequested: boolean): void;
+  reportRun(outcome: RunOutcome, priorTurnEndings: number, validationRequested: boolean, cleanupUnconfirmed?: boolean): void;
 }
 
 /** Validates the breadth flags against the composed tool mode; null after a reported refusal. */
@@ -142,7 +142,7 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
       if ((context.cancelAfterMs ?? 0) > 0) cancelTimer = setTimeout(() => cancel("--cancel-after"), context.cancelAfterMs);
     },
     dispose: () => { process.removeListener("SIGINT", onSigint); if (cancelTimer !== undefined) clearTimeout(cancelTimer); },
-    reportRun: (outcome, priorTurnEndings, validationRequested) => {
+    reportRun: (outcome, priorTurnEndings, validationRequested, cleanupUnconfirmed = false) => {
       const orphanSessions = outcome.orphanSessions ?? outcome.resumed?.orphanSessions;
       const orphanNotice = orphanSessions === undefined ? {} : { orphanSessions };
       const warning = sessionOrphanWarning(orphanSessions?.count ?? 0);
@@ -157,7 +157,7 @@ export function resolveBreadthRun(io: AgentLoopCliIo, opts: RunOptions, context:
       const execution = executionStatusFor(process.cwd(), { sessionId: summary.sessionId, admission: "admitted",
         turn: ending?.reason ?? (summary.driverStatus === "failed" ? "error" : null), verified: null });
       // HL-10: under goal rounds a --validate selection is the goal's check plan; its stop decides the exit, not a root turn's validation.
-      const report = { summary, execution, ending, validationRequested: validationRequested && goal === undefined, ...orphanNotice, ...(outcome.runLimit === undefined ? {} : { runLimit: outcome.runLimit }), ...(outcome.guardStop === undefined ? {} : { guardStop: outcome.guardStop }), ...(workflow === undefined ? {} : { workflow }),
+      const report = { summary, execution, ending, validationRequested: validationRequested && goal === undefined, cleanupUnconfirmed, ...orphanNotice, ...(outcome.runLimit === undefined ? {} : { runLimit: outcome.runLimit }), ...(outcome.guardStop === undefined ? {} : { guardStop: outcome.guardStop }), ...(workflow === undefined ? {} : { workflow }),
         ...(goal === undefined ? {} : { goalStop: goal.stoppedBy, goalReceiptStates: goalRunReceiptStates(process.cwd(), summary.sessionId) }) };
       const exitCode = runExitCode(report), completion = completionForReport(report);
       // HP-04: the latest turn's check status at the top level; the exit code does not reflect it (docs: CI reads this).

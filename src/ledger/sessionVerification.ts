@@ -21,6 +21,8 @@ import { oneLineText } from "../utils/terminalEscape.js";
 
 const UNREAD = "has protected metadata that could not be authenticated";
 const CLOSED = `${UNREAD}, because AMC could not reach its key`;
+/** The rows of a folder whose keys are closed are not known to be damaged, and not known to be whole. */
+export const KEYS_CLOSED_FINDING = "The keys of this folder are closed here, so AMC could not check its records.";
 /** Names a session whose protected details did not open, and why. The run report (agent/runReport.ts) uses the same words. */
 export const unreadDetails = (sessionId: string, cause: unknown): string => `Session ${oneLineText(sessionId)} ${
   cause instanceof KeyProviderError && cause.code === "KEY_PROVIDER_UNAVAILABLE" ? CLOSED : UNREAD}`;

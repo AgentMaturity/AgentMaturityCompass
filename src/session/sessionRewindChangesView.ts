@@ -36,9 +36,10 @@ export const allFiles = (files: readonly ChangedFile[]): string[] => files.flatM
 
 /** @param gitWay the command that shows the open changes of the Git folder, in the place where the person is. */
 export function changesView(changes: SessionChanges, gitWay: string, chatWay: string): string[] {
-  const { answer, files, otherSteps } = changes, what = answer === null ? "this chat" : `answer ${answer}`;
+  const { answer, files, otherSteps, copyOf } = changes, what = answer === null ? "this chat" : `answer ${answer}`;
   const head = files.length === 0 ? `${answer === null ? "This chat" : `Answer ${answer}`} changed no file with AMC's file tools.${answer !== null && changes.answers > 1 ? ` The whole chat: ${chatWay}` : ""}`
     : `What ${what} changed: ${files.length === 1 ? "1 file" : `${files.length} files`}`;
   return [head, ...(files.length === 0 ? [] : ["", ...allFiles(files)]),
+    ...(answer !== null || copyOf === null ? [] : [`This chat is a copy. What changed before the copy stands in the chat it comes from: amc session changes ${copyOf}`]),
     ...(otherSteps === 0 ? [] : [`The AI also took ${otherSteps === 1 ? "1 other step" : `${otherSteps} other steps`} there, such as a command or a helper. What these changed is not in this list. ${gitWay} shows all open changes of a Git folder.`])];
 }

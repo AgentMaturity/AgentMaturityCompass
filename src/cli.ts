@@ -153,13 +153,13 @@ import {
   verifyAgentConfigSignature,
   verifyFleetConfigSignature
 } from "./fleet/registry.js";
-import { chosenAgentId } from "./fleet/chosenAgent.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js"; import { fleetNumber } from "./fleet/fleetNumber.js";
 import { getAgentPaths, resolveAgentId } from "./fleet/paths.js";
 import { gradeContext } from "./diagnostic/questionApplicability.js";
 import { GRADE_MINIMUM, REGRESSION_GATE } from "./unified/grades.js";
 import { surveyScope } from "./diagnostic/surveyScope.js";
 import { printIncompleteSurvey } from "./cli/questionApplicabilityCli.js";
-import { printNoAgentInstructionFile, printTopGaps, refuseNewFolderWithoutTerminal, refuseUnknownAgent, scoreStep } from "./cli/firstRunGuards.js";
+import { printNoAgentInstructionFile, printTopGaps, refuseMistypedAgent, refuseNewFolderWithoutTerminal, refuseUnknownAgent, scoreStep } from "./cli/firstRunGuards.js";
 import { getProviderTemplateById, listProviderTemplates, providerTemplateChoices } from "./providers/providerTemplates.js";
 import { runSandboxCommand } from "./sandbox/sandbox.js";
 import { attestIngestSessionAsync, ingestEvidence, type IngestType } from "./ingest/ingest.js";
@@ -2167,9 +2167,9 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   const folder = command !== "" || opensFrontDoor(process.cwd()) ? homeFolder(command) : null;
   if (folder) { process.chdir(folder); inHomeFolder = true; }
   const opts = actionCommand.optsWithGlobals<{ agent?: string; color?: boolean }>();
-  if (opts.agent && opts.agent.trim().length > 0) {
-    process.env.AMC_AGENT_ID = opts.agent.trim();
-  }
+  const named = opts.agent?.trim();
+  if (named && isWorkspaceInitialized(process.cwd())) refuseMistypedAgent(process.cwd(), command, named, program.opts().agent !== undefined);
+  if (named) process.env.AMC_AGENT_ID = named;
   if (opts.color === false || process.env.NO_COLOR || (chalk.level > 0 && coloursOff())) {
     process.env.NO_COLOR = "1";
     chalk.level = 0;
@@ -14100,8 +14100,8 @@ function renderFleetExecutiveOverview(overview: FleetExecutiveOverview): string 
     "Fleet Executive Overview",
     `Verdict: ${overview.verdict}`,
     `Coverage: ${overview.coverage.scoredAgentCount}/${overview.coverage.agentCount} agents scored (${overview.coverage.percent.toFixed(1)}%)`,
-    `Average level: L${overview.averageLevel.toFixed(2)}`,
-    `Average integrity: ${overview.averageIntegrity.toFixed(3)} (baseline ${overview.baselineIntegrity.toFixed(3)})`,
+    `Average level: ${fleetNumber(overview.coverage, overview.averageLevel, 2, "L")}`,
+    `Average integrity: ${fleetNumber(overview.coverage, overview.averageIntegrity, 3)} (baseline ${fleetNumber(overview.coverage, overview.baselineIntegrity, 3)})`,
     `SLO status: ${overview.sloStatus}`,
     `Drift: ${drift}`,
     `Weakest agents: ${weakest}`,
@@ -14396,11 +14396,11 @@ fleet
   .option("--json", "print full JSON payload", false)
   .action((opts: { json?: boolean }) => {
     const health = buildFleetHealthDashboard({ workspace: process.cwd() });
-    if (emitClaimResult(`Fleet baseline integrity: ${health.baselineIntegrityIndex.toFixed(3)}`, health, fleetHealthClaim(health), opts)) return;
+    if (emitClaimResult(`Fleet baseline integrity: ${fleetNumber(health, health.baselineIntegrityIndex, 3)}`, health, fleetHealthClaim(health), opts)) return;
     console.log(`Agents: ${health.agentCount} (scored ${health.scoredAgentCount})`);
-    console.log(`Average integrity: ${health.averageIntegrityIndex.toFixed(3)}`);
-    console.log(`Average overall level: ${health.averageOverallLevel.toFixed(2)}`);
-    console.log(`Dimension 2 average: ${health.dimensionAverages[2].toFixed(2)}`);
+    console.log(`Average integrity: ${fleetNumber(health, health.averageIntegrityIndex, 3)}`);
+    console.log(`Average overall level: ${fleetNumber(health, health.averageOverallLevel, 2)}`);
+    console.log(`Dimension 2 average: ${fleetNumber(health, health.dimensionAverages[2], 2)}`);
     const activeDrift = health.agents.filter((agent) => agent.belowBaseline).map((agent) => agent.agentId);
     console.log(`Drift below baseline: ${activeDrift.length > 0 ? activeDrift.join(", ") : "none"}`);
     const notKnown = environmentNotKnownNote(health.agents);
@@ -14427,8 +14427,8 @@ fleet
     const health = buildFleetHealthDashboard({ workspace: process.cwd() });
     if (emitClaimResult(chalk.bold("\n🌐  Fleet Status"), health, fleetHealthClaim(health), opts)) return;
     console.log(`  Agents:          ${health.agentCount} total, ${health.scoredAgentCount} scored`);
-    console.log(`  Avg score:       L${health.averageOverallLevel.toFixed(1)} (integrity: ${health.averageIntegrityIndex.toFixed(3)})`);
-    console.log(`  Baseline:        ${health.baselineIntegrityIndex.toFixed(3)}`);
+    console.log(`  Avg score:       ${fleetNumber(health, health.averageOverallLevel, 1, "L")} (integrity: ${fleetNumber(health, health.averageIntegrityIndex, 3)})`);
+    console.log(`  Baseline:        ${fleetNumber(health, health.baselineIntegrityIndex, 3)}`);
     const drifting = health.agents.filter((agent: { belowBaseline: boolean; agentId: string }) => agent.belowBaseline).map((agent: { belowBaseline: boolean; agentId: string }) => agent.agentId);
     if (drifting.length > 0) {
       console.log(chalk.yellow(`  ⚠ Drifting:      ${drifting.join(", ")}`));

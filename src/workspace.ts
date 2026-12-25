@@ -13,6 +13,7 @@ import { createSignedTargetProfile, defaultTargetMapping, saveTargetProfile } fr
 import {
   extractMissingAuthEnvVars,
   initGatewayConfig,
+  initGatewayConfigAsync,
   loadGatewayConfig,
   presetGatewayConfigForProvider,
   routeBaseUrls,
@@ -714,7 +715,7 @@ export async function quickstartWizard(workspace = process.cwd()): Promise<{
     }
   }
 
-  initGatewayConfig(workspace, gatewayConfig);
+  await initGatewayConfigAsync(workspace, gatewayConfig, true); // a file with settings of the owner stays, and AMC says so
 
   const agentId = getWorkspacePaths(workspace).agentId;
   try {

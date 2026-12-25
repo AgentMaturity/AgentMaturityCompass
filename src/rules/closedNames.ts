@@ -5,7 +5,6 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import type YAML from "yaml";
-import { FENCE_HIDES_NAMES } from "../sandbox/fenceFields.js";
 import { PROTECTED_DENY_GLOBS, SECRET_PATHS } from "../toolhub/closedPaths.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { ListRefusal, type ListEdit } from "./listChange.js";
@@ -47,7 +46,7 @@ export function closedNames(list: ToolsConfig): ClosedNames | null {
     // A name stands there for a file and for a folder. Only "keys/" is a folder and nothing else.
     own: [...new Set(own.map(closedName).map((name) => name.endsWith("/") && own.includes(`**/${name.slice(0, -1)}`) ? name.slice(0, -1) : name))],
     byHand: all.filter((glob) => !isName(glob)), differ: all.some((glob) => !usual(glob) && !everywhere(glob)),
-    commands: fence === undefined ? "off" : fence.hiddenNames !== undefined && FENCE_HIDES_NAMES && fence.remote === undefined ? "closed" : FENCE_HIDES_NAMES && fence.remote === undefined ? "open" : "cannot" };
+    commands: fence === undefined ? "off" : fence.remote !== undefined ? "cannot" : fence.hiddenNames !== undefined ? "closed" : "open" };
 }
 
 /** What a person wrote, as the list holds it. A refusal never repeats it, because it may hold a key. */

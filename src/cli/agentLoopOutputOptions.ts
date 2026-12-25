@@ -178,6 +178,8 @@ export interface RunReport {
   readonly runLimit?: import("../agent/runLimits.js").RunLimitBreach;
   /** A turn guard ended the turn (src/agent/turnGuards.ts): bounded, like the step cap. */
   readonly guardStop?: import("../agent/runLimits.js").RunLimitBreach;
+  /** Something that a step started did not confirm its end (src/agent/cleanupUnconfirmed.ts): never a settled run. */
+  readonly cleanupUnconfirmed?: boolean;
 }
 
 export function completionForReport(report: RunReport): TaskCompletion {
@@ -185,7 +187,7 @@ export function completionForReport(report: RunReport): TaskCompletion {
   const turn = ending?.turn ?? null;
   return taskCompletion({ turn, execution, requested: report.validationRequested, validation: summary.validation,
     check: finalTurnCheck(summary.turnChecks),
-    interrupted: !!report.guardStop || !!report.runLimit || summary.driverStatus === "failed" || summary.unsignedRows > 0,
+    interrupted: report.cleanupUnconfirmed === true || !!report.guardStop || !!report.runLimit || summary.driverStatus === "failed" || summary.unsignedRows > 0,
     aggregate: report.goalStop !== undefined || report.workflow !== undefined });
 }
 
@@ -223,7 +225,7 @@ export function runExitCode(report: RunReport): number {
     || (report.workflow !== undefined && !report.workflow.ok)) return RUN_EXIT_CODES.failed;
   if (report.runLimit !== undefined || report.guardStop !== undefined) return RUN_EXIT_CODES.bounded;
   if (report.workflow !== undefined) return RUN_EXIT_CODES.ok;
-  const settled = execution.phases["side-effect-completion"] === "succeeded";
+  const settled = execution.phases["side-effect-completion"] === "succeeded" && report.cleanupUnconfirmed !== true;
   if (goalStop !== undefined) {
     const states = report.goalReceiptStates;
     if (states === undefined || states.includes(INTEGRITY_FAILED)) return RUN_EXIT_CODES.failed;

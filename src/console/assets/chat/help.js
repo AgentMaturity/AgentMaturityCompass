@@ -84,7 +84,7 @@ async function goOn(api, { taskId, revision }) {
   const { state } = api, { chat, open, fail } = state;
   if (!api.me || open !== taskId || chat?.task.revision !== revision || !fail || state.sent || state.changing || state.stale || state.readOnly || setupProblem(state)) return;
   wentOut(taskId, now(state).turns.at(-1).n + 1);
-  await again(api, known(chat.task));
+  await again(api, known(chat.task), true);
 }
 
 export const acts = {

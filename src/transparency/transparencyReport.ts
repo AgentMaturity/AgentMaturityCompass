@@ -53,7 +53,7 @@ export interface AgentTransparencyReport {
   identity: {
     framework: string;
     riskTier: string;
-    /** This and the trust score are null while there is no run and no maturity BOM: nothing was measured yet. */
+    /** This and the trust score are null while no run accepted evidence and there is no maturity BOM: nothing was measured yet. */
     maturityLevel: number | null;
     maturityLabel: string;
     trustScore: number | null;
@@ -227,8 +227,8 @@ export function generateTransparencyReport(
     weights: [] as number[],
   } as LayerScore));
 
-  const level = overallLevel(layerScores), measured = layerScores.length > 0;
   const integrityIndex = run ? measuredEvidence(run).integrityIndex : bom?.integrityIndex ?? null;
+  const level = overallLevel(layerScores), measured = layerScores.length > 0 && (!run || integrityIndex !== null); // a run that accepted no evidence measured nothing
   const evidenceStanding: EvidenceStanding =
     (integrityIndex ?? 0) >= 0.9 && level >= 4
       ? "evidence_supported"

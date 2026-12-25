@@ -11,7 +11,6 @@ import { commandRulesCoverCommand, commandRuleWords, denyPatternHits, readShellC
 import { actionPolicyPath, loadActionPolicy } from "../governor/actionPolicyStore.js";
 import { managedApprovalRequirement } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
-import { FENCE_CLOSES_GIT, FENCE_HIDES_NAMES } from "../sandbox/fenceFields.js";
 import { commandVerdict, loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
 import type { ToolDefinition, ToolsConfig } from "../toolhub/toolsSchema.js";
 import { approvalRuleForCall, commandsFenced } from "./callRule.js";
@@ -39,9 +38,7 @@ export function deletesOrSends(words: readonly string[]): boolean {
 
 /** A word that names a place outside this folder. On a Mac the fence leaves reading open there. */
 const outside = (word: string): boolean => /(?:^|=)(?:\/|~|\.\.(?:\/|$))|\/\.\.(?:\/|$)/.test(word);
-/** `.git/config` can name programs that Git starts, and a command with a yes could write that. */
-const openGit = ({ words }: JudgedCommand): boolean => !FENCE_CLOSES_GIT && words.some((word) => basename(word) === "git");
-const needsAsking = (command: JudgedCommand): boolean => deletesOrSends(command.words) || command.words.some(outside) || openGit(command);
+const needsAsking = (command: JudgedCommand): boolean => deletesOrSends(command.words) || command.words.some(outside);
 
 /** Why no command may run without a question here now, or null. */
 export function askRefusal(workspace: string, list: ToolsConfig): string | null {
@@ -56,7 +53,7 @@ export function askRefusal(workspace: string, list: ToolsConfig): string | null 
   if (!commandsFenced(workspace, list)) return "AMC takes the question away only for a command inside its fence, and there is none here.";
   if (commandsKeepNames(list)) return null;
   if (openForCommands(list)?.some(isName) === false) return "Somebody closed files by hand, and commands can still read them, so AMC asks before each command. Under Read files, Pro shows them.";
-  return FENCE_HIDES_NAMES ? "First close the secret files for commands, under Read files." : "The fence of this AMC cannot close secret files for commands yet, so AMC asks before each command.";
+  return "First close the secret files for commands, under Read files.";
 }
 
 /** Whether the rules want nobody's yes for a command, so that "Always asks" has nobody to ask. */
@@ -75,8 +72,7 @@ export function keepsQuestion(command: string): string | null {
   }
   if (deletesOrSends(one.words) || inner.some(({ words: more }) => deletesOrSends(more))) return "Deleting and sending always ask.";
   if (inner.length > 0) return "This command starts another one. Name that one by itself, for example npm test.";
-  if (one.words.some(outside)) return "This command names a place outside this folder, so AMC asks each time.";
-  return openGit(one) ? "Git can start other programs from its settings, and a command can change those here. So AMC asks before each git command." : null;
+  return one.words.some(outside) ? "This command names a place outside this folder, so AMC asks each time." : null;
 }
 
 /** "never": it does not run. "always": it asks, also when somebody said yes for the whole chat. "free": it runs without a question. */

@@ -12,7 +12,7 @@ const scope = () => ({ workspaceScope: location.pathname, agentId: agent(), admi
 const base = "/api/v1/native-tasks";
 
 export function capture(sent, ai, task) {
-  const body = task ? { expectedRevision: task.revision, clientRequestId: sent.id, ...(sent.way && { way: sent.way }), ...sent.body }
+  const body = task ? { expectedRevision: task.revision, clientRequestId: sent.id, ...(sent.way && { way: sent.way }), ...(sent.byItself && { byItself: true }), ...sent.body }
     : { agentId: agent(), provider: ai.provider, ...(ai.model && { model: ai.model }), clientRequestId: sent.id,
       ...startOptions(sent), ...sent.body };
   assertNativeTaskRequestSize(body);
