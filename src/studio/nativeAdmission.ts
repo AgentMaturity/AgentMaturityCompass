@@ -77,7 +77,7 @@ export function isNativeStudioPath(pathname: string): boolean {
 /** The skills and add-ons of this computer, the hooks of this folder, bringing things from another program, putting files back, a commit, a pull request, the checks, the trusted folders, the text of the folder's instruction files, passes for programs, and which acts need a signature: Studio hands these routers the owner who signed in. */
 export function isOwnerPath(pathname: string): boolean {
   return pathname === "/api/v1/changes/put-back" || pathname === "/api/v1/changes/commit" || pathname === "/api/v1/changes/checks" || pathname === "/api/v1/changes/checks/add" || pathname === "/api/v1/changes/pull-request"
-    || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
+    || pathname === "/api/v1/folders" || pathname === "/api/v1/folders/trust" || pathname === "/api/v1/folders/end" || pathname === "/api/v1/folders/key" || pathname === "/api/v1/skills" || pathname.startsWith("/api/v1/skills/")
     || pathname === "/api/v1/hooks" || pathname.startsWith("/api/v1/hooks/") || pathname === "/api/v1/addons" || pathname.startsWith("/api/v1/addons/")
     || pathname === "/api/v1/setups" || pathname === "/api/v1/setups/remove"
     || pathname === "/api/v1/other-programs" || pathname === "/api/v1/other-programs/remove"
