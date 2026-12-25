@@ -61,7 +61,7 @@ export const LOOK_SETTINGS = {
     control: { kind: "choice", values: { whole: "The whole answer", parts: "Each part as it comes", there: "Only that it is there" }, default: "whole" }
   },
   "look.glass": {
-    group: "look", title: "See-through panels", help: "Off makes the panels solid. Some people read that more easily.", find: "glass blur transparency transparent", page: true, takesEffect: "now",
+    group: "look", title: "See-through panels", help: "Off makes the panels solid. Some people read that more easily.", find: "glass blur transparency transparent", pro: true, page: true, takesEffect: "now",
     control: { kind: "switch", default: true }
   },
   "look.motion": {

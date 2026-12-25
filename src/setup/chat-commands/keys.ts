@@ -8,6 +8,7 @@ const HOW = "Change one with /keys search ctrl+f, and put it back with /keys sea
 
 export const keys: ChatCommand = {
   name: "keys",
+  also: ["keybindings", "hotkeys", "vim", "terminal-setup"],
   group: "see",
   pro: true,
   words: "[words]",

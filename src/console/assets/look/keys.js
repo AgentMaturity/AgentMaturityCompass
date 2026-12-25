@@ -39,10 +39,10 @@ function waiting() {
  */
 export const KEYS = [
   { id: "find", title: "Find", keys: ["mod+k", "other+k"], act: "amc-find" },
-  { id: "shortcuts", title: "Keyboard shortcuts", keys: ["mod+/"], act: "amc-keys", words: "keys hotkeys help" },
-  { id: "settings", title: "Settings", keys: ["mod+,"], to: "./settings" },
+  { id: "shortcuts", title: "Keyboard shortcuts", keys: ["mod+/"], act: "amc-keys", words: "keys hotkeys help", also: "keybindings hotkeys terminal-setup" },
+  { id: "settings", title: "Settings", keys: ["mod+,"], to: "./settings", also: "config" },
   { id: "new-chat", title: "New chat", keys: ["mod+shift+o"], app: "mod+n", on: "chat", control: one('.c-list [data-act="new"]'), to: "./chat?chat=new",
-    words: "start begin conversation ask" },
+    words: "start begin conversation ask", also: "clear reset" },
   { id: "stop", title: "Stop the answer", keys: ["escape"], on: "chat", control: one('main [data-act="stop"]'), words: "cancel interrupt" },
   { id: "copy-answer", title: "Copy the last answer", keys: ["mod+shift+c"], on: "chat",
     control: () => [...document.querySelectorAll('.c-foot [data-act="copy"]')].at(-1), words: "clipboard" },

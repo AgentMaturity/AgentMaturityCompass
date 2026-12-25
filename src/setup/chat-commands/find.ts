@@ -23,8 +23,16 @@ export function readLine(line: string, commands: readonly ChatCommand[]): TypedL
   return { kind: "command", name, words: (typed[2] ?? "").trim(), command: commands.find(one => one.name === name || one.also?.includes(name)) };
 }
 
+/** What other programs do behind a sign, and AMC does outside the chat. */
+const OUTSIDE: Readonly<Record<string, string>> = {
+  settings: "settings list", config: "settings list", theme: "settings list colour", voice: "settings list voice", "privacy-settings": "leaves", login: "login", logout: "login",
+  agents: "fleet status", "add-dir": "rules folders", rename: "session rename <chat> <name>", update: "update", upgrade: "update", ide: "editor", import: "sessions bring <folder>"
+};
+
 /** Says that nobody has this name, and which name is near. */
 export function unknownCommand(name: string, names: readonly string[]): string {
+  if (Object.hasOwn(OUTSIDE, name)) return `This is no command of the chat. AMC does it in another window: amc ${OUTSIDE[name]!}`;
+  if (name === "schedule" || name === "loop") return "AMC asks an AI at set times on its page Schedules. Type /browser to open AMC in your browser.";
   const letters = (word: string) => [...word.toLowerCase()].sort().join(""); // two swapped letters are the usual slip
   const near = names.find(one => letters(one) === letters(name)) ?? findClosest(name, [...names], name.length < 4 ? 1 : 2)[0];
   return `AMC has no command /${escapeTerminalControls(name.slice(0, 64))}. ${near === undefined ? "/help all shows every command." : `Did you mean /${near}?`}`;

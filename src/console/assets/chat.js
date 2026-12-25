@@ -34,7 +34,7 @@ import { helper, leaveProgram, problem, programActs } from "./chat/program.js";
 import { programProblem } from "./chat/programView.js";
 import { allChats, canMove, checkVisit, discover, options, rawId, read } from "./chat/server.js";
 import { readServers } from "./chat/servers.js";
-import { leaveSlash, wordsOf } from "./chat/slash.js";
+import { bestOf, elsewhere, leaveSlash, wordsOf } from "./chat/slash.js";
 import { agent, agentLabel, sample, chatLocation } from "./chat/taskAddress.js";
 import { memoryActs } from "./chat/memory.js";
 import { shortenActs, showQuestion } from "./chat/shorten.js";
@@ -299,7 +299,7 @@ function mount(main, api) {
     if (event.key !== "Enter" || event.isComposing || !event.target.matches?.("[data-seek]")) return;
     event.preventDefault();
     const { dataset: { seek: kind }, value } = event.target, left = offeredLines(event.target).filter((line) => !line.hidden), wanted = value.trim().toLowerCase();
-    const best = (wanted && left.find(({ dataset: { act, val } }) => act === "skill" && val.startsWith(wanted))) || left[0];
+    const best = kind === "skill" ? bestOf(left, wanted) : left[0];
     if (best) return best.click();
     if (kind !== "skill") return;
     api.shut();
@@ -411,7 +411,7 @@ const acts = {
   ...questionActs,
   ...readingActs,
   ...resultActs,
-  slash: (act, _, api) => acts[act](undefined, leaveSlash(act, api), api),
+  slash: (act, _, api) => act === "fork" ? acts.control(act, leaveSlash(act, api), api) : acts[act](undefined, leaveSlash(act, api), api), elsewhere,
   ...folderActs(),
   /** The button is free again at once: AMC takes some seconds to start a chat, and the answer can be stopped meanwhile. */
   async send(_, form, api) {

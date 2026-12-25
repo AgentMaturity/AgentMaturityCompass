@@ -4,7 +4,7 @@ import type { ChatCommand } from "./command.js";
 export const cost: ChatCommand = {
   name: "cost",
   pro: true,
-  also: ["usage"],
+  also: ["usage", "stats"],
   group: "see",
   whileWorking: true,
   description: "Show the tokens used and what they cost",

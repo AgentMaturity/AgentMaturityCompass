@@ -36,7 +36,7 @@ export const MESSAGE_SETTINGS = {
     group: "messages", title: "Quiet hours",
     help: "Notices wait until this time is over. Then one notice says how many there were. When somebody stops every agent, AMC still tells you.",
     careful: "A request that nobody answers in time ends without a yes.",
-    find: "do not disturb night evening sleep pause mute notification", page: true, takesEffect: "now",
+    find: "do not disturb night evening sleep pause mute notification", pro: true, page: true, takesEffect: "now",
     control: { kind: "text", longest: 11, default: "",
       like: "^(?:|(?!(.{5})-\\1$)(?:[01]\\d|2[0-3]):[0-5]\\d-(?:[01]\\d|2[0-3]):[0-5]\\d)$", example: "22:00-07:00" }
   },
@@ -49,7 +49,7 @@ export const MESSAGE_SETTINGS = {
   "start.page": {
     group: "computer", title: "The page AMC opens with",
     help: "When you start AMC or sign in. A page that needs an account opens Home until you have one. The link in the terminal opens Chat until you choose another page here.",
-    find: "start home first page landing open launch begin", page: true, takesEffect: "now",
+    find: "start home first page landing open launch begin", pro: true, page: true, takesEffect: "now",
     control: { kind: "choice", values: { home: "Home", "last-chat": "The last chat", "new-chat": "A new chat", approvals: "Approvals", left: "The page I left" }, default: "home" }
   }
 } as const satisfies Record<string, Setting>;

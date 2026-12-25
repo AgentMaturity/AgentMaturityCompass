@@ -30,6 +30,7 @@ async function letSmallChangesRun({ workspace, agentId, sessionId, copyWaits, ow
 
 export const mode: ChatCommand = {
   name: "mode",
+  also: ["approvals"],
   group: "ai",
   words: "[way]",
   description: "Say how often AMC asks you",

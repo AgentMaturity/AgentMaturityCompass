@@ -2,7 +2,7 @@ import type { ChatCommand } from "./command.js";
 
 export const clear: ChatCommand = {
   name: "clear",
-  also: ["new"],
+  also: ["new", "reset"],
   group: "chat",
   description: "Start a new chat. This one is kept",
   async run(_, chat) {
