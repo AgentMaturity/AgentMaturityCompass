@@ -195,7 +195,7 @@ export interface AskUserToolOptions {
 }
 
 /** Both forms of the tool take these arguments. */
-export const ASK_USER_PARAMETERS = {
+const ASK_USER_PARAMETERS = {
   type: "object",
   properties: {
     question: { type: "string" },

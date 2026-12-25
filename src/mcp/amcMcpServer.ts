@@ -684,8 +684,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
     },
     async ({ about, agentId, workspace }) => {
       enforceRateLimit();
-      if ((workspace !== undefined && resolve(workspace) !== lookWorkspace) || (agentId !== undefined && agentId !== lookAgent))
-        return { content: [{ type: "text", text: "This card belongs to the agent and folder of this server." }], isError: true };
+      if ((workspace !== undefined && resolve(workspace) !== lookWorkspace) || (agentId !== undefined && agentId !== lookAgent)) return { content: [{ type: "text", text: "This card belongs to the agent and folder of this server." }], isError: true };
       const ws = validateWorkspace(lookWorkspace), agent = lookAgent;
       if (agent !== "default" && !listAgents(ws).some(({ id }) => id === agent)) return { content: [{ type: "text", text: "This workspace has no agent with this name. amc_list_agents names them." }], isError: true };
       return withClaim(await lookText(ws, agent, about), unboundClaim(`mcp:${LOOK_TOOL}`, "runtime_observation"));

@@ -5,7 +5,7 @@ import { rawId } from "./server.js";
 import { chatLocation } from "./taskAddress.js";
 
 /** A link, not window.open: the Mac app and every browser follow it the same way, and the new page cannot reach this one. */
-export function openBeside(id) {
+function openBeside(id) {
   const link = Object.assign(document.createElement("a"), { href: `./chat${chatLocation(rawId(id))}`, target: "_blank", rel: "noopener" });
   document.body.append(link);
   link.click();

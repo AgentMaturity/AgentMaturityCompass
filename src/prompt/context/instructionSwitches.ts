@@ -15,7 +15,7 @@ const FILE = ".amc/instruction-files.yaml";
 const schema = z.strictObject({ version: z.literal(1), leaveOut: z.array(z.string().min(1).max(4_096)).max(256),
   above: z.array(z.strictObject({ name: z.string().min(1).max(4_096), sha256: z.string().regex(/^[a-f0-9]{64}$/), counts: z.boolean() })).max(256).optional() });
 
-export interface AboveChoice { readonly sha256: string; readonly counts: boolean }
+interface AboveChoice { readonly sha256: string; readonly counts: boolean }
 
 export interface LeftOut {
   readonly names: ReadonlySet<string>;

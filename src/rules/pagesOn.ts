@@ -16,7 +16,7 @@ type Change = Omit<ListChangeInput, "edit"> & { readonly confirmOwner: () => Pro
 const changedMeanwhile = (cause?: unknown): ListRefusal => new ListRefusal("RULES_CHANGED", "It changed while you were reading. Open it again.", cause);
 
 /** Whether a yes only tries out the network here, so that no page would open. */
-export const pagesOnlyTried = (workspace: string): boolean => !forReal(rulesNow(workspace).governor().policy.actions.find(({ actionClass }) => actionClass === KIND));
+const pagesOnlyTried = (workspace: string): boolean => !forReal(rulesNow(workspace).governor().policy.actions.find(({ actionClass }) => actionClass === KIND));
 
 /** Without `approve` it says what would change. The digest covers all parts, so the owner signs what stood on the page. */
 export async function letPagesOpen(input: Change, site: string, ownYes: boolean): Promise<ListPreview | ListSigned> {

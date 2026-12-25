@@ -22,7 +22,7 @@ async function commandsStay(workspace: string): Promise<string | null> {
 }
 
 /** Whether the signed list lets agents open pages of this site. */
-export const siteOpen = (list: ToolsConfig | null, site: string): boolean => list?.tools.allowedTools.find(({ name }) => name === "web_fetch")?.allow?.hostAllowlist?.includes(site) === true;
+const siteOpen = (list: ToolsConfig | null, site: string): boolean => list?.tools.allowedTools.find(({ name }) => name === "web_fetch")?.allow?.hostAllowlist?.includes(site) === true;
 
 /** Why nobody can open this page here, for the AI, or null. */
 async function pageStays(workspace: string, page: string, hasTool: boolean): Promise<string | null> {
