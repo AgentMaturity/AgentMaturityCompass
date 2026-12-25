@@ -73,8 +73,8 @@ export function sessionWaits(workspace: string, rows: readonly EvidenceEvent[]):
 }
 
 /** For the page: what waits for the person, and the way of the last message. */
-export function handedView(task: NativeTaskDescriptor, read: { readonly handed?: HandedOver; readonly ending: string | null; readonly endingTurn: number | null } | undefined): { readonly way?: ChatWay; readonly handed?: HandedOver } {
+export function handedView(task: NativeTaskDescriptor, read: { readonly handed?: HandedOver; readonly ending: string | null; readonly endingTurn: number | null } | undefined): { readonly way?: ChatWay; readonly wayBefore?: "ask-all"; readonly handed?: HandedOver } {
   const kept = read?.handed && { ...read.handed, ...(task.pendingTurn ? { answered: true as const } : {}) };
   const handed = !read || task.pendingTurn || (kept && !kept.answered) ? kept : (task.way === "plan" && read.ending === "complete" && read.endingTurn !== null ? { turn: read.endingTurn, kind: "plan" as const, unconfirmed: true as const } : kept);
-  return { ...(task.way === undefined ? {} : { way: task.way }), ...(handed === undefined ? {} : { handed }) };
+  return { ...(task.way === undefined ? {} : { way: task.way }), ...(task.wayBefore === undefined ? {} : { wayBefore: task.wayBefore }), ...(handed === undefined ? {} : { handed }) };
 }

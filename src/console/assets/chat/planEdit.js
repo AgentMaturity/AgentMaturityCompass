@@ -35,7 +35,7 @@ export function planEditor(view) {
 }
 
 /** The message goes out in this way. When it cannot go, the way of before stays. */
-async function send(api, text, way) {
+export async function send(api, text, way) {
   const before = api.state.way;
   api.set({ way });
   if (!await ask(api, text)) api.draw({ way: before });

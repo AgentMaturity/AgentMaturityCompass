@@ -39,9 +39,11 @@ export function assertWay(workspace: string, way: ChatWay | undefined, chat: { r
 export const wayNow = (entry: Entry): ChatWay | "usual" => entry.wayWanted ?? entry.descriptor.way ?? "usual";
 
 /** The signed record of the chat with the way of its newest message. The key is left out for the usual way. This message
- * also answers what the last answer handed over. */
-export function withWay({ way: _last, handed: _answered, ...task }: NativeTaskDescriptor, way: ChatWay | undefined): NativeTaskDescriptor {
-  return { ...task, ...(way === undefined ? {} : { way }) };
+ * also answers what the last answer handed over. A chat that asked before every step remembers that while it plans
+ * (`before`: the page says so for a way that no message had yet), so that the work after the plan asks again. */
+export function withWay({ way: last, wayBefore, handed: _answered, ...task }: NativeTaskDescriptor, way: ChatWay | undefined, before?: "ask-all"): NativeTaskDescriptor {
+  const earlier = way !== "plan" ? undefined : before ?? (last === "ask-all" ? last : wayBefore);
+  return { ...task, ...(way === undefined ? {} : { way }), ...(earlier === undefined ? {} : { wayBefore: earlier }) };
 }
 
 /** What the program is told. It takes this out of its environment before anything runs (src/acp/acpCli.ts). */

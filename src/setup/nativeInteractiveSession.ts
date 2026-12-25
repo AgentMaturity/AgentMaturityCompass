@@ -457,10 +457,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       return found;
     };
     const openChat = async ({ chat }: NativeChatRow, asked: boolean): Promise<void> => {
-      const { settings: kept, browser } = chatBegun(cwd, chat.sessionId), copy = asked || browser, was = forkFrom !== null && before !== null ? before : here();
+      const { settings: kept, browser, asks } = chatBegun(cwd, chat.sessionId), copy = asked || browser, was = forkFrom !== null && before !== null ? before : here();
       if (!copy) assertNativeInteractiveSelection(cwd, guide.agentId, chat);
       if (browser) say(BROWSER_COPY);
-      const choices = { ...(kept === null ? typed : withChatSettings({ ...withoutChatSettings(typed), stop: own.stop }, kept)), ...(copy ? { session: undefined, forkFrom: chat.sessionId } : { session: chat.sessionId, forkFrom: undefined, approvalMode: options.approvalMode }) };
+      const choices = { ...(kept === null ? typed : withChatSettings({ ...withoutChatSettings(typed), stop: own.stop }, kept)), ...(copy ? { session: undefined, forkFrom: chat.sessionId } : { session: chat.sessionId, forkFrom: undefined, approvalMode: options.approvalMode }), ...(options.approvalMode === undefined && options.approveTools === undefined ? asks : {}) };
       const found = await guideFor(choices);
       const tools = kept?.tools ?? route.tools, how = copy ? chatCopyFor(cwd, chat.sessionId, { provider: found.provider!, tools }) : null;
       choose(found.provider === route.provider ? choices : { ...choices, ...placeOf(found.provider) }, found, tools);

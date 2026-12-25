@@ -45,6 +45,8 @@ export const taskDescriptorSchema = z.object({
   detached: z.literal(true).optional(),
   // How the AI works for the last message (src/studio/chatWay.ts); omitted for the usual way.
   way: chatWaySchema.optional(),
+  // Only beside the way "plan": the chat asked before every step until then. Omitted likewise.
+  wayBefore: z.literal("ask-all").optional(),
   // What the last answer put in front of the person, for the list of chats; gone with the next message. Never its words.
   handed: z.enum(["plan", "question"]).optional(),
   validation: nativeTaskValidationSelectionSchema.optional(),
@@ -87,6 +89,7 @@ export const taskDescriptorSchema = z.object({
     || (value.tools === "web" && (value.detached || value.leaseId || !["anthropic", "openai-responses"].includes(value.provider)))
     || (value.approvalMode && (value.tools !== "workspace" || value.detached || value.trial || value.demo))
     || (value.toolNames && value.tools !== "workspace")
+    || (value.wayBefore && value.way !== "plan")
     || (value.way && (value.tools !== "workspace" || value.detached || value.validation))
     || (value.dispatchSession && !value.trial?.approvedPlan)
     || (value.trial && (value.demo || value.tools !== "none" || value.revision !== 1 || value.maxSteps !== 1 || value.maxTokens !== 1024 || value.forkedFrom))

@@ -51,6 +51,8 @@ export interface NativeTaskStart {
   readonly validation?: NativeTaskValidationSelection;
   /** How the AI works for this one message (src/studio/chatWay.ts). */
   readonly way?: NativeTaskWay;
+  /** Beside "plan": the person had chosen to be asked before every step, so the work after the plan asks again. */
+  readonly wayBefore?: "ask-all";
   readonly prompt: string;
   readonly maxSteps?: number;
   readonly maxTokens?: number;
@@ -74,7 +76,7 @@ export type NativeTaskPrompt =
 /** Keep the historical text-only NativeTaskStart type available to existing callers. */
 export type NativeTaskStartRequest = Omit<NativeTaskStart, "prompt"> & NativeTaskPrompt;
 /** `byItself`: the message waited until the AI was free, and the open page sent it without another press. */
-export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number; readonly way?: NativeTaskWay; readonly byItself?: true };
+export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number; readonly way?: NativeTaskWay; readonly wayBefore?: "ask-all"; readonly byItself?: true };
 export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
   readonly imageMimeTypes: readonly string[]; readonly audioMimeTypes: readonly string[];
@@ -209,7 +211,7 @@ export interface NativeTaskView {
   /** Latest authenticated standing lists, separate from historical transcript and approvals. */
   readonly plans?: readonly NativeTaskPlan[];
   /** The way of the last message, and what its answer handed to the person (src/studio/handedOver.ts). A row of the list only has the kind. */
-  readonly way?: NativeTaskWay; readonly handed?: import("./handedOver.js").HandedOver | Pick<import("./handedOver.js").HandedOver, "kind">;
+  readonly way?: NativeTaskWay; readonly wayBefore?: "ask-all"; readonly handed?: import("./handedOver.js").HandedOver | Pick<import("./handedOver.js").HandedOver, "kind">;
   /** Which changed files the plan of this chat had named (src/studio/keptToPlan.ts). */
   readonly kept?: import("./keptToPlan.js").KeptView;
   readonly usage?: NativeTaskUsage;

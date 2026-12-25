@@ -64,8 +64,7 @@ import { isPersonOnlyProvider, isTrialOnlyProvider, NATIVE_TASK_MAX_MESSAGES, Na
 const LIMITS: NativeTaskLimits = Object.freeze({ maxActive: 4, maxMessages: NATIVE_TASK_MAX_MESSAGES, maxSteps: MOST_STEPS, steps: USUAL_STEPS, maxTokens: CHAT_MAX_TOKENS, ...LONGEST_TIMES,
   idleTimeoutMs: 15 * 60_000, maxEvents: MOST_EVENTS, maxEventBytes: MOST_EVENT_BYTES, maxPromptBytes: CHAT_MAX_TEXT_BYTES });
 /** A runtime's start, load or release that takes longer is given up. A reviewed example's one answer has no more time either. */
-const REQUEST_TIMEOUT_MS = 120_000;
-const SWEEP_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 120_000, SWEEP_MS = 10_000;
 /** Reads of one history page before a store that keeps moving is reported as such (each read is synchronous). */
 const PAGE_READ_ATTEMPTS = 5;
 export interface NativeTaskServiceOptions {
@@ -541,7 +540,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
           ...(admittedNames ? { toolNames: admittedNames } : {}),
           ...chosen,
           ...(trial?.dispatchSession ? { dispatchSession: { ...trial.dispatchSession } } : {}),
-          ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}), ...(input.way ? { way: input.way } : {}),
+          ...(trial ? { trial: { ...trial.binding } } : {}), ...(input.detached ? { detached: true } : {}), ...(input.way ? { way: input.way } : {}), ...(input.way === "plan" && input.wayBefore ? { wayBefore: input.wayBefore } : {}),
           ...(parsed.data.validation ? { validation: { configSha256: parsed.data.validation.configSha256, checkIds: [...parsed.data.validation.checkIds] } } : {}),
           maxSteps: input.maxSteps ?? chosenSteps(chosen.settings) ?? (actor.pageChat ? LIMITS.steps : CAREFUL_STEPS), maxTokens: input.provider === "ondevice" ? 1024 : input.maxTokens ?? chatMaxTokens(input.provider, input.model ?? null, { length: chosen.settings?.["chat.max-tokens"] }),
           createdAt: now, updatedAt: now, revision: 1, pendingTurn: true, closed: false,
@@ -662,7 +661,7 @@ export function createNativeTaskService(options: NativeTaskServiceOptions): Nati
         assertToolPin(d);
         assertNativeTaskInputCapability(entry.client.capabilities, preparedInput!);
         if (input.byItself) recordWentByItself(workspace, d, message, input.clientRequestId);
-        entry.descriptor = { ...withWay(withByItself(d, message, input.byItself === true), input.way), revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
+        entry.descriptor = { ...withWay(withByItself(d, message, input.byItself === true), input.way, input.wayBefore), revision: d.revision + 1, pendingTurn: true, updatedAt: Date.now(),
           submissions: [...d.submissions, { clientRequestId: input.clientRequestId, bodyHash, revision: d.revision + 1 }] };
         descriptors.write(entry.descriptor); admitted = true;
       });

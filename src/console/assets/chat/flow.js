@@ -121,7 +121,7 @@ function begun({ can, chats }) {
   const chosen = kept.folder && !old && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null, folder = chosen ?? (without ? null : first.folder);
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
   return {
-    ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) ? kept.way : undefined, without: !without && first.without, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
+    ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
     tune: own ? kept.tune ?? {} : {}, notice: old ? RULES_CHANGED : without ? "" : first.notice
   };
 }
@@ -134,7 +134,7 @@ export function stateFor(state, chat) {
     observed: Date.now(), settings: {}, tune: {}, work: withWork(chat?.task), decisions: {}, notice: "",
     submitting: false, review: null, stopping: false, typed: draft(open), sent: null, unread: null,
     fail: chat && !chat.task.trial && !chat.task.queue && !writing(chat.task) ? badEnd(state, chat, ai) : null,
-    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: chat?.task.tools === "web", folder: null, setup: null, way: chat?.task.way, beforePlan: undefined,
+    times: [], ends: [], sum: null, used: [], ask: null, files: [], fresh: false, next: "", kind: "", web: chat?.task.tools === "web", folder: null, setup: null, way: chat?.task.way, beforePlan: chat?.task.wayBefore,
     without: false, declined: null, picks: null, goOn: null, goOnEnd: null, two: null, halted: null, shortLeft: null, near: null, ...start
   };
 }

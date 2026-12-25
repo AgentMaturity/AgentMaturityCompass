@@ -31,8 +31,8 @@ const wayOf = (view) => {
 };
 export const underField = (view) => `${wayOf(view).under} `;
 
-/** The way that counts once a plan is done: whoever wanted a question before every step gets it again, also from the usual start of a new chat. */
-export const afterPlan = (state) => [state.beforePlan, startWith(state, state.ai).way].find((way) => way === "ask-all");
+/** The way that counts once a plan is done: whoever wanted a question before every step gets it, also when they chose it after the plan and from the usual start of a new chat. */
+export const afterPlan = (state) => [state.way, state.beforePlan, startWith(state, state.ai).way].find((way) => way === "ask-all");
 /** Under "Do it" at a plan. */
 export const stillAsks = (view) => (smallRuns(view) ? "Small changes run without a question, as you allowed." : "It still asks you before each change.");
 const planning = ({ way }) => ({ way: "plan", ...(way !== "plan" && { beforePlan: way }) });
@@ -82,7 +82,7 @@ export const wayMenuActs = {
     const runs = way === "usual" && smallRuns(now(api.state));
     api.shut();
     if (runs) await endSmall(button, api);
-    api.draw(way === "plan" ? planning(api.state) : { way: ["usual", "small"].includes(way) ? undefined : way });
+    api.draw(way === "plan" ? planning(api.state) : { way: ["usual", "small"].includes(way) ? undefined : way, beforePlan: undefined });
     field()?.focus();
   }
 };

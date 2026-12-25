@@ -2,9 +2,8 @@
 import { html } from "../look/html.js";
 import { ico } from "../look/icons.js";
 import { btn } from "../look/kit.js";
-import { ask } from "./ask.js";
 import { field, plansOpen } from "./bar.js";
-import { planEditor } from "./planEdit.js";
+import { planEditor, send } from "./planEdit.js";
 import { asWords } from "./talk.js";
 import { afterPlan, stillAsks } from "./ways.js";
 
@@ -86,10 +85,7 @@ export function keptNote({ task, busy, fail, stale }) {
 }
 
 export const planActs = {
-  "plan-do"(_, __, api) {
-    api.set({ way: afterPlan(api.state) });
-    return ask(api, "Do this plan.");
-  },
+  "plan-do": (_, __, api) => send(api, "Do this plan.", afterPlan(api.state)),
   "plan-change"(_, __, api) {
     api.draw({ way: "plan" });
     field()?.focus();

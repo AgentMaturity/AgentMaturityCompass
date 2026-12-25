@@ -55,8 +55,8 @@ const tuned = (tune) => tune && Object.keys(tune).length > 0 && { settings: tune
 export const webMoves = (web, task) => typeof web === "boolean" && task.tools !== "workspace" && web !== (task.tools === "web");
 
 /** The settings of folder work do not apply to company searches. */
-export function startOptions({ web = false, folder, settings = {}, tune = /** @type {object | undefined} */ (undefined), way = undefined, setup = null }) {
-  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...(folder && way && { way }), ...settings, ...tuned(tune) };
+export function startOptions({ web = false, folder, settings = {}, tune = /** @type {object | undefined} */ (undefined), way = undefined, wayBefore = undefined, setup = null }) {
+  if (!web) return { tools: folder ? "workspace" : "none", ...(setup && { setup: { name: setup.name, fingerprint: setup.fingerprint } }), ...(folder && { toolsDigest: folder }), ...(folder && way && { way, ...(wayBefore && { wayBefore }) }), ...settings, ...tuned(tune) };
   return { tools: "web", ...tuned(tune) };
 }
 
@@ -73,9 +73,9 @@ export function startOptions({ web = false, folder, settings = {}, tune = /** @t
  * @param {object | null} task the chat as the page shows it, null for a new one
  * @returns the chat as AMC sees it now
  */
-export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, setup, takeOver, way, byItself }, task) {
+export async function deliver({ id, copy, upTo, beside, words, ai, folder, settings, tune, web, setup, takeOver, way, wayBefore, byItself }, task) {
   if (!task) {
-    const body = { ...startOptions({ folder, settings, tune, web, way, setup }),
+    const body = { ...startOptions({ folder, settings, tune, web, way, wayBefore, setup }),
       clientRequestId: id, provider: ai.provider, ...(ai.model && { model: ai.model }),
       ...words
     };
@@ -89,7 +89,7 @@ export async function deliver({ id, copy, upTo, beside, words, ai, folder, setti
   now = ours ?? now;
   if (now.lastClientRequestId === id) return now; // it had arrived, only the answer of AMC was lost
   if (!ours && now.revision !== task.revision) throw movedOn();
-  return turn(ours || (same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, tune, web, takeOver }), { clientRequestId: id, ...(way && { way }), ...(byItself && { byItself: true }), ...words });
+  return turn(ours || (same(ai, now) && !tuned(tune) && !webMoves(web, now)) ? now : await copied(now, { copy, ai, upTo, beside, tune, web, takeOver }), { clientRequestId: id, ...(way && { way }), ...(wayBefore && { wayBefore }), ...(byItself && { byItself: true }), ...words });
 }
 
 const wait = (time) => new Promise((done) => setTimeout(done, time));

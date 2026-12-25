@@ -17,12 +17,14 @@ import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import { SessionHistoryRefused } from "../session/sessionHistoryReader.js";
 import { assertSessionOwnerAvailable } from "../session/sessionOwnership.js";
 import type { EvidenceEvent } from "../types.js";
+import { waysHere } from "./chatWay.js";
 import { pinnable } from "./chatToolNames.js";
 import { folderChatMode } from "./folderChatApproval.js";
 import { assertChosenAi } from "./nativeTaskConnections.js";
 import { nativeTaskId, taskBodyHash, type NativeTaskDescriptor, type NativeTaskDescriptors } from "./nativeTaskDescriptors.js";
 import type { Entry } from "./nativeTaskEntry.js";
 import { assertNativeTaskData, nativeTaskForkSchema } from "./nativeTaskInput.js";
+import { askedBeforeAll } from "../harness/harnessRows.js";
 import type { ChatAi } from "../settings/chatSettings.js";
 import { checkedPrivate } from "./nativeTaskPrivate.js";
 import { chosenSteps, settingsForChat, settingsForNext } from "./nativeTaskSettings.js";
@@ -239,7 +241,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       const wentByItself = words || whole ? parent.wentByItself?.filter(message => upTo === undefined || message <= upTo) : undefined;
       const descriptor: NativeTaskDescriptor = { kind: parent.kind, taskId: childId, principalId: parent.principalId, agentId: parent.agentId, demo: parent.demo,
         sessionId: null, ...ai, toolsDigest: parent.toolsDigest, ...(parent.toolNames ? { toolNames: [...parent.toolNames] } : {}), ...tools,
-        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...(parent.way === "ask-all" ? { way: parent.way } : {}), ...next,
+        ...(parent.approvalMode ? { approvalMode: parent.approvalMode } : {}), ...(parent.setup ? { setup: { ...parent.setup } } : {}), ...(parent.way === "ask-all" || parent.wayBefore ? { way: "ask-all" as const } : {}), ...next,
         ...(parent.validation ? { validation: parent.validation } : {}), maxSteps: chosenSteps(parsed.data.settings) ?? parent.maxSteps,
         maxTokens: maxTokens ?? (keepsLength ? parent.maxTokens : chatMaxTokens(ai.provider, ai.model, { length: next.settings?.["chat.max-tokens"] })),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, forkedFrom: { taskId, sessionId, ...(tools && { toolsDigest: parent.toolsDigest! }) }, ...(tookOver ? { tookOver } : {}), ...(wentByItself?.length ? { wentByItself } : {}),
@@ -280,7 +282,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
       if (descriptors.list().length >= 256) throw new NativeTaskServiceError("TASK_HISTORY_LIMIT", 409, "This workspace has 256 chats. Check an old chat, close it and archive it before you start another.");
       const now = Date.now(), usual = settingsForChat(actor.principalId, hooks.chatAi(ai, { agentId: actor.agentId, ...today }), undefined);
       const descriptor: NativeTaskDescriptor = { kind: "amc/studio-native-task/v1", taskId, principalId: actor.principalId, agentId: actor.agentId, demo: actor.demo,
-        sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }) } : {}),
+        sessionId: null, ...ai, toolsDigest: null, ...(folder ? { ...today, ...folderChatMode(workspace, { ...actor, pageChat: true }), ...(askedBeforeAll(rows) && waysHere(workspace, actor.agentId).includes("ask-all") ? { way: "ask-all" as const } : {}) } : {}),
         ...usual, maxSteps: chosenSteps(usual.settings) ?? hooks.maxSteps, maxTokens: chatMaxTokens(provider, ai.model, { length: usual.settings?.["chat.max-tokens"] }),
         createdAt: now, updatedAt: now, revision: 1, pendingTurn: false, closed: false, submissions: [{ clientRequestId, bodyHash, revision: 1 }] };
       descriptors.write(descriptor); return descriptor;

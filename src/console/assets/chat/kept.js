@@ -16,7 +16,7 @@ export const staying = ({ maxSteps, maxTokens, ...ofFolder } = {}, folder = null
 
 /** `usual`: the AI that a new chat takes by itself. It is not a choice, unless other choices were made for it. Nor is what a new
  *  chat begins with. `plain`: the person took the folder of the usual start away. */
-export function keepChoices({ open, chat, can, ai, web, folder, way, without, settings, tune, setup }, usual) {
+export function keepChoices({ open, chat, can, ai, web, folder, way, beforePlan, without, settings, tune, setup }, usual) {
   const id = key();
   if (!id || open !== "new" || chat || can?.demo || ai?.helperId) return;
   const begins = startWith({ can }, ai);
@@ -24,7 +24,7 @@ export function keepChoices({ open, chat, can, ai, web, folder, way, without, se
   const wanted = web !== false, choseWeb = !folder && wanted !== (usualWeb(can, ai) !== false);
   const kept = {
     ...(ai && (filled(tune) || !usual || !same(ai, usual)) && { ai }), ...(choseWeb && { web: wanted }), ...(folder && folder !== begins.folder && { folder }),
-    ...(!folder && !without && (begins.folder || begins.without) && { plain: true }), ...(way !== begins.way && { way: way ?? "usual" }),
+    ...(!folder && !without && (begins.folder || begins.without) && { plain: true }), ...(way !== begins.way && { way: way ?? "usual" }), ...(way === "plan" && beforePlan === "ask-all" && { beforePlan }),
     ...(filled(staying(settings)) && { settings: staying(settings) }), ...(filled(tune) && { tune }), ...(setup && { setup: setup.name })
   };
   try {

@@ -18,6 +18,7 @@ import { archive, deliver, webMoves } from "./send.js";
 import { act, modelsOf } from "./server.js";
 import { carried, chosenFor, fitTo, uncounted } from "./tune.js";
 import { turnsOf } from "./turns.js";
+import { afterPlan } from "./ways.js";
 import { moveList, wentOut } from "./waiting.js";
 
 /** A number for one question. crypto.randomUUID is missing where a page came over http from another computer. */
@@ -70,6 +71,9 @@ export function refuse(api, why) {
   return false;
 }
 
+/** What AMC remembers while the AI plans: the work after the plan asks before every step again. */
+const beforeOf = (state, way) => (way === "plan" ? afterPlan(state) : undefined);
+
 /** Why these words cannot go out now, or "". */
 function hindrance(state, text, { busy, writer }) {
   if (!text) return "Write something first.";
@@ -106,7 +110,7 @@ export async function ask(api, words, files = [], upTo, wish = false, byItself =
   const { body, no } = pack(state, text, files, ai);
   if (no) return refuse(api, no);
   const told = turnsOf(state.chat?.events ?? [], {});
-  const sent = { id: newNumber(), copy: newNumber(), upTo, byItself, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, setup: state.chat ? null : state.setup, way, newWay,
+  const sent = { id: newNumber(), copy: newNumber(), upTo, byItself, open, text, files, body, ai, web: state.web, folder: state.folder, settings: state.settings, tune: state.tune, setup: state.chat ? null : state.setup, way, wayBefore: beforeOf(state, way), newWay,
     before: upTo ?? told.length };
   // A wish under an answer can be pressed while another question is still in the field.
   const typed = field()?.value ?? "", sending = clean(typed) === asked;
@@ -259,7 +263,7 @@ async function onceMore(api, sent, ai) {
   if (!stillHere(api, sent)) return false;
   const { tune, web } = api.state, way = now(api.state).folder ? api.state.way : undefined;
   const known = same(ai, sent.ai) && tune === sent.tune && web === sent.web && way === sent.way;
-  const next = { ...sent, stop: false, ai, body, tune, web, way, setup: same(ai, sent.ai) ? sent.setup : null, ...(!known && { id: newNumber(), copy: newNumber() }) };
+  const next = { ...sent, stop: false, ai, body, tune, web, way, wayBefore: beforeOf(api.state, way), setup: same(ai, sent.ai) ? sent.setup : null, ...(!known && { id: newNumber(), copy: newNumber() }) };
   api.draw({ sent: next, ai, fail: null });
   await go(api, next);
   return true;
@@ -271,7 +275,7 @@ async function afresh(api, ai, { you }, files) {
   if (state.open !== task.taskId) return false;
   leave();
   moveList(task.taskId, "new"); // before the question goes: the person can open another chat meanwhile
-  api.set({ ...stateFor(state, null), ai, web: state.web, folder: state.folder, work: Boolean(state.folder), way: state.way, without: false, notice: "", settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
+  api.set({ ...stateFor(state, null), ai, web: state.web, folder: state.folder, work: Boolean(state.folder), way: state.way, beforePlan: state.beforePlan, without: false, notice: "", settings: state.settings, tune: { ...has, ...state.tune }, chats: state.chats.filter(({ taskId }) => taskId !== task.taskId) });
   const went = await ask(api, you, files);
   // When this fails the chat stands in the list again after a reload. Nothing is lost, so nobody has to hear about it.
   if (went) void pinAlong(api, task.taskId, api.state.open).then(() => archive(task)).catch(() => undefined);
