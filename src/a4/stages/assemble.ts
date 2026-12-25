@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 import { checkToolsetReadiness } from "../../agent/agentToolset.js";
 import { loadActiveCompiledPolicy, type ActiveCompiledPolicy } from "../../catalog/compiler/activate.js";
+import { assertOwnerMode } from "../../mode/mode.js";
 import { applyEnforceResourceLifecycle, projectEnforceResourceLifecycleStatus, restoreEnforceResourceSnapshot } from "../../enforce/resourceManifest.js";
 import { agentTypedMultiAgentGraphPath, typedMultiAgentGraphSchema } from "../../fleet/typedGraph.js";
 import { eligibleStudioTools, toolNamesSchema } from "../../agent/nativeToolSelection.js";
@@ -286,9 +287,12 @@ function putBackOwnBuild({ workspace, state }: A4ProducerContext): void {
   const agentId = state.project.agent_id, resource = relPath(workspace, agentTypedMultiAgentGraphPath(workspace, agentId));
   const built = state.revisions.filter(({ stage }) => stage === "assemble")
     .map((row) => (JSON.parse(row.spec_json) as { build?: { files?: Array<{ sha256: string }> } }).build?.files?.[0]?.sha256).filter((sha256) => sha256 !== undefined).at(-1);
-  if (built === undefined || projectEnforceResourceLifecycleStatus({ workspace, agentId }).state !== "DRIFTED") return;
+  const status = projectEnforceResourceLifecycleStatus({ workspace, agentId }), signed = status.active?.manifestId;
+  if (built === undefined || status.state !== "DRIFTED" || typeof signed !== "string") return;
   const now = readContainedOrNull(workspace, resource, 4 * 1024 * 1024);
-  if (now !== null && sha256Hex(now) === built) restoreEnforceResourceSnapshot({ workspace, agentId, resource, apply: true });
+  if (now === null || sha256Hex(now) !== built) return;
+  assertOwnerMode(workspace, "resource rollback"); // as the command: an AI in agent mode takes nothing back, and the plan says what is in the way
+  restoreEnforceResourceSnapshot({ workspace, agentId, resource, apply: true, confirmManifestId: signed });
 }
 
 /**
