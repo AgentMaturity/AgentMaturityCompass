@@ -172,6 +172,8 @@ needed.
 An older Node.js loads the separate files of `dist/`, which takes about one second longer for each command. So does a source
 folder in which you compiled single files after the build. The packed file holds the same code as the separate files, and
 every check runs as before. `node scripts/quality/start-speed.mjs` measures the commands that people type most.
+Commands that read all records of a folder, such as `amc verify`, `amc sessions list` and `amc usage`, take longer the more
+records the folder has. They use several cores of the computer to work out the signatures, and then check every record.
 
 **Source runtime vs published release.** The native governed agent loop is
 built on the composition kernel `@amc/core` and the vendored `@amc/cordis`
