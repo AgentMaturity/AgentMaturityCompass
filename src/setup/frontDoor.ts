@@ -11,11 +11,12 @@ import { logo } from "../cliFormat.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import inquirer from "inquirer";
 import { getAgentPaths } from "../fleet/paths.js";
 import { quietly } from "../net/companyNetwork.js";
-import { readyAi, type ReadyAi } from "./starterAi.js";
-import { menuWanted, seesAll } from "./terminalChoices.js";
+import { readyAi, rowPicker, type ReadyAi } from "./starterAi.js";
+import { menuWanted, plainLines, seesAll } from "./terminalChoices.js";
 import { runningStudioBridgeBase } from "../studio/studioBridge.js";
 import { defaultPortOrFree } from "../studio/studioLifecycle.js";
 import { writeFileAtomic } from "../utils/fs.js";
@@ -282,7 +283,7 @@ async function act(io: FrontDoorIo, choice: FrontDoorChoice, state: FrontDoorSta
 
 /** The menu loop: a sign-in returns to the menu with fresh detection; every other choice ends it. */
 export async function runFrontDoor(io: FrontDoorIo): Promise<void> {
-  io.log(logo(["Welcome to AMC.", "Choose with the arrow keys.", "", "Press Enter to continue."]));
+  io.log(logo(["Welcome to AMC.", "Choose what you want to do."]));
   const answers = await io.answers?.() ?? null;
   for (;;) {
     const state = { ...io.detect(), answers };
@@ -330,6 +331,16 @@ function studioOrigin(workspace: string): string | null {
   return runningStudioBridgeBase(workspace);
 }
 
+/** The menu with numbers, for a screen reader. */
+async function selectInLines(message: string, options: readonly MenuOption[]): Promise<FrontDoorChoice> {
+  const lines = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const taken = await rowPicker({ plain: true, log: line => { console.log(line); }, ask: question => lines.question(question) })(message, options);
+    if (taken === null) throw new Error("Nothing was chosen.");
+    return taken;
+  } finally { lines.close(); }
+}
+
 /**
  * The terminal, process and file I/O runFrontDoor uses in a real terminal. `operatorEnv` is the environment as the
  * operator started amc, taken before the workspace step: that step can put the local vault passphrase into this
@@ -346,7 +357,7 @@ export function terminalFrontDoorIo(params: { workspace: string; agentId: string
     detect: () => ({ signIn: inspectSignIn(), providerKeys: detectProviderKeys(operatorEnv), studioRunning: studioOrigin(workspace) !== null,
       hasRun: hasRun(workspace, agentId), lastChoice: readLastChoice(workspace), lastChat: lastChatName(workspace, agentId), all: seesAll(workspace), ...codingState(workspace) }),
     answers: () => readyAi(workspace),
-    select: async (message, options, selected) => (await inquirer.prompt<{ choice: FrontDoorChoice }>([{ type: "select", name: "choice", message,
+    select: async (message, options, selected) => plainLines(workspace) ? selectInLines(message, options) : (await inquirer.prompt<{ choice: FrontDoorChoice }>([{ type: "select", name: "choice", message,
       choices: options.map((option) => ({ name: option.name, value: option.value })), default: selected }])).choice,
     confirm: async (message) => (await inquirer.prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", message, default: true }])).yes,
     runAmc: (args, chat, extraEnv) => {

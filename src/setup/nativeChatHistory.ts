@@ -7,7 +7,9 @@ import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { extractSpillRef } from "../session/spill/spillTypes.js";
 import type { EvidenceEvent } from "../types.js";
 import { pathExists } from "../utils/fs.js";
+import { firstWordsOf } from "../studio/nativeTaskNames.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
+import { wrapLine } from "../utils/terminalMarkdown.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 
 const NEWEST = 200;
@@ -83,3 +85,15 @@ export async function searchList(message: string, lines: readonly string[], sign
 /** Lets the person look for one of these questions. Null when the person goes back without one. */
 export const searchQuestions = async (questions: readonly string[], signal: AbortSignal): Promise<string | null> =>
   questions[await searchList("Earlier questions", questions, signal) ?? -1] ?? null;
+
+/** The same without moving signs, for a screen reader: words first, then a number. */
+export async function searchQuestionsInLines(questions: readonly string[], signal: AbortSignal): Promise<string | null> {
+  const { createInterface } = await import("node:readline/promises"), asks = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const words = (await asks.question("Words of an earlier question (Enter shows the newest): ", { signal })).trim(), found = questions.filter(one => hasWords(one, words)).slice(0, 10);
+    if (found.length === 0) { console.log("No question has these words."); return null; }
+    found.forEach((one, at) => { console.log(wrapLine(`${at + 1}. ${escapeTerminalControls(firstWordsOf(one))}`, process.stdout.columns ?? null).join("\n")); });
+    return found[Number((await asks.question("Take which one? Type a number (Enter leaves): ", { signal })).trim() || 0) - 1] ?? null;
+  } catch { return null; } // Esc or Ctrl+C
+  finally { asks.close(); }
+}
