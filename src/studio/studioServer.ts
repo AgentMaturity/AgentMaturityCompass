@@ -497,7 +497,7 @@ async function readBody(req: IncomingMessage, maxBytes = 1_048_576): Promise<str
     }
     chunks.push(buffer);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  const text = Buffer.concat(chunks).toString("utf8"); if (text.trim() === "null") throw new SyntaxError("The body has to be a JSON object"); return text;
 }
 
 function json(res: ServerResponse, status: number, payload: unknown): void {

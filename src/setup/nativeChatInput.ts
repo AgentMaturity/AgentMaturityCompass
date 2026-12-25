@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFi
 import { join, relative, resolve } from "node:path";
 import { joinStops } from "../agent/runLimits.js";
 import { imageTypeForFilename } from "../attachments/nativeImageInput.js";
+import { isOffice, OFFICE_MOST_BYTES, officeWords } from "../attachments/officeFile.js";
 import { askedLines, takeLines } from "../cli/ask/fileLines.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { chatServersSchema, type ChatServers } from "../mcp/mcpForChat.js";
@@ -74,15 +75,24 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     if (refusal !== null) { leaveOut(`Not attached: ${shown}: ${refusal.replace(/^the import/, "the file")}.`); continue; }
     if (lines === null && imageTypeForFilename(path) !== null) { pictures.push(path); notes.push(`Attached the picture ${shown}.`); continue; }
     let part: { readonly bytes: Buffer; readonly name: string } | null = null;
+    // Of a Word, Excel or PowerPoint file its words go along.
+    const office = isOffice(path);
+    if (office) {
+      const packed = size <= OFFICE_MOST_BYTES ? read(size) : null;
+      if (packed === null) { if (size > OFFICE_MOST_BYTES) leaveOut(`Not attached: ${shown} is larger than ${OFFICE_MOST_BYTES / 1024 / 1024} MB.`); continue; }
+      try { part = { bytes: Buffer.from(officeWords(path, packed), "utf8"), name: `${written} (its words)` }; }
+      catch (error) { leaveOut(`Not attached: ${shown}. ${(error as Error).message}`); continue; }
+      size = part.bytes.length;
+    }
     if (lines !== null && size <= MAX_SEARCHED_BYTES) {
-      const whole = read(size);
+      const whole: Buffer | null = part?.bytes ?? read(size);
       if (whole === null) continue;
       const taken = takeLines(whole, lines);
       if ("why" in taken) { leaveOut(`Not attached: ${shown} (${taken.why}).`); continue; }
       part = taken; size = taken.bytes.length;
     }
     if (size > MAX_FILE_BYTES || total + size > MAX_TOTAL_BYTES) {
-      leaveOut(`Not attached: ${shown} is too large (${Math.ceil(size / 1024)} KB; up to ${MAX_FILE_BYTES / 1024} KB per file, ${MAX_TOTAL_BYTES / 1024} KB per task). Ask the agent to read it instead.`);
+      leaveOut(`Not attached: ${shown} ${office ? "holds too many words" : "is too large"} (${Math.ceil(size / 1024)} KB; up to ${MAX_FILE_BYTES / 1024} KB per file, ${MAX_TOTAL_BYTES / 1024} KB per task). Ask the agent to read it instead.`);
       continue;
     }
     const bytes = part?.bytes ?? read(size);
@@ -92,7 +102,7 @@ export function attachMentionedFiles(workspace: string, text: string, named: rea
     total += size;
     attach(part?.name ?? written, content);
     const count = content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
-    notes.push(`Attached ${shown} (${count} line${count === 1 ? "" : "s"}).`);
+    notes.push(`Attached ${office ? "the words of " : ""}${shown} (${count} line${count === 1 ? "" : "s"}).`);
   }
   return { prompt: blocks.length === 0 ? text : `${text}\n\n${blocks.join("\n\n")}`, notes, refused, pictures };
 }

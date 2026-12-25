@@ -16,6 +16,7 @@ import { programsLine } from "./servers.js";
 import { staying } from "./kept.js";
 import { fitPictures, readMedia } from "./pictures.js";
 import { blankLeft, ownQuestions, questionLines } from "./keptQuestions.js";
+import { OFFICE, isOffice, readOfficeFile } from "./officeFile.js";
 import { helperGroup, scope } from "./programView.js";
 import { everything } from "./slash.js";
 import { factsLine, pricesNote } from "./aiFacts.js";
@@ -271,6 +272,9 @@ function use(what, _, api) {
 const TEXTS = ".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.yaml,.yml,.log,.xml,.html,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.rs,.go,.java,.sh,.sql,.toml,.ini";
 const pictures = ({ can, ai }) => sees(can, ai);
 
+/** OpenAI makes a picture only with a key of its own (newPicture.js). */
+export const hasPictureKey = ({ can }) => can?.providers?.some(({ id, credential }) => id === "openai" && credential?.configured) === true;
+
 async function add(_, button, api) {
   const typed = () => /^\/(\S*)$/.exec(field()?.value ?? ""), sign = typed();
   if (!sign && api.state.settings?.detached) return api.toast("Background work takes text only.");
@@ -287,10 +291,12 @@ async function add(_, button, api) {
   }
   const theirs = offerLines(api);
   menu(api, button, "Add to your message", html`
-    ${line("file", "A file", { act: "pick", val: "file", text: `A text, a table or code, up to ${inKB(api.state.can.limits.maxPromptBytes)}` })}
+    ${line("file", "A file", { act: "pick", val: "file", text: `Text, Word, Excel, PowerPoint or code, up to ${inKB(api.state.can.limits.maxPromptBytes)} of words` })}
     ${line("picture", "A picture", { act: "pick", val: "picture", off: !takes, text: why })}
     ${line("file", "A PDF", { act: "pick", val: "pdf", off: !reads, text: reads ? `Up to ${inKB(offerOf(api.state.can, ai).input.maxImagesBytes)}` : ai ? noPdf(api.state.can, ai) : "Choose an AI first" })}
     ${line("folder", "A file of the folder", { act: "at-list", text: "Its name goes into your message" })}
+    ${line("search", "Research a question", { act: "study", text: "A plan, many sources, and a report" })}
+    ${hasPictureKey(api.state) && line("picture", "Make a picture", { act: "picture", text: "OpenAI makes it with your key" })}
     ${audio(api.state) && line("file", "WAV audio", { act: "pick", val: "audio" })}
     ${questions.length > 0 && html`<h2 class="menu-head">Your questions</h2>${questionLines(questions)}`}
     ${cards.length > 0 && html`<h2 class="menu-head">A skill</h2>${cards}`}
@@ -301,7 +307,7 @@ async function add(_, button, api) {
 function pick(kind, _, api) {
   const input = document.getElementById("c-file");
   // AMC makes a JPEG of a kind of picture that the AI does not take.
-  input.accept = kind === "picture" ? "image/*" : kind === "pdf" ? ".pdf" : kind === "audio" ? "audio/wav" : TEXTS;
+  input.accept = kind === "picture" ? "image/*" : kind === "pdf" ? ".pdf" : kind === "audio" ? "audio/wav" : `${TEXTS},${OFFICE}`;
   api.shut();
   input.click();
 }
@@ -366,7 +372,7 @@ async function readFiles(api, files, here) {
   const { can, ai } = api.state, input = pictures(api.state).length > 0 || readsPdf(can, ai) || audio(api.state) ? offerOf(can, ai).input : null;
   const fitted = await fitPictures(files, input, { words: field()?.value ?? "", there: api.state.files });
   const read = await Promise.allSettled(files.map((file) => (file.type.startsWith("image/") || file.type.startsWith("audio/") || /\.wav$/i.test(file.name) || isPdf(file)
-    ? readMedia(file, input, fitted.get(file)) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
+    ? readMedia(file, input, fitted.get(file)) : isOffice(file.name) ? readOfficeFile(file, can.limits.maxPromptBytes) : readNativeTextAttachment(file, can.limits.maxPromptBytes))));
   if (api.state.signedOut) return "";
   if (!here()) return refuse(`“${files[0].name}” does not go along, because you opened another chat.`);
   if (api.state.ai?.helperId) return refuse(scope(api.state.programs));

@@ -11,6 +11,8 @@ const HERE = {
   who: ["cloud", "Choose another AI", "model"],
   tune: ["sliders", "How the AI works here", "effort thinking settings config"],
   may: ["lock", "What the AI may use", "permissions tools web folder"],
+  study: ["search", "Research a question", "research deep sources report"],
+  picture: ["picture", "Make a picture", "image draw paint dall-e"],
   new: ["plus", "Start a new chat", "clear reset"],
   name: ["edit", "Give this chat another name", "rename title"],
   "save-chat": ["save", "Save this chat as a file", "export download"]
@@ -19,6 +21,7 @@ const inBar = (act) => document.querySelector(`.c-bar [data-act="${act}"]`);
 
 function can(act, { chat, open }) {
   if (["who", "tune", "may"].includes(act)) return Boolean(inBar(act));
+  if (act === "study" || act === "picture") return true;
   if (act === "new") return open !== "new";
   return Boolean(chat) && (act !== "name" || !chat.task.trial && canMove(chat.task));
 }

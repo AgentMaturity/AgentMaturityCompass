@@ -23,7 +23,8 @@ const day = (time) => new Date(time).toLocaleDateString("en-GB", { day: "numeric
 
 /** The name of a chat that nobody named: the first words that a person wrote in it. */
 export function firstWords(text) {
-  const line = questionIn(text).replace(/\s+/g, " ").trim();
+  const own = questionIn(text), [first] = own.trim().split(/\n[ \t]*\n/, 1); // what stands below the first lines is no name, and a short greeting is none
+  const line = (first.length >= 20 ? first : own).replace(/\s+/g, " ").trim();
   return line.length <= LONGEST ? line : `${line.slice(0, LONGEST).replace(/\s+\S*$/, "")}…`;
 }
 
