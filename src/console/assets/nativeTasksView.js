@@ -81,7 +81,9 @@ export function completionWords(task) {
   if (check?.reason === "checks-modified") return "Not verified. The AI changed test files or checks";
   if (check?.reason === "editable-check") return "Not verified. A command can use files the agent could change";
   if (check?.reason === "day-limit") return "Not verified. This workspace reached its limit for today, so the check did not run";
-  if (check?.reason === "effects-unsettled") return "Not verified. An action still needs review";
+  if (check?.reason === "effects-unsettled") {
+    return task.execution?.phases?.["side-effect-completion"] === "refused" ? "Not verified. One step did not run" : "Not verified. An action still needs review";
+  }
   return "Not verified";
 }
 
