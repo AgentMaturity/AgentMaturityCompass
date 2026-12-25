@@ -9,6 +9,7 @@
  * person was told that these stay in the old chat (`stepsStay`).
  */
 import { z } from "zod";
+import { isToolContext } from "../agent/agentDriverSupport.js";
 import { compactionSummaryRows } from "../agent/compaction/summaryPrompt.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import type { EvidenceEvent } from "../types.js";
@@ -87,7 +88,7 @@ export function prepareForkWords(workspace: string, all: readonly EvidenceEvent[
     if (inSummary(row)) continue;
     if (type === "user/message" || type === "user/attachment") {
       const text = type === "user/message" ? textOf(workspace, row) : null;
-      if (text !== null && isContextSnapshot(text)) continue;
+      if (text !== null && (isContextSnapshot(text) || isToolContext(text))) continue;
       const number = numberOf(row);
       if (number !== null && upTo !== undefined && number > upTo) { end = turnOf(row) === null ? index : turnStart; break; }
       messages = number ?? messages;

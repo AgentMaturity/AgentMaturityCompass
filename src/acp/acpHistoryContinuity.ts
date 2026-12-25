@@ -56,6 +56,8 @@ export function prepareAcpHistory(options: {
   };
   const history = projectSessionUpdates(workspace, rows, 0, { includeUser: true, ...(options.withoutHistory ? { collectUpdate } : {}) });
   history.updates.forEach(collectUpdate);
+  // A picture that a tool brought is not in the updates, and the AI still gets it again with each request.
+  for (const row of rows) if (row.event_type === "user/attachment" && String(meta(row).mimeType).startsWith("image/")) content.push({ type: "image", mimeType: String(meta(row).mimeType) });
   if (history.unsigned > 0) refuse("unsigned-history");
   if (!acpSupportsImageInput(options.route) && content.some(block => block.type === "image")) {
     throw new AcpFailure(ACP_ERROR.invalidParams,

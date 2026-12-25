@@ -31,6 +31,7 @@ import { mcpParamHeaderBindings } from "./protocol/headers.js";
 import type { NativeMcpOAuthReceipt } from "./oauth/authorize.js";
 import { admitNativeMcpResource, readNativeMcpResources, validateNativeMcpResourceResult, projectNativeMcpResult,
   NATIVE_MCP_RESULT_BYTES, type NativeMcpResources } from "./nativeMcpResources.js";
+import { picturesIn } from "../tools/builtin/toolPicture.js";
 import { fenceUntrusted } from "../utils/untrustedFence.js";
 import { scanUntrustedText, type UntrustedSourceFindings } from "../shield/injection/untrustedTextScan.js";
 import { NativeMcpSubscriptions, type NativeMcpSubscription, type NativeMcpSubscriptionOptions } from "./nativeMcpSubscriptions.js";
@@ -739,7 +740,7 @@ export async function mountNativeMcpServerForSession(options: Parameters<typeof 
             const projected = sent.retokenize(JSON.stringify(scrubResult({ ...project(result), ...(progressNotifications ? { amcProgressNotifications: progressNotifications } : {}) }, secrets, 0, transport)));
             if (Buffer.byteLength(projected) > NATIVE_MCP_RESULT_BYTES) throw new Error("MCP projected result exceeds the accepted size");
             const output = fenceResult(name, projected);
-            return { ok: result.isError !== true, output, bytes: Buffer.byteLength(output), exitCode: result.isError === true ? 1 : 0 };
+            return { ok: result.isError !== true, output, bytes: Buffer.byteLength(output), exitCode: result.isError === true ? 1 : 0, pictures: picturesIn(name, result.content) };
           } catch (error) {
             // Nothing was sent: the mount stays open and the call is a definite failure.
             if (error instanceof DetokenizeRefused) throw error;

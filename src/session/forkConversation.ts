@@ -12,6 +12,7 @@ import { readPersonWords } from "./spill/spillInput.js";
 import { DEFAULT_SPILL_POLICY, extractSpillRef } from "./spill/spillTypes.js";
 import { OLLAMA_CALL_KEY_PREFIX } from "../llm/providers/ollamaToolIdentity.js";
 import { assertNativeFileBytes } from "../attachments/nativeImageInput.js";
+import { broughtByTool } from "../agent/toolPictures.js";
 import { holdsAboutYou } from "../prompt/context/aboutYouContext.js";
 
 export function assertForkTurns(rows: readonly EvidenceEvent[]): void {
@@ -84,6 +85,8 @@ export function prepareForkConversation(workspace: string, rows: readonly Eviden
     }
     const meta = JSON.parse(source.meta_json) as Record<string, unknown>;
     const providerName = meta.providerName as { encoderId?: unknown } | undefined;
+    // The copy goes on without the pictures that a tool brought. The AI can ask for them again.
+    if (entry.role === "user" && broughtByTool(source, rows)) return [];
     const long = source.event_type === "user/message" && extractSpillRef(source.meta_json) !== null;
     const longResult = source.event_type === "tool/result" ? extractSpillRef(source.meta_json) : null;
     if ((meta.spilled != null && !long && longResult === null) || meta.gemini !== undefined
