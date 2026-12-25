@@ -1,7 +1,7 @@
 import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { budgetMeta } from "../budgets/nativeBudgetUsage.js";
 import { readerTrustFor } from "../claims/evidenceProvenance.js";
-import { agentActivity, name } from "./recordWords.js";
+import { agentActivity, name, NOT_AGENTS } from "./recordWords.js";
 import { strengthOf, type RecordStrength } from "./recordStrength.js";
 import type { EvidenceEvent } from "../types.js";
 
@@ -45,7 +45,7 @@ export function workMarks(rows: readonly EvidenceEvent[], runs: ReadonlyMap<stri
     if (run && row.event_type === "request/header") providers.set(row.session_id, name(meta.providerId) ?? "");
     const kind = row.event_type;
     const agentId = run?.agentId ?? meta.agentId;
-    if (typeof agentId !== "string" || !agentId || ["system", "workspace", "unknown", "any"].includes(agentId)) continue;
+    if (typeof agentId !== "string" || !agentId || NOT_AGENTS.has(agentId)) continue;
     const strength = strengthOf(row, reader, providers.get(row.session_id) ?? run?.provider ?? null);
     const mark: Mark = { kind: kind === "audit" ? activity : kind, strength, ts: row.ts, agentId, session: row.session_id, by: run ? "AMC" : "program" };
     if (run) {

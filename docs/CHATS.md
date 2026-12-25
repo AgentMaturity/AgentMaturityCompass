@@ -104,6 +104,8 @@ AMC keeps the words, and says so, when:
 
 To delete the words of one chat, AMC moves the records up to its last one into the signed archive, as the usual clean-up does. The other chats keep their words and go on.
 
+**By itself.** In **Settings**, **Privacy and history**, choose after how many days the words of closed chats go: 7, 30 or 90 (`list.words-go-after`). AMC then deletes the words of a chat that long after you closed it for good, with the same rules as above. It asks you once, when you choose the days. From then on it does so while it runs, and does not ask again. Chats that you closed before count too. The question before you close a chat then names the days. An open chat stays, and so does every chat that AMC would refuse to delete. In a terminal the choice needs `--yes`: `amc settings set list.words-go-after 30 --yes`. Only for an account of this AMC. When a host keeps your account, or the account has ended, the setting deletes nothing. Chats of the terminal are not touched, and neither are chats without an account. The usual choice is Never.
+
 ## Have a private chat
 
 Choose **New private chat** under **New chat**. The words of a private chat go when you end it. Press **End it** at the top of the chat or in its menu. AMC asks once, closes the chat for good and deletes its words, in the same way as **Delete this chat**. What stays is the same too: a signed record that a chat took place, when, and with which AI, without the words.

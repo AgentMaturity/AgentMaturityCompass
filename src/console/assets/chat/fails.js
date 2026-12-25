@@ -14,6 +14,7 @@ const KEPT = "Your words are kept.";
 const AGAIN = ["Try again", { act: "again" }], CHANGE = ["Change my words", { act: "back" }];
 const CHOOSE = ["Choose another AI", { act: "who" }], NEW = ["Ask in a new chat", { act: "ask-new" }];
 const PLAIN = ["Ask with Only this chat", { act: "ask-plain" }];
+const WITHOUT = ["Ask without tool programs", { act: "ask-plain" }];
 const HOUSE = ["Open House rules", { to: "./house-rules" }];
 /** Another AI that can answer now, when this browser knows one. */
 const other = ({ other: ai }) => (ai ? [`Let ${nameOf(ai)} answer`, { act: "ask-other" }] : CHOOSE);
@@ -55,7 +56,9 @@ const FAILS = {
   off: ({ ai }) => [`${companyOf(ai)} does not answer.`, `${KEPT} Start ${companyOf(ai)} on this computer, then try again.`, AGAIN],
   fault: ({ ai, returnsAt }) => [`${nameOf(ai)} cannot answer right now.`,
     `${KEPT} ${returnsAt ? `Try again ${moment(returnsAt)}.` : "Try again in a minute."}`, AGAIN],
-  cannot: (at) => [`${nameOf(at.ai)} does not take this question.`,
+  programs: ({ why }) => ["A tool program did not come along.", `${KEPT} ${why ?? ""}`, WITHOUT],
+  programsChanged: ({ why }) => ["The tool programs of this chat changed.", `${KEPT} ${why ?? ""}`, NEW],
+  cannot: (at) => at.programs ? [`${nameOf(at.ai)} does not take this question.`, `${KEPT} Not every AI can use tool programs. Ask without them, or choose another AI.`, WITHOUT] : [`${nameOf(at.ai)} does not take this question.`,
     `${KEPT} ${at.pdf ? "The PDF may be the reason. Take out its password, or send a part of it. " : at.pictures ? "The picture may be the reason. " : ""}Another AI can answer them.`, other(at)],
   limit: () => ["Your spending limit is older than this version of AMC.",
     html`${KEPT} Look at the limit and sign it again in the terminal: <code>amc budgets sign</code>`, AGAIN],
@@ -117,6 +120,8 @@ const FAILS = {
 
 /** What the codes of AMC mean for a person: first a refused request, then the reasons why an answer failed. */
 const KINDS = {
+  NATIVE_MCP_NOT_READY: "programs", NATIVE_MCP_TWICE: "programs", NATIVE_MCP_TOO_MANY: "programs", NATIVE_MCP_NEEDED: "programs",
+  NATIVE_MCP_OWNER: "programs", NATIVE_MCP_WATCHED: "programs", NATIVE_MCP_CHANGED: "programsChanged",
   NATIVE_ORIGIN_REQUIRED: "origin", NATIVE_HOST_DENIED: "origin", NATIVE_ORIGIN_DENIED: "origin",
   NATIVE_READ_ONLY: "signatures", NATIVE_CHAT_STOP_REACHED: "stop", NATIVE_MONTH_USED_UP: "month", NATIVE_MONTH_UNCOUNTED: "month", NATIVE_EVIDENCE_UNAVAILABLE: "closed", ACCOUNT_NEEDED: "account",
   NATIVE_PROXY_UNUSABLE: "proxy", PROXY_UNUSABLE: "proxy", NATIVE_AGENT_KEY: "proxy", NATIVE_PERSON_ONLY: "person", NATIVE_CREDENTIAL_MISSING: "missing",
@@ -148,7 +153,7 @@ const NO_COPY = /^NATIVE_FORK_/;
 
 /** Why a chat never began: AMC says it in a sentence, without a code. */
 const NEVER_BEGAN = [
-  [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
+  [/a chat here needs it/, "programs"], [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
   [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"], [/ proxy .*Nothing was sent\.$|kind of proxy/, "proxy"]
 ];
 
@@ -189,7 +194,7 @@ export function endedBadly(task, turn) {
 export const whatHappened = (kind, ai) => (FAILS[kind] ?? FAILS.unknown)({ ai })[0];
 
 /** @param {{ kind: string, ai: object, other?: object, text?: string, why?: string, returnsAt?: number, pictures?: boolean,
- *  closed?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
+ *  closed?: boolean, programs?: boolean, owner?: boolean, next?: {name: string, online: boolean, sentence: string} }} fail
  *  @param {unknown} [more] what stands at the end of the card (later.js) */
 export function failCard(fail, more = "") {
   const [title, text, help] = (FAILS[fail.kind] ?? FAILS.unknown)(fail);

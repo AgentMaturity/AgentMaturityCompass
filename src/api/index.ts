@@ -1,5 +1,7 @@
 import { handleProgramTasksRoute } from "./programTasksRouter.js";
 import { handleMcpServersRoute } from "./mcpServersRouter.js";
+import { handleMcpServerAddRoute } from "./mcpServerAddRouter.js";
+import { handleMcpServerStepsRoute } from "./mcpServerStepsRouter.js";
 /**
  * api/index.ts — Central API route dispatcher.
  *
@@ -77,6 +79,7 @@ import { handleFoldersRoute } from './foldersRouter.js';
 import { handleHooksRoute } from '../extensions/hooksRouter.js';
 import { handleAddonsRoute } from './pluginAddons.js';
 import { handleBringRoute } from './bringRouter.js';
+import { handleKeepingRoute } from './keepingRouter.js';
 import { handleHelperKindsRoute } from './helperKindsRouter.js';
 import { handleOtherProgramsRoute } from './otherProgramsRouter.js';
 import { handleSetupsRoute } from './setupsRouter.js';
@@ -149,9 +152,9 @@ export const PUBLIC_API_V1_PATHS = new Set<string>([
 
 export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
   {
-    id: 'mcp-servers', description: 'Saved tool programs in user and project scope',
-    prefixes: ['/api/v1/mcp/servers'], methods: ['GET'], auth: 'protected', validationPolicy: 'router-local',
-    handler: handleMcpServersRoute
+    id: 'mcp-servers', description: 'Saved tool programs in user and project scope, and what the owner does with one of them (docs/NATIVE_MCP.md)',
+    prefixes: ['/api/v1/mcp/servers'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'router-local',
+    handler: async (...request) => await handleMcpServersRoute(...request) || await handleMcpServerAddRoute(...request) || handleMcpServerStepsRoute(...request)
   },
   {
     id: 'usage', description: 'Recorded AI costs by company, model, agent and local day',
@@ -189,21 +192,13 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     handler: handleChatsRoute
   },
   {
-    id: 'native-tasks',
-    description: 'Authenticated standalone native task sessions in Studio',
-    prefixes: ['/api/v1/native-tasks'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'native-tasks', description: 'Authenticated standalone native task sessions in Studio',
+    prefixes: ['/api/v1/native-tasks'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleNativeTasksRoute
   },
   {
-    id: 'skills',
-    description: "The owner's skills: which work, which wait and why, one of them to read, and the decision about it (docs/NATIVE_SKILLS.md)",
-    prefixes: ['/api/v1/skills'],
-    methods: ['GET', 'POST'],
-    auth: 'protected',
-    validationPolicy: 'schema-validated',
+    id: 'skills', description: "The owner's skills: which work, which wait and why, one of them to read, and the decision about it (docs/NATIVE_SKILLS.md)",
+    prefixes: ['/api/v1/skills'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleSkillsRoute
   },
   {
@@ -255,6 +250,11 @@ export const API_ROUTE_REGISTRY: readonly ApiRouteDefinition[] = [
     id: 'program-passes', description: 'Passes with which a program of the owner can only read: the list, a new one, and the end of one (docs/PROGRAM_PASS.md)',
     prefixes: ['/api/v1/program-passes'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
     handler: handleProgramPassRoute
+  },
+  {
+    id: 'keeping', description: 'Records and copies: copies of the workspace, and what an owner decides about how records are kept (docs/BACKUPS.md)',
+    prefixes: ['/api/v1/keeping'], methods: ['GET', 'POST'], auth: 'protected', validationPolicy: 'schema-validated',
+    handler: handleKeepingRoute
   },
   {
     id: 'about-you',

@@ -116,7 +116,7 @@ function card(task, p, slot) {
   const small = !task.queue && !slot?.onceOnly && ["yes", "owner"].includes(r?.smallChanges) && r.smallChanges;
   const why = slot?.error || (ended ? "Time is up. Check the record in Approvals." : reason);
   return html`<article class="c-work c-request native-task-approval" aria-label="Request for permission" tabindex="0" id="c-request-${id}">
-    <strong>${requestTitle(p.toolName, call)}</strong>
+    <strong>${requestTitle(p.toolName, call, task)}</strong>
     ${p.helper && html`<p>The helper <bdi>${p.helper}</bdi> asks for this. A helper asks each time.</p>`}
     ${waiting(facts ? { ...p, received: facts.received } : p, task.runtimeStopsAt, now)}
     ${facts && html`${callPaper({ ...s, record: { ...r, call } }, facts, true)}

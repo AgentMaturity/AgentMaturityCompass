@@ -15,12 +15,13 @@ function browserChat(workspace: string, id: string): NativeTaskDescriptor | unde
   catch { return undefined; } // Without the list of the browser's chats the check of the settings still refuses a chat of another program.
 }
 
-function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings }: NativeTaskDescriptor): ChatSettings {
+function choicesInBrowser({ provider, model, tools, maxSteps, maxTokens, settings, mcp }: NativeTaskDescriptor): ChatSettings {
   const { stop, autoCompact, ...rest } = programOptions(provider, settings ?? {});
   return {
     provider, ...(provider === "stub" || model === null ? {} : { model }), tools: tools === "workspace" ? "workspace" : "none", maxSteps: String(maxSteps), maxTokens: String(maxTokens),
     ...Object.fromEntries(Object.entries(rest).flatMap(([key, value]) => value === undefined ? [] : [[key, String(value)]])),
-    ...(autoCompact === false ? { autoCompact } : {}), ...(stop === undefined ? {} : { stop: stop.join(" ") })
+    ...(autoCompact === false ? { autoCompact } : {}), ...(stop === undefined ? {} : { stop: stop.join(" ") }),
+    ...(mcp === undefined ? {} : { servers: mcp.map(({ id, sha256 }) => ({ name: id, sha256 })) })
   };
 }
 
@@ -61,5 +62,5 @@ export function openingOf(options: NativeChatOptions, workspace: string): ChatOp
     : { options, saved: settings, copy: false, words: settings === null ? null : `Continuing chat ${id} with its original settings.` };
   // What was chosen for the AI of one company says nothing about another's.
   const same = options.provider === undefined || options.provider === settings!.provider;
-  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop }, copy: options.session !== undefined, words: BROWSER_COPY };
+  return { options: { ...options, session: undefined, forkFrom: sessionId }, saved: same ? settings : { tools: settings!.tools, stop: settings!.stop, servers: settings!.servers }, copy: options.session !== undefined, words: BROWSER_COPY };
 }

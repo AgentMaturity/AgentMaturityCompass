@@ -47,6 +47,8 @@ export interface NativeTaskStart {
   readonly tools: "none" | "workspace" | "web";
   readonly toolsDigest?: string;
   readonly toolNames?: readonly string[];
+  /** Tool programs by name, such as "user:notes" (src/mcp/chatServers.ts). Only the page may name them. */
+  readonly mcp?: readonly string[];
   readonly validation?: NativeTaskValidationSelection;
   readonly prompt: string;
   readonly maxSteps?: number;
@@ -201,6 +203,8 @@ export interface NativeTaskView {
   readonly provider: NativeTaskProvider; readonly model: string | null; readonly tools: "none" | "workspace" | "web";
   readonly toolsDigest: string | null;
   readonly toolNames?: readonly string[];
+  /** The tool programs the chat began with. `out`: it did not start this time, and the chat goes on without it. */
+  readonly mcp?: readonly (import("../mcp/chatMcpRecord.js").ChatMcp[number] & { readonly out?: true })[];
   readonly completion?: import("../agent/taskCompletion.js").TaskCompletion;
   readonly validationSelection: NativeTaskValidationSelection | null;
   readonly validation: NativeValidationResult;
