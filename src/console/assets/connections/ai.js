@@ -88,7 +88,7 @@ function notes(s, c) {
   const a = s.about, company = a?.companies.find(x => x.ais.includes(c.provider));
   if (!company || c.kind === "local") return "";
   const forced = c.provider === "openrouter" && a.hiddenFrom.some(id => id !== c.provider);
-  return html`<section class="block"><h2>May ${company.name} read the note about you?</h2>
+  return html`<section><h2>May ${company.name} read the note about you?</h2>
     <p>${a.reason || (!a.on ? "Your notes are paused. No AI gets them now." : forced ?
         "OpenRouter passes words on. It gets no lines while another company is switched off." :
         company.gets && a.allowed ? `${a.always?.on ? "Your text and " : ""}${count(a.goesAlong?.lines ?? 0, "line")} to share.` : "No lines go there.")}
