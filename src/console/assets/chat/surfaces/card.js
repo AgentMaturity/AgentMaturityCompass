@@ -179,9 +179,14 @@ async function run(what, _, api) {
 }
 
 /** The facts go along as a text, and a question stands in the box. Nothing goes out before the person sends it. */
-function askAbout(_, __, api) {
-  const { surface } = shown, card = cardOf(surface), box = field(), { state } = api;
-  if (!card || !box || state.readOnly) return undefined;
+async function askAbout(_, __, api) {
+  const mine = open();
+  if (!mine) return;
+  const { surface } = mine, chat = api.state.open, of = agent();
+  if (!cardOf(surface) || !field() || api.state.readOnly) return;
+  const card = await readCard(surface, true);
+  const { state } = api, box = field();
+  if (!box || state.readOnly || state.signedOut || state.open !== chat || mine !== open() || !here(surface, of)) return;
   if (state.settings?.detached) return api.toast("Background work takes text only.");
   if (state.ai?.helperId) return api.toast(scope(state.programs));
   const { name, wonder } = surfaceOf(surface), text = `${textOf(card)}\n`, file = { name: `AMC ${name}.txt`, bytes: new TextEncoder().encode(text).byteLength, text };
