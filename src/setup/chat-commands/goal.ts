@@ -160,7 +160,7 @@ export const goal: ChatCommand = {
       return last === null ? chat.say("No goal yet. Type /goal and what should be true at the end.") : show(chat, last);
     }
     if (chat.tools !== "workspace") throw new Error("A goal needs the tools of the folder. Start the chat with --tools workspace.");
-    if (chat.own.plan.on) throw new Error("Leave plan mode first with /plan.");
+    if (chat.own.plan.on) throw new Error("This chat only plans now. /mode usual lets the AI work, then give the goal again.");
     if (chat.checks() === null) throw new Error(NO_CHECK);
     // Without this a goal would pay for a round first and then hear that no check can run.
     if (!loadVerifiedToolsConfigSnapshot(workspace).config?.tools.allowedTools.some(({ name }) => name === "bash")) throw new Error(NO_COMMANDS);
