@@ -741,6 +741,9 @@
 #best td { overflow-wrap:break-word; }
 .l-page .l-teams>label,.l-page .l-teams>fieldset,.l-page .l-teams>.btn { display:block; margin-top:24px; }
 .l-page .l-teams>p,.l-page .l-teams>details { margin-top:14px; }
+.l-teams>.seg { width:fit-content; margin-top:14px; }
+.l-page .l-teams h3 { margin-top:28px; }
+.l-page .l-teams fieldset p { margin-block:10px 14px; }
 .l-address { display:flex; align-items:center; gap:14px; margin-top:14px; }
 .l-address .l-input { flex:1; min-width:0; margin:0; }
 .l-page .l-address .btn { flex:none; white-space:nowrap; }

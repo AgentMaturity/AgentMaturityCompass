@@ -104,7 +104,7 @@ in a copy. The commands hold the words of your question.
 
 `amc ask --tell teams "…"` sends a message to the channel `teams` when the question has ended, so you can go away meanwhile. An owner adds
 channels in AMC under Connections, Messages ([Connectors](CONNECTORS.md)). `--tell` without a name takes every channel that is switched on there for
-"A question that you asked with --tell has ended". Put the question last.
+"An answer is ready". Put the question last.
 
 - The message holds the time, the agent, how it ended and the number of the record. It never holds words of the question or the answer.
 - A name that AMC does not know is refused before the question goes out.

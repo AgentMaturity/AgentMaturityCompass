@@ -11,9 +11,10 @@ import { captureIntegrationConfiguration } from "./integrationQueueEnqueue.js";
 import { enqueueConnectorIntegrationEvent } from "./integrationDispatcher.js";
 import { openIntegrationQueueDb } from "./integrationQueueDb.js";
 import { recordEnqueueFailure } from "./connectorPublication.js";
+import { PERSON_NOTICES, personNotices, type PersonNotice, type PersonNoticeKind } from "./personNews.js";
 
-type Kind = "APPROVAL_REQUEST_CREATED" | "PROJECT_WAITING" | "WORKSPACE_STOPPED" | "AGENT_QUIET";
-interface Notice { kind: Kind; id: string; agentId: string; since: number; until?: number }
+type Kind = "APPROVAL_REQUEST_CREATED" | "PROJECT_WAITING" | "WORKSPACE_STOPPED" | "AGENT_QUIET" | PersonNoticeKind;
+interface Notice extends Partial<Pick<PersonNotice, "status" | "eventId" | "chatId" | "step">> { kind: Kind; id: string; agentId: string; since: number; until?: number }
 const problems = new Set<string>();
 export function noticeWarning(workspace: string): string | null {
   return problems.has(workspace) ? "AMC could not check every notice. Open Approvals and check the agents." : null;
@@ -116,6 +117,7 @@ async function send(workspace: string, notices: Notice[]): Promise<void> {
       const groups = new Map<string, Notice[]>();
       for (const notice of notices) {
         if (!settings.routing[notice.kind]?.includes(channel.id)) continue;
+        if (notice.step && settings.routing.APPROVAL_REQUEST_CREATED?.includes(channel.id)) continue;
         const since = settings.noticeSince?.[channel.id]?.[notice.kind] ?? 0;
         if (notice.since < since || (notice.until && notice.until <= Date.now())) continue;
         const group = JSON.stringify([channel.id, channel.url, since, notice.kind, notice.agentId]);
@@ -136,7 +138,7 @@ async function send(workspace: string, notices: Notice[]): Promise<void> {
           const publish = async (row: Notice, keys: string[], count: number) => {
             assertConnectorCurrent();
             await enqueueConnectorIntegrationEvent({ workspace, eventName: row.kind, agentId: row.agentId, forceChannelId: channel.id,
-              summary: "Open AMC.", details: { sinceTs: row.since, untilTs: row.until ?? null, pendingCount: count,
+              summary: "Open AMC.", details: row.status ? { sinceTs: row.since, status: row.status, eventId: row.eventId, chatId: row.chatId } : { sinceTs: row.since, untilTs: row.until ?? null, pendingCount: count,
                 ...(row.kind === "APPROVAL_REQUEST_CREATED" && { approvalRequestId: row.id }) }, noticeKeys: keys });
           };
           const firstKey = key("first:" + bucket);
@@ -156,12 +158,12 @@ async function send(workspace: string, notices: Notice[]): Promise<void> {
 }
 
 const active = new Map<string, Promise<void>>();
-export async function reconcileNotices(workspace: string, only?: "projects" | "requests" | "stops"): Promise<void> {
+export async function reconcileNotices(workspace: string, only?: "projects" | "requests" | "stops" | "people"): Promise<void> {
   if (!existsSync(join(workspace,".amc","integrations.yaml")) || process.env.AMC_NO_SIGN === "1") return;
 
   const run = async () => {
     if (!only) {
-      for (const type of ["stops","requests","projects"] as const) await reconcileNotices(workspace,type);
+      for (const type of ["stops","requests","people","projects"] as const) await reconcileNotices(workspace,type);
     }
     const { integrations } = captureIntegrationConfiguration(workspace).config;
     const wants = (kind: Kind) => integrations.channels.some(c => c.enabled && isConnectorChannel(c) && integrations.routing[kind]?.includes(c.id));
@@ -179,6 +181,7 @@ export async function reconcileNotices(workspace: string, only?: "projects" | "r
       }
       await send(workspace, pendingRows);
     }
+    if (only === "people" && PERSON_NOTICES.some(wants)) await send(workspace, personNotices(workspace, wants));
     if (only === "projects" && wants("PROJECT_WAITING")) await send(workspace,await projectNotices(workspace));
     if (!only && wants("AGENT_QUIET")) await send(workspace,await quietNotices(workspace));
   };
@@ -188,7 +191,7 @@ export async function reconcileNotices(workspace: string, only?: "projects" | "r
   if (!only) problems.delete(workspace);
   const work = run().catch(async () => {
     problems.add(workspace);
-    await recordEnqueueFailure(workspace, !only ? "AGENT_QUIET" : only === "stops" ? "WORKSPACE_STOPPED" : only === "projects" ? "PROJECT_WAITING" : "APPROVAL_REQUEST_CREATED");
+    await recordEnqueueFailure(workspace, !only ? "AGENT_QUIET" : only === "stops" ? "WORKSPACE_STOPPED" : only === "projects" ? "PROJECT_WAITING" : only === "people" ? "ANSWER_READY" : "APPROVAL_REQUEST_CREATED");
   }).finally(() => active.delete(key));
   active.set(key,work);
   return work;

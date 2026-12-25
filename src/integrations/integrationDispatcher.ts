@@ -535,7 +535,7 @@ async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, be
   if (mode === "connector-publication" && params.stopIncident)
     channels = channels.filter(channel => !config.integrations.routing.WORKSPACE_STOPPED?.includes(channel.id));
   if (params.noticeKeys) channels = channels.filter(channel => config.integrations.routing[params.eventName]?.includes(channel.id));
-  if (["PROJECT_WAITING", "WORKSPACE_STOPPED", "AGENT_QUIET"].includes(params.eventName) && mode !== "connector-publication") channels = [];
+  if (["PROJECT_WAITING", "WORKSPACE_STOPPED", "AGENT_QUIET", "QUESTION_WAITING", "SCHEDULE_ENDED", "TEST_FAILED"].includes(params.eventName) && mode !== "connector-publication") channels = [];
   if (mode === "manual" && channels.some(isConnectorChannel)) {
     if (getMode(params.workspace) === "agent") {
       const legacy = channels.filter(channel => !isConnectorChannel(channel));

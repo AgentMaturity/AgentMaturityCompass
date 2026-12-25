@@ -126,7 +126,7 @@ export function a4Endpoints(): Record<string, Record<string, OpenApiOperation>> 
     return {post};
   };
   const paths: Record<string, Record<string, OpenApiOperation>> = {
-    "/api/v1/a4/connections/channels": connection("A4Channels","Review or apply a Teams channel change"),
+    "/api/v1/a4/connections/channels": connection("A4Channels","Review or apply a change of a place for messages: Slack, Microsoft Teams or an own web address"),
     "/api/v1/a4/connections/watch": connection("A4Watch","Print a command, review or apply a hook change"),
     [`${p}/mechanic/attach`]: { post: attach },
     "/api/v1/a4/connections/keys": { post: keys },
@@ -398,7 +398,7 @@ export function a4Schemas(): Record<string, unknown> {
     A4Channels: { oneOf: [
       practiceAction("apply",{reviewId,digest}),
       practiceAction("preview",{change:{oneOf:[
-        object({op:{const:"add"},id:string,address:{type:"string",writeOnly:true},events:{type:"array",items:string},test:{type:"boolean"},linkBaseUrl:string},
+        object({op:{const:"add"},kind:{enum:["teams","slack","web"],description:"Without it: teams."},id:string,address:{type:"string",writeOnly:true},events:{type:"array",items:string},test:{type:"boolean"},linkBaseUrl:string},
           ["op","id","address","events","test"]),
         object({op:{const:"event"},id:string,event:string,on:{type:"boolean"}}),
         object({op:{enum:["disable","remove"]},id:string}) ]}})] },

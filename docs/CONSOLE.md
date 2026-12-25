@@ -15,7 +15,7 @@ In the [Mac preview](DESKTOP_PACKAGES.md#try-a-local-apple-silicon-preview), cho
 | **Agents** | Open one agent to see its job, rules, latest work and score. |
 | **Approvals** | Start in **For you**. Read the action before you answer. Find earlier answers in **Decided**. |
 | **Evidence** | Find a record and check who reported it. An owner can **Make a case file**. |
-| **Connections** | Choose an AI, [watch Claude Code or Codex](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#watch-claude-code-or-codex), set up tools or send notices to Teams. |
+| **Connections** | Choose an AI, [watch Claude Code or Codex](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#watch-claude-code-or-codex), set up tools or send messages to Slack, Teams or a web address. |
 
 ## Your picture and settings
 
@@ -83,7 +83,7 @@ You can leave the chat while the AI answers. Every page of AMC looks after your 
 - **Quiet hours** hold notices back, for example from 22:00 to 07:00. The number in the title of the tab goes on. Afterwards one notice says how many there were: "While it was quiet: 3 things." When somebody stops every agent, AMC tells you at once, as long as **Tell me when an agent needs me** is on. A request that nobody answers in time ends without a yes. In a terminal: `amc settings set messages.quiet 22:00-07:00`.
 - **News during long work** (Pro) is off at first. It tells you every 10, 30 or 60 minutes how long the AI works and how many steps it took: "Still working after 30 minutes, 14 steps: 5 reads, 3 changes." It comes only while no page of AMC is in front, and not in quiet hours. The steps of Codex are not counted. In a terminal: `amc settings set messages.progress 30m`.
 
-A page of AMC must stay open in that browser. With no page open, no notice comes. A window in the back looks every 30 seconds, and a browser can stretch that to a minute. Your own browser makes the notice, so it goes through no other service. Browsers allow notices only on this computer or over https.
+A page of AMC must stay open in that browser. With no page open, no notice comes. News in Slack, in Teams or at a web address comes without a page, while AMC runs: [News about the work of one person](CONNECTORS.md#news-about-the-work-of-one-person). A window in the back looks every 30 seconds, and a browser can stretch that to a minute. Your own browser makes the notice, so it goes through no other service. Browsers allow notices only on this computer or over https.
 
 A notice never holds what you wrote or what the AI answered. With **Show the name of the chat** (Pro) it has the name that you gave the chat. A chat without such a name is called "A chat". While **I am showing my screen** is on in that browser or in the Mac app, no name stands in a notice.
 

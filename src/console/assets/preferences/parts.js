@@ -32,6 +32,7 @@ import { network } from "./parts/network.js";
 import { organisation } from "./parts/organisation.js";
 import { moving } from "./parts/moving.js";
 import { notices } from "./parts/notices.js";
+import { outside } from "./parts/outside.js";
 import { places, tools } from "./parts/places.js";
 import { programs } from "./parts/programs.js";
 import { requests } from "./parts/requests.js";
@@ -42,7 +43,7 @@ import { stranger } from "./parts/stranger.js";
 import { times } from "./parts/times.js";
 import { told } from "./parts/told.js";
 
-export const PARTS = [told, leaves, mine, rules, fence, stranger, organisation, changes, signing, copies, times, holds, locks, requests, helpers, programs, mac, here, network, devices, models, month, tools, commitName, code, notices, places, sets, moving];
+export const PARTS = [told, leaves, mine, rules, fence, stranger, organisation, changes, signing, copies, times, holds, locks, requests, helpers, programs, mac, here, network, devices, models, month, tools, commitName, code, outside, notices, places, sets, moving];
 /** The parts that a person sees now. */
 export const partsFor = ({ me, data }) => PARTS.filter((part) => (!me.thisComputer || part.everybody) && (!part.here || part.here(data?.[part.id])));
 /** What the page has to know before it can say which parts there are. */

@@ -300,6 +300,14 @@ export function taskQueue(workspace: string) {
         return heads;
       });
     },
+    /** The tasks that ended at `since` or later. The index only finds them; each one counts by its signed rows. */
+    ended(since: number): QueueHead[] {
+      return using(false, ledger => {
+        const rows = (ledger.db.prepare("SELECT task_id, state FROM task_queue WHERE updated_ts >= ?").all(since) as { task_id: string; state: QueueState }[]).filter(row => queueTerminal(row.state));
+        const verify = rows.length ? createOperationalEvidenceVerifier(workspace, { ledger }) : undefined;
+        return rows.flatMap(row => authenticate(ledger, row.task_id, undefined, verify) ?? []).filter(head => queueTerminal(head.state) && head.ts >= since);
+      });
+    },
     read(taskId: string, repair = false): QueueHead | null {
       return using(repair, ledger => {
         const head = authenticate(ledger, taskId);

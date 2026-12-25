@@ -81,6 +81,8 @@ export const connectorChannelSchema = z.discriminatedUnion("type", [
     issueTypeId: z.string().regex(/^[0-9]{1,12}$/) }).strict(),
   z.object({ ...connectorFields, type: z.literal("servicenow") }).strict(),
   z.object({ ...connectorFields, type: z.literal("teams"), linkBaseUrl: publicHttpsEndpoint.optional() }).strict(),
+  z.object({ ...connectorFields, type: z.literal("slack"), linkBaseUrl: publicHttpsEndpoint.optional() }).strict(),
+  z.object({ ...connectorFields, type: z.literal("web"), linkBaseUrl: publicHttpsEndpoint.optional() }).strict(),
   z.object({ ...connectorFields, type: z.literal("splunk_hec") }).strict(),
   z.object({ ...connectorFields, type: z.literal("https_json"), url: publicHttpsEndpoint }).strict()
 ]).superRefine((channel, ctx) => {
@@ -93,6 +95,11 @@ export const connectorChannelSchema = z.discriminatedUnion("type", [
 });
 
 export type ConnectorChannel = z.infer<typeof connectorChannelSchema>;
+
+/** The kinds whose whole address is the credential. Only its origin is signed and shown; the address stands in the key store. */
+export const PRIVATE_ADDRESSES = ["teams", "slack", "web"] as const;
+export type PrivateAddress = typeof PRIVATE_ADDRESSES[number];
+export const hasPrivateAddress = (type: string): type is PrivateAddress => (PRIVATE_ADDRESSES as readonly string[]).includes(type);
 
 export const integrationChannelSchema = z.union([
   webhookIntegrationChannelSchema,

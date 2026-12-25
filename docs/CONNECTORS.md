@@ -1,6 +1,6 @@
 # Outbound connectors
 
-AMC can send event notifications to Jira Cloud, ServiceNow, Microsoft Teams, Splunk HTTP Event Collector, and HTTPS JSON sinks. Use Jira and ServiceNow to open a record and add follow-up notes. Use Teams for notifications, and Splunk or another HTTPS sink to collect security events.
+AMC can send event notifications to Slack, Microsoft Teams, an own web address, Jira Cloud, ServiceNow, Splunk HTTP Event Collector, and HTTPS JSON sinks. Use Jira and ServiceNow to open a record and add follow-up notes. Use Slack, Teams or an own web address for notifications, and Splunk or another HTTPS sink to collect security events.
 
 ## What leaves AMC
 
@@ -14,9 +14,9 @@ Run these steps from the AMC workspace in owner mode with the vault available.
 
 1. If the workspace has no integration configuration, run `amc integrations init`. This command writes a template. A file with integrations of your own stays as it is, and the command ends with 1.
 2. Store the credential under a vault key such as `integrations/ops-jira/credential`. The key must start with `integrations/<channel-id>/`. Store a JSON string with exactly two fields. Use `origin` for the destination's HTTPS origin without a trailing slash. Put the provider credential in `value`. For example, the top-level vault value for Jira holds `{"origin":"https://company.atlassian.net","value":"<base64 credential>"}`. Studio reserves these keys for Connections. Its generic secret routes refuse reads and writes under the channel namespace. Keep the credential out of shell arguments and logs.
-3. Use `amc integrations add` with the destination, a vault reference under that channel's namespace, and the HTTPS address of AMC that reviewers use. Add `--event <name>` for each event to send. With no event options, AMC routes all supported connector events. HTTPS uses port 443 unless the URL and signed `--port` specify the same alternative port.
+3. Use `amc integrations add` with the destination, a vault reference under that channel's namespace, and the HTTPS address of AMC that reviewers use. Add `--event <name>` for each event to send. With no event options, AMC routes all supported connector events except `QUESTION_WAITING`, `SCHEDULE_ENDED` and `TEST_FAILED`. Name those three yourself. HTTPS uses port 443 unless the URL and signed `--port` specify the same alternative port.
 4. The signed connector destination admits the public host when the workspace has no active compiled egress policy or applicable callback residency rule. An active compiled policy requires a matching egress allowlist entry. An applicable callback residency rule also requires an allowed, registered destination and path. AMC refuses non-public IP addresses and DNS answers even when an allowlist contains them. The egress kill switch can also block delivery.
-5. In owner mode, inspect the request with `amc integrations test --channel <id> --dry-run`. The preview shows the method, body, application headers, and destination with credentials omitted. Ticket previews use a sample delivery ID. Teams shows the signed origin with a placeholder for the credential-bearing path and query. The preview sends nothing and needs no access to the vault credential.
+5. In owner mode, inspect the request with `amc integrations test --channel <id> --dry-run`. The preview shows the method, body, application headers, and destination with credentials omitted. Ticket previews use a sample delivery ID. Slack, Teams and an own web address show the signed origin with a placeholder for the credential-bearing path and query. The preview sends nothing and needs no access to the vault credential.
 
 If you upgrade an older connector configuration, move each credential into the channel's namespace, store its origin with it, update the reference in the configuration, and review and run `amc integrations sign`. Keep AMC's machine-local state outside the workspace. It tracks the signed connector configuration generation and refuses earlier generations or different bytes at the same generation.
 
@@ -39,6 +39,35 @@ amc integrations add ops-snow --type servicenow --url https://company.service-no
   --secret-ref vault:integrations/ops-snow/credential --link-base-url https://amc.example.com
 ```
 
+### Slack, or a web address of your own
+
+In AMC, open **Connections**, **Messages to people**. An owner at the computer that runs AMC chooses **Slack** or **Web address**, pastes the private address, ticks what may go there and reads the review before saving. **Send a test message** shows whether it works.
+
+- **Slack:** AMC takes the address of an incoming webhook, `https://hooks.slack.com/services/...`. The page says where Slack makes one.
+- **Web address:** AMC sends JSON to any address that begins with `https://` and is open to the internet. The field `text` holds one sentence. Beside it stand the event, the agent, the time and how it ended.
+
+The whole address is the secret. AMC keeps it in the key store and signs and shows only its host. With `POST /api/v1/a4/connections/channels` the change of `op` `add` takes `kind`: `slack`, `web` or `teams`.
+
+In the terminal, store `{"origin":"https://hooks.slack.com","value":"<the whole address>"}` as in the steps above. Then:
+
+```sh
+amc integrations add team-slack --type slack --url https://hooks.slack.com \
+  --secret-ref vault:integrations/team-slack/credential --event SCHEDULE_ENDED --event TEST_FAILED
+```
+
+### News about the work of one person
+
+Two people have to say yes before such news goes out. An owner ticks it for a place under **Messages to people**. Then each person ticks it for themselves in **Settings**, **Sounds and messages**, **Send my news to Slack or a web address**, or types `amc settings set messages.outside answers,schedules`. Both are off at first.
+
+| Event | When | The choice of the person |
+|---|---|---|
+| `ANSWER_READY` | An answer in a chat ended, or work in the background | `answers` |
+| `QUESTION_WAITING` | An AI asked something, handed over a plan, or a step waits for a yes | `questions` |
+| `SCHEDULE_ENDED` | A question by plan ended | `schedules` |
+| `TEST_FAILED` | A test by plan did not pass or did not end. It goes to the owner who signed the plan | `tests` |
+
+A message holds the agent, the time, how it ended and the number of the record. It never holds the name of the person, the name of the chat or a word of it. A private chat, a trial and an answer that you stopped yourself bring no news. AMC looks once a minute while it runs, and tells nothing from before you ticked it. After a start it looks back 15 minutes at most. Quiet hours count only for the notices on your computer. Chats that a folder keeps in files or in a shared database bring no news.
+
 ### Microsoft Teams
 
 To connect from Studio, sign in as the owner directly on the computer running AMC. Unlock the vault. Send a preview to `POST /api/v1/a4/connections/channels` with `action` set to `preview` and a `change` object. For `op` set to `add`, give the channel a new `id`, supply the workflow `address`, choose `events`, and set `test` to true or false. An empty list subscribes to nothing. An optional `linkBaseUrl` adds an HTTPS link to AMC. Studio accepts public Microsoft workflow addresses under `logic.azure.com` and `environment.api.powerplatform.com`. Send the address only in the preview body.
@@ -49,7 +78,7 @@ Use `event` with an event name and `on` to change one subscription. Disabling or
 
 Studio checks for pending requests, project decisions, workspace stops and missed agent records on startup and every minute. Choose `APPROVAL_REQUEST_CREATED`, `PROJECT_WAITING`, `WORKSPACE_STOPPED` or `AGENT_QUIET`. Teams hears about a stop when AMC may send again. AMC sends the first waiting request for an agent and groups further requests from the same minute. If AMC cannot check delivery, open Approvals and check the agents. Ask an owner to check the channel settings and queue. The person still decides inside AMC.
 
-`ANSWER_READY` goes out when a question has ended that somebody asked with `amc ask --tell`. It holds the time, the agent, the end (`ANSWERED`, `STOPPED` or `FAILED`) and the number of the record.
+`ANSWER_READY` also goes out when a question has ended that somebody asked with `amc ask --tell`. It holds the time, the agent, the end (`ANSWERED`, `STOPPED` or `FAILED`) and the number of the record.
 
 For a manually configured channel, use the terminal steps below.
 
