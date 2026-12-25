@@ -11,7 +11,7 @@ import { ManagedModelRefused } from "../managed/managedFloor.js";
 import { EgressBlocked, isEgressRefusal } from "../residency/checkEgress.js";
 import { AI_COMPANY_IDS, aiCompany, companyKeyName, guessCompany, type AiCompanyId } from "./aiCompanies.js";
 import { askWithKey, BrokenKeyError, ProxyUnusable, type CompanyKey } from "./companyRequest.js";
-import { agentKeyLine, agentKeys, type AiPlace, AIS_BROKEN, AisRefused, AisUnreadable, checkedKeyName, hostOf, OTHER_ADDRESS, ownAddresses, ownPlace, placeOf } from "./workspaceAis.js";
+import { agentKeyLine, agentKeys, type AiPlace, AIS_BROKEN, AIS_UNTRUSTED, AisRefused, AisUnreadable, checkedKeyName, hostOf, OTHER_ADDRESS, ownAddresses, ownPlace, placeOf } from "./workspaceAis.js";
 
 export interface KeyTest {
   readonly test: "accepted" | "refused" | "not-tested";
@@ -34,10 +34,11 @@ const noRulesHere = (name: string): string =>
 export function notAllowed(error: unknown, name: string): { readonly code: string; readonly words: string } | null {
   if (error instanceof ManagedModelRefused) return { code: error.code, words: `The rules your organization set for AMC do not allow ${name}, so nothing was sent.` };
   if (error instanceof ProxyUnusable) return { code: "PROXY_UNUSABLE", words: error.message };
-  if (error instanceof AisUnreadable) return { code: error.code, words: AIS_BROKEN };
+  if (error instanceof AisUnreadable) return { code: error.code, words: error.message };
   if (!isEgressRefusal(error)) return null;
   if (!(error instanceof EgressBlocked)) return { code: error.code, words: `An emergency stop (kill switch) is on in this workspace, so nothing was sent to ${name}.` };
   if (error.decision.detail === "ai_addresses_unverifiable") return { code: "AIS_UNREADABLE", words: AIS_BROKEN };
+  if (error.decision.detail === "ai_addresses_untrusted") return { code: "AIS_UNTRUSTED", words: AIS_UNTRUSTED };
   if (error.decision.detail === "ai_has_another_address") return { code: "AMC_RESIDENCY_EGRESS_BLOCKED", words: OTHER_ADDRESS };
   return { code: "AMC_RESIDENCY_EGRESS_BLOCKED", words: error.decision.detail === "control_checkpoint_root_in_workspace"
     ? noRulesHere(name)
@@ -143,13 +144,21 @@ function assertKeyFits(id: AiCompanyId, place: AiPlace | null, key: string): voi
   }
 }
 
+/** Asked when the person presses, and again right before the key is written: somebody may have saved one meanwhile. */
+export function assertMayReplace(keyName: string, current: string | null, confirmed: boolean): void {
+  if (current !== null && !confirmed) throw new CompanyKeyRefused(409, "A4_KEY_REPLACE", `A key is saved as ${keyName} already. Replace it?`);
+}
+
 /**
  * A key for one agent alone. Tests the key at the place where the questions for this company go now, and saves it when it
  * was typed. The answer holds the line that an owner signs (src/llm/workspaceAis.ts): until then no agent uses the key.
+ * `save` runs after the company answered: it looks up again whether this person may still do it.
  */
-export async function keepAgentKey(store: LocalCredentialsService, workspace: string, id: AiCompanyId, named: string, typed: string | null, confirmed: boolean): Promise<KeyTest & { readonly line: string }> {
-  const keyName = checkedKeyName(named), place = placeOf(workspace, id)!, ref = credentialRef(keyName);
+export async function keepAgentKey(store: LocalCredentialsService, workspace: string, id: AiCompanyId, named: string, typed: string | null, confirmed: boolean,
+  save?: (key: string, ref: CredentialRef) => Promise<void>): Promise<KeyTest & { readonly line: string }> {
+  const place = placeOf(workspace, id)!;
   if (place.keyName === null) throw new AisRefused(`Questions for ${aiCompany(id).name} go to ${hostOf(place)} here, and no key goes there. So an agent needs none of its own.`);
+  const keyName = checkedKeyName(named, place.own ? null : id), ref = credentialRef(keyName);
   if (place.keyName === keyName) throw new AisRefused(`${keyName} is the key that every agent uses already. Give this one a name of its own.`);
   const taken = [...ownAddresses(workspace).map(one => ({ keyName: one.keyName, baseUrl: one.address })), ...agentKeys(workspace)].find(one => one.keyName === keyName && one.baseUrl !== place.baseUrl);
   if (taken !== undefined) throw new AisRefused(`The key ${keyName} belongs to ${new URL(taken.baseUrl).host} already. Give this one a name of its own.`);
@@ -157,12 +166,12 @@ export async function keepAgentKey(store: LocalCredentialsService, workspace: st
   if (key === null) throw new CompanyKeyRefused(422, "A4_KEY_MISSING", `The key ${keyName} is not saved yet. Paste it, or save it in the terminal: amc credentials set ${keyName}`);
   if (typed !== null) {
     assertKeyCanBeKept(store, id, keyName);
-    if (saved !== null && !confirmed) throw new CompanyKeyRefused(409, "A4_KEY_REPLACE", `A key is saved as ${keyName} already. Replace it?`);
+    assertMayReplace(keyName, saved, confirmed);
   }
   assertKeyFits(id, place.own ? place : null, key);
   const tested = await testCompanyKey(workspace, id, { place, value: key });
   if (tested.test === "refused") throw new CompanyKeyRefused(422, "A4_KEY_REFUSED", `${tested.reason} Nothing was changed.`);
-  if (typed !== null) await store.set(ref, key);
+  if (typed !== null) await (save === undefined ? store.modify(ref, async current => { assertMayReplace(keyName, current, confirmed); return { value: key, result: undefined }; }) : save(key, ref));
   return { ...tested, line: agentKeyLine(keyName, place.baseUrl) };
 }
 

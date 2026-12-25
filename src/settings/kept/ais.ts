@@ -1,7 +1,7 @@
 /** `.amc/ais.yaml`: where questions for the AI companies go (src/llm/workspaceAis.ts), which agent has a key of its own, whether AMC opens pages that people paste, and what a web search may reach. */
 import { join } from "node:path";
 import { withControlFileLock } from "../../lifecycle/controlFileLock.js";
-import { AIS_FILE, AIS_SIGNATURE, AIS_START, AisRefused, aisPair, parseAis, readAis, type AisFile } from "../../llm/workspaceAis.js";
+import { AIS_FILE, AIS_SIGNATURE, AIS_START, AisRefused, AisUntrusted, aisPair, parseAis, readAis, type AisFile } from "../../llm/workspaceAis.js";
 import { MOST_SEARCHES, SEARCH_LIMIT } from "../../llm/web/webLimits.js";
 import { assertOwnerMode } from "../../mode/mode.js";
 import { appendOpsAuditEvent } from "../../ops/audit.js";
@@ -51,7 +51,7 @@ export const aisKeeper = keeper<AisFile>({
     },
     "ai.agent-keys": {
       at: "ais.agentKeys", group: "ai", title: "A key of its own for an agent", pro: true,
-      help: "The AI company bills each key for itself, so you see there what an agent costs. One line for each agent and company: shop/anthropic=SHOP_CLAUDE_KEY https://api.anthropic.com",
+      help: "The AI company bills each key for itself, so you see there what an agent costs. One line for each agent and company: shop/anthropic=ANTHROPIC_API_KEY_SHOP https://api.anthropic.com",
       careful: "The agent then never uses the usual key. When its own key is gone, its questions wait until an owner puts it right.",
       find: "api key per agent bill cost separate project spend", takesEffect: "now",
       control: { kind: "map", most: 200, longest: 400, default: {} }
@@ -101,7 +101,7 @@ export const aisKeeper = keeper<AisFile>({
   parse: parseAis,
   weakenings: weaker,
   sign: (workspace, bytes, seen, { checkOwner, note }) => write(workspace, bytes, () => { if (readAis(workspace).digest !== seen) throw changedMeanwhile(); }, checkOwner, note),
-  refusal: error => error instanceof AisRefused ? error.message : null
+  refusal: error => error instanceof AisRefused || error instanceof AisUntrusted ? error.message : null
 });
 
 /** Starts the file again with the usual addresses, for an owner whose file does not check out. Nothing of the old file stays in force. */

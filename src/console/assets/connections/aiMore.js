@@ -50,7 +50,8 @@ const form = (c, company, buttons) => {
     ${field("address", "Address", html`value="${c?.address ?? ""}" placeholder="https://ai.example.org" maxlength="300" required`)}
     ${field("keyName", "Name of its key, in capital letters", html`value="${c?.keyName ?? ""}" placeholder="FIRM_AI_KEY" maxlength="64"`)}
     <label for="ai-key">The key for this address</label><input type="password" class="l-input" id="ai-key" name="key" maxlength="16384" autocomplete="off" spellcheck="false"
-      placeholder="${c?.keyName && c.saved ? "Saved. Paste one here to replace it" : "Paste it here"}"><div class="actions">${buttons}</div></form>`;
+      placeholder="${c?.keyName && c.saved ? "Saved. Paste one here to replace it" : "Paste it here"}">
+    <p class="tiny">Without a name AMC takes one like FIRM_AI_KEY. No other key goes to such a server.</p><div class="actions">${buttons}</div></form>`;
 };
 /** On the page of one AI. Only an owner at this computer sees it. Every AI of the company goes the same way. */
 export function anotherAddress(s, c) {
@@ -69,7 +70,13 @@ export const firmServer = (s) => mayName(s) && html`<section class="pro block"><
     s.keys.companies.filter(({ host }) => !host).map(({ id, name }) => html`<option value="${id}"${id === "openai" && html` selected`}>${name}</option>`)}</select>`,
   html`<button class="btn">Use this address</button>`)}</section>`;
 
-const typedThere = () => Object.fromEntries(["company", "address", "keyName", "key"].map((name) => [name, document.querySelector(FORM)?.elements.namedItem(name).value.trim() ?? ""]));
+/** FIRM_AI_KEY, or one with the name of the company when another address has that key already. */
+const freeName = (api, company, address) => (api.state.keys.companies.some((one) => one.keyName === "FIRM_AI_KEY" && one.address !== address) ? `FIRM_AI_${company.toUpperCase()}_KEY` : "FIRM_AI_KEY");
+function typedThere(api) {
+  const typed = Object.fromEntries(["company", "address", "keyName", "key"].map((name) => [name, document.querySelector(FORM)?.elements.namedItem(name).value.trim() ?? ""]));
+  // Only a program on this computer works without a key.
+  return { ...typed, keyName: typed.keyName || (typed.key || /^https:/i.test(typed.address) ? freeName(api, typed.company, typed.address) : "") };
+}
 /** The whole list of addresses, with one line changed. The page shows the state again, whatever happened. */
 async function changeAddress(provider, line) {
   await signKept(SETTING, ({ [provider]: _, ...others }) => (line === null ? others : { ...others, [provider]: line }));
@@ -79,7 +86,7 @@ const again = async () => ({ keys: await keys("status"), can: await options(), m
 const companyAt = (api, id) => api.state.keys.companies.find((one) => one.id === id);
 
 function askAddress(_, __, api) {
-  const { company, address, keyName, key } = typedThere(), { name } = companyAt(api, company);
+  const { company, address, keyName, key } = typedThere(api), { name } = companyAt(api, company);
   let host;
   try { ({ host } = new URL(address)); } catch { return api.toast("This is not a whole address. Write it like https://ai.example.org."); }
   api.ask(`Send questions for ${name} to ${host}?`, `Whoever runs ${host} can read every chat with this AI, for everybody in this workspace. ${key && keyName ? `AMC saves the key as ${keyName}. One that is saved under this name already is replaced.` : ""}`,
@@ -87,7 +94,7 @@ function askAddress(_, __, api) {
 }
 
 async function addressYes(_, __, api) {
-  const { company: provider, address, keyName, key } = typedThere(), company = companyAt(api, provider);
+  const { company: provider, address, keyName, key } = typedThere(api), company = companyAt(api, provider);
   api.shut();
   if (address !== company.address || (keyName || null) !== (company.keyName ?? null)) await changeAddress(provider, keyName ? `${address} ${keyName}` : address);
   let now = await again(), result = "";

@@ -4,12 +4,12 @@ import { credentialRef } from "../credentials/credentialRef.js";
 import { agentExists, normalizeAgentId } from "../fleet/paths.js";
 import { AI_COMPANIES } from "../llm/aiCompanies.js";
 import { keepAgentKey } from "../llm/companyKeys.js";
-import { agentKeyId, agentKeys, type AgentKey, hostOf, ownPlace } from "../llm/workspaceAis.js";
+import { agentKeyId, agentKeys, type AgentKey, hostOf, ownPlace, proposedAgentKey } from "../llm/workspaceAis.js";
 import { aiName, mainAi } from "../you/aboutYouCompanies.js";
 import { changeAis } from "./modelsAddress.js";
 
 const SETTING = "ai.agent-keys";
-const NAME_IT = "Name one: amc credentials agent shop anthropic SHOP_CLAUDE_KEY";
+const NAME_IT = "Name one: amc credentials agent shop anthropic ANTHROPIC_API_KEY_SHOP";
 
 /** Which agents have this key for themselves, for whoever takes it out. */
 export function agentsWith(workspace: string, keyName: string): string | null {
@@ -39,7 +39,7 @@ export async function agentKeyAction(workspace: string, store: LocalCredentialsS
     await changeAis(workspace, SETTING, id, null);
     return [`The agent ${agentId} uses the usual key for ${company.name} again. The key ${now.keyName} is still saved. Take it out: amc credentials unset ${now.keyName}`];
   }
-  if (keyName === undefined) return now === undefined ? [`The agent ${agentId} uses the usual key for ${company.name}.`, NAME_IT] : [line(now, store)];
+  if (keyName === undefined) return now === undefined ? [`The agent ${agentId} uses the usual key for ${company.name}.`, `Name one: amc credentials agent ${agentId} ${company.id} ${proposedAgentKey(company.id, agentId!, ownPlace(workspace, company.id) !== null)}`] : [line(now, store)];
   if (!agentExists(workspace, agentId!)) throw new Error(`AMC does not know an agent ${agentId} here. See them: amc agent list`);
   if (!options.yes) throw new Error(`The agent ${agentId} then asks ${company.name} only with the key ${keyName}, and never with the usual one. AMC tests the key first. To do it, add --yes.`);
   const { reason, line: signed } = await keepAgentKey(store, workspace, company.id, keyName, null, false);

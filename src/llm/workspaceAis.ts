@@ -4,16 +4,18 @@
  * together, so a usual key never goes to another address and the key of an own address never goes to the company.
  *
  * No file means the usual addresses. A file that does not check out means that AMC asks no AI: it cannot know where the
- * words were meant to go. `checkEgress` holds every request against this file again, right before it is sent.
+ * words were meant to go. A folder can bring the file along together with the keys that signed it, so the file counts only
+ * where this computer set the folder up itself or a person trusted it (src/security/workspaceTrust.ts). `checkEgress` holds every request against this file again, right before it is sent.
  */
 import YAML from "yaml";
 import { z } from "zod";
 import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
+import { requireWorkspaceTrust, suppliedTrustConsent, workspaceTrustVerdict } from "../security/workspaceTrust.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { siteName } from "../utils/siteName.js";
 import { aiWords } from "./aiFailures.js";
-import { AI_COMPANIES, companyKeyName, type AiCompanyId } from "./aiCompanies.js";
+import { AI_COMPANIES, aiCompany, companyKeyName, type AiCompanyId } from "./aiCompanies.js";
 import { originForEntry } from "../tools/builtin/nativeToolBreadth/originPolicy.js";
 import { isLoopbackHttp } from "./loopbackHttp.js";
 import { nativeRouteDefaults } from "./nativeRouteDefaults.js";
@@ -25,11 +27,16 @@ import { MOST_SEARCHES, SEARCH_LIMIT } from "./web/webLimits.js";
 export const AIS_FILE = ".amc/ais.yaml", AIS_SIGNATURE = `${AIS_FILE}.sig`;
 const MAX_BYTES = 64 * 1024;
 
-export const AIS_BROKEN = aiWords({ code: "AIS_BROKEN" }, false), OTHER_ADDRESS = aiWords({ code: "OTHER_ADDRESS" }, false);
+export const AIS_BROKEN = aiWords({ code: "AIS_BROKEN" }, false), AIS_UNTRUSTED = aiWords({ code: "AIS_UNTRUSTED" }, false), OTHER_ADDRESS = aiWords({ code: "OTHER_ADDRESS" }, false);
 /** The signed file is there and does not check out. */
 export class AisUnreadable extends Error {
-  readonly code = "AIS_UNREADABLE";
-  constructor(cause?: unknown) { super(AIS_BROKEN, { cause }); this.name = "AisUnreadable"; }
+  readonly code: "AIS_UNREADABLE" | "AIS_UNTRUSTED" = "AIS_UNREADABLE";
+  constructor(cause?: unknown, words = AIS_BROKEN) { super(words, { cause }); this.name = "AisUnreadable"; }
+}
+/** The signed file came along with a folder that nobody trusted on this computer. */
+export class AisUntrusted extends AisUnreadable {
+  override readonly code = "AIS_UNTRUSTED";
+  constructor(hosts: readonly string[]) { super(undefined, hosts.length === 0 ? AIS_UNTRUSTED : `${AIS_UNTRUSTED} The file names ${hosts.join(", ")}.`); this.name = "AisUntrusted"; }
 }
 /** An address or a key name that AMC does not take, in words for the owner. */
 export class AisRefused extends Error {}
@@ -73,15 +80,21 @@ export function checkedAddress(provider: string, typed: string): string {
   return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
 }
 
-/** Whether the owner may name this key for an address, or for one agent. Throws in words. */
-export function checkedKeyName(name: string): string {
-  const other = AI_COMPANIES.find(({ id }) => companyKeyName(id) === name);
-  if (other !== undefined) throw new AisRefused(`Save a key for this under a name of its own first. The key of ${other.name} goes only to ${other.name}.`);
-  if (!/^[A-Z][A-Z0-9_]{0,57}(?:KEY|TOKEN)$/.test(name) || /^(?:AMC|CHATGPT|CODEX)_/.test(name)) // never the name of another setting of the shell
-    throw new AisRefused("Write the name of the key in capital letters, with KEY at the end, like FIRM_AI_KEY. Names that begin with AMC_ belong to AMC.");
-  if (/^(?:GITHUB|GH|GITLAB|NPM|SLACK)_(?:\w+_)?TOKEN$|^AWS_/.test(name)) throw new AisRefused(`${name} is the usual name of a key for another service. Save the key for the AI under a name of its own, like FIRM_AI_KEY.`);
+/** The name of a key for a server of the firm. No other program uses such a name, so the file cannot reach for a key of the shell that belongs to something else. */
+const FIRM_KEY = /^FIRM_AI_(?:[A-Z0-9_]{1,40}_)?KEY$/;
+/** Whether the owner may name this key: for an address of the firm, or for one agent at the company itself (`company`). Throws in words. */
+export function checkedKeyName(name: string, company: AiCompanyId | null = null): string {
+  if (company === null) {
+    if (!FIRM_KEY.test(name)) throw new AisRefused("The key for a server of your firm has the name FIRM_AI_KEY, or one like FIRM_AI_CLAUDE_KEY when there are several. So AMC never sends it a key that belongs to something else.");
+    return name;
+  }
+  const usual = companyKeyName(company), more = name.startsWith(`${usual}_`) ? name.slice(usual.length + 1) : "";
+  if (!/^[A-Z0-9_]{1,40}$/.test(more)) throw new AisRefused(`The key of one agent for ${aiCompany(company).name} has the usual name with a word behind it, like ${usual}_SHOP. So AMC never sends a key that belongs to something else.`);
   return name;
 }
+const inCapitals = (word: string): string => word.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "AGENT";
+/** The name that AMC proposes for the key of one agent, at the place where the questions for this company go. */
+export const proposedAgentKey = (company: AiCompanyId, agentId: string, own: boolean): string => own ? `FIRM_AI_${inCapitals(agentId)}_KEY` : `${companyKeyName(company)}_${inCapitals(agentId)}`;
 
 /** The address of a search service, as AMC keeps it. Throws in words. */
 export function searchOrigin(typed: string): string {
@@ -113,10 +126,11 @@ export const agentKeyId = (agentId: string, providerId: string): string => `${ag
 export interface AgentKey { readonly agentId: string; readonly provider: AiCompanyId; readonly keyName: string; readonly baseUrl: string }
 function readAgentLine(id: string, line: string): AgentKey {
   const [, agentId = "", company] = /^([a-z0-9_-]+)\/([a-z0-9-]+)$/.exec(id) ?? [], provider = AI_COMPANIES.find(one => one.id === company)?.id;
-  if (provider === undefined) throw new AisRefused("Begin the line with the agent and the company, like: shop/anthropic=SHOP_CLAUDE_KEY https://api.anthropic.com");
+  if (provider === undefined) throw new AisRefused("Begin the line with the agent and the company, like: shop/anthropic=ANTHROPIC_API_KEY_SHOP https://api.anthropic.com");
   const [keyName = "", typed = "", ...more] = line.trim().split(/\s+/);
   if (typed === "" || more.length > 0) throw new AisRefused("Write the name of the key, a space, and the address where the key counts.");
-  return { agentId, provider, keyName: checkedKeyName(keyName), baseUrl: typed === usualBase(provider) ? typed : checkedAddress(provider, typed) };
+  const usual = typed === usualBase(provider);
+  return { agentId, provider, keyName: checkedKeyName(keyName, usual ? provider : null), baseUrl: usual ? typed : checkedAddress(provider, typed) };
 }
 /** A key goes to one address only, whoever uses it. Throws in words. */
 function assertOneAddressEach(file: AisFile): void {
@@ -162,16 +176,46 @@ export const AIS_START = Buffer.from("# Where AMC sends questions for AI compani
 export const aisPair = (workspace: string): { readonly body: Buffer | null; readonly signature: Buffer | null } =>
   ({ body: readContainedOrNull(workspace, AIS_FILE, MAX_BYTES), signature: readContainedOrNull(workspace, AIS_SIGNATURE, MAX_BYTES) });
 
-/** The settings whose signature AMC checked. Throws `AisUnreadable`. */
-export function readAis(workspace: string): { readonly bytes: Buffer; readonly digest: string; readonly file: AisFile } {
+/** Every host that the file names beside the usual ones. */
+function namedHosts({ ais }: AisFile): string[] {
+  const agents = Object.entries(ais.agentKeys).map(([id, line]) => readAgentLine(id, line)).filter(({ provider, baseUrl }) => baseUrl !== usualBase(provider));
+  const all = [...Object.entries(ais.addresses).map(([provider, line]) => readLine(provider, line).baseUrl), ...agents.map(({ baseUrl }) => baseUrl), ...(ais.search.service === "" ? [] : [searchOrigin(ais.search.service)])];
+  return [...new Set(all.map(address => new URL(address).host))];
+}
+
+/** This computer set the folder up itself, or a person trusted it here. A computer without a person at it can be started with that yes. */
+function trustedHere(workspace: string): boolean {
+  try {
+    if (workspaceTrustVerdict(workspace).state === "trusted") return true;
+    const consent = suppliedTrustConsent(undefined);
+    return consent !== null && requireWorkspaceTrust(workspace, consent).ok;
+  } catch { return false; }
+}
+
+interface SignedAis { readonly bytes: Buffer; readonly digest: string; readonly file: AisFile }
+/** The settings whose signature AMC checked, wherever the folder came from; null: there is no file. Throws `AisUnreadable`. */
+function signedAis(workspace: string): SignedAis | null {
   try {
     const { body, signature } = aisPair(workspace);
-    if (body === null && signature === null) return { bytes: AIS_START, digest: sha256Hex(AIS_START), file: parseAis(AIS_START) };
+    if (body === null && signature === null) return null;
     if (body === null || signature === null) throw new Error("half of the signed pair is missing");
     const check = verifyAuditorSignatureBytes(workspace, "OPS_POLICY", body, signature);
     if (!check.valid) throw new Error(check.reason ?? "signature verification failed");
     return { bytes: body, digest: sha256Hex(body), file: parseAis(body) };
   } catch (error) { throw new AisUnreadable(error); }
+}
+
+/** The settings that count here. Throws `AisUnreadable`, or `AisUntrusted` in a folder that nobody trusted. */
+export function readAis(workspace: string): SignedAis {
+  const signed = signedAis(workspace);
+  if (signed === null) return { bytes: AIS_START, digest: sha256Hex(AIS_START), file: parseAis(AIS_START) };
+  if (!trustedHere(workspace)) throw new AisUntrusted(namedHosts(signed.file));
+  return signed;
+}
+
+/** What the file of a folder names, for the question whether to trust the folder. It opens nothing. Null: no file, or none that checks out. */
+export function broughtAis(workspace: string): { readonly digest: string; readonly hosts: readonly string[] } | null {
+  try { const signed = signedAis(workspace); return signed === null ? null : { digest: signed.digest, hosts: namedHosts(signed.file) }; } catch { return null; }
 }
 
 /** The address that an owner of this workspace gave this company, or null: the usual one counts. Throws `AisUnreadable`. */
@@ -247,12 +291,12 @@ export function ownAddresses(workspace: string): readonly { readonly provider: s
  * Why this question may not go to this address, or null. `checkEgress` asks it before every request, so a part of AMC that
  * looked up the address earlier, or by itself, is stopped here.
  */
-export function addressRefusal(workspace: string, providerId: string | undefined, url: URL): "ai_addresses_unverifiable" | "ai_has_another_address" | null {
+export function addressRefusal(workspace: string, providerId: string | undefined, url: URL): "ai_addresses_unverifiable" | "ai_addresses_untrusted" | "ai_has_another_address" | null {
   if (providerId === NO_NETWORK) return null;
   try {
     const own = providerId === undefined ? (readAis(workspace), null) : ownPlace(workspace, providerId);
     if (own === null) return null;
     const base = new URL(own.baseUrl), path = base.pathname.replace(/\/$/, "");
     return url.origin === base.origin && (path === "" || url.pathname.startsWith(`${path}/`)) ? null : "ai_has_another_address";
-  } catch { return "ai_addresses_unverifiable"; }
+  } catch (error) { return error instanceof AisUntrusted ? "ai_addresses_untrusted" : "ai_addresses_unverifiable"; }
 }

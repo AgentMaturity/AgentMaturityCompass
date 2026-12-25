@@ -41,6 +41,10 @@ async function test(workspace: string, provider: string): Promise<string[]> {
   } finally { await store.close(); }
 }
 
+/** FIRM_AI_KEY, or one with the name of the company when another address has that key already. */
+const freeKeyName = (workspace: string, provider: string, address: string): string =>
+  ownAddresses(workspace).some(one => one.keyName === "FIRM_AI_KEY" && one.address !== address) ? `FIRM_AI_${provider.toUpperCase()}_KEY` : "FIRM_AI_KEY";
+
 /** @param written the company as a person writes it. `companyId` finds it. */
 export async function addressAction(workspace: string, written: string | undefined, typed: string | undefined, options: AddressOptions, companyId: (written: string) => string): Promise<string[]> {
   if (options.reset) {
@@ -63,7 +67,7 @@ export async function addressAction(workspace: string, written: string | undefin
   }
   if (typed === undefined) return [own === null ? `Questions for ${name} go to the usual address.` : `Questions for ${name} go to ${own.baseUrl}${own.keyName === null ? ", without a key" : `, with the key ${own.keyName}`}.`];
   const address = checkedAddress(provider, typed);
-  if (options.key === undefined && !keyOptional(provider, address)) throw new Error("Name the key for this address too, for example: --key FIRM_AI_KEY");
+  if (options.key === undefined && !keyOptional(provider, address)) throw new Error(`Name the key for this address too: --key ${freeKeyName(workspace, provider, address)}`);
   const keyName = options.key === undefined ? null : checkedKeyName(options.key);
   if (!options.yes) throw new Error(`Questions for ${name} then go to ${address}, for everybody in this workspace. Whoever runs that address can read them. To do it, add --yes.`);
   await changeAis(workspace, SETTING, provider, addressLine(address, keyName));

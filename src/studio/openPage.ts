@@ -11,7 +11,7 @@ import { z } from "zod";
 import { outputDigestFor } from "../dataflow/tokenVault.js";
 import { digestField } from "../dataflow/tokenizer.js";
 import { canonicalHost } from "../enforce/egressAllowlist.js";
-import { AIS_BROKEN, readAis } from "../llm/workspaceAis.js";
+import { readAis } from "../llm/workspaceAis.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import { isEgressRefusal } from "../residency/checkEgress.js";
 import { governedGet, isTextual, labelUntrusted, MovedRefusal, redactFetched, type GovernedResponse, type ResolveHost } from "../tools/builtin/nativeToolBreadth/governedFetch.js";
@@ -35,7 +35,7 @@ export function pageAccess(workspace: string, actor: NativeTaskActor): PageAcces
   const no = (message: string): PageAccess => ({ available: false, message });
   if (!isSignedIn(actor)) return no("Sign in to an account before AMC opens a page.");
   let on: boolean;
-  try { on = readAis(workspace).file.ais.pages; } catch { return no(AIS_BROKEN); }
+  try { on = readAis(workspace).file.ais.pages; } catch (error) { return no((error as Error).message); }
   const refused = webRefusal(workspace, actor.agentId, TOOL);
   if (refused !== null) return no(refused);
   return on ? { available: true, message: "" } : { ...no("An owner has not allowed yet that AMC opens pages here."), askOwner: true };
@@ -128,6 +128,9 @@ function cutTo(text: string, bytes: number): string {
   return all.length <= bytes ? text : all.subarray(0, bytes).toString("utf8").replace(/\ufffd+$/, "");
 }
 
+/** The title stands near the beginning. Bounds on every part, so no page can make this search long. */
+const titleOf = (body: string): string => /<title(?:\s[^<>]{0,200})?>([^<]{1,400})/i.exec(body.slice(0, 65_536))?.[1] ?? "";
+
 const busy = new Set<string>(); // one page at a time for each person
 export async function openPage(workspace: string, actor: NativeTaskActor, asked: z.output<typeof openPageSchema>, resolve?: ResolveHost): Promise<OpenedPage> {
   const access = pageAccess(workspace, actor);
@@ -144,7 +147,7 @@ export async function openPage(workspace: string, actor: NativeTaskActor, asked:
     const { text: words, redactions } = redactFetched(plain(rendered?.text ?? body).trim());
     if (words === "") throw no("PAGE_EMPTY", 422, `This page shows its words only with scripts, and AMC runs none. ${PASTE}`);
     const room = (asked.most ?? MOST_BYTES) - 500, first = cutTo(words, room), cut = first !== words || rendered?.stoppedAt != null;
-    const title = html ? redactFetched(plain(decodeEntities(/<title[^>]*>([^<]{1,400})/i.exec(body)?.[1] ?? "")).replace(/\s+/g, " ").trim()).text.slice(0, 200) : "";
+    const title = html ? redactFetched(plain(decodeEntities(titleOf(body))).replace(/\s+/g, " ").trim()).text.slice(0, 200) : "";
     const text = `${labelUntrusted(url.origin, first)}${cut ? "\n[amc: only the first part of the page stands here]" : ""}`;
     appendOpsAuditEvent({ workspace, auditType: "PAGE_OPENED", subjectId: url.host, payload: { person: who, agentId: actor.agentId, host: url.host, status: got.status, bytes: got.body.byteLength, cut, redactions,
       ...digestField("address", outputDigestFor(workspace, sha256Hex(url.href))), ...digestField("content", outputDigestFor(workspace, sha256Hex(got.body))), ...digestField("delivered", outputDigestFor(workspace, sha256Hex(text))) } });

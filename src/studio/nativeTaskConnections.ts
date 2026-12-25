@@ -1,5 +1,5 @@
 import type { Entry } from "./nativeTaskEntry.js";
-import { agentKeyName, agentKeys, placeOf, readAis, shownHost } from "../llm/workspaceAis.js";
+import { agentKeyName, agentKeys, AisUnreadable, placeOf, readAis, shownHost } from "../llm/workspaceAis.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
 import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
 import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
@@ -30,7 +30,7 @@ export function assertChosenAi(actor: NativeTaskActor, chosen: { readonly provid
 /** The place that counts for this AI, or the reason in words. */
 function placeFor(workspace: string, provider: NativeTaskDescriptor["provider"]): ReturnType<typeof placeOf> {
   try { return placeOf(workspace, provider); }
-  catch (error) { throw new NativeTaskServiceError("AIS_UNREADABLE", 409, (error as Error).message); }
+  catch (error) { throw new NativeTaskServiceError(error instanceof AisUnreadable ? error.code : "AIS_UNREADABLE", 409, (error as Error).message); }
 }
 /** The name of the key for this AI: the one of the company, the one of the address that an owner named, or the one of this agent alone. */
 export function operatorRef(workspace: string, provider: NativeTaskDescriptor["provider"], agentId?: string): string | null {

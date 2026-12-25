@@ -129,7 +129,7 @@ const KINDS = {
   NATIVE_SHUTTING_DOWN: "amc", NATIVE_SETUPS_NOT_SIGNED: "setup", NATIVE_SETUP_GONE: "setup", NATIVE_SETUP_CHANGED: "setup", NATIVE_SETUP_OTHER_AI: "setup",
   NATIVE_SETUP_LOOSER: "setup", NATIVE_SETUP_TOOLS_CHANGED: "setup", NATIVE_SETUP_FIXED: "setup",
   NATIVE_CHATGPT_SIGN_IN: "signin", NATIVE_CHATGPT_LATER: "fault", A4_CHATGPT_SIGN_IN: "signin", A4_CHATGPT_LATER: "fault",
-  AIS_BROKEN: "addresses", AIS_UNREADABLE: "addresses", NATIVE_AIS_UNREADABLE: "addresses", OTHER_ADDRESS: "moved", NATIVE_OTHER_ADDRESS: "moved",
+  AIS_UNTRUSTED: "untrusted", NATIVE_AIS_UNTRUSTED: "untrusted", AIS_BROKEN: "addresses", AIS_UNREADABLE: "addresses", NATIVE_AIS_UNREADABLE: "addresses", OTHER_ADDRESS: "moved", NATIVE_OTHER_ADDRESS: "moved",
   A4_KEY_MISSING: "missing", A4_KEY_REFUSED: "refused", A4_KEY_STORE_LOCKED: "locked", A4_KEY_STORE_UNUSABLE: "locked",
   A4_MODELS_UNAVAILABLE: "off", PLAN_USED_UP: "plan", PLAN_NOT_ALLOWED: "planless", SIGN_IN_AGAIN: "signin", AI_BUSY: "fault",
   AI_CANNOT: "cannot", NO_CONTACT: "away", KEY_REFUSED: "refused", QUOTA: "used", OLD_SPENDING_LIMIT: "limit",

@@ -15,8 +15,8 @@ import { beginOpenRouterSignIn, KEY_DAYS, KEY_LIMITS_USD, openRouterSignIn } fro
 import { AI_COMPANIES, AI_COMPANY_IDS, aiCompany, companyKeyName, type AiCompanyId } from "../llm/aiCompanies.js";
 import { companyLeft } from "../llm/companyBalance.js";
 import { placedKey } from "../llm/companyRequest.js";
-import { agentKeys, AisRefused, hostOf, ownAddresses, ownPlace } from "../llm/workspaceAis.js";
-import { assertKeyCanBeKept, CompanyKeyRefused, keepAgentKey, keepCompanyKey, keyPlaceFor, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
+import { agentKeys, AisRefused, hostOf, ownAddresses, ownPlace, proposedAgentKey } from "../llm/workspaceAis.js";
+import { assertKeyCanBeKept, assertMayReplace, CompanyKeyRefused, keepAgentKey, keepCompanyKey, keyPlaceFor, notAllowed, testCompanyKey } from "../llm/companyKeys.js";
 import { companyListFor } from "../llm/companyModels.js";
 import { throughService, webRefusal } from "../studio/nativeWeb.js";
 import { searchState, testSearch, type SearchState } from "../tools/webSearchService.js";
@@ -78,7 +78,7 @@ async function status(route: A4Route, agentId?: string) {
   return { ...(closed === null ? { store: "open" } : { store: "locked", reason: closed.words }), search: searchHere(route.workspace), companies: AI_COMPANIES.map((company) => {
     const at = own.find(({ provider: id }) => id === company.id), { ref, configured, source } = keys.find((key) => key.id === company.id)!;
     const alone = mine.find(one => one.provider === company.id), now = ofAgent.find(key => key.id === company.id);
-    return { ...company, saved: configured, ...(alone === undefined ? {} : { agentKey: { name: alone.keyName, saved: now?.configured ?? null, ...(now?.problem === undefined ? {} : { problem: now.problem }) } }), from: source, ...(source === "env" ? { variable: ref } : {}), canList: companyListFor(company.id) !== null,
+    return { ...company, saved: configured, ...(alone === undefined ? {} : { agentKey: { name: alone.keyName, saved: now?.configured ?? null, ...(now?.problem === undefined ? {} : { problem: now.problem }) } }), ...(agentId === undefined ? {} : { agentKeyName: proposedAgentKey(company.id, agentId, at !== undefined) }), from: source, ...(source === "env" ? { variable: ref } : {}), canList: companyListFor(company.id) !== null,
       ...(at === undefined ? {} : { address: at.address, host: at.host, keyName: at.keyName, tellsLeft: false }),
       // "connected" goes with its key: not after the person removed it.
       ...(company.id === "openrouter" && signIn !== null && (signIn.state !== "connected" || configured === true) ? { signIn } : {}) };
@@ -111,8 +111,16 @@ const save = (route: A4Route, id: AiCompanyId, key: string, confirmed = false, a
 });
 
 const agentKey = (route: A4Route, { provider: id, keyName, key, confirmed }: Extract<z.output<typeof keyBody>, { action: "agent-key" }>) => withStore(route, store => {
-  if (localPerson(route).native.admissionActor?.thisComputer) throw a4Fail(403, "ACCOUNT_NEEDED", "Only an owner gives an agent a key of its own. Make an account first.");
-  return keepAgentKey(store, route.workspace, id, keyName, key ?? null, confirmed === true);
+  // The test of the key takes seconds, so the person and the key that is saved are looked up again right before AMC writes.
+  const owner = (): void => {
+    if (localPerson(route).native.admissionActor?.thisComputer) throw a4Fail(403, "ACCOUNT_NEEDED", "Only an owner gives an agent a key of its own. Make an account first.");
+  };
+  owner();
+  return keepAgentKey(store, route.workspace, id, keyName, key ?? null, confirmed === true, (value, ref) => store.modify(ref, async current => {
+    owner();
+    assertMayReplace(keyName, current, confirmed === true);
+    return { value, result: undefined };
+  }));
 });
 
 /** The search service of the workspace, and what keeps agents from using it now. */

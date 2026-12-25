@@ -16,9 +16,8 @@ export async function readKeys(api) {
   if (found && api.me) api.draw(found);
 }
 
-/** What AMC writes when the person gives no name: SHOP_ANTHROPIC_KEY. */
-const nameFor = (agent, company) => `${agent.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_${company.toUpperCase()}_KEY`.slice(-57)
-  .replace(/^[^A-Z]+/, "").replace(/^(?=(?:AMC|CHATGPT|CODEX|AWS)_)/, "MY_"); // AMC takes no key name that begins so
+/** The name that AMC gives the key when the person writes none: ANTHROPIC_API_KEY_SHOP. The server proposes it. */
+const nameFor = (api, company) => api.state.agentKeys.find(({ id }) => id === company).agentKeyName;
 const says = ({ name, saved, problem }) => problem ?? (saved === true ? `Saved as ${name}.` : saved === null ? `AMC cannot look whether ${name} is saved.` : `${name} is not saved any more. Paste the key again. Until then this agent cannot ask.`);
 
 export function ownKeys(s, a) {
@@ -32,28 +31,28 @@ export function ownKeys(s, a) {
     <form data-act="agentKey"><label for="agent-company">AI company</label><select class="l-input" id="agent-company" name="company">${
       s.agentKeys.map((one) => html`<option value="${one.id}">${placed(one)}</option>`)}</select>
       <label for="agent-key">Its key, made for this agent at the company</label><input type="password" class="l-input" id="agent-key" name="key" maxlength="16384" autocomplete="off" spellcheck="false" placeholder="Paste it here">
-      <label for="agent-key-name">Name of the key, in capital letters</label><input class="l-input" id="agent-key-name" name="keyName" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${nameFor(s.id, "anthropic")}">
-      <p class="tiny">Leave the name empty and AMC makes one. If a key is saved already, write its name and paste nothing.</p>
+      <label for="agent-key-name">Name of the key, in capital letters</label><input class="l-input" id="agent-key-name" name="keyName" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AMC makes one">
+      <p class="tiny">Leave the name empty and AMC makes one, like ANTHROPIC_API_KEY_SHOP. If a key is saved already, write its name and paste nothing.</p>
       <div class="actions"><button class="btn">Use this key</button></div></form></section>`;
 }
 
-function typed(agent) {
+function typed(api) {
   const at = (name) => document.querySelector(FORM)?.elements.namedItem(name).value.trim() ?? "";
   const company = at("company");
-  return { company, key: at("key"), keyName: at("keyName") || nameFor(agent, company) };
+  return { company, key: at("key"), keyName: at("keyName") || nameFor(api, company) };
 }
 const placed = ({ name, host }) => (host ? `${name} at ${host}` : name);
 const nameOf = (api, id) => placed(api.state.agentKeys.find((one) => one.id === id));
 const change = (agent, company, line) => signKept(SETTING, ({ [`${agent}/${company}`]: _, ...others }) => (line === null ? others : { ...others, [`${agent}/${company}`]: line }));
 
 function askKey(_, __, api) {
-  const { company, key, keyName } = typed(api.state.id), name = nameOf(api, company);
+  const { company, key, keyName } = typed(api), name = nameOf(api, company);
   if (!key && !document.querySelector(FORM).elements.namedItem("keyName").value.trim()) return api.toast("Paste the key, or write the name of a saved one.");
   api.ask(`Ask ${name} with this key?`, `AMC tests the key at ${name} first. This agent then never uses the usual key. ${key ? `AMC saves the key as ${keyName}. One that is saved under this name already is replaced.` : `The key ${keyName} is saved already.`}`,
     html`${btn("Use this key", { act: "agentKeyYes" })}${btn("Leave it", { act: "amc-shut", quiet: true })}`);
 }
 async function agentKeyYes(_, __, api) {
-  const { id } = api.state, { company, key, keyName } = typed(id), name = nameOf(api, company);
+  const { id } = api.state, { company, key, keyName } = typed(api), name = nameOf(api, company);
   api.shut();
   // The key is tested and saved first. No agent uses it before the owner's line is signed.
   const { reason, line } = await keys("agent-key", { provider: company, keyName, ...(key && { key, confirmed: true }) });

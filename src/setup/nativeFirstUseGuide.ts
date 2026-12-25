@@ -11,7 +11,7 @@ import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
 import { keyOfAnotherCompany } from "../llm/aiCompanies.js";
 import { defaultCredentialRefFor, nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
-import { agentKeys, type AiPlace, AIS_BROKEN, hostOf, keyAtOwnAddress, keyForAgent, ownPlace } from "../llm/workspaceAis.js";
+import { agentKeys, type AiPlace, type AisUnreadable, hostOf, keyAtOwnAddress, keyForAgent, ownPlace } from "../llm/workspaceAis.js";
 
 const COMPATIBLE = OPENAI_COMPATIBLE_ROUTES.map(route => route.providerId);
 /** Every provider the native CLI/ACP route inventory admits (see cli-agent-options.ts), in the order the guide offers them. */
@@ -167,7 +167,7 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
   // An owner may have given this company another address, with a key of its own. Both count together (src/llm/workspaceAis.ts).
   let own: AiPlace | null = null;
   if (provider !== "stub") {
-    try { own = ownPlace(cwd, provider); } catch { return finish("blocked", "AIS_UNREADABLE", AIS_BROKEN); }
+    try { own = ownPlace(cwd, provider); } catch (error) { return finish("blocked", (error as AisUnreadable).code, (error as AisUnreadable).message); }
     if (own !== null && baseUrl !== null && baseUrl !== own.baseUrl) return finish("blocked", "OTHER_ADDRESS", `Questions for ${provider} go to ${hostOf(own)} in this workspace. Leave out --base-url.`);
     if (own !== null && requestedRef !== undefined && requestedRef !== own.keyName && !agentKeys(cwd).some(one => one.keyName === requestedRef && one.baseUrl === own!.baseUrl)) return finish("blocked", "OTHER_ADDRESS", keyAtOwnAddress(own));
   }

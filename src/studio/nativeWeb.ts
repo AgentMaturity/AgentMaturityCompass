@@ -8,7 +8,7 @@ import { actionPolicyOutcomes, actionPolicyState } from "../tools/guards/actionP
 import { kindOutcomes, rulesInForce } from "../governor/yesOutcomes.js";
 import { NO_SERVICE, searchState } from "../tools/webSearchService.js";
 import { webRulesFor } from "../llm/web/webRequestRules.js";
-import { AIS_BROKEN, AisRefused, ownPlace, readAis } from "../llm/workspaceAis.js";
+import { AIS_BROKEN, AisRefused, AisUnreadable, ownPlace, readAis } from "../llm/workspaceAis.js";
 import type { SettingValue } from "../settings/settingTypes.js";
 import { ordinaryWorkspace } from "./regulatedWorkspace.js";
 import { NativeTaskServiceError, type NativeTaskActor, type NativeTaskConfiguration } from "./nativeTaskTypes.js";
@@ -30,7 +30,7 @@ export const webAtOwnAddress = (id: string): string =>
 
 /** Address and key come from one file. A file that does not check out closes the web too. */
 function atOwnAddress(workspace: string, id: string): string | null {
-  try { return webCompany(id) !== null && ownPlace(workspace, id) !== null ? webAtOwnAddress(id) : null; } catch { return unchecked; }
+  try { return webCompany(id) !== null && ownPlace(workspace, id) !== null ? webAtOwnAddress(id) : null; } catch (error) { return (error as Error).message; }
 }
 
 function unavailable(id: string): string {
@@ -76,7 +76,7 @@ export function requireWeb(workspace: string, actor: NativeTaskActor, request: {
   const refused = atOwnAddress(workspace, request.provider) ?? webRefusal(workspace, actor.agentId);
   if (refused) throw new NativeTaskServiceError("WEB_BLOCKED", 403, refused);
   try { webRulesFor(workspace, request.settings); } catch (error) {
-    throw new NativeTaskServiceError("WEB_SITES", 409, error instanceof AisRefused ? error.message : AIS_BROKEN);
+    throw new NativeTaskServiceError("WEB_SITES", 409, error instanceof AisRefused || error instanceof AisUnreadable ? error.message : AIS_BROKEN);
   }
 }
 

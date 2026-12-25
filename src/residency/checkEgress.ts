@@ -12,7 +12,7 @@ import type { DeploymentProfile } from "../catalog/compiler/types.js";
 import { isReviewedDeviceTransport, ON_DEVICE_ORIGIN, ON_DEVICE_PATH } from "../llm/providers/onDevice.js";
 import { aiRoute, declaredAiMatches, ownerAi } from "./allowedAis.js";
 import { isDeviceDestination } from "./deviceDestination.js";
-import { addressRefusal, AIS_BROKEN, OTHER_ADDRESS, placeOf } from "../llm/workspaceAis.js";
+import { addressRefusal, AIS_BROKEN, AIS_UNTRUSTED, OTHER_ADDRESS, placeOf } from "../llm/workspaceAis.js";
 import { stubProviderTransport, isBuiltInRehearsal, STUB_DISPATCH_URL, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
 import { OFFLINE_REHEARSAL, EGRESS_CHANNELS, type CheckEgressInput, type DestinationRecordV1, type DestinationRegistryV1, type EgressChannel,
@@ -143,7 +143,7 @@ function evaluate(input: CheckEgressInput, state: Context, transport?: HttpTrans
   if (input.channel === "provider") {
     const other = addressRefusal(input.workspace, input.providerId ?? input.company, url);
     if (other !== null) return block(input, other === "ai_has_another_address" ? "destination_unregistered" : "registry_unverifiable", other, [], undefined,
-      other === "ai_has_another_address" ? OTHER_ADDRESS : AIS_BROKEN);
+      { ai_has_another_address: OTHER_ADDRESS, ai_addresses_untrusted: AIS_UNTRUSTED, ai_addresses_unverifiable: AIS_BROKEN }[other]);
   }
   // The installed CLI chooses its own network path. Its local routing label
   // can never satisfy an organisation or workspace destination restriction.
