@@ -169,6 +169,7 @@ const roleNote = role => html`<div class="pane c-role" data-lamp><p>${role.text}
 
 const usualNote = (text, damaged) => text && html`<p class="small" role="status">${text}${damaged && html` <a class="link" href="./about-you">Open About you</a>`}</p>`;
 
+const sameInTerminal = ({ agent }) => cmd(agent === "default" ? "amc chat" : `amc chat --agent ${agent}`, "The same in the terminal");
 const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}${dock()}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
   ${opening(state)}${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${endLine(view)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
@@ -176,7 +177,7 @@ const fresh = (view, me, state) => view.role ? html`${view.chats.length > 0 && t
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${dock()}${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
-  ${view.work && taskSetup(view)}${!view.ai?.helperId && cmd("amc chat", "The same in the terminal")}</div>`;
+  ${view.work && taskSetup(view)}${!view.ai?.helperId && sameInTerminal(view)}</div>`;
 
 const menuButton = (work, { helperId }) => html`<button type="button" class="c-round" data-act="chat-menu" aria-label="${helperId ? "Save this chat or put it away" : work ? "More for this chat" : "Name, save or remove this chat"}">${
   ico("more", 22)}</button>`;
@@ -190,7 +191,7 @@ const conversation = (view, me) => html`<header class="c-head">${toChats}<h1>${a
     ${!view.stale && allowedHere(view)}${!view.stale && planBefore(view.task ?? undefined)}${!view.stale && steps(view.task, goOnOffer(view))}${goOnLine(view)}${view.task?.trial || view.task?.queue ? html`
       ${view.task.queue && view.busy && html`<button class="btn" data-act="stop">Stop</button>`}
       <button class="btn" data-act="new">New chat</button>` : view.task?.terminal ? terminalEnd(view) : over(view.task) ? !view.fail && html`<div class="pane c-over"><p>This chat is finished. What was said stays here.</p>
-      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && cmd("amc chat", "The same in the terminal")}`}</div>`;
+      <div class="actions">${canGoOn(view) && btn("Go on in a new chat", { act: "go-on-new", icon: "chat" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}</div></div>` : html`${recap(view)}${studyLine(view)}${bar(view)}`}${keepMyWork(me)}${!view.ai?.helperId && !view.task?.terminal && sameInTerminal(view)}`}</div>`;
 
 let person = null;
 function render(state) {

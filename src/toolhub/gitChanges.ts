@@ -106,7 +106,8 @@ export async function openGitChanges(folder: string, wanted: { readonly path?: s
   };
   const all = await namesOf(only), mine = all.cut && first.size > 0 ? await namesOf(["--", ...first]) : { known: [], fresh: [] };
   // AMC's own folder is closed to Git inside the fence, so what Git says about it is not so.
-  const ours = (path: string): boolean => path !== "" && path !== ".amc" && !path.startsWith(".amc/");
+  // AMC's own folder, and the sealed words and the key of an A4 project, are no work of a person or an AI.
+  const ours = (path: string): boolean => path !== "" && !/^(?:\.amc(?:\/|$)|a4-projects\/[^/]+\/private\/)/.test(path);
   const tracked = new Map([...mine.known, ...all.known].filter(({ path }) => ours(path)).map((file) => [file.path, file]));
   const fresh = [...new Set([...mine.fresh, ...all.fresh])].filter((path) => ours(path) && !tracked.has(path));
   const names = [...tracked.keys(), ...fresh], order = [...names.filter((path) => first.has(path)), ...names.filter((path) => !first.has(path))];
