@@ -24,7 +24,7 @@ export interface SurfaceQuestion {
   /** AI calls count only their own agent, also on Fleet and A4. */
   readonly ownAgentOnly?: boolean;
   /** "all": an owner or an auditor, or the person at the terminal of this computer. "counts": everybody else, a person without an
-   *  account, and an AI. They get numbers and names of agents, not the last thing that somebody did and no web sites. */
+   *  account, and an AI. They get counts without names, addresses or the last step. */
   readonly sees: "all" | "counts";
   /** Who looks, as `browserPerson` or `terminalPerson` says it. Only for what this person set for themselves. Never for an AI. */
   readonly person?: string | null;

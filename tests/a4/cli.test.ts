@@ -89,6 +89,16 @@ describe("the login token file", () => {
 });
 
 describe("writes, replay and exit codes", () => {
+  test("new records one job and returns the same plan on retry", async () => {
+    const args = ["new", "Read the visit list", "--name", "Visits", "--session-token-file", carol.tokenFile, "--request-id", "visitplan0001", "--json"];
+    const first = await amc(...args);
+    expect(first.code, first.err).toBe(0);
+    expect(first.json).toMatchObject({ name: "Visits", projectId: expect.any(String), headSeq: expect.any(Number) });
+    const again = await amc(...args);
+    expect(again.code, again.err).toBe(0);
+    expect(again.json).toEqual(first.json);
+  });
+
   test("a retry with the same --request-id answers the recorded result (replay), once recorded", async () => {
     const args = ["hold", project.projectId, "--reason", "P1-65 replay", "--expect-head-seq", String(await project.sync()),
       "--session-token-file", carol.tokenFile, "--request-id", "p165replay0001", "--json"];

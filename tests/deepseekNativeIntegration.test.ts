@@ -2,6 +2,8 @@
  * Only HTTP transport is scripted. Runtime, adapter, writer, credentials store,
  * reconstruction registry, binding and ledger verification are the real code.
  */
+import { ingestAttachment } from "../src/attachments/attachmentIngest.js";
+import { IMAGE_PNG_BASE64 } from "./fixtures/nativeAcpImageRuntime.js";
 import { stepUsage } from "./helpers/stepUsage.js";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -46,9 +48,9 @@ function frame(delta: Record<string, unknown>, finish: string | null = null): Re
     choices: [{ index: 0, delta, finish_reason: finish }], usage: finish === null ? null : usage };
 }
 
-function response(reasoning: string, text: string, call?: { wireName: string; id: string }): HttpResponse {
+function response(reasoning: string | null, text: string, call?: { wireName: string; id: string }): HttpResponse {
   const frames = [frame({ role: "assistant", content: "" }),
-    frame({ reasoning_content: reasoning.slice(0, 17) }), frame({ reasoning_content: reasoning.slice(17) })];
+    ...(reasoning === null ? [] : [frame({ reasoning_content: reasoning.slice(0, 17) }), frame({ reasoning_content: reasoning.slice(17) })])];
   if (text) frames.push(frame({ content: text }));
   if (call) {
     frames.push(frame({ tool_calls: [{ index: 0, id: call.id, type: "function",
@@ -204,6 +206,19 @@ describe("native DeepSeek signed runtime integration (authored; not live accepta
       expect(request.headers.authorization).toBeUndefined();
     }
     h.close(); assertCold(h, [first, second, third]);
+  });
+
+  test("pictures and a tool request after plain text replay byte for byte", async () => {
+    const h = harness([response(null, "A picture."), response(null, "Continuing.")]);
+    expect(ingestAttachment({ session: h.session, filename: "pixel.png", content: Buffer.from(IMAGE_PNG_BASE64, "base64") }).ok).toBe(true);
+    const first = h.runtime.prepare(h.spec(null));
+    await drain(first.stream()); h.finishStep(first); h.laterUser("What next?");
+    const second = h.runtime.prepare(h.spec([schema("fs.read")]));
+    await drain(second.stream()); h.finishStep(second);
+    for (const sent of h.sent) expect(sent.body.toString()).toContain(`data:image/png;base64,${IMAGE_PNG_BASE64}`);
+    expect(body(h.sent[1]!).thinking).toEqual({ type: "disabled" });
+    expect(body(h.sent[1]!).reasoning_effort).toBeUndefined();
+    h.close(); assertCold(h, [first, second]);
   });
 
   test("a turn without tools keeps the answer and leaves reasoning in the signed record", async () => {
