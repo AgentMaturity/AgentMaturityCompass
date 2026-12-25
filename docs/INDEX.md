@@ -19,6 +19,7 @@ Start with a question, give an agent a job or check a signed record. Historical 
 ## Start Here
 
 - **New to AMC? Type `amc` and follow along** → [Your First Five Minutes](FIRST_FIVE_MINUTES.md) (it ends with a short glossary)
+- **See how AMC stands beside Claude, Codex, pi and DeepSeek Harness** → [36 questions in one table](HOW_AMC_COMPARES.md)
 - **Build an agent for your industry** → [A4 Forge](A4_FORGE.md) and [Industry Packs](DOMAIN_PACKS.md)
 - **Install AMC and get the first full score** → [Start Here](START_HERE.md)
 - **Watch Claude Code or Codex with their own sign-in** → [Sign in with Claude or ChatGPT](SIGN_IN_WITH_CLAUDE_OR_CHATGPT.md)
