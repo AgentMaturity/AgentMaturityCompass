@@ -4,6 +4,8 @@
  * The page and the terminal chat have tables of their own: console/assets/look/otherNames.js and setup/chat-commands/find.ts.
  */
 
+import { SURFACES } from "../surfaces/card.js";
+
 const ASK = ["ask"], CONTINUE = ["chat", "--continue"], OPEN = ["session", "open"];
 /** The first word stands for these words. What comes behind it goes along. */
 const SAME: ReadonlyMap<string, readonly string[]> = new Map([
@@ -11,10 +13,14 @@ const SAME: ReadonlyMap<string, readonly string[]> = new Map([
   ["--ai", ["chat", "--ai"]], ["--model", ["chat", "--model"]], ["--effort", ["chat", "--effort"]]
 ]);
 
+/** These words alone printed only their help. `score` alone asks its questions, so it is not here. */
+const CARDS: ReadonlySet<string> = new Set(SURFACES.filter(name => name !== "score"));
+
 /** The words of a command line, without the program itself, as AMC calls them. */
 export function asAmcCalls(words: readonly string[]): string[] {
   const [first = "", second = "", ...rest] = words, own = SAME.get(first);
   if (/\S\s+\S/.test(first)) return ["chat", ...words]; // `amc "What is in this folder?"`: no command has a space in it
+  if (words.length === 1 && CARDS.has(first)) return ["look", first];
   if (own === CONTINUE && SAME.get(second) === ASK) return ["ask", "--continue", ...rest];
   if (own === OPEN && second === "--last") return [...CONTINUE, ...rest];
   if (first === "config" && ["get", "list", "set"].includes(second)) return ["settings", second, ...rest];

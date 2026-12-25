@@ -311,6 +311,7 @@ const START_ROWS: ReadonlyArray<[path: string, shown: string, description: strin
   ["up", "up / amc down", "Start or close AMC."],
   ["ask", "ask", "Ask one question and get only the answer."],
   ["agent-loop chat", "agent-loop chat", "Chat with an agent."],
+  ["look", "look", "See what AMC knows about your agent."],
   ["login status", "login status", "Check helper sign-ins."],
   ["connect", "connect", "Watch an agent."],
   ["doctor", "doctor", "Check this folder."],

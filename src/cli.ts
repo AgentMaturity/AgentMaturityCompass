@@ -346,6 +346,7 @@ import { homeFolder } from "./setup/homeFolder.js";
 import { success, fold, table } from "./cliFormat.js";
 import { coloursOff } from "./setup/terminalChoices.js";
 import { chatAtTerminal, linkTerminal, prepareFirstChat, registerAccountCommand } from "./cli-account-commands.js";
+import { registerSurfaceCommands } from "./cli-surface-commands.js";
 import { STARTING, runFrontDoor, scoreNextStep, terminalFrontDoorIo } from "./setup/frontDoor.js";
 import { ensureInstantVaultMode, type InstantVaultMode } from "./cli/instantVaultMode.js";
 import { generatedPassphraseForInit, generatedPassphraseRoute, newVaultPassphraseChoices, promptNewSecret, rememberInitPassphrase, rememberOrShowOnce, shownOncePassphraseLines, skipVaultPassphrase } from "./cli/initPassphrase.js";
@@ -23765,6 +23766,7 @@ registerInstructionsCommands(program);
 registerToldCommands(program);
 registerSettingsCommands(program);
 registerPersonCommands(program);
+registerSurfaceCommands(program);
 registerAutomationCommands(program, ensureInstantWorkspace);
 guideTerminalCommands(program);
 function isTopLevelHelpRequest(argv: string[]): boolean {

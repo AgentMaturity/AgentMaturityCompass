@@ -38,7 +38,7 @@ export async function beforeCommandUpdate(path: string, command: Command): Promi
   if ((!path && !opts.yes) || opts.dryRun || opts.status) return;
   if (!opts.apply && !opts.signConfig && !opts.relabelLegacy && !opts.approve && !opts.liveProbes &&
     (/(^| )(status|show|list|verify|health|healthcheck|ping|doctor|inspect|describe|diff|print|help|search|history|view|read|explain|check|info|get|tail|logs|version|providers|models|compare|guide|preview|validate|verify-[a-z-]+)$/.test(path)
-      || /^(verify all|down|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|passport card|vault history review)$/.test(path))) return;
+      || /^(verify all|down|look|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|passport card|vault history review)$/.test(path))) return;
 
   const service = /^(studio start|bootstrap)$/.test(path);
   const explicit = service || /^(backup (create|restore)|_studio-daemon|connect hooks )/.test(path);
