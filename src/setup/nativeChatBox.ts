@@ -93,6 +93,8 @@ export interface ChatBoxOptions {
   /** Whether Tab has something to add behind these words. */
   readonly completes: (words: string) => boolean;
   readonly say: (line: string) => void;
+  /** Shift+Tab: the next way of working. */
+  readonly nextWay: () => void;
   /** The keys that the person chose, asked again for each message. */
   readonly keys: () => ChatKeys;
 }
@@ -109,7 +111,7 @@ interface Part {
 }
 
 /** A message of several lines, pasting, and the way back to earlier questions, in the line editor that the chat has. */
-export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, completes, say, keys: readKeys }: ChatBoxOptions): ChatBox {
+export function createChatBox({ terminal, output, setRaw, writing, shown, kept: keptBack, takeBack, stop, earlier, search, edit, picture, completes, say, nextWay, keys: readKeys }: ChatBoxOptions): ChatBox {
   const editor = terminal as unknown as Editor;
   // A terminal that cannot move its cursor (TERM=dumb) cannot draw several lines either.
   const base = process.env.TERM === "dumb" ? undefined : editor._ttyWrite?.bind(terminal);
@@ -270,6 +272,10 @@ export function createChatBox({ terminal, output, setRaw, writing, shown, kept: 
         return;
       }
       if (key.name === "paste-start") { paste = ""; return; }
+      if (key.name === "tab" && key.shift === true) {
+        if (writing() === "message") nextWay(); else above(() => { say("Shift+Tab changes the way of working when the answer is there."); });
+        return;
+      }
       const known = asKnown(key, keys);
       if (known === null) return;
       if (known !== key) { key = known; text = undefined; }

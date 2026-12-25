@@ -4,7 +4,7 @@ import { escapeTerminalControls } from "../../utils/terminalEscape.js";
 import type { ChatContextReading } from "../nativeChatDisplay.js";
 import type { StatusLine } from "../starterStatus.js";
 import type { NativeChatRow } from "../nativeInteractiveNavigation.js";
-import type { ChatCommand } from "./command.js";
+import type { ChatCommand, ChatCommandView } from "./command.js";
 
 /** What a recorded chat was begun with. A part that is left out stays as it is. */
 export interface ChatAiChange { readonly provider?: string; readonly model?: string; readonly effort?: string; readonly approvalMode?: string }
@@ -14,6 +14,10 @@ export async function turned(own: ChatOwn, next: ChatAiChange, error: (line: str
   try { return await own.goOnWith(next, agree); }
   catch (refused) { error(escapeTerminalControls(toErrorMessage(refused))); return false; }
 }
+
+/** Asks before a change that only a copy without the steps can take. */
+export const mayLeaveSteps = ({ question }: Pick<ChatCommandView, "question">) => async (stepsStay: boolean): Promise<boolean> => !stepsStay
+  || /^y(?:es)?$/i.test((await question("The chat goes on in a copy with everything you both wrote. The steps with tools and the pictures stay in the chat until now. Go on? Type y (Enter cancels): "))?.trim() ?? "");
 
 /** The inside of the chat that its own commands show and switch. Other commands use the rest of ChatCommandView. */
 export interface ChatOwn {

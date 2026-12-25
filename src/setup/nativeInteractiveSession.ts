@@ -8,7 +8,8 @@ import { parseNativeChatResult, type NativeChatChildSummary } from "./nativeChat
 import { askAboutPlan, planReady } from "./nativeChatPlanReady.js";
 import { chatPlanRefusal, initialPlanMode, PLAN_MODE_ON, PLAN_MODE_RESTORED } from "./nativeChatPlanMode.js";
 import { inspectNativeFirstUse, renderNativeFirstUseGuide, renderNativeGuideCommand, renderNativeVerifyHint, type NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
-import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent, type NativeChatProfileOptions } from "./nativeChatProfile.js";
+import type { NativeChatOptions } from "./nativeChatOptions.js";
+import { resolveNativeChatProfile, nativeChatProfileArgv, assertNativeChatProfileCurrent } from "./nativeChatProfile.js";
 import { createNativeInteractiveApprovals } from "./nativeInteractiveApprovals.js";
 import { createNativeInteractiveAskUser } from "./nativeInteractiveAskUser.js";
 import { createNativeInteractiveSteering, type ChatSteering } from "./nativeInteractiveSteering.js";
@@ -31,6 +32,7 @@ import { chatCopyFor, copyFlags, nothingWasSent, recordGone, refusedInWords, typ
 import { BROWSER_COPY, chatBegun, openingOf, type ChatOpening } from "./nativeChatOpening.js";
 import { readLine, refusedWords, unknownCommand } from "./chat-commands/find.js";
 import { CHAT_COMMANDS } from "./chat-commands/index.js";
+import { mode } from "./chat-commands/mode.js";
 import { hasAnswer } from "./chat-commands/copy.js";
 import { companyName } from "../you/aboutYouCompanies.js";
 import { runNativeInteractiveCommand } from "./nativeInteractiveCommandAudit.js";
@@ -49,7 +51,7 @@ import { presetChoices } from "../presets/agentPresets.js";
 import { goalParts } from "./nativeChatGoal.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
-import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type AnswerFlags, type ChatTold } from "./nativeChatDefaults.js";
+import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { otherAddress } from "./nativeChatScope.js"; import { createChatBox } from "./nativeChatBox.js"; import { inWords, keysFor, readChatKeys } from "./nativeChatKeys.js";
@@ -71,45 +73,7 @@ import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSetti
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 import { isLoopbackHttp } from "../llm/loopbackHttp.js";
 
-export interface NativeChatOptions extends NativeChatProfileOptions, AnswerFlags, Partial<Record<"commandMinutes" | "commandOutputKb" | "onlyTools" | "thinking" | "reasoningEffort" | "thinkingBudget" | "effort", string | undefined>> {
-  readonly validationConfig?: string;
-  readonly validationConfigSha256?: string;
-  readonly validationRepair?: string;
-  readonly validate?: readonly string[];
-  readonly verifyOnStop?: boolean;
-  readonly extension?: readonly string[];
-  readonly extensionPin?: readonly string[];
-  /** One reviewed config per server; each grant keeps its signed action class. */
-  readonly mcpConfig?: readonly string[];
-  readonly mcpConfigSha256?: readonly string[];
-  /** Scoped server ids (SH-EXT-02), resolved to paths and pins before the review. `false` is `--no-mcp`. */
-  readonly mcp?: readonly string[] | false;
-  readonly approveTools?: string;
-  readonly approveRisk?: string;
-  /** SH-SANDBOX-04: forwarded verbatim to every turn's child run, which validates and composes it. */
-  readonly approvalMode?: string;
-  readonly tools?: string;
-  readonly unsafeUnconfinedShell?: boolean;
-  readonly trustWorkspace?: boolean;
-  readonly webSearchSearxng?: string;
-  readonly maxTokens?: string;
-  /** `--set name=value`: chat settings for this start only (docs/SETTINGS.md). */
-  readonly set?: readonly string[];
-  readonly maxSteps?: string;
-  readonly contextWindow?: string;
-  readonly compactThreshold?: string;
-  readonly keepRecentSteps?: string;
-  readonly autoSummary?: boolean;
-  readonly autoCompact?: boolean;
-  /** `--stop`: limits over the whole session, as `agent-loop run` takes them. */
-  readonly stop?: readonly string[];
-  readonly session?: string;
-  readonly forkFrom?: string;
-  /** What the person wrote behind `amc chat`: it is asked first. */
-  readonly question?: string;
-  /** HP-08: start in plan mode; /plan turns it on or off for the next task. */
-  readonly plan?: boolean;
-}
+export type { NativeChatOptions };
 export interface NativeChatIo {
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
@@ -118,6 +82,9 @@ export interface NativeChatIo {
 
 /** What a line of the person brings along beside its words. */
 type Sent = Pick<WaitingMessage, "whole" | "pictures" | "back">;
+
+/** A second Ctrl+C within this time leaves the chat. */
+const LEAVE_MS = 2000;
 
 /** Interactive input only; every turn runs through the existing CLI boundary. */
 export async function runNativeInteractiveSession(options: NativeChatOptions, io: NativeChatIo): Promise<void> {
@@ -190,7 +157,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   /** Words that go back into the box, or are named when this terminal has none. */
   let returned: readonly string[] = [];
   const box = createChatBox({ terminal, keys: () => readChatKeys(cwd), output: process.stdout, setRaw: on => { process.stdin.setRawMode(on); }, search: plain ? searchQuestionsInLines : searchQuestions, say: line => { chatDisplay.aside(() => { wrapLine(line, process.stdout.columns ?? null).forEach(plainIo.log); }); },
-    completes: extras.completes, picture: droppedPicture,
+    completes: extras.completes, picture: droppedPicture, nextWay: () => { nextWay(); },
     // Ctrl+C belongs to the editor while it is open.
     edit: async words => { const cancelled = cancelActiveCommand; cancelActiveCommand = () => {}; try { return await editWords(words); } finally { cancelActiveCommand = cancelled; } },
     writing: () => pendingAnswer === null ? "between" : asksMessage ? "message" : null,
@@ -201,6 +168,8 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       catch { io.log("AMC could not check the record of this folder, so only the questions of this chat come back."); return []; }
     } });
   above = box.above;
+  /** Shift+Tab. A question waits until the change counts. */
+  let nextWay = (): void => {}, turning: Promise<void> = Promise.resolve();
   let chatId = (): string | null => null;
   let mcpView = createNativeInteractiveMcpView();
   let closed = false, child: ChildProcess | null = null;
@@ -245,7 +214,15 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     if (cancelActiveCommand !== null) cancelActiveCommand();
     else terminal.close();
   };
-  terminal.on("SIGINT", cancel);
+  let leaveUntil = 0;
+  // The key alone: a signal from outside ends the chat at once.
+  terminal.on("SIGINT", () => {
+    if (cancelActiveCommand !== null || Date.now() < leaveUntil) { cancel(); return; }
+    // Out of a question of AMC, and back to the box.
+    if (pendingAnswer !== null && !asksMessage) { process.stdout.write("\n"); pendingAnswer(null); return; }
+    leaveUntil = Date.now() + LEAVE_MS;
+    wrapLine("Press Ctrl+C again to leave. AMC keeps this chat.", process.stdout.columns ?? null).forEach(io.log);
+  });
   terminal.on("close", () => {
     closed = true;
     pendingAnswer?.(null); pendingAnswer = null;
@@ -484,7 +461,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
     /** What counts from the next question on. What a recorded chat was begun with changes only in a copy of it. */
     const change = (next: ChatChange): readonly string[] => {
       // A refused copy and refused choices leave everything as it was.
-      const was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy === true) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools }) : null;
+      const was = here(), copy = sessionId !== null && forkFrom === null && (next.servers !== undefined || next.copy) ? chatCopyFor(cwd, sessionId, { provider: route.provider, tools: route.tools, ...(next.copy === "written" && { written: true }) }) : null;
       const goOnInCopy = () => { if (sessionId !== null && copy !== null && forkFrom === null) copyOf(sessionId, was, copy); };
       if (next.servers !== undefined) {
         choose({ ...typed, mcp: typed.mcp === false ? undefined : typed.mcp }, route.guide, route.tools, next.servers);
@@ -496,7 +473,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         choose({ ...typed, ...own, session: next.chat?.sessionId, ...(next.chat === null ? { forkFrom: undefined } : {}) }, route.guide, route.tools, next.chat === null ? undefined : loadChatSettings(cwd, next.chat.sessionId)?.servers ?? null);
         selectedHistory = next.chat; sessionId = next.chat?.sessionId ?? null; forkFrom = null; before = null; previousSummary = null; told = toldOf(sessionId);
       }
-      if (next.copy === true) goOnInCopy();
+      if (next.copy) goOnInCopy();
       if (next.copy === false && forkFrom !== null) back();
       return next.servers === undefined && next.chat === undefined ? [] : route.mcp.says;
     };
@@ -747,6 +724,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       else if (read.kind === "message" && (sent.pictures.length + named.pictures.length > 0 || named.prompt !== message.typed)) wait(message, "A file or a picture goes along with a question of its own.");
       else talk.say(message);
     };
+    nextWay = () => { turning = turning.then(() => runNativeInteractiveCommand({ workspace: cwd, command: mode.name, sessionId }, () => mode.run("next", commandView))).then(() => {}, refuse); };
     terminal.on("line", between);
     // Back from Ctrl+Z: the shell took the keys and the codes for pasting.
     terminal.on("SIGCONT", () => { terminal.resume(); box.listen(); });
@@ -771,6 +749,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const line = await asked;
       asksMessage = false;
       if (line === null) break;
+      await turning;
       const sent = box.read(line);
       await hear(sent.typed, sent);
     }

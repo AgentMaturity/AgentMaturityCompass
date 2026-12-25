@@ -151,7 +151,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--no-auto-compact", "turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--session <id>", "resume this unsealed session; each turn verifies before acquiring its writer")
     .option("--fork-from <id>", "create a child of this verified parent on the first task")
-    .action(async (question: string[], opts: import("./setup/nativeInteractiveSession.js").NativeChatOptions & { continue?: boolean }, command: Command) => {
+    .action(async (question: string[], opts: import("./setup/nativeChatOptions.js").NativeChatOptions & { continue?: boolean }, command: Command) => {
       const { runNativeInteractiveSession } = await import("./setup/nativeInteractiveSession.js");
       const agentId = selectedAgentOption(command);
       if (opts.continue) {

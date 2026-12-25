@@ -12,7 +12,7 @@ import { mergeScopedMcpSelection } from "../mcp/mcpScopes.js";
 import { chatApprovalMode, chatCommandLimits, chatDefaults, chatRoom, usualLimits, usualSteps, usualThinking } from "./nativeChatDefaults.js";
 import type { ChatSettings } from "./nativeChatInput.js";
 import type { NativeFirstUseGuide } from "./nativeFirstUseGuide.js";
-import type { NativeChatOptions } from "./nativeInteractiveSession.js";
+import type { NativeChatOptions } from "./nativeChatOptions.js";
 import { assertMonth, monthStop, withMonth } from "../studio/personMonth.js";
 import { terminalPerson } from "../you/aboutYouPerson.js";
 import { NativeMcpConfigError, reviewNativeMcpConfigurations, type ReviewedNativeMcpServer } from "./nativeMcpConfig.js";
