@@ -2790,6 +2790,10 @@ components:
           maxLength: 262144
           description: The words of the message. A detached task takes 16 KB, at most 256 KB in UTF-8. Control
             characters other than tabs and line breaks are refused.
+        byItself:
+          description: The message waited until the AI was free, and the open page sent it without another press.
+          enum:
+            - true
         input:
           $ref: "#/components/schemas/NativeTaskStructuredInput"
       oneOf:
@@ -3416,6 +3420,14 @@ components:
               minimum: 1
           description: This AI did not answer the message, so the AI of this chat answered it without a question. The
             person allowed that in the setting ai.fallback.
+        wentByItself:
+          type: array
+          minItems: 1
+          items:
+            type: integer
+            minimum: 1
+          description: The numbers of the messages that waited until the AI was free and then went out by themselves, as
+            the page said when it sent them.
         queue:
           $ref: "#/components/schemas/NativeTaskQueue"
         trial:

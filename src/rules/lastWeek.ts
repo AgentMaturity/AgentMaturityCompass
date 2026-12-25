@@ -1,13 +1,15 @@
 /**
  * What a change of the signed list would have done to the calls of the last seven days. It compares two lists, not days:
  * a stop, or a daily number that was used up, changes nothing here. The calls come from the signed records. AMC runs none
- * of them again. The words of a call are shown only to the person whose chat it was.
+ * of them again. Only the steps that this owner may see are counted, and the words of a call are shown only to the
+ * person whose chat it was.
  */
 import { setImmediate } from "node:timers/promises";
 import { createOperationalEvidenceVerifier, legacyLedgerRowKeys } from "../keys/operationalLedgerReader.js";
 import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import { openLedger } from "../ledger/ledger.js";
 import { verifyRowIntegrity } from "../persistence/sessionStoreVerification.js";
+import { seesTerminalChats } from "../session/chatRows.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { NativeTaskDescriptors } from "../studio/nativeTaskDescriptors.js";
 import type { ToolsConfig } from "../toolhub/toolsSchema.js";
@@ -64,17 +66,20 @@ interface Looked {
   /** One entry for each step, the newest first, without the chats that are left out. The words only from chats of the owner. */
   readonly steps: readonly { readonly was: Answer; readonly would: Answer; readonly shown: WeekCall | null }[];
   readonly deleted: number; readonly broken: number;
+  /** The steps of the terminal and of other programs count too. Otherwise only the chats of this owner do. */
+  readonly terminal: boolean;
   /** How many steps AMC looked at, when it did not see all of them. */
   readonly only: number | null; readonly late: boolean;
 }
 
 async function look(workspace: string, [before, after]: readonly [ToolsConfig, ToolsConfig], ownerId: string): Promise<Looked> {
-  const began = Date.now(), mine = new Set<string>();
-  try { for (const task of new NativeTaskDescriptors(workspace).scan()) if (task.sessionId && task.principalId === `session:LOCAL_USER:${ownerId}`) mine.add(task.sessionId); }
-  catch { mine.clear(); } // AMC cannot say whose chat it was, so it shows none
+  const began = Date.now(), mine = new Set<string>(), others = new Set<string>(), terminal = seesTerminalChats(workspace, ownerId);
+  try { for (const { sessionId, principalId } of new NativeTaskDescriptors(workspace).scan()) if (sessionId) (principalId === `session:LOCAL_USER:${ownerId}` ? mine : others).add(sessionId); }
+  catch { throw new ListRefusal("NOT_POSSIBLE", "AMC cannot check whose chats these are, so it cannot compare. Run amc verify all to see what is wrong."); }
   const ledger = openLedger(workspace, { readonly: true });
   try {
-    const rows = ledger.db.prepare("SELECT * FROM evidence_events WHERE event_type = 'tool/call' AND ts >= ? ORDER BY rowid DESC LIMIT ?").all(began - WEEK, MOST_CALLS + 1) as EvidenceEvent[];
+    const rows = ledger.db.prepare("SELECT * FROM evidence_events WHERE event_type = 'tool/call' AND ts >= ? AND (session_id IN (SELECT value FROM json_each(?))) = ? ORDER BY rowid DESC LIMIT ?")
+      .all(began - WEEK, JSON.stringify([...terminal ? others : mine]), terminal ? 0 : 1, MOST_CALLS + 1) as EvidenceEvent[];
     const keys = legacyLedgerRowKeys(workspace), problemsOf = createOperationalEvidenceVerifier(workspace, { ledger, trust: workspaceSelfTrust(workspace) });
     const broken = new Set<string>(), deleted = new Set<string>(), known = new Map<string, readonly [Answer, Answer]>(), steps: (Looked["steps"][number] & { readonly chat: string })[] = [];
     let looked = 0, late = false;
@@ -94,7 +99,7 @@ async function look(workspace: string, [before, after]: readonly [ToolsConfig, T
       known.set(same, [was, would]);
       steps.push({ chat, was, would, shown: was !== would && mine.has(chat) ? { at: row.ts, tool: toolName(name), text: shownText(args), was, would } : null });
     }
-    return { steps: steps.filter(({ chat }) => !broken.has(chat) && !deleted.has(chat)), deleted: deleted.size, broken: broken.size, late, only: late || rows.length > MOST_CALLS ? looked : null };
+    return { steps: steps.filter(({ chat }) => !broken.has(chat) && !deleted.has(chat)), deleted: deleted.size, broken: broken.size, terminal, late, only: late || rows.length > MOST_CALLS ? looked : null };
   } finally { ledger.close(); }
 }
 
@@ -103,20 +108,21 @@ const some = (count: number, words: string): string[] => count === 0 ? [] : [wor
 
 /** `lists` are the list in force and the one that the owner looks at, and `digest` is the fingerprint of the preview. */
 export async function lastWeek(workspace: string, lists: readonly [ToolsConfig, ToolsConfig], ownerId: string, digest: string): Promise<LastWeek> {
-  const { steps, deleted, broken, only, late } = await look(workspace, lists, ownerId), changed = steps.filter(({ was, would }) => was !== would), calls = steps.length;
+  const { steps, deleted, broken, terminal, only, late } = await look(workspace, lists, ownerId), changed = steps.filter(({ was, would }) => was !== would), calls = steps.length;
   const count = (test: (was: Answer, would: Answer) => boolean): number => changed.filter(({ was, would }) => test(was, would)).length;
   const refused = count((_was, would) => would === "never"), free = count((_was, would) => would === "free"), asks = count((was, would) => was === "free" && would === "asks");
-  const opened = changed.length - refused - free - asks, others = changed.filter(({ shown }) => shown === null).length;
+  const opened = changed.length - refused - free - asks, unsaid = changed.filter(({ shown }) => shown === null).length, where = terminal ? "in chats of AMC" : "in your chats";
   remember(`${ownerId} ${digest}`, { calls, refused, free });
   return { calls, refused, free, shown: changed.flatMap(({ shown }) => shown ?? []).slice(0, SHOWN), words: [
-    calls === 0 ? deleted + broken > 0 ? "AMC found no step of an agent that it can count." : "Agents used no tool in chats of AMC in the last 7 days." : `Agents took ${calls === 1 ? "1 step" : `${calls} steps`} with a tool in chats of AMC in the last 7 days.`,
+    calls === 0 ? deleted + broken > 0 ? "AMC found no step of an agent that it can count." : `Agents used no tool ${where} in the last 7 days.` : `Agents took ${calls === 1 ? "1 step" : `${calls} steps`} with a tool ${where} in the last 7 days.`,
     ...(calls > 0 && changed.length === 0 ? ["With this change every answer would have been the same."] : []),
     ...some(refused, `${refused} of them would have been refused.`), ...some(free, `${free} of them would have run without a question.`),
     ...some(asks, `AMC would have asked before ${asks} of them.`), ...some(opened, `${opened} of them would not have been refused.`),
-    ...some(others, others === 1 ? "1 of these steps is in a chat of another person or in a terminal. AMC does not show its words." : `${others} of these steps are in chats of other people or in a terminal. AMC does not show their words.`),
+    ...some(unsaid, unsaid === 1 ? "1 of these steps is in a terminal or in another program. AMC does not show its words." : `${unsaid} of these steps are in a terminal or in another program. AMC does not show their words.`),
     ...chats(deleted, "has no words any more and is not counted.", "have no words any more and are not counted."),
     ...chats(broken, "does not check out and is not counted. Run amc verify all to see what is wrong.", "do not check out and are not counted. Run amc verify all to see what is wrong."),
-    ...(only === null ? [] : [`${late ? "AMC stopped after 5 seconds. " : ""}It looked at the newest ${only} steps only.`.replace(/^It/, "AMC")])] };
+    ...(only === null ? [] : [`${late ? "AMC stopped after 5 seconds. " : ""}It looked at the newest ${only} steps only.`.replace(/^It/, "AMC")]),
+    "AMC leaves out steps in chats of other people unless you may read those chats."] };
 }
 
 /** The numbers for the signed row. AMC counted them itself, so no page can send others. */

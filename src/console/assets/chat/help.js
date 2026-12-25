@@ -25,7 +25,7 @@ function withoutSummary(_, __, api) {
   const { task, folder } = now(api.state), tune = { ...api.state.tune, "chat.summary": "never" };
   if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, tune);
   api.set({ tune });
-  return again(api, api.state.ai, true);
+  return again(api, api.state.ai, { changed: true });
 }
 
 /** The same question at the usual speed. A chat keeps the speed it started with, so it goes on in a copy or in a new chat. */
@@ -33,7 +33,7 @@ function slower(_, __, api) {
   const { task, folder } = now(api.state), { fast: _fast, ...tune } = api.state.tune ?? {};
   if (task && withWork(task)) return inNewChat(api, folder ? api.state.can.scope.digest : null, { ...task.settings, ...tune });
   api.set({ tune });
-  return again(api, api.state.ai, true);
+  return again(api, api.state.ai, { changed: true });
 }
 
 /** The words go back into the field, so that the person can change them. */
@@ -100,7 +100,7 @@ async function goOn(api, { taskId, revision }) {
   const { state } = api, { chat, open, fail } = state;
   if (!api.me || open !== taskId || chat?.task.revision !== revision || !fail || state.sent || state.changing || state.stale || state.readOnly || setupProblem(state)) return;
   wentOut(taskId, now(state).turns.at(-1).n + 1);
-  await again(api, known(chat.task));
+  await again(api, known(chat.task), { byItself: true });
 }
 
 export const acts = {

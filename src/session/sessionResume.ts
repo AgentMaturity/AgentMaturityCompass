@@ -278,6 +278,8 @@ export function resumeSession(params: ResumeSessionParams, { allowUnrelatedOrpha
     if (scoped) orphanSessions = sessionResumeNotice(scoped.findings);
     const current = history.events.filter(row => row.session_id === params.sessionId);
     if (history.backend !== "sqlite" || current.at(-1)?.event_hash !== rows.at(-1)?.event_hash) {
+      // Rows after the ones that were just checked: another program writes in this session. Anything else is another history.
+      if (history.backend === "sqlite" && current.some(row => row.event_hash === rows.at(-1)?.event_hash)) throw new SessionResumeRefused("LIVE_WRITER", "another writer added to this session while it was read");
       throw new SessionResumeRefused("TAMPERED", "the authenticated continuation history changed before control inspection");
     }
     if (params.runtime !== undefined && history.sessions.find(record => record.session_id === params.sessionId)?.runtime !== params.runtime) {

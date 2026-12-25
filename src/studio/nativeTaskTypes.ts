@@ -72,7 +72,8 @@ export type NativeTaskPrompt =
   | { readonly prompt?: never; readonly input: NativeTaskStructuredInput };
 /** Keep the historical text-only NativeTaskStart type available to existing callers. */
 export type NativeTaskStartRequest = Omit<NativeTaskStart, "prompt"> & NativeTaskPrompt;
-export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number };
+/** `byItself`: the message waited until the AI was free, and the open page sent it without another press. */
+export type NativeTaskTurn = NativeTaskPrompt & { readonly clientRequestId: string; readonly expectedRevision: number; readonly byItself?: true };
 export interface NativeTaskInputCapabilities {
   readonly formats: readonly ("text" | NativeTaskStructuredInput["format"])[];
   readonly imageMimeTypes: readonly string[]; readonly audioMimeTypes: readonly string[];
@@ -218,6 +219,7 @@ export interface NativeTaskView {
   /** The chat that this one comes from, and the chat that goes on in place of this one. */
   readonly forkedFrom?: string; readonly continuedBy?: string;
   /** Without a question another AI answered this message, because this one did not. The settings of the person allowed it. */
+  readonly wentByItself?: readonly number[];
   readonly tookOver?: { readonly provider: NativeTaskProvider; readonly message: number };
   readonly turnEndReason: string | null; readonly error: string | null;
   /** The limit that the last answer reached. */
