@@ -74,7 +74,7 @@ import { managedSkippedWorkspaceHooks, workspaceNativeHooks } from "../extension
 import { hookedSubagentCapability, permissionHookDenial } from "./commandHookEvents.js";
 import { NATIVE_BUILTIN_CAPABILITIES, NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools, toolsClosedWith } from "./nativeToolCapabilities.js";
 import { listFits } from "../toolhub/listFits.js";
-import { matchesToolSelection, toolNamesSchema } from "./nativeToolSelection.js";
+import { toolNamesSchema } from "./nativeToolSelection.js";
 import { checkToolsetReadiness, type ToolsetReadiness } from "./toolsetReadiness.js";
 export { checkToolsetReadiness, toolsetConfinementNotice, type ToolsetReadiness } from "./toolsetReadiness.js";
 import { ruleTargetLog } from "../rules/ruleTargetLog.js"; import { chatCare } from "../enforce/ownChatInput.js";
@@ -97,6 +97,12 @@ function composeNarrowing(policy: ReturnType<typeof actionPolicyMode>, mode: Ret
     const narrowed = policy(call);
     return narrowed === "SIMULATE" || mode === null ? narrowed : mode({ actionClass: call.actionClass, requestedMode: narrowed });
   };
+}
+
+export function matchesToolSelection(workspace: string, snapshot: VerifiedToolsConfigSnapshot, digest: string | undefined, names: readonly string[]): boolean {
+  if (!digest || !listFits(workspace, digest, snapshot)) return false;
+  const available = new Set(selectSupportedNativeTools(snapshot).map(tool => tool.name));
+  return names.length > 0 && names.every(name => available.has(name));
 }
 
 export function agentToolset(options: AgentToolsetOptions): AgentToolset {
