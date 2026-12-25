@@ -175,7 +175,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .argument("[prompt...]", "the prompt that opens the turn")
     .option("--image <path>", "attach original local image bytes through the signed inbox; repeat for more; requires native image-input support", collectOption)
     .option("--audio-input <manifest>", "original ordered text/image/WAV input from a canonical local amc-audio-files@1 manifest; requires --provider gemini-audio; exclusive with positional text and --image")
-    .option("--provider <id>", `provider route to send on (default "${STUB_PROVIDER_ID}": local recording demonstration)`)
+    .option("--provider <id>", `provider route to send on (at a terminal you name one; elsewhere the default is "${STUB_PROVIDER_ID}", a local recording demonstration)`)
     .option("--model <model>", "model to address")
     .option("--base-url <url>", "provider origin, when it differs from the default")
     .option("--credential <ref>", "credential REFERENCE (never a value) the route authenticates with")
@@ -349,6 +349,10 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         return;
       }
       // Prefer the explicit flag, then the signed preset, then the default.
+      // A person reads this answer. A script without a terminal keeps the documented recording demonstration.
+      if (opts.provider === undefined && preset?.providerId === undefined && opts.json !== true && process.stdout.isTTY === true) {
+        io.error("Nobody said which AI answers, so nothing was sent. Name one with --provider and --model; amc models list shows them. --provider stub gives a made-up answer that only shows the recording."); io.fail(); return;
+      }
       const providerId = opts.provider ?? preset?.providerId ?? STUB_PROVIDER_ID;
       const maxTokens = integerOption(io, "--max-tokens", opts.maxTokens, preset?.maxTokens ?? 1024);
       const askedSteps = integerOption(io, "--max-steps", opts.maxSteps, preset?.maxSteps ?? USUAL_STEPS);
