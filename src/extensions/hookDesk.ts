@@ -1,4 +1,5 @@
 import { hooksComponent } from "../harness/harnessWorkspace.js";
+import { managedExtensionRefusal } from "../managed/managedFloor.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
 import { StepRefusal } from "../studio/localOwner.js";
@@ -7,6 +8,7 @@ import { cleanLabel } from "../utils/untrustedFence.js";
 import { hookMisses, hookSentence, programOf, type HookMisses } from "./hookWords.js";
 import { readHookTexts, toShow, visible, type HookText, type Shown } from "./hookTexts.js";
 import { organisationHookSetup } from "./managedRequiredHooks.js";
+import { isPersonHooks, loadPersonHooks, personHooksLeftOut, personHooksOffHere, personHooksRoot } from "./personHooks.js";
 import { hooksTrustedBefore, loadNativeCommandHooks, NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOKS_REL, type NativeCommandHookHandler, type NativeCommandHookLoad, type ParsedHooks } from "./nativeCommandHookConfig.js";
 import { HOOKS_COUNT } from "./whenItCounts.js";
 
@@ -76,6 +78,16 @@ const WHY: Readonly<Record<Exclude<HooksState, "invalid">, string>> = {
   gone: "Somebody trusted hooks here, and their file is gone. AMC refuses every action of an AI in this folder until the file is back, or until somebody stops trusting it."
 };
 
+const EVERYWHERE = "Until somebody does, AMC refuses every action of an AI in every folder where they are on.";
+/** The same for the hooks that a person keeps for all folders (personHooks.ts). */
+const WHY_MINE: Readonly<Record<Exclude<HooksState, "invalid">, string>> = {
+  none: "", works: "These run in every folder on this computer where they are on.", off: "Every one of them is switched off, so AMC runs none of them. You still trust them.",
+  "folder-not-trusted": "", "turned-off": "Your organisation switched hooks of people off, so these do not run.",
+  waiting: `Nobody has looked at these hooks on this computer yet. Read the programs, then trust them. ${EVERYWHERE}`,
+  changed: `Something is different since you trusted these hooks. Look at them again. ${EVERYWHERE}`,
+  gone: "You trusted hooks for all folders, and their file is gone. AMC refuses every action of an AI in the folders where they are on, until the file is back or until you stop trusting it."
+};
+
 const hookCard = (handler: NativeCommandHookHandler, off = false): HookCard => {
   return { id: `${handler.event}:${handler.index}`, sentence: hookSentence(handler), misses: hookMisses(handler), off, mayRefuse: NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event),
     program: programOf(handler), file: handler.argv[1] ?? null, command: handler.argv.map(cleanLabel), matcher: handler.matcher === "" ? "*" : handler.matcher, seconds: handler.timeoutMs / 1000,
@@ -96,7 +108,9 @@ function organisationCards(): OrganisationCards | null {
 /** Which of the reasons counts. The folder and the organisation come first, as when a chat starts. */
 function stateOf(workspace: string, load: NativeCommandHookLoad, trustedBefore: boolean): HooksState {
   if (load.status === "absent" && load.paused === undefined) return "none";
-  const { status } = hooksComponent(workspace, admitFolderContent(workspace).loaded, loadManagedState());
+  // The person's own ones need no trust in a folder.
+  const { status } = isPersonHooks(workspace) ? { status: managedExtensionRefusal(loadManagedState(), "workspaceCommandHooks") === null ? load.status : "turned-off-by-floor" }
+    : hooksComponent(workspace, admitFolderContent(workspace).loaded, loadManagedState());
   if (status === "folder-not-trusted") return "folder-not-trusted";
   if (status === "turned-off-by-floor") return "turned-off";
   if (load.status === "absent") return "off";
@@ -116,12 +130,24 @@ function changesOf(files: readonly HookText[], before: NonNullable<ReturnType<ty
   }) };
 }
 
+/** The hooks of the person for all folders, and how they stand in this one. */
+export interface MyHooks extends Omit<HooksList, "organisation"> {
+  /** Do they run in this folder? */
+  readonly here: boolean;
+  /** Why none of them can run in this folder, whatever the person wants. */
+  readonly leftOut: string | null;
+}
+export function readHooksHere(workspace: string): HooksList & { readonly mine: MyHooks } {
+  const { organisation: _organisation, ...mine } = readHooks(personHooksRoot());
+  return { ...readHooks(workspace), mine: { ...mine, here: !personHooksOffHere(workspace) && loadPersonHooks(workspace).status !== "absent", leftOut: personHooksLeftOut(workspace) } };
+}
+
 export function readHooks(workspace: string): HooksList {
   const load = loadNativeCommandHooks(workspace), before = hooksTrustedBefore(workspace, load), state = stateOf(workspace, load, before !== null);
   const parsed = load.status === "trusted" || load.status === "untrusted" ? load : load.status === "absent" ? load.paused ?? null : null;
   const files = parsed === null ? [] : readHookTexts(workspace, [{ rel: NATIVE_COMMAND_HOOKS_REL, sha256: parsed.sha256 }, ...parsed.references]);
   if (files === null) throw new StepRefusal(409, "HOOKS_CHANGED", "The file changed. Look at it again.");
   return { state, path: load.path, mark: parsed?.mark ?? null, trustedBefore: before !== null, hooks: parsed === null ? [] : cardsOf(parsed), allOff: parsed?.allOff === true, files: files.map(toShow),
-    why: state === "invalid" ? `AMC cannot use the file, so it refuses every action of an AI in this folder. The mistake: ${load.status === "invalid" ? cleanLabel(load.reason) : ""}` : WHY[state],
+    why: state === "invalid" ? `AMC cannot use the file, so it refuses every action of an AI ${isPersonHooks(workspace) ? "in every folder where they are on" : "in this folder"}. The mistake: ${load.status === "invalid" ? cleanLabel(load.reason) : ""}` : (isPersonHooks(workspace) ? WHY_MINE : WHY)[state],
     changed: state === "changed" && before !== null ? changesOf(files, before) : null, organisation: organisationCards(), counts: HOOKS_COUNT };
 }

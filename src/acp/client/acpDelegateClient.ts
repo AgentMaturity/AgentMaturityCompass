@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { managedForeignChildRefusal } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
 import { McpExecutableRefused, withVerifiedMcpExecutable } from "../../mcp/mcpExecutablePin.js";
-import { loadNativeCommandHooks } from "../../extensions/nativeCommandHookConfig.js";
+import { hooksStandHere } from "../../extensions/personHooks.js";
 import { terminateTree, waitForTreeExit } from "../../exec/processTree.js";
 import { workspaceTrustVerdict } from "../../security/workspaceTrust.js";
 import { insideWorkspace } from "../../tools/builtin/workspacePath.js";
@@ -78,8 +78,9 @@ export function delegateRefusal(workspace: string, delegate: HostsDelegate): str
   if (process.platform === "win32") return "ACP delegates are not available on Windows: AMC cannot stop a delegate's whole process tree there.";
   const floor = managedForeignChildRefusal(loadManagedState());
   if (floor !== null) return floor;
-  if (loadNativeCommandHooks(workspace).status !== "absent") {
-    return `delegating to an ACP agent is refused while ${workspace}/.amc/hooks.json is present: the agent's own tools do not run this folder's command hooks, so a hook's denial could be routed around. Remove the hooks file first.`;
+  const hooks = hooksStandHere(workspace);
+  if (hooks !== null) {
+    return `delegating to an ACP agent is refused while ${hooks}: the agent's own tools do not run command hooks, so a hook's denial could be routed around. Remove the hooks file or switch those hooks off here first.`;
   }
   const trust = workspaceTrustVerdict(workspace);
   if (trust.state !== "trusted") return "this folder's signed configuration is not trusted on this machine, so its delegates are not started. Review it and run: amc trust workspace";

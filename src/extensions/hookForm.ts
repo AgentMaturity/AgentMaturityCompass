@@ -11,8 +11,9 @@ import { hookSentence } from "./hookWords.js";
 import { keepImport, newHookRefusal, planHookFiles, type HookWrites } from "./hookWrite.js";
 import { hookArgvRefusal, outsideHookWorkspace, resolveHookProgram } from "./nativeCommandHookArgv.js";
 import { NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NATIVE_COMMAND_HOOK_LIMITS, NATIVE_COMMAND_HOOKS_DIR, NATIVE_COMMAND_HOOKS_REL, type NativeCommandHookEvent } from "./nativeCommandHookConfig.js";
+import { openPersonHooks } from "./personHooks.js";
 import { formatHook, formattersHere, keepAwayHook } from "./readyHooks.js";
-import { HOOKS_COUNT, NEW_HOOK_STOPS, NEW_HOOK_WAITS } from "./whenItCounts.js";
+import { HOOKS_COUNT, MY_HOOK_STOPS, NEW_HOOK_STOPS, NEW_HOOK_WAITS } from "./whenItCounts.js";
 
 /**
  * A new hook by a form (docs/NATIVE_HOOKS.md). The browser sends the choices and nothing else. AMC makes the script and the
@@ -68,7 +69,7 @@ function ownProgram(workspace: string, event: NativeCommandHookEvent, path: stri
 }
 
 const dashed = (event: string): string => event.replace(/(?!^)([A-Z])/g, "-$1").toLowerCase();
-function made(workspace: string, form: Exclude<HookForm, { kind: "import" }>): Made {
+function made(workspace: string, form: Exclude<HookForm, { kind: "import" }>, mine: boolean): Made {
   if (form.kind === "keep") {
     const { script, ...hook } = keepAwayHook(keepNames(form.names));
     // The names of the files arrive whole, however long the text is that goes into them; a command that is too long is refused by the script.
@@ -76,7 +77,7 @@ function made(workspace: string, form: Exclude<HookForm, { kind: "import" }>): M
   }
   if (form.kind === "format") {
     const found = formattersHere(workspace).find(one => one.name === form.formatter);
-    if (found === undefined) throw refuse("HOOKS_FORM", "AMC does not find this program on this computer any more. Choose another one.");
+    if (found === undefined || (mine && found.path.includes("/node_modules/"))) throw refuse("HOOKS_FORM", found !== undefined ? "This program belongs to one project, so it cannot serve all folders. Choose one that stands on its own." : "AMC does not find this program on this computer any more. Choose another one.");
     const { script, ...hook } = formatHook(found, workspace);
     return { ...hook, seconds: 30, script: { language: "sh", text: script }, warnings: found.note === null ? [] : [found.note] };
   }
@@ -105,8 +106,8 @@ export interface NewHook {
 /** What each form comes to: the files, what is said about them, and the row that a yes leaves. */
 interface Planned { readonly files: HookWrites; readonly sentence: string; readonly why: string | null; readonly warnings: readonly string[]; readonly atOnce: boolean; readonly row: HookStep<void>["row"]; readonly after?: () => void }
 
-function planOwn(root: string, form: Exclude<HookForm, { kind: "import" }>): Planned {
-  const { event, matcher, why, seconds, acceptTruncatedInput, name, script, program, warnings } = made(root, form);
+function planOwn(root: string, form: Exclude<HookForm, { kind: "import" }>, workspace: string): Planned {
+  const { event, matcher, why, seconds, acceptTruncatedInput, name, script, program, warnings } = made(workspace, form, resolve(root) !== workspace);
   let command: readonly string[] = [];
   const files = planHookFiles(root, free => {
     const path = script === null ? null : free(name, `.${LANGUAGES[script.language]}`);
@@ -148,14 +149,15 @@ function planImport(root: string, ids: readonly string[]): Planned {
 }
 
 /** Reads only. The step writes, and it takes the fingerprint that the person saw. */
-export function planNewHook(workspace: string, form: HookForm): { readonly shown: NewHook; readonly step: (mark: string) => HookStep<void> } {
+export function planNewHook(workspace: string, form: HookForm, mine = false): { readonly shown: NewHook; readonly step: (mark: string) => HookStep<void> } {
   refuseHookDecisions(workspace);
-  const root = resolve(workspace), { state } = readHooks(root), before = newHookRefusal(root);
+  if (mine && form.kind === "import") throw refuse("HOOKS_FORM", "Hooks of another program can be taken over into one folder only.");
+  const root = mine ? openPersonHooks() : resolve(workspace), { state } = readHooks(root), before = newHookRefusal(root);
   if (before !== null) throw refuse("HOOKS_NOT_NOW", before);
-  const { files, sentence, why, warnings, atOnce, row, after } = form.kind === "import" ? planImport(root, form.ids) : planOwn(root, form), { writes, beside, mark, allOff, run } = files;
+  const { files, sentence, why, warnings, atOnce, row, after } = form.kind === "import" ? planImport(root, form.ids) : planOwn(root, form, resolve(workspace)), { writes, beside, mark, allOff, run } = files;
   return {
     shown: { sentence, why, writes: writes.map(one => toShow({ ...one, bytes: Buffer.byteLength(one.text) })), beside: beside.map(toShow), mark, warnings: [...warnings, ...(allOff ? ["All hooks are off for now, so this one runs when you switch them on again."] : [])],
-      counts: atOnce ? HOOKS_COUNT : state === "works" && writes.length > 1 ? NEW_HOOK_STOPS : NEW_HOOK_WAITS },
+      counts: atOnce ? HOOKS_COUNT : state === "works" && writes.length > 1 ? mine ? MY_HOOK_STOPS : NEW_HOOK_STOPS : NEW_HOOK_WAITS },
     step: read => {
       if (read !== mark) throw refuse("HOOKS_CHANGED", "Something changed since you looked. Look at it again.");
       return { row, run: () => { run(); after?.(); } };

@@ -40,6 +40,8 @@ export interface HookRunView {
   readonly durationMs: number | null;
   readonly toolName: string | null;
   readonly preApproval: boolean | null;
+  /** A hook that the person keeps for all folders. Absent for the ones of the folder. */
+  readonly everywhere?: true;
 }
 
 const str = (value: unknown): string | null => typeof value === "string" ? value.replace(/[^\x20-\x7e]/g, "?").slice(0, 200) : null;
@@ -55,7 +57,7 @@ export function projectHookRuns(events: readonly { readonly event_type: string; 
     if (meta.auditType !== HOOK_RUN_AUDIT) continue;
     runs.push({ event: str(meta.event) ?? "unknown", hook: str(meta.hook), commandSha256: str(meta.commandSha256), decision: str(meta.decision) ?? "unknown",
       ignored: Array.isArray(meta.ignored) ? meta.ignored.flatMap(item => str(item) ?? []) : [], code: str(meta.code), exitCode: num(meta.exitCode),
-      durationMs: num(meta.durationMs), toolName: str(meta.toolName), preApproval: typeof meta.preApproval === "boolean" ? meta.preApproval : null });
+      durationMs: num(meta.durationMs), toolName: str(meta.toolName), preApproval: typeof meta.preApproval === "boolean" ? meta.preApproval : null, ...(meta.everywhere === true ? { everywhere: true as const } : {}) });
   }
   return runs;
 }
@@ -81,7 +83,7 @@ export function describeHookRuns(events: readonly { readonly event_type: string;
   const unreadable = unreadableHookRows(events);
   const tail = unreadable === 0 ? [] : [`${unreadable} hook row${unreadable === 1 ? "" : "s"} could not be read, so this list may be incomplete.`];
   return [...projectHookRuns(events).map(run => {
-    const what = `${run.event} hook${run.hook === null ? "" : ` ${run.hook.slice(run.event.length + 1)}`}${run.toolName === null ? "" : ` for ${run.toolName}`}`
+    const what = `${run.event} hook${run.everywhere === true ? " of yours for all folders" : ""}${run.hook === null ? "" : ` ${run.hook.slice(run.event.length + 1)}`}${run.toolName === null ? "" : ` for ${run.toolName}`}`
       + `${run.preApproval === true ? " (before the approval question)" : ""}`;
     const why = run.code === null ? "" : ` (${CODE_WORDS[run.code] ?? run.code})`;
     const ignored = run.ignored.length === 0 ? "" : `; its "${run.ignored.join("\", \"")}" answer was ignored, because a hook cannot allow anything`;

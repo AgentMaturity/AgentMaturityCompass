@@ -8,7 +8,8 @@ import { planHookSwitch, trustedHooksNow, type HookChoice } from "./hookSwitch.j
 import { exampleFiles, hookExample, toolFor } from "./hookTry.js";
 import { organisationHookSetup } from "./managedRequiredHooks.js";
 import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
-import { NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks } from "./nativeCommandHookConfig.js";
+import { personHooksLeftOut, personHooksOffHere, personHooksRoot, switchPersonHooksHere } from "./personHooks.js";
+import { NATIVE_COMMAND_HOOK_DENY_EVENTS, NATIVE_COMMAND_HOOK_EVENTS, loadNativeCommandHooks, NativeCommandHookError, staleCommandHookReferences, trustNativeCommandHooks, untrustNativeCommandHooks } from "./nativeCommandHookConfig.js";
 import { runNativeCommandHook } from "./nativeCommandHooks.js";
 
 /**
@@ -81,6 +82,17 @@ export function planHookSwitching(workspace: string, id: string | null, off: boo
   return { row: { auditType: "HOOKS_SWITCHED", payload: { hook: id ?? "all", off, before, after } }, run: () => { asSteps(run); houseChanged(workspace, "HOOKS_CHANGED"); } };
 }
 
+/** The person's hooks for all folders, on or off in this one. Off takes a guard away here, so it needs the person too. */
+export function planMyHooksHere(workspace: string, off: boolean): HookStep<void> {
+  refuseHookDecisions(workspace);
+  const left = personHooksLeftOut(workspace);
+  if (left !== null) throw refuse("HOOKS_NOT_NOW", left);
+  if (readHooks(personHooksRoot()).state === "none") throw refuse("HOOKS_NOT_NOW", "You have no hooks for all folders.");
+  if (personHooksOffHere(workspace) === off) throw refuse("HOOKS_NOT_NOW", `They are ${off ? "off" : "on"} in this folder already.`);
+  return { row: { auditType: "HOOKS_SWITCHED", payload: { hook: "all", everywhere: true, onlyThisFolder: true, off } },
+    run: () => { asSteps(() => switchPersonHooksHere(workspace, off)); houseChanged(workspace, "HOOKS_CHANGED"); } };
+}
+
 export interface HookTried {
   /** What the hook answered to the made-up action. One that breaks refuses when it may refuse, and else it only failed. */
   readonly answer: "refused" | "asks" | "lets-through" | "watched" | "failed";
@@ -93,18 +105,18 @@ export interface HookTried {
   readonly tool: string | null;
 }
 /** Needs no password: the same version runs at every action of an AI anyway. */
-export function planHookTry(workspace: string, id: string, mark: string): HookStep<Promise<HookTried>> {
+export function planHookTry(workspace: string, id: string, mark: string, mine = false): HookStep<Promise<HookTried>> {
   refuseHookDecisions(workspace);
-  const load = loadRunnableCommandHooks(workspace);
+  const root = mine ? personHooksRoot() : workspace, load = mine ? loadNativeCommandHooks(root) : loadRunnableCommandHooks(workspace);
   if (load.status === "absent" && load.paused) throw refuse("HOOKS_NOT_NOW", "This hook is switched off. Switch it on first.");
-  if (load.status !== "trusted" || !admitFolderContent(workspace).loaded) throw refuse("HOOKS_NOT_TRUSTED", "Trust it first. A hook runs with your rights, outside the fence.");
+  if (load.status !== "trusted" || !(mine || admitFolderContent(workspace).loaded)) throw refuse("HOOKS_NOT_TRUSTED", "Trust it first. A hook runs with your rights, outside the fence.");
   const handler = load.handlers.find(one => `${one.event}:${one.index}` === id);
   if (load.mark === mark && load.off?.some(one => `${one.event}:${one.index}` === id)) throw refuse("HOOKS_NOT_NOW", "This hook is switched off. Switch it on first.");
   if (load.mark !== mark || handler === undefined) throw changed();
   const byTool = ["PreToolUse", "PostToolUse", "PermissionRequest"].includes(handler.event), tool = byTool ? toolFor(handler.matcher) : null;
   return { row: { auditType: "HOOK_TRIED", payload: { hook: id, mark, tool } }, run: async () => {
-    if (staleCommandHookReferences(workspace, load) !== undefined) throw changed();
-    const { decision, reason, exitCode, durationMs, stderr } = await runNativeCommandHook(handler, hookExample(handler.event, workspace, tool ?? ""), workspace, load.references, undefined, exampleFiles(handler.event, workspace, tool ?? ""));
+    if (staleCommandHookReferences(root, load) !== undefined) throw changed();
+    const { decision, reason, exitCode, durationMs, stderr } = await runNativeCommandHook(handler, hookExample(handler.event, workspace, tool ?? ""), workspace, load.references, undefined, exampleFiles(handler.event, workspace, tool ?? ""), root);
     const decides = NATIVE_COMMAND_HOOK_DENY_EVENTS.includes(handler.event);
     return { answer: decision === "deny" ? decides ? "refused" : "failed" : decision === "ask" ? "asks" : decides ? "lets-through" : "watched",
       reason: reason ?? "", milliseconds: durationMs, exitCode, messages: stderr, tool };

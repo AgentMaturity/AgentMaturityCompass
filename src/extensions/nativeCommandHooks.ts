@@ -17,6 +17,7 @@ import { filesAfter, filesBefore, StartedCalls, watchFiles, type ClosedRow } fro
 import { hookRunRow, type HookRunRecorder } from "./nativeCommandHookEvidence.js";
 import { loadRunnableCommandHooks } from "./nativeCommandHookGate.js";
 import { organisationHookSetup, type OrganisationHooks } from "./managedRequiredHooks.js";
+import { loadPersonHooks, personHooksRoot } from "./personHooks.js";
 import {
   commandHookMatches, NATIVE_COMMAND_HOOK_LIMITS, staleCommandHookReferences,
   type NativeCommandHookEvent, type NativeCommandHookHandler, type NativeCommandHookLoad, type NativeCommandHookReference
@@ -61,9 +62,9 @@ export interface NativeCommandHookRun {
 }
 
 /** Copy only the bytes that match the trusted tree, preserving relative paths for local imports. */
-function stageHookFiles(workspace: string, directory: string, references: readonly NativeCommandHookReference[]): void {
+function stageHookFiles(root: string, directory: string, references: readonly NativeCommandHookReference[]): void {
   for (const { rel, sha256 } of references) {
-    const bytes = readContainedOrNull(workspace, rel, NATIVE_COMMAND_HOOK_LIMITS.referenceBytes);
+    const bytes = readContainedOrNull(root, rel, NATIVE_COMMAND_HOOK_LIMITS.referenceBytes);
     if (bytes === null || sha256Hex(bytes) !== sha256) throw new Error(`${rel} changed since this machine trusted it`);
     const path = join(directory, ...rel.split("/"));
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -72,7 +73,7 @@ function stageHookFiles(workspace: string, directory: string, references: readon
 }
 
 async function spawnHook(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string,
-  references: readonly NativeCommandHookReference[], signal?: AbortSignal, files?: readonly string[]): Promise<ProcessOutcome | string> {
+  references: readonly NativeCommandHookReference[], root: string, signal?: AbortSignal, files?: readonly string[]): Promise<ProcessOutcome | string> {
   let outcome: ProcessOutcome | string;
   let directory: string | undefined;
   try {
@@ -83,7 +84,7 @@ async function spawnHook(handler: NativeCommandHookHandler, input: Record<string
     const script = handler.argv[1];
     if (script !== undefined) {
       if (!references.some(reference => reference.rel === script)) return "hook script is not bound to the accepted trust value";
-      stageHookFiles(workspace, directory, references);
+      stageHookFiles(root, directory, references);
     }
     const argv = script === undefined ? [program] : [program, join(directory, ...script.split("/")), ...handler.argv.slice(2)];
     const running = runProcess({ argv, cwd: directory,
@@ -105,16 +106,16 @@ async function spawnHook(handler: NativeCommandHookHandler, input: Record<string
   return outcome;
 }
 
-/** Run one trusted handler with one input, and the files of the call when there are any. The CLI test command uses the same execution path. */
+/** Run one trusted handler with one input, and the files of the call when there are any. `root`: where its scripts stand, when that is not the folder. The CLI test command uses the same execution path. */
 export async function runNativeCommandHook(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string,
-  references: readonly NativeCommandHookReference[], signal?: AbortSignal, files?: readonly string[]): Promise<NativeCommandHookRun> {
+  references: readonly NativeCommandHookReference[], signal?: AbortSignal, files?: readonly string[], root = workspace): Promise<NativeCommandHookRun> {
   const started = performance.now();
   let inputs: readonly Record<string, unknown>[];
   try { inputs = inputsFor(handler, input, workspace); } catch { return { ...NO_RUN, handler, reason: "AMC could not read this patch for the hook" }; }
   // A program that knows no patch runs once for each file of it. The first no counts, and a question counts more than nothing.
   let answer: NativeCommandHookRun | undefined;
   for (const one of inputs) {
-    const run = await runOnce(handler, one, workspace, references, signal, files);
+    const run = await runOnce(handler, one, workspace, references, root, signal, files);
     if (answer === undefined || run.decision !== "abstain") answer = run;
     if (run.decision === "deny") break;
   }
@@ -122,8 +123,8 @@ export async function runNativeCommandHook(handler: NativeCommandHookHandler, in
 }
 const NO_RUN = { decision: "deny" as const, ignored: [], exitCode: null, terminatedBy: null, durationMs: 0, stderr: "" };
 
-async function runOnce(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string, references: readonly NativeCommandHookReference[], signal: AbortSignal | undefined, files: readonly string[] | undefined): Promise<NativeCommandHookRun> {
-  const outcome = await spawnHook(handler, input, workspace, references, signal, files);
+async function runOnce(handler: NativeCommandHookHandler, input: Record<string, unknown>, workspace: string, references: readonly NativeCommandHookReference[], root: string, signal: AbortSignal | undefined, files: readonly string[] | undefined): Promise<NativeCommandHookRun> {
+  const outcome = await spawnHook(handler, input, workspace, references, root, signal, files);
   if (typeof outcome === "string") return { ...NO_RUN, handler, reason: outcome };
   const answer = hookAnswerOf(outcome, handler.event);
   const common = { handler, exitCode: outcome.exitCode, terminatedBy: outcome.terminatedBy, durationMs: 0, stderr: safeHookText(outcome.stderr.text) };
@@ -156,6 +157,8 @@ export interface NativeCommandHooksContext {
   readonly delegated?: boolean;
   /** HP-22 phase 2: these are the organisation floor's required hooks; their programs are rechecked instead of a folder tree. */
   readonly organisation?: OrganisationHooks;
+  /** These are the person's own hooks for all folders: their files stand in AMC's own folder (personHooks.ts). */
+  readonly person?: true;
 }
 
 export class NativeCommandHooks implements NativeHookRuntime {
@@ -171,7 +174,7 @@ export class NativeCommandHooks implements NativeHookRuntime {
   handles(event: NativeCommandHookEvent, key?: string): boolean { return this.handlers(event, key).length > 0; }
 
   private identity(handler?: NativeCommandHookHandler): string {
-    const source = this.context.organisation === undefined ? `hooks.json sha256 ${this.sha256 ?? "unreadable"}` : `managed-floor: required hook of the organisation floor ${this.context.organisation.label}`;
+    const source = this.context.person === true ? "your hooks for all folders" : this.context.organisation === undefined ? `hooks.json sha256 ${this.sha256 ?? "unreadable"}` : `managed-floor: required hook of the organisation floor ${this.context.organisation.label}`;
     return `${source}${handler === undefined ? "" : ` ${handler.event} #${handler.index}`}`;
   }
   /** `manifestDigest` is null, never a made-up digest, when the file could not be read. */
@@ -184,7 +187,7 @@ export class NativeCommandHooks implements NativeHookRuntime {
   /** One evidence row; the reason it could not be written, or undefined. Never thrown: the caller decides what it costs. */
   private write(event: NativeCommandHookEvent, run: NativeCommandHookRun | { readonly code: string; readonly decision: string }, extra: Record<string, unknown> = {}): string | undefined {
     if (this.context.record === undefined) return undefined;
-    const floor = this.context.organisation === undefined ? {} : { managedFloor: this.context.organisation.label };
+    const floor = this.context.organisation === undefined ? this.context.person === true ? { everywhere: true } : {} : { managedFloor: this.context.organisation.label };
     try { this.context.record(hookRunRow(event, this.sha256, run, { sessionId: this.base().sessionId, ...floor, ...extra })); return undefined; }
     catch (error) { return `the hook's evidence row could not be written (${safeHookText(error instanceof Error ? error.message : String(error))})`; }
   }
@@ -211,7 +214,12 @@ export class NativeCommandHooks implements NativeHookRuntime {
   /** A trusted load's per-spawn recheck: the bound folder tree, or for the organisation's hooks their root-owned programs. */
   private stale(): string | undefined {
     if (this.load.status !== "trusted") return undefined;
-    return this.context.organisation !== undefined ? this.context.organisation.recheck() : staleCommandHookReferences(this.context.workspace, this.load);
+    return this.context.organisation !== undefined ? this.context.organisation.recheck() : this.staleFiles(this.load);
+  }
+  private get root(): string { return this.context.person === true ? personHooksRoot() : this.context.workspace; }
+  private staleFiles(load: Extract<NativeCommandHookLoad, { status: "trusted" }>): string | undefined {
+    const stale = staleCommandHookReferences(this.root, load);
+    return stale !== undefined && this.context.person === true ? "one of their files changed. A person has to look at them on the page Hooks" : stale;
   }
   private refusalCode(): string { return this.load.status === "invalid" ? "HOOKS_INVALID" : "HOOKS_UNTRUSTED"; }
 
@@ -224,7 +232,7 @@ export class NativeCommandHooks implements NativeHookRuntime {
     for (const handler of this.handlers(event, key)) {
       if (this.stale() !== undefined) return refuse("HOOKS_UNTRUSTED");
       const handed = places === undefined ? undefined : filesAfter(this.context.workspace, places);
-      const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal, handed?.files);
+      const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal, handed?.files, this.root);
       this.writeObserved(event, run, handed === undefined || handed.leftOut === 0 ? extra : { ...extra, filesLeftOut: handed.leftOut });
       runs.push(run);
     }
@@ -278,7 +286,7 @@ export class NativeCommandHooks implements NativeHookRuntime {
       }
       const stale = this.refusal(); // immediately before each spawn, not once per decision
       if (stale !== undefined) return { deny: this.write(event, { code: "HOOKS_UNTRUSTED", decision: "deny" }, extra) ?? stale };
-      const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal, files);
+      const run = await runNativeCommandHook(handler, nativeCommandHookInput(event, this.base(), detail), this.context.workspace, this.load.references, signal, files, this.root);
       const unwritten = this.write(event, run, extra);
       if (unwritten !== undefined) return { deny: `${this.identity(handler)}: ${unwritten}` };
       if (run.decision === "deny") return { deny: `${this.identity(handler)}: ${run.reason ?? "hook denied"}` };
@@ -363,8 +371,10 @@ export async function promptHookRefusal(init: PromptHookInit): Promise<PromptHoo
   const denied = organisation === null ? undefined : await new NativeCommandHooks(organisation.load, { ...context, organisation: organisation.organisation })
     .promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
   if (denied !== undefined) return { kind: "denied", text: denied };
-  const load = loadRunnableCommandHooks(init.workspace);
-  if (load.status === "absent") return undefined;
-  const text = await new NativeCommandHooks(load, context).promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
-  return text === undefined ? undefined : { kind: load.status === "trusted" ? "denied" : "untrusted", text };
+  for (const [load, more] of [[loadPersonHooks(init.workspace), { person: true as const }], [loadRunnableCommandHooks(init.workspace), {}]] as const) {
+    if (load.status === "absent") continue;
+    const text = await new NativeCommandHooks(load, { ...context, ...more }).promptSubmit(init.prompt, init.signal, init.skill, init.completeMcpPrompt);
+    if (text !== undefined) return { kind: load.status === "trusted" ? "denied" : "untrusted", text };
+  }
+  return undefined;
 }

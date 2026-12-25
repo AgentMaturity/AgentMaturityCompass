@@ -107,6 +107,20 @@ Each case has a unique `id`, an `event`, and for tool events an optional `tool` 
 
 The command exits 0 when every case passed, 1 when a case failed or reached no hook, and 2 when the file is invalid (nothing runs). `--json` prints `{ ok, status, cases: [{ id, event, status, mismatches, actual }] }`; the mismatch codes are `DECISION_MISMATCH`, `REASON_MISMATCH`, `HOOK_FAILED`, `EXIT_CODE_MISMATCH`, `HOOK_TERMINATED`, `HOOK_NOT_REACHED` and `EVENT_NOT_EMITTED`. For an `observed` case, `actual` carries the decision as the loop would record it (`observed`, or `failed` when a hook failed), the exit code and, for a hook that was stopped, `terminatedBy`; the text output prints it as `exit=`. `allow` means no workspace hook denied: the loop's own guards and any organisation-floor hooks are not exercised. A `PermissionRequest` case with `gated` true, or one a hook answers `ask`, also runs your `Notification` handlers, as the loop does. Results depend on this machine's trust of the folder and the hooks file, and on the organisation floor.
 
+## Your own hooks for all folders
+
+On the page Hooks, a new hook counts "Only in this folder" or "In all my folders". The second kind stands in AMC's own
+folder: `<AMC home>/hooks/.amc/hooks.json`, with its scripts in `<AMC home>/hooks/.amc/hooks/`. The shape, the limits and the trust
+are the same as for a folder, and like every hook it can watch, refuse or ask for a person, and allows nothing.
+
+- Order: the hooks of your organisation, then yours, then the ones of the folder. The first refusal counts.
+- Each folder's page Hooks shows them under "Yours, in all folders", with a switch for that folder. The switch needs your password and leaves a signed row.
+- When one of their files changes, AMC refuses every action of an AI in the folders where they are on, until you look again.
+- The signed row of each run has `everywhere: true`, and `amc session show` says "of yours for all folders".
+- The program of such a hook must stand outside the folder where the AI works. AMC checks that before each run.
+- They do not run where the organisation switched hooks off (`extensions.workspaceCommandHooks: false`), nor in a regulated project.
+- Where they are on, AMC starts no Claude Code, Codex or other outside helper, as with the hooks of a folder.
+
 ## What a hook receives and may answer
 
 JSON on stdin, with Claude Code's field names: `hook_event_name`, `session_id` (null before a session exists), `cwd`, and per event:
