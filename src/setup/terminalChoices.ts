@@ -15,6 +15,9 @@ export function menuWanted(workspace = process.cwd()): boolean {
   return mine(workspace)?.get("terminal.menu") !== false;
 }
 
+/** "How much you see" on Pro: the chat in a terminal then shows the lines for experts too. */
+export const seesAll = (workspace: string): boolean => mine(workspace)?.get("look.depth") === "pro";
+
 /** Lines without moving signs. `SCREEN_READER` says so for one call, and so the programs of the chat learn it. */
 export function plainLines(workspace: string, env: NodeJS.ProcessEnv = process.env): boolean {
   if (!env.SCREEN_READER && mine(workspace)?.get("terminal.screen-reader") === true) env.SCREEN_READER = "1";

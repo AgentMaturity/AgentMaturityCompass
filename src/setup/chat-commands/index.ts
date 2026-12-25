@@ -1,6 +1,7 @@
 import { again } from "./again.js";
 import { allowed } from "./allowed.js";
 import { bookmark, bookmarks } from "./bookmarks.js";
+import { browser } from "./browser.js";
 import { btw } from "./btw.js";
 import { checks } from "./checks.js";
 import { clear } from "./clear.js";
@@ -43,5 +44,5 @@ import { told } from "./told.js";
 import { withdraw } from "./withdraw.js";
 
 /** The commands of the terminal chat, in the order of /help. */
-export const CHAT_COMMANDS: readonly ChatCommand[] = [help, status, model, effort, style, mode, plan, research, goal, steer, queue, edit, btw, clear, show, copy, exportPage, receipt, inspect, verify, context, told, compact, fork, resume, mcp,
+export const CHAT_COMMANDS: readonly ChatCommand[] = [help, status, model, effort, style, mode, plan, research, goal, steer, queue, edit, btw, clear, show, copy, browser, exportPage, receipt, inspect, verify, context, told, compact, fork, resume, mcp,
   remember, instructions, extensions, load, unload, skills, hooks, cost, diff, rewind, checks, commit, pr, rules, allowed, again, withdraw, bookmark, bookmarks, exit];

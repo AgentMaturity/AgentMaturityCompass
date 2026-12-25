@@ -11,7 +11,7 @@ export const told: ChatCommand = {
   description: "Show what the AI was told",
   async run(words, chat) {
     const one = await toldInSession(chat.workspace, chat.sessionId!, questionNumber(words.trim()));
-    for (const line of toldLines(one, false)) chat.log(escapeTerminalControls(line));
+    for (const line of toldLines(one, false)) chat.say(escapeTerminalControls(line));
     chat.log(escapeTerminalControls(`To read the words, in another terminal: amc told ${chat.sessionId} --turn ${one.message} --words`));
   }
 };

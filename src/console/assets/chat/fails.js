@@ -120,8 +120,10 @@ const FAILS = {
   moved: () => ["An owner gave this AI another address.", `${KEPT} Nothing went to the old address. Send them again: AMC then uses the new one.`, AGAIN],
   locked: ({ why }) => ["The place where AMC keeps your keys is locked.", why || `${KEPT} Unlock it, then try again.`, AGAIN],
   untrusted: () => ["This computer does not trust this folder yet.",
-    html`${KEPT} Its settings may come from somebody else. Look at them and trust them in the terminal: <code>amc trust workspace</code>`,
-    AGAIN],
+    `${KEPT} Its settings may come from somebody else. Look at them first. Then send your words again.`, ["Look at it and decide…", { act: "fo-trust" }]],
+  neverClosed: () => ["The record of this folder has a part that was never closed.", html`${KEPT} AMC starts no chat before it is closed. In a terminal,
+    <code>amc verify --repair</code> shows it and changes nothing. Then <code>amc verify --repair --apply</code> closes it.`, AGAIN],
+  broken: () => ["The record of this folder does not check out.", html`${KEPT} AMC starts no chat until that is solved. In a terminal, <code>amc verify</code> shows what is wrong.`, AGAIN],
   way: ({ why }) => ["AMC cannot work in this way here.", `${why ?? ""} ${KEPT} Choose another way of working at the message box.`.trim(), AGAIN],
   unstarted: () => ["AMC could not start this chat.", KEPT, AGAIN],
   web: () => ["This AI cannot search the web here.", "Choose another AI or ask without the web.", PLAIN],
@@ -148,7 +150,7 @@ const KINDS = {
   NATIVE_TASK_CONTINUED: "window", NATIVE_TASK_CHANGED: "window", NATIVE_STALE_REVISION: "window", NATIVE_TURN_BUSY: "window", NATIVE_TOOLS_NOT_READY: "folder",
   NATIVE_FAST_UNAVAILABLE: "slow", NATIVE_WEB_UNAVAILABLE: "web", NATIVE_WEB_BLOCKED: "webBlocked", NATIVE_WEB_SITES: "choice", NATIVE_VALUE_REFUSED: "choice", NATIVE_SKILL_NOT_STARTED: "skill", WEB_REFUSED: "webRefused",
   NATIVE_SCOPE_CHANGED: "folder", NATIVE_WORKSPACE_NOT_TRUSTED: "folder", NATIVE_RESIDENCY_REFUSED: "rules",
-  NATIVE_NOT_RESUMABLE: "closed", NATIVE_RECOVERY_REFUSED: "closed", NATIVE_RESUME_REFUSED: "closed", NATIVE_TASK_CLOSED: "closed",
+  AMC_EVIDENCE_INTEGRITY: "broken", NATIVE_NOT_RESUMABLE: "closed", NATIVE_RECOVERY_REFUSED: "closed", NATIVE_RESUME_REFUSED: "closed", NATIVE_TASK_CLOSED: "closed",
   NATIVE_TASK_ARCHIVED: "closed", NATIVE_TASK_DESCRIPTOR_UNTRUSTED: "closed", NATIVE_ALREADY_ACTIVE: "window",
   NATIVE_OPERATION_BUSY: "window", NATIVE_INPUT_UNSUPPORTED: "cannot", NATIVE_INPUT_NOT_NEGOTIATED: "cannot",
   NATIVE_SHUTTING_DOWN: "amc", NATIVE_SETUPS_NOT_SIGNED: "setup", NATIVE_SETUP_GONE: "setup", NATIVE_SETUP_CHANGED: "setup", NATIVE_SETUP_OTHER_AI: "setup",
@@ -173,6 +175,7 @@ const NO_COPY = /^NATIVE_FORK_/;
 
 /** Why a chat never began: AMC says it in a sentence, without a code. */
 const NEVER_BEGAN = [
+  [/^AMC_EVIDENCE_INTEGRITY:/, "broken"],
   [/a chat here needs it/, "programs"], [/no key for this AI company/, "missing"], [/key store|cannot open the keys/, "locked"],
   [/amc trust workspace/, "untrusted"], [/Sign in to ChatGPT/, "signin"], [/ proxy .*Nothing was sent\.$|kind of proxy/, "proxy"]
 ];
@@ -180,10 +183,13 @@ const NEVER_BEGAN = [
 /** The sentence of AMC about the signed file with the addresses stands inside others, for example when a chat cannot start again. */
 const noAddresses = (words) => typeof words === "string" && words.includes("cannot check the file .amc/ais.yaml");
 
+const neverClosed = (words) => typeof words === "string" && words.includes("has a part that was never closed");
+
 /** What a refused request means. AMC gave no answer at all when there is no status. */
 export function kindOf(error, ai) {
   if (error?.message?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error?.message)) return "addresses";
+  if (neverClosed(error?.message)) return "neverClosed";
   if (!error?.status && !error?.code) return "amc";
   if (error.status === 401) return "out";
   if (NO_LIST.includes(error.code) && !onThisComputer(ai)) return "nameless";
@@ -197,6 +203,7 @@ export function endedBadly(task, turn) {
   const { state, turnEndReason: end, history, failure, error } = task;
   if (error?.startsWith?.(rulesNotice)) return "aiRules";
   if (noAddresses(error)) return "addresses";
+  if (neverClosed(error)) return "neverClosed";
   if (failure) {
     if (task.fast && ["AI_BUSY", "AI_CANNOT"].includes(failure.code)) return "slow";
     return failure.code === "NO_CONTACT" && onThisComputer(task) ? "off" : KINDS[failure.code] ?? "unknown";
@@ -228,5 +235,5 @@ export function failCard(fail, more = "") {
       ${btn(CHOOSE[0], { act: "who", quiet: true })}</div><p>${next.sentence}</p>
       ${fail.kind === "away" && fail.through && html`<p>AMC asked ${companyOf(fail.ai)} through the proxy ${fail.through}.</p>`}${more}</div></div>`;
   return html`<div class="c-fail" data-result>${ico("alert", 24)}<div><h2>${title}</h2><p>${text}</p>
-    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${fail.kind === "choice" && btn(...AGAIN)}</div>${more}</div></div>`;
+    <div class="actions">${btn(help[0], { ...help[1], go: true })}${fail.kind === "many" && btn("Choose chats to close", { act: "make-room" })}${["choice", "untrusted"].includes(fail.kind) && btn(...AGAIN)}</div>${more}</div></div>`;
 }

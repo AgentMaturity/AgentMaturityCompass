@@ -127,8 +127,10 @@ function begun({ can, chats }) {
   const without = kept.plain || kept.web || old || isPrivate({ tune: kept.tune }); // what the person chose here, before the usual start
   const chosen = kept.folder && !old && can.scope.ready && offerOf(can, ai)?.tools !== false ? kept.folder : null, folder = chosen ?? (without ? null : first.folder);
   const web = kept.web === undefined ? usualWeb(can, ai) : webFor(can, ai, kept.web);
+  const { validation, ...settings } = staying(kept.settings, folder);
   return {
-    ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) || kept.way === "small" && can.scope?.smallChanges ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web, settings: staying(kept.settings),
+    ai, folder, way: !kept.way ? first.way : can.scope?.ways?.includes(kept.way) || kept.way === "small" && can.scope?.smallChanges ? kept.way : undefined, beforePlan: kept.beforePlan, without: !without && first.without, work: Boolean(folder), web: !folder && web,
+    settings: { ...settings, ...(validation && validation.configSha256 === can.validation?.configSha256 && { validation }) },
     servers: Array.isArray(kept.servers) ? kept.servers : null,
     tune: own ? kept.tune ?? {} : {}, notice: old ? RULES_CHANGED : without ? "" : first.notice
   };

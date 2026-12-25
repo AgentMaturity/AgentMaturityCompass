@@ -69,7 +69,7 @@ const WHY: Readonly<Record<Exclude<HooksState, "invalid">, string>> = {
   none: "A hook is a small program of yours. AMC runs it at a fixed moment, such as before the AI writes a file, and it may refuse.",
   works: "These hooks run in every chat that uses this folder. A change to any of their files stops them until somebody looks again.",
   off: "Every hook of this folder is switched off, so AMC runs none of them. You still trust them.",
-  "folder-not-trusted": "Nobody has trusted this folder on this computer, so its hooks do not run. This command in a terminal trusts it: amc trust workspace",
+  "folder-not-trusted": "Nobody has trusted this folder on this computer, so its hooks do not run. In a terminal: amc trust workspace",
   "turned-off": "Your organisation switched the hooks of folders off, so these do not run.",
   waiting: `Nobody has looked at these hooks on this computer yet. Read the programs, then trust them. ${REFUSES}`,
   changed: `Something is different since somebody trusted these hooks. Look at it again. ${REFUSES}`,

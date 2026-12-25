@@ -19,6 +19,7 @@
 import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { quietly } from "../net/companyNetwork.js";
 import { bridgedCliChildEnv } from "../utils/providerKeys.js";
 
 /**
@@ -238,7 +239,7 @@ function ownPersonCommand(argv: readonly string[]): string | null {
   if (command === "me" || command === "settings" || command === "told") return command;
   if (command === "instructions" && ["add", "off", "on"].includes(sub)) return `instructions ${sub}`;
   if (command === "sandbox" && sub === "try") return "sandbox try";
-  if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit", "plan"].includes(sub)) return `session ${sub}`;
+  if (command === "session" && ["open", "rename", "away", "back", "find", "project", "commit", "plan", "check"].includes(sub)) return `session ${sub}`;
   if ((command === "models" && sub === "first") || (command === "folders" && sub === "open")) return `${command} ${sub}`;
   if (command === "sessions" && ["bring", "brought"].includes(sub)) return `sessions ${sub}`;
   if (command === "sessions" && sub === "list" && !listsActivityOnly(argv)) return "sessions list";
@@ -373,7 +374,7 @@ export function runAmcCommand(workspace: string, input: {
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
 
-    const child = spawn(process.execPath, [AMC_CLI_ENTRY, ...input.argv], {
+    const child = spawn(process.execPath, [...quietly(input.env), AMC_CLI_ENTRY, ...input.argv], {
       cwd: workspace,
       env: { ...input.env, AMC_NON_INTERACTIVE: "1", NO_COLOR: "1", FORCE_COLOR: "0" },
       stdio: ["ignore", "pipe", "pipe"],

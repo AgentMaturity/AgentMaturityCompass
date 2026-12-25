@@ -8,8 +8,8 @@ export const receipt: ChatCommand = {
   pro: true,
   needsChat: true,
   description: "Say what the AI did and who said yes",
-  async run(_, { workspace, sessionId, summary, say }) {
+  async run(_, { workspace, sessionId, summary, say, own }) {
     say(receiptOf(workspace, sessionId!) ?? "The AI used no tools in this chat, so there is nothing to list.");
-    if (summary !== null) say(`Used: ${usageInWords(summary.usage)}.`);
+    if (summary !== null) say(`Used: ${usageInWords(summary.usage, own.free())}.`);
   }
 };

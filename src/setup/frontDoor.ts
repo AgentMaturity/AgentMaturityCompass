@@ -13,7 +13,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import inquirer from "inquirer";
 import { getAgentPaths } from "../fleet/paths.js";
-import { menuWanted } from "./terminalChoices.js";
+import { quietly } from "../net/companyNetwork.js";
+import { readyAi, type ReadyAi } from "./starterAi.js";
+import { menuWanted, seesAll } from "./terminalChoices.js";
 import { runningStudioBridgeBase } from "../studio/studioBridge.js";
 import { defaultPortOrFree } from "../studio/studioLifecycle.js";
 import { writeFileAtomic } from "../utils/fs.js";
@@ -39,6 +41,10 @@ export interface FrontDoorState {
   readonly lastChoice: FrontDoorChoice | null;
   /** UX-01: this folder has `init --coding`'s setup ("ready"), or is a menu workspace that can move to it ("can-set-up"). */
   readonly coding?: "ready" | "can-set-up" | "interrupted";
+  /** What answers when the person chooses to chat here, besides a key in the environment (starterAi.ts). Null: the list of `amc chat` helps to get one. */
+  readonly answers?: ReadyAi | null;
+  /** "How much you see" is on Pro: the menu then has the lines that only open another page of the same. */
+  readonly all?: boolean;
   /** The first words of the newest terminal chat that can go on; empty when AMC cannot show them. */
   readonly lastChat?: string | null;
 }
@@ -65,25 +71,30 @@ function agentOption(report: SignInReport): MenuOption | null {
   return null; // not installed, or its status could not be read: nothing it offers can work right now
 }
 
-/** Only options that can work now, in this order: the agents, chat with a found key, the demo, the console, the score. */
+/** `chat` in a folder that is ready for work: the same command with the tools of the folder, so one line is enough for both. */
+function chatOption({ coding, providerKeys: [key], answers }: FrontDoorState): MenuOption {
+  const found = key !== undefined ? ` (${key.apiKeyEnv} found)` : " (choose an AI)", ai = key === undefined && answers ? escapeTerminalControls(answers.name) : null;
+  return coding === "ready" ? { value: "coding-chat", name: `Work here with ${ai ?? `an AI${found}`}. It asks before edits and commands` }
+    : { value: "chat", name: `Chat here in the terminal${ai === null ? found : `, with ${ai}`}` };
+}
+
+/** Only options that can work now, in this order: chat here, in the browser, the last chat, the agents, the demo, a job, the score. */
 export function menuOptions(state: FrontDoorState): MenuOption[] {
-  const key = state.providerKeys[0];
   return [
+    chatOption(state),
     { value: "browser-chat", name: "Chat with an AI in my browser" },
     ...(state.lastChat === undefined || state.lastChat === null ? [] : [{ value: "last-chat" as const, name: `Go on with your last chat${state.lastChat === "" ? "" : `: ${escapeTerminalControls(state.lastChat)}`}` }]),
     ...state.signIn.map(agentOption).filter((option): option is MenuOption => option !== null),
-    ...(state.coding === "ready" ? [{ value: "coding-chat" as const, name: "Work here with an agent (asks before edits and commands)" }]
-      : state.coding === "can-set-up" ? [{ value: "coding-setup" as const, name: "Set up file edits and commands (asks you first)" }]
-        : state.coding === "interrupted" ? [{ value: "coding-setup" as const, name: "Finish or undo the interrupted setup (asks you first)" }] : []),
-    ...(key === undefined ? [] : [{ value: "chat" as const, name: `Chat with an AI (${key.apiKeyEnv} found)` }]),
+    ...(state.coding === "can-set-up" ? [{ value: "coding-setup" as const, name: "Set up file edits and commands (asks you first)" }]
+      : state.coding === "interrupted" ? [{ value: "coding-setup" as const, name: "Finish or undo the interrupted setup (asks you first)" }] : []),
     { value: "demo-chat", name: "Try made-up answers (no account or key needed)" },
     { value: "build", name: "Give an agent a job" },
-    { value: "console", name: state.studioRunning ? "Open AMC in my browser (AMC is running)" : "Open AMC in my browser" },
+    ...(state.all === true || state.studioRunning ? [{ value: "console" as const, name: state.studioRunning ? "Open AMC in my browser (AMC is running)" : "Open AMC in my browser" }] : []),
     { value: "score", name: state.hasRun ? "Score this folder" : "Score this folder (no score yet)" }
   ];
 }
 
-const BEST: readonly FrontDoorChoice[] = ["watch-claude", "watch-codex", "coding-chat", "chat", "demo-chat"];
+const BEST: readonly FrontDoorChoice[] = ["watch-claude", "watch-codex", "coding-chat", "chat"];
 
 /**
  * Choices that start AMC's background services, open a browser, or change what an agent may do here (the coding
@@ -102,21 +113,20 @@ export function defaultChoice(state: FrontDoorState): FrontDoorChoice {
 }
 
 const NEXT_LABEL: Partial<Record<FrontDoorChoice, string>> = {
-  "watch-claude": "Watch Claude Code", "watch-codex": "Watch Codex", "coding-chat": "Work here with an agent", chat: "Chat with an AI",
-  "demo-chat": "Try made-up answers"
+  "watch-claude": "Watch Claude Code", "watch-codex": "Watch Codex", "coding-chat": "Work here with an AI", chat: "Chat here in the terminal"
 };
 
 /** One next step under the score: the best menu choice when AMC knows what is here, else the menu itself. */
 export function scoreNextStep(state: FrontDoorState | null): string {
   if (state === null) return "Next: type amc to open AMC or choose a job.";
   const offered = new Set(menuOptions(state).map((option) => option.value));
-  const best = BEST.find((choice) => offered.has(choice)) ?? "demo-chat";
+  const best = BEST.find((choice) => offered.has(choice)) ?? "chat";
   return `Next: run amc and choose ${NEXT_LABEL[best]}.`;
 }
 
-/** `amc agent-loop chat` arguments: a found key's provider and its reference name (never the value), or the stub demo. */
-export function chatArgs(key: DetectedProviderKey | null): string[] {
-  if (key === null) return ["agent-loop", "chat", "--provider", "stub"];
+/** `amc agent-loop chat` arguments: a found key's provider and its reference name (never the value), else the AI that is ready, else none: chat shows its list. */
+export function chatArgs(key: DetectedProviderKey | null, answers: ReadyAi | null = null): string[] {
+  if (key === null) return ["agent-loop", "chat", ...(answers?.ai === undefined ? [] : ["--provider", answers.ai.provider, "--model", answers.ai.model])];
   return NATIVE_FIRST_USE_PROVIDERS.includes(key.id) ? ["agent-loop", "chat", "--provider", key.id, "--credential", key.apiKeyEnv] : ["agent-loop", "chat"];
 }
 
@@ -149,6 +159,8 @@ export function saveLastChoice(workspace: string, choice: FrontDoorChoice): void
 export interface FrontDoorIo {
   readonly log: (line: string) => void;
   readonly detect: () => FrontDoorState;
+  /** Looks once, at the programs on this computer only, for an AI that can answer. */
+  readonly answers?: () => Promise<ReadyAi | null>;
   readonly select: (message: string, options: readonly MenuOption[], selected: FrontDoorChoice) => Promise<FrontDoorChoice>;
   /** A yes/no question whose default is yes. */
   readonly confirm: (message: string) => Promise<boolean>;
@@ -256,10 +268,10 @@ async function act(io: FrontDoorIo, choice: FrontDoorChoice, state: FrontDoorSta
     // `init --coding` asks the person before it changes anything, and the menu comes back with the coding chat on it.
     case "coding-setup": io.runAmc(["init", "--coding"], true); return "menu";
     // The operator's own environment: after the setup the vault opens only with the passphrase the person chose.
-    case "coding-chat": io.runAmc([...chatArgs(state.providerKeys[0] ?? null), "--tools", "workspace", "--approval-mode", "default"]); return "done";
+    case "coding-chat": io.runAmc([...chatArgs(state.providerKeys[0] ?? null, state.answers), "--tools", "workspace", "--approval-mode", "default"]); return "done";
     case "last-chat": io.runAmc(["agent-loop", "chat", "--continue"], true); return "done";
-    case "chat": io.runAmc(chatArgs(state.providerKeys[0] ?? null), true); return "done";
-    case "demo-chat": io.runAmc(chatArgs(null), true); return "done";
+    case "chat": io.runAmc(chatArgs(state.providerKeys[0] ?? null, state.answers), true); return "done";
+    case "demo-chat": io.runAmc(["agent-loop", "chat", "--provider", "stub"], true); return "done";
     case "build": await buildAgent(io, state.studioRunning); return "done";
     case "console": await openConsole(io); return "done";
     default: await io.showScore(scoreNextStep(state)); return "done";
@@ -270,8 +282,9 @@ async function act(io: FrontDoorIo, choice: FrontDoorChoice, state: FrontDoorSta
 export async function runFrontDoor(io: FrontDoorIo, announced = false): Promise<void> {
   if (!announced) io.log(STARTING);
   io.log(logo(["Welcome to AMC.", "Choose with the arrow keys.", "", "Press Enter to continue."]));
+  const answers = await io.answers?.() ?? null;
   for (;;) {
-    const state = io.detect();
+    const state = { ...io.detect(), answers };
     const choice = await io.select("What do you want to do?", menuOptions(state), defaultChoice(state));
     io.saveChoice(choice);
     if ((await act(io, choice, state)) === "done") return;
@@ -330,12 +343,13 @@ export function terminalFrontDoorIo(params: { workspace: string; agentId: string
   return {
     log: (line) => console.log(line),
     detect: () => ({ signIn: inspectSignIn(), providerKeys: detectProviderKeys(operatorEnv), studioRunning: studioOrigin(workspace) !== null,
-      hasRun: hasRun(workspace, agentId), lastChoice: readLastChoice(workspace), lastChat: lastChatName(workspace, agentId), ...codingState(workspace) }),
+      hasRun: hasRun(workspace, agentId), lastChoice: readLastChoice(workspace), lastChat: lastChatName(workspace, agentId), all: seesAll(workspace), ...codingState(workspace) }),
+    answers: () => readyAi(workspace),
     select: async (message, options, selected) => (await inquirer.prompt<{ choice: FrontDoorChoice }>([{ type: "select", name: "choice", message,
       choices: options.map((option) => ({ name: option.name, value: option.value })), default: selected }])).choice,
     confirm: async (message) => (await inquirer.prompt<{ yes: boolean }>([{ type: "confirm", name: "yes", message, default: true }])).yes,
     runAmc: (args, chat, extraEnv) => {
-      const code = attached(process.execPath, [entry, ...args], workspace, { ...(chat === true ? process.env : operatorEnv), ...extraEnv });
+      const code = attached(process.execPath, [...quietly(), entry, ...args], workspace, { ...(chat === true ? process.env : operatorEnv), ...extraEnv });
       // A child can change the vault passphrase (the coding setup does): one that no longer opens the vault is not passed on.
       const held = process.env.AMC_VAULT_PASSPHRASE;
       if (held && vaultExists(workspace) && !vaultOpensWith(workspace, held)) delete process.env.AMC_VAULT_PASSPHRASE;

@@ -9,8 +9,8 @@ import { unlockVault, vaultOpensWith } from "./vault.js";
 
 type KeptFolder = { readonly opened: true } | { readonly opened: false; readonly reason: "locked" | "agent-mode" | "agent-marker" | "unanchored" };
 
-/** `told` hears each step that needed a yes and was refused. */
-export function openKeptFolder(workspace: string, told?: (sentence: string) => void, env: NodeJS.ProcessEnv = process.env): KeptFolder {
+/** `told` hears each step that needed a yes and was refused. `hint` says how such a step gets a question. */
+export function openKeptFolder(workspace: string, told?: (sentence: string) => void, hint?: string, env: NodeJS.ProcessEnv = process.env): KeptFolder {
   // Into a scratch environment, never this process's: the programs that AMC starts must not find it there.
   const scratch: NodeJS.ProcessEnv = { ...env, AMC_VAULT_PASSPHRASE: "" };
   const kept = loadLocalVaultPassphrase(workspace, scratch);
@@ -18,7 +18,7 @@ export function openKeptFolder(workspace: string, told?: (sentence: string) => v
   const passphrase = scratch.AMC_VAULT_PASSPHRASE ?? "";
   if (!vaultOpensWith(workspace, passphrase)) return { opened: false, reason: "locked" };
   unlockVault(workspace, passphrase);
-  rememberNobodyHere(workspace, told);
+  rememberNobodyHere(workspace, told, hint);
   return { opened: true };
 }
 

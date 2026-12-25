@@ -102,6 +102,9 @@ export const approvalDecisionSchema = z.object({
   // Nobody signed in for this yes: the same step had a yes for the whole chat, given at `since`. Only standing/match.ts
   // counts such a row, and only while that yes holds; every other reader sees a self-asserted answer.
   standing: z.strictObject({ record: z.string().min(1), fingerprint: z.string().regex(/^[a-f0-9]{64}$/), since: z.number().int() }).optional(),
+  // Nobody signed in for this yes: a person chose it in this editor. Only editorYes.ts counts such a row, and only while the
+  // permission that it names holds; every other reader sees a self-asserted answer.
+  editor: z.strictObject({ name: z.enum(["zed", "jetbrains"]), permission: z.string().min(1) }).optional(),
   decisionTs: z.number().int()
 });
 

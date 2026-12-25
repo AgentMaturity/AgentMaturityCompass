@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { deliverApprovalLifecycle } from "../approvals/approvalDelivery.js";
 import { cliInitiator, decideApprovalForIntent } from "../approvals/approvalEngine.js";
+import { EDITOR_NAMES, editorMayAnswer, editorPermission, type EditorName, type EditorPermission } from "../approvals/editorYes.js";
 import { approvalRequestBindingDigest } from "../approvals/approvalSchemas.js";
 import { getApprovalInboxItem, type ApprovalInboxItem } from "../approvals/approvalInbox.js";
 import { denialWordsRefusal, NO_REASON_GIVEN } from "../approvals/seam/denialWords.js";
@@ -27,7 +28,10 @@ import { acpToolKind } from "./acpToolCallView.js";
  *     as its own engine poll sees that recorded decision; the read-back here only confirms, after the fact, that a
  *     decision by the pinned login with the shown digest exists, and cancels the turn when none does. The reason is
  *     never invented: the client supplies one in `_meta["dev.agentmaturity.amc"].reason` on its response, or the
- *     operator fixed one with `--reviewer-reason`.
+ *     operator fixed one with `--reviewer-reason`;
+ *   - without such a login, `allow_once` is offered too when a person allowed this editor to show the questions of this
+ *     folder (`amc editor zed`), and only where the rules leave the step to the one person at this computer. The answer is
+ *     recorded in this process, says that nobody signed in, and names the editor and its permission. The engine checks both.
  * Anything short of a confirmed signed decision cancels the turn; the request stays in the inbox for the approvals CLI.
  * The request names the gated `tool_call` by its committed id (the server flushes that row first), and it is bound to
  * the prompt that raised it: a late answer cancels that prompt or nothing. The request is withdrawn (the server sends
@@ -69,6 +73,7 @@ export interface AcpPermissionHandlerInit {
   /** How to run `amc approvals approve`: this same CLI, never a shell. */
   readonly cli: { readonly execPath: string; readonly execArgv: readonly string[]; readonly entry: string };
   readonly reviewer?: AcpPermissionReviewer;
+  readonly editor?: EditorName;
   readonly log: (message: string) => void;
 }
 
@@ -135,11 +140,27 @@ export function createAcpPermissionHandler(init: AcpPermissionHandlerInit): { re
       mode: request.effectiveMode, expectedRequestDigestSha256: approvalRequestBindingDigest(request),
       ...(actor ? { userId: actor.userId, username: actor.username, userRoles: actor.roles, reviewerAuthentication: "authenticated" as const, reason: said ?? NO_REASON_GIVEN }
         // Nobody signed in: as `amc approvals deny` records it, for the role that this question asks.
-        : { userId: account, username: account, userRoles: request.rolesAllowed.slice(0, 1), reviewerAuthentication: "self-asserted" as const, reason: "Refused in an editor; nobody signed in." }) });
+        : { userId: account, username: account, userRoles: request.rolesAllowed.slice(0, 1), reviewerAuthentication: "self-asserted" as const, reason: `Refused in ${init.editor === undefined ? "an editor" : EDITOR_NAMES[init.editor]}; nobody signed in.` }) });
     if (approval.status !== "DENIED") { init.log("the no did not count; cancelling the turn"); event.cancelTurn("acp-permission-unconfirmed"); return; }
     init.log(`signed no ${approval.lastDecisionId}; the turn goes on`);
     await deliverApprovalLifecycle({ workspace, agentId: request.agentId, approvalRequestId: request.approvalRequestId, trigger: "DECISION_RECORDED" })
       .catch(() => init.log("the message about this answer could not be sent; the no stands"));
+  }
+
+  /** "Yes, once" from an editor that a person allowed to send it. The engine reads that permission again before it signs. */
+  async function yesFromEditor(event: AcpApprovalRaised, item: ApprovalInboxItem, { editor, permissionId, givenBy }: EditorPermission): Promise<void> {
+    const current = pending(event), { request } = current;
+    if (current.status !== "PENDING") { init.log(`approval ${event.approvalRequestId} was already ${current.status} when the client said yes; nothing decided`); return; }
+    if (current.requestDigestSha256 !== item.requestDigestSha256) throw new Error("The approval changed while the client was deciding; no decision sent");
+    if (editorPermission(workspace, editor)?.permissionId !== permissionId || !editorMayAnswer(workspace, request)) {
+      init.log(`${EDITOR_NAMES[editor]} may not send a yes any more; cancelling the turn`); event.cancelTurn("acp-permission-taken-back"); return;
+    }
+    const { approval } = decideApprovalForIntent({ workspace, agentId: request.agentId, approvalId: request.approvalRequestId, decision: "APPROVED", mode: request.effectiveMode,
+      userId: givenBy, username: givenBy, userRoles: ["OWNER"], reviewerAuthentication: "self-asserted", editor: { name: editor, permission: permissionId },
+      expectedRequestDigestSha256: approvalRequestBindingDigest(request), reason: `Allowed once in ${EDITOR_NAMES[editor]}; nobody signed in.` });
+    init.log(`signed yes ${approval.lastDecisionId} from ${EDITOR_NAMES[editor]}; request status ${approval.status}`);
+    await deliverApprovalLifecycle({ workspace, agentId: request.agentId, approvalRequestId: request.approvalRequestId, trigger: "DECISION_RECORDED" })
+      .catch(() => init.log("the message about this answer could not be sent; the yes stands"));
   }
 
   async function decide(event: AcpApprovalRaised): Promise<void> {
@@ -158,8 +179,8 @@ export function createAcpPermissionHandler(init: AcpPermissionHandlerInit): { re
     }, SETTLED_POLL_MS);
     const signal = AbortSignal.any([controller.signal, event.turnEnded]);
     try {
-      const request = item.request;
-      const { title, content, options, mayAllow } = acpAsk(workspace, request, init.reviewer !== undefined, init.reviewer?.reason !== undefined);
+      const request = item.request, allowed = init.reviewer === undefined && init.editor !== undefined ? editorPermission(workspace, init.editor) : null;
+      const { title, content, options, mayAllow } = acpAsk(workspace, request, init.reviewer !== undefined ? "sign-in" : allowed === null ? null : "editor", init.reviewer?.reason !== undefined);
       let result: unknown;
       try {
         result = await event.request("session/request_permission", {
@@ -168,7 +189,7 @@ export function createAcpPermissionHandler(init: AcpPermissionHandlerInit): { re
           options,
           _meta: { [ACP_RUNTIME_META_KEY]: { approvalRequestId: request.approvalRequestId, requestDigestSha256: item.requestDigestSha256,
             actionClass: request.actionClass, riskTier: request.riskTier, effectiveMode: request.effectiveMode, boundHashes: request.boundHashes,
-            expiresAt: new Date(request.expiresTs).toISOString(), decision: init.reviewer ? "signed-reviewer" : "reject-only" } }
+            expiresAt: new Date(request.expiresTs).toISOString(), decision: init.reviewer ? "signed-reviewer" : mayAllow ? "allowed-editor" : "reject-only" } }
         }, signal);
       } catch (error) {
         clearInterval(watch);
@@ -185,6 +206,7 @@ export function createAcpPermissionHandler(init: AcpPermissionHandlerInit): { re
       if (outcome.outcome === "cancelled") return; // The client cancelled the turn itself; nothing to decide.
       // `reject_once` cancels the raising prompt even when the approval was decided elsewhere meanwhile: cancelling is the safe side.
       if (outcome.optionId === GO_ON) { await goOn(event, item, result); return; }
+      if (outcome.optionId === ALLOW && mayAllow && allowed !== null) { await yesFromEditor(event, item, allowed); return; }
       if (outcome.optionId !== ALLOW || !mayAllow || !init.reviewer) { event.cancelTurn("acp-client"); return; }
       const current = pending(event);
       // Decided elsewhere while the answer was in flight: allow_once has nothing left to record, and the gate acts on that decision.

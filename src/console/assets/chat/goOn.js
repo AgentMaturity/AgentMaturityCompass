@@ -32,7 +32,7 @@ export function goOnLine(view) {
   const { goOn, goOnEnd } = view;
   if (goOn) return html`<p class="c-note"><span>${goOn.sent === 0 ? `AMC goes on by itself after this answer, up to ${goOn.most} times.`
     : `AMC goes on by itself: ${goOn.sent} of ${goOn.most}.`}</span>${btn("Stop going on", { act: "list-off", quiet: true })}</p>`;
-  return goOnEnd?.id === asked(view) && html`<p class="c-note" role="status"><span>${goOnEnd.why}</span></p>`;
+  return goOnEnd && goOnEnd.id === asked(view) && html`<p class="c-note" role="status"><span>${goOnEnd.why}</span></p>`;
 }
 
 const stop = (api, why) => {

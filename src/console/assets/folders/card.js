@@ -41,6 +41,13 @@ export function cardView(card) {
     <div class="actions">${!card.words && btn("Trust it…", { act: "fo-trust" })}${!card.blocks && btn("Look only", { act: "fo-look" })}</div></aside>`;
 }
 
+/** A sentence of AMC that ends with the command that trusts this folder: the sentence without it, and whether to offer the button. */
+export function trustStep(words = "") {
+  const step = /(?: This command in a terminal trusts it:| To trust it, run in the terminal:| In a terminal, type) amc trust workspace\.?$/, asks = step.test(words);
+  return { asks, words: asks ? words.replace(step, "").replace(/\.?$/, ".") : words };
+}
+export const trustButton = (go = false) => btn("Look at it and decide…", { act: "fo-trust", go });
+
 const itemRow = ({ kind, name }) => html`<li><strong><bdi>${name}</bdi></strong><span>${WHY[kind]}</span></li>`;
 
 /** The box. The list stands before the password. */

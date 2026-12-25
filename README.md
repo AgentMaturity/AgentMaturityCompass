@@ -65,7 +65,7 @@ For Windows and other ways, see [installation](docs/INSTALL.md). The Windows sou
 2. **Ask a question.** Try “The meeting is on Tuesday at the library. What detail is missing?” AMC asks which AI should answer. Use an AI on your computer, a key of an AI company or your ChatGPT plan. An online AI receives what you send and may charge you. To look around first, choose **Look first, with made-up answers**: that needs no key and costs nothing.
 3. **Look at the record.** Type `amc account` in a new terminal in the folder that AMC named, and make your account: a name, a password and the code app of your phone. Then press **Recorded** under the answer to see what AMC wrote down and signed. [Check your records](docs/CHECK_RECORDS.md) shows how to check the whole folder with `amc verify`.
 
-Prefer the terminal? Type `amc chat` for a chat, or `amc ask --ai ollama/llama3.2 "Your question"` for one answer from an AI on your computer. `amc down` stops AMC.
+Prefer the terminal? Type `amc chat` and choose an AI from the list, or `amc ask --ai ollama/llama3.2 "Your question"` for one answer from an AI on your computer. `amc down` stops AMC.
 Started from your home folder, AMC keeps its work in `~/AMC`.
 Read on in [your first five minutes](docs/FIRST_FIVE_MINUTES.md), follow [one answer and its record](docs/START_HERE.md#first-recorded-action), or look up [a word you do not know](docs/FIRST_FIVE_MINUTES.md#words-you-will-meet).
 

@@ -1,6 +1,7 @@
 import { remember, same } from "./chat/ais.js";
 import { options, read } from "./chat/server.js";
 import { turnsOf } from "./chat/turns.js";
+import { keyActs } from "./folders/key.js";
 import { start } from "./look/frame.js";
 import { fill, html } from "./look/html.js";
 import { btn } from "./look/kit.js";
@@ -142,4 +143,4 @@ function mount(main, api) {
   return () => { clearTimeout(timer); stop?.(); };
 }
 
-void start({ page: "schedules", title: "Schedules", place: "", load, render: s => s.form ? formView(s) : listView(s), acts: { ...wayActs, ...acts }, mount });
+void start({ page: "schedules", title: "Schedules", place: "", load, render: s => s.form ? formView(s) : listView(s), acts: { ...wayActs, ...keyActs({ after: async api => api.draw(await load(api)) }), ...acts }, mount });

@@ -261,7 +261,7 @@ export const setupActs = {
   settings(_, form, api) {
     if (api.state.chat || !api.state.folder && !api.state.work) return;
     const data = new FormData(form), checkIds = data.getAll("check");
-    const settings = {};
+    const settings = staying(api.state.settings);
     if (checkIds.length) settings.validation = { configSha256: form.dataset.config, checkIds };
     if (data.has("detached")) settings.detached = true;
     const { why: wrong, ...picked } = pickedTools(form, ofSetup(api.state.can, api.state.setup), { checkIds, detached: settings.detached });

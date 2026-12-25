@@ -64,7 +64,8 @@ const FIRST = {
 };
 function first(what, _, api) {
   if (what === "record" && !api.me?.roles?.some((role) => role === "OWNER" || role === "AUDITOR")) {
-    api.ask("Save the signed record?", html`Only an owner or an auditor can save the signed record.${!account(api.me) && html` Make your own account first. Type <code>amc account</code> in a terminal.`}`);
+    api.ask("Save the signed record?", html`Only an owner or an auditor can save the signed record.${!account(api.me) && " Make your own account first."}`,
+      account(api.me) ? undefined : btn("Make an account", { act: "amc-account", val: "Save the signed record", go: true }));
     return;
   }
   const { title, text, button } = FIRST[what];

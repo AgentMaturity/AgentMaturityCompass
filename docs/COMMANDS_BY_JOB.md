@@ -1,6 +1,6 @@
 # Commands by job
 
-For people who work in the terminal. Find your job, copy the command, and change the names in angle brackets. New to AMC? Begin with [your first five minutes](FIRST_FIVE_MINUTES.md). The full list is the [CLI Reference (1,624 command paths)](CLI_COMMAND_INVENTORY.md).
+For people who work in the terminal. Find your job, copy the command, and change the names in angle brackets. New to AMC? Begin with [your first five minutes](FIRST_FIVE_MINUTES.md). The full list is the [CLI Reference (1,625 command paths)](CLI_COMMAND_INVENTORY.md).
 
 | Your job | Go to |
 | --- | --- |

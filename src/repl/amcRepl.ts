@@ -19,6 +19,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
+import { quietly } from "../net/companyNetwork.js";
 import { createReplContext, updateContextFromOutput, type ReplContext } from "./replContext.js";
 import { parseInput, getCompletions, fuzzyMatch, type ParsedCommand } from "./replParser.js";
 import {
@@ -50,7 +51,7 @@ async function execAmcCommand(command: string, ctx: ReplContext): Promise<{ outp
 
   return new Promise<{ output: string; exitCode: number; durationMs: number }>((resolveP) => {
     let output = "";
-    const proc = spawn(process.execPath, [bin, ...args], {
+    const proc = spawn(process.execPath, [...quietly(), bin, ...args], {
       stdio: ["inherit", "pipe", "pipe"],
       // The piped child follows this shell's colour decision (chalk already honours NO_COLOR, --no-color,
       // FORCE_COLOR=0, TERM=dumb and a non-TTY); FORCE_COLOR beside NO_COLOR would also make Node warn.
@@ -142,7 +143,7 @@ async function preloadContext(ctx: ReplContext): Promise<void> {
     const output = await new Promise<string>((resolveP) => {
       let out = "";
       const timer = setTimeout(() => resolveP(out), PRELOAD_TIMEOUT_MS);
-      const proc = spawn(process.execPath, [bin, "status", "--json"], {
+      const proc = spawn(process.execPath, [...quietly(), bin, "status", "--json"], {
         stdio: ["pipe", "pipe", "pipe"],
         env: { ...process.env, AMC_REPL: "1" },
         cwd: process.cwd(),

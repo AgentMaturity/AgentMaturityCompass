@@ -1,3 +1,4 @@
+import { folderActs } from "./folders/card.js";
 import { start } from "./look/frame.js";
 import { draftActs, loadEdit, loadForm, mountForm, newView } from "./skillForm.js";
 import { loadList, loadPaper, skillActs, watch } from "./skills/actions.js";
@@ -10,6 +11,6 @@ const page = query.get("new") === "1"
   : query.has("take") ? { title: "Take a skill", load: loadTake(query.get("take") === "folder" ? "folder" : "address"), render: takeView, acts: takeActs, mount: watchTake }
   : query.get("edit") ? { title: "Change a skill", load: loadEdit(query.get("edit"), query.get("digest")), render: newView, acts: draftActs, mount: mountForm }
   : name ? { title: "One skill", load: loadPaper(name, query.get("digest")), render: paperView, acts: { ...skillActs, ...giveActs }, mount: watch }
-    : { title: "Skills", load: loadList, render: listView, acts: skillActs, mount: watch };
+    : { title: "Skills", load: loadList, render: listView, acts: { ...skillActs, ...folderActs({ after: async api => api.draw(await loadList(api)) }) }, mount: watch };
 
 void start({ page: "skills", place: "connections", ...page });

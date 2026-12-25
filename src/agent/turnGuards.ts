@@ -185,21 +185,22 @@ export function firstStop(policies: readonly TurnPolicy[]): TurnStop | null {
 }
 
 /** A limit stop in plain words, for `amc session show` and the run report. */
-export function describeTurnStop(cause: { readonly condition: string; readonly bound: number; readonly unmeasured?: true; readonly tools?: readonly string[];
+export function describeTurnStop(cause: { readonly condition: string; readonly bound: number; readonly unmeasured?: true; readonly about?: true; readonly tools?: readonly string[];
   readonly unmeasuredBy?: string }): string {
   const tools = cause.tools === undefined || cause.tools.length === 0 ? "" : ` (${cause.tools.map(name => JSON.stringify(name)).join(", ")})`;
+  const about = cause.about === true ? " A stopped or failed request counts by an estimate." : "";
   switch (cause.condition) {
     case "repeated-call": return `The agent made the same tool call ${cause.bound} times in one turn${tools}, so AMC ended the turn.`;
     case "malformed-responses": return `The model sent ${cause.bound} responses in a row whose tool calls AMC could not use, so AMC ended the turn.`;
     case "denials": return `${cause.bound} tool calls were refused in one turn${tools}, so AMC ended the turn. Nothing refused was run.`;
     case "max-cost-usd": return cause.unmeasured === true
       ? `The run stopped: a cost limit of $${cause.bound} was set, and a model request had no known cost, so AMC could not keep the limit.`
-      : `The run stopped: its indicative cost passed the limit of $${cause.bound}. This is an estimate, not a bill.`;
+      : `The run stopped: its indicative cost passed the limit of $${cause.bound}. This is an estimate, not a bill.${about}`;
     case "max-tokens": return cause.unmeasured === true
       ? cause.unmeasuredBy === "compaction-summary"
         ? `The run stopped: a token limit of ${cause.bound} was set, and the token usage of a request asking the model to summarize earlier work was unknown (it was refused or failed), so AMC could not keep the limit.`
         : `The run stopped: a token limit of ${cause.bound} was set, and a step reported no token usage, so AMC could not keep the limit.`
-      : `The run stopped: it used more than its limit of ${cause.bound} tokens.`;
+      : `The run stopped: it used more than its limit of ${cause.bound} tokens.${about}`;
     case "max-turns": return `The run stopped: it reached its limit of ${cause.bound} turns.`;
     case "deadline": return `The run stopped: it reached its time limit of ${cause.bound} ms.`;
     default: return "The run stopped at a limit this version of AMC does not know.";

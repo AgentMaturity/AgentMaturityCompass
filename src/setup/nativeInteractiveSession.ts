@@ -49,14 +49,11 @@ import { presetChoices } from "../presets/agentPresets.js";
 import { goalParts } from "./nativeChatGoal.js";
 import { assertForOneStart } from "../cli/ask/forOneStart.js";
 import { readChatRoute, stopsThisMonth, type ChatRoute } from "./nativeChatRoute.js";
-import { monthLine } from "../studio/personMonth.js";
-import { terminalPerson } from "../you/aboutYouPerson.js";
-import { chatScope } from "./nativeChatScope.js";
 import { aboutYouEnvOf, askAllAtStart, leaveUnfit, NOT_ABOUT_ME, startNotes, toldInChat, type AnswerFlags, type ChatTold } from "./nativeChatDefaults.js";
 import { resolveChatSetup } from "./nativeChatSetup.js";
 import chalk from "chalk";
 import { createChatBox } from "./nativeChatBox.js";
-import { createChatDisplay, isSetupLine } from "./nativeChatDisplay.js";
+import { createChatDisplay, isSetupLine, RUN_LIMIT } from "./nativeChatDisplay.js";
 import { createNextRun } from "./nativeChatNextRun.js";
 import { chatProgram, type ChatProgramDisplay } from "./nativeChatProgram.js";
 import { createChatWaiting, firstWords, notSent, plainMessage, type WaitingMessage } from "./nativeChatWaiting.js";
@@ -67,7 +64,9 @@ import { createChatNotice, type ChatNotice } from "./nativeChatNotice.js";
 import { receiptOf } from "./nativeChatReceipt.js";
 import { chatOwnCommands } from "./nativeChatOwnCommand.js";
 import { renderExitSummary, renderTurnFooter, renderStatusLines, toolsetNotes } from "./nativeChatSummary.js";
-import { plainLines } from "./terminalChoices.js";
+import { comesBackByItself, shortCommands, shortEnd, shortStatus, type StatusLine } from "./starterStatus.js";
+import { costsNothing, factLines, fenceMatters, keyLines, type ChatFacts } from "./starterWords.js";
+import { plainLines, seesAll } from "./terminalChoices.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings, withoutChatSettings } from "./nativeChatInput.js";
 import { ownSentence, renderMarkdown, wrapLine } from "../utils/terminalMarkdown.js";
 
@@ -236,10 +235,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
   // An approval's letter, typed after the prompt and then Enter; typed-ahead and pasted text never answer (nativeApprovalAnswer.ts).
   const answer = (prompt: string, signal: AbortSignal, letters: readonly string[]): Promise<string | null> => {
     if (closed || signal.aborted || pendingAnswer !== null) return Promise.resolve(null);
-    chatDisplay.hold(true, "question");
+    chatDisplay.hold(true, "answer");
     const restore = box.stash();
     return readApprovalAnswer({ terminal, input: process.stdin, output: process.stdout, question }, prompt, signal, letters)
-      .finally(() => { box.listen(); chatDisplay.hold(false, "question"); if (!closed) restore(); }); // the answer switched the codes for pasting off
+      .finally(() => { box.listen(); chatDisplay.hold(false, "answer"); if (!closed) restore(); }); // the answer switched the codes for pasting off
   };
   const cancel = () => {
     if (cancelActiveCommand !== null) cancelActiveCommand();
@@ -386,6 +385,12 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       ...(full ? [...route.args, ...(loadChatSettings(cwd, id) === null ? route.mcp.args : [])] : ["--agent", guide.agentId, ...passedFlags(), ...(options.unsafeUnconfinedShell === true ? ["--unsafe-unconfined-shell"] : []),
         ...(options.webSearchSearxng === undefined ? [] : ["--web-search-searxng", options.webSearchSearxng]), ...route.mcpArgs, ...route.validationArgs]),
       ...chatProfileArgs, ...(planMode ? ["--plan"] : []), ...nativeExtensionRunArgv(extensions), "--session", id] });
+    /** Short when the next start finds every choice of this one by itself, else with every switch. */
+    const commandsFor = (id: string): ReturnType<typeof shortCommands> => {
+      const typedNow = [...passedFlags(), ...(planMode ? ["--plan"] : [])], short = shortCommands(cwd, guide.agentId, id, typedNow);
+      const comesBack = !options.set?.length && comesBackByItself([...route.args, ...chatProfileArgs, ...nativeExtensionRunArgv(extensions)], typedNow, loadChatSettings(cwd, id));
+      return comesBack ? short : { ...short, resume: resumeCommand(id, true) };
+    };
     const toolsetNow = () => checkToolsetReadiness(cwd, options.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" } : {});
     let confinementShown = false, endShown = "";
     /** The last question and answer of an old chat, so its answers are not repeated with the next one. */
@@ -398,21 +403,18 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       say("/inspect shows all of it. Your next question goes on from here.");
     };
     const say = (line: string) => { for (const part of wrapLine(line, process.stdout.columns ?? null)) io.log(part); };
-    const scopeLines = () => chatScope({ route, options, presetId: profile.presetId, extensions: extensions.list(), checks: validation?.checks.map(check => check.title) ?? [],
-      plan: planMode ? planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON : null, month: monthLine(cwd, terminalPerson(cwd), route), sessionId, forkFrom });
-    scopeLines().forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
+    const pro = seesAll(cwd);
+    const facts = (): ChatFacts => ({ workspace: cwd, route, typedTools: options.tools, preset: profile.presetId, delegate: options.delegate === true, unconfined: options.unsafeUnconfinedShell === true, sessionId, forkFrom,
+      extensions: extensions.list().map(item => item.id), checks: validation?.checks.map(check => check.title) ?? [], plan: !planMode ? null : planStart.restored ? PLAN_MODE_RESTORED : PLAN_MODE_ON });
+    factLines(facts(), pro).forEach((line, at) => { say(at === 0 ? chalk.bold(line) : line); });
     route.mcp.says.forEach(say);
     if (opening.words !== null) say(opening.words);
     else if (forkFrom !== null) io.log("AMC copies the checked chat into a new one. If it cannot read the history, it refuses the copy.");
-    say(chalk.dim(process.env.TERM === "dumb"
-      ? "Type /help for commands. Ctrl-C asks AMC to cancel or leaves an idle chat."
-      : "Type /help for commands. Tab completes them. Ctrl+J starts a new line. The up arrow brings earlier questions. Ctrl+C stops the AI, empties the box or leaves."));
-    say(chalk.dim("Use @path to attach a file. Check the line under each answer to see whether AMC recorded it."));
     if (route.thinkingNote !== undefined) say(route.thinkingNote);
     startNotes(cwd, route.tools, told).forEach(say);
     const old = options.session ?? options.forkFrom;
     if (old !== undefined) showEnd(old);
-    say("Ask a question, or type /exit to leave. Try: What is missing from a meeting invite with no time?");
+    keyLines(pro, process.env.TERM === "dumb").forEach(line => { say(chalk.dim(line)); });
     interface Place { readonly route: ChatRoute; readonly typed: NativeChatOptions; readonly sessionId: string | null; readonly selectedHistory: NativeInteractiveSessionSummary | null; readonly previousSummary: NativeChatChildSummary | null; readonly planMode: boolean; readonly forkFrom: string | null; readonly forkCopy: typeof forkCopy; readonly told: ChatTold }
     const here = (): Place => ({ route, typed, sessionId, selectedHistory, previousSummary, planMode, forkFrom, forkCopy, told });
     /** The chat before the copy that waits, or before the old chat that was opened. It goes on when nothing comes of that. */
@@ -496,12 +498,13 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       if (next.copy === false && forkFrom !== null) back();
       return next.servers === undefined && next.chat === undefined ? [] : route.mcp.says;
     };
-    const statusLines = (): string[] => {
+    const statusLines = (all: boolean): StatusLine[] => {
       const toolset = route.tools === "workspace" ? toolsetNow() : null;
+      if (!all && !pro) return shortStatus({ facts: facts(), toolset, summary: previousSummary, context: chatDisplay.context(), commands: sessionId === null ? null : commandsFor(sessionId) });
       const shell = toolset === null ? null : `Shell: ${toolset.shell.offered ? `offered, ${toolset.shell.boundary ?? "UNCONFINED"}` : "not offered"}${toolset.shell.reason ? ` (${toolset.shell.reason})` : ""}. File tools: limited by policy; process confinement: ${toolset.sandboxReason ?? "unknown"}.`;
       const known = sessionId ?? forkFrom;
-      return renderStatusLines({ scope: scopeLines(), notes: toolset === null ? [] : toolsetNotes(toolset), shell, summary: previousSummary,
-        resume: sessionId === null ? null : resumeCommand(sessionId, true), verify: known === null ? null : renderNativeVerifyHint(cwd, known) });
+      return renderStatusLines({ scope: factLines(facts(), true), notes: toolset === null ? [] : toolsetNotes(toolset), shell, summary: previousSummary,
+        resume: sessionId === null ? null : resumeCommand(sessionId, true), verify: known === null ? null : renderNativeVerifyHint(cwd, known) }).map(line => /^(Continue in this folder|Check the record):/.test(line) ? { copy: line } : { say: line });
     };
     const commandView: ChatCommandView = { workspace: cwd, agentId: guide.agentId,
       get provider() { return route.provider; }, get tools() { return route.tools; }, get style() { return told.style; }, get aboutMe() { return told.aboutMe; }, get model() { return route.model; }, get sessionId() { return sessionId ?? forkFrom; }, get copyWaits() { return forkFrom !== null; }, get summary() { return previousSummary; },
@@ -531,7 +534,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       },
       later: words => { waiting.add(plainMessage(words)); },
       own: { commands: CHAT_COMMANDS, skills: () => [...skillNames()], extensions, get plan() { return { on: planMode, refusal: planRefusal() }; },
-        scope: scopeLines, status: statusLines, waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
+        scope: () => factLines(facts(), pro), status: statusLines, free: () => costsNothing(cwd, route), waiting: waiting.show, record: () => (child === null ? null : chatDisplay.record()) ?? sessionId ?? forkFrom, open: openChat, openVault, credentialsHome: options.credentialsHome, credentialsFile: options.credentialsFile, goOnWith,
         until: async (label, work) => {
           const held = cancelActiveCommand;
           if (plain) say(`${label}.`); else chatDisplay.busy(label);
@@ -602,7 +605,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       // Once per chat, from this process's own readiness check (never from the child's output); not on a resumed session.
       if (!confinementShown && route.tools === "workspace" && options.session === undefined) {
         confinementShown = true;
-        const notice = toolsetConfinementNotice(toolsetNow());
+        const toolset = toolsetNow(), notice = fenceMatters(pro, toolset) ? toolsetConfinementNotice(toolset) : null;
         // A notice, not an error: written to the terminal's error stream as the child's own notice used to be.
         if (notice !== null) above(() => { for (const part of wrapLine(notice, process.stdout.columns ?? null)) process.stderr.write(`${chalk.dim(part)}\n`); });
       }
@@ -647,7 +650,7 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       const split = live === "" ? -1 : fresh.findIndex((_, at) => flat(fresh.slice(at).join(" ")) === live);
       const shownLive = split >= 0;
       // A copy and an old chat hold older answers. They are no answer to this question.
-      const found = shownLive || previous !== null || (pendingFork ?? priorSession) === null || hasAnswer(cwd, sessionId), noAnswer = found !== true;
+      const found = shownLive || previous !== null || (pendingFork ?? priorSession) === null || hasAnswer(cwd, sessionId), limited = chatDisplay.failure() === RUN_LIMIT, noAnswer = found !== true || (limited && live === "");
       if (found === null) say("AMC could not read the record of this chat, so it cannot show which answer belongs to this question.");
       // Earlier replies of a session this chat already showed (a /model fork) are not repeated.
       const unshown = noAnswer ? [] : shownLive ? ((pendingFork !== null && previousSummary !== null) || endShown === (pendingFork ?? priorSession) ? [] : fresh.slice(0, split)) : fresh;
@@ -664,9 +667,9 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
         say(chalk.yellow(describeTurnCheck(row))); // Each message is a program of its own, and its end stops what ran on in the background.
         if (row.reason === "background-work-running" && outcome.code !== 6) say("What still ran in the background was stopped when this answer was done.");
       }
-      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context() }));
+      say(`${route.provider === "stub" ? "Made-up answers" : route.model} · ` + renderTurnFooter({ recorded: plan?.text !== undefined || shownLive || (!noAnswer && fresh.length > 0), turn: ending?.turn, ending: plan !== null ? "ended with a plan" : ending?.reason, usage: summary.usage, context: chatDisplay.context(), free: costsNothing(cwd, route) }));
       // The usage, diagnostics and validation blocks print for a turn that did not finish cleanly; otherwise /status has them.
-      const stopped = ending?.reason === "cancelled" && !outcome.truncated && summary.driverStatus !== "failed";
+      const stopped = (limited || ending?.reason === "cancelled") && !outcome.truncated && summary.driverStatus !== "failed";
       // Exit code 6 with every step on the screen: the person saw what did not run, so one line is enough.
       const seen = outcome.code === 6 && ending?.reason === "complete" && !outcome.cancelRequested && !outcome.truncated && summary.driverStatus !== "failed" && chatDisplay.record() !== null;
       // An AI that did not answer has a reason in the record, and that is one sentence.
@@ -779,9 +782,10 @@ export async function runNativeInteractiveSession(options: NativeChatOptions, io
       }
     }
     if (sessionId !== null) {
+      const done = route.tools === "none" ? null : receiptOf(cwd, sessionId, true);
+      if (!pro) for (const line of shortEnd(previousSummary, done, commandsFor(sessionId), costsNothing(cwd, route))) if ("copy" in line) io.log(line.copy); else say(line.say);
       // A resume with no saved settings (an older session) needs every flag.
-      const resume = resumeCommand(sessionId, loadChatSettings(cwd, sessionId) === null), done = route.tools === "none" ? null : receiptOf(cwd, sessionId, true);
-      for (const line of renderExitSummary({ sessionId, summary: previousSummary, resume, verify: renderNativeVerifyHint(cwd, sessionId),
+      if (pro) for (const line of renderExitSummary({ sessionId, summary: previousSummary, resume: resumeCommand(sessionId, loadChatSettings(cwd, sessionId) === null), verify: renderNativeVerifyHint(cwd, sessionId),
         receipt: done === null ? null : wrapLine(done, process.stdout.columns ?? null).join("\n") })) io.log(line);
     }
   } finally {

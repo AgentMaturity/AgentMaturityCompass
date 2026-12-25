@@ -3,5 +3,5 @@ import { chatSetupDeps } from "../../setup/nativeChatSetupIo.js";
 
 export function setupDeps(log: (line: string) => void, person: boolean): ReturnType<typeof chatSetupDeps> {
   const asks = person && process.stdout.isTTY === true, deps = chatSetupDeps({ log: asks ? log : () => undefined });
-  return asks ? deps : { ...deps, ask: async () => null, askSecret: async () => "" };
+  return asks ? deps : { ...deps, choose: undefined, ask: async () => null, askSecret: async () => "" };
 }

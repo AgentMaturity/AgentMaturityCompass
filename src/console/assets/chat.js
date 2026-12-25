@@ -57,7 +57,7 @@ import { dropFiles, forgetPictures, paintPictures } from "./chat/pictures.js";
 import { forgetThoughts, readThoughts } from "./chat/workSeen.js";
 import { notice as noticeWish, rememberActs } from "./chat/remember.js";
 import { keepChoices, keptChoices } from "./chat/kept.js";
-import { talk } from "./chat/talk.js";
+import { keepTick, talk } from "./chat/talk.js";
 import { fromAddress } from "./chat/setups.js";
 import { onTick, tidyActs } from "./chat/tidy.js";
 import { showLevel, tuneActs } from "./chat/tune.js";
@@ -160,6 +160,7 @@ const usualNote = (text, damaged) => text && html`<p class="small" role="status"
 const fresh = (view, me) => view.role ? html`${view.chats.length > 0 && toChats}<div class="c-start">
   <h1>Chat</h1>${roleNote(view.role)}</div>` : html`${view.chats.length > 0 && toChats}<div class="c-start">
   ${projectLink(view)}<h1 id="nativeTasksTitle">${startTitle(view, view.greeting ?? greetingName(me))}</h1>${view.notice && html`<p role="alert">${view.notice}</p>`}${promise(view)}${!view.ai?.helperId && wholeChat()}${bar(view, true)}${usualNote(whyNot(view.can, view.ai), view.can.start?.damaged)}${kinds(view)}${keepMyWork(me)}
+  ${view.chats.length === 0 && !view.work && (view.can.owner || me?.thisComputer) && html`<p class="small"><a class="link" href="./settings#start">Set AMC up in four steps</a></p>`}
   <div class="pills c-ideas" role="group" aria-label="Ideas to start with">${view.work ? suggestions() : ideas(view).map((idea) =>
     html`<button type="button" class="pill" data-act="idea" data-val="${idea}">${idea}</button>`)}</div>
   ${view.stale && html`<button type="button" class="btn" data-act="recheck">Refresh status</button>`}
@@ -286,7 +287,7 @@ function mount(main, api) {
   addEventListener("amc-requests-changed", () => {
     if (!document.hidden && !document.querySelector("dialog[open]") && !now(api.state).busy) void refresh(api).catch(() => undefined);
   }, { signal });
-  document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); }, { signal });
+  document.addEventListener("input", ({ target }) => { seek(target, api); onTick(target, api, fill); if (target.matches(".w-wrap input")) keepTick(target); }, { signal });
   document.addEventListener("keydown", stepThrough, { signal });
   document.addEventListener("toggle", (event) => { // it does not bubble
     void readThoughts(event, api);

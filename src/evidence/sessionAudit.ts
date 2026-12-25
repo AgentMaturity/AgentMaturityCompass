@@ -21,6 +21,7 @@ import { isToolhubCommand, privateCommandOption } from "../toolhub/commandArgume
 import { displayWord } from "../toolhub/blastRadiusConsent.js";
 import { visibleApprovalName } from "../utils/terminalEscape.js";
 import { plainWords } from "../approvals/plain/commandWords.js";
+import { EDITOR_NAMES } from "../approvals/editorYes.js";
 import { chatYesRefusal, readingEndedYes, shellStep, smallChangesRefusal, type AskedStep } from "../approvals/standing/grant.js";
 import { reviewedExport } from "../audit/externalShare.js";
 import { realpathSync, lstatSync } from "node:fs";
@@ -104,6 +105,7 @@ function approverOf(workspace: string, agentId: string | null, approvalRequestId
     // An answer that stands on a yes for the whole chat names that yes: nobody answered at this moment.
     const names = listApprovalDecisions({ workspace, agentId: agentId ?? undefined, approvalRequestId, includeUncounted: true })
       .flatMap((d) => d.decision === "DENY" ? [] : d.standing !== undefined ? [`the yes of ${d.username} from ${clock(d.standing.since)}`]
+        : d.editor !== undefined ? [`${d.username}, in ${EDITOR_NAMES[d.editor.name]}`]
         : countedApprovalDecisions([d]).map((row) => row.username));
     return names.length === 0 ? null : [...new Set(names)].join(", ");
   } catch {

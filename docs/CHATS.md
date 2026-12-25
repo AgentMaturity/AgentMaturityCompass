@@ -97,12 +97,11 @@ AMC keeps the words, and says so, when:
 - a legal hold counts for it, or the rules of the folder keep chats for some days and these are not over
 - an answer is being written, or the last answer did not end
 - it holds answers of Gemini, or readable notes that the AI of OpenAI wrote while it was thinking: they stand in the signed record itself
-- it holds a file that is too large for one record
 - it was written while the folder kept its words in files without a lock (`blobEncryptionEnabled: false` in the ops policy), also when that is over
 - AMC cannot sign in this folder, for example because the vault is locked
 - the folder keeps its chats in files (JSONL) or in a shared database (Postgres)
 
-To delete the words of one chat, AMC moves the records up to its last one into the signed archive, as the usual clean-up does. The other chats keep their words and go on.
+To delete the words of one chat, AMC moves the records up to its last one into the signed archive, as the usual clean-up does. The other chats keep their words and go on. A very long message or a large file stands in a locked file of its own, and AMC removes that file too.
 
 **By itself.** In **Settings**, **Privacy and history**, choose after how many days the words of closed chats go: 7, 30 or 90 (`list.words-go-after`). AMC then deletes the words of a chat that long after you closed it for good, with the same rules as above. It asks you once, when you choose the days. From then on it does so while it runs, and does not ask again. Chats that you closed before count too. The question before you close a chat then names the days. An open chat stays, and so does every chat that AMC would refuse to delete. In a terminal the choice needs `--yes`: `amc settings set list.words-go-after 30 --yes`. Only for an account of this AMC. When a host keeps your account, or the account has ended, the setting deletes nothing. Chats of the terminal are not touched, and neither are chats without an account. The usual choice is Never.
 
@@ -112,7 +111,7 @@ Choose **New private chat** under **New chat**. The words of a private chat go w
 
 Closing the window ends nothing, because AMC deletes only after your press. In the list, **Private** stands below the name of such a chat. The next time the page says **A private chat is still open**, with **End it now**. Until you end it, the words stand sealed on this computer, as in every chat. When the AI runs at a company, that company still gets them and has its own rules.
 
-The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. A private chat with GPT has no summary of the thinking. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. A private chat that you go on with in the terminal gets an ordinary copy there.
+The AI gets no lines from **About you** in a private chat, and AMC does not offer to remember a wish from it. A private chat with GPT has no summary of the thinking. When another AI goes on with a private chat, or you copy it on the page, the copy is private too. An ordinary chat cannot become private later. The terminal copies no private chat: `amc chat`, `/resume`, `amc session open` and `amc ask --from` say so and copy nothing.
 
 AMC refuses before the chat begins where it could not delete the words:
 
@@ -120,7 +119,6 @@ AMC refuses before the chat begins where it could not delete the words:
 - the AI is Gemini, because AMC keeps its answers in the signed record
 - the rules of the folder keep every chat, a legal hold counts, or the folder is a regulated one
 - the folder keeps its chats in files (JSONL) or in a shared database (Postgres), or AMC cannot sign in it
-- a picture or file is too large for one record
 
 You need an account on this computer. A private chat is never the usual choice, so you choose it each time.
 
@@ -158,6 +156,7 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc session find tomatoes water` | Shows the chats in which these words were said, with the line |
 | `amc sessions list --away` | Shows what you put away |
 | `amc session open 3f2a` | Goes on with the chat |
+| `amc session check 3f2a` | Checks the signed record of the chat and says in words what the check found. Without a chat it takes the newest one |
 | `amc session rename 3f2a "The garden"` | Gives it another name. `""` brings back its first words |
 | `amc session project 3f2a "North Clinic"` | Gives it a project. `""` takes the project off |
 | `amc usage --by project` | Shows what your projects cost |
@@ -165,6 +164,8 @@ In a workspace with several accounts the page shows no chats of the terminal, al
 | `amc session delete 3f2a` | Deletes its words, after a question |
 | `amc session away 3f2a`, `amc session back 3f2a` | Puts it away, brings it back |
 | `amc session away --older-than 90d` | Puts away all that nobody used for 90 days |
+
+`amc session check` gives the same verdict as `amc agent-loop verify`, in words. "Checked" means that the record is whole and that it is signed with the key that you confirmed for this folder with `amc trust pin-monitor`. "Half checked" means that the parts of the record fit together and nobody confirmed the key yet, and the command then ends with an error for scripts. "Not checked to the end" names what is open, for example another chat of the folder that you have not finished. No such check shows whether an answer is right.
 
 In place of the letters you can type the name, or words from it. When two chats fit, AMC asks for more letters and changes nothing.
 

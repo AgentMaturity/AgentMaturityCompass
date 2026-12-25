@@ -1592,7 +1592,7 @@ async function renderHome() {
         <h3>Private desktop preview</h3>
         <p class="muted">
           The Mac preview uses a native WebKit window. The Windows preview uses WebView2.
-          The source catalog includes 244 default questions, 264 lifecycle questions, <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, 41 Industry Packs and 1,624 CLI paths. Access depends on your workspace and role.
+          The source catalog includes 244 default questions, 264 lifecycle questions, <!-- amc:count:assurancePacksRegistered -->148<!-- /amc:count --> registered assurance packs, 41 Industry Packs and 1,625 CLI paths. Access depends on your workspace and role.
         </p>
       </div>
     </section>
@@ -3408,7 +3408,7 @@ async function renderFirewall() {
       </div>
       <div class="hero-actions">
         <span class="pill ${status.enabled ? "ok" : "warn"}">${status.enabled === true ? "Firewall on" : status.enabled === false ? "Firewall off" : "Firewall status unknown"}</span>
-        ${status.enabled && status.mode ? `<span class="pill">${htmlEscape(status.mode)}</span>` : ""}
+        ${status.enabled && status.mode ? `<span class="pill">${htmlEscape({ observe: "Only watches", warn: "Warns", block: "Refuses" }[status.mode] ?? status.mode)}</span>` : ""}
       </div>
     </section>
     <div class="grid two">

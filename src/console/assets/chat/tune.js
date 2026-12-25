@@ -36,13 +36,16 @@ const fastRow = (fast) => (fast ? [{ id: FAST, title: "Faster, for more money", 
 const fastNow = (one, task) => ({ ...one, value: task.fast === true, from: "ai",
   note: task.fast ? "This chat keeps its speed. A copy of it answers at the usual speed and price." : "Choose this before the first question of a new chat." });
 
+const noPrice = (rows) => rows.find(({ id }) => id === "chat.stop-usd")?.offered?.length === 0;
 /** What the AI takes, and what a new chat with it starts with. Without an account this browser keeps the usual choices. */
 let last = { of: "", rows: [] };
 async function rowsFor(ai, tools, secret, effort = withoutAccount() ? ownLevel(ai) ?? chosenHere()["chat.effort"] : undefined) {
   const query = String(new URLSearchParams({ provider: ai.provider, ...(ai.model && { model: ai.model }), tools, agentId: agent(), ...(effort && { effort }), ...(secret && { private: "true" }) })), of = query + JSON.stringify(chosenHere());
   if (last.of !== of) {
     const { settings, fast } = await apiNativeRequest(`/api/v1/settings/chat?${query}`);
-    last = { of, rows: [...settings.map(withUsual), ...fastRow(fast)] };
+    // Tokens are the only limit for an AI without a known price, so the field for them is not for Pro alone there.
+    const rows = noPrice(settings) ? settings.map((one) => one.id === "chat.stop-tokens" ? { ...one, pro: false } : one) : settings;
+    last = { of, rows: [...rows.map(withUsual), ...fastRow(fast)] };
   }
   return !withoutAccount() ? last.rows : last.rows.map((one) => {
     const own = one.id === "chat.effort" ? ownLevel(ai) : undefined, value = own ?? chosenHere()[one.id], takes = own ? one.offered : one.known;
@@ -60,7 +63,7 @@ export async function chosenFor({ tune = {}, web, search, folder, mcp, setup }, 
 /** Whether the person has a limit for a month and AMC cannot add up this AI. Nobody pays by use for one on this computer or in a plan. */
 export async function uncounted({ web, search, folder, mcp }, ai) {
   if (typeof chosen("limit.month-usd") !== "number" || ai.provider === PLAN || onThisComputer(ai)) return false;
-  return (await rowsFor(ai, toolsOf({ web, search, folder, mcp }))).find(({ id }) => id === "chat.stop-usd")?.offered?.length === 0;
+  return noPrice(await rowsFor(ai, toolsOf({ web, search, folder, mcp })));
 }
 
 /** Another AI takes over. A choice that it does not have goes, and the person hears it. */

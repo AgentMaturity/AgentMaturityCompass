@@ -8,5 +8,5 @@ export const cost: ChatCommand = {
   group: "see",
   whileWorking: true,
   description: "Show the tokens used and what they cost",
-  run: async (_, chat) => { for (const line of renderCostLines(chat.summary)) chat.say(line); }
+  run: async (_, chat) => { for (const line of renderCostLines(chat.summary, chat.own.free())) chat.say(line); }
 };

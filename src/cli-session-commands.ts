@@ -19,6 +19,7 @@ import { registerSessionCompactionCommands } from "./cli-session-compaction-comm
 import { registerSessionContinuityCommands } from "./cli-session-continuity-commands.js";
 import { registerSessionSpillReadCommand } from "./cli-session-spill-read-command.js";
 import { registerSessionExportCommands } from "./cli-session-export-commands.js";
+import { registerSessionCheckCommand } from "./cli-session-check-command.js";
 import { registerSessionListCommands } from "./cli-session-list-commands.js";
 import { registerSessionRewindCommand } from "./cli-session-rewind-command.js";
 import { registerSessionSearchCommand } from "./cli-subject-rights-commands.js"; import { registerSessionHeadCommand } from "./cli-session-head-command.js";
@@ -127,7 +128,7 @@ export function registerSessionCommands(program: Command): void {
   registerSessionExportCommands(session);
   registerSessionRewindCommand(session);
   registerSessionSearchCommand(session); registerSessionHeadCommand(session);
-  registerSessionListCommands(session);
+  registerSessionListCommands(session); registerSessionCheckCommand(session);
 
   withTrustFlags(session
     .command("verify")

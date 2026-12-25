@@ -57,7 +57,7 @@ function waiting(p, stop, now) {
   const needed = p.required === 1 ? "one yes" : amount(p.required) + " people";
   const votes = p.received ? ", " + amount(p.received) + " said yes" : "";
   return html`<p>${kind && kind + ". "}It needs ${needed}${votes}. This chat waits until ${when(end, now)}.
-    ${roles && html`<span class="pro">Who can answer: ${roles}.</span>`}</p>`;
+    ${roles && html`<span class="pro">An ${roles} can answer.</span>`}</p>`;
 }
 
 export function waitingLine(task, decisions, stale) {
@@ -133,7 +133,8 @@ function card(task, p, slot) {
         <div class="c-vote glass">${slot.note && html`<p role="alert">${slot.note}</p>`}<div class="actions">${
         [["yes", "Yes, once"], forChat && ["yes", "Yes, for this chat", "chat"], small && ["yes", SMALL, "small-changes"], ["no", "No"]].filter(Boolean).map(([step, words, lasts]) =>
           lasts && small === "owner" ? html`<button type="button" class="btn" data-act="allsmall" data-val="${id}">${words}</button>` : html`<button type="button" class="btn" data-act="decide" data-val="${step}" data-lasts="${lasts || ""}" data-request="${id}"
-          data-binding="${r.requestBindingDigestSha256}" ${lasts && html`aria-describedby="c-lasts-${id}"`}>${words}</button>`)}${noButton(id)}</div></div>
+          data-binding="${r.requestBindingDigestSha256}" aria-describedby="${lasts ? "c-lasts-" : "c-means-"}${id}">${words}</button>`)}${noButton(id)}</div>
+          <p class="small" id="c-means-${id}">“Yes, once” counts for this step only. After “No” ${task.queue ? "this work stops." : "the AI goes on without it, and “No, because …” tells it why."}</p></div>
         ${forEveryChat(s, { forChat: r.chatYes === true, off: Boolean(task.queue || p.helper) })}`}
     <p>${link(task.agentId, id)}</p></article>`;
 }
@@ -160,17 +161,21 @@ export function requests({ task, decisions = {}, stale }) {
 const current = (api, slot) => !api.state.signedOut && api.state.open === slot.taskId
   && api.state.chat?.task.revision === slot.revision && api.state.decisions?.[slot.id] === slot;
 
+let left = -1; // where the last revealed question left the conversation
 function update(api, slot, patch) {
   if (!current(api, slot)) return;
+  const stood = document.getElementById("c-request-" + slot.id)?.closest(".c-scroll")?.scrollTop;
   api.draw({ decisions: { ...api.state.decisions, [slot.id]: { ...slot, ...patch } } });
-  // The frame restores the previous scroll position. Reveal a new question once, without taking keyboard focus.
-  if (patch.screen) {
+  // The frame restores the previous scroll position. Reveal a new question once, without taking keyboard focus, and again
+  // when a line came in above its paper while the person had not moved.
+  if (patch.screen && (!slot.screen || stood === left)) {
     const card = document.getElementById("c-request-" + slot.id);
     const area = card?.closest(".c-scroll");
     if (area) {
       const fits = card.offsetHeight + 24 <= area.clientHeight;
       const target = fits ? card : card.querySelector(".paper") ?? card;
       target.scrollIntoView({ block: target.offsetHeight > area.clientHeight ? "start" : "nearest" });
+      left = area.scrollTop;
     }
   }
 }
@@ -188,7 +193,7 @@ export function readRequests(api) {
       update(api, slot, facts ? { screen } : { error: changed });
       if (facts) void readEarlier(screen.record).then(earlier => {
         const now = api.state.decisions?.[id];
-        if (earlier && now?.screen === screen && !now.sending && !now.saying && current(api, now)) api.draw({ decisions: { ...api.state.decisions, [id]: { ...now, screen: { ...screen, earlier } } } });
+        if (earlier && now?.screen === screen && !now.sending && !now.saying) update(api, now, { screen: { ...screen, earlier } });
       });
     }).catch(error => update(api, slot, { error: message(error) }));
   }

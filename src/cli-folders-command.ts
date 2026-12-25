@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import type { Command } from "commander";
 import chalk from "chalk";
 import { workspaceScope } from "./keys/highWater.js";
+import { quietly } from "./net/companyNetwork.js";
 import { trustedFolders } from "./security/workspaceTrust.js";
 import { escapeTerminalControls } from "./utils/terminalEscape.js";
 import { folderIsThere, folderState, type FolderState } from "./workspaces/knownFolders.js";
@@ -51,7 +52,7 @@ export function registerFoldersCommand(program: Command): void {
         if (!folderIsThere(chosen.folder)) throw new Error("This folder is not there any more. Take it off the list in Settings, Folders.");
         console.log(`Folder: ${escapeTerminalControls(chosen.folder)}`);
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !OF_THIS_FOLDER.test(name)));
-        const done = spawnSync(process.execPath, [process.argv[1]!], { cwd: chosen.folder, env, stdio: "inherit" });
+        const done = spawnSync(process.execPath, [...quietly(env), process.argv[1]!], { cwd: chosen.folder, env, stdio: "inherit" });
         if (done.error) throw new Error("AMC could not start there.");
         process.exitCode = done.status ?? 1;
       } catch (error) { failed(error); }

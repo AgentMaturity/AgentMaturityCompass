@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 import chalk from "chalk";
 import { LIVE_FRAME_ENV } from "../llm/adapter/liveTextPreview.js";
 import { MCP_NEEDS_ENV } from "../mcp/mcpNeeds.js";
+import { quietly } from "../net/companyNetwork.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
-import { NO_PROXY_WARNING, withFirmProxy } from "../studio/firmProxy.js";
+import { withFirmProxy } from "../studio/firmProxy.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import { interactiveOperator } from "../vault/operatorContext.js";
 import type { chatAboutYouEnv } from "../you/aboutYouChat.js";
@@ -31,7 +32,7 @@ export function chatProgram(args: readonly string[], { interactiveApprovals, ask
 { /** Two programs with one key do the same. */ readonly key: readonly string[]; readonly start: (early?: boolean) => ChildProcess } {
   const steer = stream === true && interactiveOperator({ workspace }).ok, ipc = interactiveApprovals === true || askUser === true || steer;
   const outside = withFirmProxy(workspace, runtimeChildEnv(process.env, true));
-  const command = [...(outside.NODE_USE_ENV_PROXY === "1" ? [NO_PROXY_WARNING] : []), ...process.execArgv, resolve(entry), ...(agentId === null ? [] : ["--agent", agentId]),
+  const command = [...quietly(outside), ...process.execArgv, resolve(entry), ...(agentId === null ? [] : ["--agent", agentId]),
     ...(steer ? [...args.slice(0, 2), "--interactive-steer", ...args.slice(2)] : args)];
   // A program that waits for the next question took the proxy when it started, so the proxy counts among what has to be the same.
   const key = [...command, JSON.stringify(about), JSON.stringify([outside.HTTPS_PROXY, outside.HTTP_PROXY, outside.NO_PROXY, outside.NODE_EXTRA_CA_CERTS]), ...(needs === null ? [] : [needs])];

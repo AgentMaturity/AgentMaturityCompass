@@ -9,7 +9,7 @@ import { AI_RULE_WORDS, residencyRouteWords, ROUTE_REFUSAL_START, storageAdmissi
 import { EGRESS_CHANNELS, type EgressChannel } from "../residency/types.js";
 import { AMCNativeRefusedError, AMCNativeUnresponsiveError } from "../sdk/nativeAgentErrors.js";
 import { NATIVE_TASK_MAX_MESSAGES, NativeTaskServiceError } from "./nativeTaskTypes.js";
-import { TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
+import { NEVER_CLOSED_FINDING, NEVER_CLOSED_NEXT_STEP, TRUST_LIST_NEXT_STEP } from "../session/startRefusal.js";
 import { SKILL_TOOLS_UNKNOWN } from "../skills/skillEvidence.js";
 
 /**
@@ -25,6 +25,7 @@ export function assertNativeStorageAdmission(workspace: string): void {
 export function nativeUpdateStartupRefusal(error: unknown): unknown {
   // A start refused because the history failed authentication: its code and the fixed next step (src/acp/acpConnection.ts).
   if (error instanceof AMCNativeRefusedError && (error.data as { code?: unknown } | null | undefined)?.code === "AMC_EVIDENCE_INTEGRITY") {
+    if ((error.data as { reason?: unknown }).reason === "RECORD_NEVER_CLOSED") return new NativeTaskServiceError("RECORD_NEVER_CLOSED", 409, `${NEVER_CLOSED_FINDING} ${NEVER_CLOSED_NEXT_STEP}`);
     const guidance = nativeFailureGuidance("AMC_EVIDENCE_INTEGRITY");
     return new NativeTaskServiceError("AMC_EVIDENCE_INTEGRITY", 409, `AMC_EVIDENCE_INTEGRITY: ${guidance.summary} Next: ${guidance.nextAction}`);
   }

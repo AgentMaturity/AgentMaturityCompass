@@ -97,8 +97,8 @@ import { amcVersion } from "../version.js";
 import { compositionDigestOf, policyDigestOf, promptProfileFor } from "./composedTurnIdentity.js";
 import { serviceOn } from "./approvalSeamRunner.js";
 import { planModePreStep } from "../agent/planMode.js";
-import { childRunLimits, limitFamily, limitNamed, priorTokensOf, type RunLimitBreach, type RunLimits } from "../agent/runLimits.js";
-import { sessionTokenCounts } from "../session/sessionTokenCounts.js";
+import { childRunLimits, limitFamily, limitNamed, type RunLimitBreach, type RunLimits } from "../agent/runLimits.js";
+import { priorUse } from "../budgets/aboutUsage.js";
 import { credentialsServices, CREDENTIALS_SEAM } from "./services/credentialsServices.js";
 import { projectEnvAdmitted } from "../security/workspaceTrust.js";
 import type { CredentialsSeamService, CredentialsServiceConfig } from "./services/credentialsServices.js";
@@ -714,7 +714,7 @@ export async function runComposedTurn(options: ComposedTurnOptions): Promise<Com
       // A resumed session's earlier steps count toward the token bound; unmeasured ones fail it closed. A fork is a new
       // session: it records its parent's counts as FORK_TOKEN_COUNTS and starts its own budget at zero.
       ...(options.runLimits === undefined ? {} : { runLimits: { limits: options.runLimits, family,
-        ...(resumed === null ? {} : priorTokensOf(sessionTokenCounts(session.readEvents()))) } }),
+        ...(resumed === null ? {} : priorUse(options.workspace, options.runLimits, session.readEvents())) } }),
       hooks
     });
     await loopFiber.await();
