@@ -232,9 +232,10 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       takeOver: { type: "boolean", const: true, description: "Nobody pressed a button: the next AI answers because the person allowed it in the setting ai.fallback. AMC checks that again and refuses with NATIVE_FORK_TAKE_OVER." },
       whole: { type: "boolean", const: true, description: "Copy the whole conversation with its steps, for the same AI or another one. Of a very long result the copy has the short form that the AI saw." },
       stepsStay: { type: "boolean", const: true, description: "With words: copy the words of a chat that holds steps or pictures too. Those stay in the old chat. The text of an attached file is a part of the words." },
-      newTools: { type: "boolean", const: true, description: "With whole: the copy begins under the signed list of tools of today, with the tools of the old chat that are still in it. Its record names the old list too." }
+      newTools: { type: "boolean", const: true, description: "With whole: the copy begins under the signed list of tools of today, with the tools of the old chat that are still in it. Its record names the old list too." },
+      commands: { type: "boolean", const: true, description: "With whole and newTools: the last answer of the old chat asked for commands while they were off in the folder, and the signed list has them now. The copy gets them too." }
     }, ["clientRequestId", "expectedRevision"]),
-      anyOf: [{ required: ["words"] }, { required: ["whole"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "tools", "takeOver", "replaces", "newTools", "stepsStay"].map(key => ({ required: [key] })) } }],
+      anyOf: [{ required: ["words"] }, { required: ["whole"] }, { not: { anyOf: ["upTo", "provider", "model", "maxTokens", "settings", "tools", "takeOver", "replaces", "newTools", "commands", "stepsStay"].map(key => ({ required: [key] })) } }],
       description: "A new owner-scoped request ID for the child task, and the parent's current revision. The other fields need words: true, or whole: true for replaces, newTools, provider, model, maxTokens and settings. Without tools the child keeps the parent's tools, and always its pinned tools digest, checks and step limit, with its own lease. Without words it also keeps the provider and model. Without words and whole it starts with no inherited model context. A parent that does not verify is refused with code NATIVE_FORK_<reason>." },
     ExecutionStatus: { ...object({ sessionId: string, receiptStates: strings, recheckFailures: strings,
       phases: object(Object.fromEntries(["admission", "model-completion", "side-effect-completion", "evidence-verification"].map(phase =>
@@ -271,7 +272,8 @@ export function nativeTaskSchemas(): Record<string, unknown> {
       plans: { type: "array", maxItems: 2, items: ref("NativeTaskPlan") }, way, wayBefore,
       handed: { ...object({ turn: integer, kind: { type: "string", enum: ["plan", "question"] }, text: string, sha256: digest,
         questions: { type: "array", maxItems: 4, description: "The questions of the AI, as plain text. The reply of the person is the next message.",
-          items: object({ question: string, choices: { type: ["array", "null"], items: string }, allowOther: { type: "boolean" }, multiSelect: { type: "boolean" } }) },
+          items: object({ question: string, choices: { type: ["array", "null"], items: string }, allowOther: { type: "boolean" }, multiSelect: { type: "boolean" },
+            command: { ...string, description: "The AI needs this command, and commands were off in the folder. question says why." } }, ["question", "choices", "allowOther", "multiSelect"]) },
         unconfirmed: { type: "boolean", const: true, description: "The answer was asked to plan, and its record does not say that it only read." },
         answered: { type: "boolean", const: true, description: "A message came after it." } }, ["kind"]), description: "The plan or the questions that the last answer put in front of the person. In the list of chats it only has the kind." },
       kept: { ...object({ line: string, named: strings, outside: strings, before: strings, commands: integer }), description: "The files that the work after a plan changed: the ones that the plan names, the ones that it does not name, and the ones that were changed before there was a plan. It compares names and does not judge the work. Commands are only counted." },

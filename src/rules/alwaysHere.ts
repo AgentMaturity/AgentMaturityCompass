@@ -3,9 +3,11 @@ import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js
 import { THIS_COMPUTER } from "../you/personalFile.js";
 import { askRefusal, CLOSE_NAMES_FIRST, keepsQuestion } from "./commandQuestions.js";
 import { aboutSites, editCommandSites, PACKAGES_RUN, type SetId } from "./commandSites.js";
+import { commandsRefusal, letCommandsRun, rulesNow } from "./commandsOn.js";
 import { closingFirst, editCommandRule, entryFor, letLookAround } from "./commandRules.js";
 import { LOOKING } from "./keptNames.js";
-import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit } from "./listChange.js";
+import { changeList, planFixesList, ListRefusal, type ListChangeInput, type ListEdit, type ListPreview, type ListSigned } from "./listChange.js";
+import { oneIsEnough } from "./ownYes.js";
 import { personRefusal } from "./rulesCli.js";
 
 type Say = (line: string) => void;
@@ -30,12 +32,31 @@ export const canOpenSites = (workspace: string): boolean => personRefusal(worksp
 /** The same for a group of web sites that a command needs. */
 export const signSites = (workspace: string, id: SetId, say: Say, confirm: Confirm): Promise<boolean> => signHere(workspace, editCommandSites(workspace, { sets: [id], on: true }), say, confirm, aboutSites);
 
-async function signHere(workspace: string, edit: ListEdit, say: Say, confirm: Confirm, tried?: ListChangeInput["tried"]): Promise<boolean> {
-  const input: ListChangeInput = { edit, tried, workspace, ownerId: THIS_COMPUTER,
-    checkOwner: () => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); } };
-  const seen = await changeList(input);
-  for (const line of [...seen.words, ...seen.weaker.map((point) => `Less strict: ${point}`), ...seen.also.filter((words) => words === PACKAGES_RUN || words.includes("amc trust workspace"))]) say(line);
+/** Why the person at this terminal cannot let commands run in this folder now, or null. Where two people have to say yes, a signature here would lead to a question that nobody can answer alone. */
+export function commandsStayOff(workspace: string): string | null {
+  const refusal = commandsRefusal(workspace);
+  if (refusal !== null) return refusal;
+  if (!canOpenSites(workspace)) return "An owner switches them on in AMC, on the page What an AI may do.";
+  const { approvals } = rulesNow(workspace);
+  return oneIsEnough(approvals, "commands") ? null
+    : "Two people have to say yes to a command here. When you work alone, your own yes can be enough: make your account with amc account, then open the page What an AI may do and switch commands on there.";
+}
+/** Commands inside the fence of this folder, each with a question, as the page signs it (./commandsOn.ts). True: they are on now. */
+export async function signCommands(workspace: string, say: Say, confirm: Confirm): Promise<boolean> {
+  const input = { workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace), confirmOwner: () => Promise.reject(new ListRefusal("NOT_POSSIBLE", "This needs the page What an AI may do.")) };
+  return await shownAndSigned((more) => letCommandsRun({ ...input, ...more }, []), say, confirm, () => true);
+}
+
+const personOnly = (workspace: string) => (): void => { const refusal = personRefusal(workspace); if (refusal !== null) throw new ListRefusal("NOT_POSSIBLE", refusal); };
+async function shownAndSigned(change: (more: Pick<ListChangeInput, "approve" | "confirmed">) => Promise<ListPreview | ListSigned>, say: Say, confirm: Confirm, tells: (words: string) => boolean): Promise<boolean> {
+  const seen = await change({});
+  for (const line of [...seen.words, ...seen.weaker.map((point) => `Less strict: ${point}`), ...seen.also.filter(tells)]) say(line);
   if (!await confirm("Sign this for this folder?")) return false;
-  await changeList({ ...input, approve: seen.digest, confirmed: seen.weaker });
+  await change({ approve: seen.digest, confirmed: seen.weaker });
   return true;
+}
+
+async function signHere(workspace: string, edit: ListEdit, say: Say, confirm: Confirm, tried?: ListChangeInput["tried"]): Promise<boolean> {
+  const input: ListChangeInput = { edit, tried, workspace, ownerId: THIS_COMPUTER, checkOwner: personOnly(workspace) };
+  return await shownAndSigned((more) => changeList({ ...input, ...more }), say, confirm, (words) => words === PACKAGES_RUN || words.includes("amc trust workspace"));
 }

@@ -159,7 +159,7 @@ const tick = (name, words) => html`<label class="y-pick"><input type="checkbox" 
 export const commandsForm = ({ about, ownYes: { refusal } }, web, sets) => html`<form class="y-invite" data-act="askCommands"><h2 tabindex="-1">Let agents run commands here?</h2>
   ${about.map(text => html`<p>${text}</p>`)}
   ${siteTicks(sets)}
-  ${refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command")}</fieldset>` : html`<p>${refusal}</p>`}
+  ${refusal === null ? html`<fieldset>${tick("ownYes", "My own yes is enough to run a command")}<p>You work here alone. Without this tick two people have to say yes, so no command can run yet.</p></fieldset>` : html`<p>${refusal}</p>`}
   ${web && !web.on && web.refusal === null && html`<fieldset>${tick("ownYesWeb", "My own yes is enough to open web pages")}</fieldset>`}
   <div class="actions"><button class="btn go" type="submit">Read what changes</button>${close("Cancel")}</div></form>`;
 

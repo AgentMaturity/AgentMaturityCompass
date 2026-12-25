@@ -15,8 +15,8 @@ const tries = new Map(); // the number of a request whose answer got lost, by th
 /** Says why no copy was made, with the way that is left. */
 const noCopy = (api, why) => api.ask("AMC did not copy this chat", why, html`${btn("Close", { act: "amc-shut" })}${btn("New chat", { act: "new", go: true, icon: "plus" })}`);
 
-/** Copies the open chat and opens the copy. `replaces`: the copy takes the place of the chat in the list. */
-async function copyWhole(api, send, { replaces = false, next: words }) {
+/** Copies the open chat and opens the copy. `replaces`: the copy takes the place of the chat in the list. True: the copy is open. */
+export async function copyWhole(api, send, { replaces = false, next: words }) {
   const { chat, changing } = api.state, id = chat.task.taskId;
   if (changing) return;
   if (!tries.has(id)) tries.set(id, newNumber());
@@ -46,6 +46,7 @@ async function copyWhole(api, send, { replaces = false, next: words }) {
   await openChat(api, copy.taskId, replaces ? "replaceState" : "pushState");
   api.draw({ next: words });
   api.toast(words);
+  return true;
 }
 
 const STEPS_STAY = "AMC cannot copy the steps of this AI yet.";
@@ -59,8 +60,12 @@ export const forkWhole = (api) => copyWhole(api, (clientRequestId) => act(api.st
 const rulesChanged = ({ task, turns, can, readOnly, stale, busy }) => !readOnly && !stale && !busy && task?.tools === "workspace" && turns.length > 0
   && canMove(task) && Boolean(task.sessionId) && !over(task) && !can.demo && can.scope.ready && task.toolsDigest !== can.scope.digest;
 
-/** Stands in the message bar in place of the reason why nothing can be sent. */
-export const newRules = (view) => rulesChanged(view) && (stepsStay(view) ? html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began,
+/** The command that the AI asked for with its last answer, while commands were off in the folder (src/agent/handOver.ts), or "". */
+export const wanted = ({ handed } = {}) => (handed?.kind === "question" && !handed.answered && handed.questions?.[0]?.command) || "";
+export const runHere = ({ scope } = {}) => Boolean(scope?.tools?.some(({ name }) => name === "bash"));
+
+/** Stands in the message bar in place of the reason why nothing can be sent. Where the AI asked for commands, its paper says how the chat goes on (./commandsAsk.js). */
+export const newRules = (view) => !(wanted(view.task ?? undefined) && runHere(view.can)) && rulesChanged(view) && (stepsStay(view) ? html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began,
   so it cannot go on. ${STEPS_STAY} You can still read this chat.</p><div class="actions">${btn("New chat", { act: "new", go: true, icon: "plus" })}</div>` : html`<p class="c-goes" id="roleGateNote">The rules for this folder changed since this chat began.
   It can go on in a copy with all its steps. The copy takes its place in the list. It keeps the tools that this chat had and that the rules still allow. To use a new tool, start a new chat.</p>
   <div class="actions">${btn("Go on under the new rules", { act: "new-rules", go: true, off: view.changing })}</div>`);

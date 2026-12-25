@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { TERMINAL_CONTROLS } from "../../utils/terminalEscape.js";
 import { join } from "node:path";
 import { z } from "zod";
+import { commandsStay } from "../../rules/commandsWanted.js";
 import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition } from "../toolTypes.js";
 import { onlySimulated, receiptedBody, type NativeReceiptRecorder } from "./nativeToolBreadth/nativeReceipt.js";
@@ -61,6 +62,9 @@ const itemSchema = z.object({
   multiSelect: z.boolean().optional()
 }).strict();
 
+/** The command that the AI would run, where commands are switched off (src/rules/commandsWanted.ts). */
+const commandSchema = z.object({ command: shown(4_000), question: shown(2_000).default("It needs this command to go on.") }).strict();
+
 /** One question inline, or up to four in `questions`; either way one signed question and one signed answer. */
 const argsSchema = z.union([itemSchema, z.object({ questions: z.array(itemSchema).min(1).max(MAX_QUESTIONS) }).strict()]);
 
@@ -71,10 +75,14 @@ export interface AskUserItem {
   readonly allowOther: boolean;
   /** More than one selection is accepted. */
   readonly multiSelect: boolean;
+  /** Not a question with an answer: the AI needs this command, and commands are off in this folder. `question` says why. */
+  readonly command?: string;
 }
 
-/** The questions of a call within the limits of the tool, or a ZodError. */
-export function askedItems(input: unknown): readonly AskUserItem[] {
+/** The questions of a call within the limits of the tool, or a ZodError. `commandsOff`: it may name a command that it needs instead. */
+export function askedItems(input: unknown, commandsOff = false): readonly AskUserItem[] {
+  if (commandsOff && typeof input === "object" && input !== null && "command" in input)
+    return [{ ...commandSchema.parse(input), choices: null, allowOther: false, multiSelect: false }];
   const args = argsSchema.parse(input);
   return ("questions" in args ? args.questions : [args]).map((item) => ({
     question: item.question, choices: item.choices ?? null, allowOther: item.allowOther ?? false, multiSelect: item.multiSelect ?? false
@@ -179,6 +187,8 @@ export interface AskUserToolOptions {
   /** Omitted means no human is reachable, and every call refuses. */
   readonly answerer?: AskUserAnswerer;
   readonly timeoutMs?: number;
+  /** Commands are off in this folder, so the AI may name the one that it needs. */
+  readonly commandsOff?: boolean;
 }
 
 /** Both forms of the tool take these arguments. */
@@ -209,15 +219,23 @@ export const ASK_USER_PARAMETERS = {
   additionalProperties: false
 };
 
+/** What the tool says and takes on top where commands are off. */
+export const COMMANDS_OFF_WORDS = " Commands are switched off in this folder. When the work needs one, such as a test or a build, do not only say so: "
+  + "call this tool with command, the exact command that you would run, and question, one short sentence that says why. The person then decides whether to switch commands on.";
+export const COMMANDS_OFF_PARAMETERS = { ...ASK_USER_PARAMETERS, properties: { ...ASK_USER_PARAMETERS.properties,
+  command: { type: "string", description: "The command that you need. Only while commands are switched off, and only together with question." } } };
+
 export function askUserTool(options: AskUserToolOptions): ToolDefinition {
-  const currentSession = sessionIdResolver(options.sessionId);
+  const currentSession = sessionIdResolver(options.sessionId), off = options.commandsOff === true;
   return defineTool({
     name: "ask_user",
     actionClass: "READ_ONLY",
-    description: "Ask the human operator a question and wait for their signed answer. Never auto-answered.",
-    parameters: ASK_USER_PARAMETERS,
+    description: "Ask the human operator a question and wait for their signed answer. Never auto-answered." + (off ? COMMANDS_OFF_WORDS : ""),
+    parameters: off ? COMMANDS_OFF_PARAMETERS : ASK_USER_PARAMETERS,
     body: receiptedBody("NATIVE_ASK_USER", options.record, async (execution, allow) => {
-      const questions = askedItems(execution.arguments);
+      const questions = askedItems(execution.arguments, off);
+      const stays = questions[0]!.command === undefined ? null : await commandsStay(execution.workspace);
+      if (stays !== null) throw new NativeToolRefusal("ask_user", `commands stay off here: ${stays} Go on without them`);
       if (onlySimulated(execution)) return { ok: true, output: "[amc: SIMULATE ask_user; no question asked]" };
       const answerer = options.answerer;
       if (!answerer) throw new NativeToolRefusal("ask_user", "no human answerer is composed for this session; ask_user never auto-answers");
