@@ -223,7 +223,7 @@ function soFar(task, sum, events) {
 function chatMenu(_, button, api) {
   const { task } = api.state.chat, away = !task.trial && !task.archived && awayLine(api.state, task);
   const out = way => line("close", GONE[way].line, { act: "gone", val: way, text: GONE[way].small });
-  menu(api, button, nameNow(api), html`${soFar(task, api.state.sum, api.state.chat.events)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}
+  menu(api, button, nameNow(api), html`${soFar(task, api.state.sum, api.state.chat.events)}${!task.trial && canMove(task) && line("edit", "Give it another name", { act: "name" })}${line("plus", "Open in a new window", { act: "beside" })}
     ${!task.trial && task.memory && line("memory", "What the AI remembers", { act: "memory" })}${canShorten(api.state, task) && line("list", "Shorten now", { act: "shorten", text: "The AI writes a short form, and you choose" })}
     ${!task.trial && !task.archived && pinLine(api.state, task)}${!task.trial && !task.archived && projectLine(api.state, task)}${!task.trial && !api.state.can.demo && line("agents", "Make an agent from this chat", { act: "agent-make" })}${canUnread(api.state) && line("chat", "Mark as unread", { act: "mark-unread", val: task.taskId, text: "It gets a dot in the list" })}${line("search", "Find words in this chat", { act: "find-words", text: keyWords("find-words") || undefined })}${!isPrivate({ task }) && line("copy", "Copy a link to this chat", { act: "copy-link", text: "Only you can open it" })}${line("save", "Save it as a file", { act: "save-chat" })}${
       !isPrivate({ task }) && canScript(now(api.state)) && line("computer", "Do this from a script", { act: "script" })}${

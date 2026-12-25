@@ -78,6 +78,7 @@ import { everyChatActs } from "./chat/always.js";
 import { alive, turnsOf, over } from "./chat/turns.js";
 import { acts as toldActs } from "./chat/told.js";
 import { addTerminal, terminalEnd, wholeActs } from "./chat/whole.js";
+import { acts as besideActs, hearBeside } from "./chat/beside.js";
 import { acts as standActs, countFiles, stands } from "./chat/stands.js";
 import { goOnStudy, studyActs, studyLine } from "./chat/study.js";
 import { acts as twoActs, stop as stopSecond, twoAgain } from "./chat/two.js";
@@ -276,6 +277,7 @@ function mount(main, api) {
   hearFind(api, () => api.show(listBox(api.state), { label: "Your chats", look: "menu c-pop" }), signal);
   startReading(signal);
   startFind(signal);
+  hearBeside(signal);
   dropFiles(main, { ready: () => Boolean(field()) && !api.state.readOnly && !document.getElementById("pop").open,
     take: (files) => { void takeFiles(api, files); }, refuse: (why) => api.toast(why, { stay: true }) }, signal);
   addEventListener("amc-session-ended", () => {
@@ -407,7 +409,7 @@ const acts = {
   ...finderActs, ...findActs, ...asideActs,
   ...admissionActs,
   ...setupActs,
-  ...answerActs, ...standActs, ...toldActs,
+  ...answerActs, ...standActs, ...besideActs, ...toldActs,
   ...programActs,
   ...menuActs,
   ...tuneActs,

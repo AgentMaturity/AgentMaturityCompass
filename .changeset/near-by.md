@@ -9,3 +9,5 @@ When you open one part of a large Git repository, the instruction files at its t
 An AI that can look at pictures gets a picture that lies in the folder when it reads it, and a picture that a tool program gives back. The picture goes along with the next request, with a line that names it. An AI that takes no pictures gets a sentence, and the chat goes on.
 
 When you open a chat after some hours, one line says where the work stands: your last question, the changed files, the steps that are left and what waits for you. It comes from the record, without an AI. `/recap` says the same at any time, on the page and in the terminal.
+
+Two chats can stand side by side. Hold Cmd or Ctrl and press a chat in the list, or choose "Open in a new window" in its menu. The Mac app opens a window, a browser a tab, and each one carries the name of its chat.

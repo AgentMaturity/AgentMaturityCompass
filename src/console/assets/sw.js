@@ -442,6 +442,7 @@ function staticAssets() {
     assetPath("assets/chat/handed.js"),
     assetPath("assets/chat/goOn.js"),
     assetPath("assets/chat/stands.js"),
+    assetPath("assets/chat/beside.js"),
     assetPath("assets/chat/start.js"),
     assetPath("assets/chat/offers.js"),
     assetPath("assets/chat/program.js"),
