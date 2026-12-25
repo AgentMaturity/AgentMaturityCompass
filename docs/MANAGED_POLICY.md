@@ -300,6 +300,9 @@ opens it with **Settings**, **What an AI may do**, **Write a draft**, or finds i
 A draft changes nothing. The page never signs, and AMC never writes into the folder of the administrator: the administrator
 signs `policy.json` with `amc managed sign` and installs the result in the folder of the section before this one.
 
+The two rules for the gateway, `models.proxyTraffic` and `models.nonModelPaths`, stand under "Only these AIs". Taking away
+that tick takes them away too.
+
 The page has no field for `residency.rules`, `actionPolicy.minEffectiveQuestionLevels` and
 `actionPolicy.requireAssurancePacks`. When a file has them, the page names them and keeps them as they are. A tool server whose
 command has a blank inside one word also needs the file. What the page says about this computer covers what AMC can see
