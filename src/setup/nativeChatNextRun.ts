@@ -16,11 +16,13 @@ export async function questionHasCome(command: string, input: Readable = process
   const early = process.env[CHAT_NEXT_RUN_ENV] === "1";
   delete process.env[CHAT_NEXT_RUN_ENV]; // for this program only, not for those that it starts
   if (!early || command !== "agent-loop run") return true;
-  beginSignatureChecks(process.cwd());
+  const signatures = beginSignatureChecks(process.cwd());
   if (input.readableLength === 0 && !input.readableEnded) {
     await new Promise<void>(come => { for (const event of ["readable", "end", "error", "close"]) input.once(event, () => { come(); }); });
   }
-  return input.readableLength > 0;
+  if (input.readableLength === 0) return false;
+  await signatures; // several cores end this sooner than the check, which works out what is missing one by one
+  return true;
 }
 
 export interface NextRun {

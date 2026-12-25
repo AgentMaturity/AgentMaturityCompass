@@ -189,7 +189,7 @@ export function registerAcpCommands(program: Command): void {
         void serveAcpStartupRefusal(error, { stdin: process.stdin, stdout: process.stdout }).finally(() => process.exit(2));
         return;
       }
-      beginSignatureChecks(process.cwd());
+      void beginSignatureChecks(process.cwd());
       for (const signal of ["SIGINT", "SIGTERM"] as const) {
         process.on(signal, () => {
           void handle.close().then(() => process.exit(0), () => {

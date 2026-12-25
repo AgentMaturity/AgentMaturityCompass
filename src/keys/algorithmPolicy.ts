@@ -123,13 +123,14 @@ function remember(memoKey: string | null, result: boolean): void {
 /**
  * Starts the same check on another core, so that verifyCanonical finds its answer when it is asked. It decides nothing:
  * whoever needs the answer still asks verifyCanonical, which checks by itself when this one has not ended or failed.
+ * Null when there is nothing to start; otherwise the promise ends with the check and never fails.
  */
-export function verifyAhead(message: Uint8Array, publicKeyPem: string, signature: Uint8Array): void {
+export function verifyAhead(message: Uint8Array, publicKeyPem: string, signature: Uint8Array): Promise<void> | null {
   const parsed = parsedKey(publicKeyPem);
-  if (parsed?.algorithm !== "ed25519" || !canonicalEncoding("ed25519", signature)) return;
+  if (parsed?.algorithm !== "ed25519" || !canonicalEncoding("ed25519", signature)) return null;
   const memoKey = memoKeyOf("ed25519", message, publicKeyPem, signature);
-  if (memoKey === null || verified.has(memoKey)) return;
-  verify(null, message, parsed.key, signature, (error, result) => { if (error === null) remember(memoKey, result); });
+  if (memoKey === null || verified.has(memoKey)) return null;
+  return new Promise(ended => { verify(null, message, parsed.key, signature, (error, result) => { if (error === null) remember(memoKey, result); ended(); }); });
 }
 
 const MAX_MEMO_MESSAGE = 4096;

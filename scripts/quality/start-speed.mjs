@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const COMMANDS = ["--version", "help", "help run", "chat --help", "ask --help", "settings list", "session list", "models list", "rules", "status", "doctor"];
+const COMMANDS = ["--version", "help", "help run", "chat --help", "ask --help", "settings list", "sessions list", "models list", "rules", "status", "doctor"];
 const args = process.argv.slice(2), n = args[0] === "-n" ? Number(args.splice(0, 2)[1]) : 7;
 if (!Number.isInteger(n) || n < 1) throw new Error("-n takes a whole number from 1 on.");
 const entries = (args.length > 0 ? args : ["dist/amc.js"]).map(entry => resolve(entry));
@@ -26,6 +26,7 @@ function best(entry, words) {
     const command = [process.execPath, entry, ...words], started = performance.now();
     const run = spawnSync(timed ? "/usr/bin/time" : command[0], timed ? ["-p", ...command] : command.slice(1), { cwd: folder, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     if (run.error) throw run.error;
+    if (run.stderr.includes("unknown command")) throw new Error(`amc ${words.join(" ")} does not exist in ${entry}.`);
     clock = Math.min(clock, performance.now() - started);
     const spent = [...run.stderr.matchAll(/^(?:user|sys) +([\d.]+)$/gm)].slice(-2).reduce((sum, found) => sum + Number(found[1]), 0);
     if (timed) work = Math.min(work, spent * 1000);
