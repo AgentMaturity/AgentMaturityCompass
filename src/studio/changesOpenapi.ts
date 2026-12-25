@@ -30,7 +30,7 @@ export function changesOperations(): Paths {
     { method: "GET", path: "/changes", sessionOnly: true, summary: "Read what a chat changed in the files",
       description: "The list comes from the signed record of the chat and holds the changes of AMC's own file tools. otherSteps counts steps that may have changed something else.",
       query: { chat, answer: { ...integer, minimum: 1, description: "One answer, by its number in the chat." }, agentId: text }, requiredQuery: ["chat"],
-      data: full({ answer: orNull("integer", "Null for the whole chat."), files: list(chatFile), otherSteps: integer, facts: list(facts), working: { ...flag, description: "The AI still works." }, head: orNull("string", "The newest row of the record behind this list."), copyOf: orNull("string", "The chat that this one was copied from. Its changes stand in its own list."),
+      data: full({ answer: orNull("integer", "Null for the whole chat."), files: list(chatFile), otherSteps: integer, facts: list(facts), working: { ...flag, description: "The AI still works." }, git: { ...flag, description: "This folder is a Git folder." }, head: orNull("string", "The newest row of the record behind this list."), copyOf: orNull("string", "The chat that this one was copied from. Its changes stand in its own list."),
         back: { ...full({ session: text, toTurn: integer }), type: ["object", "null"], description: "For amc session rewind: the chat in the record, and the last turn that stays." } }),
       responses: { ...refused, "409": { description: "AMC could not check the record of the chat, or it grew meanwhile." } } },
     { method: "GET", path: "/changes/git", sessionOnly: true, summary: "Read all open changes of the Git folder",

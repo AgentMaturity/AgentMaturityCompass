@@ -69,6 +69,13 @@ const mineOf = (workspace: string, rows: ReturnType<typeof chatHistory>): Readon
 const AGENT_MODE = `This folder is in agent mode, so nobody makes a commit here. ${NO_COMMIT}`;
 const inWords = (error: unknown): unknown => error instanceof GitRefused ? new GitRefused(inPlainWords(error)) : error;
 
+const DID = { new: "Add", changed: "Change", removed: "Remove" } as const;
+/** The words for a commit before the person changes them: what they asked for, and what happened to each file. The page writes the same (console/assets/changes/commit.js). */
+export const suggestedWords = (first: string, files: readonly Pick<CommitFile, "path" | "kind">[]): string => {
+  const list = files.map(({ path, kind }) => `${DID[kind]} ${path}`);
+  return first === "" && list.length === 1 ? list[0]! : [first || "Change some files", list.map((line) => `- ${line}`).join("\n")].join("\n\n");
+};
+
 export async function commitPlan(place: CommitPlace): Promise<CommitPlan> {
   const { workspace, sessionId } = place;
   if (getMode(workspace) === "agent") throw new GitRefused(AGENT_MODE);

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { resolveAgentId } from "../fleet/paths.js";
@@ -84,7 +85,7 @@ export async function handleChangesRoute(pathname: string, method: string, req: 
   try {
     if (pathname === "/api/v1/changes" && method === "GET") {
       const { answer, ...which } = question(req, asked), chat = chatOf(req, context, which, true);
-      apiSuccess(res, { ...chatChanges(context.workspace, chat, answer), copyOf: chat.forkedFrom?.taskId ?? null });
+      apiSuccess(res, { ...chatChanges(context.workspace, chat, answer), git: existsSync(join(context.workspace, ".git")), copyOf: chat.forkedFrom?.taskId ?? null });
       return true;
     }
     if (pathname === "/api/v1/changes/git" && method === "GET") {

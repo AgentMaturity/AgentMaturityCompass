@@ -42,6 +42,7 @@ button.h-entry:hover { background: var(--hover); }
 .h-pick label span span { color: var(--ink-2); }
 .h-pick ~ div > label { margin-top: 16px; }
 .h-pick ~ label:is([for="h-commit-word"], [for="h-checks-word"]) { margin-top: 16px; }
+.h-write { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
 .h-end { display: block; margin-top: 4px; font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .h-files { display: grid; gap: 18px; margin: 22px 0 0; padding: 0; list-style: none; }
