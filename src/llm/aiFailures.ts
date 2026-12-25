@@ -28,7 +28,10 @@ const words = {
   PROXY_REFUSES: "The proxy of your company does not let requests to this AI through. Nothing was sent. Ask whoever looks after your network.",
   CERTIFICATE_UNKNOWN: "The certificate of this AI company is not one that this computer trusts, so AMC does not connect. Nothing was sent. If your company looks into encrypted traffic, ask for its certificate file and name it in Settings, This computer.",
   CERTIFICATE_ENDED: "The certificate of this AI company has ended, so AMC does not connect. Nothing was sent. Check the date of this computer.",
-  CERTIFICATE_OTHER: "The certificate that AMC got belongs to another address, so AMC does not connect. Nothing was sent. Ask whoever looks after your network."
+  CERTIFICATE_OTHER: "The certificate that AMC got belongs to another address, so AMC does not connect. Nothing was sent. Ask whoever looks after your network.",
+  AIS_BROKEN: "AMC cannot check the file .amc/ais.yaml, which says where questions for the AI companies go. So it asks no AI. An owner can put the signed file back from a copy, or type amc models address --reset to start it again.",
+  AIS_UNTRUSTED: "The file .amc/ais.yaml in this folder says where questions for the AI companies go, and nobody has trusted this folder on this computer. So AMC asks no AI here. Look at the folder on the page Folders and trust it there, or type amc trust workspace.",
+  OTHER_ADDRESS: "The owner of this workspace gave this AI company another address, so nothing went to the old one. Send it again: AMC then uses the new address."
 } as const;
 export type AiCode = keyof typeof words;
 export const aiCodes = Object.keys(words) as [AiCode, ...AiCode[]];
@@ -81,6 +84,7 @@ export function recordedAiFailure(plan: boolean, code: string, message: string):
     case "RATE_LIMIT": case "SERVER": return "AI_BUSY";
     case "PROXY_UNREADABLE": case "PROXY_AWAY": case "PROXY_SIGN_IN": case "PROXY_REFUSES":
     case "CERTIFICATE_UNKNOWN": case "CERTIFICATE_ENDED": case "CERTIFICATE_OTHER": return code;
+    case "AMC_RESIDENCY_EGRESS_BLOCKED": return message?.includes(words.AIS_BROKEN) ? "AIS_BROKEN" : message?.includes(words.AIS_UNTRUSTED) ? "AIS_UNTRUSTED" : message?.includes(words.OTHER_ADDRESS) ? "OTHER_ADDRESS" : null;
     default: return null;
   }
 }

@@ -63,6 +63,8 @@ export interface EgressCheck {
   readonly unresolved?: boolean;
   /** Set by `net/outgoing.ts` alone: the proxy of the company carries the request. No addresses then means that only the proxy could look up the name. */
   readonly throughProxy?: boolean;
+  /** The computer names a proxy that AMC cannot use. The reason says it in words for a person. */
+  readonly noWay?: true;
 }
 
 /** Lowercase and without IPv6 brackets; IPv6 literals in canonical form so `::1` and `0:0::1` compare equal. */

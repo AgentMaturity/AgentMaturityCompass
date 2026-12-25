@@ -43,7 +43,8 @@ const emptyWords = ({ empty = "No limit" }) => empty;
 /** The words for what a setting has now, for the voice of the page. */
 export const valueWords = ({ control, value }) => control.kind === "choice" ? control.values[value] : typeof value === "boolean" ? value ? "On" : "Off"
   : control.kind === "number" && value !== null ? `${value}${control.unit ? ` ${control.unit}` : ""}` : value === null ? emptyWords(control)
-  : control.kind === "list" && control.values ? value.map((key) => control.values[key]).join(", ") || "Nothing ticked" : "";
+  : control.kind === "list" && control.values ? value.map((key) => control.values[key]).join(", ") || "Nothing ticked"
+  : control.kind === "list" ? value.join(", ") || "Nothing set" : "";
 
 function field(one, name, does) {
   const { control, id, value } = one, fixed = control.kind === "number" && one.offered?.length === 0; // AMC decides it for this AI

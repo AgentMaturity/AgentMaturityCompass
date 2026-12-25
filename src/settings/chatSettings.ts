@@ -14,6 +14,7 @@ import type { ChatAi, ChatOptions, Choices, ProgramOptions } from "./chat/option
 import { LONG_CHATS } from "./chat/limits.js";
 import { STYLE } from "./chat/style.js";
 import { THINKING } from "./chat/thinking.js";
+import { WEB_SEARCH } from "./chat/web.js";
 import { isSettingId, settingAt, SETTING_IDS, type SettingId } from "./register.js";
 import { assertValue, knownSetting, settingsFrom, SettingsError, type Settings, type SettingSource } from "./settingsStore.js";
 import { inWords, type SettingValue } from "./settingTypes.js";
@@ -21,7 +22,7 @@ import { inWords, type SettingValue } from "./settingTypes.js";
 export type { ChatAi, Choices } from "./chat/option.js";
 
 /** What each setting of a chat does. Every subject has its file in src/settings/chat. */
-const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...COMMANDS, ...HELPERS, ...FINE, ...LONG_CHATS, ...STYLE };
+const OPTIONS: ChatOptions = { ...THINKING, ...ANSWERS, ...COMMANDS, ...HELPERS, ...FINE, ...LONG_CHATS, ...STYLE, ...WEB_SEARCH };
 
 /** One setting of one chat. */
 export interface ChatChoice {

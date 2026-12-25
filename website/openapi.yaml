@@ -3874,6 +3874,9 @@ components:
                 - CERTIFICATE_UNKNOWN
                 - CERTIFICATE_ENDED
                 - CERTIFICATE_OTHER
+                - AIS_BROKEN
+                - AIS_UNTRUSTED
+                - OTHER_ADDRESS
             returnsAt:
               type: integer
               minimum: 0
@@ -3921,6 +3924,11 @@ components:
           type: integer
           minimum: 1
           description: Messages omitted from the latest request to the small AI.
+        hosts:
+          type: array
+          items:
+            type: string
+          description: Every host that got a question of this chat, from its signed record.
         resumeBlockedReason:
           type: string
           nullable: true
@@ -4866,6 +4874,18 @@ components:
                     type: string
                   cost:
                     type: string
+                  most:
+                    type: integer
+                    minimum: 0
+                    description: The most searches for one answer that an owner allows here.
+                  closed:
+                    type: integer
+                    minimum: 0
+                    description: How many sites an owner closed for every search.
+                  service:
+                    type: boolean
+                    description: The search service of the workspace finds the pages. Start such a chat with tools "workspace",
+                      the digest of the scope and toolNames ["web_search"].
               plan:
                 type: boolean
                 enum:
@@ -4911,9 +4931,15 @@ components:
                       - file
                       - null
                     nullable: true
+                  problem:
+                    type: string
+                    description: Why this agent cannot use the key that an owner gave it alone.
                 nullable: true
               input:
                 $ref: "#/components/schemas/NativeTaskInputCapabilities"
+              address:
+                type: string
+                description: "The host that an owner of this workspace named for this AI. Absent: the usual one."
         scope:
           $ref: "#/components/schemas/NativeTaskToolScope"
         validation:
@@ -5065,6 +5091,22 @@ components:
                 - true
           description: The AIs of this person, the first one to answer first, with the names the person gave them, and
             the AI for each kind of work.
+        pages:
+          type: object
+          additionalProperties: false
+          required:
+            - available
+            - message
+          properties:
+            available:
+              type: boolean
+            message:
+              type: string
+            askOwner:
+              type: boolean
+              enum:
+                - true
+          description: "Whether AMC may open pages that people paste. askOwner: only the yes of an owner is missing."
         proxy:
           type: object
           additionalProperties: false
@@ -5078,6 +5120,59 @@ components:
             words:
               type: string
           description: How questions leave this computer when its environment names a proxy or a certificate.
+    NativeTaskPageRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - address
+      properties:
+        address:
+          type: string
+        agentId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[a-z0-9][a-z0-9_-]*$
+        most:
+          type: integer
+          minimum: 0
+          description: The most bytes of words to return, 1000 to 64000.
+    NativeTaskPageResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+        - data
+      properties:
+        ok:
+          type: boolean
+          enum:
+            - true
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - address
+            - host
+            - title
+            - text
+            - cut
+            - hidden
+          properties:
+            address:
+              type: string
+            host:
+              type: string
+            title:
+              type: string
+            text:
+              type: string
+            cut:
+              type: boolean
+            hidden:
+              type: integer
+              minimum: 0
+              description: How many keys or passwords AMC took out.
     NativeTaskShell:
       type: object
       additionalProperties: false
@@ -6333,6 +6428,52 @@ components:
             action:
               enum:
                 - status
+            agent:
+              type: string
+              pattern: ^[a-z0-9_-]{1,128}$
+              description: The keys of this agent stand beside the usual ones then.
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+            - provider
+            - keyName
+          properties:
+            action:
+              enum:
+                - agent-key
+            provider:
+              type: string
+              enum:
+                - anthropic
+                - openai
+                - gemini
+                - mistral
+                - deepseek
+                - xai
+                - groq
+                - openrouter
+                - together
+                - fireworks
+            keyName:
+              type: string
+              maxLength: 64
+              description: The name of a key for one agent alone.
+            key:
+              type: string
+              maxLength: 16384
+              description: Goes in and never comes out. Without it, AMC tests the key that is saved under this name.
+            confirmed:
+              enum:
+                - true
+        - type: object
+          additionalProperties: false
+          required:
+            - action
+          properties:
+            action:
+              enum:
+                - search-test
         - type: object
           additionalProperties: false
           required:
@@ -6363,6 +6504,11 @@ components:
             confirmed:
               enum:
                 - true
+            address:
+              type: string
+              maxLength: 300
+              description: The own address that the person read, for a key that goes there. Refused when another address
+                counts.
         - type: object
           additionalProperties: false
           required:
@@ -17705,6 +17851,105 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NativeTaskError"
+  /v1/native-tasks/open-page:
+    post:
+      summary: Read one page that this person pasted, and return its words marked as untrusted. AMC opens only
+        http(s) addresses by name on the open net, without scripts, up to 5 MB and 20 seconds. PAGE_OFF until an
+        owner sets web.open-pages. PAGE_MOVED with detail.to if the page is on another site now.
+      tags:
+        - Studio
+        - Native Tasks
+      security:
+        - amcSessionCookie: []
+      parameters:
+        - name: x-amc-native-intent
+          in: header
+          required: true
+          schema:
+            type: string
+            enum:
+              - task-workspace-v1
+          description: Explicit native task/approval mutation intent.
+        - name: x-amc-native-csrf
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required with a human session cookie; obtain from options or /auth/me. Never use in a URL.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Required for cookie mutations; must match a configured browser origin and the request Host.
+            Admin-token clients may omit it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NativeTaskPageRequest"
+      responses:
+        "200":
+          description: Current owned task state or operation outcome; no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskPageResponse"
+        "400":
+          description: Invalid request, unknown or repeated query fields, or bounds exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "401":
+          description: A verified human session or bootstrap admin token is required.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "403":
+          description: Identity, role, origin, CSRF, demo or read-only policy refused the operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "404":
+          description: Unknown task or task belongs to another owner/agent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "409":
+          description: Revision, request ID, signed scope or task state conflict. Refresh; do not automatically replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "413":
+          description: Request body exceeds the server's JSON limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "429":
+          description: Active task or retained task capacity reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "500":
+          description: Task status is uncertain. Inspect recorded state before another submission.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
+        "503":
+          description: Native task service is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NativeTaskError"
   /v1/native-tasks/files:
     get:
       summary: List the names of the files in the folder of this workspace, newest first, at most 5,000. Leaves out
@@ -22049,8 +22294,8 @@ paths:
                 $ref: "#/components/schemas/A4Error"
   /v1/a4/connections/keys:
     post:
-      summary: See, save, test or remove the key of one AI company, ask what is left there, list its models, or
-        start a sign-in with OpenRouter
+      summary: See, save, test or remove the key of one AI company, ask what is left there, list its models, test
+        the search service, or start a sign-in with OpenRouter
       tags:
         - Studio
         - A4 Forge
@@ -22086,8 +22331,8 @@ paths:
       responses:
         "200":
           description: Local owner or first person before account setup. A local operator may ask for the models only.
-            The companies and whether a key is saved, a test result, what is left, the models, or the page to
-            open. No answer holds a key.
+            The companies and whether a key is saved, the search service and what keeps agents from using it, a
+            test result, what is left, the models, or the page to open. No answer holds a key.
           content:
             application/json:
               schema:
@@ -22129,8 +22374,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/A4Error"
         "422":
-          description: "A4_KEY_REFUSED or A4_KEY_OTHER_COMPANY: the company does not take this key. Nothing was saved,
-            and an older key stays."
+          description: "A4_KEY_REFUSED, A4_KEY_OTHER_COMPANY or A4_KEY_OTHER_ADDRESS: this key does not go there.
+            Nothing was saved, and an older key stays."
           content:
             application/json:
               schema:

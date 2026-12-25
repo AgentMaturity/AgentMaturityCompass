@@ -49,6 +49,13 @@ export interface GovernedResponse {
   readonly body: Buffer;
 }
 
+/** A redirect that AMC did not follow. `location`: where the server pointed, as it said it. */
+export class MovedRefusal extends NativeToolRefusal {
+  constructor(tool: string, status: number, readonly location: string) {
+    super(tool, `redirect (${status}) not followed; fetch the target explicitly if its origin is allowlisted`);
+  }
+}
+
 /** One egress decision, recorded before it takes effect (the web tools' `NATIVE_SHELL_EGRESS`). */
 export interface WebEgressDecision {
   readonly host: string;
@@ -91,7 +98,7 @@ export function admitUrl(tool: string, raw: string, policy: OriginPolicy): URL {
     throw new NativeToolRefusal(tool, `scheme ${url.protocol} is not fetchable`);
   }
   if (url.username || url.password || redactSecrets(raw, () => "").findings.length > 0) {
-    throw new NativeToolRefusal(tool, "the url carries credentials or a secret-looking value");
+    throw new NativeToolRefusal(tool, "the url carries credentials or a secret-looking value", "secret");
   }
   if (!policy.origins.has(url.origin)) {
     throw new NativeToolRefusal(tool, policy.origins.size === 0
@@ -114,7 +121,8 @@ async function admitEgress(input: GovernedGetInput, url: URL): Promise<EgressChe
   } catch (error: unknown) {
     throw new NativeToolRefusal(input.tool, `egress allowlist: the decision could not be recorded (${error instanceof Error ? error.message : String(error)})`);
   }
-  if (!allowed) throw new NativeToolRefusal(input.tool, `egress allowlist: ${reason}`);
+  if (check.noWay) throw new NativeToolRefusal(input.tool, reason, "way");
+  if (!allowed) throw new NativeToolRefusal(input.tool, `egress allowlist: ${reason}`, check.unresolved === true ? "unknown" : "inside");
   return { ...check, addresses: check.addresses.slice(0, 1) };
 }
 
@@ -131,7 +139,7 @@ async function readCapped(tool: string, response: IncomingMessage, maxBytes: num
     total += chunk.byteLength;
     // Refuse, do not truncate: a clipped document read as complete is a
     // claim about the source nobody checked. Leaving the loop destroys the stream.
-    if (total > maxBytes) throw new NativeToolRefusal(tool, `response exceeds the ${maxBytes}-byte cap`);
+    if (total > maxBytes) throw new NativeToolRefusal(tool, `response exceeds the ${maxBytes}-byte cap`, "size");
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -152,7 +160,7 @@ function pinnedGet(tool: string, url: URL, check: EgressCheck, maxBytes: number,
       }
       if (status >= 300 && status < 400) {
         response.destroy();
-        reject(new NativeToolRefusal(tool, `redirect (${status}) not followed; fetch the target explicitly if its origin is allowlisted`));
+        reject(new MovedRefusal(tool, status, response.headers.location ?? ""));
         return;
       }
       readCapped(tool, response, maxBytes)
@@ -160,7 +168,7 @@ function pinnedGet(tool: string, url: URL, check: EgressCheck, maxBytes: number,
     });
     request.once("error", (error) => {
       if (check.throughProxy !== true) return reject(error);
-      try { wayOutFailure(url.href)(error); } catch (told) { reject(noWayOut(told) === null ? told as Error : new NativeToolRefusal(tool, noWayOut(told)!)); }
+      try { wayOutFailure(url.href)(error); } catch (told) { reject(noWayOut(told) === null ? told as Error : new NativeToolRefusal(tool, noWayOut(told)!, "way")); }
     });
     request.end();
   });

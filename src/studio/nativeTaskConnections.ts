@@ -1,5 +1,7 @@
-import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
+import type { Entry } from "./nativeTaskEntry.js";
+import { agentKeyName, agentKeys, AisUnreadable, placeOf, readAis, shownHost } from "../llm/workspaceAis.js";
 import { onDeviceModel } from "../llm/providers/onDevice.js";
+import { defaultCredentialRefFor } from "../llm/nativeRouteDefaults.js";
 import { CHATGPT_ACCESS_REF } from "../llm/providers/chatgptTrialAdapter.js";
 import { TRUST_WORKSPACE_ENV } from "../security/workspaceTrust.js";
 import { controlCheckpointRoot } from "../lifecycle/controlCheckpointStorage.js";
@@ -26,19 +28,41 @@ export function assertChosenAi(actor: NativeTaskActor, chosen: { readonly provid
   if (!reviewed && isTrialOnlyProvider(provider)) throw new NativeTaskServiceError("REVIEW_REQUIRED", 403, "Open the draft in A4 and review the example before using this AI.");
 }
 
-export function operatorRef(provider: NativeTaskDescriptor["provider"]): string | null {
+/** The place that counts for this AI, or the reason in words. */
+function placeFor(workspace: string, provider: NativeTaskDescriptor["provider"]): ReturnType<typeof placeOf> {
+  try { return placeOf(workspace, provider); }
+  catch (error) { throw new NativeTaskServiceError(error instanceof AisUnreadable ? error.code : "AIS_UNREADABLE", 409, (error as Error).message); }
+}
+/** The name of the key for this AI: the one of the company, the one of the address that an owner named, or the one of this agent alone. */
+export function operatorRef(workspace: string, provider: NativeTaskDescriptor["provider"], agentId?: string): string | null {
   if (provider === "chatgpt") return CHATGPT_ACCESS_REF;
-  if (!(STUDIO_KEY_PROVIDERS as readonly string[]).includes(provider)) return null;
-  const ref = defaultCredentialRefFor(provider, undefined);
-  if (!ref) throw new NativeTaskServiceError("PROVIDER_DEFAULT", 409, "This provider has no approved default credential.");
-  return ref;
+  const local = (STUDIO_LOCAL_PROVIDERS as readonly string[]).includes(provider);
+  if (!local && !(STUDIO_KEY_PROVIDERS as readonly string[]).includes(provider)) return null;
+  const place = placeFor(workspace, provider);
+  if (place === null || (place.keyName === null && !local && !place.own)) throw new NativeTaskServiceError("PROVIDER_DEFAULT", 409, "This provider has no approved default credential.");
+  if (!place.own && local) return null;
+  try { return agentKeyName(workspace, provider, agentId) ?? place.keyName; }
+  catch (error) { throw new NativeTaskServiceError("AGENT_KEY", 409, (error as Error).message); }
+}
+/** Address and key together, to see whether a program that runs still has the ones that count. */
+export function placeStamp(workspace: string, { provider, agentId }: Pick<NativeTaskDescriptor, "provider" | "agentId">): string {
+  try { const place = placeOf(workspace, provider); return `${place?.baseUrl ?? ""} ${agentKeyName(workspace, provider, agentId) ?? place?.keyName ?? ""} ${JSON.stringify(readAis(workspace).file.ais.search)}`; } catch { return "unreadable"; }
+}
+
+/** The name of the key for a program that starts now. The entry keeps the place, so a change of the address starts the program again (nativeTaskWake.ts). */
+export function placeForStart(workspace: string, entry: Entry): string | null {
+  entry.place = placeStamp(workspace, entry.descriptor);
+  return operatorRef(workspace, entry.descriptor.provider, entry.descriptor.agentId);
+}
+export function assertUsualPlace(offered: { readonly address?: string } | undefined): void {
+  if (offered?.address) throw new NativeTaskServiceError("OTHER_ADDRESS", 409, `Questions for this AI go to ${offered.address} in this workspace. An example cannot use another address yet. Nothing was sent.`);
 }
 
 /** Configuration and runtime dispatch share one credential home, provider reference and environment allowlist. */
 export function taskConnections(workspace: string, environment: NodeJS.ProcessEnv, paths: { amcHome: string; file: string }, queuedInputCap: () => number) {
   const inputCapabilities = (id: Parameters<typeof nativeTaskInputCapabilities>[0]) => ({ ...nativeTaskInputCapabilities(id),
     maxSerializedPartsBytes: Math.max(1, queuedInputCap() - 512) });
-  function childEnvironment(provider: NativeTaskDescriptor["provider"]): NodeJS.ProcessEnv {
+  function childEnvironment(provider: NativeTaskDescriptor["provider"], agentId?: string): NodeJS.ProcessEnv {
     // Erase every ambient key before the fixed allowlist: this is also the credential store's environment, and an
     // inheritEnv SDK launch would otherwise merge them back.
     const env: NodeJS.ProcessEnv = Object.fromEntries(Object.keys(process.env).map(key => [key, undefined]));
@@ -46,7 +70,7 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
       "AMC_VAULT_PASSPHRASE", "AMC_VAULT_PASSPHRASE_FILE", "AMC_CREDENTIALS_PASSPHRASE_FILE", "AMC_EXPECTED_MONITOR_FINGERPRINT", "AMC_CONTROL_CHECKPOINT_DIR",
       // SH-SANDBOX-07: the operator's workspace-trust consent at Studio start; the child records it in the AMC home below.
       TRUST_WORKSPACE_ENV];
-    const ref = operatorRef(provider);
+    const ref = operatorRef(workspace, provider, agentId);
     if (ref && provider !== "chatgpt") permitted.push(ref);
     for (const name of permitted) if (environment[name] !== undefined) env[name] = environment[name];
     env.AMC_HOME = paths.amcHome; env.AMC_CREDENTIALS_FILE = paths.file; env.AMC_VAULT_REMEMBER = "0";
@@ -58,51 +82,72 @@ export function taskConnections(workspace: string, environment: NodeJS.ProcessEn
     const { NODE_EXTRA_CA_CERTS: _atStart, ...proxy } = chatProxyEnv(workspace, environment, provider);
     return runtimeChildEnv({ ...env, ...proxy }, true);
   }
-  /** Only each company's own environment variable stands above the key store's file. */
+  /** Only each company's own environment variable stands above the key store's file, and the one of a key that an agent has for itself. */
   function keyEnvironment(): NodeJS.ProcessEnv {
     const env = childEnvironment("stub");
     for (const id of STUDIO_KEY_PROVIDERS) {
-      const ref = operatorRef(id)!;
-      env[ref] = childEnvironment(id)[ref];
+      const ref = operatorRef(workspace, id);
+      if (ref !== null) env[ref] = childEnvironment(id)[ref];
     }
+    for (const { keyName } of agentKeys(workspace)) env[keyName] = environment[keyName];
     return env;
+  }
+  /** The key of this AI for this agent, or why it does not count any more. */
+  function refFor(provider: NativeTaskDescriptor["provider"], agentId: string | undefined): { ref: string | null; problem?: string } {
+    try { return { ref: operatorRef(workspace, provider, agentId) }; }
+    catch (error) { if (error instanceof NativeTaskServiceError && error.code === "AGENT_KEY") return { ref: "", problem: error.message }; throw error; }
   }
   /** The encrypted key store Studio and its chats share. */
   const openKeyStore = (env = keyEnvironment()): LocalCredentialsService =>
     new LocalCredentialsService({ homeDir: paths.amcHome, path: paths.file, env, projectDir: null, includeDotenv: false, watch: false });
   /** Read afresh each time, so a key saved a moment ago already counts. A store that stays closed never stops the page. */
-  async function describeKeys(): Promise<NativeTaskKeys> {
-    const env = keyEnvironment();
-    let store: LocalCredentialsService | null = null, closed: NativeTaskKeys["closed"] = null;
+  async function describeKeys(agentId?: string): Promise<NativeTaskKeys> {
+    let store: LocalCredentialsService | null = null, closed: NativeTaskKeys["closed"] = null, env: NodeJS.ProcessEnv;
+    try { env = keyEnvironment(); } catch (error) {
+      // AMC cannot know where questions go. Every company stands there without a key, with the reason.
+      if (!(error instanceof NativeTaskServiceError)) throw error;
+      return { closed: { words: error.message }, keys: STUDIO_KEY_PROVIDERS.map(id => ({ id, ref: defaultCredentialRefFor(id, undefined)!, configured: null, source: null })) };
+    }
     try {
       store = openKeyStore(env);
       store.assertPassphrase();
     } catch (error) { closed = { words: keyStoreWords(error), ...(error instanceof CredentialsFilePermissionsError ? { exposed: error } : {}) }; }
     try {
       return { closed, keys: STUDIO_KEY_PROVIDERS.map(id => {
-        const ref = operatorRef(id)!, inEnvironment = isCredentialValuePresent(env[ref]);
+        const address = shownHost(workspace, id), { ref, problem } = refFor(id, agentId), at = address === undefined ? {} : { address };
+        // A program on this computer that speaks this company's way and wants no key: nothing is missing, and there is no name.
+        if (problem !== undefined) return { id, ref: "", configured: false, source: null, problem, ...at };
+        if (ref === null) return { id, ref: "", configured: true, source: null, ...at };
+        const inEnvironment = isCredentialValuePresent(env[ref]);
         const { configured, source } = store?.describe(credentialRef(ref)) ?? { configured: inEnvironment || null, source: inEnvironment ? "env" : null };
-        return { id, ref, configured, source: source === "env" || source === "file" ? source : null };
+        // Its own key is gone. The usual one does not take its place, so the words say which key and where it goes in.
+        const gone = configured === false && agentId !== undefined && ref !== operatorRef(workspace, id)
+          ? { problem: `This agent has a key of its own, ${ref}, and it is not saved any more. An owner puts it in again on the page of the agent. The usual key is not used.` } : {};
+        return { id, ref, configured, source: source === "env" || source === "file" ? source : null, ...gone, ...at };
       }) };
     } finally { await store?.close(); }
   }
   /** Why a chat cannot have its key: none is saved, or this workspace cannot open the store. */
-  async function keyRefusal(): Promise<NativeTaskServiceError> {
-    const { closed } = await describeKeys();
+  async function keyRefusal({ provider, agentId }: Pick<NativeTaskDescriptor, "provider" | "agentId">): Promise<NativeTaskServiceError> {
+    const { closed, keys } = await describeKeys(agentId), problem = keys.find(({ id }) => id === provider)?.problem;
+    if (problem !== undefined) return new NativeTaskServiceError("AGENT_KEY", 409, problem);
     return closed ? new NativeTaskServiceError("CREDENTIAL_LOCKED", 409, closed.words)
       : new NativeTaskServiceError("CREDENTIAL_MISSING", 409, "AMC has no key for this AI company. Add the key, then try again.");
   }
-  async function describeProviders(demo: boolean, plan?: import("./nativePlanChat.js").PersonalPlan) {
+  async function describeProviders({ demo, plan, agentId }: { demo: boolean; plan?: import("./nativePlanChat.js").PersonalPlan | undefined; agentId?: string }) {
     const providers: NativeTaskConfiguration["providers"][number][] = [{ id: "stub", local: true, model: "fixed", credential: null, input: inputCapabilities("stub") }];
     if (!demo) {
-      const { closed, keys } = await describeKeys();
+      const { closed, keys } = await describeKeys(agentId);
       // The keys count as exposed until the person puts the rights right: no chat starts, not even one that needs no key.
       if (closed?.exposed) throw closed.exposed;
-      for (const { id, ref, configured, source } of keys)
-        providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref, configured: configured === true, source } });
+      for (const { id, ref, configured, source, address, problem } of keys)
+        providers.push({ id, local: false, model: "required", input: inputCapabilities(id), credential: { ref, configured: configured === true, source, ...(problem === undefined ? {} : { problem }) }, ...(address === undefined ? {} : { address }) });
     }
     // A local model server on the Studio host: no credential, but the operator still names the model; nothing is probed here.
-    if (!demo) for (const id of STUDIO_LOCAL_PROVIDERS) providers.push({ id, local: true, model: "required", credential: null, input: inputCapabilities(id) });
+    if (!demo) for (const id of STUDIO_LOCAL_PROVIDERS) {
+      const address = shownHost(workspace, id);
+      providers.push({ id, local: true, model: "required", credential: null, input: inputCapabilities(id), ...(address === undefined ? {} : { address }) });
+    }
     const device = !demo && plan ? onDeviceModel() : null;
     if (device) providers.push({ id: "ondevice", local: true, tools: false, credential: null, model: "fixed",
       input: inputCapabilities("ondevice"), models: [{ id: device, name: "Small AI on this Mac" }] });

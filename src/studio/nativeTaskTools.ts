@@ -5,6 +5,7 @@ import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
 import { keepsOwnInstruction } from "../prompt/ownInstruction.js";
 import type { ChatAi } from "../settings/chatSettings.js";
 import { loadVerifiedToolsConfigSnapshot } from "../toolhub/toolhubValidators.js";
+import { searchState } from "../tools/webSearchService.js";
 import { withSetupWords } from "./chatSetup.js";
 import { helpersRefusal } from "./helpersOfChat.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
@@ -17,13 +18,15 @@ export type ChatOfAi = Parameters<typeof helpersRefusal>[1] & { readonly trial?:
 export function nativeTaskTools(workspace: string, { shellOptIn, validationConfig, turnTimeoutMs }:
   { readonly shellOptIn: "cli-flag" | undefined; readonly validationConfig: string | undefined; readonly turnTimeoutMs: number }) {
   function offeredTools(snapshot: ReturnType<typeof loadVerifiedToolsConfigSnapshot>, shell = nativeShellReadiness(workspace, shellOptIn)) {
-    return eligibleStudioTools(selectSupportedNativeTools(snapshot), shell.decision);
+    return eligibleStudioTools(selectSupportedNativeTools(snapshot), shell.decision, searchState(workspace).problem === "");
   }
-  /** The AI, with what this workspace adds to the settings of such a chat. Without an agent AMC cannot say whether it keeps an instruction of its own. */
+  /** The AI, with what this workspace adds to the settings of such a chat. Without an agent AMC cannot say whether it keeps an instruction of its own.
+   *  A search service that came later does not turn an older chat into one with a fixed list of tools. */
   const chatAi = (ai: ChatAi, chat: ChatOfAi): ChatAi => ({ ...ai, workspace,
     ...(ai.agentId === undefined ? {} : { ownInstruction: keepsOwnInstruction(workspace, { ...chat, agentId: ai.agentId }) }),
     ...(ai.tools !== "workspace" ? {} : { answerMinutes: Math.floor(turnTimeoutMs / 60_000),
-      noHelpers: helpersRefusal(workspace, chat, offeredTools(loadVerifiedToolsConfigSnapshot(workspace)).map(tool => tool.name)) }) });
+      noHelpers: helpersRefusal(workspace, chat, offeredTools(loadVerifiedToolsConfigSnapshot(workspace)).map(tool => tool.name)
+        .filter(name => name !== "web_search" || !chat.toolNames || chat.toolNames.includes(name))) }) });
   function toolsNow(): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> {
     const snapshot = loadVerifiedToolsConfigSnapshot(workspace), names = snapshot.signatureValid ? offeredTools(snapshot).map(tool => tool.name).sort() : [];
     if (!names.length) throw new NativeTaskServiceError("TOOLS_NOT_READY", 409, "No tools are available. Start this chat without tools.");

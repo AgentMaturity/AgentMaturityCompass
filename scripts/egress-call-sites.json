@@ -851,14 +851,14 @@
       "reason": "MCP OAuth challenge, metadata, token and registration requests check mcp-http residency and the kill switch with the operator workspace carried by resolveNativeMcpServer/authorizeNativeMcpCatalog (scoped fallback for direct library calls) immediately before fetch, outside the request catch. Typed refusal propagates past NativeMcpOAuthRefused and the config's oauthFailure mapping. Agent-path traffic: a kill refuses it. Unknown classes; identity-region applicability is the registry's."
     },
     {
-      "siteId": "src/net/certificates.ts:request:6ad32c95892827db:1",
+      "siteId": "src/net/certificates.ts:request:c5676ba02fe671e8:1",
       "path": "src/net/certificates.ts",
-      "line": 89,
+      "line": 90,
       "call": "request",
-      "source": "const asked = request({ host, method: \"HEAD\", path: \"/\", signal: AbortSignal.timeout(10_000) }, (response) => {",
+      "source": "const asked = request(address, { method: \"HEAD\", signal: AbortSignal.timeout(10_000) }, (response) => {",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the fixed address of that AI company, then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request reads the certificates that the company's address shows."
+      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the address of that AI company (its usual one, or the one that an owner signed), then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request reads the certificates that the company's address shows."
     },
     {
       "siteId": "src/net/tryNetwork.ts:fetch:dddd93b75571b62d:1",
@@ -868,7 +868,7 @@
       "source": "await fetch(address, { method: \"HEAD\", redirect: \"manual\", signal: AbortSignal.timeout(15_000) }).catch(wayOutFailure(address));",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the fixed address of that AI company, then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request shows whether the address is reached. Redirects are not followed."
+      "reason": "An owner presses \"Try it\" in Settings or \"Look who opens the traffic\" in Connections. src/net/tryWayOut.ts asks assertMayAsk (managed policy, workspace rules, stop switch) for the address of that AI company (its usual one, or the one that an owner signed), then starts src/net/tryNetwork.ts, which sends HEAD / without a key and without words. This request shows whether the address is reached. Redirects are not followed."
     },
     {
       "siteId": "src/net/upstreamTunnel.ts:send:b6149d7e51fe33b7:1",
@@ -2607,14 +2607,14 @@
       "reason": "The executor checks trusted workspace or ALS scope before socket construction; both AMC callers supply workspace. Preflight denials are definite failures, not unknown effects."
     },
     {
-      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:a9a095118a2974db:1",
+      "siteId": "src/tools/builtin/nativeToolBreadth/governedFetch.ts:send:c1fefa4ecab02693:1",
       "path": "src/tools/builtin/nativeToolBreadth/governedFetch.ts",
-      "line": 146,
+      "line": 154,
       "call": "send",
       "source": "const request = send(url, { method: \"GET\", headers: authorization ? { ...REQUEST_HEADERS, authorization } : REQUEST_HEADERS, signal, ...wayOut(url.protocol, check) }, (response) => {",
       "status": "gated",
       "gate": "checkEgress",
-      "reason": "Native web_fetch and each web_search GET carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
+      "reason": "Native web_fetch, each web_search GET and a page that a person pasted into a chat carry captured workspace, agent and authorization scope. checkScopedEgress runs after DNS and again at private dispatch. The address is pinned, redirects refused and bytes capped. Only web_search with an active signed grant may add a destination-bound bearer after a recorded decision. Behind the proxy of the company the same checks count first, then the request goes to that proxy, and a name that only the proxy can look up is recorded as looked up there."
     },
     {
       "siteId": "src/trust/trustConfig.ts:httpRequest:440b5f760cfe913f:1",

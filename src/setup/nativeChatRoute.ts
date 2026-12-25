@@ -95,7 +95,7 @@ export function readChatRoute(input: ChatRouteInput): ChatRoute {
   if (![maxTokens, maxSteps].every(value => /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value)))) throw new Error("--max-tokens and --max-steps must be positive integers.");
   // Each turn's run child applies the same rules; checked here so a refusal comes before the first turn, not during it.
   paramsFor(provider, Number(maxTokens), { ...options, tools, model: guide.model ?? undefined, workspace, agentId: guide.agentId });
-  const to = nativeRouteFor(provider, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }), ...(guide.credential === null ? {} : { credential: guide.credential.ref }) }, guide.model ?? undefined);
+  const to = nativeRouteFor(provider, { ...options, ...(guide.baseUrl === null ? {} : { baseUrl: guide.baseUrl }), ...(guide.credential === null ? {} : { credential: guide.credential.ref }) }, guide.model ?? undefined, workspace);
   const mode = options.approvalMode === undefined ? undefined : parseApprovalMode(options.approvalMode);
   if (mode !== undefined && !mode.ok) throw new Error(mode.reason);
   if (mode !== undefined && (explicitApproval.tools !== undefined || explicitApproval.risk !== undefined)) {

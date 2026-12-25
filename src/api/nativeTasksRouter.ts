@@ -9,6 +9,7 @@ import { assertNativeExecutionIdentity, NativeAdmissionError, type NativeAdmissi
 import type { LocalOwner } from "../studio/localOwner.js";
 import { apiError, apiInternalError, apiSuccess, isRequestBodyError } from "./apiHelpers.js";
 import { nativeShellReadiness } from "../sandbox/nativeShellGate.js";
+import { openPage, openPageSchema, pageAccess } from "../studio/openPage.js";
 import { streamLiveWords } from "./nativeTaskLiveStream.js";
 
 /** Supplied only by Studio's authenticated, origin-checked delegation boundary. */
@@ -116,7 +117,15 @@ export async function handleNativeTasksRoute(
       const olderOnly = pricedOlderWay(context.workspace, configuration.agentId);
       const providers = configuration.providers.map(row => ({ ...row, ...(refused.has(row.id) && { refused: "rules" }), ...(row.id === "openai" && olderOnly.length > 0 && { olderOnly }) }));
       apiSuccess(res, { ...configuration, providers, nativeCsrfToken: native.nativeCsrfToken, executionBlocked: !native.executionAllowed(),
-        shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined) });
+        pages: pageAccess(context.workspace, actorFor(context.workspace, native, params.get("agentId"))), shell: nativeShellReadiness(context.workspace, native.service.shellOptIn ?? undefined) });
+      return true;
+    }
+    if (pathname === `${prefix}/open-page` && method === "POST") {
+      assertQuery(params, []);
+      const asked = await bodyJsonSchema(req, openPageSchema);
+      if (context.revalidateAuthority?.() === false) return true;
+      if (!native.executionAllowed()) throw new NativeTaskServiceError("READ_ONLY", 403, "This workspace is read-only, so AMC opens no page. Ask the owner to check its signatures.");
+      apiSuccess(res, await openPage(context.workspace, actorFor(context.workspace, native, asked.agentId), asked));
       return true;
     }
     if (pathname === `${prefix}/files` && method === "GET") {

@@ -12,6 +12,7 @@ import { codex, scope } from "./programView.js";
 import { newRules } from "./whole.js";
 import { withoutPrivate } from "./private.js";
 import { readingLine } from "./menus.js";
+import { pageCard, pageWords } from "./pages.js";
 import { ownPicture } from "./pictures.js";
 import { busyButtons, busyLine, waitingList } from "./waiting.js";
 
@@ -97,6 +98,7 @@ export const bar = (view, big) => {
   <textarea id="c-in" name="message" rows="${big ? 2 : 1}" placeholder="${hint(ai)}">${typed}</textarea>
   ${files.length > 0 && html`<ul class="c-files" id="nativeTaskAttachmentList" aria-label="Goes along">${files.map(chip)}</ul>`}
   ${files.some(({ mimeType }) => mimeType === PDF) && html`<p class="c-goes">The AI reads each page as words and as a picture. A page can cost 1,500 to 3,000 tokens, again with each step. The whole file goes out, also its author and title.</p>`}
+  ${pageWords(files)}<div id="c-page">${pageCard(view)}</div>
   <p class="c-reading-files" id="c-reading" role="status"${!readingLine(view.open) && html` hidden`}>${readingLine(view.open)}</p>
   ${files.length > 0 && (view.work || folder) && html`<div id="c-review">${fileReview(view)}</div>`}
   ${queues && busyButtons(view)}

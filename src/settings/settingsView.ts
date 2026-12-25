@@ -97,7 +97,7 @@ function fastWay({ provider, model, tools, workspace, agentId }: ChatAi): { read
 export function chatView(person: string | null, ai: ChatAi, workspace: string): { readonly settings: readonly (Omit<Setting, "takesEffect"> & ChatChoice & { readonly takesEffect: string; readonly own?: OwnChoice })[] } {
   // Where no chat ever has a folder, a switch for helpers would only stand in the way.
   const noFolder = person === null || ai.tools === "web" || isPersonOnlyProvider(ai.provider);
-  return { ...fastWay(ai), settings: chatChoices(ai, settingsOf(person)).filter(({ id, never }) => never !== true && !settingAt(id).once && (!noFolder || settingAt(id).group !== "helpers")).map(choice => {
+  return { ...fastWay(ai), settings: chatChoices(ai, settingsOf(person)).filter(({ id, never }) => never !== true && !settingAt(id).once && (!noFolder || settingAt(id).group !== "helpers") && (ai.tools === "web" || !id.startsWith("web."))).map(choice => {
     const setting = settingAt(choice.id);
     return withOwnWay({ ...setting, ...choice, takesEffect: TAKES_EFFECT[setting.takesEffect] }, person, {}, ownWayStaysOut(person, { workspace, ai: ai.provider }));
   }) };

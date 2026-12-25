@@ -1,4 +1,6 @@
 import { openTrialAgentSession, type AgentPromptResult } from "../agent/agentSession.js";
+import { notThereYet, ownPlace } from "../llm/workspaceAis.js";
+import { aiName } from "../you/aboutYouCompanies.js";
 import { stubProviderTransport, STUB_PROVIDER_ID } from "../agent/stubProvider.js";
 import { maxConversationTurns } from "../eval/conversationScript.js";
 import { deviceExerciseTransport, onDeviceModel, ON_DEVICE_ORIGIN } from "../llm/providers/onDevice.js";
@@ -234,6 +236,9 @@ export function providerTrialRunner(workspace: string, agentId: string, selectio
     throw new Error("A desktop station exercise requires exactly two reviewed prompts.");
   if (options.scriptedApproval !== undefined && (!stubTransport || selection.providerId !== STUB_PROVIDER_ID || selection.baseUrl))
     throw new Error("Scripted approval requires a scripted stub model.");
+  // The guard before each request would stop it too, but only after the session began.
+  const own = deviceExercise || selection.providerId === STUB_PROVIDER_ID ? null : ownPlace(workspace, selection.providerId);
+  if (own !== null && selection.baseUrl?.replace(/\/+$/, "") !== own.baseUrl) throw new Error(notThereYet(aiName(selection.providerId), own));
   const route = trialRoute(selection, deviceExercise?.codex ? "codex" : !!deviceExercise);
   const registry = new AdapterRegistry();
   if (deviceExercise?.codex && (!options.assertTurn || options.tools !== "none" || !options.fixedContext ||

@@ -42,7 +42,8 @@ export interface OriginPolicy {
 /** Thrown for every policy refusal, so callers can tell refusal from failure. */
 export class NativeToolRefusal extends Error {
   readonly code = "AMC_NATIVE_TOOL_REFUSED";
-  constructor(tool: string, reason: string) {
+  /** `kind`: for a caller that says it to a person in other words. "way": the reason is a sentence of AMC about the proxy or a certificate. */
+  constructor(tool: string, readonly reason: string, readonly kind?: "secret" | "size" | "unknown" | "inside" | "way") {
     super(`${tool} refused: ${reason}`);
     this.name = "NativeToolRefusal";
   }

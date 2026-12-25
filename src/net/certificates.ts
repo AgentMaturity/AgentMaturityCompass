@@ -84,9 +84,10 @@ function leadsToPublic(chain: readonly X509Certificate[], roots: readonly string
  * usual public ones, else null. A usual request without words and without a key, so that it takes the same way as a chat.
  * Ask the rules of the workspace first (checkEgress).
  */
-export function openedBy(host: string): Promise<string | null> {
+export function openedBy(address: string): Promise<string | null> {
+  if (!address.startsWith("https:")) return Promise.resolve(null); // a program on this computer
   return new Promise((resolve, reject) => {
-    const asked = request({ host, method: "HEAD", path: "/", signal: AbortSignal.timeout(10_000) }, (response) => {
+    const asked = request(address, { method: "HEAD", signal: AbortSignal.timeout(10_000) }, (response) => {
       let last: DetailedPeerCertificate = (response.socket as TLSSocket).getPeerCertificate(true);
       const chain = last.raw ? [new X509Certificate(last.raw)] : [];
       while (chain.length > 0 && chain.length < 10 && last.issuerCertificate && last.issuerCertificate !== last) {

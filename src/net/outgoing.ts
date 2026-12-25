@@ -31,7 +31,7 @@ export async function checkWayOut(host: string, port: string | number, policy: {
   const check = await resolveAndCheck(name, policy, resolve);
   if (!check.decision.allowed && check.unresolved !== true) return check;
   if (check.addresses.some(isNonPublicAddress)) return check;
-  if (problem !== null) return refused([], `${problem} Nothing was sent.`);
+  if (problem !== null) return { ...refused([], `${problem} Nothing was sent.`), noWay: true };
   return check.unresolved === true ? { addresses: [], decision: { allowed: true, reason: PROXY_LOOKED }, throughProxy: true } : { ...check, throughProxy: true };
 }
 

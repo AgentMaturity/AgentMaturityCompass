@@ -2,7 +2,8 @@ import { z } from "zod";
 import { apiSuccess } from "../api/apiHelpers.js";
 import { aiCompany, type AiCompanyId } from "../llm/aiCompanies.js";
 import { notAllowed, testCompanyKey } from "../llm/companyKeys.js";
-import { BrokenKeyError, CompanyAnswerError, companyOrigin, listCompanyModels, type CompanyModels } from "../llm/companyRequest.js";
+import { BrokenKeyError, CompanyAnswerError, listCompanyModels, placedKey, type CompanyKey, type CompanyModels } from "../llm/companyRequest.js";
+import { hostOf, usualBase } from "../llm/workspaceAis.js";
 import { factsOf, type ModelFacts } from "../llm/modelFacts.js";
 import { noWayOut } from "../net/networkFailure.js";
 import { nativeTaskInputCapabilities } from "../studio/nativeTaskInput.js";
@@ -19,17 +20,20 @@ const isLocal = (provider: AiCompanyId | LocalServer): provider is LocalServer =
 export type KnownModel = CompanyModels["models"][number] & Pick<ModelFacts, "cost">;
 export interface KnownModels extends CompanyModels { readonly models: readonly KnownModel[] }
 
-/** The models of one AI company, or of one model server on this computer (`key` null), that a chat of AMC can use. */
-export async function modelsOf(route: Pick<A4Route, "workspace">, provider: AiCompanyId | LocalServer, key: string | null): Promise<KnownModels> {
-  const name = isLocal(provider) ? LOCAL_NAMES[provider] : aiCompany(provider).name;
+/** The models of one AI company, or of one model server on this computer (it needs no key), that a chat of AMC can use. */
+export async function modelsOf(route: Pick<A4Route, "workspace">, provider: AiCompanyId | LocalServer, given: CompanyKey): Promise<KnownModels> {
+  const company = isLocal(provider) ? LOCAL_NAMES[provider] : aiCompany(provider).name;
   const unavailable = (words: string) => a4Fail(409, "A4_MODELS_UNAVAILABLE", words);
-  let listed: CompanyModels | null;
-  try { listed = await listCompanyModels(route.workspace, provider, key, (id) => modelName.safeParse(id).success); }
-  catch (error) {
+  let listed: CompanyModels | null, key = given, name = company;
+  try {
+    if (key === null) key = placedKey(route.workspace, provider, () => null); // a program on this computer
+    if (key !== null && typeof key !== "string" && key.place.own) name = hostOf(key.place);
+    listed = await listCompanyModels(route.workspace, provider, key, (id) => modelName.safeParse(id).success);
+  } catch (error) {
     const rule = notAllowed(error, name);
     if (rule !== null) throw a4Fail(403, rule.code, rule.words);
     // `cause` tells a program that does not run from one that runs and has no model. It never leaves this process.
-    if (isLocal(provider)) throw Object.assign(unavailable(`${name} does not answer on this computer at ${companyOrigin(provider)}. Start it and try again, or type the name of the model.`), { cause: error });
+    if (isLocal(provider)) throw Object.assign(unavailable(`${name} does not answer on this computer at ${typeof key === "object" && key !== null ? key.place.baseUrl : usualBase(provider)}. Start it and try again, or type the name of the model.`), { cause: error });
     // Only the key test knows what each company means with its answer: Google and xAI say 400 to a wrong key.
     const tested = (error instanceof CompanyAnswerError || error instanceof BrokenKeyError) && key !== null ? await testCompanyKey(route.workspace, provider, key) : null;
     if (tested?.test === "refused") throw a4Fail(422, "A4_KEY_REFUSED", tested.reason);

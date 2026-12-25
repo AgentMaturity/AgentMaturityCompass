@@ -1,5 +1,6 @@
 /** What a setting is. The register (src/settings/register.ts) describes each one once, and every place reads it there. */
 import { z } from "zod";
+import { siteName } from "../utils/siteName.js";
 
 /** The parts of the settings page, in this order. */
 export const SETTING_GROUPS = {
@@ -32,8 +33,8 @@ export type SettingControl =
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly step?: number; readonly unit?: string; readonly default: number | null;
       /** What an empty field means, in a word or two. Left out: no limit. */ readonly empty?: string }
   | { readonly kind: "text"; readonly longest: number; readonly lines?: true; /** Shown as a name: nothing in it may turn the direction of the words around it. */ readonly name?: true; readonly default: string }
-  /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. `line`: how each entry looks, as a pattern, and one that fits. */
-  | { readonly kind: "list"; readonly most: number; readonly longest: number; readonly values?: Readonly<Record<string, string>>;
+  /** `values`: only these entries, each with the word a person reads. The page shows them as ticks. `line`: how each entry looks, as a pattern, and one that fits. `entries`: each one is the name of a site. */
+  | { readonly kind: "list"; readonly entries?: "site"; readonly most: number; readonly longest: number; readonly values?: Readonly<Record<string, string>>;
       readonly line?: { readonly shape: string; readonly example: string }; readonly default: readonly string[] }
   /** One word for each name, for example the keys of an action. `between`: the word is a whole number in these limits. */
   | { readonly kind: "map"; readonly most: number; readonly longest: number; readonly between?: readonly [number, number]; readonly default: Readonly<Record<string, string>> };
@@ -110,7 +111,8 @@ export function valueSchema(control: SettingControl): z.ZodType<SettingValue> {
     case "text": return z.string().max(control.longest).regex(control.lines ? NO_CONTROLS_BUT_LINES : control.name ? NO_CONTROLS_NOR_TURNS : NO_CONTROLS);
     case "list": return z.array(z.string().min(1).max(control.longest).regex(NO_CONTROLS)).max(control.most)
       .refine(items => new Set(items).size === items.length && (control.values === undefined || items.every(one => Object.hasOwn(control.values!, one)))
-        && (control.line === undefined || items.every(item => new RegExp(control.line!.shape, "u").test(item))));
+        && (control.line === undefined || items.every(item => new RegExp(control.line!.shape, "u").test(item)))
+        && (control.entries !== "site" || items.every(one => siteName(one) !== null)));
     case "map": return z.record(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,63}$/), z.string().max(control.longest).regex(NO_CONTROLS)
       .refine(word => control.between === undefined || /^[1-9][0-9]*$/.test(word) && Number(word) >= control.between[0] && Number(word) <= control.between[1]))
       .refine(value => Object.keys(value).length <= control.most);

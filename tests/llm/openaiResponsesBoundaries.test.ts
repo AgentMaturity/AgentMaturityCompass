@@ -27,7 +27,7 @@ const incomplete = (reason: string) => ({ type: "response.incomplete", response:
 
 test("a hosted search enters the web evidence only when both snapshots agree", async () => {
   const page = { type: "url", url: "https://guide.invalid" };
-  const web: WebReply = { sources: [], failed: false };
+  const web: WebReply = { limit: 3, sources: [], failed: false };
   const start = [created, added({ ...search, status: "in_progress" }), { type: "response.web_search_call.searching" }];
   const end = done({ ...search, action: { sources: [page] } });
   const result = await decode([...start, end, complete([search])], { web });

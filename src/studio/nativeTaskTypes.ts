@@ -120,7 +120,11 @@ export interface NativeTaskConfiguration {
     readonly web?: import("./nativeWeb.js").WebOption;
     readonly plan?: true; readonly tools?: false; readonly models?: readonly { id: string; name: string }[];
     readonly input?: NativeTaskInputCapabilities;
-    readonly credential: { readonly ref: string; readonly configured: boolean; readonly source: "env" | "file" | null } | null }[];
+    readonly credential: { readonly ref: string; readonly configured: boolean; readonly source: "env" | "file" | null;
+      /** Why this agent cannot use the key that an owner gave it alone. */
+      readonly problem?: string } | null;
+    /** The host that an owner of this workspace named for this AI. Absent: the usual one. */
+    readonly address?: string }[];
   readonly scope: NativeTaskToolScope; readonly limits: NativeTaskLimits;
   readonly validation: NativeTaskValidationConfiguration;
   readonly boundary: string;
@@ -183,6 +187,8 @@ export interface NativeTaskView {
   readonly leftOut?: number;
   /** While an answer is being written: since when AMC waits for the AI, or when it asks again. */
   readonly waiting?: import("./nativeTaskWaiting.js").NativeTaskWaiting;
+  /** Every host that got a question of this chat, from its signed record. Absent before the first question and for made-up answers. */
+  readonly hosts?: readonly string[];
   readonly failure?: import("../llm/aiFailures.js").AiFailure;
   readonly queue?: import("./taskQueueStore.js").QueueView;
   readonly trial?: TrialBinding;
@@ -258,11 +264,13 @@ export interface NativeTaskPoll {
 }
 /** Without `words` the new chat only names the old one, keeps its AI and takes no other field. */
 type NativeTaskFork = z.infer<typeof nativeTaskForkSchema>;
-/** Where each AI company's key is, never the key. `closed` says why the store does not open; `configured` is null where that hides the answer.
+/** Where each AI company's key is, never the key; for an agent, the key that counts for it. `closed` says why the store does not open; `configured` is null where that hides the answer.
  * `exposed` is there when other people can read the store. */
 export interface NativeTaskKeys {
   readonly closed: { readonly words: string; readonly exposed?: Error } | null;
-  readonly keys: readonly { readonly id: typeof STUDIO_KEY_PROVIDERS[number]; readonly ref: string; readonly configured: boolean | null; readonly source: "env" | "file" | null }[];
+  readonly keys: readonly { readonly id: typeof STUDIO_KEY_PROVIDERS[number]; readonly ref: string; readonly configured: boolean | null; readonly source: "env" | "file" | null; readonly address?: string;
+    /** Why the key that one agent has for itself is missing or does not count any more. */
+    readonly problem?: string }[];
 }
 
 export interface NativeTaskService {
@@ -282,7 +290,7 @@ export interface NativeTaskService {
   /** The key store Studio's own chats read. Throws while it is locked; the caller closes it. */
   openKeyStore(): LocalCredentialsService;
   removeChatKey?(name: string, check: (current: string | null) => void): Promise<void>;
-  describeKeys(): Promise<NativeTaskKeys>;
+  describeKeys(agentId?: string): Promise<NativeTaskKeys>;
   list(actor: NativeTaskActor, includeArchived?: boolean): readonly NativeTaskView[];
   start(actor: NativeTaskActor, input: NativeTaskStartRequest, trial?: TrialLaunch): Promise<NativeTaskView>;
   poll(actor: NativeTaskActor, taskId: string, cursor?: number | NativeTaskPageOptions): NativeTaskPoll;

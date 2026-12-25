@@ -70,7 +70,7 @@ export function registerWireCommands(program: Command): void {
       if (opts.executeAccepted === true) {
         if (getMode(workspace) !== "owner") throw new Error("Wire work execution requires owner mode.");
         if (opts.provider === undefined) throw new Error("--execute-accepted requires an operator-selected --provider.");
-        const route = nativeRouteFor(opts.provider, opts, opts.model);
+        const route = nativeRouteFor(opts.provider, opts, opts.model, workspace);
         const registry = new AdapterRegistry(); registry.register(route);
         const maxSteps = integerFlag("--max-steps", opts.maxSteps) ?? 8;
         if (maxSteps > 1024) throw new Error("--max-steps must be an integer from 1 through 1024.");

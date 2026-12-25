@@ -1,3 +1,5 @@
+import { webRulesFor } from "../llm/web/webRequestRules.js";
+import { WEB_ENCODER, type WebRules } from "../llm/web/webLimits.js";
 import { webCompany, webRefusal } from "../studio/nativeWeb.js";
 import type { AcpStdioInit } from "./acpStdioMain.js";
 import type { HttpTransport } from "../llm/adapter/transport.js";
@@ -30,6 +32,13 @@ export function chatAnswers(init: Pick<AcpStdioInit, "workspace" | "steeringTask
     const task = new NativeTaskDescriptors(init.workspace).read(init.steeringTaskId);
     return task && !task.trial ? { ...answersOf(task.settings ?? {}), fast: task.fast === true } : null;
   } catch { return null; } // Without a record that verifies the chat itself does not start.
+}
+
+/** How the program of a web chat asks: what the signed record of the chat says, and what an owner allows now. Throws in words. */
+export function webAsking(init: AcpStdioInit): { readonly rules: WebRules | null; readonly encoderVersion: number; readonly version: number } {
+  const task = new NativeTaskDescriptors(init.workspace).read(init.steeringTaskId!), rules = webRulesFor(init.workspace, task?.settings);
+  const claude = init.providerId === "anthropic", encoder = WEB_ENCODER[claude ? "anthropic" : "openai"], usual = claude ? 7 : 6;
+  return rules === null ? { rules, encoderVersion: encoder.usual, version: usual } : { rules, encoderVersion: encoder.withRules, version: usual + 1 };
 }
 
 export function personTransport(init: AcpStdioInit, sessionId: string, send: HttpTransport): HttpTransport {

@@ -99,7 +99,7 @@ export function nativeTaskFork(hooks: ForkHooks): Pick<NativeTaskService, "fork"
   function toolsToday(had: readonly string[]): Pick<NativeTaskDescriptor, "toolsDigest" | "toolNames"> | null {
     const { toolsDigest, toolNames = [] } = hooks.toolsNow();
     // A tool that needs another one goes with it. The shell was looked at already in `toolsNow`.
-    const kept = eligibleStudioTools(toolNames.filter(name => had.includes(name)).map(name => ({ name })), "confined").map(({ name }) => name);
+    const kept = eligibleStudioTools(toolNames.filter(name => had.includes(name)).map(name => ({ name })), "confined", true).map(({ name }) => name);
     return kept.length > 0 ? { toolsDigest, toolNames: kept } : null;
   }
 
