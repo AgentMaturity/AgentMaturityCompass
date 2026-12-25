@@ -13,6 +13,7 @@ import * as view from "./a4TrialView.js";
 import { mountDraftReview } from "./a4DraftReview.js";
 import { retainCase, retestRules, retestIntro, verifiedTask } from "./a4Retest.js";
 import { recordedInbox } from "./a4InboxRetest.js";
+import { askWhy } from "./make/askWhy.js";
 import { activeDraft, activeProject, historyOnly } from "./a4Who.js";
 
 const native = "/api/v1/native-tasks";
@@ -676,6 +677,7 @@ export async function mountTrial(session) {
     }
     if (station) return choose(starters.find(item => item.stationId === station), `[data-trial-station="${station}"]`);
     const action = button.dataset.trial;
+    if (action === "ask-why") return askWhy(draft, root);
     if (action === "tune") return void perform(tune);
     if (["again", "repeat", "edit-setup", "save-setup", "remove-setup"].includes(action)) tuning = undefined;
     if (action?.startsWith("station-")) return void perform(() => stationAction(action));

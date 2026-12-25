@@ -117,7 +117,10 @@ function packing({ readiness, allowed }, { move }, slot, votePlace) {
 function releaseStep(ctx, pieces, at, slot, votePlace) {
   const { project, stage, readiness, allowed } = ctx, agreed = openGate(ctx)?.status === "QUORUM_MET";
   if (stage !== "activate" || project.hold || codesOf(readiness, "release_effect").includes("ASSURANCE_REQUIRED")) return null;
-  if (at === 3 && project.step === "completion_approved") return panel("It runs for real", "A person wrote down when it started. AMC cannot see which version runs.", "See its records", RECORDS);
+  if (at === 3 && project.step === "completion_approved") return html`<h2 id="a4StartTitle" tabindex="-1">It runs for real</h2>
+    <p class="a4-now">A person wrote down when it started. AMC cannot see which version runs. In Chat you talk to it here, with its rules.</p>
+    <div class="actions">${btn("Talk to it", { to: `./chat?agent=${encodeURIComponent(project.agentId)}&chat=new`, go: true, icon: "chat" })}
+      <button type="button" class="btn a4-primary" data-a4-go="${RECORDS}" data-a4-press><span>See its records</span></button></div>`;
   if (project.step === "completion_approved" || project.step === "built" && at === 1) {
     const live = project.step === "completion_approved";
     return panel(live ? "Does it run for real?" : "Has it started in the test place?", `${live ? "The person at the server puts the live key in place and starts it."

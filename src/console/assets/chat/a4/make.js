@@ -5,7 +5,10 @@ import { btn } from "../../look/kit.js";
 import { html } from "../../look/html.js";
 import { showAccount } from "../../look/parts/account.js";
 import { sendJob } from "../../make/newProject.js";
+import { brought } from "../../make/askWhy.js";
+import { field, keepDraft, write } from "../bar.js";
 import { now } from "../flow.js";
+import { takeFiles } from "../menus.js";
 import { chatDraft } from "../server.js";
 import { buildLink } from "../talk.js";
 import { showPlan } from "./plan.js";
@@ -68,9 +71,15 @@ async function save(_, form, api) {
   }
 }
 
-/** A link of another page opens the box, as "./chat?chat=new&make=agent". The address loses the word, so a reload does not ask again. */
+/** What another page left: the result of a test ("Ask why") goes beside the message, and nothing is sent. A link opens the box, as "./chat?chat=new&make=agent". The address loses the word, so a reload does not ask again. */
 export function arrive(api) {
-  const params = new URLSearchParams(location.search);
+  const params = new URLSearchParams(location.search), result = api.state.open === "new" && brought();
+  if (result) {
+    const words = field()?.value.trim() || "Why did this test turn out like this? What should I change in the job of my agent?";
+    write(words);
+    keepDraft("new", words);
+    void takeFiles(api, [new File([result], "test-result.txt", { type: "text/plain" })]);
+  }
   if (params.get("make") !== "agent") return;
   params.delete("make");
   history.replaceState(history.state, "", `?${params}`);

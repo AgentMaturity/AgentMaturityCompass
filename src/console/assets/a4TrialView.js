@@ -497,7 +497,7 @@ export function result(project, task, events, details) {
       <details><summary>Receipt details</summary><dl>${Object.entries({ "Session": task.sessionId || "None", "Task": task.taskId,
         "Model": task.model || "Sample reply", "Reviewed request": task.trial?.reviewDigest, "Project revision": task.trial?.headDigest, "Pack": task.trial?.packDigest || "General",
         "Verification": task.verification }).map(([key, value]) => `<dt>${key}</dt><dd>${esc(value)}</dd>`).join("")}</dl></details>
-      <div class="try-actions">${matched ? btn("Try another run", "again", !!details.retest?.inbox) : ""}${closed || task.state === "idle" ? btn(closed ? "Check signature again" : "Close and verify", "verify", true) : ""}</div></div></div>
+      <div class="try-actions">${matched ? btn("Try another run", "again", !!details.retest?.inbox) : ""}${!sample && output && !task.trial?.practice ? btn("Ask why in Chat", "ask-why", true) : ""}${closed || task.state === "idle" ? btn(closed ? "Check signature again" : "Close and verify", "verify", true) : ""}</div></div></div>
     <p class="try-foot">${approval ? "This example did not release your agent." : "Ready to refine this draft?"} <a href="./a4Project?project=${encodeURIComponent(project.projectId)}">Continue in A4 Forge</a> to review the plan, permissions, tests and release approvals.</p>`, project);
 }
 

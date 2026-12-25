@@ -1,5 +1,6 @@
 import { html } from "../html.js";
 import { ico } from "../icons.js";
+import { btn } from "../kit.js";
 import { dial } from "./dial.js";
 import { agentUrl, owner } from "../../home/facts.js";
 import { workLink } from "../../home/routes.js";
@@ -22,6 +23,7 @@ export function agentHead(page, s, a) {
     <div class="a-name">${a.done != null && !a.watched && dial({ id: "head", done: a.done, size: 60, look: a.stopped ? "stopped" : "" })}
       <div>${page === "agent" ? html`<h1>${a.name}</h1>` : html`<p class="a-title">${a.name}</p>`}${a.job && html`<p class="soft">${a.job}</p>`}</div>
       <span class="chip">${a.say}</span>
+      ${page === "agent" && !a.watched && !a.stopped && !a.unknown && btn("Talk to it", { to: `./chat?agent=${encodeURIComponent(id)}&chat=new`, icon: "chat" })}
       ${a.mayStop && html`<button class="btn a-stop" type="button" id="stopAgent" aria-label="Stop ${a.name}" data-act="pause">${ico("stopped")} Stop it</button>`}
       ${!owner(s.me) && !a.watched && html`<span class="tiny">Ask an owner to stop or restart it.</span>`}
     </div>

@@ -366,6 +366,7 @@ function staticAssets() {
     assetPath("assets/make/brief.js"),
     assetPath("assets/make/chatBrief.js"),
     assetPath("assets/make/newProject.js"),
+    assetPath("assets/make/askWhy.js"),
     assetPath("assets/make/briefView.js"),
     assetPath("assets/make/partQuestions.js"),
     assetPath("assets/make/part.js"),
